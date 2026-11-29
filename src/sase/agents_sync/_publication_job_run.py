@@ -612,11 +612,12 @@ def _count_standing_report(
     report: StandingReport,
     now: float,
 ) -> None:
-    """Count one standing report exactly like today's error counting.
+    """Record alert transitions separately from classification errors.
 
-    Only reported transitions (opened, changed, escalated) and fallback
-    reports count an error and keep the legacy diagnostic text; cleared only
-    fires the quiet +1 note on its row.
+    Reported transitions (opened, changed, escalated) stay in the summary
+    reason and publish their notification, but do not make the chop fail.
+    Cleared only fires the quiet +1 note. Classification and decider failures
+    still count as errors so they remain visible.
     """
 
     if report.transition in (
@@ -624,8 +625,6 @@ def _count_standing_report(
         STANDING_TRANSITION_CHANGED,
         STANDING_TRANSITION_ESCALATED,
     ):
-        summary.errors += 1
-        summary.diagnostics.append(f"{project_key}: {report.detail}")
         # The chop summary grammar takes one whitespace-free reason token,
         # so transitions join as colon-separated segments.
         summary.standing_report.append(

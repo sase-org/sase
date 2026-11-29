@@ -74,8 +74,8 @@ def _alert_key(project: str, signature: str) -> tuple[str, str]:
 class StandingReport:
     """One tick's outcome for a single observation or clear.
 
-    Reported transitions (opened, changed, escalated) and fallbacks count
-    one error each with ``detail`` as the legacy diagnostic text; cleared
+    Reported transitions (opened, changed, escalated) publish a standing
+    alert. Only classification and decider fallbacks count as errors; cleared
     only fires the quiet +1 note.
     """
 
@@ -102,6 +102,7 @@ class _StoredStandingAlert:
     escalated: bool
     next_attempt_at: float
     project_scoped: bool
+    opened: bool
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -117,6 +118,7 @@ class _StoredStandingAlert:
             "escalated": self.escalated,
             "next_attempt_at": self.next_attempt_at,
             "project_scoped": self.project_scoped,
+            "opened": self.opened,
         }
 
 
@@ -134,6 +136,7 @@ def _stored_from_decided(alert: StandingAlert) -> _StoredStandingAlert:
         escalated=alert.escalated,
         next_attempt_at=alert.next_attempt_at,
         project_scoped=alert.project_scoped,
+        opened=alert.opened,
     )
 
 
@@ -155,6 +158,9 @@ def _parse_stored(raw: Any) -> _StoredStandingAlert | None:
         return None
     if not isinstance(raw.get("project_scoped"), bool):
         return None
+    opened = raw.get("opened", True)
+    if not isinstance(opened, bool):
+        return None
     error_class = raw.get("error_class", "")
     detail = raw.get("detail", "")
     if not isinstance(error_class, str) or not isinstance(detail, str):
@@ -172,6 +178,7 @@ def _parse_stored(raw: Any) -> _StoredStandingAlert | None:
         escalated=bool(raw["escalated"]),
         next_attempt_at=float(raw["next_attempt_at"]),
         project_scoped=bool(raw["project_scoped"]),
+        opened=opened,
     )
 
 
@@ -271,6 +278,7 @@ def _stored_to_previous(stored: _StoredStandingAlert) -> dict[str, Any]:
         "escalated": stored.escalated,
         "next_attempt_at": stored.next_attempt_at,
         "project_scoped": stored.project_scoped,
+        "opened": stored.opened,
     }
 
 
@@ -414,8 +422,9 @@ def apply_project_observations(
                     f"publication standing decider failed for {project}: {exc}",
                 )
                 continue
-            if clear_decision.transition == STANDING_TRANSITION_CLEARED:
+            if clear_decision.alert is None:
                 del alerts[key]
+            if clear_decision.transition == STANDING_TRANSITION_CLEARED:
                 reported.append(
                     StandingReport(
                         transition=STANDING_TRANSITION_CLEARED,
@@ -525,10 +534,11 @@ def project_standing_stats(
     """Summarize open alerts for one project for the publisher heartbeat."""
 
     owned = [alert for (owner, _), alert in alerts.items() if owner == project]
+    opened = [alert for alert in owned if alert.opened]
     due_at = [alert.next_attempt_at for alert in owned if alert.project_scoped]
     return {
-        "standing_open": len(owned),
-        "standing_signatures": sorted({alert.signature for alert in owned}),
+        "standing_open": len(opened),
+        "standing_signatures": sorted({alert.signature for alert in opened}),
         "standing_next_attempt_at": min(due_at) if due_at else None,
     }
 
@@ -538,7 +548,7 @@ def open_alert_count(
 ) -> int:
     """Return the total number of open standing alerts."""
 
-    return len(alerts)
+    return sum(alert.opened for alert in alerts.values())
 
 
 def _standing_dedup_key(project: str, signature: str) -> str:
@@ -665,12 +675,35 @@ def _append_cleared_plus_one(
 
     # Cleared updates the row without creating a new unread row; when the row
     # is already gone there is nothing to update.
-    append_notification_plus_one(
-        note=f"cleared at {timestamp}",
-        sender=STANDING_NOTIFICATION_SENDER,
-        timestamp=timestamp,
-        dedup_key=_standing_dedup_key(project, alert.signature),
-    )
+    dedup_key = _standing_dedup_key(project, alert.signature)
+    failure: Exception | None = None
+    try:
+        append_notification_plus_one(
+            note=f"cleared at {timestamp}",
+            sender=STANDING_NOTIFICATION_SENDER,
+            timestamp=timestamp,
+            dedup_key=dedup_key,
+        )
+    except Exception as exc:  # noqa: BLE001 - settling fails open.
+        failure = exc
+    try:
+        from sase.notifications.store import load_notifications, mark_many_dismissed
+
+        ids = [
+            row.id
+            for row in load_notifications()
+            if row.sender == STANDING_NOTIFICATION_SENDER and row.dedup_key == dedup_key
+        ]
+        if ids:
+            mark_many_dismissed(ids)
+    except Exception as exc:  # noqa: BLE001 - notification trouble fails open.
+        failure = failure or exc
+    if failure is not None:
+        log.warning(
+            "Could not fully settle cleared publication standing notification for %s: %s",
+            project,
+            failure,
+        )
 
 
 __all__ = [

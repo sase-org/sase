@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-PUBLICATION_RECOVERY_WIRE_SCHEMA_VERSION = 1
+PUBLICATION_RECOVERY_WIRE_SCHEMA_VERSION = 2
 
 
 def require_str_field(raw: dict[str, Any], key: str) -> str:

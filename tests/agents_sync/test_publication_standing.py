@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -56,10 +57,10 @@ def _run_one_project(
         )
 
 
-def _standing_rows():
+def _standing_rows(*, include_dismissed: bool = False):
     return [
         notification
-        for notification in load_notifications()
+        for notification in load_notifications(include_dismissed=include_dismissed)
         if (notification.dedup_key or "").startswith("agent-publication-standing:")
     ]
 
@@ -92,20 +93,18 @@ def test_twenty_ticks_of_one_failure_report_once_with_true_attempts(
         clock[0] += 1.0
         summary = publication_job.run_publication_job(work_budget_seconds=10)
         diagnostics_total += len(summary.diagnostics)
-        if tick == 0:
-            assert summary.errors == 1
-            assert summary.standing_report == ["proj:opened:drain_timeout:attempt1"]
-            assert summary.diagnostics == [
-                "proj: agent-hood publication did not complete within 120s"
-            ]
+        if tick == 2:
+            assert summary.errors == 0
+            assert summary.standing_report == ["proj:opened:drain_timeout:attempt3"]
         else:
             assert summary.errors == 0, f"tick {tick} must stay silent"
             assert summary.diagnostics == []
             assert summary.standing_report == []
-        assert summary.standing == 1
+        assert summary.standing == (1 if tick >= 2 else 0)
 
-    # One ring entry, one notification, and attempts=20 with first/last times.
-    assert diagnostics_total == 1
+    # One notification and attempts=20 with first/last times; alert
+    # transitions do not become axe errors or warning diagnostics.
+    assert diagnostics_total == 0
     assert bells == []
     rows = _standing_rows()
     assert len(rows) == 1
@@ -143,7 +142,7 @@ def test_backoff_skips_drain_and_doorbell_until_due(
     _run_one_project(monkeypatch, tmp_path, queue_items=(item,), drain=failing_drain)
 
     first = publication_job.run_publication_job(work_budget_seconds=10)
-    assert first.errors == 1
+    assert first.errors == 0
     assert drains["calls"] == 1
 
     clock[0] += 10.0
@@ -165,7 +164,7 @@ def test_backoff_skips_drain_and_doorbell_until_due(
     assert bells == []
 
 
-def test_signature_change_reports_once_more(
+def test_signature_change_restarts_pending_grace(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     redirect_sase_home(monkeypatch, tmp_path / ".sase")
@@ -178,22 +177,62 @@ def test_signature_change_reports_once_more(
 
     _run_one_project(monkeypatch, tmp_path, queue_items=(item,), drain=flapping_drain)
 
-    first = publication_job.run_publication_job(work_budget_seconds=10)
-    assert first.errors == 1
+    publication_job.run_publication_job(work_budget_seconds=10)
 
     # Advance past the first alert's backoff so the next tick drains again.
     clock[0] += 61.0
     failures[0] = "connection reset by peer"
     second = publication_job.run_publication_job(work_budget_seconds=10)
-    # The new signature opens (one error); the old alert clears quietly.
-    assert second.errors == 1
-    assert second.standing_report == ["proj:opened:drain_error:attempt1"]
+    # A new cause gets its own quiet grace; the old pending cause disappears.
+    assert second.errors == 0
+    assert second.standing_report == []
     alerts = publication_standing.load_standing_alerts()
     assert len(alerts) == 1
     [stored] = alerts.values()
     assert "connection reset" in stored.detail
-    # One row per alert: the old row stays, the new one is created.
-    assert len(_standing_rows()) == 2
+    assert not stored.opened
+    assert _standing_rows() == []
+
+
+def test_seven_minute_self_healing_failure_never_opens_a_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    redirect_sase_home(monkeypatch, tmp_path / ".sase")
+    clock = _freeze_clock(monkeypatch)
+    item = publication_item("alice.athena.worker", "a" * 40, created_at=1)
+    queue = [item]
+    failing = {"value": True}
+
+    def sometimes_failing_drain(_key, selected, **_kwargs):
+        if failing["value"]:
+            return CommitPublicationOutcome(
+                error="git push failed: boom", failure_scope="repository"
+            )
+        queue.clear()
+        return CommitPublicationOutcome(drained=len(selected), published=True)
+
+    _run_one_project(
+        monkeypatch, tmp_path, queue_items=tuple(queue), drain=sometimes_failing_drain
+    )
+    monkeypatch.setattr(
+        job_shared, "active_agent_publications", lambda _key: tuple(queue)
+    )
+
+    first = publication_job.run_publication_job(work_budget_seconds=10)
+    assert first.errors == 0
+    assert first.standing == 0
+    assert _standing_rows() == []
+    [pending] = publication_standing.load_standing_alerts().values()
+    assert not pending.opened
+
+    failing["value"] = False
+    clock[0] += 7 * 60
+    recovered = publication_job.run_publication_job(work_budget_seconds=10)
+    assert recovered.errors == 0
+    assert recovered.standing == 0
+    assert recovered.standing_report == []
+    assert publication_standing.load_standing_alerts() == {}
+    assert _standing_rows(include_dismissed=True) == []
 
 
 def test_clean_pass_clears_without_a_new_unread_row(
@@ -232,21 +271,26 @@ def test_clean_pass_clears_without_a_new_unread_row(
         job_shared, "active_agent_publications", lambda _key: tuple(queue)
     )
 
-    first = publication_job.run_publication_job(work_budget_seconds=10)
-    assert first.errors == 1
+    summaries = []
+    for _ in range(3):
+        summaries.append(publication_job.run_publication_job(work_budget_seconds=10))
+        clock[0] += 1.0
+    assert summaries[-1].errors == 0
+    assert summaries[-1].standing_report == ["proj:opened:drain_error:attempt3"]
     assert len(_standing_rows()) == 1
 
     calls["fail"] = False
     # Advance past the backoff so the clean tick actually drains.
-    clock[0] += 61.0
+    clock[0] += 241.0
     second = publication_job.run_publication_job(work_budget_seconds=10)
     assert second.errors == 0
     assert second.diagnostics == []
     assert publication_standing.load_standing_alerts() == {}
-    # Cleared updates the row without creating a new unread row.
-    rows = _standing_rows()
+    # Cleared appends its note and dismisses the live row.
+    rows = _standing_rows(include_dismissed=True)
     assert len(rows) == 1
     assert rows[0].plus_one_count == 1
+    assert rows[0].dismissed
 
 
 def test_escalates_once_after_24h_then_stays_silent(
@@ -269,12 +313,17 @@ def test_escalates_once_after_24h_then_stays_silent(
     _run_one_project(monkeypatch, tmp_path, queue_items=(item,), drain=failing_drain)
 
     first = publication_job.run_publication_job(work_budget_seconds=10)
-    assert first.errors == 1
+    assert first.errors == 0
 
     clock[0] += 86_401.0
+    opened = publication_job.run_publication_job(work_budget_seconds=10)
+    assert opened.errors == 0
+    assert opened.standing_report == ["proj:opened:lock_busy:attempt2"]
+
+    clock[0] += 121.0
     escalated = publication_job.run_publication_job(work_budget_seconds=10)
-    assert escalated.errors == 1
-    assert escalated.standing_report == ["proj:escalated:lock_busy:attempt2"]
+    assert escalated.errors == 0
+    assert escalated.standing_report == ["proj:escalated:lock_busy:attempt3"]
     rows = _standing_rows()
     assert len(rows) == 1
     assert rows[0].plus_one_count == 1
@@ -329,7 +378,7 @@ def test_each_failure_kind_opens_its_own_standing_alert(
     expected_outcome: str,
 ) -> None:
     redirect_sase_home(monkeypatch, tmp_path / ".sase")
-    _freeze_clock(monkeypatch)
+    clock = _freeze_clock(monkeypatch)
     monkeypatch.setattr(
         job_run,
         "ring_publication_doorbell",
@@ -450,16 +499,20 @@ def test_each_failure_kind_opens_its_own_standing_alert(
 
             monkeypatch.setattr(refby_pub, "drain_referenced_by_requests", drain_refby)
 
-    summary = publication_job.run_publication_job(work_budget_seconds=10)
+    summaries = []
+    for _ in range(3):
+        clock[0] += 1.0
+        summaries.append(publication_job.run_publication_job(work_budget_seconds=10))
+    first_summary, _, summary = summaries
 
-    assert summary.errors == 1
+    assert summary.errors == 0
     assert len(summary.standing_report) == 1
     expected_owner = "*publisher*" if scenario == "heartbeat_write" else "proj"
     assert summary.standing_report[0].startswith(
-        f"{expected_owner}:opened:{expected_kind}"
+        f"{expected_owner}:opened:{expected_kind}:attempt3"
     )
     if scenario != "heartbeat_write":
-        assert summary.project_stats["proj"]["last_outcome"] == expected_outcome
+        assert first_summary.project_stats["proj"]["last_outcome"] == expected_outcome
     alerts = publication_standing.load_standing_alerts()
     if scenario == "heartbeat_write":
         assert len(alerts) == 1
@@ -471,6 +524,7 @@ def test_each_failure_kind_opens_its_own_standing_alert(
         [stored] = alerts.values()
         assert stored.project == "proj"
         assert stored.failure_kind == expected_kind
+    assert stored.opened
 
 
 def test_corrupt_store_fails_open_and_is_quarantined(
@@ -492,10 +546,89 @@ def test_corrupt_store_fails_open_and_is_quarantined(
 
     summary = publication_job.run_publication_job(work_budget_seconds=10)
 
-    assert summary.errors == 1
+    assert summary.errors == 0
     assert tuple(path.parent.glob("standing_alerts.json.corrupt-*"))
     alerts = publication_standing.load_standing_alerts()
     assert len(alerts) == 1
+
+
+def test_legacy_standing_store_rows_load_as_already_opened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    redirect_sase_home(monkeypatch, tmp_path / ".sase")
+    path = publication_standing._standing_alerts_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "schema_version": publication_standing.STANDING_ALERTS_SCHEMA_VERSION,
+                "alerts": {
+                    "proj\u0000sig": {
+                        "project": "proj",
+                        "signature": "sig",
+                        "failure_kind": "drain_error",
+                        "error_class": "other",
+                        "detail": "git push failed",
+                        "attempts": 4,
+                        "first_seen": 1_000.0,
+                        "last_seen": 1_300.0,
+                        "last_reported": 1_000.0,
+                        "escalated": False,
+                        "next_attempt_at": 1_360.0,
+                        "project_scoped": True,
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    [loaded] = publication_standing.load_standing_alerts().values()
+    assert loaded.opened
+    assert publication_standing.save_standing_alerts({("proj", "sig"): loaded})
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["alerts"]["proj\u0000sig"]["opened"] is True
+
+
+def test_clear_dismissal_failure_logs_once_and_fails_open(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from sase.notifications import store as notification_store
+
+    redirect_sase_home(monkeypatch, tmp_path / ".sase")
+    alert = publication_standing._StoredStandingAlert(
+        project="proj",
+        signature="sig",
+        failure_kind="drain_error",
+        error_class="other",
+        detail="git push failed",
+        attempts=3,
+        first_seen=1_000.0,
+        last_seen=1_020.0,
+        last_reported=1_020.0,
+        escalated=False,
+        next_attempt_at=1_260.0,
+        project_scoped=True,
+        opened=True,
+    )
+    publication_standing._upsert_alert_notification(
+        "proj", alert, "opened", "1970-01-01T00:16:40+00:00"
+    )
+
+    def fail_dismissal(_ids):
+        raise OSError("notification store unavailable")
+
+    monkeypatch.setattr(notification_store, "mark_many_dismissed", fail_dismissal)
+    caplog.set_level("WARNING", logger=publication_standing.log.name)
+    publication_standing._append_cleared_plus_one(
+        "proj", alert, "1970-01-01T00:17:00+00:00"
+    )
+
+    assert len(caplog.records) == 1
+    [row] = _standing_rows()
+    assert row.plus_one_count == 1
 
 
 def test_standing_chop_line_round_trips_through_the_summary_grammar() -> None:

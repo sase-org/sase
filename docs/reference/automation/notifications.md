@@ -20,6 +20,15 @@ live in `~/.sase/interaction_requests/<kind>/<request-id>/`; sase's TUI, mobile,
 Telegram, and typed CLI actions all resolve that same bundle. Sudo requests add a
 terminal-only approval path; see [Sudo Requests](sudo.md).
 
+### Agent Publication Alerts
+
+Repeated agent-publication failures first enter a quiet pending period. A standing alert
+opens after the same failure has lasted 15 minutes or reached three attempts. If it
+recovers before then, no notification row is created. When an opened alert recovers, its
+row receives a cleared note and is dismissed automatically. Opening, changing, and
+escalating these alerts appear in the publication job's summary but do not count as axe
+errors; failures to classify or decide an alert remain errors.
+
 ### Remote Attention
 
 When remote machines are enrolled, sase's TUI normal refresh polls their global pending

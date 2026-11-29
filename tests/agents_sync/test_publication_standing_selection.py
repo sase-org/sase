@@ -68,18 +68,12 @@ def test_failing_project_listing_reports_one_transition_then_clears(
         summary = publication_job.run_publication_job(work_budget_seconds=10)
         total_errors += summary.errors
         reported.extend(summary.standing_report)
-        assert summary.standing == 1
-        if tick == 0:
-            assert summary.diagnostics == [
-                "*publisher*: could not list enabled projects: "
-                "projects directory is unreadable"
-            ]
-        else:
-            assert summary.errors == 0, f"tick {tick} must stay silent"
-            assert summary.diagnostics == []
+        assert summary.standing == (1 if tick >= 2 else 0)
+        assert summary.errors == 0
+        assert summary.diagnostics == []
 
-    assert total_errors == 1
-    assert reported == ["*publisher*:opened:selection_error:attempt1"]
+    assert total_errors == 0
+    assert reported == ["*publisher*:opened:selection_error:attempt3"]
     [stored] = publication_standing.load_standing_alerts().values()
     assert stored.project == "*publisher*"
     assert stored.failure_kind == "selection_error"
@@ -94,11 +88,12 @@ def test_failing_project_listing_reports_one_transition_then_clears(
     assert publication_standing.load_standing_alerts() == {}
     rows = [
         row
-        for row in load_notifications()
+        for row in load_notifications(include_dismissed=True)
         if (row.dedup_key or "").startswith("agent-publication-standing:*publisher*")
     ]
     assert len(rows) == 1
     assert rows[0].plus_one_count == 1
+    assert rows[0].dismissed
 
 
 def test_failing_target_resolution_is_one_publisher_alert(
@@ -121,10 +116,11 @@ def test_failing_target_resolution_is_one_publisher_alert(
         clock[0] += 15.0
         errors.append(publication_job.run_publication_job().errors)
 
-    assert errors == [1, 0, 0, 0, 0]
+    assert errors == [0, 0, 0, 0, 0]
     [stored] = publication_standing.load_standing_alerts().values()
     assert stored.project == "*publisher*"
     assert stored.detail.startswith("could not resolve publication targets")
+    assert stored.opened
 
 
 def test_budget_deferred_selection_error_is_not_counted_every_tick(
@@ -166,8 +162,8 @@ def test_budget_deferred_selection_error_is_not_counted_every_tick(
     # The next processed pass records it through the standing decider.
     clock[0] += 15.0
     processed = publication_job.run_publication_job(work_budget_seconds=10)
-    assert processed.errors == 1
-    assert processed.standing_report == ["proj:opened:selection_error:attempt1"]
+    assert processed.errors == 0
+    assert processed.standing_report == []
 
     # Once tracked, skipped ticks stay quiet whether deferred or backing off.
     for _ in range(5):
@@ -176,6 +172,15 @@ def test_budget_deferred_selection_error_is_not_counted_every_tick(
         assert quiet.errors == 0
         assert quiet.diagnostics == []
         assert quiet.standing_report == []
+
+    # Two more processed observations cross the three-attempt threshold.
+    clock[0] += 15.0
+    second = publication_job.run_publication_job(work_budget_seconds=10)
+    assert second.standing_report == []
+    clock[0] += 15.0
+    third = publication_job.run_publication_job(work_budget_seconds=10)
+    assert third.errors == 0
+    assert third.standing_report == ["proj:opened:selection_error:attempt3"]
 
 
 def test_budget_deferred_project_in_backoff_is_not_rung(

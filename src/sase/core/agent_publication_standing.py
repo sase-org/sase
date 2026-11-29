@@ -1,10 +1,10 @@
 """Thin facade over the Rust publication standing-alert decider.
 
 The Rust core owns the transition policy (opened, changed, escalated once
-after 24 h, cleared, or none) and the capped exponential backoff for
-project-scoped failure kinds. Python owns observation building, the durable
-standing store in :mod:`sase.agents_sync.publication_standing`, and
-notifications.
+after 24 h, cleared, or none), the opening grace, and capped exponential
+backoff for project-scoped failure kinds. Python owns observation building,
+the durable standing store in :mod:`sase.agents_sync.publication_standing`,
+and notifications.
 """
 
 from __future__ import annotations
@@ -63,6 +63,8 @@ STANDING_KINDS = frozenset(
 STANDING_BACKOFF_INITIAL_SECONDS = 60.0
 STANDING_BACKOFF_MAX_SECONDS = 1800.0
 STANDING_ESCALATE_AFTER_SECONDS = 86400.0
+STANDING_OPEN_GRACE_SECONDS = 900.0
+STANDING_OPEN_AFTER_ATTEMPTS = 3
 
 
 @dataclass(frozen=True)
@@ -81,6 +83,7 @@ class StandingAlert:
     escalated: bool
     next_attempt_at: float
     project_scoped: bool
+    opened: bool
 
 
 @dataclass(frozen=True)
@@ -121,6 +124,7 @@ def _parse_alert(raw: Any) -> StandingAlert:
         escalated=require_bool(raw, "escalated"),
         next_attempt_at=float(raw["next_attempt_at"]),
         project_scoped=require_bool(raw, "project_scoped"),
+        opened=require_bool(raw, "opened"),
     )
     if alert.failure_kind not in STANDING_KINDS:
         raise RuntimeError(
@@ -186,6 +190,8 @@ __all__ = [
     "STANDING_KIND_SELECTION_ERROR",
     "STANDING_KIND_TARGET_UNAVAILABLE",
     "STANDING_KINDS",
+    "STANDING_OPEN_AFTER_ATTEMPTS",
+    "STANDING_OPEN_GRACE_SECONDS",
     "STANDING_TRANSITION_CHANGED",
     "STANDING_TRANSITION_CLEARED",
     "STANDING_TRANSITION_ESCALATED",
