@@ -13,6 +13,8 @@ from sase.agents_sync import (
     _publication_job_drain as job_drain,
     _publication_job_run as job_run,
     _publication_job_shared as job_shared,
+    _publication_standing_notifications as standing_notifications,
+    _publication_standing_store as standing_store,
     publication_doorbell,
     publication_job,
     publication_standing,
@@ -532,7 +534,7 @@ def test_corrupt_store_fails_open_and_is_quarantined(
 ) -> None:
     redirect_sase_home(monkeypatch, tmp_path / ".sase")
     _freeze_clock(monkeypatch)
-    path = publication_standing._standing_alerts_path()
+    path = standing_store._standing_alerts_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("not json at all", encoding="utf-8")
     item = publication_item("alice.athena.worker", "a" * 40, created_at=1)
@@ -556,7 +558,7 @@ def test_legacy_standing_store_rows_load_as_already_opened(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     redirect_sase_home(monkeypatch, tmp_path / ".sase")
-    path = publication_standing._standing_alerts_path()
+    path = standing_store._standing_alerts_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         json.dumps(
@@ -598,7 +600,7 @@ def test_clear_dismissal_failure_logs_once_and_fails_open(
     from sase.notifications import store as notification_store
 
     redirect_sase_home(monkeypatch, tmp_path / ".sase")
-    alert = publication_standing._StoredStandingAlert(
+    alert = standing_store.StoredStandingAlert(
         project="proj",
         signature="sig",
         failure_kind="drain_error",
@@ -613,7 +615,7 @@ def test_clear_dismissal_failure_logs_once_and_fails_open(
         project_scoped=True,
         opened=True,
     )
-    publication_standing._upsert_alert_notification(
+    standing_notifications._upsert_alert_notification(
         "proj", alert, "opened", "1970-01-01T00:16:40+00:00"
     )
 
@@ -621,8 +623,8 @@ def test_clear_dismissal_failure_logs_once_and_fails_open(
         raise OSError("notification store unavailable")
 
     monkeypatch.setattr(notification_store, "mark_many_dismissed", fail_dismissal)
-    caplog.set_level("WARNING", logger=publication_standing.log.name)
-    publication_standing._append_cleared_plus_one(
+    caplog.set_level("WARNING", logger=standing_notifications.log.name)
+    standing_notifications._append_cleared_plus_one(
         "proj", alert, "1970-01-01T00:17:00+00:00"
     )
 
