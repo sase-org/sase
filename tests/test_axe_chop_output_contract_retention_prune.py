@@ -83,6 +83,13 @@ __all__ = [
     "test_artifact_run_prune_busy_trash_lock_skips_notification",
     "test_artifact_run_prune_emits_noop_summary",
     "test_artifact_run_prune_notifies_when_protection_sources_are_unavailable",
+    "test_artifact_run_prune_other_blocked_reason_still_check_error",
+    "test_artifact_run_prune_pause_purge_blocked_stays_quiet",
+    "test_artifact_run_prune_pause_with_errors_still_check_error",
+    "test_artifact_run_prune_publish_failure_still_check_error",
+    "test_artifact_run_prune_purge_errors_still_check_error",
+    "test_artifact_run_prune_purge_exception_still_check_error",
+    "test_artifact_run_prune_purge_index_errors_still_check_error",
     "test_artifact_run_prune_preview_uses_configured_grace_days",
     "test_artifact_run_prune_preview_uses_project_unavailable_label",
     "test_artifact_run_prune_purges_before_plan_and_snapshot",
@@ -261,6 +268,152 @@ def test_artifact_run_prune_notifies_when_protection_sources_are_unavailable(
         kwargs["plus_one_note"] == "Still paused: 1 protection sources are unreadable."
     )
     result = json.loads(result_path.read_text(encoding="utf-8"))
+    assert result["status"] == "no_op"
+    assert result["reason"] == "protection_unavailable"
+
+
+def _run_prune_chop_with(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    *,
+    plan: AceRunRetentionPlan,
+    purge: Any,
+    publish: Any = None,
+) -> dict[str, Any]:
+    script = importlib.import_module("sase.scripts.sase_chop_artifact_run_prune")
+    result_path = tmp_path / "result.json"
+    context_path = write_output_contract_context(tmp_path, result_path)
+    monkeypatch.setattr(
+        script,
+        "collect_ace_run_retention_protections",
+        lambda **_kwargs: SimpleNamespace(),
+    )
+    monkeypatch.setattr(
+        script, "plan_ace_run_retention", lambda *_args, **_kwargs: plan
+    )
+    if isinstance(purge, Exception):
+
+        def _raise(*_args: Any, **_kwargs: Any) -> Any:
+            raise purge
+
+        monkeypatch.setattr(script, "purge_ace_run_trash", _raise)
+    else:
+        monkeypatch.setattr(
+            script, "purge_ace_run_trash", lambda *_args, **_kwargs: purge
+        )
+    if publish is not None:
+        monkeypatch.setattr(script, "publish_run_prune_preview", publish)
+    else:
+        _stub_publish_io(monkeypatch, tmp_path)
+        _capture_upsert(monkeypatch)
+
+    run_builtin_chop("artifact_run_prune", ["--context", str(context_path)])
+
+    return json.loads(result_path.read_text(encoding="utf-8"))
+
+
+def test_artifact_run_prune_pause_purge_blocked_stays_quiet(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    result = _run_prune_chop_with(
+        monkeypatch,
+        tmp_path,
+        plan=retention_plan(),
+        purge=retention_purge_result(blocked_reason="protection_unavailable"),
+    )
+
+    assert result["status"] == "no_op"
+    assert result["reason"] == "protection_unavailable"
+
+
+def test_artifact_run_prune_purge_errors_still_check_error(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    result = _run_prune_chop_with(
+        monkeypatch,
+        tmp_path,
+        plan=retention_plan(),
+        purge=retention_purge_result(errors=2),
+    )
+
+    assert result["status"] == "check_error"
+
+
+def test_artifact_run_prune_purge_index_errors_still_check_error(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    result = _run_prune_chop_with(
+        monkeypatch,
+        tmp_path,
+        plan=retention_plan(),
+        purge=retention_purge_result(index_errors=("batch0",)),
+    )
+
+    assert result["status"] == "check_error"
+
+
+def test_artifact_run_prune_other_blocked_reason_still_check_error(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    result = _run_prune_chop_with(
+        monkeypatch,
+        tmp_path,
+        plan=retention_plan(),
+        purge=retention_purge_result(blocked_reason="quarantine_failed"),
+    )
+
+    assert result["status"] == "check_error"
+
+
+def test_artifact_run_prune_purge_exception_still_check_error(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    result = _run_prune_chop_with(
+        monkeypatch,
+        tmp_path,
+        plan=retention_plan(sources_unavailable=("beads: unreadable",)),
+        purge=OSError("trash walk failed"),
+    )
+
+    assert result["status"] == "check_error"
+    assert result["reason"] == "protection_unavailable"
+
+
+def test_artifact_run_prune_publish_failure_still_check_error(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    def _raise(_plan: Any) -> Any:
+        raise OSError("notification store locked")
+
+    result = _run_prune_chop_with(
+        monkeypatch,
+        tmp_path,
+        plan=retention_plan(sources_unavailable=("beads: unreadable",)),
+        purge=retention_purge_result(),
+        publish=_raise,
+    )
+
+    assert result["status"] == "check_error"
+    assert result["reason"] == "protection_unavailable"
+
+
+def test_artifact_run_prune_pause_with_errors_still_check_error(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    result = _run_prune_chop_with(
+        monkeypatch,
+        tmp_path,
+        plan=retention_plan(sources_unavailable=("beads: unreadable",)),
+        purge=retention_purge_result(blocked_reason="protection_unavailable", errors=1),
+    )
+
     assert result["status"] == "check_error"
     assert result["reason"] == "protection_unavailable"
 

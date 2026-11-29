@@ -17,7 +17,10 @@ from sase.core.agent_artifact_run_retention import (
     plan_ace_run_retention,
 )
 from sase.core.agent_artifact_run_size_cache import AceRunSizeCache
-from sase.core.agent_artifact_run_trash import purge_ace_run_trash
+from sase.core.agent_artifact_run_trash import (
+    AceRunTrashPurgeResult,
+    purge_ace_run_trash,
+)
 from sase.core.time import local_now
 
 
@@ -95,14 +98,22 @@ def _run(runtime: BuiltinChopRuntime) -> ChopResultBuilder:
             f"artifact_run_prune protection source unavailable: {source}"
         )
 
+    publish_failed = False
+    publish_ok = False
     if not (purge and purge.blocked_reason == "busy"):
-        publish_run_prune_preview(plan)
+        try:
+            publish_run_prune_preview(plan)
+        except Exception as exc:  # noqa: BLE001 - a publish failure must fail the chop.
+            publish_failed = True
+            runtime.log.warning(f"artifact_run_prune preview publish failed: {exc}")
+        else:
+            publish_ok = True
     runtime.log.info(
         "artifact_run_prune progress: publish done in "
         f"{time.monotonic() - started:.1f}s"
     )
 
-    reason = _reason_for(plan)
+    reason = _reason_for(plan, purge_blocked=purge.blocked_reason if purge else None)
     if reason is None and purge and purge.blocked_reason == "busy":
         reason = "prune_in_progress"
     result = runtime.emit_summary(
@@ -119,14 +130,41 @@ def _run(runtime: BuiltinChopRuntime) -> ChopResultBuilder:
         },
         reason=reason,
     )
-    if plan.sources_unavailable or purge_failed:
+    if publish_failed:
+        result.status = "check_error"
+    elif publish_ok and _protection_pause_only(plan, purge):
+        # The pause is already announced by its own preview row; stay quiet.
+        result.status = "no_op"
+    elif plan.sources_unavailable or purge_failed:
         result.status = "check_error"
     return result
 
 
-def _reason_for(plan: AceRunRetentionPlan) -> str | None:
+def _protection_pause_only(
+    plan: AceRunRetentionPlan, purge: AceRunTrashPurgeResult | None
+) -> bool:
+    """Return whether the only problems are unavailable protection sources.
+
+    A purge blocked with ``blocked_reason == "protection_unavailable"`` counts
+    as the same pause; purge errors, index errors, a raised purge, and any
+    other blocked reason are real failures.
+    """
+    if purge is None:
+        return False
+    if purge.errors or purge.index_errors:
+        return False
+    if purge.blocked_reason not in (None, "protection_unavailable"):
+        return False
+    return bool(plan.sources_unavailable) or purge.blocked_reason == (
+        "protection_unavailable"
+    )
+
+
+def _reason_for(
+    plan: AceRunRetentionPlan, *, purge_blocked: str | None = None
+) -> str | None:
     counts = plan.counts
-    if plan.sources_unavailable:
+    if plan.sources_unavailable or purge_blocked == "protection_unavailable":
         return "protection_unavailable"
     if not counts.selected and not counts.empty_out_of_range_shards:
         return "nothing_reclaimable"

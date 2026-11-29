@@ -366,10 +366,12 @@ job crashing. Each selected run's size is measured once and reused from the job'
 `artifact_run_prune_sizes.json` while the run directory's inode and mtime are unchanged.
 The summary reports `candidates`, `selected` run directories, `empty_shards` outside
 sase's TUI startup watch window, reclaimable `bytes`, `protected`, and `unavailable`
-protection sources; any unavailable source turns the run into `check_error`. When the
-preview finds protection problems, empty shards, or a run selection worth a nudge, the
-job writes a review snapshot and upserts an actionable Axe `ViewReport` notification. A
-run selection is worth a nudge only when its reclaimable bytes reach
+protection sources; an unavailable source pauses pruning with reason
+`protection_unavailable` (a `no_op` once its paused preview row is published, a
+`check_error` when the publish itself fails). When the preview finds protection
+problems, empty shards, or a run selection worth a nudge, the job writes a review
+snapshot and upserts an actionable Axe `ViewReport` notification. A run selection is
+worth a nudge only when its reclaimable bytes reach
 `artifacts.retention.run_prune_notify_min_bytes` (default 1 GiB) or the runs' filesystem
 is under the same managed disk-pressure thresholds as the `disk_pressure` job; a smaller
 selection on a roomy disk retires any live preview instead. The notification is
@@ -383,7 +385,12 @@ re-check that republishes the preview (`sase artifact prune-runs --publish-previ
 Protections are re-verified before every move, and unattended apply paths still refuse.
 The hourly job permanently purges batches after the configured
 `artifacts.retention.trash_grace_days` period; runs that gain a protection reference are
-restored instead.
+restored instead. When the only problems are unreadable protection sources, and/or a
+trash purge blocked with `protection_unavailable`, the run ends `no_op` with reason
+`protection_unavailable` once its paused preview row is published, so the pause is
+announced only by that row instead of also paging through the hourly error digest. A
+purge with errors or index errors, any other blocked reason, a raised purge, or a failed
+publish still ends `check_error`.
 
 The review panel shows the snapshot age, selected run count and bytes, protected count,
 retained month window, and project totals. A preview older than 24 hours is marked
