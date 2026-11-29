@@ -154,6 +154,11 @@ def notify_axe_error_digest(record: dict) -> None:
 
     *record* is a pending digest record from
     :func:`sase.axe.state.rotate_error_interval`.
+
+    The digest file is written every interval. A sase-core decider then
+    compares this interval's ``(routine, job, signature)`` causes against
+    the standing memory: only new causes open a fresh priority row, while
+    an unchanged interval +1s the standing row instead of paging again.
     """
     from sase.axe.error_digest import (
         digest_dedup_key,
@@ -185,9 +190,10 @@ def notify_axe_error_digest(record: dict) -> None:
         else None
     )
     note = digest_notification_note(payload)
+    now = datetime.now(get_timezone()).isoformat()
     n = Notification(
         id=str(uuid4()),
-        timestamp=datetime.now(get_timezone()).isoformat(),
+        timestamp=now,
         sender="axe",
         notes=[note],
         files=[str(digest_file)],
@@ -195,6 +201,10 @@ def notify_axe_error_digest(record: dict) -> None:
         action_data={"error_report_path": str(digest_file)},
         dedup_key=dedup_key,
     )
+    if dedup_key and _notify_axe_error_digest_standing(
+        payload, n, note=note, now=now, dedup_key=dedup_key
+    ):
+        return
     if dedup_key:
         try:
             already = any(
@@ -208,6 +218,119 @@ def notify_axe_error_digest(record: dict) -> None:
         upsert_notification(n, plus_one_note=note)
         return
     append_notification(n)
+
+
+def _notify_axe_error_digest_standing(
+    payload: dict,
+    n: Notification,
+    *,
+    note: str,
+    now: str,
+    dedup_key: str,
+) -> bool:
+    """Route one digest interval through the standing-cause decider.
+
+    Returns ``True`` when the standing path handled the interval (open or
+    repeat), ``False`` when the caller should fall back to today's create
+    path — an unreadable state file or a decider/binding error fails
+    toward notifying. A repeat +1s the standing row: it appends nothing to
+    a dismissed row and never resurfaces.
+    """
+    import logging
+
+    from sase.axe.error_digest_standing import (
+        groups_for_decider,
+        load_standing_state,
+        most_recent_dedup_key,
+        open_note_for,
+        repeat_note_for,
+        save_standing_state,
+    )
+    from sase.core.axe_error_standing import (
+        STANDING_ACTION_OPEN,
+        decide_digest_standing,
+    )
+    from sase.notifications.store import append_notification_plus_one
+
+    logger = logging.getLogger(__name__)
+    try:
+        state = load_standing_state()
+        if state is None:
+            return False
+        if state.get("last_interval_id") == payload.get("interval_id"):
+            return True
+        prior = state.get("records")
+        if not isinstance(prior, list):
+            return False
+        decision = decide_digest_standing(
+            groups_for_decider(payload),
+            [dict(record) for record in prior if isinstance(record, dict)],
+            now=now,
+            new_dedup_key=dedup_key,
+        )
+    except Exception as exc:  # noqa: BLE001 - fail toward notifying
+        logger.warning("Error-digest standing decider fell back: %s", exc)
+        return False
+    if decision.action == STANDING_ACTION_OPEN:
+        interval_groups = payload.get("groups")
+        total_causes = (
+            len(interval_groups)
+            if isinstance(interval_groups, list)
+            else len(decision.new_causes) + len(decision.repeating)
+        )
+        open_note = open_note_for(
+            note,
+            new_count=len(decision.new_causes),
+            total_causes=total_causes,
+        )
+        opened = Notification(
+            id=n.id,
+            timestamp=n.timestamp,
+            sender=n.sender,
+            notes=[open_note],
+            files=list(n.files),
+            action=n.action,
+            action_data=dict(n.action_data),
+            tags=list(n.tags),
+            dedup_key=n.dedup_key,
+        )
+        try:
+            already = any(
+                row.sender == "axe" and row.dedup_key == dedup_key
+                for row in load_notifications(include_dismissed=True)
+            )
+        except Exception:  # noqa: BLE001 - fail open and upsert
+            already = False
+        if not already:
+            upsert_notification(opened, plus_one_note=open_note)
+        save_standing_state(
+            [dict(record) for record in decision.next_state],
+            payload.get("interval_id")
+            if isinstance(payload.get("interval_id"), str)
+            else None,
+        )
+        return True
+    target = most_recent_dedup_key(
+        [dict(record) for record in prior if isinstance(record, dict)],
+        list(decision.repeating),
+    )
+    if target is not None:
+        try:
+            append_notification_plus_one(
+                note=repeat_note_for(payload),
+                sender="axe",
+                timestamp=now,
+                dedup_key=target,
+            )
+        except Exception as exc:  # noqa: BLE001 - a repeat never pages
+            logger.warning("Error-digest standing +1 fell back: %s", exc)
+    save_standing_state(
+        [dict(record) for record in decision.next_state],
+        payload.get("interval_id")
+        if isinstance(payload.get("interval_id"), str)
+        else None,
+    )
+    return True
 
 
 def _format_duration(seconds: float) -> str:

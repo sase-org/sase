@@ -76,11 +76,19 @@ corrupt file set aside make the total `≥N` and name that count. Each cause get
 existing traceback and subprocess-output rendering. The notification note is
 `312 errors from 7 causes since 14:02` and still uses `ViewErrorReport` with
 `error_report_path`. A crash after snapshot and before notify re-sends the pending
-interval exactly once, keyed by interval id. The job prunes digest files older than 30
-days, always keeping the newest 50, at most once per day. Missing digest files already
-degrade gracefully in ViewErrorReport and mobile attachments. Silent, missing,
-unreadable, malformed, and truncated output are called out explicitly instead of being
-reported as a Python traceback.
+interval exactly once, keyed by interval id. A sase-core decider then tracks each
+`(routine, job, signature)` cause across intervals in
+`~/.sase/axe/error_digest_standing.json`: only new causes open a fresh priority row (the
+note marks how many causes are new), while an unchanged interval `+1`s the most recently
+announced standing row with a "still failing" note naming the new digest file. A `+1`
+never resurfaces and appends nothing to a dismissed row, so dismissal holds until the
+cause returns after 3 quiet hours — and a cause that keeps failing re-opens one fresh
+row per 24 hours even after a dismissal. An unreadable state file or decider error falls
+back to today's create path. The job prunes digest files older than 30 days, always
+keeping the newest 50, at most once per day. Missing digest files already degrade
+gracefully in ViewErrorReport and mobile attachments. Silent, missing, unreadable,
+malformed, and truncated output are called out explicitly instead of being reported as a
+Python traceback.
 
 The `notification_store_compact` job bounds `~/.sase/notifications/notifications.jsonl`
 when the live file reaches 4 MiB or holds at least 1,000 dismissed, unsnoozed rows. It
