@@ -1579,7 +1579,10 @@ axe:
             SASE-managed project with no SDD store record on this machine (registered, never launched here) gets the
             connect-only step its first agent launch would run, because artifact-run retention needs its beads and
             plans sidecars as protection sources. At most one project connects per tick, only while 60 s of the work
-            budget remain; a failed connect backs off exponentially without changing the job's status.
+            budget remain; a failed connect backs off exponentially without changing the job's status. A connect that
+            fails because a required sidecar repo does not exist raises one standing notification per project naming
+            `sase repo init` as the remedy; a role that stays skipped (dirty, diverged, and so on) for six hours
+            raises one standing row for that clone. Both rows dismiss when the connect or sync recovers.
     publication:
       description: |-
         Drain durable agent publication work in the background

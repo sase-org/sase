@@ -67,6 +67,34 @@ class SddMaterializationError(RuntimeError):
     """Raised when provider-owned separate-repo storage cannot be materialized."""
 
 
+class SddSidecarRepoMissingError(SddMaterializationError):
+    """Raised when a required sidecar repository is authoritatively not found.
+
+    Carries the provider, missing repo, role, and project root so callers can
+    persist a typed ``repo_missing`` reason. ``unavailable`` and invalid
+    preflight results stay plain :class:`SddMaterializationError`.
+    """
+
+    def __init__(
+        self,
+        *,
+        provider: str,
+        repo: str,
+        role: str,
+        project_root: str | Path,
+        missing: tuple[tuple[str, str], ...] | None = None,
+    ) -> None:
+        self.provider = provider
+        self.repo = repo
+        self.role = role
+        self.project_root = Path(project_root)
+        self.missing = missing if missing is not None else ((role, repo),)
+        super().__init__(
+            f"{provider} sidecar repository {repo} does not exist; "
+            f"run `sase repo init` in {self.project_root} to create it"
+        )
+
+
 class SddIntegrationError(SddMaterializationError):
     """Raised when an existing sidecar clone fails remote integration."""
 

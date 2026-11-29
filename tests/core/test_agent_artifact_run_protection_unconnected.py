@@ -8,7 +8,7 @@ keeps the bare ``<project>:<role>`` label.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -25,6 +25,7 @@ from sase.core.agent_artifact_run_retention import (
     plan_ace_run_retention,
 )
 from sase.core.agent_artifact_run_trash_ops import purge_ace_run_trash
+from sase.core._sidecar_protection_label import unavailable_sidecar_label
 from sase.sdd.store import write_sdd_store_record
 from tests.main.repo_init_handler_helpers import _mark_managed_project
 
@@ -122,6 +123,47 @@ def test_managed_unconnected_project_still_blocks_both_roles(
     assert snapshot.sources_unavailable == (
         "proj:beads (sidecars not connected on this machine)",
         "proj:plans (sidecars not connected on this machine)",
+    )
+
+
+def test_repo_missing_connect_reason_names_init_remedy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sase._sidecar_auto_sync_schedule import (
+        ScheduleEntry,
+        connect_schedule_key,
+        write_schedule_state,
+    )
+
+    primary = tmp_path / "primary"
+    primary.mkdir()
+    _mark_managed_project(primary)
+    schedule_path = tmp_path / "sidecar_auto_sync_schedule.json"
+    now = datetime(2026, 11, 29, 12, tzinfo=UTC)
+    write_schedule_state(
+        schedule_path,
+        {
+            connect_schedule_key("proj"): ScheduleEntry(
+                failures=2,
+                next_attempt_at=now,
+                last_reason="repo_missing",
+                missing_repos=("acme/widget--beads",),
+                missing_roles=("beads",),
+                project_root=str(primary),
+            )
+        },
+    )
+    monkeypatch.setattr(
+        "sase._sidecar_auto_sync_schedule._sidecar_auto_sync_schedule_path",
+        lambda _state_dir=None: schedule_path,
+    )
+
+    label = unavailable_sidecar_label(
+        "proj", "beads", _record("proj", primary, kind="primary")
+    )
+    assert label == (
+        f"proj:beads (sidecar repo acme/widget--beads does not exist; "
+        f"run `sase repo init` in {primary})"
     )
 
 

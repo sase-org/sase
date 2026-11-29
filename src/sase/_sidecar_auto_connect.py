@@ -36,12 +36,18 @@ from pathlib import Path
 import time
 from typing import Literal, Protocol
 
+from sase._sidecar_auto_sync_schedule import connect_schedule_key
 from sase.chops.sdk import ChopLogger
 from sase.core.project_lifecycle_wire import ProjectRecordWire
-from sase.sdd.store import auto_connect_sdd_store, sdd_store_connected
+from sase.sdd.store import (
+    SddSidecarRepoMissingError,
+    auto_connect_sdd_store,
+    sdd_store_connected,
+)
 
 __all__ = [
     "CONNECT_MIN_REMAINING_SECONDS",
+    "ConnectFailure",
     "ConnectLegResult",
     "run_connect_leg",
 ]
@@ -49,7 +55,6 @@ __all__ = [
 #: A connect clones whole sidecar repositories, so it only starts while this
 #: much of the chop's work budget remains.
 CONNECT_MIN_REMAINING_SECONDS = 60.0
-_CONNECT_SCHEDULE_SUFFIX = ":__connect__"
 
 _ConnectStatus = Literal["connected", "not_applicable", "failed"]
 
@@ -57,6 +62,18 @@ _ConnectStatus = Literal["connected", "not_applicable", "failed"]
 class _ScheduledEntry(Protocol):
     @property
     def next_attempt_at(self) -> datetime: ...
+
+
+@dataclass(frozen=True)
+class ConnectFailure:
+    """Typed outcome of one failed connect attempt."""
+
+    project_key: str
+    primary: str
+    reason: Literal["repo_missing", "failed"]
+    last_error: str
+    missing_repos: tuple[str, ...] = ()
+    missing_roles: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -71,12 +88,8 @@ class ConnectLegResult:
     pending_keys: frozenset[str] = frozenset()
     #: Whether this pass changed the shared schedule state.
     state_changed: bool = False
-
-
-def _connect_schedule_key(project_key: str) -> str:
-    """Return the schedule-state key for *project_key*'s connect attempts."""
-
-    return f"{project_key}{_CONNECT_SCHEDULE_SUFFIX}"
+    last_failure: ConnectFailure | None = None
+    recovered_keys: frozenset[str] = frozenset()
 
 
 def _unconnected_candidates(
@@ -109,7 +122,9 @@ def _forward_captured_stderr(
             log.warning(f"[sidecar_auto_sync] Connect {project_key}: {line.strip()}")
 
 
-def _connect_project(log: ChopLogger, project_key: str, primary: str) -> _ConnectStatus:
+def _connect_project(
+    log: ChopLogger, project_key: str, primary: str
+) -> tuple[_ConnectStatus, ConnectFailure | None]:
     """Run the first-launch connect step for one project, logging the outcome."""
 
     # auto_connect_sdd_store prints its missing-agents-sidecar warning to
@@ -120,18 +135,43 @@ def _connect_project(log: ChopLogger, project_key: str, primary: str) -> _Connec
             # Workspace 1 is the primary, as in auto_connect_sdd_store's own
             # internal calls.
             connected = auto_connect_sdd_store(primary, 1)
+    except SddSidecarRepoMissingError as exc:
+        _forward_captured_stderr(log, project_key, captured)
+        log.warning(
+            f"[sidecar_auto_sync] Failed to connect SDD sidecars for "
+            f"{project_key}: {exc}"
+        )
+        return (
+            "failed",
+            ConnectFailure(
+                project_key=project_key,
+                primary=primary,
+                reason="repo_missing",
+                last_error=str(exc),
+                missing_repos=tuple(repo for _role, repo in exc.missing),
+                missing_roles=tuple(role for role, _repo in exc.missing),
+            ),
+        )
     except Exception as exc:  # noqa: BLE001 - one project never stalls the chop.
         _forward_captured_stderr(log, project_key, captured)
         log.warning(
             f"[sidecar_auto_sync] Failed to connect SDD sidecars for "
             f"{project_key}: {exc}"
         )
-        return "failed"
+        return (
+            "failed",
+            ConnectFailure(
+                project_key=project_key,
+                primary=primary,
+                reason="failed",
+                last_error=str(exc),
+            ),
+        )
     _forward_captured_stderr(log, project_key, captured)
     if not connected:
-        return "not_applicable"
+        return "not_applicable", None
     log.info(f"[sidecar_auto_sync] Connected existing SDD sidecars for {project_key}")
-    return "connected"
+    return "connected", None
 
 
 def run_connect_leg[EntryT: _ScheduledEntry](
@@ -154,12 +194,14 @@ def run_connect_leg[EntryT: _ScheduledEntry](
     """
 
     candidates = _unconnected_candidates(records)
-    pending = {_connect_schedule_key(project_key) for project_key, _ in candidates}
+    pending = {connect_schedule_key(project_key) for project_key, _ in candidates}
     connected = failed = deferred = 0
     state_changed = False
+    last_failure: ConnectFailure | None = None
+    recovered: set[str] = set()
 
     for project_key, primary in candidates:
-        key = _connect_schedule_key(project_key)
+        key = connect_schedule_key(project_key)
         entry = schedule_state.get(key)
         if entry is not None and now < entry.next_attempt_at:
             continue
@@ -167,16 +209,18 @@ def run_connect_leg[EntryT: _ScheduledEntry](
             deferred += 1
             break
 
-        status = _connect_project(log, project_key, primary)
+        status, failure = _connect_project(log, project_key, primary)
         state_changed = True
         if status == "connected":
             connected += 1
             schedule_state.pop(key, None)
             pending.discard(key)
+            recovered.add(key)
             break
         if status == "failed":
             failed += 1
             schedule_state[key] = backoff_entry(entry)
+            last_failure = failure
             break
         schedule_state[key] = backstop_entry()
 
@@ -186,4 +230,6 @@ def run_connect_leg[EntryT: _ScheduledEntry](
         deferred=deferred,
         pending_keys=frozenset(pending),
         state_changed=state_changed,
+        last_failure=last_failure,
+        recovered_keys=frozenset(recovered),
     )

@@ -190,7 +190,9 @@ project per tick (see the
 The backstop matters because artifact-run retention needs every enabled sase-managed
 project's beads and plans sidecars as protection sources. Until they are connected,
 retention reports `<project>:<role> (sidecars not connected on this machine)` as an
-unavailable source and refuses to purge. An unconnected project that is definitively not
+unavailable source and refuses to purge, unless the connect leg has already recorded
+that the sidecar repositories do not exist remotely — then the label names the missing
+repo and `sase repo init` as the remedy. An unconnected project that is definitively not
 sase-managed has no required sidecar sources, so retention does not wait on it. An
 unreadable `sase.yml` or store record still fails closed.
 

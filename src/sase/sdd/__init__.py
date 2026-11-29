@@ -58,6 +58,10 @@ _LAZY_EXPORTS = {
         "sase.sdd.store",
         "SddMaterializationError",
     ),
+    "SddSidecarRepoMissingError": (
+        "sase.sdd.store",
+        "SddSidecarRepoMissingError",
+    ),
     "create_and_materialize_sdd_store": (
         "sase.sdd.store",
         "create_and_materialize_sdd_store",
@@ -109,6 +113,7 @@ __all__ = [
     "SddStore",
     "SddStoreRecord",
     "SddMaterializationError",
+    "SddSidecarRepoMissingError",
     "create_and_materialize_sdd_store",
     "delete_sdd_store_record",
     "ensure_workspace_sdd_clone",
@@ -148,6 +153,7 @@ if TYPE_CHECKING:
         SddInitOutcome,
         SddMaterializationError,
         SddSidecar,
+        SddSidecarRepoMissingError,
         SddStore,
         SddStoreRecord,
         create_and_materialize_sdd_store,

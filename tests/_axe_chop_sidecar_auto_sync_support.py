@@ -62,6 +62,7 @@ def make_project(
         workspace_dir=str(workspace_dir),
         project_name=name,
         project_file=str(project_file),
+        display_name=name,
     )
 
 
@@ -74,6 +75,7 @@ def configure_sidecar_sync(
     hinted_by_project: dict[str, tuple[str, ...]] | None = None,
     live_bead_wait_projects: frozenset[str] = frozenset(),
     bead_refresh_mode: str = "background",
+    enable_alerts: bool = False,
 ) -> None:
     monkeypatch.setattr(sidecar_sync_chop, "sase_projects_dir", lambda: tmp_path)
     monkeypatch.setattr(
@@ -112,6 +114,12 @@ def configure_sidecar_sync(
     monkeypatch.setattr(
         sidecar_sync_chop, "run_connect_leg", lambda *a, **k: ConnectLegResult()
     )
+    # Standing alerts write the notification store; dedicated tests pass
+    # ``enable_alerts=True`` after redirecting SASE_HOME.
+    if not enable_alerts:
+        monkeypatch.setattr(
+            sidecar_sync_chop, "_reconcile_alerts", lambda *a, **k: None
+        )
 
 
 def enable_connect_leg(

@@ -91,12 +91,28 @@ connect-only step a first launch performs (see
 The leg connects at most one project per tick. It starts a connect only while at least
 60 seconds of the job's 90-second work budget remain, and otherwise counts the project
 as `deferred`. A connect that fails, for example because a required sidecar does not
-exist remotely yet, backs off exponentially up to 30 minutes. An unmanaged or
+exist remotely yet, backs off exponentially up to 30 minutes and records a typed
+`repo_missing` or `failed` reason on the schedule entry. An unmanaged or
 non-remote-backed project is rechecked every 5 minutes. The summary counts `connected`
 and `connect_failed`. A connect failure does not change the job's status, because
 `artifact_run_prune` already reports the resulting protection gap. Retention does not
 wait on unmanaged projects: a project that is definitively not sase-managed has no
 required sidecar sources.
+
+While `repo_missing` persists, the job opens one standing `sidecar-auto-sync`
+notification per project. The notes name the missing repositories and the remedy: run
+`sase repo init` in the primary from a terminal, or `sase project disable <name>` to
+stop using the project on this machine. Repeats +1 only when the missing set changes and
+never resurface. A successful connect, or the project leaving the enabled and managed
+set, dismisses the row. Retention's unavailable-source label uses the same persisted
+reason:
+`<project>:<role> (sidecar repo <repo> does not exist; run sase repo init in <root>)`.
+
+A `{project}:{role}` target that stays skipped (`dirty`, `diverged`, `detached`, and so
+on) for at least six hours opens one standing row for that role. The notes name the
+status, the clone path, up to ten dirty paths from a read-only `git status --porcelain`
+when the status is `dirty`, and a remedy. Machine auto-sync never commits, cleans, or
+resets a primary-nested sidecar. The next successful sync dismisses the row.
 
 `bead_claim_checks` and `wait_checks` both ship with an `fs` trigger watching the
 per-project completion pulse

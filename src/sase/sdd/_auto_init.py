@@ -12,6 +12,7 @@ from sase.sdd._store_types import (
     SDD_STORAGE_SEPARATE_REPO,
     SDD_STORAGE_SIDECAR_REPOS,
     SddMaterializationError,
+    SddSidecarRepoMissingError,
 )
 
 __all__ = ["auto_connect_sdd_store"]
@@ -76,6 +77,8 @@ def auto_connect_sdd_store(workspace_dir: str | Path, workspace_num: int) -> boo
             )
 
     selected_roles = {spec.role for spec in specs}
+    missing: list[tuple[str, str]] = []
+    missing_provider = ""
     for role, preflight in preflights.items():
         if preflight.status != "not_found":
             continue
@@ -88,9 +91,17 @@ def auto_connect_sdd_store(workspace_dir: str | Path, workspace_num: int) -> boo
                 file=sys.stderr,
             )
             continue
-        raise SddMaterializationError(
-            f"{preflight.provider} sidecar repository {preflight.repo} does "
-            f"not exist; run `sase repo init` in {project_root} to create it"
+        if not missing:
+            missing_provider = preflight.provider
+        missing.append((role, preflight.repo))
+    if missing:
+        role, repo = missing[0]
+        raise SddSidecarRepoMissingError(
+            provider=missing_provider,
+            repo=repo,
+            role=role,
+            project_root=project_root,
+            missing=tuple(missing),
         )
 
     selected_specs = tuple(spec for spec in specs if spec.role in selected_roles)

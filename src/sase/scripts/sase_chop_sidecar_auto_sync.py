@@ -27,19 +27,26 @@ Artifact-run retention needs those sidecars as protection sources.
 
 from __future__ import annotations
 
-import json
-import os
-import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from sase._sidecar_auto_connect import ConnectLegResult, run_connect_leg
+from sase._sidecar_alerts import dirty_porcelain_paths, reconcile_sidecar_alerts
+from sase._sidecar_auto_connect import ConnectFailure, ConnectLegResult, run_connect_leg
 from sase._sidecar_auto_sync import (
     SidecarSyncResult,
     auto_sync_roles,
     sync_primary_sidecar_role,
+)
+from sase._sidecar_auto_sync_schedule import (
+    BACKOFF_STATE_FILENAME,
+    ROLE_STREAK_SECONDS,
+    ScheduleEntry,
+    bound_last_error,
+    connect_schedule_key,
+    read_schedule_state,
+    write_schedule_state,
 )
 from sase._sidecar_sync_hints import (
     clear_sidecar_sync_hint,
@@ -60,7 +67,7 @@ from sase.sdd._store_maintenance import (
 )
 from sase.sdd._store_types import BEADS_SIDECAR_ROLE
 
-_BACKOFF_STATE_FILENAME = "sidecar_auto_sync_schedule.json"
+_BACKOFF_STATE_FILENAME = BACKOFF_STATE_FILENAME
 # Keep in sync with the ``sidecar_auto_sync`` chop timeout in default_config.yml.
 # The chop is SIGKILLed at that deadline, so every sync this run attempts has
 # to fit inside it; the whole pass declines once it has spent the work budget.
@@ -70,12 +77,7 @@ _MAX_BACKOFF_SECONDS = 30 * 60
 # A role with no pending hint is only re-checked this often, so scanning
 # every enabled project each tick stays cheap even at fleet scale.
 _BACKSTOP_INTERVAL_SECONDS = 5 * 60
-
-
-@dataclass(frozen=True)
-class _ScheduleEntry:
-    failures: int
-    next_attempt_at: datetime
+_ScheduleEntry = ScheduleEntry
 
 
 @dataclass(frozen=True)
@@ -96,69 +98,12 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-def _parse_datetime(value: object) -> datetime | None:
-    if not isinstance(value, str):
-        return None
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=UTC)
-    return parsed.astimezone(UTC)
-
-
 def _read_schedule_state(path: Path) -> dict[str, _ScheduleEntry]:
-    try:
-        with path.open(encoding="utf-8") as stream:
-            payload = json.load(stream)
-    except (json.JSONDecodeError, OSError):
-        return {}
-    if not isinstance(payload, dict):
-        return {}
-
-    state: dict[str, _ScheduleEntry] = {}
-    for key, raw_entry in payload.items():
-        if not isinstance(key, str) or not isinstance(raw_entry, dict):
-            continue
-        failures = raw_entry.get("failures")
-        next_attempt_at = _parse_datetime(raw_entry.get("next_attempt_at"))
-        if (
-            not isinstance(failures, int)
-            or isinstance(failures, bool)
-            or failures < 0
-            or next_attempt_at is None
-        ):
-            continue
-        state[key] = _ScheduleEntry(failures=failures, next_attempt_at=next_attempt_at)
-    return state
+    return read_schedule_state(path)
 
 
 def _write_schedule_state(path: Path, state: dict[str, _ScheduleEntry]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {
-        key: {
-            "failures": entry.failures,
-            "next_attempt_at": entry.next_attempt_at.isoformat(),
-        }
-        for key, entry in sorted(state.items())
-    }
-    fd, temporary_path = tempfile.mkstemp(
-        dir=path.parent,
-        prefix=f".{path.name}.",
-        suffix=".tmp",
-    )
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            json.dump(payload, stream, indent=2)
-            stream.write("\n")
-        os.replace(temporary_path, path)
-    except BaseException:
-        try:
-            os.unlink(temporary_path)
-        except OSError:
-            pass
-        raise
+    write_schedule_state(path, state)
 
 
 def _persist_schedule_state(
@@ -174,8 +119,26 @@ def _persist_schedule_state(
         )
 
 
+def _first_failed_at(previous: _ScheduleEntry | None, *, now: datetime) -> datetime:
+    if previous is not None and previous.first_failed_at is not None:
+        return previous.first_failed_at
+    if previous is not None and previous.failures > 0:
+        return now - timedelta(seconds=ROLE_STREAK_SECONDS)
+    return now
+
+
 def _next_backoff_entry(
-    previous: _ScheduleEntry | None, *, now: datetime
+    previous: _ScheduleEntry | None,
+    *,
+    now: datetime,
+    last_reason: str | None = None,
+    last_error: str | None = None,
+    missing_repos: tuple[str, ...] = (),
+    missing_roles: tuple[str, ...] = (),
+    last_status: str | None = None,
+    clone_dir: str | None = None,
+    dirty_paths: tuple[str, ...] = (),
+    project_root: str | None = None,
 ) -> _ScheduleEntry:
     failures = (previous.failures if previous is not None else 0) + 1
     exponent = min(failures, 5)
@@ -186,6 +149,22 @@ def _next_backoff_entry(
     return _ScheduleEntry(
         failures=failures,
         next_attempt_at=now + timedelta(seconds=delay_seconds),
+        last_reason=last_reason,
+        last_error=last_error,
+        missing_repos=missing_repos,
+        missing_roles=missing_roles,
+        first_failed_at=_first_failed_at(previous, now=now),
+        last_status=last_status,
+        clone_dir=clone_dir,
+        dirty_paths=dirty_paths,
+        project_root=project_root,
+        announced_missing_repos=(
+            previous.announced_missing_repos if previous is not None else None
+        ),
+        announced_status=previous.announced_status if previous is not None else None,
+        announced_dirty_paths=(
+            previous.announced_dirty_paths if previous is not None else None
+        ),
     )
 
 
@@ -194,6 +173,59 @@ def _next_backstop_entry(*, now: datetime) -> _ScheduleEntry:
         failures=0,
         next_attempt_at=now + timedelta(seconds=_BACKSTOP_INTERVAL_SECONDS),
     )
+
+
+def _enrich_connect_failure(
+    schedule_state: dict[str, _ScheduleEntry],
+    failure: ConnectFailure,
+    *,
+    now: datetime,
+) -> None:
+    key = connect_schedule_key(failure.project_key)
+    entry = schedule_state.get(key)
+    if entry is None:
+        return
+    schedule_state[key] = replace(
+        entry,
+        last_reason=failure.reason,
+        last_error=bound_last_error(failure.last_error),
+        missing_repos=failure.missing_repos,
+        missing_roles=failure.missing_roles,
+        first_failed_at=entry.first_failed_at or now,
+        project_root=failure.primary,
+    )
+
+
+def _project_labels(records: list[ProjectRecordWire]) -> dict[str, str]:
+    labels: dict[str, str] = {}
+    for record in records:
+        name = getattr(record, "project_name", "") or ""
+        if not name:
+            continue
+        display = getattr(record, "display_name", None)
+        labels[name] = display or name
+    return labels
+
+
+def _reconcile_alerts(
+    runtime: BuiltinChopRuntime,
+    state_path: Path,
+    schedule_state: dict[str, _ScheduleEntry],
+    records: list[ProjectRecordWire],
+    *,
+    now: datetime,
+) -> None:
+    try:
+        changed = reconcile_sidecar_alerts(
+            schedule_state,
+            now=now,
+            project_labels=_project_labels(records),
+        )
+    except Exception as exc:  # noqa: BLE001 - alerts cannot fail the chop.
+        runtime.log.warning(f"[sidecar_auto_sync] Sidecar alerts failed: {exc}")
+        return
+    if changed:
+        _persist_schedule_state(runtime, state_path, schedule_state)
 
 
 def _enabled_project_records() -> list[ProjectRecordWire]:
@@ -478,6 +510,8 @@ def _run(runtime: BuiltinChopRuntime) -> ChopResultBuilder:
         backstop_entry=lambda: _next_backstop_entry(now=now),
         log=runtime.log,
     )
+    if connect.last_failure is not None:
+        _enrich_connect_failure(schedule_state, connect.last_failure, now=now)
     live_keys = {target.schedule_key for target in targets} | connect.pending_keys
     stale_keys = [key for key in schedule_state if key not in live_keys]
     for stale_key in stale_keys:
@@ -486,6 +520,7 @@ def _run(runtime: BuiltinChopRuntime) -> ChopResultBuilder:
         _persist_schedule_state(runtime, state_path, schedule_state)
 
     if not targets:
+        _reconcile_alerts(runtime, state_path, schedule_state, records, now=now)
         goals_published = _publish_pending_goals_outboxes(runtime, records)
         return _summary(
             runtime,
@@ -518,7 +553,21 @@ def _run(runtime: BuiltinChopRuntime) -> ChopResultBuilder:
             clear_sidecar_sync_hint(target.project_key, target.role)
 
         if result.skipped:
-            schedule_state[target.schedule_key] = _next_backoff_entry(entry, now=now)
+            dirty_paths = (
+                dirty_porcelain_paths(result.clone_dir)
+                if result.status == "dirty" and result.clone_dir
+                else ()
+            )
+            schedule_state[target.schedule_key] = _next_backoff_entry(
+                entry,
+                now=now,
+                last_reason=result.status,
+                last_error=bound_last_error(result.detail),
+                last_status=result.status,
+                clone_dir=result.clone_dir,
+                dirty_paths=dirty_paths,
+                project_root=target.primary_workspace_dir,
+            )
             failed += 1
         else:
             schedule_state[target.schedule_key] = _next_backstop_entry(now=now)
@@ -543,6 +592,8 @@ def _run(runtime: BuiltinChopRuntime) -> ChopResultBuilder:
                 else:
                     _maintain_synced_sidecar(runtime, target, result)
         _persist_schedule_state(runtime, state_path, schedule_state)
+
+    _reconcile_alerts(runtime, state_path, schedule_state, records, now=now)
 
     # These legs share the chop's work budget without adding clock reads
     # that disturb backoff scheduling: a nonzero deferred count means the

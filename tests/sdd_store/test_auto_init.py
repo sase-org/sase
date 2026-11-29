@@ -11,6 +11,7 @@ from sase.sdd._sidecar_init import _SidecarInitOutcome, SidecarInitSpec
 from sase.sdd._store_records import sdd_store_record_path
 from sase.sdd.store import (
     SddMaterializationError,
+    SddSidecarRepoMissingError,
     sdd_store_connected,
     write_sdd_store_record,
 )
@@ -137,12 +138,51 @@ def test_missing_non_agents_sidecar_raises_actionable_error(
         lambda *_args, **_kwargs: pytest.fail("must not create a missing sidecar"),
     )
 
-    with pytest.raises(SddMaterializationError) as excinfo:
+    with pytest.raises(SddSidecarRepoMissingError) as excinfo:
         auto_connect_sdd_store(tmp_path, 1)
 
     message = str(excinfo.value)
     assert "sase repo init" in message
     assert str(tmp_path) in message
+    assert isinstance(excinfo.value, SddMaterializationError)
+    assert excinfo.value.provider == "GitHub"
+    assert excinfo.value.role == "plans"
+    assert excinfo.value.repo == "acme/widget--plans"
+    assert excinfo.value.project_root == tmp_path
+    assert excinfo.value.missing == (("plans", "acme/widget--plans"),)
+
+
+def test_unavailable_preflight_raises_plain_materialization_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    provider_patch,
+) -> None:
+    _mark_managed_project(tmp_path)
+    provider_patch("github")
+    specs = (SidecarInitSpec(role="plans"),)
+    monkeypatch.setattr(
+        "sase.main._repo_init_config.configured_sidecar_specs",
+        lambda _root: specs,
+    )
+    monkeypatch.setattr(
+        "sase.sdd._sidecar_init.preflight_sidecars",
+        lambda *_args: {
+            "plans": _preflight(
+                "plans",
+                status="unavailable",
+            )
+        },
+    )
+    monkeypatch.setattr(
+        "sase.sdd._sidecar_init.initialize_sidecars",
+        lambda *_args, **_kwargs: pytest.fail("must not create a missing sidecar"),
+    )
+
+    with pytest.raises(SddMaterializationError) as excinfo:
+        auto_connect_sdd_store(tmp_path, 1)
+
+    assert not isinstance(excinfo.value, SddSidecarRepoMissingError)
+    assert "could not verify" in str(excinfo.value) or "GitHub" in str(excinfo.value)
 
 
 def test_missing_agents_sidecar_is_dropped_with_a_warning(
