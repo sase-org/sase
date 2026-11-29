@@ -1,4 +1,4 @@
-{"count": 3731, "rev": "06879fa81e9a", "schema": "sase.footprint.catalog/1"}
+{"count": 3732, "rev": "0c0d74953210", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -1237,6 +1237,7 @@
 {"area": "cli.mobile", "id": "cli:mobile.helper-bridge.update-status", "kind": "command", "label": "sase mobile helper-bridge update-status", "ns": "cli", "parent": null, "src": "sase/main/parser_mobile.py:register_mobile_parser"}
 {"area": "cli.mobile", "id": "cli:mobile.helper-bridge.xprompt-catalog", "kind": "command", "label": "sase mobile helper-bridge xprompt-catalog", "ns": "cli", "parent": null, "src": "sase/main/parser_mobile.py:register_mobile_parser"}
 {"area": "cli.mobile", "id": "cli:mobile.notification-bridge", "kind": "command", "label": "sase mobile notification-bridge", "ns": "cli", "parent": null, "src": "sase/main/parser_mobile.py:register_mobile_parser"}
+{"area": "cli.mobile", "id": "cli:mobile.notification-bridge.attention-context", "kind": "command", "label": "sase mobile notification-bridge attention-context", "ns": "cli", "parent": null, "src": "sase/main/parser_mobile.py:register_mobile_parser"}
 {"area": "cli.mobile", "id": "cli:mobile.notification-bridge.gate-action", "kind": "command", "label": "sase mobile notification-bridge gate-action", "ns": "cli", "parent": null, "src": "sase/main/parser_mobile.py:register_mobile_parser"}
 {"area": "cli.mobile", "id": "cli:mobile.notification-bridge.question-action", "kind": "command", "label": "sase mobile notification-bridge question-action", "ns": "cli", "parent": null, "src": "sase/main/parser_mobile.py:register_mobile_parser"}
 {"area": "cli.monitor", "id": "cli:monitor", "kind": "command", "label": "Start, stop, list, and inspect monitored long-running commands", "ns": "cli", "parent": null, "src": "sase/main/parser_monitor.py:register_monitor_parser"}

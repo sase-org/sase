@@ -95,6 +95,10 @@ def register_mobile_parser(subparsers: argparse._SubParsersAction) -> None:
         dest="mobile_notification_bridge_subcommand",
     )
     notification_bridge_subparsers.add_parser(
+        "attention-context",
+        help=argparse.SUPPRESS,
+    )
+    notification_bridge_subparsers.add_parser(
         "gate-action",
         help=argparse.SUPPRESS,
     )

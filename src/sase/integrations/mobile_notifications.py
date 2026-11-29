@@ -10,6 +10,7 @@ from typing import Any, TextIO
 from sase.integrations._mobile_notification_actions import (
     execute_mobile_gate_action,
     execute_mobile_question_action,
+    read_mobile_attention_context_facts,
 )
 from sase.integrations._mobile_notification_attachments import (
     build_mobile_attachment_manifests,
@@ -57,7 +58,11 @@ def handle_mobile_notification_bridge(
     try:
         request = _read_bridge_request(stdin)
         operation = getattr(args, "mobile_notification_bridge_subcommand", None)
-        if operation not in {"gate-action", "question-action"}:
+        if operation not in {
+            "attention-context",
+            "gate-action",
+            "question-action",
+        }:
             raise MobileGateActionError(
                 "invalid_request", "operation", "unknown notification bridge operation"
             )
@@ -72,6 +77,15 @@ def handle_mobile_notification_bridge(
             raise MobileGateActionError(
                 "invalid_request", "schema_version", "unsupported schema_version"
             )
+        if operation == "attention-context":
+            facts = read_mobile_attention_context_facts(request)
+            json.dump(
+                {"schema_version": 1, "facts": facts},
+                stdout,
+                separators=(",", ":"),
+            )
+            stdout.write("\n")
+            return 0
         prefix = request.get("prefix")
         if not isinstance(prefix, str) or not prefix:
             raise MobileGateActionError(

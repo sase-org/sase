@@ -127,6 +127,112 @@ def execute_mobile_gate_action(
     )
 
 
+def read_mobile_attention_context_facts(
+    request: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """Read verified owner-side facts for a bounded attention-context batch.
+
+    The caller supplies request identities only. Notifications and pending
+    actions are loaded from the owner's stores, and each request is resolved
+    through the same owned-bundle and hash-verification path used by gate
+    execution. Invalid, settled, unsupported, or raced rows are omitted so a
+    malformed gate cannot fail the legacy attention read.
+    """
+    from sase.notification_gates.hashing import load_and_verify_bundle
+    from sase.notification_gates.models import GateError
+    from sase.notification_gates.paths import resolve_action_bundle
+    from sase.notifications.pending_actions import (
+        action_state_for_notification,
+        read_pending_action_store,
+    )
+    from sase.notifications.store import read_current_notification_snapshot
+
+    items = request.get("items")
+    if not isinstance(items, list) or len(items) > 100:
+        raise MobileGateActionError(
+            "invalid_request", "items", "items must be an array of at most 100 entries"
+        )
+    snapshot = read_current_notification_snapshot(include_dismissed=True)
+    notifications = {row.id: row for row in snapshot.notifications}
+    pending_store = read_pending_action_store(include_legacy=True)
+    facts: list[dict[str, Any]] = []
+    for raw in items:
+        if not isinstance(raw, Mapping):
+            continue
+        key = raw.get("request_key")
+        if not isinstance(key, Mapping):
+            continue
+        notification_id = key.get("request_id")
+        prefix = key.get("pending_action_prefix")
+        revision = raw.get("raw_revision")
+        if (
+            not isinstance(notification_id, str)
+            or not notification_id
+            or not isinstance(prefix, str)
+            or not isinstance(revision, int)
+            or isinstance(revision, bool)
+        ):
+            continue
+        notification = notifications.get(notification_id)
+        if notification is None or notification.id[:8] != prefix:
+            continue
+        action = notification.action
+        if action not in {
+            "TaskTriage",
+            "BeadSnooze",
+            "FlagTriage",
+            "BeadStaleCleanup",
+        }:
+            continue
+        if (
+            notification.dismissed
+            or action_state_for_notification(notification, store=pending_store)
+            != "available"
+        ):
+            continue
+
+        try:
+            bundle = resolve_action_bundle(action, notification.action_data)
+            if bundle is None:
+                continue
+            envelope, adapter = load_and_verify_bundle(bundle.root)
+        except (GateError, OSError, TypeError, ValueError):
+            continue
+        if (
+            adapter.action != action
+            or envelope.get("kind") != action
+            or not isinstance(envelope.get("payload"), dict)
+        ):
+            continue
+        payload = envelope["payload"]
+        title = payload.get("title")
+        if not isinstance(title, str) or not title.strip():
+            title = notification.action_data.get("gate_title", "")
+        description = payload.get("description", "")
+        notes = payload.get("notes", "")
+        facts.append(
+            {
+                "schema_version": 1,
+                "request_key": dict(key),
+                "raw_revision": revision,
+                "source_action": action,
+                "title": title if isinstance(title, str) else "",
+                "authored_description": _attention_text(description),
+                "authored_notes": _attention_text(notes),
+                "envelope": envelope,
+            }
+        )
+    return facts
+
+
+def _attention_text(value: object) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return "\n".join(value)
+    return ""
+
+
 def execute_mobile_question_action(
     prefix: str,
     choice: str,
