@@ -180,6 +180,29 @@ def _handle_onboard(args: argparse.Namespace, *, mode: str, operation: str) -> i
         and final_event.get("next_argv")
     ):
         final_event = _offer_init(final_event)
+        if final_event.get("init_pending") is False and result.get("init_pending"):
+            try:
+                from sase.project_onboarding.journal import set_journal_status
+
+                raw_target: Any = request.get("target")
+                target_map: Mapping[str, Any] = (
+                    raw_target if isinstance(raw_target, Mapping) else {}
+                )
+                identity_key = str(target_map.get("identity_key") or "")
+                project: Any = final_event.get("project")
+                project_map: Mapping[str, Any] = (
+                    project if isinstance(project, Mapping) else {}
+                )
+                if identity_key:
+                    set_journal_status(
+                        identity_key,
+                        "complete",
+                        display=str(target_map.get("display") or ""),
+                        project_key=str(project_map.get("key") or ""),
+                        init_pending=False,
+                    )
+            except Exception:
+                pass
     success = final_event.get("status") == "ok"
     result_written = _store_terminal_result(
         args, final_event, success=success, operation=operation
@@ -362,7 +385,9 @@ def _offer_init(result: dict[str, Any]) -> dict[str, Any]:
     argv_value = result.get("next_argv")
     argv = [str(item) for item in argv_value] if isinstance(argv_value, list) else []
     if not argv:
-        return result
+        updated = dict(result)
+        updated["init_pending"] = False
+        return updated
     try:
         answer = input(f"Run {' '.join(argv)} now? [Y/n] ").strip().casefold()
     except (EOFError, OSError):
@@ -370,6 +395,7 @@ def _offer_init(result: dict[str, Any]) -> dict[str, Any]:
     if answer in {"n", "no"}:
         updated = dict(result)
         updated["status"] = "partial"
+        updated["init_pending"] = True
         updated["message"] = (
             str(result.get("message") or "Project registration completed")
             + f"; initialization was declined. Run `{' '.join(argv)}` to retry."
@@ -383,6 +409,7 @@ def _offer_init(result: dict[str, Any]) -> dict[str, Any]:
         if returncode == 0:
             updated = dict(result)
             updated["next_argv"] = []
+            updated["init_pending"] = False
             updated["message"] = (
                 str(result.get("message") or "Project is ready") + "; initialized"
             )
@@ -390,6 +417,7 @@ def _offer_init(result: dict[str, Any]) -> dict[str, Any]:
         detail = f"sase init exited with status {returncode}"
     updated = dict(result)
     updated["status"] = "partial"
+    updated["init_pending"] = True
     updated["message"] = (
         str(result.get("message") or "Project registration completed")
         + f"; initialization failed ({detail}). Run `{' '.join(argv)}` to retry."
@@ -433,6 +461,7 @@ def _result(
         "project": {"key": key, "name": name},
         "next_argv": [],
         "message": message,
+        "init_pending": False,
     }
 
 

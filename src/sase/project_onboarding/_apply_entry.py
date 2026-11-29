@@ -55,6 +55,7 @@ def apply_plan(
             "project": {"key": "", "name": ""},
             "next_argv": [],
             "message": message,
+            "init_pending": False,
         }
         try:
             send(result)

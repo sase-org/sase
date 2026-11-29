@@ -359,15 +359,23 @@ def _finish_run(
             blockers=list(ctx.blocked.get("blockers") or []),
         )
     if ctx.failed is None:
+        init_pending = bool(next_argv)
         set_journal_status(
             ctx.journal_identity_key,
             "complete",
             display=ctx.display,
             project_key=ctx.actual_key,
+            init_pending=init_pending,
         )
-        message = f"{ctx.display} is ready"
-        if next_argv:
-            message += f"; run `{' '.join(next_argv)}` to initialize"
+        if init_pending:
+            message = (
+                f"{ctx.display} is enabled and managed but has no sidecar repos yet; "
+                "retention, bead cleanup, and issue mirroring stay paused for it "
+                "until init runs. "
+                f"Run `{' '.join(next_argv)}` from a terminal to initialize."
+            )
+        else:
+            message = f"{ctx.display} is ready"
         return _finish(
             send,
             status="ok",
@@ -375,6 +383,7 @@ def _finish_run(
             name=ctx.actual_name,
             next_argv=next_argv,
             message=message,
+            init_pending=init_pending,
         )
     _, label, detail, hint = ctx.failed
     registered = ctx.checkout_done_initially or bool(ctx.completed)
@@ -407,6 +416,7 @@ def _finish(
     next_argv: list[str],
     message: str,
     blockers: list[Any] | None = None,
+    init_pending: bool = False,
 ) -> dict[str, Any]:
     result = {
         "event": "result",
@@ -414,6 +424,7 @@ def _finish(
         "project": {"key": key, "name": name},
         "next_argv": list(next_argv),
         "message": message,
+        "init_pending": bool(init_pending),
     }
     if blockers:
         result["blockers"] = blockers

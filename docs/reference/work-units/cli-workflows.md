@@ -105,7 +105,9 @@ create subprocess. `--check` lists every provider option with its default, value
 availability, and is available to agents. Apply refuses inside agents and monitors
 (exit 2) unless it runs as an approved `/sase_gate` option or
 `SASE_PROJECT_CREATE_BYPASS` holds a reason. Repeating the same command resumes an
-interrupted create.
+interrupted create. A non-interactive `create --setup` that leaves init undone records
+`init_pending: true`, reports it in human and JSON output with the `sase init -p KEY`
+follow-up, and `sase project show` keeps reporting it until a terminal runs init.
 
 `-Q`/`--request-path` and `-R`/`--result-path` on `add` and `create` are integration
 options for a durable proc: `-Q` reads an existing operation-request JSON file and

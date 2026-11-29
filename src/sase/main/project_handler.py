@@ -89,14 +89,24 @@ def _handle_show(args: argparse.Namespace) -> int:
         return 1
 
     among = _all_projects_among()
+    try:
+        from sase.project_onboarding.init_pending import is_project_init_pending
+
+        pending = is_project_init_pending(
+            record.project_name, str(record.workspace_dir or "")
+        )
+    except Exception:
+        pending = False
     if args.json:
         print(
             json.dumps(
-                record_to_json_dict(record, among=among), indent=2, sort_keys=True
+                record_to_json_dict(record, among=among, init_pending=pending),
+                indent=2,
+                sort_keys=True,
             )
         )
     else:
-        print_record_detail(record, among=among)
+        print_record_detail(record, among=among, init_pending=pending)
     return 0
 
 

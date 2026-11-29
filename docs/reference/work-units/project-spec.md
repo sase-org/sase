@@ -251,7 +251,11 @@ own interactive confirmation for creating missing sidecar repositories.
 `-v/--visibility` are sugar for `-O description=…` and `-O visibility=…`; sugar wins
 when both are given. `--check` is read-only and available to agents. Apply is human-only
 unless it runs as an approved `/sase_gate` option or `SASE_PROJECT_CREATE_BYPASS` holds
-a reason:
+a reason. Sidecar creation stays terminal-only: a non-interactive `create --setup` that
+leaves init undone records `init_pending`, says so in its human and JSON output, and
+leaves retention, bead cleanup, and issue mirroring paused until a terminal runs
+`sase init -p KEY`. `sase project show` reports that pending init from the journal flag,
+or from a missing SDD store record on a managed project:
 
 ```bash
 sase project create REF [-a|--alias ALIAS]... [-c|--check] [-d|--description TEXT] [-j|--json] [-m|--make-current] [-n|--name NAME] [-O|--option KEY=VALUE]... [-S|--no-setup | -s|--setup] [-Q|--request-path PATH] [-R|--result-path PATH] [-v|--visibility VISIBILITY] [-y|--yes]

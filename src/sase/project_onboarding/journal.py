@@ -205,6 +205,8 @@ def record_intent(
             )
             if isinstance(current.get("setup_required"), bool):
                 record["setup_required"] = current["setup_required"]
+            if isinstance(current.get("init_pending"), bool):
+                record["init_pending"] = current["init_pending"]
         if record.get("setup_required") is None and setup_required is not None:
             record["setup_required"] = setup_required
         if proc_id:
@@ -352,6 +354,7 @@ def set_journal_status(
     display: str = "",
     project_key: str = "",
     message: str = "",
+    init_pending: bool | None = None,
 ) -> dict[str, Any]:
     """Set the journal's overall running/failed/complete status."""
 
@@ -378,6 +381,8 @@ def set_journal_status(
             record["project_key"] = project_key
         if message:
             record["message"] = message
+        if init_pending is not None:
+            record["init_pending"] = bool(init_pending)
         _write_record(path, record, now=now)
         return record
 
@@ -425,6 +430,7 @@ def _blank_record(
         "stopped_step": "",
         "proc_id": "",
         "project_key": "",
+        "init_pending": False,
     }
 
 
@@ -524,7 +530,25 @@ def _merge_mapping(existing: Any, default: Mapping[str, Any]) -> dict[str, Any]:
     return merged
 
 
+def is_init_pending_for_project(project_key: str) -> bool:
+    """Return whether any journal records *project_key* as init pending."""
+
+    wanted = (project_key or "").casefold()
+    if not wanted:
+        return False
+    try:
+        for raw in _iter_raw_journals():
+            if str(raw.get("project_key") or "").casefold() != wanted:
+                continue
+            if raw.get("init_pending") is True:
+                return True
+    except Exception:
+        return False
+    return False
+
+
 __all__ = [
+    "is_init_pending_for_project",
     "journals_dir",
     "list_incomplete",
     "lookup_journal",

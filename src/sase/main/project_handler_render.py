@@ -73,6 +73,7 @@ def record_to_json_dict(
     record: ProjectRecordWire,
     *,
     among: tuple[str, ...] | None = None,
+    init_pending: bool | None = None,
 ) -> dict[str, object]:
     """Return the JSON payload for one project lifecycle *record*."""
     data = project_lifecycle_wire_to_json_dict(record)
@@ -82,6 +83,10 @@ def record_to_json_dict(
         data["tag"] = _tag_for_record(record)
         data["workflow_type"] = record.vcs_kind
         data["accent"] = _accent_for_record(record, among=among)
+        if init_pending is not None:
+            data["init_pending"] = bool(init_pending)
+            if init_pending:
+                data["next_argv"] = ["sase", "init", "-p", record.project_name]
         return data
     raise TypeError(f"unexpected project lifecycle record: {type(data)!r}")
 
@@ -164,6 +169,7 @@ def print_record_detail(
     record: ProjectRecordWire,
     *,
     among: tuple[str, ...] | None = None,
+    init_pending: bool = False,
 ) -> None:
     """Print the ``sase project show`` detail block for *record*."""
     source = "explicit" if record.state_explicit else "defaulted"
@@ -193,6 +199,13 @@ def print_record_detail(
     print(f"Workspace: {_workspace_display(record)}")
     print(f"Active claims: {record.active_claim_count}")
     print(f"Launchable: {launch}")
+    if init_pending:
+        print(
+            f"Init: pending — {display} is enabled and managed but has no sidecar "
+            "repos yet; retention, bead cleanup, and issue mirroring stay paused "
+            "for it until init runs. "
+            f"Run `sase init -p {record.project_name}` from a terminal to initialize."
+        )
     warnings = [*record.warnings, *record.parse_warnings]
     if warnings:
         print("Warnings:")
