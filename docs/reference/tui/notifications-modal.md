@@ -160,21 +160,29 @@ The question pane shows these cues before the copy panel opens:
 
 | Cue | Meaning |
 | --- | --- |
-| Teal underline | An agent-declared snippet occurs verbatim in the question text |
-| Green underline | That snippet has been copied |
-| `also copyable · y then key` | Declared snippets absent from the question text, with their keys and full values |
-| `N copyable · y`, `k/N copied · y`, or `✓ N/N copied` | Progress through the declared snippets; malformed stored entries add an unavailable count |
+| Teal chip | An agent-declared snippet occurs verbatim in the question text |
+| Green chip | That snippet has been copied |
+| Inline code styling | Single-backtick spans (the backticks dim; the code sits on a muted well). Fenced-block fence lines dim; fence content stays unstyled |
+| Copy shelf | Every declared snippet, in declared order, with its key pill, optional label, and verbatim value. Click a card or press its key to copy |
+| `k/N copied` or `✓ all copied` | Progress on the shelf subtitle; malformed stored entries add an unavailable count |
+
+Declared snippets that are not in the prose still appear on the Copy shelf, so no
+copiable value is hidden. Shelf pills for snippets 1–10 read `1`…`9`, `0`. Pills for
+snippets 11–20 read `yb`, `yc`, … because bare letters collide with modal keys.
+Pressing a digit with no snippet behind it does nothing. A successful copy (from a
+digit, a click, or the `y` panel) marks the card and flashes it green briefly. Clicking
+a card returns focus to the options list.
 
 Snippet and detected-value rows gain a `✓` after clipboard delivery succeeds. Progress
 is tracked by copied text across the bundle for the life of the TUI process; identical
 values in different questions share a checkmark. The panel initially selects the first
 uncopied declared snippet for the current question, or Q&A when none remain.
 
-Choosing a copy row closes the panel and returns to the question. To paste several
-snippets separately, use `y` then `Enter`, paste the value into its destination, and
-reopen the panel for the next snippet. Copying changes neither the answers nor the
-question's submission state. Copying question text, an option, or Q&A does not mark
-snippets as copied.
+Choosing a copy row closes the panel and returns to the question. From the form, press
+a digit to copy that snippet without opening the panel. To paste several snippets
+separately, copy one, paste it into its destination, then copy the next. Copying
+changes neither the answers nor the question's submission state. Copying question text,
+an option, or Q&A does not mark snippets as copied.
 
 The dim `FOUND IN TEXT` section offers up to five detected values from inline or fenced
 code, URLs containing `://`, and syntactically valid
@@ -186,10 +194,12 @@ to the Q&A export's **Copyable items** list; their original text remains in the 
 question.
 
 These keys apply inside the copy panel. From the question form, `yy` means press `y`
-to open the panel, then `y` again to copy Q&A.
+to open the panel, then `y` again to copy Q&A. Bare digits on the form copy the matching
+declared snippet without opening the panel.
 
 | Key                                 | Copies                                                      |
 | ----------------------------------- | ----------------------------------------------------------- |
+| `1`–`9`, `0` (from the question form) | the matching declared snippet 1–10, exactly               |
 | `1`–`9`, `0`, then `b`…`z`*         | one declared snippet or detected value, exactly              |
 | `a` (2 or more declared snippets)   | all declared snippets for this question, joined with a newline; internal line breaks are preserved |
 | `t`                                 | the question text                                           |

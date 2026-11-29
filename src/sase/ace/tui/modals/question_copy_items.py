@@ -115,7 +115,7 @@ def _copy_key_summary(keys: tuple[str, ...]) -> str:
     return ", ".join(parts)
 
 
-def _snippet_toast_label(item: QuestionCopyItem) -> str:
+def snippet_toast_label(item: QuestionCopyItem) -> str:
     """Return the clipboard toast label for one snippet."""
     if item.label:
         return item.label
@@ -369,7 +369,7 @@ def toast_label_for_target(
         text = target[len("snippet:") :]
         for item in snapshot.items:
             if item.text == text:
-                return _snippet_toast_label(item)
+                return snippet_toast_label(item)
         if row is not None:
             return row.label or row.preview
         return "snippet"
@@ -396,5 +396,6 @@ __all__ = [
     "SNIPPET_KEY_POOL",
     "QuestionCopySnapshot",
     "build_question_copy_context",
+    "snippet_toast_label",
     "toast_label_for_target",
 ]

@@ -13,6 +13,7 @@ from rich.segment import Segment
 from rich.style import Style
 from rich.text import Text
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import Container, Horizontal, Vertical, VerticalScroll
 from textual.content import Content
 from textual.screen import ModalScreen
@@ -26,6 +27,7 @@ from sase.ace.tui.widgets.single_line_vim_text_area import SingleLineVimTextArea
 from sase.notification_gates.debug import GateDebugContext
 
 from .base import CopyModeForwardingMixin
+from .question_copy_shelf import QuestionCopyShelf
 from .user_question_modal_copying import UserQuestionCopyingMixin
 
 
@@ -145,6 +147,10 @@ class UserQuestionModal(
         ("S", "submit_all", "Submit"),
         ("ctrl+d", "scroll_down", "Scroll down"),
         ("ctrl+u", "scroll_up", "Scroll up"),
+        *(
+            Binding(key, f"copy_snippet({index})", show=False)
+            for index, key in enumerate("1234567890")
+        ),
     ]
 
     def __init__(
@@ -206,12 +212,7 @@ class UserQuestionModal(
                             id="user-question-text",
                             markup=False,
                         )
-                        yield Static(
-                            "",
-                            id="user-question-also-copyable",
-                            markup=False,
-                            classes="hidden",
-                        )
+                    yield QuestionCopyShelf(id="user-question-copy-shelf")
                     yield _WrappingSelectionList(
                         *self._build_selections(self._questions[0]),
                         id="user-question-options",

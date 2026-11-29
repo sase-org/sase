@@ -155,3 +155,47 @@ async def test_question_pane_cues_multiline_png_snapshot(
             "question_pane_cues_multiline_dark_120x40",
             title="ACE question pane cues — out-of-prose multi-line command",
         )
+
+
+def _roost_questions() -> list[dict[str, object]]:
+    return [
+        {
+            "header": "Roost closed-lid test",
+            "question": (
+                "Run `roost on 5m` then close the lid. After the Mac sleeps, "
+                "open it and confirm the status loop still reports the "
+                "lid-closed transition. What did you see?"
+            ),
+            "options": [
+                {"label": "Passed", "description": "Lid-closed transition was logged"},
+                {"label": "Failed"},
+            ],
+            "copy": [
+                {
+                    "label": "Mac Terminal status loop",
+                    "text": "while :; do clear; date; roost status; sleep 2; done",
+                },
+            ],
+        }
+    ]
+
+
+async def test_question_copy_shelf_roost_dark_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patch_startup_loaders(monkeypatch)
+
+    async with AcePage(
+        query='"visual"',
+        size=(160, 50),
+        patches=patches(),
+    ) as page:
+        await wait_for_startup(page)
+        await _open_question_modal(page, _roost_questions(), "/visual/cues-roost")
+
+        ace_png_visual.assert_page_png(
+            page,
+            "question_copy_shelf_roost_dark_160x50",
+            title="ACE question Copy shelf — roost closed-lid, nothing copied",
+        )

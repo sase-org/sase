@@ -9022,8 +9022,9 @@ UserQuestionModal {
 #user-question-text-scroll {
     height: auto;
     max-height: 40%;
+    min-height: 3;
     border: solid $secondary;
-    padding: 1 2;
+    padding: 0 1;
     scrollbar-gutter: stable;
     margin-bottom: 1;
 }
@@ -9032,8 +9033,18 @@ UserQuestionModal {
     height: auto;
 }
 
+#user-question-copy-shelf {
+    height: auto;
+    max-height: 35%;
+    min-height: 3;
+    margin-bottom: 1;
+    border: round $secondary;
+    scrollbar-gutter: stable;
+}
+
 #user-question-options {
     height: 1fr;
+    min-height: 3;
     border: solid $secondary;
     scrollbar-gutter: stable;
     text-wrap: wrap;

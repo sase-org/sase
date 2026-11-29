@@ -23,6 +23,7 @@ from sase.ace.tui.modals.question_copy_items import (
     _truncate_preview_text,
 )
 from sase.ace.tui.modals.question_copy_modal import QuestionCopyModal
+from sase.ace.tui.modals.question_copy_shelf import _QuestionCopyCard, QuestionCopyShelf
 from sase.ace.tui.modals.user_question_modal import UserQuestionModal
 from sase.core.question_copy_facade import QuestionCopyItem
 from sase.core.question_copy_facade import QuestionCopyCandidate
@@ -455,6 +456,35 @@ async def test_checkmark_persists_across_reopen_for_same_bundle(
         first = next(r for r in ctx.rows if r.key == "1")
         assert first.marker == "✓"
         assert "1 of 2 snippets copied" in ctx.subtitle
+
+
+async def test_panel_copy_flashes_and_checks_matching_shelf_card(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "sase.ace.tui.actions.clipboard._delivery.copy_to_system_clipboard",
+        lambda _content: True,
+    )
+    app = _QuestionApp(_spotlight_questions())
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        modal = app.screen_stack[-1]
+        assert isinstance(modal, UserQuestionModal)
+        await pilot.press("y")
+        await pilot.pause()
+        await pilot.press("enter")
+        await pilot.pause()
+        await pilot.pause()
+        top = app.screen_stack[-1]
+        assert isinstance(top, UserQuestionModal)
+        shelf = top.query_one("#user-question-copy-shelf", QuestionCopyShelf)
+        card = next(
+            c
+            for c in shelf.query(_QuestionCopyCard)
+            if c.item_text == "/Users/bbugyi/.sase"
+        )
+        assert "-copied" in card.classes
+        assert "-flash" in card.classes
 
 
 async def test_failed_delivery_sets_no_checkmark(
