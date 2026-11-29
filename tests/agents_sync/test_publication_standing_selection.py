@@ -177,7 +177,9 @@ def test_budget_deferred_selection_error_is_not_counted_every_tick(
     clock[0] += 15.0
     second = publication_job.run_publication_job(work_budget_seconds=10)
     assert second.standing_report == []
-    clock[0] += 15.0
+    [pending] = publication_standing.load_standing_alerts().values()
+    # Honor the pending alert's retry delay so this is a fresh observation.
+    clock[0] = pending.next_attempt_at
     third = publication_job.run_publication_job(work_budget_seconds=10)
     assert third.errors == 0
     assert third.standing_report == ["proj:opened:selection_error:attempt3"]

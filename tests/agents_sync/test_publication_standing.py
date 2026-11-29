@@ -675,18 +675,31 @@ def test_row_scoped_failures_take_no_backoff(
     _run_one_project(monkeypatch, tmp_path, queue_items=(item,), drain=withheld_drain)
 
     first = publication_job.run_publication_job(work_budget_seconds=10)
-    assert first.errors == 1
+    assert first.errors == 0
     alerts = publication_standing.load_standing_alerts()
     [stored] = alerts.values()
     assert stored.failure_kind == "charged_item_error"
     assert not stored.project_scoped
+    assert not stored.opened
     assert publication_standing.is_due(alerts, "proj", 1_000_000.0 + 10.0)
 
     second = publication_job.run_publication_job(work_budget_seconds=10)
-    # Row-scoped failures keep draining every tick; only the first reports.
+    # Pending row-scoped failures keep draining, but are not reported yet.
     assert drains["calls"] == 2
     assert second.errors == 0
-    assert (
-        publication_standing.load_standing_alerts()[("proj", stored.signature)].attempts
-        == 2
-    )
+    assert second.standing_report == []
+    [stored_after_second] = publication_standing.load_standing_alerts().values()
+    assert stored_after_second.attempts == 2
+    assert not stored_after_second.opened
+
+    third = publication_job.run_publication_job(work_budget_seconds=10)
+    assert drains["calls"] == 3
+    assert third.errors == 0
+    assert third.standing == 1
+    assert third.standing_report == ["proj:opened:charged_item_error:attempt3"]
+
+    # Open row-scoped alerts still never back off the next drain.
+    fourth = publication_job.run_publication_job(work_budget_seconds=10)
+    assert drains["calls"] == 4
+    assert fourth.errors == 0
+    assert fourth.standing == 1

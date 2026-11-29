@@ -183,5 +183,7 @@ def test_fenced_conversion_failure_quarantines_without_re_ring(
     assert quarantined.logical_key == request.logical_key
     assert quarantined.attempts == 1
     assert quarantined.quarantined
-    assert summary.errors == 1
+    assert summary.errors == 0
+    assert summary.standing == 0
+    assert summary.standing_report == []
     assert bells == []

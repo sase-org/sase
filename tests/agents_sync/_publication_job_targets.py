@@ -79,7 +79,7 @@ def test_skipped_target_with_no_rows_is_silent_and_never_rings(
     assert summary.project_stats["proj"]["active_count"] == 0
 
 
-def test_skipped_target_with_queued_row_counts_one_error_and_stays_visible(
+def test_skipped_target_with_queued_row_keeps_standing_transition_out_of_error_count(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -107,11 +107,10 @@ def test_skipped_target_with_queued_row_counts_one_error_and_stays_visible(
 
     summary = publication_job.run_publication_job(work_budget_seconds=10)
 
-    assert summary.errors == 1
-    assert summary.diagnostics == [
-        "proj: 1 queued publication request(s) cannot drain: "
-        "agents sidecar is disabled or unavailable"
-    ]
+    assert summary.errors == 0
+    assert summary.diagnostics == []
+    assert summary.standing == 0
+    assert summary.standing_report == []
     assert summary.active_remaining == 1
     assert summary.parked == 0
     assert not _doorbell_path(tmp_path).exists()
@@ -119,7 +118,7 @@ def test_skipped_target_with_queued_row_counts_one_error_and_stays_visible(
     assert summary.project_stats["proj"]["active_count"] == 1
 
 
-def test_error_outcome_is_counted_once_without_a_second_diagnostic(
+def test_error_outcome_keeps_standing_transition_out_of_error_count(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -142,8 +141,10 @@ def test_error_outcome_is_counted_once_without_a_second_diagnostic(
 
     summary = publication_job.run_publication_job(work_budget_seconds=10)
 
-    assert summary.errors == 1
-    assert summary.diagnostics == ["proj: boom"]
+    assert summary.errors == 0
+    assert summary.diagnostics == []
+    assert summary.standing == 0
+    assert summary.standing_report == []
     assert not _doorbell_path(tmp_path).exists()
     assert summary.project_stats["proj"]["last_outcome"] == "target_unavailable"
 

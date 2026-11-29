@@ -347,9 +347,6 @@ def test_retained_link_rows_finish_the_hint_without_ringing_again(
     )
 
     summary = publication_job.run_publication_job(work_budget_seconds=10)
-    if failure == "raised":
-        publication_job.run_publication_job(work_budget_seconds=10)
-        summary = publication_job.run_publication_job(work_budget_seconds=10)
 
     directory = tmp_path / ".sase" / "projects" / "proj" / "agent_publication"
     assert not tuple(directory.glob("hints.claimed.*"))
@@ -405,12 +402,12 @@ def test_deferred_or_raised_link_drain_keeps_hint_and_rings_again(
         assert summary.errors == 0
         assert summary.standing == 0
     else:
-        # A raised link drain opens after three attempts and backs off: the
-        # doorbell stays silent until the alert is due.
+        # The first raised drain is pending grace, so it is neither announced
+        # as standing nor counted as an axe error; the retry delay stays quiet.
         assert bells == []
         assert summary.errors == 0
-        assert summary.standing == 1
-        assert summary.standing_report == ["proj:opened:artifact_link_error:attempt3"]
+        assert summary.standing == 0
+        assert summary.standing_report == []
     assert tuple(directory.glob("hints.claimed.*"))
     assert summary.project_stats["proj"]["last_outcome"] in {
         "deferred_budget",

@@ -445,9 +445,10 @@ def repeat_blocked_ticks(
 ) -> list[StandingReport]:
     """Count one skipped tick against each blocking alert.
 
-    While a project-scoped alert backs off, the drain is skipped, so there
-    is no fresh observation; repeating the stored observation keeps true
-    attempt counts and still escalates once after 24 h. Returns reported
+    While an opened project-scoped alert backs off, the drain is skipped, so
+    there is no fresh observation; repeating that stored observation keeps
+    the attempt count current and still escalates once after 24 h. Pending
+    grace alerts do not count skipped ticks as new failures. Returns reported
     transitions (at most escalations).
     """
 
@@ -455,7 +456,11 @@ def repeat_blocked_ticks(
     reported: list[StandingReport] = []
     for key in [key for key in alerts if key[0] == project]:
         stored = alerts[key]
-        if not stored.project_scoped or stored.next_attempt_at <= observed:
+        if (
+            not stored.opened
+            or not stored.project_scoped
+            or stored.next_attempt_at <= observed
+        ):
             continue
         observation = {
             "project": stored.project,
