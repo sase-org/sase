@@ -250,6 +250,9 @@ def resolve_bead_display(
     if key is None:
         return None
 
+    # Capture the token before the store read so a write that lands during
+    # the lookup cannot vouch for the stale display until the next write.
+    fingerprint = _bead_display_fingerprint(agent)
     display = format_agent_bead_display_for_name(
         agent.presented_agent_name or agent.agent_name,
         include_description=True,
@@ -260,10 +263,7 @@ def resolve_bead_display(
         lookup_session=lookup_session,
     )
     _BEAD_DISPLAY_CACHE.set(key, display)
-    # Record the store token for confirmed and unconfirmed results alike so
-    # TTL revalidation can skip the heavy lookup when the store is unchanged;
-    # an unprovable token clears the fingerprint to fail open to a full lookup.
-    _BEAD_DISPLAY_CACHE.set_fingerprint(key, _bead_display_fingerprint(agent))
+    _BEAD_DISPLAY_CACHE.set_fingerprint(key, fingerprint)
     return display
 
 

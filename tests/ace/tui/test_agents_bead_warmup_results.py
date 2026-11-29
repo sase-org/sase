@@ -20,6 +20,7 @@ from tests.ace.tui.test_agents_bead_warmup_results_apply import (
     test_apply_wait_bead_status_results_rebuilds_once_on_patch_failure,
 )
 from tests.ace.tui.test_agents_bead_warmup_results_displays import (
+    test_resolve_bead_display_records_pre_read_fingerprint,
     test_warm_confirmed_bead_displays_clears_fingerprint_with_entries,
     test_warm_confirmed_bead_displays_dedupes_lookups_by_cache_key,
     test_warm_confirmed_bead_displays_missing_fingerprint_fails_open,
@@ -54,6 +55,7 @@ __all__ = [
     "test_bead_display_fingerprint_ignores_other_event_lineages",
     "test_bead_display_fingerprint_tracks_candidate_lineage_creation",
     "test_bead_display_fingerprint_tracks_legacy_store_changes",
+    "test_resolve_bead_display_records_pre_read_fingerprint",
     "test_warm_confirmed_bead_displays_clears_fingerprint_with_entries",
     "test_warm_confirmed_bead_displays_dedupes_lookups_by_cache_key",
     "test_warm_confirmed_bead_displays_missing_fingerprint_fails_open",

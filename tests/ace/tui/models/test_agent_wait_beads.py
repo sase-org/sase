@@ -7,6 +7,7 @@ from collections.abc import Iterator
 import pytest
 
 from sase.ace.tui.models.agent_wait_beads import (
+    WAIT_BEAD_STATUS_CACHE_MISS,
     _WAIT_BEAD_STATUS_CACHE,
     cached_wait_bead_status_snapshot,
     resolve_wait_bead_statuses,
@@ -14,6 +15,11 @@ from sase.ace.tui.models.agent_wait_beads import (
     warm_wait_bead_statuses,
 )
 from tests.ace.tui.widgets._agent_display_helpers import make_agent
+
+
+def _expire_wait_entry(key: tuple[str, str]) -> None:
+    _expires_at, value, stamp = _WAIT_BEAD_STATUS_CACHE._entries[key]
+    _WAIT_BEAD_STATUS_CACHE._entries[key] = (-1.0, value, stamp)
 
 
 @pytest.fixture(autouse=True)
@@ -164,7 +170,7 @@ def test_warm_wait_bead_statuses_keeps_stale_value_until_revalidated(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     agent = make_agent(waiting_for_beads=["a"])
-    _WAIT_BEAD_STATUS_CACHE._entries[("tmp", "a")] = (-1.0, "open")
+    _WAIT_BEAD_STATUS_CACHE._entries[("tmp", "a")] = (-1.0, "open", None)
 
     snapshot = cached_wait_bead_status_snapshot(agent)
     assert snapshot is not None
@@ -207,8 +213,8 @@ def test_warm_wait_bead_statuses_reports_only_visible_projection_changes(
 ) -> None:
     unchanged = make_agent(raw_suffix="same", waiting_for_beads=["same"])
     removed = make_agent(raw_suffix="removed", waiting_for_beads=["removed"])
-    _WAIT_BEAD_STATUS_CACHE._entries[("tmp", "same")] = (-1.0, "closed")
-    _WAIT_BEAD_STATUS_CACHE._entries[("tmp", "removed")] = (-1.0, "closed")
+    _WAIT_BEAD_STATUS_CACHE._entries[("tmp", "same")] = (-1.0, "closed", None)
+    _WAIT_BEAD_STATUS_CACHE._entries[("tmp", "removed")] = (-1.0, "closed", None)
 
     monkeypatch.setattr(
         "sase.ace.tui.models.agent_wait_beads.bead_statuses_for_project",
@@ -271,7 +277,7 @@ def test_warm_reuses_unchanged_store_across_ttl_without_store_call(
     assert calls == 1
     assert should_resolve_wait_bead_statuses(agent) is False
 
-    _WAIT_BEAD_STATUS_CACHE._entries[("tmp", "a")] = (-1.0, "open")
+    _expire_wait_entry(("tmp", "a"))
     assert should_resolve_wait_bead_statuses(agent) is True
 
     assert warm_wait_bead_statuses([agent]) == set()
@@ -304,7 +310,7 @@ def test_warm_rereads_when_store_fingerprint_changes(
     assert warm_wait_bead_statuses([agent]) == {agent.identity}
     assert calls == [["a"]]
 
-    _WAIT_BEAD_STATUS_CACHE._entries[("tmp", "a")] = (-1.0, "open")
+    _expire_wait_entry(("tmp", "a"))
     tokens[0] = "tok-2"
 
     monkeypatch.setattr(
@@ -332,7 +338,7 @@ def test_warm_reads_cold_ids_despite_unchanged_fingerprint(
     assert warm_wait_bead_statuses([first]) == {first.identity}
     assert calls == [["a"]]
 
-    _WAIT_BEAD_STATUS_CACHE._entries[("tmp", "a")] = (-1.0, "open")
+    _expire_wait_entry(("tmp", "a"))
     second = make_agent(waiting_for_beads=["a", "b"])
     assert warm_wait_bead_statuses([second]) == {second.identity}
     assert calls == [["a"], ["b"]]
@@ -363,7 +369,7 @@ def test_warm_fingerprint_unknown_fails_open_to_store_read(
     agent = make_agent(waiting_for_beads=["a"])
 
     assert warm_wait_bead_statuses([agent]) == {agent.identity}
-    _WAIT_BEAD_STATUS_CACHE._entries[("tmp", "a")] = (-1.0, "open")
+    _expire_wait_entry(("tmp", "a"))
     assert warm_wait_bead_statuses([agent]) == set()
     assert calls == 2
 
@@ -389,7 +395,7 @@ def test_warm_missing_store_converges_when_store_appears(
     assert warm_wait_bead_statuses([agent]) == {agent.identity}
     assert cached_wait_bead_status_snapshot(agent).status_pairs() == (("a", None),)
 
-    _WAIT_BEAD_STATUS_CACHE._entries[("tmp", "a")] = (-1.0, None)
+    _expire_wait_entry(("tmp", "a"))
     tokens[0] = "tok-new"
 
     def present_lookup(_project: str, bead_ids: list[str]) -> dict[str, str]:
@@ -403,9 +409,135 @@ def test_warm_missing_store_converges_when_store_appears(
     assert cached_wait_bead_status_snapshot(agent).status_pairs() == (("a", "closed"),)
 
 
-def test_wait_fingerprint_cache_cleared_with_entries() -> None:
-    _WAIT_BEAD_STATUS_CACHE.set(("tmp", "a"), "open")
-    _WAIT_BEAD_STATUS_CACHE.set_fingerprint("tmp", "tok-1")
-    assert _WAIT_BEAD_STATUS_CACHE.fingerprint_for("tmp") == "tok-1"
+def test_wait_status_cache_cleared_with_entries() -> None:
+    _WAIT_BEAD_STATUS_CACHE.set(("tmp", "a"), "open", stamp="tok-1")
+    assert _WAIT_BEAD_STATUS_CACHE.get(("tmp", "a")) == "open"
     _WAIT_BEAD_STATUS_CACHE.clear()
-    assert _WAIT_BEAD_STATUS_CACHE.fingerprint_for("tmp") is None
+    assert _WAIT_BEAD_STATUS_CACHE.get(("tmp", "a")) is WAIT_BEAD_STATUS_CACHE_MISS
+
+
+def test_wait_status_cache_entries_stay_bounded() -> None:
+    for index in range(300):
+        _WAIT_BEAD_STATUS_CACHE.set((f"proj-{index}", "bead"), "open", stamp="tok")
+    assert len(_WAIT_BEAD_STATUS_CACHE._entries) <= 256
+    assert _WAIT_BEAD_STATUS_CACHE.get(("proj-299", "bead")) == "open"
+    assert (
+        _WAIT_BEAD_STATUS_CACHE.get(("proj-0", "bead")) is WAIT_BEAD_STATUS_CACHE_MISS
+    )
+
+
+def test_warm_cross_batch_stale_entry_is_reread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tokens = ["tok-1"]
+    monkeypatch.setattr(
+        "sase.ace.tui.models.agent_wait_beads._wait_project_fingerprint",
+        lambda _project: tokens[0],
+    )
+    store: dict[str, str] = {}
+    calls: list[list[str]] = []
+
+    def lookup(_project: str, bead_ids: list[str]) -> dict[str, str]:
+        calls.append(list(bead_ids))
+        return {bead_id: store[bead_id] for bead_id in bead_ids if bead_id in store}
+
+    monkeypatch.setattr(
+        "sase.ace.tui.models.agent_wait_beads.bead_statuses_for_project",
+        lookup,
+    )
+    land = make_agent(waiting_for_beads=["a", "b"])
+
+    assert warm_wait_bead_statuses([land]) == {land.identity}
+    assert cached_wait_bead_status_snapshot(land).status_pairs() == (
+        ("a", None),
+        ("b", None),
+    )
+
+    tokens[0] = "tok-2"
+    store["a"] = "in_progress"
+    store["b"] = "in_progress"
+    _expire_wait_entry(("tmp", "b"))
+    assert warm_wait_bead_statuses([land]) == {land.identity}
+    assert calls[-1] == ["b"]
+
+    _expire_wait_entry(("tmp", "a"))
+    assert warm_wait_bead_statuses([land]) == {land.identity}
+    assert calls[-1] == ["a"]
+    assert cached_wait_bead_status_snapshot(land).status_pairs() == (
+        ("a", "in_progress"),
+        ("b", "in_progress"),
+    )
+
+
+def test_warm_single_agent_resolve_does_not_vouch_for_other_entries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tokens = ["tok-1"]
+    monkeypatch.setattr(
+        "sase.ace.tui.models.agent_wait_beads._wait_project_fingerprint",
+        lambda _project: tokens[0],
+    )
+    store: dict[str, str] = {}
+    calls: list[list[str]] = []
+
+    def lookup(_project: str, bead_ids: list[str]) -> dict[str, str]:
+        calls.append(list(bead_ids))
+        return {bead_id: store[bead_id] for bead_id in bead_ids if bead_id in store}
+
+    monkeypatch.setattr(
+        "sase.ace.tui.models.agent_wait_beads.bead_statuses_for_project",
+        lookup,
+    )
+    both = make_agent(waiting_for_beads=["a", "b"])
+    only_b = make_agent(raw_suffix="b-only", waiting_for_beads=["b"])
+
+    assert warm_wait_bead_statuses([both]) == {both.identity}
+
+    tokens[0] = "tok-2"
+    store["a"] = "in_progress"
+    store["b"] = "in_progress"
+    _expire_wait_entry(("tmp", "b"))
+    assert resolve_wait_bead_statuses(only_b) == (("b", "in_progress"),)
+
+    _expire_wait_entry(("tmp", "a"))
+    _expire_wait_entry(("tmp", "b"))
+    calls.clear()
+    assert warm_wait_bead_statuses([both]) == {both.identity}
+    assert calls == [["a"]]
+    assert cached_wait_bead_status_snapshot(both).status_pairs() == (
+        ("a", "in_progress"),
+        ("b", "in_progress"),
+    )
+
+
+def test_warm_failed_read_is_not_vouched_for(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "sase.ace.tui.models.agent_wait_beads._wait_project_fingerprint",
+        lambda _project: "tok-1",
+    )
+    calls = 0
+
+    def lookup(_project: str, bead_ids: list[str]) -> dict[str, str] | None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return None
+        return dict.fromkeys(bead_ids, "in_progress")
+
+    monkeypatch.setattr(
+        "sase.ace.tui.models.agent_wait_beads.bead_statuses_for_project",
+        lookup,
+    )
+    agent = make_agent(waiting_for_beads=["a"])
+
+    assert warm_wait_bead_statuses([agent]) == {agent.identity}
+    assert cached_wait_bead_status_snapshot(agent).status_pairs() == (("a", None),)
+
+    _expire_wait_entry(("tmp", "a"))
+    assert warm_wait_bead_statuses([agent]) == {agent.identity}
+    assert calls == 2
+    assert cached_wait_bead_status_snapshot(agent).status_pairs() == (
+        ("a", "in_progress"),
+    )

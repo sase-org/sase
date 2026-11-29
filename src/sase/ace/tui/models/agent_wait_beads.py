@@ -6,16 +6,21 @@ from collections import OrderedDict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from threading import RLock
-from time import monotonic
 from typing import Final
 
 from sase.bead.store_locator import bead_statuses_for_project
 
+from ._fingerprinted_ttl_cache import (
+    FINGERPRINTED_TTL_CACHE_MISS,
+    FingerprintedTTLCache,
+    project_store_fingerprint,
+    stamp_for_trusted_read,
+)
 from .agent import Agent, AgentType
 from .agent_time import wait_display_agent
 
-WAIT_BEAD_STATUS_CACHE_MISS: Final = object()
+WAIT_BEAD_STATUS_CACHE_MISS: Final = FINGERPRINTED_TTL_CACHE_MISS
+
 _CACHE_TTL_SECONDS = 15.0
 _CACHE_MISS_TTL_SECONDS = 60.0
 _CACHE_MAX_ENTRIES = 256
@@ -60,122 +65,18 @@ class WaitBeadStatusSnapshot:
         )
 
 
-class _WaitBeadStatusCache:
-    """Small TTL-bounded cache for waited-for bead statuses."""
-
-    def __init__(
-        self,
-        *,
-        ttl_seconds: float = _CACHE_TTL_SECONDS,
-        miss_ttl_seconds: float = _CACHE_MISS_TTL_SECONDS,
-        max_entries: int,
-    ) -> None:
-        self._ttl_seconds = ttl_seconds
-        self._miss_ttl_seconds = miss_ttl_seconds
-        self._max_entries = max_entries
-        self._entries: OrderedDict[
-            WaitBeadStatusCacheKey,
-            tuple[float, str | None],
-        ] = OrderedDict()
-        self._fingerprints: dict[str, str] = {}
-        self._lock = RLock()
-
-    def get(self, key: WaitBeadStatusCacheKey) -> str | None | object:
-        with self._lock:
-            entry = self._entries.get(key)
-            if entry is None:
-                return WAIT_BEAD_STATUS_CACHE_MISS
-
-            _, value = entry
-            self._entries.move_to_end(key)
-            return value
-
-    def should_resolve(self, key: WaitBeadStatusCacheKey) -> bool:
-        """Return whether *key* has no entry or needs TTL revalidation."""
-        now = monotonic()
-        with self._lock:
-            entry = self._entries.get(key)
-            if entry is None:
-                return True
-
-            expires_at, _ = entry
-            self._entries.move_to_end(key)
-            return expires_at <= now
-
-    def resolution_reason(self, key: WaitBeadStatusCacheKey) -> str | None:
-        """Return the bounded cache cause for a needed status lookup."""
-        now = monotonic()
-        with self._lock:
-            entry = self._entries.get(key)
-            if entry is None:
-                return "cold"
-            self._entries.move_to_end(key)
-            return "ttl" if entry[0] <= now else None
-
-    def set(self, key: WaitBeadStatusCacheKey, value: str | None) -> None:
-        ttl_seconds = self._miss_ttl_seconds if value is None else self._ttl_seconds
-        expires_at = monotonic() + ttl_seconds
-        with self._lock:
-            self._entries[key] = (expires_at, value)
-            self._entries.move_to_end(key)
-            while len(self._entries) > self._max_entries:
-                self._entries.popitem(last=False)
-
-    def clear(self) -> None:
-        with self._lock:
-            self._entries.clear()
-            self._fingerprints.clear()
-
-    def fingerprint_for(self, project: str) -> str | None:
-        """Return the store token seen at the last successful project resolve."""
-        with self._lock:
-            return self._fingerprints.get(project)
-
-    def set_fingerprint(self, project: str, fingerprint: str | None) -> None:
-        """Record the store token for *project*; ``None`` clears it to fail open."""
-        with self._lock:
-            if fingerprint is None:
-                self._fingerprints.pop(project, None)
-            else:
-                self._fingerprints[project] = fingerprint
-                while len(self._fingerprints) > self._max_entries:
-                    self._fingerprints.pop(next(iter(self._fingerprints)))
-
-
-_WAIT_BEAD_STATUS_CACHE = _WaitBeadStatusCache(max_entries=_CACHE_MAX_ENTRIES)
+_WAIT_BEAD_STATUS_CACHE: FingerprintedTTLCache[WaitBeadStatusCacheKey, str | None] = (
+    FingerprintedTTLCache(
+        ttl_seconds=_CACHE_TTL_SECONDS,
+        miss_ttl_seconds=_CACHE_MISS_TTL_SECONDS,
+        max_entries=_CACHE_MAX_ENTRIES,
+    )
+)
 
 
 def _wait_project_fingerprint(project_key: str) -> str | None:
-    """Return a stat-only store token for *project_key* without reading rows.
-
-    Returns ``"MISSING"`` when the canonical store is absent (a stable known
-    state until the store appears), ``None`` when the token cannot be proven
-    (fail open to the legacy store read), or the store token otherwise. Must
-    only be called off the Textual event loop.
-    """
-    try:
-        from sase.bead.store_locator import canonical_beads_dir_for_project
-    except Exception:
-        return None
-    try:
-        beads_dir = canonical_beads_dir_for_project(project_key)
-    except Exception:
-        return None
-    if beads_dir is None:
-        return "MISSING"
-    try:
-        from sase.core.bead_read_facade import store_fingerprint
-
-        fingerprint = store_fingerprint(beads_dir)
-    except Exception:
-        return None
-    if fingerprint is not None:
-        return fingerprint.token
-    try:
-        stat = (beads_dir / "issues.jsonl").stat()
-    except OSError:
-        return None
-    return f"mtime:{stat.st_mtime_ns}:{stat.st_size}"
+    """Return a stat-only store token for *project_key* without reading rows."""
+    return project_store_fingerprint(project_key)
 
 
 def cached_wait_bead_status_snapshot(
@@ -322,25 +223,15 @@ def warm_wait_bead_statuses(
                 telemetry.get("wait_bead_status_fingerprint_probes", 0) + 1
             )
         current_fingerprint = _wait_project_fingerprint(project_key)
-        last_fingerprint = _WAIT_BEAD_STATUS_CACHE.fingerprint_for(project_key)
-        if current_fingerprint is not None and current_fingerprint == last_fingerprint:
-            cold_ids = [
-                bead_id
-                for bead_id in bead_ids
-                if _WAIT_BEAD_STATUS_CACHE.get((project_key, bead_id))
-                is WAIT_BEAD_STATUS_CACHE_MISS
-            ]
-            for bead_id in bead_ids:
-                if bead_id in cold_ids:
-                    continue
-                value = _WAIT_BEAD_STATUS_CACHE.get((project_key, bead_id))
-                _WAIT_BEAD_STATUS_CACHE.set(
-                    (project_key, bead_id),
-                    value if isinstance(value, str) else None,
-                )
-            bead_ids = cold_ids
-            if not bead_ids:
-                continue
+        read_ids = [
+            bead_id
+            for bead_id in bead_ids
+            if not _WAIT_BEAD_STATUS_CACHE.revalidate(
+                (project_key, bead_id), current_fingerprint
+            )
+        ]
+        if not read_ids:
+            continue
         try:
             if telemetry is not None:
                 telemetry["wait_bead_status_heavy_resolutions"] = (
@@ -348,15 +239,16 @@ def warm_wait_bead_statuses(
                 )
                 telemetry["wait_bead_status_heavy_items"] = telemetry.get(
                     "wait_bead_status_heavy_items", 0
-                ) + len(bead_ids)
-            resolved = bead_statuses_for_project(project_key, bead_ids)
+                ) + len(read_ids)
+            resolved = bead_statuses_for_project(project_key, read_ids)
         except Exception:
             resolved = None
-        for bead_id in bead_ids:
+        stamp = stamp_for_trusted_read(
+            current_fingerprint, trusted=resolved is not None
+        )
+        for bead_id in read_ids:
             status = resolved.get(bead_id) if resolved is not None else None
-            _WAIT_BEAD_STATUS_CACHE.set((project_key, bead_id), status)
-        if current_fingerprint is not None:
-            _WAIT_BEAD_STATUS_CACHE.set_fingerprint(project_key, current_fingerprint)
+            _WAIT_BEAD_STATUS_CACHE.set((project_key, bead_id), status, stamp=stamp)
 
     changed: set[tuple[AgentType, str, str | None]] = set()
     for agent in agent_list:

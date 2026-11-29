@@ -24,6 +24,7 @@ from tests.ace.tui._agents_bead_warmup_helpers import (
 pytestmark = pytest.mark.usefixtures("clear_bead_display_cache")
 
 __all__ = [
+    "test_resolve_bead_display_records_pre_read_fingerprint",
     "test_warm_confirmed_bead_displays_clears_fingerprint_with_entries",
     "test_warm_confirmed_bead_displays_dedupes_lookups_by_cache_key",
     "test_warm_confirmed_bead_displays_missing_fingerprint_fails_open",
@@ -442,3 +443,33 @@ def test_warm_confirmed_bead_displays_clears_fingerprint_with_entries() -> None:
     assert _BEAD_DISPLAY_CACHE.fingerprint_for(key) == "tok-1"
     _BEAD_DISPLAY_CACHE.clear()
     assert _BEAD_DISPLAY_CACHE.fingerprint_for(key) is None
+
+
+def test_resolve_bead_display_records_pre_read_fingerprint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tokens = ["tok-1"]
+    monkeypatch.setattr(
+        "sase.ace.tui.models.agent_bead._bead_display_fingerprint",
+        lambda _agent: tokens[0],
+    )
+    calls = 0
+
+    def lookup_that_bumps(candidate_id: str, **_: object) -> Issue:
+        nonlocal calls
+        calls += 1
+        tokens[0] = "tok-2"
+        return Issue(id=candidate_id, title="", description="")
+
+    monkeypatch.setattr("sase.agent.bead_display.lookup_bead_issue", lookup_that_bumps)
+    agent = make_agent(agent_name="sase-x.3", cl_name="mid-read", raw_suffix="1")
+    key = _bead_display_cache_key(agent)
+    assert key is not None
+
+    assert warm_confirmed_bead_displays([agent]) == {agent.identity: True}
+    assert calls == 1
+    assert _BEAD_DISPLAY_CACHE.fingerprint_for(key) == "tok-1"
+
+    _BEAD_DISPLAY_CACHE._entries[key] = (-1.0, "sase-x.3")
+    assert warm_confirmed_bead_displays([agent]) == {}
+    assert calls == 2
