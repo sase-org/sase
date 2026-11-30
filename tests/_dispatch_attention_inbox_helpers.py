@@ -13,8 +13,11 @@ from typing import Any
 import pytest
 
 __all__ = [
+    "DIGEST",
     "INSTALLATION_ID",
     "OBSERVED_AT",
+    "attention_contexts",
+    "bead_context",
     "entry",
     "inbox_notification_store_file",
     "response",
@@ -35,6 +38,10 @@ def inbox_notification_store_file(
     )
     monkeypatch.setattr(
         "sase.notifications.store.NOTIFICATIONS_FILE", str(notifications_file)
+    )
+    monkeypatch.setattr(
+        "sase.dispatch.attention_inbox._snapshot_local_bead_coverage",
+        lambda: ((), True),
     )
     return notifications_file
 
@@ -79,38 +86,97 @@ def response(
     partial: bool = False,
     has_more: bool = False,
     next_cursor: str | None = None,
+    attention_contexts: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    host: dict[str, Any] = {
+        "schema_version": 1,
+        "alias": alias,
+        "installation_id": INSTALLATION_ID,
+        "status": "ok",
+        "cached": cached,
+        "payload": {
+            "schema_version": 1,
+            "observed_at_unix": OBSERVED_AT,
+            "freshness": {
+                "schema_version": 1,
+                "freshness": freshness,
+                "partial": partial,
+                "refreshed_at_unix": OBSERVED_AT,
+                "error": None,
+            },
+            "page": {
+                "schema_version": 1,
+                "entries": entries,
+                "limit": 100,
+                "total_matching_entries": len(entries),
+                "next_cursor": next_cursor,
+                "has_more": has_more,
+            },
+        },
+        "error": None,
+    }
+    if attention_contexts is not None:
+        host["attention_contexts"] = attention_contexts
     return {
         "schema_version": 1,
         "operation": "attention_inventory",
         "configured_hosts": 1,
-        "hosts": [
+        "hosts": [host],
+    }
+
+
+DIGEST = "a" * 64
+
+
+def bead_context(
+    *,
+    request_id: str = "gate-00000001",
+    revision: int = 1,
+    project_id: str = "sase",
+    bead_id: str = "sase-1abc",
+    identity_coverage: str = "complete",
+    omitted_target_count: int = 0,
+    extra_targets: list[dict[str, Any]] | None = None,
+    digest: str = DIGEST,
+    source_action: str = "task_triage",
+) -> dict[str, Any]:
+    targets = [
+        {
+            "schema_version": 1,
+            "project_id": project_id,
+            "bead_id": bead_id,
+        }
+    ]
+    if extra_targets:
+        targets.extend(extra_targets)
+    return {
+        "schema_version": 1,
+        "request_key": {
+            "schema_version": 7,
+            "origin_installation_id": INSTALLATION_ID,
+            "request_id": request_id,
+            "pending_action_prefix": request_id[:8],
+        },
+        "raw_revision": revision,
+        "source_action": source_action,
+        "identity_coverage": identity_coverage,
+        "targets": targets,
+        "omitted_target_count": omitted_target_count,
+        "semantic_revision": {"schema_version": 1, "digest": digest},
+    }
+
+
+def attention_contexts(*contexts: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "observed_at_unix": OBSERVED_AT,
+        "items": [
             {
-                "schema_version": 1,
-                "alias": alias,
-                "installation_id": INSTALLATION_ID,
-                "status": "ok",
-                "cached": cached,
-                "payload": {
-                    "schema_version": 1,
-                    "observed_at_unix": OBSERVED_AT,
-                    "freshness": {
-                        "schema_version": 1,
-                        "freshness": freshness,
-                        "partial": partial,
-                        "refreshed_at_unix": OBSERVED_AT,
-                        "error": None,
-                    },
-                    "page": {
-                        "schema_version": 1,
-                        "entries": entries,
-                        "limit": 100,
-                        "total_matching_entries": len(entries),
-                        "next_cursor": next_cursor,
-                        "has_more": has_more,
-                    },
-                },
-                "error": None,
+                "request_key": context["request_key"],
+                "raw_revision": context["raw_revision"],
+                "outcome": "available",
+                "context": context,
             }
+            for context in contexts
         ],
     }

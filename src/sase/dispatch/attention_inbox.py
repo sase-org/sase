@@ -27,6 +27,7 @@ from sase.notification_gates.presentation import (
     GATE_PANEL_ICON_ACTION_DATA_KEY,
     GATE_TITLE_ACTION_DATA_KEY,
 )
+from sase.core.rust import require_rust_binding
 from sase.notifications.models import Notification, normalize_notification_tags
 from sase.notifications.store import load_notifications, reconcile_notification_rows
 
@@ -38,6 +39,7 @@ from .federation import (
 
 REMOTE_ATTENTION_NOTIFICATION_ACTION = "RemoteAttention"
 REMOTE_ATTENTION_NOTIFICATION_PANEL = "attention"
+REMOTE_ATTENTION_BEADS_PANEL = "beads"
 REMOTE_ATTENTION_NOTIFICATION_SENDER = "remote-attention"
 REMOTE_ATTENTION_ENTRY_ACTION_DATA_KEY = "remote_attention_entry_json"
 REMOTE_ATTENTION_ALIAS_ACTION_DATA_KEY = "remote_attention_alias"
@@ -46,6 +48,8 @@ REMOTE_ATTENTION_REQUEST_ID_ACTION_DATA_KEY = "remote_attention_request_id"
 REMOTE_ATTENTION_REVISION_ACTION_DATA_KEY = "remote_attention_revision"
 REMOTE_ATTENTION_KIND_ACTION_DATA_KEY = "remote_attention_kind"
 REMOTE_ATTENTION_AUTO_DISMISSED_ACTION_DATA_KEY = "remote_attention_auto_dismissed"
+REMOTE_ATTENTION_SEMANTIC_DIGEST_ACTION_DATA_KEY = "remote_attention_semantic_digest"
+REMOTE_ATTENTION_SOURCE_ACTION_ACTION_DATA_KEY = "remote_attention_source_action"
 
 _FLEET_SCHEMA_VERSION = 1
 _INBOX_PAGE_LIMIT = 100
@@ -82,6 +86,7 @@ class _InventoryEntry:
     revision: str
     entry: dict[str, Any]
     observed_at_unix: float | None
+    context: dict[str, Any] | None = None
 
     @property
     def base_key(self) -> tuple[str, str]:
@@ -104,6 +109,14 @@ class _CoveredHost:
     alias: str
     origin_installation_id: str | None
     can_settle_absences: bool
+
+
+@dataclass(frozen=True)
+class _InboxPolicy:
+    suppress: bool
+    panel: str
+    semantic_digest: str | None = None
+    source_action: str | None = None
 
 
 def fetch_remote_attention_inventory(
@@ -165,6 +178,14 @@ def reconcile_remote_attention_inbox(
         return _AttentionInboxReconcileOutcome()
 
     now = time.time() if now_unix is None else now_unix
+    policies = _inbox_policies(entries)
+    retained: list[tuple[_InventoryEntry, _InboxPolicy]] = []
+    suppressed_dedup_keys: set[str] = set()
+    for entry, policy in zip(entries, policies, strict=True):
+        if policy.suppress:
+            suppressed_dedup_keys.add(entry.dedup_key)
+            continue
+        retained.append((entry, policy))
     rows = [
         row
         for row in load_notifications(include_dismissed=True)
@@ -182,9 +203,16 @@ def reconcile_remote_attention_inbox(
     changed_rows: list[Notification] = []
     pending_dedup_keys = {entry.dedup_key for entry in entries}
     pending_base_keys = {entry.base_key for entry in entries}
+    pending_retain_keys = {entry.dedup_key for entry, _ in retained}
 
-    for entry in entries:
-        notification = _notification_for_entry(entry, now_unix=now)
+    for entry, policy in retained:
+        notification = project_remote_attention_notification(
+            entry,
+            now_unix=now,
+            panel=policy.panel,
+            semantic_digest=policy.semantic_digest,
+            source_action=policy.source_action,
+        )
         existing = rows_by_dedup.get(entry.dedup_key)
         if existing is None:
             notification = _inherit_legacy_browsing_state(
@@ -202,6 +230,19 @@ def reconcile_remote_attention_inbox(
 
     for row in rows:
         current = rows_by_dedup.get(row.dedup_key, row) if row.dedup_key else row
+        if current.dedup_key in pending_retain_keys:
+            continue
+        if current.dedup_key in suppressed_dedup_keys:
+            if not current.dismissed:
+                auto_dismissed = dataclasses.replace(
+                    current,
+                    dismissed=True,
+                    action_data=_with_auto_dismissed_marker(current),
+                )
+                changed_rows.append(auto_dismissed)
+                if current.dedup_key:
+                    rows_by_dedup[current.dedup_key] = auto_dismissed
+            continue
         if current.dedup_key in pending_dedup_keys:
             continue
         row_identity = _notification_identity(current)
@@ -248,6 +289,8 @@ def reconcile_remote_attention_inbox(
         changed_rows,
         reversible_dismiss_marker_key=REMOTE_ATTENTION_AUTO_DISMISSED_ACTION_DATA_KEY,
         resurface_on_change_key=REMOTE_ATTENTION_REVISION_ACTION_DATA_KEY,
+        semantic_change_key=REMOTE_ATTENTION_SEMANTIC_DIGEST_ACTION_DATA_KEY,
+        legacy_entry_key=REMOTE_ATTENTION_ENTRY_ACTION_DATA_KEY,
     )
     return _AttentionInboxReconcileOutcome(
         pending=len(entries),
@@ -257,6 +300,139 @@ def reconcile_remote_attention_inbox(
         updated=core_outcome.updated + core_outcome.resurfaced,
         dismissed=core_outcome.dismissed,
     )
+
+
+def _snapshot_local_bead_coverage() -> tuple[tuple[str, ...], bool]:
+    """Return enabled local project ids plus whether the inventory read succeeded.
+
+    Uses the same enabled, non-home, non-system policy as bead-gate chops.
+    A failed list cannot hide unique remote work. A missing bead store does
+    not prove coverage for that project.
+    """
+    try:
+        from sase.bead.store_locator import canonical_beads_dir_for_project
+        from sase.core.paths import sase_projects_dir
+        from sase.core.project_lifecycle_facade import list_project_records
+
+        records = list(
+            list_project_records(
+                sase_projects_dir(),
+                "all",
+                include_home=False,
+                projects_only=True,
+            )
+        )
+    except Exception:  # noqa: BLE001 - incomplete inventory cannot suppress.
+        return (), False
+    ids: list[str] = []
+    for record in records:
+        if (
+            not record.is_project
+            or record.state != "enabled"
+            or record.system_managed
+            or record.project_name == "home"
+        ):
+            continue
+        try:
+            beads_dir = canonical_beads_dir_for_project(record.project_name)
+        except Exception:  # noqa: BLE001 - missing store does not prove coverage.
+            continue
+        if beads_dir is None:
+            continue
+        ids.append(record.project_name)
+    return tuple(ids), True
+
+
+def _inbox_policies(entries: list[_InventoryEntry]) -> list[_InboxPolicy]:
+    if not entries:
+        return []
+    fallback = [
+        _InboxPolicy(suppress=False, panel=REMOTE_ATTENTION_NOTIFICATION_PANEL)
+        for _ in entries
+    ]
+    local_ids, inventory_complete = _snapshot_local_bead_coverage()
+    items = []
+    for entry in entries:
+        items.append(
+            {
+                "origin_installation_id": entry.origin_installation_id,
+                "request_id": entry.request_id,
+                "raw_revision": _raw_revision_int(entry.revision),
+                "context": entry.context,
+            }
+        )
+    try:
+        binding = require_rust_binding("fleet_decide_attention_inbox_policies")
+        raw_decisions = binding(
+            {
+                "schema_version": 1,
+                "local_project_ids": list(local_ids),
+                "inventory_complete": inventory_complete,
+                "items": items,
+            }
+        )
+    except Exception:  # noqa: BLE001 - keep unique remote work visible.
+        return fallback
+    if not isinstance(raw_decisions, list) or len(raw_decisions) != len(entries):
+        return fallback
+    decisions: list[_InboxPolicy] = []
+    for raw in raw_decisions:
+        if not isinstance(raw, Mapping):
+            return fallback
+        panel = _string(raw.get("panel")) or REMOTE_ATTENTION_NOTIFICATION_PANEL
+        digest = raw.get("semantic_digest")
+        source = raw.get("source_action")
+        decisions.append(
+            _InboxPolicy(
+                suppress=bool(raw.get("suppress")),
+                panel=panel,
+                semantic_digest=_string(digest) or None,
+                source_action=_string(source) or None,
+            )
+        )
+    return decisions
+
+
+def _attention_contexts_by_identity(
+    host: Mapping[str, Any],
+) -> dict[tuple[str, str, str], dict[str, Any]]:
+    companion = host.get("attention_contexts")
+    if not isinstance(companion, Mapping):
+        return {}
+    items = companion.get("items")
+    if not isinstance(items, list):
+        return {}
+    index: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for item in items:
+        if not isinstance(item, Mapping):
+            continue
+        if _string(item.get("outcome")) != "available":
+            continue
+        context = item.get("context")
+        if not isinstance(context, Mapping):
+            continue
+        request_key = item.get("request_key")
+        if not isinstance(request_key, Mapping):
+            request_key = context.get("request_key")
+        if not isinstance(request_key, Mapping):
+            continue
+        origin = _string(request_key.get("origin_installation_id"))
+        request_id = _string(request_key.get("request_id"))
+        revision = _revision_string(item.get("raw_revision"))
+        if not revision:
+            revision = _revision_string(context.get("raw_revision"))
+        if not origin or not request_id or not revision:
+            continue
+        index[(origin, request_id, revision)] = dict(context)
+    return index
+
+
+def _raw_revision_int(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError:
+        return 0
+    return parsed if parsed >= 0 else 0
 
 
 def remote_attention_from_notification(
@@ -317,12 +493,14 @@ def _inventory_entries(
         observed = _float(payload.get("observed_at_unix"))
         if observed is None:
             observed = _float(response.get("observed_at_unix"))
+        contexts = _attention_contexts_by_identity(host)
         for raw in raw_entries:
             entry = _coerce_pending_entry(
                 raw,
                 alias=alias,
                 host_origin_installation_id=host_origin,
                 observed_at_unix=observed,
+                contexts=contexts,
             )
             if entry is not None:
                 entries.append(entry)
@@ -335,6 +513,7 @@ def _coerce_pending_entry(
     alias: str,
     host_origin_installation_id: str | None,
     observed_at_unix: float | None,
+    contexts: Mapping[tuple[str, str, str], dict[str, Any]] | None = None,
 ) -> _InventoryEntry | None:
     if not isinstance(raw, Mapping):
         return None
@@ -354,6 +533,8 @@ def _coerce_pending_entry(
         return None
     entry = copy.deepcopy(dict(raw))
     entry.setdefault("observed_at_unix", observed_at_unix)
+    identity = (origin, request_id, revision)
+    context = None if contexts is None else contexts.get(identity)
     return _InventoryEntry(
         alias=alias,
         origin_installation_id=origin,
@@ -361,14 +542,24 @@ def _coerce_pending_entry(
         revision=revision,
         entry=entry,
         observed_at_unix=observed_at_unix,
+        context=context,
     )
 
 
-def _notification_for_entry(
+def project_remote_attention_notification(
     entry: _InventoryEntry,
     *,
     now_unix: float,
+    panel: str = REMOTE_ATTENTION_NOTIFICATION_PANEL,
+    semantic_digest: str | None = None,
+    source_action: str | None = None,
 ) -> Notification:
+    """Project one remote inventory entry into the durable notification shape.
+
+    Direct-toast and inbox paths share this adapter so identity, panel, notes,
+    tags, and the stable request key stay aligned. Semantic provenance is
+    stored beside the raw entry/revision used to answer the owner.
+    """
     kind = _string(entry.entry.get("kind")) or "gate"
     title = _string(entry.entry.get("title")) or (
         "Remote question" if kind == "question" else "Remote gate"
@@ -382,9 +573,12 @@ def _notification_for_entry(
         notes.append("Remote question awaiting your answer")
     else:
         notes.append("Remote gate awaiting your decision")
+    declared_panel = panel or REMOTE_ATTENTION_NOTIFICATION_PANEL
     action_data = {
-        GATE_PANEL_ACTION_DATA_KEY: REMOTE_ATTENTION_NOTIFICATION_PANEL,
-        GATE_PANEL_ICON_ACTION_DATA_KEY: "!",
+        GATE_PANEL_ACTION_DATA_KEY: declared_panel,
+        GATE_PANEL_ICON_ACTION_DATA_KEY: (
+            "◈" if declared_panel == REMOTE_ATTENTION_BEADS_PANEL else "!"
+        ),
         GATE_CHIP_GLYPH_ACTION_DATA_KEY: "?",
         GATE_CHIP_LABEL_ACTION_DATA_KEY: entry.alias,
         GATE_CHIP_COLOR_ACTION_DATA_KEY: "#87D7FF",
@@ -400,6 +594,10 @@ def _notification_for_entry(
         REMOTE_ATTENTION_REVISION_ACTION_DATA_KEY: entry.revision,
         REMOTE_ATTENTION_KIND_ACTION_DATA_KEY: kind,
     }
+    if semantic_digest:
+        action_data[REMOTE_ATTENTION_SEMANTIC_DIGEST_ACTION_DATA_KEY] = semantic_digest
+    if source_action:
+        action_data[REMOTE_ATTENTION_SOURCE_ACTION_ACTION_DATA_KEY] = source_action
     return Notification(
         id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"sase:{entry.dedup_key}")),
         timestamp=timestamp,
@@ -680,6 +878,7 @@ def _iso_from_unix(value: float) -> str:
 __all__ = [
     "REMOTE_ATTENTION_ALIAS_ACTION_DATA_KEY",
     "REMOTE_ATTENTION_AUTO_DISMISSED_ACTION_DATA_KEY",
+    "REMOTE_ATTENTION_BEADS_PANEL",
     "REMOTE_ATTENTION_ENTRY_ACTION_DATA_KEY",
     "REMOTE_ATTENTION_KIND_ACTION_DATA_KEY",
     "REMOTE_ATTENTION_NOTIFICATION_ACTION",
@@ -688,7 +887,10 @@ __all__ = [
     "REMOTE_ATTENTION_ORIGIN_ACTION_DATA_KEY",
     "REMOTE_ATTENTION_REQUEST_ID_ACTION_DATA_KEY",
     "REMOTE_ATTENTION_REVISION_ACTION_DATA_KEY",
+    "REMOTE_ATTENTION_SEMANTIC_DIGEST_ACTION_DATA_KEY",
+    "REMOTE_ATTENTION_SOURCE_ACTION_ACTION_DATA_KEY",
     "fetch_remote_attention_inventory",
+    "project_remote_attention_notification",
     "reconcile_remote_attention_inbox",
     "remote_attention_from_notification",
 ]

@@ -31,6 +31,8 @@ def test_reconcile_request_wire_omits_unset_optional_keys() -> None:
     request = NotificationReconcileRequestWire(
         reversible_dismiss_marker_key="marker",
         resurface_on_change_key="revision",
+        semantic_change_key="semantic",
+        legacy_entry_key="entry",
         refresh_files=True,
     )
 
@@ -38,6 +40,8 @@ def test_reconcile_request_wire_omits_unset_optional_keys() -> None:
         "notifications": [],
         "reversible_dismiss_marker_key": "marker",
         "resurface_on_change_key": "revision",
+        "semantic_change_key": "semantic",
+        "legacy_entry_key": "entry",
         "refresh_files": True,
     }
 

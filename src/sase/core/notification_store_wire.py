@@ -209,6 +209,8 @@ class NotificationReconcileRequestWire:
     notifications: tuple[Notification, ...] = ()
     reversible_dismiss_marker_key: str | None = None
     resurface_on_change_key: str | None = None
+    semantic_change_key: str | None = None
+    legacy_entry_key: str | None = None
     refresh_files: bool = False
     externalize_limit_bytes: int | None = None
 
@@ -301,6 +303,10 @@ def notification_store_wire_to_json_dict(record: Any) -> Any:
             )
         if record.resurface_on_change_key is not None:
             payload["resurface_on_change_key"] = record.resurface_on_change_key
+        if record.semantic_change_key is not None:
+            payload["semantic_change_key"] = record.semantic_change_key
+        if record.legacy_entry_key is not None:
+            payload["legacy_entry_key"] = record.legacy_entry_key
         if record.refresh_files:
             payload["refresh_files"] = True
         if record.externalize_limit_bytes is not None:

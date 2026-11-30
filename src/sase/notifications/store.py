@@ -371,6 +371,8 @@ def reconcile_notification_rows(
     *,
     reversible_dismiss_marker_key: str | None = None,
     resurface_on_change_key: str | None = None,
+    semantic_change_key: str | None = None,
+    legacy_entry_key: str | None = None,
     refresh_files: bool = False,
     externalize_limit_bytes: int | None = DEFAULT_NOTIFICATION_PAYLOAD_LIMIT_BYTES,
 ) -> Any:
@@ -387,6 +389,9 @@ def reconcile_notification_rows(
     on-disk value, the row takes the input's ``read``, ``dismissed``, and
     ``resurfaced_at``, so a new revision resurfaces even a user dismissal;
     older cores ignore it because the wire omits it when unset.
+    ``semantic_change_key`` names an optional digest whose equal values keep
+    on-disk browsing even when the raw revision moved; ``legacy_entry_key``
+    names the JSON entry used when that digest is a new baseline.
     ``refresh_files`` merges the input row's ``files`` union when true;
     older cores never see the field because the wire omits it when false.
     Returns the core outcome with created/updated/dismissed/resurfaced
@@ -400,6 +405,8 @@ def reconcile_notification_rows(
         notifications=tuple(notifications),
         reversible_dismiss_marker_key=reversible_dismiss_marker_key,
         resurface_on_change_key=resurface_on_change_key,
+        semantic_change_key=semantic_change_key,
+        legacy_entry_key=legacy_entry_key,
         refresh_files=refresh_files,
         externalize_limit_bytes=externalize_limit_bytes,
     )
