@@ -88,3 +88,228 @@ def test_ledger_prunes_stale_entries_outside_retention_window(tmp_path: Path) ->
     )
     payload = json.loads(path.read_text(encoding="utf-8"))
     assert payload["entries"] == []
+
+
+def test_semantic_repeat_with_new_revision_announces_nothing(tmp_path: Path) -> None:
+    path = tmp_path / "attention_notices.json"
+    digest = "d" * 64
+
+    first = decide_and_persist_attention_notices(
+        [_entry("gate-00000001", revision=1)],
+        semantic_digests=[digest],
+        now_unix=100.0,
+        path=path,
+    )
+    assert len(first) == 1
+
+    # A corroboration-only refresh carries a new raw revision but the same
+    # semantic digest: it announces nothing while adopting the new revision.
+    plus_one = _entry("gate-00000001", revision=2)
+    plus_one["summary"] = "please approve [+1]"
+    second = decide_and_persist_attention_notices(
+        [plus_one],
+        semantic_digests=[digest],
+        now_unix=101.0,
+        path=path,
+    )
+    assert second == []
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["entries"][0]["announced_revision"] == 2
+    baselines = payload["semantic_baselines"]
+    assert len(baselines) == 1
+    baseline = next(iter(baselines.values()))
+    assert baseline == {"revision": 2, "digest": digest}
+
+
+def test_semantic_change_with_new_revision_announces_once(tmp_path: Path) -> None:
+    path = tmp_path / "attention_notices.json"
+
+    first = decide_and_persist_attention_notices(
+        [_entry("gate-00000001", revision=1)],
+        semantic_digests=["d" * 64],
+        now_unix=100.0,
+        path=path,
+    )
+    assert len(first) == 1
+
+    edited = _entry("gate-00000001", revision=2)
+    edited["summary"] = "a real description edit"
+    second = decide_and_persist_attention_notices(
+        [edited],
+        semantic_digests=["e" * 64],
+        now_unix=101.0,
+        path=path,
+    )
+    assert len(second) == 1
+
+    third = decide_and_persist_attention_notices(
+        [edited],
+        semantic_digests=["e" * 64],
+        now_unix=102.0,
+        path=path,
+    )
+    assert third == []
+
+
+def test_v1_ledger_adopts_baseline_quietly_on_same_revision(tmp_path: Path) -> None:
+    path = tmp_path / "attention_notices.json"
+    record = {
+        "schema_version": 7,
+        "request_key": _request_key("gate-00000001"),
+        "announced_revision": 1,
+        "announced_at_unix_ms": 100_000,
+    }
+    path.write_text(
+        json.dumps({"schema_version": 1, "entries": [record]}), encoding="utf-8"
+    )
+
+    # Gaining context is not itself a new event: the same revision adopts its
+    # semantic baseline quietly and the file migrates to the versioned format.
+    announced = decide_and_persist_attention_notices(
+        [_entry("gate-00000001", revision=1)],
+        semantic_digests=["d" * 64],
+        now_unix=200.0,
+        path=path,
+    )
+    assert announced == []
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["schema_version"] == ATTENTION_NOTICES_SCHEMA_VERSION
+    assert payload["entries"][0]["announced_revision"] == 1
+    baseline = next(iter(payload["semantic_baselines"].values()))
+    assert baseline == {"revision": 1, "digest": "d" * 64}
+
+
+def test_v1_upgrade_corroboration_only_stays_quiet_via_durable_row(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "attention_notices.json"
+    record = {
+        "schema_version": 7,
+        "request_key": _request_key("gate-00000001"),
+        "announced_revision": 1,
+        "announced_at_unix_ms": 100_000,
+    }
+    path.write_text(
+        json.dumps({"schema_version": 1, "entries": [record]}), encoding="utf-8"
+    )
+    old_entry = _entry("gate-00000001", revision=1)
+    old_json = json.dumps(old_entry, sort_keys=True, separators=(",", ":"))
+    prior = {
+        f"remote-attention:{_request_key()['origin_installation_id']}:gate-00000001": {
+            "semantic_digest": None,
+            "entry_json": old_json,
+        }
+    }
+
+    plus_one = _entry("gate-00000001", revision=2)
+    plus_one["summary"] = "please approve [+1]"
+    announced = decide_and_persist_attention_notices(
+        [plus_one],
+        semantic_digests=["d" * 64],
+        prior_entries=prior,
+        now_unix=200.0,
+        path=path,
+    )
+    assert announced == []
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    baseline = next(iter(payload["semantic_baselines"].values()))
+    assert baseline == {"revision": 2, "digest": "d" * 64}
+
+
+def test_v1_upgrade_real_edit_announces(tmp_path: Path) -> None:
+    path = tmp_path / "attention_notices.json"
+    record = {
+        "schema_version": 7,
+        "request_key": _request_key("gate-00000001"),
+        "announced_revision": 1,
+        "announced_at_unix_ms": 100_000,
+    }
+    path.write_text(
+        json.dumps({"schema_version": 1, "entries": [record]}), encoding="utf-8"
+    )
+    old_entry = _entry("gate-00000001", revision=1)
+    old_json = json.dumps(old_entry, sort_keys=True, separators=(",", ":"))
+    prior = {
+        f"remote-attention:{_request_key()['origin_installation_id']}:gate-00000001": {
+            "semantic_digest": None,
+            "entry_json": old_json,
+        }
+    }
+
+    edited = _entry("gate-00000001", revision=2)
+    edited["summary"] = "a real description edit"
+    announced = decide_and_persist_attention_notices(
+        [edited],
+        semantic_digests=["d" * 64],
+        prior_entries=prior,
+        now_unix=200.0,
+        path=path,
+    )
+    assert len(announced) == 1
+
+
+def test_v1_upgrade_without_durable_row_announces_conservatively(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "attention_notices.json"
+    record = {
+        "schema_version": 7,
+        "request_key": _request_key("gate-00000001"),
+        "announced_revision": 1,
+        "announced_at_unix_ms": 100_000,
+    }
+    path.write_text(
+        json.dumps({"schema_version": 1, "entries": [record]}), encoding="utf-8"
+    )
+
+    plus_one = _entry("gate-00000001", revision=2)
+    plus_one["summary"] = "please approve [+1]"
+    announced = decide_and_persist_attention_notices(
+        [plus_one],
+        semantic_digests=["d" * 64],
+        prior_entries={},
+        now_unix=200.0,
+        path=path,
+    )
+    assert len(announced) == 1
+
+
+def test_duplicate_request_ids_on_two_hosts_stay_independent(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "attention_notices.json"
+
+    def _host_entry(host_char: str, revision: int) -> dict[str, Any]:
+        key = dict(_request_key("gate-00000001"))
+        key["origin_installation_id"] = f"{INSTALLATION_ID_PREFIX}{host_char * 64}"
+        entry = _entry("gate-00000001", revision)
+        entry["request_key"] = key
+        return entry
+
+    first = decide_and_persist_attention_notices(
+        [_host_entry("a", 1), _host_entry("b", 1)],
+        semantic_digests=["d" * 64, "d" * 64],
+        now_unix=100.0,
+        path=path,
+    )
+    assert len(first) == 2
+
+    # Repeating only host A announces nothing, and host B's baseline survives.
+    second = decide_and_persist_attention_notices(
+        [_host_entry("a", 1), _host_entry("b", 1)],
+        semantic_digests=["d" * 64, "d" * 64],
+        now_unix=101.0,
+        path=path,
+    )
+    assert second == []
+
+    # A quiet corroboration on host B alone stays quiet without host A.
+    plus_one_b = _host_entry("b", 2)
+    plus_one_b["summary"] = "please approve [+1]"
+    third = decide_and_persist_attention_notices(
+        [plus_one_b],
+        semantic_digests=["d" * 64],
+        now_unix=102.0,
+        path=path,
+    )
+    assert third == []

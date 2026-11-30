@@ -576,7 +576,8 @@ _lint-patch-stitch-terminology: _setup
 # recovery rows remain.
 # sase-1w1.6.1.3 (inbox_policy) exports project_remote_attention_notification as
 # the reusable remote-notification adapter; sase-1w1.6.1.4 (toast_policy)
-# consumes it in _announce_remote_attention_async.
+# consumed it via project_followed_attention_notifications, and sase-1w1.6.1.5
+# (acceptance) owns documenting whether it stays public or goes private.
 # Never put a comment
 # line inside the continued command below: just joins the lines, so the comment
 # would swallow every later argument.
@@ -585,7 +586,7 @@ _lint-symvision *args: _setup
     SASE_SYMVISION_BEAD_STATUS_ONLY=1 BD_COMMAND=tools/sase_bead {{ venv_bin }}/symvision src/sase \
         --exclude-decorator gate_command_entrypoint \
         --exclude-decorator builtin_chop \
-        --epic-symbol "sase-1w1.6.1.4(project_remote_attention_notification)" \
+        --epic-symbol "sase-1w1.6.1.5(project_remote_attention_notification)" \
         {{ args }}
 
 # Check Python file line counts (private, extracted for per-stage wrapping)

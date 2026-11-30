@@ -68,7 +68,9 @@ def entry(
         "logical_locator": None,
         "title": "Approve deploy",
         "summary": "Deployment gate waiting on the owner",
-        "options": [{"id": "approve", "label": "Approve"}],
+        # Real fleet wires carry a schema_version on every option, and the
+        # Rust notice binding validates the full wire shape.
+        "options": [{"schema_version": 1, "id": "approve", "label": "Approve"}],
         "feedback_required": False,
         "question_form": None,
         "preview": None,

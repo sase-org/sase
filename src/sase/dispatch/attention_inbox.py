@@ -14,7 +14,7 @@ import dataclasses
 import json
 import time
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -615,6 +615,128 @@ def project_remote_attention_notification(
     )
 
 
+@dataclass(frozen=True)
+class FollowedAttentionCandidate:
+    """One followed remote-attention row awaiting a direct-toast decision.
+
+    ``entry`` is the raw remote entry wire exactly as received (never mutated
+    here, so strict owner parsers keep accepting it); ``context`` is the
+    separately validated attention-context companion for the same
+    origin/request/revision, or ``None`` for legacy rows.
+    """
+
+    alias: str
+    origin_installation_id: str | None
+    entry: dict[str, Any]
+    context: dict[str, Any] | None
+    observed_at_unix: float | None
+
+
+@dataclass(frozen=True)
+class ProjectedFollowedAttention:
+    """Inbox-shaped projection of one followed row plus its toast policy."""
+
+    notification: Notification
+    suppress: bool
+    semantic_digest: str | None
+    entry: dict[str, Any]
+
+
+def project_followed_attention_notifications(
+    candidates: Sequence[FollowedAttentionCandidate],
+    *,
+    now_unix: float | None = None,
+) -> list[ProjectedFollowedAttention]:
+    """Project followed rows through the same shape and policy as the inbox.
+
+    The direct-toast path consumes this so identity, panel, source metadata,
+    notes, tags, and the stable request key stay aligned with durable rows.
+    Suppressed entries (locally covered bead echoes) project too; callers drop
+    them before the notice ledger so uncovering the project can toast the
+    still-pending row later. Candidates without request identity are skipped.
+    """
+    now = time.time() if now_unix is None else now_unix
+    usable: list[tuple[FollowedAttentionCandidate, _InventoryEntry]] = []
+    for candidate in candidates:
+        entry = _candidate_inventory_entry(candidate)
+        if entry is None:
+            continue
+        usable.append((candidate, entry))
+    if not usable:
+        return []
+    policies = _inbox_policies([entry for _, entry in usable])
+    projected: list[ProjectedFollowedAttention] = []
+    for (_, entry), policy in zip(usable, policies, strict=True):
+        projected.append(
+            ProjectedFollowedAttention(
+                notification=project_remote_attention_notification(
+                    entry,
+                    now_unix=now,
+                    panel=policy.panel,
+                    semantic_digest=policy.semantic_digest,
+                    source_action=policy.source_action,
+                ),
+                suppress=policy.suppress,
+                semantic_digest=policy.semantic_digest,
+                # The ledger-bound copy must stay a valid fleet wire: the
+                # Rust notice binding rejects unknown fields, so per-poll
+                # volatile stamps never reach it. The notification above
+                # already embedded the full entry (stamp included) for the
+                # modal's age label.
+                entry={
+                    key: value
+                    for key, value in entry.entry.items()
+                    if key not in _VOLATILE_REMOTE_ATTENTION_ENTRY_KEYS
+                },
+            )
+        )
+    return projected
+
+
+def _candidate_inventory_entry(
+    candidate: FollowedAttentionCandidate,
+) -> _InventoryEntry | None:
+    """Build the inbox inventory entry for one followed-row candidate."""
+    raw = candidate.entry
+    if not isinstance(raw, Mapping):
+        return None
+    request_key = raw.get("request_key")
+    request_id = (
+        _string(request_key.get("request_id"))
+        if isinstance(request_key, Mapping)
+        else ""
+    )
+    if not request_id:
+        return None
+    origin = (
+        _string(request_key.get("origin_installation_id"))
+        if isinstance(request_key, Mapping)
+        else ""
+    )
+    if not origin:
+        origin = (_string(candidate.origin_installation_id) or candidate.alias).strip()
+    if not origin:
+        return None
+    revision = _revision_string(raw.get("revision"))
+    if not revision:
+        return None
+    entry = copy.deepcopy(dict(raw))
+    if candidate.observed_at_unix is not None:
+        entry.setdefault("observed_at_unix", candidate.observed_at_unix)
+    context = (
+        dict(candidate.context) if isinstance(candidate.context, Mapping) else None
+    )
+    return _InventoryEntry(
+        alias=candidate.alias,
+        origin_installation_id=origin,
+        request_id=request_id,
+        revision=revision,
+        entry=entry,
+        observed_at_unix=candidate.observed_at_unix,
+        context=context,
+    )
+
+
 def _refresh_existing_notification(
     existing: Notification,
     incoming: Notification,
@@ -876,6 +998,8 @@ def _iso_from_unix(value: float) -> str:
 
 
 __all__ = [
+    "FollowedAttentionCandidate",
+    "ProjectedFollowedAttention",
     "REMOTE_ATTENTION_ALIAS_ACTION_DATA_KEY",
     "REMOTE_ATTENTION_AUTO_DISMISSED_ACTION_DATA_KEY",
     "REMOTE_ATTENTION_BEADS_PANEL",
@@ -890,6 +1014,7 @@ __all__ = [
     "REMOTE_ATTENTION_SEMANTIC_DIGEST_ACTION_DATA_KEY",
     "REMOTE_ATTENTION_SOURCE_ACTION_ACTION_DATA_KEY",
     "fetch_remote_attention_inventory",
+    "project_followed_attention_notifications",
     "project_remote_attention_notification",
     "reconcile_remote_attention_inbox",
     "remote_attention_from_notification",

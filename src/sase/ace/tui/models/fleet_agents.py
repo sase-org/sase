@@ -11,6 +11,7 @@ from sase.dispatch.follow_store import FollowStoreSnapshot
 from ._fleet_agents_counts import rust_counts_or_fallback
 from ._fleet_agents_follow import active_follow_state, dedupe_rows
 from ._fleet_agents_payload import (
+    attention_contexts_by_identity,
     attention_index_by_logical_key,
     catalog_next_cursor,
     catalog_next_cursors_by_host,
@@ -62,6 +63,7 @@ def project_fleet_agents(
         *diagnostics_from_attention_response(attention_response),
     ]
     attention_by_logical_key = attention_index_by_logical_key(attention_response)
+    attention_contexts = attention_contexts_by_identity(attention_response)
     fleet_source = catalog_normalized or summary_normalized
     fleet_rows = tuple(
         dedupe_rows(
@@ -71,6 +73,7 @@ def project_fleet_agents(
                 active_locator_ids=active_locator_ids,
                 followed_only=False,
                 attention_by_logical_key=attention_by_logical_key,
+                attention_contexts_by_identity=attention_contexts,
             )
         )
     )
@@ -83,6 +86,7 @@ def project_fleet_agents(
                 active_locator_ids=active_locator_ids,
                 followed_only=True,
                 attention_by_logical_key=attention_by_logical_key,
+                attention_contexts_by_identity=attention_contexts,
             )
         )
     )

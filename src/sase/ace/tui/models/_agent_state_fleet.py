@@ -95,6 +95,16 @@ class AgentStateFleetFields:
         compare=False,
         repr=False,
     )
+    # The attention-context companion for `fleet_attention` (see
+    # `sase_core.fleet_attention_context`), keyed by the same origin, request,
+    # and revision. It rides alongside the row so direct toasts can apply the
+    # same semantic policy as the durable inbox without inserting unknown
+    # fields into the raw entry wire.
+    fleet_attention_context: dict[str, Any] | None = field(
+        default=None,
+        compare=False,
+        repr=False,
+    )
     # Structural fleet-wire facts consumed by remote node synthesis. These
     # are display/runtime-only and never drive local membership policy.
     fleet_row_kind: str | None = field(default=None, compare=False)

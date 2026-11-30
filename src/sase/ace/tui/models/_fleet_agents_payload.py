@@ -68,6 +68,52 @@ def attention_index_by_logical_key(
     return result
 
 
+def attention_contexts_by_identity(
+    response: Mapping[str, Any] | None,
+) -> dict[tuple[str, str, str], dict[str, Any]]:
+    """Index validated attention contexts by origin, request, and revision.
+
+    The federation worker attaches the ``attention_contexts`` companion next
+    to each host payload for both the attention and attention-inventory reads;
+    the raw entry wires stay untouched so strict owner parsers keep accepting
+    them. Only ``available`` items are indexed, matching the durable inbox.
+    """
+    index: dict[tuple[str, str, str], dict[str, Any]] = {}
+    if response is None or response.get("disabled"):
+        return index
+    for host in _raw_host_payloads(response):
+        companion = host.get("attention_contexts")
+        if not isinstance(companion, Mapping):
+            continue
+        items = companion.get("items")
+        if not isinstance(items, Sequence) or isinstance(
+            items, (str, bytes, bytearray)
+        ):
+            continue
+        for item in items:
+            if not isinstance(item, Mapping):
+                continue
+            if _string(item.get("outcome")) != "available":
+                continue
+            context = item.get("context")
+            if not isinstance(context, Mapping):
+                continue
+            request_key = item.get("request_key")
+            if not isinstance(request_key, Mapping):
+                request_key = context.get("request_key")
+            if not isinstance(request_key, Mapping):
+                continue
+            origin = _string(request_key.get("origin_installation_id"))
+            request_id = _string(request_key.get("request_id"))
+            revision = _revision_string(item.get("raw_revision"))
+            if not revision:
+                revision = _revision_string(context.get("raw_revision"))
+            if not origin or not request_id or not revision:
+                continue
+            index[(origin, request_id, revision)] = dict(context)
+    return index
+
+
 def diagnostics_from_response(
     response: Mapping[str, Any] | None,
 ) -> tuple[dict[str, Any], ...]:
@@ -264,6 +310,22 @@ def _attention_entries_from_host(
 def _catalog(host: Mapping[str, Any]) -> Mapping[str, Any] | None:
     catalog = host.get("catalog")
     return catalog if isinstance(catalog, Mapping) else None
+
+
+def _string(value: object) -> str:
+    if not isinstance(value, str):
+        return ""
+    return value.strip()
+
+
+def _revision_string(value: object) -> str:
+    if isinstance(value, bool):
+        return ""
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, str):
+        return value.strip()
+    return ""
 
 
 def _host_merge_key(host: Mapping[str, Any], index: int) -> str:

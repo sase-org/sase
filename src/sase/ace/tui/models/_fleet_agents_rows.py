@@ -72,6 +72,8 @@ def rows_from_response(
     active_locator_ids: frozenset[str],
     followed_only: bool,
     attention_by_logical_key: Mapping[str, Mapping[str, Any]],
+    attention_contexts_by_identity: Mapping[tuple[str, str, str], Mapping[str, Any]]
+    | None = None,
 ) -> list[Agent]:
     if response is None or response.get("disabled"):
         return []
@@ -133,6 +135,7 @@ def rows_from_response(
                 host_unknown_count=host_unknown_count,
                 summary_index=summary_index,
                 attention_by_logical_key=attention_by_logical_key,
+                attention_contexts_by_identity=attention_contexts_by_identity,
             )
             followed = summary_followed(agent, active_keys, active_locator_ids)
             agent.fleet_followed = followed
@@ -141,6 +144,47 @@ def rows_from_response(
             host_summary_pairs.append((summary, agent))
         rows.extend(normalize_remote_host_nodes(host_summary_pairs))
     return rows
+
+
+def _context_for_attention(
+    attention: Mapping[str, Any] | None,
+    contexts: Mapping[tuple[str, str, str], Mapping[str, Any]] | None,
+    *,
+    origin_installation_id: str | None,
+    host_alias: str,
+) -> Mapping[str, Any] | None:
+    """Return the attention-context companion for one raw attention entry.
+
+    The raw entry wire itself is never mutated, so strict owner parsers keep
+    accepting it; the companion rides alongside on the row instead.
+    """
+    if attention is None or not contexts:
+        return None
+    request_key = attention.get("request_key")
+    request_id = (
+        request_key.get("request_id") if isinstance(request_key, Mapping) else None
+    )
+    if not isinstance(request_id, str) or not request_id:
+        return None
+    origin = (
+        request_key.get("origin_installation_id")
+        if isinstance(request_key, Mapping)
+        else None
+    )
+    if not isinstance(origin, str) or not origin:
+        origin = origin_installation_id or host_alias
+    revision = attention.get("revision")
+    if isinstance(revision, bool):
+        return None
+    if isinstance(revision, int):
+        revision_text = str(revision)
+    elif isinstance(revision, str):
+        revision_text = revision.strip()
+    else:
+        return None
+    if not revision_text:
+        return None
+    return contexts.get((origin, request_id, revision_text))
 
 
 def _agent_from_summary(
@@ -164,6 +208,8 @@ def _agent_from_summary(
     host_unknown_count: int | None,
     summary_index: int,
     attention_by_logical_key: Mapping[str, Mapping[str, Any]],
+    attention_contexts_by_identity: Mapping[tuple[str, str, str], Mapping[str, Any]]
+    | None = None,
 ) -> Agent:
     presentation = mapping(summary.get("presentation"))
 
@@ -230,6 +276,12 @@ def _agent_from_summary(
         summary_index,
     )
     attention = attention_by_logical_key.get(logical_key) if logical_key else None
+    attention_context = _context_for_attention(
+        attention,
+        attention_contexts_by_identity,
+        origin_installation_id=origin_installation_id,
+        host_alias=host_alias,
+    )
     liveness_token = summary.get("liveness")
     dead = liveness_is_stopped(liveness_token, liveness)
     status = status_from_summary(
@@ -345,6 +397,9 @@ def _agent_from_summary(
         fleet_bounded_intent=bounded_intent,
         fleet_diagnostic=host_diagnostic,
         fleet_attention=dict(attention) if attention else None,
+        fleet_attention_context=dict(attention_context)
+        if attention_context is not None
+        else None,
         fleet_row_kind=row_kind,
         fleet_current_instance=bool(summary.get("current_instance")),
         fleet_container_projected_concrete_agent=bool(
