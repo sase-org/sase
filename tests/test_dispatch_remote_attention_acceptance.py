@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from sase.ace.tui.actions.agents import _remote_attention
+from sase.ace.tui.actions.agents import _remote_attention_notices as _remote_attention
 from sase.core.rust import require_rust_binding
 from sase.dispatch import attention, attention_inbox
 from sase.dispatch.models import DispatchConfig, MachineRecord, ProviderSettings
@@ -19,6 +19,7 @@ from tests._dispatch_attention_inbox_helpers import (
     attention_contexts,
     entry,
     inbox_notification_store_file,  # noqa: F401
+    patch_local_bead_coverage,
     response,
 )
 from tests.conftest import redirect_sase_home
@@ -113,11 +114,7 @@ def _followed(entry_wire: dict[str, Any], context: dict[str, Any]) -> Any:
 
 
 def _set_coverage(monkeypatch: pytest.MonkeyPatch, *project_ids: str) -> None:
-    monkeypatch.setattr(
-        attention_inbox,
-        "_snapshot_local_bead_coverage",
-        lambda: (tuple(project_ids), True),
-    )
+    patch_local_bead_coverage(monkeypatch, *project_ids)
 
 
 def test_mixed_upgrade_orders_keep_legacy_inventory_and_fallback(

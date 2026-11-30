@@ -20,8 +20,25 @@ __all__ = [
     "bead_context",
     "entry",
     "inbox_notification_store_file",
+    "patch_local_bead_coverage",
     "response",
 ]
+
+_SNAPSHOT_LOCAL_BEAD_COVERAGE = (
+    "sase.dispatch._attention_inbox_inventory._snapshot_local_bead_coverage"
+)
+
+
+def patch_local_bead_coverage(
+    monkeypatch: pytest.MonkeyPatch,
+    *project_ids: str,
+    complete: bool = True,
+) -> None:
+    monkeypatch.setattr(
+        _SNAPSHOT_LOCAL_BEAD_COVERAGE,
+        lambda: (tuple(project_ids), complete),
+    )
+
 
 INSTALLATION_ID = "sase_inst_v1_" + "a" * 64
 OBSERVED_AT = 1_800_000_000.0
@@ -39,10 +56,7 @@ def inbox_notification_store_file(
     monkeypatch.setattr(
         "sase.notifications.store.NOTIFICATIONS_FILE", str(notifications_file)
     )
-    monkeypatch.setattr(
-        "sase.dispatch.attention_inbox._snapshot_local_bead_coverage",
-        lambda: ((), True),
-    )
+    patch_local_bead_coverage(monkeypatch)
     return notifications_file
 
 

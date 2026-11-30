@@ -15,7 +15,7 @@ import pytest
 from sase.dispatch import attention_inbox
 from sase.dispatch.federation import FederationConfig, FederationWorkerSettings
 from sase.notifications.models import Notification
-from sase.notifications.store import load_notifications
+from sase.notifications.store import load_notifications, reconcile_notification_rows
 from tests._dispatch_attention_inbox_helpers import (
     INSTALLATION_ID,
     OBSERVED_AT,
@@ -191,7 +191,10 @@ def test_reconcile_delta_write_preserves_concurrent_completion_dismissal(
         notification_store.mark_dismissed(completion.id)
         return snapshot
 
-    monkeypatch.setattr(attention_inbox, "load_notifications", _interleaving_load)
+    monkeypatch.setattr(
+        "sase.dispatch._attention_inbox_reconcile.load_notifications",
+        _interleaving_load,
+    )
 
     outcome = attention_inbox.reconcile_remote_attention_inbox(
         response([entry(revision=2)]),
@@ -214,14 +217,15 @@ def test_consecutive_polls_differing_only_in_observed_at_skip_rewrite(
     del notification_store_file
 
     reconcile_calls: list[list[Any]] = []
-    real_reconcile = attention_inbox.reconcile_notification_rows
+    real_reconcile = reconcile_notification_rows
 
     def _spying_reconcile(rows, **kwargs):  # type: ignore[no-untyped-def]
         reconcile_calls.append(list(rows))
         return real_reconcile(rows, **kwargs)
 
     monkeypatch.setattr(
-        attention_inbox, "reconcile_notification_rows", _spying_reconcile
+        "sase.dispatch._attention_inbox_reconcile.reconcile_notification_rows",
+        _spying_reconcile,
     )
 
     attention_inbox.reconcile_remote_attention_inbox(
@@ -267,7 +271,10 @@ def test_reconcile_atomic_write_preserves_concurrent_remote_row_dismissal(
         notification_store.mark_dismissed(seeded.id)
         return snapshot
 
-    monkeypatch.setattr(attention_inbox, "load_notifications", _interleaving_load)
+    monkeypatch.setattr(
+        "sase.dispatch._attention_inbox_reconcile.load_notifications",
+        _interleaving_load,
+    )
 
     refreshed_entry = entry(revision=1)
     refreshed_entry["title"] = "Approve deploy v2"

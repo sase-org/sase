@@ -16,6 +16,7 @@ from sase.dispatch import attention_inbox
 from sase.notifications.store import (
     load_notifications,
     read_unread_completion_index,
+    reconcile_notification_rows,
     rewrite_notifications,
 )
 from tests._dispatch_attention_inbox_helpers import (
@@ -231,14 +232,15 @@ def test_attention_inventory_same_revision_re_emission_writes_nothing(
     generation_before = read_unread_completion_index().generation
 
     reconcile_calls: list[list[Any]] = []
-    real_reconcile = attention_inbox.reconcile_notification_rows
+    real_reconcile = reconcile_notification_rows
 
     def _spying_reconcile(rows, **kwargs):  # type: ignore[no-untyped-def]
         reconcile_calls.append(list(rows))
         return real_reconcile(rows, **kwargs)
 
     monkeypatch.setattr(
-        attention_inbox, "reconcile_notification_rows", _spying_reconcile
+        "sase.dispatch._attention_inbox_reconcile.reconcile_notification_rows",
+        _spying_reconcile,
     )
 
     outcome = attention_inbox.reconcile_remote_attention_inbox(

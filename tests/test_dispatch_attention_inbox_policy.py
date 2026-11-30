@@ -16,24 +16,17 @@ from tests._dispatch_attention_inbox_helpers import (
     bead_context,
     entry,
     inbox_notification_store_file,  # noqa: F401
+    patch_local_bead_coverage,
     response,
 )
 
 
 def _covered(monkeypatch: pytest.MonkeyPatch, *project_ids: str) -> None:
-    monkeypatch.setattr(
-        attention_inbox,
-        "_snapshot_local_bead_coverage",
-        lambda: (tuple(project_ids), True),
-    )
+    patch_local_bead_coverage(monkeypatch, *project_ids)
 
 
 def _incomplete_inventory(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        attention_inbox,
-        "_snapshot_local_bead_coverage",
-        lambda: ((), False),
-    )
+    patch_local_bead_coverage(monkeypatch, complete=False)
 
 
 def _bead_response(
