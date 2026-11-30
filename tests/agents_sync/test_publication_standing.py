@@ -92,20 +92,24 @@ def test_twenty_ticks_of_one_failure_report_once_with_true_attempts(
 
     diagnostics_total = 0
     for tick in range(20):
-        clock[0] += 1.0
+        # One skipped tick during pending grace must not count as another
+        # failure. Advance past each retry deadline so the third real failure
+        # opens the alert; later skipped ticks maintain the opened alert.
+        clock[0] += 10.0 if tick == 1 else (121.0 if tick in {2, 3} else 1.0)
         summary = publication_job.run_publication_job(work_budget_seconds=10)
         diagnostics_total += len(summary.diagnostics)
-        if tick == 2:
+        if tick == 3:
             assert summary.errors == 0
             assert summary.standing_report == ["proj:opened:drain_timeout:attempt3"]
         else:
             assert summary.errors == 0, f"tick {tick} must stay silent"
             assert summary.diagnostics == []
             assert summary.standing_report == []
-        assert summary.standing == (1 if tick >= 2 else 0)
+        assert summary.standing == (1 if tick >= 3 else 0)
 
-    # One notification and attempts=20 with first/last times; alert
-    # transitions do not become axe errors or warning diagnostics.
+    # One notification; pending grace skips do not count as failures, while
+    # later backoff ticks maintain the opened alert. Transitions do not become
+    # axe errors or warning diagnostics.
     assert diagnostics_total == 0
     assert bells == []
     rows = _standing_rows()
@@ -115,10 +119,11 @@ def test_twenty_ticks_of_one_failure_report_once_with_true_attempts(
     assert len(alerts) == 1
     [stored] = alerts.values()
     assert stored.failure_kind == "drain_timeout"
-    assert stored.attempts == 20
+    assert stored.attempts == 19
     assert stored.last_seen > stored.first_seen
-    # The first tick drained; the rest backed off and skipped the drain.
-    assert drains["calls"] == 1
+    # Three due failures drained; the pending skip and opened-alert backoff
+    # ticks skipped the drain.
+    assert drains["calls"] == 3
 
 
 def test_backoff_skips_drain_and_doorbell_until_due(
@@ -155,13 +160,15 @@ def test_backoff_skips_drain_and_doorbell_until_due(
     alerts = publication_standing.load_standing_alerts()
     assert len(alerts) == 1
     [blocked] = alerts.values()
-    assert blocked.attempts == 2
+    assert blocked.attempts == 1
 
     clock[0] += 121.0
     third = publication_job.run_publication_job(work_budget_seconds=10)
     assert third.errors == 0
     assert drains["calls"] == 2
     assert third.project_stats["proj"]["last_outcome"] != "standing_backoff"
+    [retried] = publication_standing.load_standing_alerts().values()
+    assert retried.attempts == 2
 
     assert bells == []
 
@@ -276,7 +283,7 @@ def test_clean_pass_clears_without_a_new_unread_row(
     summaries = []
     for _ in range(3):
         summaries.append(publication_job.run_publication_job(work_budget_seconds=10))
-        clock[0] += 1.0
+        clock[0] += 121.0
     assert summaries[-1].errors == 0
     assert summaries[-1].standing_report == ["proj:opened:drain_error:attempt3"]
     assert len(_standing_rows()) == 1
@@ -503,7 +510,9 @@ def test_each_failure_kind_opens_its_own_standing_alert(
 
     summaries = []
     for _ in range(3):
-        clock[0] += 1.0
+        # Each pass must reach the retry deadline to count as a new failure;
+        # skipped pending-grace ticks no longer open the alert.
+        clock[0] += 121.0
         summaries.append(publication_job.run_publication_job(work_budget_seconds=10))
     first_summary, _, summary = summaries
 

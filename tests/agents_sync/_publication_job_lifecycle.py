@@ -141,16 +141,15 @@ def test_busy_agents_lock_opens_standing_alert_without_ringing(
     )
 
     first = publication_job.run_publication_job(work_budget_seconds=10)
-    clock[0] += 1.0
+    clock[0] += 121.0
     publication_job.run_publication_job(work_budget_seconds=10)
-    clock[0] += 1.0
+    clock[0] += 121.0
     summary = publication_job.run_publication_job(work_budget_seconds=10)
 
     assert first.lock_busy == 1
     assert first.active_remaining == 1
-    # The lock-busy failure opens a standing alert and backs off: the drain
-    # and the doorbell stay skipped until the alert is due, without charging
-    # the queued request.
+    # Three due lock-busy failures open a standing alert. The drain and
+    # doorbell stay skipped, without charging the queued request.
     assert bells == []
     assert first.errors == 0
     assert summary.errors == 0
