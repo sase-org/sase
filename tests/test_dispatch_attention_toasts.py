@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from sase.ace.tui.actions.agents import _remote_attention
+from sase.ace.tui.actions.agents import _remote_attention_notices as _remote_attention
 from sase.ace.tui.models.fleet_agents import FleetRowsProjection, project_fleet_agents
 from sase.dispatch import attention_inbox
 from sase.notifications import delivery

@@ -395,7 +395,9 @@ def test_footer_shows_shared_remote_row_actions() -> None:
 async def test_attention_inventory_poll_marks_notifications_dirty_on_change(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from sase.ace.tui.actions.agents import _remote_attention as remote_attention
+    from sase.ace.tui.actions.agents import (
+        _remote_attention_inventory as remote_attention,
+    )
 
     harness = _AttentionHarness(_remote_agent())
     cache_only_values: list[bool | None] = []
@@ -431,7 +433,9 @@ async def test_attention_inventory_poll_marks_notifications_dirty_on_change(
 async def test_attention_inventory_poll_can_read_cache_only(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from sase.ace.tui.actions.agents import _remote_attention as remote_attention
+    from sase.ace.tui.actions.agents import (
+        _remote_attention_inventory as remote_attention,
+    )
 
     harness = _AttentionHarness(_remote_agent())
     cache_only_values: list[bool | None] = []
@@ -467,7 +471,9 @@ async def test_attention_inventory_poll_can_read_cache_only(
 async def test_attention_inventory_network_request_survives_cache_poll(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from sase.ace.tui.actions.agents import _remote_attention as remote_attention
+    from sase.ace.tui.actions.agents import (
+        _remote_attention_inventory as remote_attention,
+    )
 
     harness = _AttentionHarness(_remote_agent())
     entered = asyncio.Event()
@@ -513,7 +519,9 @@ async def test_attention_inventory_network_request_survives_cache_poll(
 async def test_attention_inventory_cache_request_does_not_trail_network_poll(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from sase.ace.tui.actions.agents import _remote_attention as remote_attention
+    from sase.ace.tui.actions.agents import (
+        _remote_attention_inventory as remote_attention,
+    )
 
     harness = _AttentionHarness(_remote_agent())
     entered = asyncio.Event()
@@ -557,7 +565,9 @@ async def test_attention_inventory_cache_request_does_not_trail_network_poll(
 async def test_attention_inventory_cancel_releases_coalescing_state(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from sase.ace.tui.actions.agents import _remote_attention as remote_attention
+    from sase.ace.tui.actions.agents import (
+        _remote_attention_inventory as remote_attention,
+    )
 
     harness = _AttentionHarness(_remote_agent())
     entered = asyncio.Event()
@@ -601,7 +611,9 @@ def test_attention_inventory_network_due_respects_cadence() -> None:
 async def test_attention_inventory_network_schedule_runs_pump_free(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from sase.ace.tui.actions.agents import _remote_attention as remote_attention
+    from sase.ace.tui.actions.agents import (
+        _remote_attention_inventory as remote_attention,
+    )
 
     harness = _AttentionHarness(_remote_agent())
     cache_only_values: list[bool | None] = []
