@@ -211,9 +211,11 @@ def test_artifact_run_prune_real_store_protection_warning_deduplicates(
 
     err = capsys.readouterr().err
     assert "protection source unavailable" in err
-    assert first_result["status"] == "check_error"
+    # A protection-only pause whose preview row published is announced by that
+    # row alone, so the chop stays out of the error digest (no_op).
+    assert first_result["status"] == "no_op"
     assert first_result["reason"] == "protection_unavailable"
-    assert second_result["status"] == "check_error"
+    assert second_result["status"] == "no_op"
     assert second_result["reason"] == "protection_unavailable"
     notifications = load_notifications()
     assert len(notifications) == 1
