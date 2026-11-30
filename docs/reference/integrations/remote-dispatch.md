@@ -266,6 +266,17 @@ matches).
   opens the same answer/approve flow; see
   [Remote Attention](../automation/notifications.md#remote-attention).
 
+Bead-gate context is read separately from the existing attention inventory. New
+controllers use it to suppress a remote echo only when every represented project is
+covered by the local bead store; mixed or incomplete grouped cleanup gates remain
+available in Beads. Corroboration refreshes update the text quietly while preserving the
+current answer entry, and the owner still validates the raw revision when you submit.
+
+The context read is additive for mixed-version fleets. A new controller falls back to
+the Attention panel and legacy revision behavior when an owner or cache has no context.
+An owner with context support keeps serving the unchanged attention inventory, so older
+controllers can continue reading and answering its questions and gates.
+
 Prompt submission first validates portable source proof off the TUI event loop. A
 preflight failure restores the prompt to the prompt composer with a
 `source blocked: <reason>` notice (when a modal is open it stashes the prompt and warns

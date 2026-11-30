@@ -206,7 +206,7 @@ def reconcile_remote_attention_inbox(
     pending_retain_keys = {entry.dedup_key for entry, _ in retained}
 
     for entry, policy in retained:
-        notification = project_remote_attention_notification(
+        notification = _project_remote_attention_notification(
             entry,
             now_unix=now,
             panel=policy.panel,
@@ -546,7 +546,7 @@ def _coerce_pending_entry(
     )
 
 
-def project_remote_attention_notification(
+def _project_remote_attention_notification(
     entry: _InventoryEntry,
     *,
     now_unix: float,
@@ -669,7 +669,7 @@ def project_followed_attention_notifications(
     for (_, entry), policy in zip(usable, policies, strict=True):
         projected.append(
             ProjectedFollowedAttention(
-                notification=project_remote_attention_notification(
+                notification=_project_remote_attention_notification(
                     entry,
                     now_unix=now,
                     panel=policy.panel,
@@ -1015,7 +1015,6 @@ __all__ = [
     "REMOTE_ATTENTION_SOURCE_ACTION_ACTION_DATA_KEY",
     "fetch_remote_attention_inventory",
     "project_followed_attention_notifications",
-    "project_remote_attention_notification",
     "reconcile_remote_attention_inbox",
     "remote_attention_from_notification",
 ]

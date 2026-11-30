@@ -32,11 +32,30 @@ errors; failures to classify or decide an alert remain errors.
 ### Remote Attention
 
 When remote machines are enrolled, sase's TUI normal refresh polls their global pending
-attention inventory independently of the Agents rows currently visible or followed. Each
-authorized remote question or gate becomes a durable unread notification in the
-**Attention** panel, labeled with the owning machine alias. Selecting the notification
-opens the same answer/approve modal as the corresponding remote Agents row and submits
-the decision through the durable `sase machine attention` operation.
+attention inventory independently of the Agents rows currently visible or followed.
+Questions and ordinary gates become durable unread notifications in the **Attention**
+panel. A bead gate appears in **Beads** when the owner supplies validated bead context
+and its project is not already covered by an enabled local bead store. Every row is
+labeled with the owning machine alias. Selecting a notification opens the same
+answer/approve modal as the corresponding remote Agents row and submits the decision
+through the durable `sase machine attention` operation.
+
+Bead context uses stable project and bead identities. A gate for one locally covered
+project is suppressed as a duplicate; a gate spanning several projects is suppressed
+only when every represented project is covered and the owner reports complete
+membership. Mixed, incomplete, or unavailable coverage stays visible, so work for an
+unregistered project is not hidden. SASE does not infer project identity from a title.
+
+Remote bead corroboration refreshes the row's text and answer entry without changing its
+read, dismissed, muted, snoozed, or activity state. A change to reviewable content
+resurfaces the same row once. The answer still carries the latest raw revision, and the
+owner revalidates it before applying the choice.
+
+Context is an additive read alongside the existing attention inventory. A newer owner
+continues serving the unchanged inventory to older controllers; a newer controller falls
+back to legacy behavior when an older owner or cache has no context. Until context is
+available, the row remains on the Attention panel and retains its existing raw revision
+behavior.
 
 The inbox keeps one row per remote request, keyed on its origin installation and request
 ID. Read and dismissed are local browsing state, never an answer to the remote request:
@@ -500,6 +519,12 @@ Six criteria, each drawn from something visible on the notification row:
 The tab a row matches is the tab the panel shows it under, because both come from the
 same core classification. `sase notify rules --explain` reports the tab of the row as it
 is stored now, so a muted or snoozed row reports `__muted__` or `__snoozed__`.
+
+Unique remote bead gates use the Beads tab, so a rule such as
+`match: {tab: beads}, telegram: false` suppresses their Telegram delivery just like it
+does for local bead gates. Questions and other remote gates remain in Attention. See
+[Remote Attention](#remote-attention) for local-coverage suppression and mixed-version
+fallback behavior.
 
 #### Resolution
 
