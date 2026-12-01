@@ -530,6 +530,74 @@ def test_fixture_parses_end_to_end(
     assert len([r for r in records if r["event"] == "ToolUse"]) == 3
 
 
+def test_fixture_thinking_interleaves_before_answer_and_stays_display_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    agy_home = tmp_path / "agy"
+    conversation_id = "11111111-2222-4333-8444-555555555555"
+    transcript = (
+        agy_home
+        / "brain"
+        / conversation_id
+        / ".system_generated"
+        / "logs"
+        / "transcript.jsonl"
+    )
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text(
+        "".join(
+            json.dumps(record) + "\n"
+            for record in [
+                {
+                    "step_index": 1,
+                    "type": "PLANNER_RESPONSE",
+                    "thinking": "**First thought**\nCheck the command result.",
+                    "created_at": "2026-12-01T20:13:30Z",
+                },
+                {
+                    "step_index": "3",
+                    "type": "PLANNER_RESPONSE",
+                    "thinking": "Second thought.",
+                    "created_at": "2026-12-01T20:13:33Z",
+                },
+                {
+                    # This row is drained before the first answer delta.
+                    # The shared text-step set must suppress it.
+                    "step_index": 7,
+                    "type": "PLANNER_RESPONSE",
+                    "thinking": "Would duplicate streamed answer.",
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SASE_AGY_HOME", str(agy_home))
+    fixture = Path("tests/llm_provider/fixtures/agy_stream_json_1.5.21.jsonl")
+
+    content, _, _, _ = _run_stream_lines(
+        fixture.read_text().splitlines(), tmp_path, monkeypatch
+    )
+
+    live_reply = (artifacts / "live_reply.md").read_text(encoding="utf-8")
+    assert content.startswith("Ran all three commands")
+    assert "First thought" not in content
+    assert live_reply.index("> **First thought**") < live_reply.index(
+        "Ran all three commands"
+    )
+    assert "> Second thought." in live_reply
+    assert "Would duplicate streamed answer" not in live_reply
+    thinking_rows = [
+        json.loads(line)
+        for line in (artifacts / "codex_thinking.jsonl").read_text().splitlines()
+    ]
+    assert [row["text"] for row in thinking_rows] == [
+        "**First thought**\nCheck the command result.",
+        "Second thought.",
+    ]
+
+
 def test_synthetic_live_acceptance(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -593,3 +661,78 @@ def test_synthetic_live_acceptance(
     thread.join(timeout=20)
     assert not thread.is_alive()
     assert result_box["result"].content == "live-answer"
+
+
+def test_synthetic_live_thought_is_written_before_process_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fake agy transcript thoughts reach artifacts before process exit."""
+    import time
+
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    agy_home = tmp_path / "agy-home"
+    release = tmp_path / "release-thought"
+    fake_agy = tmp_path / "agy-thinking"
+    fake_agy.write_text(
+        textwrap.dedent(
+            """\
+            #!/usr/bin/env python3
+            import json, os, time
+            from pathlib import Path
+            conversation_id = "thought-live-c"
+            print(json.dumps({"event": "init", "conversation_id": conversation_id, "init": {"model": "m"}}), flush=True)
+            transcript = Path(os.environ["SASE_AGY_HOME"]) / "brain" / conversation_id / ".system_generated" / "logs" / "transcript.jsonl"
+            transcript.parent.mkdir(parents=True, exist_ok=True)
+            row = {"step_index": 1, "type": "PLANNER_RESPONSE", "thinking": "**Checking the result**\\nI will verify the output.", "created_at": "2026-12-01T20:13:30Z"}
+            transcript.write_text(json.dumps(row) + "\\n", encoding="utf-8")
+            release = Path(os.environ["AGY_RELEASE_FILE"])
+            for _ in range(300):
+                if release.exists():
+                    break
+                time.sleep(0.05)
+            print(json.dumps({"event": "result", "result": {"conversation_id": conversation_id, "status": "SUCCESS", "response": "Final answer only."}}), flush=True)
+            """
+        )
+    )
+    fake_agy.chmod(0o755)
+    monkeypatch.setenv("SASE_AGY_PATH", str(fake_agy))
+    monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(artifacts))
+    monkeypatch.setenv("SASE_AGY_HOME", str(agy_home))
+    monkeypatch.setenv("AGY_RELEASE_FILE", str(release))
+    monkeypatch.setattr(
+        "sase.llm_provider.agy.agy_supports_stream_json", lambda _bin: True
+    )
+
+    import threading
+
+    result_box: dict = {}
+
+    def _invoke() -> None:
+        result_box["result"] = AgyProvider().invoke(
+            "think then answer", model_tier="large", suppress_output=True
+        )
+
+    thread = threading.Thread(target=_invoke, daemon=True)
+    thread.start()
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        live = artifacts / "live_reply.md"
+        thinking = artifacts / "codex_thinking.jsonl"
+        if live.is_file() and thinking.is_file():
+            if (
+                "> **Checking the result**" in live.read_text()
+                and "verify the output" in thinking.read_text()
+            ):
+                break
+        time.sleep(0.1)  # sase-test-wait: poll for live thought before release
+    else:
+        release.touch()
+        thread.join(timeout=20)
+        raise AssertionError("thinking artifacts did not fill before release")
+
+    release.touch()
+    thread.join(timeout=20)
+    assert not thread.is_alive()
+    assert result_box["result"].content == "Final answer only."
+    assert "Checking the result" not in result_box["result"].content

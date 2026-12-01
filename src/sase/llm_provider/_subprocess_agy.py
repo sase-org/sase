@@ -290,12 +290,18 @@ def _agy_conversations_dir() -> Path:
     if override:
         return Path(override).expanduser()
 
+    return agy_home_dir() / "conversations"
+
+
+def agy_home_dir() -> Path:
+    """Return the Antigravity home using the supported environment overrides."""
+
     for env_name in _AGY_HOME_ENV_CANDIDATES:
         value = os.environ.get(env_name)
         if value:
-            return Path(value).expanduser() / "conversations"
+            return Path(value).expanduser()
 
-    return Path.home() / ".gemini" / "antigravity-cli" / "conversations"
+    return Path.home() / ".gemini" / "antigravity-cli"
 
 
 def _conversation_db_mtimes(conversations_dir: Path) -> MappingPathMtimes:

@@ -44,11 +44,13 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import IO, Any
 
+from ._agy_thinking_tail import AgyThinkingTail, truncate_agy_thinking
 from ._subprocess_agy import AgyCycleResult, AgyTurnProgress
 from ._subprocess_artifacts import (
     append_stream_delta,
     initial_usage_totals,
     int_usage,
+    open_codex_thinking_file,
     open_live_reply_file,
     open_live_reply_timestamps_file,
     write_run_metadata_artifact,
@@ -185,8 +187,8 @@ def stream_and_parse_agy_json_output(
             suppress_output,
             on_tick=state.tick,
         )
-        _finish_thinking_tail(state)
     finally:
+        _finish_thinking_tail(state)
         _close_delta_chunk(state)
         if state.live_reply_file is not None:
             try:
@@ -294,6 +296,43 @@ def _handle_init(event: Mapping[str, Any], state: _AgyStreamState) -> None:
         write_run_metadata_artifact(fields)
     except Exception:
         pass
+    if (
+        state.live_reply_file is not None
+        and state.conversation_id
+        and state.thinking_tail is None
+    ):
+        state.thinking_tail = AgyThinkingTail(
+            state.conversation_id,
+            lambda text, timestamp: _append_agy_thought(text, timestamp, state),
+            text_steps=state.text_steps,
+        )
+
+
+def _append_agy_thought(text: str, timestamp: str, state: _AgyStreamState) -> None:
+    """Write one display-capped thought chunk and its full raw artifact row."""
+    display_text = truncate_agy_thinking(text)
+    blockquote = "\n".join(f"> {line}" for line in display_text.split("\n"))
+    _close_delta_chunk(state)
+    append_stream_delta(
+        blockquote,
+        state.suppress_output,
+        state.live_reply_file,
+        state.timestamps_file,
+        new_chunk=True,
+    )
+    if not state.suppress_output:
+        # Thought chunks do not use ``open_step``; close their console line
+        # directly after the artifact chunk has been flushed.
+        print(flush=True)
+
+    thinking_file = open_codex_thinking_file()
+    if thinking_file is None:
+        return
+    try:
+        thinking_file.write(json.dumps({"text": text, "timestamp": timestamp}) + "\n")
+        thinking_file.flush()
+    finally:
+        thinking_file.close()
 
 
 def _handle_step_update(event: Mapping[str, Any], state: _AgyStreamState) -> None:
@@ -332,13 +371,15 @@ def _handle_agent_response(payload: Mapping[str, Any], state: _AgyStreamState) -
             if state.open_step == step_index:
                 _close_delta_chunk(state)
         return
+    # Make the same-step exclusion visible to the tail before draining it for
+    # this answer delta.
+    state.text_steps.add(str(step_index))
     _drain_thinking_tail(state)
     new_chunk = state.open_step != step_index
     if new_chunk:
         _close_delta_chunk(state)
         state.open_step = step_index
     state.streamed_deltas.append(text)
-    state.text_steps.add(str(step_index))
     append_stream_delta(
         text,
         state.suppress_output,
