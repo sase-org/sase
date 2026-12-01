@@ -10,6 +10,19 @@ from sase.llm_provider.agy import AgyProvider, _looks_like_no_progress
 from sase.llm_provider.types import LLMInvocationError
 
 
+@pytest.fixture(autouse=True)
+def _force_agy_text_mode(monkeypatch: pytest.MonkeyPatch):
+    """Pin the legacy text path: these tests cover the below-floor fallback."""
+    monkeypatch.setattr(
+        "sase.llm_provider.agy.agy_supports_stream_json", lambda _bin: False
+    )
+    from sase.llm_provider._subprocess_agy import _agy_version
+
+    _agy_version.cache_clear()
+    yield
+    _agy_version.cache_clear()
+
+
 def test_agy_no_progress_text_detection_positive_fixtures() -> None:
     agy_022_stub = textwrap.dedent(
         """\

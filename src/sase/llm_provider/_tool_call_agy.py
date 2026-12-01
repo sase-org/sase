@@ -34,16 +34,35 @@ _AGY_TOOL_DISPLAY_NAMES = {
     "view_file": "Read",
     "read_file": "Read",
     "write_file": "Write",
+    "write_to_file": "Write",
     "edit_file": "Edit",
     "replace_file_content": "Edit",
+    "multi_replace_file_content": "Edit",
     "grep": "Grep",
     "search": "Grep",
+    "grep_search": "Grep",
+    "list_dir": "Read",
 }
 _KNOWN_AGY_TOOL_NAMES = frozenset(
     {
         *_AGY_TOOL_DISPLAY_NAMES,
-        "list_dir",
         "list_permissions",
+        "read_url_content",
+        "view_file",
+        "write_to_file",
+    }
+)
+# Public alias: the stream parser and the trajectory path share one normalizer.
+AGY_TOOL_DISPLAY_NAMES = _AGY_TOOL_DISPLAY_NAMES
+
+# Stream parameters arrive in PascalCase mixed with agy meta keys. These never
+# describe tool input and must not leak into summarized rows.
+_AGY_STREAM_META_KEYS = frozenset(
+    {
+        "toolAction",
+        "toolSummary",
+        "tool_action",
+        "tool_summary",
     }
 )
 _TOOL_NAME_KEYS = frozenset(
@@ -256,6 +275,11 @@ def _agy_display_tool_name(raw_tool_name: str) -> str:
     return _AGY_TOOL_DISPLAY_NAMES.get(raw_tool_name, raw_tool_name)
 
 
+def agy_display_tool_name(raw_tool_name: str) -> str:
+    """Return the display name for a raw agy tool name (public)."""
+    return _agy_display_tool_name(raw_tool_name)
+
+
 def _tool_name_from_strings(strings: Sequence[str]) -> str | None:
     for text in strings:
         normalized = text.strip()
@@ -350,31 +374,81 @@ def _tool_input_score(mapping: Mapping[str, Any], raw_tool_name: str) -> int:
     return score
 
 
+def normalize_agy_tool_input(
+    mapping: Mapping[str, Any],
+    raw_tool_name: str | None = None,
+) -> Mapping[str, Any]:
+    """Normalize one stream/trajectory tool-input mapping to canonical keys.
+
+    Public so the SQLite trajectory path and the stream-json path share one
+    normalizer. PascalCase stream spellings (``CommandLine``, ``AbsolutePath``,
+    ``TargetFile``) collapse to the canonical lowercase keys, and agy meta
+    keys (``toolAction``, ``toolSummary``) are dropped.
+    """
+    normalized = {
+        key: value
+        for key, value in dict(mapping).items()
+        if key not in _AGY_STREAM_META_KEYS
+    }
+    _alias_first(
+        normalized,
+        "command",
+        ("command", "CommandLine", "commandLine", "cmd", "shell_command"),
+    )
+    _alias_first(
+        normalized,
+        "file_path",
+        (
+            "file_path",
+            "AbsolutePath",
+            "absolutePath",
+            "absolute_path",
+            "TargetFile",
+            "targetFile",
+            "target_file",
+            "filePath",
+            "filepath",
+            "FilePath",
+            "Path",
+            "path",
+            "file",
+        ),
+    )
+    _alias_first(
+        normalized, "content", ("content", "Content", "contents", "text", "Text")
+    )
+    _alias_first(
+        normalized, "old_string", ("old_string", "OldString", "old", "oldContent")
+    )
+    _alias_first(
+        normalized,
+        "new_string",
+        ("new_string", "NewString", "new", "newContent", "replacement"),
+    )
+    _alias_first(
+        normalized,
+        "pattern",
+        ("pattern", "Pattern", "query", "Query", "search_term", "SearchTerm"),
+    )
+    _alias_first(
+        normalized,
+        "path",
+        ("path", "Path", "directory", "Directory", "root_dir", "RootDir"),
+    )
+
+    if isinstance(normalized.get("command"), list):
+        normalized["command"] = " ".join(str(part) for part in normalized["command"])
+
+    return normalized
+
+
 def _normalize_agy_tool_input(
     raw_tool_name: str,
     mapping: Mapping[str, Any],
     strings: Sequence[str],
 ) -> Mapping[str, Any]:
-    normalized = dict(mapping)
-    _alias_first(normalized, "command", ("command", "cmd", "shell_command"))
-    _alias_first(
-        normalized,
-        "file_path",
-        ("file_path", "filePath", "filepath", "path", "file", "absolute_path"),
-    )
-    _alias_first(normalized, "content", ("content", "contents", "text"))
-    _alias_first(normalized, "old_string", ("old_string", "old", "oldContent"))
-    _alias_first(
-        normalized,
-        "new_string",
-        ("new_string", "new", "newContent", "replacement"),
-    )
-    _alias_first(normalized, "pattern", ("pattern", "query", "search_term"))
-    _alias_first(normalized, "path", ("path", "directory", "root_dir"))
-
-    if isinstance(normalized.get("command"), list):
-        normalized["command"] = " ".join(str(part) for part in normalized["command"])
-
+    """Trajectory normalizer: shared PascalCase mapping plus payload fallback."""
+    normalized = dict(normalize_agy_tool_input(mapping, raw_tool_name))
     if raw_tool_name == "run_command" and "command" not in normalized:
         command = _first_payload_text(strings, raw_tool_name)
         if command:
@@ -387,17 +461,21 @@ def _normalize_agy_tool_input(
             "replace_file_content",
             "view_file",
             "write_file",
+            "write_to_file",
+            "multi_replace_file_content",
         }
         and "file_path" not in normalized
     ):
         path = _first_path_like_text(strings, raw_tool_name)
         if path:
             normalized["file_path"] = path
-    elif raw_tool_name in {"grep", "search"} and "pattern" not in normalized:
+    elif (
+        raw_tool_name in {"grep", "search", "grep_search"}
+        and "pattern" not in normalized
+    ):
         pattern = _first_payload_text(strings, raw_tool_name)
         if pattern:
             normalized["pattern"] = pattern
-
     return normalized
 
 
@@ -647,9 +725,12 @@ def _dedupe_strings(strings: Sequence[str]) -> list[str]:
 
 
 __all__ = [
+    "AGY_TOOL_DISPLAY_NAMES",
     "AgyTrajectoryStep",
+    "agy_display_tool_name",
     "agy_trajectory_status_is_pending",
     "agy_trajectory_step_is_tool_result",
     "agy_trajectory_step_tool_name",
+    "normalize_agy_tool_input",
     "normalize_agy_trajectory_steps",
 ]

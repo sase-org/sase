@@ -1,13 +1,12 @@
 """Antigravity (`agy`) LLM provider implementation.
 
-This is the MVP plain-stdout provider for Google's Antigravity CLI (`agy`),
-the replacement for the retired consumer Gemini CLI. The Antigravity CLI does
-not currently document a machine-readable JSON/stream output mode, so this
-provider streams plain stdout through the shared
-:func:`stream_process_output` helper and returns ``usage=None``. Tool-call,
-usage, and thinking artifacts are intentionally unsupported from stdout. A
-guarded post-run extractor may populate tool-call rows from Antigravity's local
-trajectory DB for explicitly supported CLI versions.
+The Antigravity CLI provider runs ``agy --print`` non-interactively. On agy
+at or past 1.1.15 it passes ``--output-format stream-json`` and parses the
+machine-readable stream into live reply deltas, live ``tool_calls.jsonl``
+rows, ``usage.json``, and run metadata, with salvage and error mapping when
+the stream ends without a result. Below that floor it keeps the legacy
+plain-stdout path through the shared :func:`stream_process_output` helper
+plus the guarded SQLite trajectory extractor.
 """
 
 from __future__ import annotations
@@ -18,7 +17,7 @@ import re
 import subprocess
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sase.env_contracts import WORKSPACE_PIN_ENV_VARS
 from sase.output import provider_timer
@@ -32,11 +31,15 @@ from ._subprocess import (
     stream_process_output,
 )
 from ._subprocess_agy import (
+    AgyCycleResult,
     AgyTurnProgress,
+    agy_supports_stream_json,
     analyze_agy_turn_progress,
     append_agy_tool_call_events,
     prepare_agy_tool_call_extraction,
 )
+from ._subprocess_agy_stream import stream_and_parse_agy_json_output
+from ._subprocess_artifacts import initial_usage_totals
 from .base import LLMProvider
 from .model_manifest import (
     provider_model_advisories,
@@ -472,11 +475,14 @@ class AgyProvider(LLMProvider):
                 subprocess launches; a config-default effort is skipped.
 
         Returns:
-            An ``InvokeResult`` with the response text. ``usage`` is ``None``
-            because ``agy`` exposes no stable token accounting in print mode.
+            An ``InvokeResult`` with the response text. Stream-json mode
+            (agy >= 1.1.15) returns accumulated token usage; the text
+            fallback below that floor returns ``usage=None``.
 
         Raises:
-            subprocess.CalledProcessError: If the ``agy`` process fails.
+            subprocess.CalledProcessError: If the ``agy`` process fails,
+                including an exit-0 run whose stream ``result.status`` failed
+                with no answer text.
             FileNotFoundError: If the ``agy`` executable cannot be launched.
             LLMInvocationError: If an explicit reasoning effort is requested
                 (Antigravity cannot honor any effort level).
@@ -486,6 +492,7 @@ class AgyProvider(LLMProvider):
             model_override if model_override else self.resolve_model_name(model_tier)
         )
         workspace_dir = _resolve_agy_workspace_dir()
+        stream_mode = agy_supports_stream_json(agy_bin)
 
         base_args = [
             agy_bin,
@@ -497,6 +504,8 @@ class AgyProvider(LLMProvider):
             "--add-dir",
             workspace_dir,
         ]
+        if stream_mode:
+            base_args.extend(["--output-format", "stream-json"])
 
         base_args.extend(self.invocation_option_args(options))
 
@@ -519,6 +528,7 @@ class AgyProvider(LLMProvider):
 
         current_prompt = prompt
         accumulated_response = ""
+        total_usage = initial_usage_totals()
         cycle = 0
         no_progress_continuations = 0
         max_no_progress_continuations = _agy_max_no_progress_continuations()
@@ -526,23 +536,41 @@ class AgyProvider(LLMProvider):
         while True:
             # The prompt is the value of `--print`, so it must stay adjacent to
             # the flag and be rebuilt each interrupt cycle.
-            tool_call_snapshot = prepare_agy_tool_call_extraction(
-                agy_bin,
-                cwd=workspace_dir,
+            tool_call_snapshot = (
+                None
+                if stream_mode
+                else prepare_agy_tool_call_extraction(
+                    agy_bin,
+                    cwd=workspace_dir,
+                )
             )
             print_prompt = _wrap_agy_print_prompt(current_prompt)
             _validate_print_prompt_argv_transport(print_prompt)
             command_args = [*base_args, "--print", print_prompt]
             if timer_context:
                 with timer_context:
-                    content, stderr_content, return_code = self._run_subprocess(
-                        command_args, suppress_output, cwd=workspace_dir
+                    cycle_result = self._run_subprocess(
+                        command_args,
+                        suppress_output,
+                        cwd=workspace_dir,
+                        stream_mode=stream_mode,
+                        snapshot=tool_call_snapshot,
                     )
                     print()
             else:
-                content, stderr_content, return_code = self._run_subprocess(
-                    command_args, suppress_output, cwd=workspace_dir
+                cycle_result = self._run_subprocess(
+                    command_args,
+                    suppress_output,
+                    cwd=workspace_dir,
+                    stream_mode=stream_mode,
+                    snapshot=tool_call_snapshot,
                 )
+            content = cycle_result.content
+            stderr_content = cycle_result.stderr
+            return_code = cycle_result.return_code
+            if cycle_result.usage is not None:
+                for key in total_usage:
+                    total_usage[key] += cycle_result.usage.get(key, 0)
 
             if self._pending_interrupt_message is not None:
                 user_msg = self._pending_interrupt_message
@@ -571,8 +599,23 @@ class AgyProvider(LLMProvider):
                     stderr=stderr_content,
                 )
 
-            structural_progress = analyze_agy_turn_progress(tool_call_snapshot)
-            append_agy_tool_call_events(tool_call_snapshot)
+            if (
+                stream_mode
+                and not content.strip()
+                and "[agy] result" in (stderr_content or "")
+            ):
+                raise subprocess.CalledProcessError(
+                    return_code,
+                    command_args,
+                    output=content,
+                    stderr=stderr_content,
+                )
+
+            if stream_mode:
+                structural_progress = cycle_result.progress
+            else:
+                structural_progress = analyze_agy_turn_progress(tool_call_snapshot)
+                append_agy_tool_call_events(tool_call_snapshot)
             is_no_progress, no_progress_reason = _classify_agy_no_progress(
                 content,
                 structural_progress,
@@ -604,6 +647,10 @@ class AgyProvider(LLMProvider):
                 continue
 
             accumulated_response = _join_response_parts(accumulated_response, content)
+            if stream_mode:
+                return InvokeResult(
+                    content=accumulated_response, usage=dict(total_usage)
+                )
             return InvokeResult(content=accumulated_response, usage=None)
 
     def _run_subprocess(
@@ -612,8 +659,16 @@ class AgyProvider(LLMProvider):
         suppress_output: bool,
         *,
         cwd: str,
-    ) -> tuple[str, str, int]:
-        """Run the Antigravity CLI subprocess in plain-stdout streaming mode."""
+        stream_mode: bool = True,
+        snapshot: Any = None,
+    ) -> AgyCycleResult:
+        """Run one ``agy --print`` cycle and parse its output.
+
+        Stream mode parses ``--output-format stream-json`` into live
+        artifacts, usage, conversation id, and structural progress. Text
+        mode keeps the legacy plain-stdout path and fills only the content,
+        stderr, and return code (plus trajectory progress).
+        """
         env = os.environ.copy()
         env["NO_COLOR"] = "1"
         env["TERM"] = "dumb"
@@ -638,6 +693,21 @@ class AgyProvider(LLMProvider):
         )
         start_completion_watchdog(process, runtime="agy")
 
-        return stream_process_output(
+        if stream_mode:
+            return stream_and_parse_agy_json_output(
+                process, suppress_output=suppress_output, cwd=cwd
+            )
+        content, stderr_content, return_code = stream_process_output(
             process, suppress_output=suppress_output, clean_ansi=True
+        )
+        progress: AgyTurnProgress | None = None
+        if snapshot is not None:
+            progress = analyze_agy_turn_progress(snapshot)
+        return AgyCycleResult(
+            content=content,
+            stderr=stderr_content,
+            return_code=return_code,
+            usage=None,
+            conversation_id=None,
+            progress=progress,
         )

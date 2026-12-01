@@ -52,6 +52,27 @@ class AgyTurnProgress:
     tool_use_count: int
 
 
+@dataclass(frozen=True)
+class AgyCycleResult:
+    """One ``agy --print`` cycle's parsed output.
+
+    Text mode fills only the fields it has (``usage`` and ``conversation_id``
+    stay ``None``); stream-json mode fills every field.
+    """
+
+    content: str
+    stderr: str
+    return_code: int
+    usage: dict[str, int] | None
+    conversation_id: str | None
+    progress: AgyTurnProgress | None
+
+
+# Stream-json shipped in 1.1.8; 1.1.15 fixed non-ASCII delta corruption.
+# Versions at or past the floor use ``--output-format stream-json``.
+_AGY_STREAM_JSON_MIN_VERSION = (1, 1, 15)
+
+
 MappingPathMtimes = dict[Path, int]
 MappingPathMaxIndices = dict[Path, int]
 
@@ -446,8 +467,38 @@ def _agy_version(agy_bin: str) -> str | None:
     return match.group(1) if match else None
 
 
+def _parse_agy_version_tuple(version: str | None) -> tuple[int, int, int] | None:
+    if not version:
+        return None
+    match = _VERSION_RE.search(version)
+    if not match:
+        return None
+    try:
+        major, minor, patch = (int(part) for part in match.group(1).split("."))
+    except ValueError:
+        return None
+    return (major, minor, patch)
+
+
+def agy_supports_stream_json(agy_bin: str) -> bool:
+    """Return True when *agy_bin* should run with ``--output-format stream-json``.
+
+    Versions at or past 1.1.15 use the stream parser. A parseable version below
+    the floor keeps today's text path. An unknown or unparseable version uses
+    the stream path: every live install is far past the floor, and a failed
+    probe usually means the binary is missing, which fails at ``Popen`` anyway.
+    """
+    version = _agy_version(agy_bin)
+    parsed = _parse_agy_version_tuple(version)
+    if parsed is None:
+        return True
+    return parsed >= _AGY_STREAM_JSON_MIN_VERSION
+
+
 __all__ = [
+    "AgyCycleResult",
     "AgyTurnProgress",
+    "agy_supports_stream_json",
     "analyze_agy_turn_progress",
     "append_agy_tool_call_events",
     "prepare_agy_tool_call_extraction",

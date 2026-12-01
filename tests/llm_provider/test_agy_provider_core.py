@@ -17,6 +17,20 @@ from sase.llm_provider.base import LLMProvider
 from sase.llm_provider.registry import resolve_model_provider
 from sase.llm_provider.types import LLMInvocationError
 
+
+@pytest.fixture(autouse=True)
+def _force_agy_text_mode(monkeypatch: pytest.MonkeyPatch):
+    """Pin the legacy text path so command-shape tests stay deterministic."""
+    monkeypatch.setattr(
+        "sase.llm_provider.agy.agy_supports_stream_json", lambda _bin: False
+    )
+    from sase.llm_provider._subprocess_agy import _agy_version
+
+    _agy_version.cache_clear()
+    yield
+    _agy_version.cache_clear()
+
+
 _AGY_MODELS = [
     "gemini-4-neon-xhigh",
     "gemini-4-neon-high",

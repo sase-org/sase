@@ -28,6 +28,20 @@ from sase.llm_provider.types import (
 )
 from sase.macro.directives import PromptDirectives
 
+
+@pytest.fixture(autouse=True)
+def _force_agy_text_mode(monkeypatch: pytest.MonkeyPatch):
+    """Pin agy text path for effort tests that mock the plain reader."""
+    monkeypatch.setattr(
+        "sase.llm_provider.agy.agy_supports_stream_json", lambda _bin: False
+    )
+    from sase.llm_provider._subprocess_agy import _agy_version
+
+    _agy_version.cache_clear()
+    yield
+    _agy_version.cache_clear()
+
+
 _CLAUDE_USAGE = {
     "input_tokens": 0,
     "output_tokens": 0,

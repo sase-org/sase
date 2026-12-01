@@ -1,7 +1,8 @@
 """Parity gate: the LLM Calls panel stays provider-neutral for ``agy``.
 
-The Antigravity (``agy``) provider streams plain stdout and may write
-``tool_calls.jsonl`` only from guarded trajectory extraction. The ACE Agents-tab
+The Antigravity (``agy``) provider streams ``--output-format stream-json``
+into live ``tool_calls.jsonl`` rows with ``source="stream"`` (and, below the
+1.1.15 floor, only from guarded trajectory extraction). The ACE Agents-tab
 LLM Calls panel stays on the provider-neutral artifact contract and must not learn
 to scrape ``agy``'s human display text (``live_reply.md`` prose) into fabricated
 tool-call rows.

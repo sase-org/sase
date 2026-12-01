@@ -8,6 +8,19 @@ import pytest
 from sase.llm_provider.agy import AgyProvider
 
 
+@pytest.fixture(autouse=True)
+def _force_agy_text_mode(monkeypatch: pytest.MonkeyPatch):
+    """Pin the legacy text path: these fakes assert plain-stdout artifacts."""
+    monkeypatch.setattr(
+        "sase.llm_provider.agy.agy_supports_stream_json", lambda _bin: False
+    )
+    from sase.llm_provider._subprocess_agy import _agy_version
+
+    _agy_version.cache_clear()
+    yield
+    _agy_version.cache_clear()
+
+
 def test_agy_provider_invokes_fake_cli_and_writes_artifacts(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -19,12 +32,18 @@ def test_agy_provider_invokes_fake_cli_and_writes_artifacts(
             #!/usr/bin/env python3
             import sys
 
+            if "--version" in sys.argv:
+                print("agy version 1.0.9", flush=True)
+                raise SystemExit(0)
             argv = sys.argv
             if "--print-timeout" not in argv or "--model" not in argv:
                 sys.stderr.write("missing required flags\\n")
                 sys.exit(64)
             if "--dangerously-skip-permissions" not in argv:
                 sys.stderr.write("missing skip-permissions\\n")
+                sys.exit(64)
+            if "--output-format" in argv:
+                sys.stderr.write("text fallback must not pass --output-format\\n")
                 sys.exit(64)
             if argv[-2] != "--print":
                 sys.stderr.write(f"prompt not behind --print: {argv!r}\\n")
@@ -77,6 +96,10 @@ def test_agy_provider_writes_live_reply_but_no_structured_artifacts(
         textwrap.dedent(
             """\
             #!/usr/bin/env python3
+            import sys
+            if "--version" in sys.argv:
+                print("agy version 1.0.9", flush=True)
+                raise SystemExit(0)
             print("● Running tool: Bash(echo hi)", flush=True)
             print("final agy answer", flush=True)
             """
@@ -126,6 +149,9 @@ def test_agy_provider_fake_cli_no_shell_interpolation(
             import os
             import sys
 
+            if "--version" in sys.argv:
+                print("agy version 1.0.9", flush=True)
+                raise SystemExit(0)
             expected = open(os.environ["EXPECTED_PROMPT_FILE"], encoding="utf-8").read()
             if expected not in sys.argv[-1]:
                 sys.stderr.write(f"prompt was mangled: {sys.argv[-1]!r}\\n")
