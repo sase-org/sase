@@ -24,7 +24,7 @@ from sase.ace.tui.actions._event_base import EventHandlersBase
 from sase.ace.tui.modals.input_collection_modal import InputCollectionModal
 from sase.ace.tui.widgets.prompt_input_bar import PromptInputBar
 from sase.agent.prompt_inputs import PromptInputError
-from sase.agent.prompt_placeholder_inputs import PromptInputValues
+from sase.agent.prompt_placeholder_inputs import PromptInputsResult, PromptInputValues
 
 from tests.ace.tui._agent_launch_helpers import _FakeApp
 
@@ -118,9 +118,12 @@ def test_required_input_opens_modal_then_launches_substituted() -> None:
 
     # Confirming with values renders them into the segment and launches.
     callback(
-        PromptInputValues(
-            placeholders={},
-            declared={"service": "billing"},
+        PromptInputsResult(
+            "launch",
+            PromptInputValues(
+                placeholders={},
+                declared={"service": "billing"},
+            ),
         )
     )
     assert len(app.launch_tasks) == 1
@@ -189,9 +192,12 @@ def test_invalid_collected_value_does_not_launch() -> None:
     app._finish_agent_launch(prompt)
     _screen, callback = app.pushed_screens[0]
     callback(
-        PromptInputValues(
-            placeholders={},
-            declared={"retries": "three"},
+        PromptInputsResult(
+            "launch",
+            PromptInputValues(
+                placeholders={},
+                declared={"retries": "three"},
+            ),
         )
     )  # fails int validation in render
 
@@ -206,9 +212,12 @@ def test_invalid_collected_value_releases_barless_context() -> None:
     app._finish_agent_launch(prompt)
     _screen, callback = app.pushed_screens[0]
     callback(
-        PromptInputValues(
-            placeholders={},
-            declared={"retries": "three"},
+        PromptInputsResult(
+            "launch",
+            PromptInputValues(
+                placeholders={},
+                declared={"retries": "three"},
+            ),
         )
     )
 
@@ -224,9 +233,12 @@ def test_invalid_collected_value_preserves_mounted_bar_context() -> None:
     app._finish_agent_launch(prompt)
     _screen, callback = app.pushed_screens[0]
     callback(
-        PromptInputValues(
-            placeholders={},
-            declared={"retries": "three"},
+        PromptInputsResult(
+            "launch",
+            PromptInputValues(
+                placeholders={},
+                declared={"retries": "three"},
+            ),
         )
     )
 
@@ -248,7 +260,12 @@ def test_raw_placeholder_opens_panel_then_launches_substituted(
     assert app.launch_tasks == []
     assert recorded_placeholder_texts == []  # nothing learned until confirm
 
-    callback(PromptInputValues(placeholders={"the plan": "sase-9q"}, declared={}))
+    callback(
+        PromptInputsResult(
+            "launch",
+            PromptInputValues(placeholders={"the plan": "sase-9q"}, declared={}),
+        )
+    )
     assert len(app.launch_tasks) == 1
     assert app.launch_tasks[0]["prompt"] == "Refactor sase-9q and report back"
     # D7: the tags are learned from the pre-substitution body.
@@ -275,7 +292,9 @@ def test_literal_marked_placeholder_survives_into_the_launched_prompt() -> None:
 
     app._finish_agent_launch("Refactor <the plan> now")
     _screen, callback = app.pushed_screens[0]
-    callback(PromptInputValues(placeholders={}, declared={}))
+    callback(
+        PromptInputsResult("launch", PromptInputValues(placeholders={}, declared={}))
+    )
 
     assert app.launch_tasks[0]["prompt"] == "Refactor <the plan> now"
 
@@ -298,9 +317,12 @@ def test_placeholder_and_declared_input_collected_on_one_page() -> None:
     screen, callback = app.pushed_screens[0]
     assert isinstance(screen, InputCollectionModal)
     callback(
-        PromptInputValues(
-            placeholders={"the file": "app.py"},
-            declared={"service": "billing"},
+        PromptInputsResult(
+            "launch",
+            PromptInputValues(
+                placeholders={"the file": "app.py"},
+                declared={"service": "billing"},
+            ),
         )
     )
     assert app.launch_tasks[0]["prompt"] == "Refactor billing in app.py"
@@ -313,7 +335,11 @@ def test_multi_segment_placeholder_is_collected_once_and_applied_to_both() -> No
 
     screen, callback = app.pushed_screens[0]
     assert isinstance(screen, InputCollectionModal)
-    callback(PromptInputValues(placeholders={"target": "parser"}, declared={}))
+    callback(
+        PromptInputsResult(
+            "launch", PromptInputValues(placeholders={"target": "parser"}, declared={})
+        )
+    )
     assert app.launch_tasks[0]["prompt"] == "fix parser\n---\ntest parser"
 
 
@@ -340,5 +366,27 @@ def test_collect_raw_placeholders_disabled_still_collects_declared_inputs(
     screen, callback = app.pushed_screens[0]
     assert isinstance(screen, InputCollectionModal)
     assert screen._placeholders == []
-    callback(PromptInputValues(placeholders={}, declared={"service": "billing"}))
+    callback(
+        PromptInputsResult(
+            "launch",
+            PromptInputValues(placeholders={}, declared={"service": "billing"}),
+        )
+    )
     assert app.launch_tasks[0]["prompt"] == "Refactor billing"
+
+
+def test_apply_result_in_launch_path_is_noop(
+    recorded_placeholder_texts: list[str],
+) -> None:
+    app = _FakeApp()
+
+    app._finish_agent_launch("Refactor <the plan> and report back")
+    _screen, callback = app.pushed_screens[0]
+    callback(
+        PromptInputsResult(
+            "apply", PromptInputValues(placeholders={"the plan": "x"}, declared={})
+        )
+    )
+
+    assert app.launch_tasks == []
+    assert recorded_placeholder_texts == []

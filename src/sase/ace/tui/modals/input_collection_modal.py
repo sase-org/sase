@@ -6,14 +6,14 @@ frontmatter ``input:`` arguments follow, rendered by the shared
 :class:`~sase.ace.tui.widgets.typed_input_form.TypedInputForm` with its
 existing typed validation and optional-input reveal behavior.
 
-The modal returns :class:`~sase.agent.prompt_placeholder_inputs.PromptInputValues`
-on confirm, or ``None`` on cancel. Substitution and typed-input rendering remain
+The modal returns :class:`~sase.agent.prompt_placeholder_inputs.PromptInputsResult`
+on confirm/apply, or ``None`` on cancel. Substitution and typed-input rendering remain
 pure logic in :mod:`sase.agent.prompt_placeholder_inputs`.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from rich.style import Style
 from rich.text import Text
@@ -29,7 +29,10 @@ from sase.macro.raw_placeholders import RawPlaceholderField
 from sase.macro.models import InputArg
 
 if TYPE_CHECKING:
-    from sase.agent.prompt_placeholder_inputs import PromptInputPlan, PromptInputValues
+    from sase.agent.prompt_placeholder_inputs import (
+        PromptInputPlan,
+        PromptInputsResult,
+    )
 
 
 class _LiteralPlaceholderLine(Label):
@@ -38,20 +41,33 @@ class _LiteralPlaceholderLine(Label):
     can_focus = True
 
 
-class InputCollectionModal(ModalScreen["PromptInputValues | None"]):
+class InputCollectionModal(ModalScreen["PromptInputsResult | None"]):
     """Collect raw-placeholder and declared-input values on one page.
 
     Placeholder values are keyed by their exact inner text. Literal-marked
     placeholders are omitted, as are empty optional declared inputs.
+
+    In ``launch`` mode the modal confirms for launch. With ``allow_apply``
+    (and at least one placeholder) it also offers an opt-in Apply action that
+    returns raw placeholder values without launching. In ``fill`` mode there
+    is no launch affordance: the panel only applies placeholder values.
     """
 
     BINDINGS = [
         ("escape", "cancel", "Cancel"),
         ("ctrl+l", "toggle_literal", "Keep literal"),
         ("enter", "next_field", "Next field"),
+        ("ctrl+s", "apply", "Apply"),
     ]
 
-    def __init__(self, plan: PromptInputPlan, *, agent_count: int = 1) -> None:
+    def __init__(
+        self,
+        plan: PromptInputPlan,
+        *,
+        agent_count: int = 1,
+        mode: Literal["launch", "fill"] = "launch",
+        allow_apply: bool = False,
+    ) -> None:
         """Initialize the modal.
 
         Args:
@@ -59,15 +75,28 @@ class InputCollectionModal(ModalScreen["PromptInputValues | None"]):
                 plan.
             agent_count: How many agents the prompt will launch (for the confirm
                 button label).
+            mode: ``"launch"`` collects for an imminent launch; ``"fill"``
+                applies placeholder values without launching.
+            allow_apply: In ``launch`` mode, show the opt-in Apply action.
+                Ignored in ``fill`` mode (apply is always available) and
+                treated as off when the plan has no placeholders.
         """
         super().__init__()
         from sase.agent.prompt_placeholder_inputs import PromptInputPlan
 
         assert isinstance(plan, PromptInputPlan)
+        assert mode in ("launch", "fill")
+        self._mode: Literal["launch", "fill"] = mode
+        self._allow_apply = bool(allow_apply)
         self._placeholders = list(plan.placeholders)
-        request = plan.declared
-        self._required: list[InputArg] = request.required if request else []
-        self._optional: list[InputArg] = request.optional if request else []
+        required: list[InputArg] = []
+        optional: list[InputArg] = []
+        if self._mode != "fill":
+            request = plan.declared
+            required = list(request.required) if request else []
+            optional = list(request.optional) if request else []
+        self._required = required
+        self._optional = optional
         # One flat index space: placeholders, required inputs, optional inputs.
         self._declared_fields: list[InputArg] = self._required + self._optional
         self._literal_indices: set[int] = set()
@@ -78,11 +107,17 @@ class InputCollectionModal(ModalScreen["PromptInputValues | None"]):
             index_offset=len(self._placeholders),
         )
 
+    def _apply_enabled(self) -> bool:
+        """Whether the Apply affordance is active."""
+        if self._mode == "fill":
+            return True
+        return bool(self._allow_apply and self._placeholders)
+
     # -- composition ----------------------------------------------------------
 
     def compose(self) -> ComposeResult:
         with Container(id="input-collection-container"):
-            yield Label("Fill in this prompt", id="modal-title")
+            yield Label(self._title(), id="modal-title")
             yield Label(self._subtitle(), id="modal-subtitle")
             with VerticalScroll(id="input-fields"):
                 show_sections = bool(self._placeholders and self._declared_fields)
@@ -99,7 +134,14 @@ class InputCollectionModal(ModalScreen["PromptInputValues | None"]):
                 id="input-collection-hint",
             )
             with Horizontal(id="button-row"):
-                yield Button(self._confirm_label(), id="confirm", variant="primary")
+                if self._mode != "fill":
+                    yield Button(self._confirm_label(), id="confirm", variant="primary")
+                if self._apply_enabled():
+                    yield Button(
+                        "Apply",
+                        id="apply",
+                        variant="primary" if self._mode == "fill" else "default",
+                    )
                 yield Button("Cancel", id="cancel", variant="default")
 
     def _build_placeholder_block(
@@ -135,7 +177,16 @@ class InputCollectionModal(ModalScreen["PromptInputValues | None"]):
 
     # -- labels ---------------------------------------------------------------
 
+    def _title(self) -> str:
+        if self._mode == "fill":
+            return "Fill placeholders"
+        return "Fill in this prompt"
+
     def _subtitle(self) -> str:
+        if self._mode == "fill":
+            if not self._placeholders:
+                return ""
+            return _counted(len(self._placeholders), "placeholder", "placeholders")
         parts: list[str] = []
         if self._placeholders:
             parts.append(
@@ -146,6 +197,10 @@ class InputCollectionModal(ModalScreen["PromptInputValues | None"]):
         return " · ".join(parts)
 
     def _footer_hint(self) -> str:
+        if self._mode == "fill":
+            return "<enter> next · ^s apply · <esc> cancel"
+        if self._apply_enabled():
+            return "<enter> next · ^s apply · ^l literal · <esc> cancel"
         if self._placeholders:
             return "<enter> next field · ^l keep literal · <esc> cancel"
         return "<enter> next field · <esc> cancel"
@@ -219,7 +274,10 @@ class InputCollectionModal(ModalScreen["PromptInputValues | None"]):
         self._refresh_confirm_enabled()
 
     def on_typed_input_form_submitted(self, event: TypedInputForm.Submitted) -> None:
-        self._try_confirm()
+        if self._mode == "fill":
+            self._try_apply()
+        else:
+            self._try_confirm()
 
     def _scroll_editor_cursor_visible(self, editor: TextArea) -> None:
         """Reveal *editor*'s cursor row inside the fields scroll container."""
@@ -275,6 +333,37 @@ class InputCollectionModal(ModalScreen["PromptInputValues | None"]):
             return "all filled"
         return f"{filled} of {total} filled"
 
+    def _has_applyable_values(self) -> bool:
+        """Whether at least one answered, non-literal placeholder exists."""
+        for idx in range(len(self._placeholders)):
+            if idx in self._literal_indices:
+                continue
+            try:
+                value = self._field_value(idx)
+            except Exception:
+                continue
+            if value != "":
+                return True
+        return False
+
+    def _collect_apply_values(self) -> dict[str, str]:
+        """Verbatim answered placeholder values, excluding literals and empties."""
+        collected: dict[str, str] = {}
+        for idx, field in enumerate(self._placeholders):
+            if idx in self._literal_indices:
+                continue
+            value = self._field_value(idx)
+            if value == "":
+                continue
+            collected[field.text] = value
+        return collected
+
+    def _declared_has_typed_text(self) -> bool:
+        try:
+            return bool(self._form.values())
+        except Exception:
+            return False
+
     def _refresh_confirm_enabled(self) -> None:
         try:
             self.query_one("#filled-status", Label).update(self._filled_status())
@@ -283,14 +372,24 @@ class InputCollectionModal(ModalScreen["PromptInputValues | None"]):
         try:
             confirm = self.query_one("#confirm", Button)
         except Exception:
-            return
-        confirm.disabled = not self._all_valid()
+            pass
+        else:
+            confirm.disabled = not self._all_valid()
+        if self._apply_enabled():
+            try:
+                apply_button = self.query_one("#apply", Button)
+            except Exception:
+                pass
+            else:
+                apply_button.disabled = not self._has_applyable_values()
 
     # -- actions --------------------------------------------------------------
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "confirm":
             self._try_confirm()
+        elif event.button.id == "apply":
+            self._try_apply()
         elif event.button.id == "cancel":
             self.dismiss(None)
 
@@ -300,7 +399,10 @@ class InputCollectionModal(ModalScreen["PromptInputValues | None"]):
         idx = self._index_of(event.text_area)
         if idx is not None and self._focus_next_field(idx):
             return
-        self._try_confirm()
+        if self._mode == "fill":
+            self._try_apply()
+        else:
+            self._try_confirm()
 
     def _focus_next_field(self, idx: int) -> bool:
         """Focus the next visible placeholder after *idx*, or hand off to the form."""
@@ -324,6 +426,8 @@ class InputCollectionModal(ModalScreen["PromptInputValues | None"]):
 
     def action_toggle_literal(self) -> None:
         """Toggle the focused placeholder, or mark every empty one literal."""
+        if self._mode == "fill":
+            return
         idx = self._index_of(self.focused)
         if idx is not None:
             if idx < len(self._placeholders):
@@ -349,19 +453,31 @@ class InputCollectionModal(ModalScreen["PromptInputValues | None"]):
             self._focus_field(idx)
         self._refresh_confirm_enabled()
 
+    def action_apply(self) -> None:
+        """Apply typed placeholder values without launching, when enabled."""
+        if not self._apply_enabled():
+            return
+        self._try_apply()
+
     def action_next_field(self) -> None:
         """Advance from a literal line; editors handle their own submit event."""
         idx = self._index_of(self.focused)
         if idx is None or not isinstance(self.focused, _LiteralPlaceholderLine):
             return
         if not self._focus_next_field(idx):
-            self._try_confirm()
+            if self._mode == "fill":
+                self._try_apply()
+            else:
+                self._try_confirm()
 
     def _try_confirm(self) -> None:
         if not self._all_valid():
             self.notify("Fix the highlighted inputs before launching", severity="error")
             return
-        from sase.agent.prompt_placeholder_inputs import PromptInputValues
+        from sase.agent.prompt_placeholder_inputs import (
+            PromptInputValues,
+            PromptInputsResult,
+        )
 
         placeholder_values = {
             field.text: self._field_value(idx)
@@ -369,9 +485,34 @@ class InputCollectionModal(ModalScreen["PromptInputValues | None"]):
             if idx not in self._literal_indices
         }
         self.dismiss(
-            PromptInputValues(
-                placeholders=placeholder_values,
-                declared=self._form.values(),
+            PromptInputsResult(
+                "launch",
+                PromptInputValues(
+                    placeholders=placeholder_values,
+                    declared=self._form.values(),
+                ),
+            )
+        )
+
+    def _try_apply(self) -> None:
+        from sase.agent.prompt_placeholder_inputs import (
+            PromptInputValues,
+            PromptInputsResult,
+        )
+
+        collected = self._collect_apply_values()
+        if not collected:
+            self.notify("No placeholder values to apply", severity="warning")
+            return
+        if self._mode == "launch" and self._declared_has_typed_text():
+            self.notify(
+                "Declared inputs are applied at launch and were not saved",
+                severity="warning",
+            )
+        self.dismiss(
+            PromptInputsResult(
+                "apply",
+                PromptInputValues(placeholders=collected, declared={}),
             )
         )
 

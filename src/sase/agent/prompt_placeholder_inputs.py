@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from sase.agent.prompt_inputs import (
     PromptInputRequest,
@@ -48,6 +48,19 @@ class PromptInputValues:
 
     placeholders: dict[str, str]
     declared: dict[str, str]
+
+
+@dataclass(frozen=True)
+class PromptInputsResult:
+    """Tagged Prompt Inputs panel outcome with explicit intent.
+
+    ``action`` is never inferred from completeness or focus: ``"launch"``
+    confirms the collected values for launch, ``"apply"`` writes typed
+    placeholder values back into the draft without launching.
+    """
+
+    action: Literal["launch", "apply"]
+    values: PromptInputValues
 
 
 def build_prompt_input_plan(prompt: str) -> PromptInputPlan:
@@ -132,6 +145,7 @@ def _attach_raw_frontmatter(frontmatter: str, body: str) -> str:
 __all__ = [
     "PromptInputPlan",
     "PromptInputValues",
+    "PromptInputsResult",
     "build_prompt_input_plan",
     "apply_prompt_input_values",
 ]

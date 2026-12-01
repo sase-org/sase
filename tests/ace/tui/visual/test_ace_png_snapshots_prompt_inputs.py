@@ -55,6 +55,20 @@ async def _open_modal(page: AcePage, prompt: str) -> InputCollectionModal:
     return modal
 
 
+async def _open_modal_with(
+    page: AcePage, modal: InputCollectionModal, title: str
+) -> InputCollectionModal:
+    page.app.push_screen(modal)
+    await page.expect_modal("InputCollectionModal")
+    await wait_for_svg_contains(page, title)
+    await wait_for_state(
+        page,
+        lambda: modal.query_one("#field-input-0").has_focus,
+        description="first prompt input focus",
+    )
+    return modal
+
+
 async def test_prompt_inputs_placeholders_only_png_snapshot(
     ace_png_visual: AcePngSnapshotFixture,
     monkeypatch: pytest.MonkeyPatch,
@@ -135,4 +149,56 @@ async def test_prompt_inputs_long_value_png_snapshot(
             page,
             "prompt_inputs_long_value_120x40",
             title="ACE Prompt Inputs - long wrapped value",
+        )
+
+
+async def test_prompt_inputs_launch_with_apply_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patch_startup_loaders(monkeypatch)
+
+    async with AcePage(query='"visual"', patches=patches()) as page:
+        await wait_for_startup(page)
+        await page.press(page.artifacts_digit("patches"))
+        await page.expect_state("artifacts_subtab", "patches")
+        await page.expect_state("tab", "patches")
+        modal = InputCollectionModal(
+            build_prompt_input_plan(_MIXED), agent_count=2, allow_apply=True
+        )
+        await _open_modal_with(page, modal, "Fill in this prompt")
+        await wait_for_svg_contains(page, "Apply")
+        await wait_for_visual_idle(page)
+
+        ace_png_visual.assert_page_png(
+            page,
+            "prompt_inputs_launch_with_apply_120x40",
+            title="ACE Prompt Inputs - launch with apply",
+        )
+
+
+async def test_prompt_inputs_fill_mode_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patch_startup_loaders(monkeypatch)
+
+    async with AcePage(query='"visual"', patches=patches()) as page:
+        await wait_for_startup(page)
+        await page.press(page.artifacts_digit("patches"))
+        await page.expect_state("artifacts_subtab", "patches")
+        await page.expect_state("tab", "patches")
+        modal = InputCollectionModal(
+            build_prompt_input_plan(_PLACEHOLDERS_ONLY),
+            agent_count=2,
+            mode="fill",
+        )
+        await _open_modal_with(page, modal, "Fill placeholders")
+        await wait_for_svg_contains(page, "Fill placeholders")
+        await wait_for_visual_idle(page)
+
+        ace_png_visual.assert_page_png(
+            page,
+            "prompt_inputs_fill_mode_120x40",
+            title="ACE Prompt Inputs - fill mode",
         )

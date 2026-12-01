@@ -126,6 +126,7 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
         from sase.agent.multi_prompt import parse_multi_prompt
         from sase.agent.prompt_inputs import PromptInputError
         from sase.agent.prompt_placeholder_inputs import (
+            PromptInputsResult,
             PromptInputValues,
             apply_prompt_input_values,
         )
@@ -135,18 +136,28 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
 
         agent_count = max(1, len(parse_multi_prompt(prompt).segments))
 
-        def _after(values: object) -> None:
+        def _after(result: object) -> None:
             if not prompt_session_is_live(self, owner_session_id):
                 self.notify(  # type: ignore[attr-defined]
                     "Launch cancelled; the prompt composer was closed while collecting inputs.",
                     severity="warning",
                 )
                 return
-            if values is None:
+            if result is None:
                 self.notify("Input collection cancelled")  # type: ignore[attr-defined]
                 self._release_prompt_context_if_no_bar_mounted()
                 return
-            assert isinstance(values, PromptInputValues)
+            values: PromptInputValues
+            if isinstance(result, PromptInputsResult):
+                if result.action != "launch":
+                    log.debug("Ignoring Prompt Inputs apply result in launch path")
+                    return
+                values = result.values
+            elif isinstance(result, PromptInputValues):
+                values = result
+            else:
+                log.warning("Unexpected Prompt Inputs result type: %r", type(result))
+                return
             record_prompt_placeholders(parse_yaml_front_matter(prompt)[1])
             try:
                 resolved = apply_prompt_input_values(prompt, values)
