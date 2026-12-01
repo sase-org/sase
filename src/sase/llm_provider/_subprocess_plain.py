@@ -27,8 +27,9 @@ from ._subprocess_reap import (
     terminate_process_tree,
 )
 from ._subprocess_stream import (
+    JsonlPipe,
     drain_reaped_streams,
-    prepare_nonblocking_text_stream,
+    make_jsonl_pipe,
     settle_teardown_stall,
 )
 
@@ -36,6 +37,10 @@ TEARDOWN_GRACE_ENV = "SASE_PROVIDER_TEARDOWN_GRACE_SECONDS"
 DEFAULT_TEARDOWN_GRACE_SECONDS = 120.0
 TEARDOWN_STALL_FILENAME = "provider_teardown_stall.json"
 _WATCHDOG_POLL_SECONDS = 1.0
+# Bounded descriptor reads: one ready pipe yields at most this much per pass,
+# so a chatty stdout cannot starve stderr or the watchdog checks.
+_PLAIN_READ_SIZE = 64 * 1024
+_PLAIN_READ_BUDGET = 256 * 1024
 
 
 @dataclass(frozen=True)
@@ -303,6 +308,13 @@ def stream_process_output(
 ) -> tuple[str, str, int]:
     """Stream stdout and stderr from a process in real-time.
 
+    Reads at the descriptor level through the shared ``JsonlPipe`` machinery
+    (bounded ``os.read`` plus an incremental UTF-8 decoder) instead of one
+    buffered ``readline()`` per ``select()`` wakeup: a child that writes
+    several lines in one write no longer leaves all but the first stranded in
+    Python's buffer — where ``select`` cannot see them — until the next OS
+    write or exit. Every complete line reaches ``live_reply.md`` at once.
+
     Args:
         process: The subprocess.Popen process to stream from.
         suppress_output: If True, don't print output to console.
@@ -332,60 +344,76 @@ def stream_process_output(
             suppress_output,
         )
 
-    def record_stderr(line: str) -> None:
-        stderr_lines.append(line)
+    def record_stderr_chunk(chunk: str) -> None:
+        if not chunk:
+            return
+        stderr_lines.append(chunk)
         if not suppress_output:
-            print(line, end="", file=sys.stderr, flush=True)
+            print(chunk, end="", file=sys.stderr, flush=True)
 
     try:
-        prepare_nonblocking_text_stream(process.stdout)
-        prepare_nonblocking_text_stream(process.stderr)
+        stdout_pipe = make_jsonl_pipe("stdout", process.stdout)
+        stderr_pipe = make_jsonl_pipe("stderr", process.stderr)
+        pipes = [pipe for pipe in (stdout_pipe, stderr_pipe) if pipe is not None]
 
-        while True:
-            readable: list[IO[str]] = []
-            if process.stdout:
-                readable.append(process.stdout)
-            if process.stderr:
-                readable.append(process.stderr)
+        def dispatch_stdout() -> None:
+            if stdout_pipe is None:
+                return
+            while stdout_pipe.records:
+                record_stdout(stdout_pipe.records.popleft())
 
-            if not readable:
-                break
+        def finish_pipe(pipe: JsonlPipe) -> None:
+            if pipe.eof:
+                return
+            pipe.eof = True
+            record_stderr_chunk(pipe.finish())
+            if pipe.is_stdout:
+                # Flush an unterminated final line at EOF.
+                dispatch_stdout()
 
-            ready, _, _ = select.select(readable, [], [], 0.1)
-
-            if process.stdout and process.stdout in ready:
+        def read_ready_pipe(pipe: JsonlPipe) -> None:
+            """Drain one ready descriptor; complete lines dispatch at once."""
+            bytes_read = 0
+            while not pipe.eof and bytes_read < _PLAIN_READ_BUDGET:
+                read_size = min(_PLAIN_READ_SIZE, _PLAIN_READ_BUDGET - bytes_read)
                 try:
-                    line = process.stdout.readline()
+                    data = os.read(pipe.fd, read_size)
+                except InterruptedError:
+                    continue
+                except BlockingIOError:
+                    break
                 except OSError:
                     # PTY master raises EIO when the slave side closes.
-                    line = ""
-                if line:
-                    record_stdout(line)
+                    finish_pipe(pipe)
+                    break
+                if not data:
+                    finish_pipe(pipe)
+                    break
+                bytes_read += len(data)
+                record_stderr_chunk(pipe.feed(data))
+                if pipe.is_stdout:
+                    dispatch_stdout()
 
-            if process.stderr and process.stderr in ready:
-                line = process.stderr.readline()
-                if line:
-                    record_stderr(line)
-
+        while pipes:
             if process.poll() is not None:
                 stall = teardown_stall_for(process)
                 if stall is not None:
                     drain_reaped_streams(
-                        process, record_stdout, record_stderr, stall.settled
+                        process, record_stdout, record_stderr_chunk, stall.settled
                     )
                     break
-                if process.stdout:
-                    os.set_blocking(process.stdout.fileno(), True)
-                    try:
-                        for line in process.stdout:
-                            record_stdout(line)
-                    except OSError:
-                        pass
-                if process.stderr:
-                    os.set_blocking(process.stderr.fileno(), True)
-                    for line in process.stderr:
-                        record_stderr(line)
-                break
+                if all(pipe.eof for pipe in pipes):
+                    break
+            active = [pipe for pipe in pipes if not pipe.eof]
+            if not active:
+                # Both pipes hit EOF while the child is still alive (it
+                # closed them and kept running); wait for exit, don't spin.
+                time.sleep(0.1)
+                continue
+            ready_fds, _, _ = select.select([pipe.fd for pipe in active], [], [], 0.1)
+            for pipe in active:
+                if pipe.fd in ready_fds:
+                    read_ready_pipe(pipe)
     finally:
         if live_reply_file:
             live_reply_file.close()

@@ -1,7 +1,6 @@
 """Shared nonblocking stream loop for JSON-line LLM subprocesses."""
 
 import codecs
-import io
 import os
 import select
 import subprocess
@@ -23,21 +22,6 @@ _STALL_SETTLE_TIMEOUT_SECONDS = 30.0
 _JSONL_READ_SIZE = 64 * 1024
 _JSONL_READ_BUDGET = 256 * 1024
 _JSONL_RECORD_BUDGET = 256
-
-
-def prepare_nonblocking_text_stream(stream: IO[str] | None) -> None:
-    """Set *stream* to non-blocking mode with lenient UTF-8 error handling.
-
-    Reconfigures the underlying ``TextIOWrapper`` to use ``errors='replace'``
-    so a multi-byte UTF-8 sequence that straddles a non-blocking read boundary
-    yields ``U+FFFD`` instead of raising ``UnicodeDecodeError`` and killing
-    the agent.
-    """
-    if stream is None:
-        return
-    if isinstance(stream, io.TextIOWrapper):
-        stream.reconfigure(errors="replace")
-    os.set_blocking(stream.fileno(), False)
 
 
 def drain_reaped_streams(
@@ -95,7 +79,7 @@ def drain_reaped_streams(
 
 
 @dataclass
-class _JsonlPipe:
+class JsonlPipe:
     """Incremental byte-reader state for one JSONL subprocess pipe."""
 
     name: str
@@ -140,12 +124,12 @@ class _JsonlPipe:
         return text
 
 
-def _make_jsonl_pipe(name: str, stream: IO[str] | None) -> _JsonlPipe | None:
+def make_jsonl_pipe(name: str, stream: IO[str] | None) -> JsonlPipe | None:
     if stream is None:
         return None
     fd = stream.fileno()
     os.set_blocking(fd, False)
-    return _JsonlPipe(name=name, fd=fd)
+    return JsonlPipe(name=name, fd=fd)
 
 
 def stream_json_lines(
@@ -169,8 +153,8 @@ def stream_json_lines(
     Other providers omit it.
     """
     stderr_lines: list[str] = []
-    stdout = _make_jsonl_pipe("stdout", process.stdout)
-    stderr = _make_jsonl_pipe("stderr", process.stderr)
+    stdout = make_jsonl_pipe("stdout", process.stdout)
+    stderr = make_jsonl_pipe("stderr", process.stderr)
     pipes = [pipe for pipe in (stdout, stderr) if pipe is not None]
 
     def record_stderr_chunk(chunk: str) -> None:
@@ -193,13 +177,13 @@ def stream_json_lines(
             count += 1
         return count
 
-    def finish_pipe(pipe: _JsonlPipe) -> None:
+    def finish_pipe(pipe: JsonlPipe) -> None:
         if pipe.eof:
             return
         pipe.eof = True
         record_stderr_chunk(pipe.finish())
 
-    def read_ready_pipe(pipe: _JsonlPipe, byte_budget: int, record_budget: int) -> int:
+    def read_ready_pipe(pipe: JsonlPipe, byte_budget: int, record_budget: int) -> int:
         """Drain one ready descriptor within this turn's byte/record limits."""
         bytes_read = 0
         records_dispatched = 0
