@@ -136,6 +136,8 @@ and `sase artifact list` remain available while the pane is hidden. See
   still accepted in config for one release, but it is inert. `sase doctor` warns when a
   loaded config layer sets it and points at `ace.keymaps.memory`.
 - `ace.prompt_completion.history_word_min_length` is replaced by `word_min_length`.
+- `Ctrl+S` no longer submits all panes from the prompt submit chooser; use `a` or
+  `Enter`.
 - Launch Control rows use the grid `ownership gutter | name | value/model | state`. Kind
   labels such as `launch` and `setting` are not a column.
 

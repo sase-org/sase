@@ -267,8 +267,8 @@ Stash restore and marked-agent kill-and-edit can also seed multiple panes, but t
 paths preserve each selected draft or agent prompt as one pane. By default, use `Enter`
 to open the submission panel and press `Enter` again to confirm its primary launch
 action; use `g<enter>` or `Ctrl+G Enter` to launch the selected pane directly, or
-`Ctrl+S` to stash the active pane. Inside the `Enter` submit chooser, `a` or `Ctrl+S`
-submits all panes top-to-bottom. Set `ace.prompt_submission.confirm_on_enter: false` to
+`Ctrl+S` to stash the active pane. Inside the `Enter` submit chooser, `a` submits all
+panes top-to-bottom. Set `ace.prompt_submission.confirm_on_enter: false` to
 make plain `Enter` submit the active pane immediately, including in a stack. See the
 [sase's TUI prompt-stack guide](../tui/prompt-stacks.md#prompt-stacks-1) for the editing keybindings and
 the default active-pane behavior.

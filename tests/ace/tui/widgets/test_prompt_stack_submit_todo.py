@@ -231,7 +231,7 @@ async def test_whole_stack_todo_confirmation_counts_submitted_markers() -> None:
 
         await pilot.press("enter")
         await pilot.pause()
-        await pilot.press("ctrl+s")
+        await pilot.press("a")
         await pilot.pause()
         assert isinstance(app.screen, ConfirmActionModal)
         await pilot.press("y")

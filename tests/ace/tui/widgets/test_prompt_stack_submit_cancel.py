@@ -94,7 +94,7 @@ async def test_untargeted_multi_pane_choice_rows_are_unchanged() -> None:
                 "  c   Submit current\n"
                 "      Launch only the selected prompt as a single agent."
             ),
-            "  enter/a/^S all · c current · esc/q cancel",
+            "  enter/a all · c current · esc/q cancel",
         ]
 
 
@@ -203,8 +203,7 @@ async def test_targeted_multi_pane_choice_rows_include_launch_and_save(
         assert any("Save to" in row and "#draft" in row for row in rows)
         assert any("Save as a new macro" in row for row in rows)
         assert (
-            rows[-1]
-            == "  enter/a/^S all · c current · w save · X save as · esc/q cancel"
+            rows[-1] == "  enter/a all · c current · w save · X save as · esc/q cancel"
         )
 
 
@@ -228,7 +227,7 @@ async def test_targeted_submit_choice_dirty_copy_names_write_path(
         assert not any("No unsaved changes since the last save." in row for row in rows)
 
 
-@pytest.mark.parametrize("choice_key", ["enter", "a", "ctrl+s"])
+@pytest.mark.parametrize("choice_key", ["enter", "a"])
 async def test_submit_choice_all_submits_whole_stack(choice_key: str) -> None:
     app = CaptureApp("first\n---\nsecond\n---\nthird")
 
@@ -245,6 +244,27 @@ async def test_submit_choice_all_submits_whole_stack(choice_key: str) -> None:
         assert event.value == "first\n---\nsecond\n---\nthird"
         assert event.whole_stack is True
         assert event.keep_bar is False
+
+
+async def test_submit_choice_ctrl_s_is_inert() -> None:
+    app = CaptureApp("first\n---\nsecond")
+
+    async with app.run_test(size=(80, 30)) as pilot:
+        await pilot.pause()
+        bar = app.query_one(PromptInputBar)
+
+        await pilot.press("enter")
+        await pilot.pause()
+        assert isinstance(app.screen, PromptSubmitChoiceModal)
+
+        await pilot.press("ctrl+s")
+        await pilot.pause()
+
+        assert isinstance(app.screen, PromptSubmitChoiceModal)
+        assert app.submitted == []
+        assert app.stashed == []
+        assert app.cancelled == []
+        assert bar.all_prompt_texts() == ["first", "second"]
 
 
 async def test_submit_choice_current_submits_selected_pane() -> None:

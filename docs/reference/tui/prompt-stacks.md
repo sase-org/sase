@@ -86,12 +86,13 @@ submitted pane succeeds. That bare wait binding also applies when the wait comes
 frontmatter-local or file-backed macro referenced by the pane. Explicit waits, `%queue`,
 and waits inside literal code/disabled regions keep their normal meanings.
 
-The `Enter` submit chooser accepts `Enter`, `a`, or `Ctrl+S` for all panes, `c` for the
-current pane, and `Esc`/`q` to cancel without changing the stack. For a single ordinary
+The `Enter` submit chooser accepts `Enter` or `a` for all panes, `c` for the current
+pane, and `Esc`/`q` to cancel without changing the stack. `Ctrl+S` never submits; in the
+prompt composer it always stashes the active pane. For a single ordinary
 prompt, the panel contains one **Launch agent** row and `Enter`/`s` launches it. Set
 `ace.prompt_submission.confirm_on_enter: false` to skip this panel; then plain `Enter`
 immediately submits an ordinary single pane, the active pane of a stack, or a targeted
-pane. Outside that chooser, `Ctrl+S` is always an active-pane stash shortcut.
+pane.
 
 Prompt stashes are a per-user draft pile stored outside prompt history. `Ctrl+S`
 captures the selected non-empty pane plus the shared prompt frontmatter. The prompt

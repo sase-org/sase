@@ -69,7 +69,7 @@ class PromptSubmitChoiceModal(ModalScreen[PromptSubmitChoice | None]):
         Binding("enter", "choose_primary", "Choose primary", show=False),
         Binding("s", "choose_send", "Send", show=False),
         Binding("a", "choose_all", "Submit all", show=False),
-        Binding("ctrl+s", "choose_all", "Submit all", show=False),
+        Binding("ctrl+s", "ignore_ctrl_s", show=False),
         Binding("c", "choose_current", "Submit current", show=False),
         Binding("w", "choose_write", "Write macro", show=False),
         Binding("X", "choose_save_as", "Save as macro", show=False),
@@ -151,7 +151,7 @@ class PromptSubmitChoiceModal(ModalScreen[PromptSubmitChoice | None]):
                             self._all_subtitle(),
                             "all",
                             tone="primary",
-                            summary="enter/a/^S all",
+                            summary="enter/a all",
                         ),
                         _PromptSubmitChoiceRow(
                             "c",
@@ -171,7 +171,7 @@ class PromptSubmitChoiceModal(ModalScreen[PromptSubmitChoice | None]):
                             self._all_subtitle(),
                             "all",
                             tone="primary",
-                            summary="enter/a/^S all",
+                            summary="enter/a all",
                         ),
                         _PromptSubmitChoiceRow(
                             "c",
@@ -273,6 +273,9 @@ class PromptSubmitChoiceModal(ModalScreen[PromptSubmitChoice | None]):
             self.dismiss("all")
         else:
             self.dismiss("send")
+
+    def action_ignore_ctrl_s(self) -> None:
+        """Consume Ctrl+S so app-level bindings cannot fire behind the modal."""
 
     def action_choose_send(self) -> None:
         """Submit the single pane."""
