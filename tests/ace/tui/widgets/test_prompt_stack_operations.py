@@ -168,6 +168,36 @@ def test_remove_selected_refuses_to_remove_only_agent_with_snippet() -> None:
     assert state.has_snippet_pane is True
 
 
+def test_remove_item_by_id_clamps_like_remove_selected() -> None:
+    state = PromptStackState.from_text("a\n---\nb\n---\nc")
+    middle_id = state.items[1].item_id
+    state.focus(1)
+
+    assert state.remove_item(middle_id) is True
+    assert state.texts == ["a", "c"]
+    assert state.selected_index == 1
+    assert state.selected_item.text == "c"
+
+
+def test_remove_item_missing_id_is_noop() -> None:
+    state = PromptStackState.from_text("a\n---\nb")
+    selected = state.selected_index
+    assert state.remove_item("p-missing") is False
+    assert state.texts == ["a", "b"]
+    assert state.selected_index == selected
+
+
+def test_remove_item_shifts_selection_when_earlier_item_is_removed() -> None:
+    state = PromptStackState.from_text("a\n---\nb\n---\nc")
+    first_id = state.items[0].item_id
+    state.focus(2)
+
+    assert state.remove_item(first_id) is True
+    assert state.texts == ["b", "c"]
+    assert state.selected_index == 1
+    assert state.selected_item.text == "c"
+
+
 def test_remove_snippet_pane_leaves_agent_items() -> None:
     state = PromptStackState.from_panes(["first", "second"])
     snippet = state.append_snippet_pane("snippet", _snippet_target())

@@ -22,7 +22,11 @@ import sase.history.prompt_placeholders as placeholder_store
 from sase.ace.tui._app_action_availability import check_app_action
 from sase.ace.tui.actions._event_base import EventHandlersBase
 from sase.ace.tui.modals.input_collection_modal import InputCollectionModal
-from sase.ace.tui.widgets.prompt_input_bar import PromptInputBar
+from sase.ace.tui.widgets.prompt_input_bar import (
+    PromptInputBar,
+    PromptSubmissionOrigin,
+)
+from sase.ace.tui.widgets.prompt_stack import PromptStackState
 from sase.agent.prompt_inputs import PromptInputError
 from sase.agent.prompt_placeholder_inputs import PromptInputsResult, PromptInputValues
 
@@ -390,3 +394,140 @@ def test_apply_result_in_launch_path_is_noop(
 
     assert app.launch_tasks == []
     assert recorded_placeholder_texts == []
+
+
+class _ConsumeBar:
+    """Record consume_submitted_pane calls from the launch pipeline."""
+
+    def __init__(self) -> None:
+        self.is_mounted = True
+        self.consume_calls: list[PromptSubmissionOrigin] = []
+
+    def consume_submitted_pane(self, origin: PromptSubmissionOrigin) -> bool:
+        self.consume_calls.append(origin)
+        return True
+
+
+def _selected_pane_origin() -> tuple[_ConsumeBar, PromptSubmissionOrigin]:
+    bar = _ConsumeBar()
+    stack = PromptStackState.from_text("keep sibling\n---\nRefactor <the plan>")
+    origin = PromptSubmissionOrigin(
+        bar=cast(PromptInputBar, bar),
+        stack=stack,
+        item_ids=(stack.selected_item.item_id,),
+        consume_on_accept=True,
+    )
+    return bar, origin
+
+
+def test_selected_pane_accept_consumes_origin_after_launch() -> None:
+    bar, origin = _selected_pane_origin()
+    app = _FakeApp()
+
+    app._finish_agent_launch(
+        "plain prompt",
+        keep_bar=True,
+        submission_origin=origin,
+    )
+
+    assert len(app.launch_tasks) == 1
+    assert bar.consume_calls == [origin]
+
+
+def test_selected_pane_placeholder_cancel_does_not_consume() -> None:
+    bar, origin = _selected_pane_origin()
+    app = _FakeApp()
+
+    app._finish_agent_launch(
+        "Refactor <the plan>",
+        keep_bar=True,
+        submission_origin=origin,
+    )
+    _screen, callback = app.pushed_screens[0]
+    callback(None)
+
+    assert app.launch_tasks == []
+    assert bar.consume_calls == []
+    assert app.unmount_calls == []
+
+
+def test_selected_pane_placeholder_confirm_consumes_origin() -> None:
+    bar, origin = _selected_pane_origin()
+    app = _FakeApp()
+
+    app._finish_agent_launch(
+        "Refactor <the plan>",
+        keep_bar=True,
+        submission_origin=origin,
+    )
+    _screen, callback = app.pushed_screens[0]
+    callback(
+        PromptInputsResult(
+            "launch",
+            PromptInputValues(placeholders={"the plan": "sase-1w8"}, declared={}),
+        )
+    )
+
+    assert len(app.launch_tasks) == 1
+    assert app.launch_tasks[0]["prompt"] == "Refactor sase-1w8"
+    assert bar.consume_calls == [origin]
+
+
+def test_selected_pane_apply_result_does_not_consume() -> None:
+    bar, origin = _selected_pane_origin()
+    app = _FakeApp()
+
+    app._finish_agent_launch(
+        "Refactor <the plan>",
+        keep_bar=True,
+        submission_origin=origin,
+    )
+    _screen, callback = app.pushed_screens[0]
+    callback(
+        PromptInputsResult(
+            "apply",
+            PromptInputValues(placeholders={"the plan": "sase-1w8"}, declared={}),
+        )
+    )
+
+    assert app.launch_tasks == []
+    assert bar.consume_calls == []
+    assert app.unmount_calls == []
+
+
+def test_project_tag_preflight_rejection_does_not_consume() -> None:
+    bar, origin = _selected_pane_origin()
+    app = _FakeApp()
+    app._preflight_project_tags = lambda _prompt: False  # type: ignore[method-assign]
+
+    app._finish_agent_launch(
+        "+nope do work",
+        keep_bar=True,
+        submission_origin=origin,
+    )
+
+    assert app.launch_tasks == []
+    assert bar.consume_calls == []
+    assert app.unmount_calls == []
+
+
+def test_input_error_does_not_consume(monkeypatch: pytest.MonkeyPatch) -> None:
+    bar, origin = _selected_pane_origin()
+    app = _FakeApp()
+
+    def fail_render(_prompt: str, _values: dict[str, str]) -> str:
+        raise PromptInputError("broken default")
+
+    monkeypatch.setattr(
+        "sase.agent.prompt_inputs.render_prompt_with_inputs",
+        fail_render,
+    )
+
+    app._finish_agent_launch(
+        _OPTIONAL_PROMPT,
+        keep_bar=True,
+        submission_origin=origin,
+    )
+
+    assert app.launch_tasks == []
+    assert bar.consume_calls == []

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+import logging
+from typing import TYPE_CHECKING, Any, Literal, cast
 
+from sase.ace.tui.widgets._prompt_input_bar_messages import PromptSubmissionOrigin
 from sase.ace.tui.widgets._todo_highlight import todo_annotation_count
 from sase.ace.tui.widgets.prompt_stack import PromptStackItem, PromptStackState
 from sase.ace.tui.widgets.prompt_text_area import PromptTextArea
@@ -14,8 +16,11 @@ if TYPE_CHECKING:
     from textual.widgets import Static as _MixinBase
 
     from sase.ace.tui.widgets._prompt_input_bar_stack_models import PromptFocusRestore
+    from sase.ace.tui.widgets.prompt_input_bar import PromptInputBar
 else:
     _MixinBase = object
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +61,7 @@ class PromptInputBarSubmissionActionsMixin(_MixinBase):
         _generation: int
         _mode: str
         _stack: PromptStackState
+        is_mounted: bool
 
         def active_text_area(self) -> PromptTextArea: ...
         def _sync_state_from_widgets(self) -> None: ...
@@ -373,18 +379,21 @@ class PromptInputBarSubmissionActionsMixin(_MixinBase):
         if not self._prepared_submission_is_current(prepared):
             return
 
-        if prepared.shape in ("selected_pane", "drop_empty"):
+        if prepared.shape == "drop_empty":
             self._stack.remove_selected()
             self._clear_active_completion_state()
-            if prepared.shape == "selected_pane":
-                self.post_message(
-                    self.Submitted(
-                        prepared.value,
-                        mode=prepared.mode,
-                        keep_bar=prepared.keep_bar,
-                    )
-                )
             self._rebuild_stack(enter_mode="insert")
+            return
+
+        if prepared.shape == "selected_pane":
+            self.post_message(
+                self.Submitted(
+                    prepared.value,
+                    mode=prepared.mode,
+                    keep_bar=prepared.keep_bar,
+                    origin=self._submission_origin(prepared),
+                )
+            )
             return
 
         self.post_message(
@@ -393,8 +402,70 @@ class PromptInputBarSubmissionActionsMixin(_MixinBase):
                 mode=prepared.mode,
                 keep_bar=prepared.keep_bar,
                 whole_stack=prepared.whole_stack,
+                origin=self._submission_origin(prepared),
             )
         )
+
+    def _submission_origin(
+        self, prepared: _PreparedSubmission
+    ) -> PromptSubmissionOrigin | None:
+        """Build the prompt-mode origin posted with a Submitted message."""
+        if prepared.mode != "prompt":
+            return None
+        item_ids: tuple[str, ...]
+        if prepared.shape == "selected_pane":
+            item_ids = (prepared.selected_item_id,)
+        elif prepared.shape == "whole_stack":
+            item_ids = tuple(
+                item.item_id for item in prepared.stack.agent_items if item.text.strip()
+            )
+        else:
+            item_ids = tuple(item.item_id for item in prepared.stack.agent_items)
+        return PromptSubmissionOrigin(
+            bar=cast("PromptInputBar", self),
+            stack=prepared.stack,
+            item_ids=item_ids,
+            consume_on_accept=prepared.shape == "selected_pane",
+        )
+
+    def consume_submitted_pane(self, origin: PromptSubmissionOrigin) -> bool:
+        """Remove a selected-pane origin after launch acceptance.
+
+        Returns True when the origin pane was removed and the stack rebuilt.
+        A stale origin (unmounted bar, replaced stack, missing or auxiliary
+        item) is a no-op that returns False.
+        """
+        if (
+            not origin.consume_on_accept
+            or not self.is_mounted
+            or origin.bar is not self
+            or self._stack is not origin.stack
+            or not origin.item_ids
+        ):
+            log.debug(
+                "consume_submitted_pane: stale origin bar=%r mounted=%s",
+                origin.bar,
+                self.is_mounted,
+            )
+            return False
+        item_id = origin.item_ids[0]
+        item = next(
+            (
+                candidate
+                for candidate in self._stack.items
+                if candidate.item_id == item_id
+            ),
+            None,
+        )
+        if item is None or item.is_auxiliary_pane:
+            log.debug("consume_submitted_pane: item %s missing or auxiliary", item_id)
+            return False
+        if not self._stack.remove_item(item_id):
+            log.debug("consume_submitted_pane: remove_item refused %s", item_id)
+            return False
+        self._clear_active_completion_state()
+        self._rebuild_stack(enter_mode="insert")
+        return True
 
     def _refocus_prepared_origin(self, prepared: _PreparedSubmission) -> None:
         """Return focus to the unchanged pane that opened confirmation."""

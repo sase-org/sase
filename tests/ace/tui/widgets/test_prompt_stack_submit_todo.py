@@ -126,6 +126,7 @@ async def test_non_launch_prompt_modes_skip_todo_confirmation(mode: str) -> None
 
         assert not isinstance(app.screen, ConfirmActionModal)
         assert [event.value for event in app.submitted] == [prompt]
+        assert app.submitted[0].origin is None
 
 
 async def test_current_pane_submit_ignores_todo_in_unsent_pane() -> None:

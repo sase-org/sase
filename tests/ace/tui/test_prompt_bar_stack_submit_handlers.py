@@ -25,7 +25,11 @@ from sase.ace.tui.actions.agent_workflow._prompt_bar_submit import (
     PromptBarSubmitMixin,
 )
 from sase.ace.tui.actions.agent_workflow._types import PromptContext
-from sase.ace.tui.widgets.prompt_input_bar import PromptInputBar
+from sase.ace.tui.widgets.prompt_input_bar import (
+    PromptInputBar,
+    PromptSubmissionOrigin,
+)
+from sase.ace.tui.widgets.prompt_stack import PromptStackState
 from sase.history.prompt import is_recordable_prompt
 
 from tests.ace.tui._agent_launch_helpers import _FakeApp
@@ -55,6 +59,7 @@ class _SubmitHarness(PromptBarSubmitMixin):
         self._plan_feedback_context = None
         self._approve_prompt_context = None
         self.finish_calls: list[tuple[str, bool]] = []
+        self.finish_origins: list[object] = []
         self.saved_cancelled: list[str] = []
         self.saved_record_segments: list[bool] = []
         self.unmount_calls = 0
@@ -71,8 +76,16 @@ class _SubmitHarness(PromptBarSubmitMixin):
     ) -> None:
         self.notifications.append((msg, severity, title))
 
-    def _finish_agent_launch(self, prompt: str, *, keep_bar: bool = False) -> None:
+    def _finish_agent_launch(
+        self,
+        prompt: str,
+        *,
+        keep_bar: bool = False,
+        submission_origin: object = None,
+        **_kwargs: object,
+    ) -> None:
         self.finish_calls.append((prompt, keep_bar))
+        self.finish_origins.append(submission_origin)
 
     def _save_text_as_cancelled(
         self,
@@ -117,14 +130,26 @@ class _KeepBarGateApp(EventHandlersBase, _FakeApp):
 # --- submit routing --------------------------------------------------------
 
 
+def _selected_origin() -> PromptSubmissionOrigin:
+    stack = PromptStackState.from_text("keep\n---\npane text")
+    return PromptSubmissionOrigin(
+        bar=cast("PromptInputBar", SimpleNamespace(is_mounted=True)),
+        stack=stack,
+        item_ids=(stack.selected_item.item_id,),
+        consume_on_accept=True,
+    )
+
+
 def test_single_pane_submit_keeps_bar_and_context() -> None:
     harness = _SubmitHarness()
+    origin = _selected_origin()
 
     harness.on_prompt_input_bar_submitted(
-        PromptInputBar.Submitted("pane text", "prompt", keep_bar=True)
+        PromptInputBar.Submitted("pane text", "prompt", keep_bar=True, origin=origin)
     )
 
     assert harness.finish_calls == [("pane text", True)]
+    assert harness.finish_origins == [origin]
     assert harness.unmount_calls == 0
     assert harness._prompt_context is not None  # base preserved for next submit
 

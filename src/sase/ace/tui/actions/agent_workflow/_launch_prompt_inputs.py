@@ -18,6 +18,7 @@ from ._types import (
 log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
+    from sase.ace.tui.widgets._prompt_input_bar_messages import PromptSubmissionOrigin
     from sase.agent.prompt_placeholder_inputs import PromptInputPlan
     from ._pending_launch import PendingLaunch
 
@@ -46,6 +47,7 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
         *,
         keep_bar: bool = False,
         prompt_origin: PromptOrigin | None = None,
+        submission_origin: PromptSubmissionOrigin | None = None,
     ) -> None:
         """Complete agent launch with the given prompt.
 
@@ -64,6 +66,10 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
                 (single-pane submit with panes remaining) instead of unmounting.
             prompt_origin: Override for bar-less launches (wait relaunch,
                 mentor apply). ``None`` keeps the live session's origin.
+            submission_origin: Prompt-mode composer origin posted with the
+                bar's ``Submitted`` message. Selected-pane origins keep the
+                pane mounted until launch acceptance consumes it. Bar-less
+                callers pass nothing.
         """
         session = current_prompt_session(self)
         if session is None:
@@ -89,6 +95,7 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
                 plan,
                 keep_bar,
                 owner_session_id=owner_id,
+                submission_origin=submission_origin,
             )
             return
         if plan.declared is not None:
@@ -105,6 +112,7 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
             prompt,
             keep_bar=keep_bar,
             owner_session_id=owner_id,
+            submission_origin=submission_origin,
         )
 
     def _collect_prompt_inputs_then_launch(
@@ -114,6 +122,7 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
         keep_bar: bool,
         *,
         owner_session_id: PromptSessionId | None,
+        submission_origin: PromptSubmissionOrigin | None = None,
     ) -> None:
         """Show the Prompt Inputs panel, then launch with substituted values.
 
@@ -169,6 +178,7 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
                 resolved,
                 keep_bar=keep_bar,
                 owner_session_id=owner_session_id,
+                submission_origin=submission_origin,
             )
 
         self.push_screen(  # type: ignore[attr-defined]
@@ -182,6 +192,7 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
         *,
         keep_bar: bool = False,
         owner_session_id: PromptSessionId | None = None,
+        submission_origin: PromptSubmissionOrigin | None = None,
     ) -> None:
         """Launch *prompt* (inputs already resolved) via durable ``sase run``.
 
@@ -206,6 +217,8 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
             prompt: The user's prompt for the agent (inputs already substituted).
             keep_bar: Leave the prompt bar mounted and the base context intact
                 (single-pane submit with panes remaining) instead of unmounting.
+            submission_origin: Composer origin to consume after acceptance when
+                ``consume_on_accept`` is set. Bar-less callers pass nothing.
         """
         if not prompt_session_is_live(self, owner_session_id):
             self.notify("No prompt context - cannot launch", severity="error")  # type: ignore[attr-defined]
@@ -222,6 +235,8 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
             owner_session_id=owner_session_id,
         )
         if launch is not None:
+            if submission_origin is not None and submission_origin.consume_on_accept:
+                submission_origin.bar.consume_submitted_pane(submission_origin)
             self._note_submitted_prompt_for_prediction(prompt)
             self._preflight_dispatch_pending_launch(launch.launch_id)
 

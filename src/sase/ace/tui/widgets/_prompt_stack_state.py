@@ -419,13 +419,31 @@ class PromptStackState(PromptStackBindingMixin):
             return self.remove_snippet_pane()
         return self.remove_mini_macro_pane()
 
+    def remove_item(self, item_id: str) -> bool:
+        """Remove the item with *item_id* when another applicable item remains.
+
+        Selection clamping matches :meth:`remove_selected`: deleting the
+        selected item clamps into range, and deleting an earlier item shifts
+        the selection down by one.
+        """
+        index = next(
+            (i for i, item in enumerate(self.items) if item.item_id == item_id),
+            None,
+        )
+        if index is None:
+            return False
+        if not self.items[index].is_auxiliary_pane and self.agent_count <= 1:
+            return False
+        del self.items[index]
+        if self.selected_index > index:
+            self.selected_index -= 1
+        else:
+            self.selected_index = self._clamp(self.selected_index)
+        return True
+
     def remove_selected(self) -> bool:
         """Remove the active item when another applicable item remains."""
-        if not self.selected_item.is_auxiliary_pane and self.agent_count <= 1:
-            return False
-        del self.items[self.selected_index]
-        self.selected_index = self._clamp(self.selected_index)
-        return True
+        return self.remove_item(self.selected_item.item_id)
 
     def move_selected(self, delta: int) -> bool:
         """Cycle the active agent item by *delta*, keeping it selected."""

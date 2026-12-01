@@ -37,6 +37,7 @@ from sase.ace.tui.widgets._prompt_input_bar_messages import (
     MemoryPanelRequested as _MemoryPanelRequested,
     MiniMacroPaneSaveRequested as _MiniMacroPaneSaveRequested,
     MiniMacroTargetRequested as _MiniMacroTargetRequested,
+    PromptSubmissionOrigin,
     SnippetPanelRequested as _SnippetPanelRequested,
     RestoreRequested as _RestoreRequested,
     SaveAsMacroRequested as _SaveAsMacroRequested,
@@ -78,7 +79,7 @@ from sase.ace.tui.widgets.prompt_stack import (
 )
 from sase.macro.models import InputArg
 
-__all__ = ["PromptInputBar", "StashedPromptPane"]
+__all__ = ["PromptInputBar", "PromptSubmissionOrigin", "StashedPromptPane"]
 
 
 class PromptInputBar(

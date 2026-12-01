@@ -62,7 +62,11 @@ class PromptBarSubmitMixin:
         # ``keep_bar`` is set for a single-pane submit while other panes remain:
         # launch the selected pane but leave the bar mounted (and the base
         # prompt context intact) so the remaining panes can be submitted next.
-        self._finish_agent_launch(prompt, keep_bar=event.keep_bar)  # type: ignore[attr-defined]
+        self._finish_agent_launch(  # type: ignore[attr-defined]
+            prompt,
+            keep_bar=event.keep_bar,
+            submission_origin=event.origin,
+        )
 
     def on_prompt_input_bar_cancelled(self, event: object) -> None:
         """Handle cancellation from the input bar."""

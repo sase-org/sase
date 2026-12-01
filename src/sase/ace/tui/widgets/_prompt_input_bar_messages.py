@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from textual.message import Message
@@ -10,8 +11,24 @@ from sase.ace.tui.widgets._prompt_input_bar_stack_models import StashedPromptPan
 
 if TYPE_CHECKING:
     from sase.ace.tui.widgets.prompt_input_bar import PromptInputBar
-    from sase.ace.tui.widgets.prompt_stack import MacroBinding
+    from sase.ace.tui.widgets.prompt_stack import MacroBinding, PromptStackState
     from sase.ace.tui.widgets.prompt_text_area import PromptTextArea
+
+
+@dataclass(frozen=True, slots=True)
+class PromptSubmissionOrigin:
+    """Identity of the prompt-bar stack that posted a prompt-mode Submitted.
+
+    Stack identity is compared by object identity. Item ids (``p<N>``) stay
+    stable across ``_rebuild_stack``, unlike generation-scoped widget ids.
+    ``consume_on_accept`` is true only for a selected-pane submit, which
+    leaves the pane mounted until launch acceptance.
+    """
+
+    bar: PromptInputBar
+    stack: PromptStackState
+    item_ids: tuple[str, ...]
+    consume_on_accept: bool
 
 
 class Submitted(Message, namespace="prompt_input_bar"):
@@ -25,6 +42,9 @@ class Submitted(Message, namespace="prompt_input_bar"):
     - ``keep_bar`` is set when only the selected pane was submitted while other
       panes remain; the app launches ``value`` but leaves the bar mounted so the
       remaining panes can be submitted next.
+    - ``origin`` is set on every prompt-mode submission the bar posts. Feedback
+      and approve-prompt bars leave it ``None``. Selected-pane origins keep the
+      pane mounted until launch acceptance consumes it.
     """
 
     def __init__(
@@ -34,12 +54,14 @@ class Submitted(Message, namespace="prompt_input_bar"):
         *,
         whole_stack: bool = False,
         keep_bar: bool = False,
+        origin: PromptSubmissionOrigin | None = None,
     ) -> None:
         super().__init__()
         self.value = value
         self.mode = mode
         self.whole_stack = whole_stack
         self.keep_bar = keep_bar
+        self.origin = origin
 
 
 class Cancelled(Message, namespace="prompt_input_bar"):

@@ -5,7 +5,7 @@ Covers the core interaction behavior of the multi-agent prompt stack:
 - ``<enter>`` opens a submit chooser for non-empty agent prompts by default.
 - ``g<enter>`` submits only the selected pane and keeps the bar mounted
   while other panes remain, dropping an empty selected pane instead of launching
-  it.
+  it. The selected pane stays mounted until launch acceptance consumes it.
 - ``<enter>`` on the final pane opens the chooser, then confirms the whole-bar
   unmount path.
 - ``<ctrl+s>`` stashes the active pane.
@@ -244,6 +244,9 @@ async def test_submit_choice_all_submits_whole_stack(choice_key: str) -> None:
         assert event.value == "first\n---\nsecond\n---\nthird"
         assert event.whole_stack is True
         assert event.keep_bar is False
+        assert event.origin is not None
+        assert event.origin.consume_on_accept is False
+        assert event.origin.item_ids == ("p0", "p1", "p2")
 
 
 async def test_submit_choice_ctrl_s_is_inert() -> None:
@@ -285,6 +288,10 @@ async def test_submit_choice_current_submits_selected_pane() -> None:
         assert event.value == "third"
         assert event.keep_bar is True
         assert event.whole_stack is False
+        assert event.origin is not None
+        assert event.origin.consume_on_accept is True
+        assert event.origin.bar is bar
+        assert event.origin.item_ids == ("p2",)
         assert bar.all_prompt_texts() == ["first", "second"]
 
 
@@ -329,8 +336,11 @@ async def test_g_enter_submits_selected_pane_and_keeps_bar() -> None:
         assert event.value == "third"
         assert event.keep_bar is True
         assert event.whole_stack is False
+        assert event.origin is not None
+        assert event.origin.consume_on_accept is True
+        assert event.origin.item_ids == ("p2",)
 
-        # The submitted pane is gone; the bar stays mounted with the rest.
+        # Acceptance consumes the submitted pane; the bar stays mounted.
         assert bar.all_prompt_texts() == ["first", "second"]
         assert app.query(PromptInputBar)
         assert app.cancelled == []
@@ -354,6 +364,8 @@ async def test_ctrl_g_enter_submits_selected_pane_from_insert() -> None:
         assert event.value == "third"
         assert event.keep_bar is True
         assert event.whole_stack is False
+        assert event.origin is not None
+        assert event.origin.consume_on_accept is True
         assert bar.all_prompt_texts() == ["first", "second"]
         assert bar.active_text_area()._vim_mode == "insert"
 
@@ -495,6 +507,88 @@ async def test_g_enter_on_single_pane_bar_submits_normally() -> None:
         assert len(app.submitted) == 1
         assert app.submitted[0].value == "solo"
         assert app.submitted[0].keep_bar is False
+        assert app.submitted[0].origin is not None
+        assert app.submitted[0].origin.consume_on_accept is False
+        assert app.submitted[0].origin.item_ids == ("p0",)
+
+
+async def test_g_enter_defers_pane_removal_until_consume() -> None:
+    app = CaptureApp(
+        "---\nmodel: opus\n---\nfirst\n---\n<x> third",
+        consume_submitted_pane=False,
+    )
+
+    async with app.run_test(size=(80, 30)) as pilot:
+        await pilot.pause()
+        bar = app.query_one(PromptInputBar)
+        original_texts = bar.all_prompt_texts()
+        original_ids = tuple(item.item_id for item in bar._stack.items)
+        original_selection = bar._stack.selected_index
+        original_frontmatter = bar.current_frontmatter()
+        stack_identity = bar._stack
+
+        await pilot.press("escape", "g", "enter")
+        await pilot.pause()
+        await pilot.pause()
+
+        assert len(app.submitted) == 1
+        event = app.submitted[0]
+        assert event.value == "---\nmodel: opus\n---\n<x> third"
+        assert event.keep_bar is True
+        assert event.origin is not None
+        assert event.origin.consume_on_accept is True
+        assert event.origin.bar is bar
+        assert event.origin.stack is stack_identity
+        assert event.origin.item_ids == (bar._stack.selected_item.item_id,)
+        assert bar.all_prompt_texts() == original_texts
+        assert tuple(item.item_id for item in bar._stack.items) == original_ids
+        assert bar._stack.selected_index == original_selection
+        assert bar.current_frontmatter() == original_frontmatter
+        assert app.query(PromptInputBar)
+
+
+async def test_consume_submitted_pane_removes_origin_and_enters_insert() -> None:
+    app = CaptureApp("first\n---\n<x>", consume_submitted_pane=False)
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        bar = app.query_one(PromptInputBar)
+        sibling_id = bar._stack.items[0].item_id
+
+        await pilot.press("escape", "g", "enter")
+        await pilot.pause()
+        await pilot.pause()
+
+        origin = app.submitted[0].origin
+        assert origin is not None
+        assert bar.consume_submitted_pane(origin) is True
+        await pilot.pause()
+        await pilot.pause()
+
+        assert bar.all_prompt_texts() == ["first"]
+        assert [item.item_id for item in bar._stack.items] == [sibling_id]
+        assert bar.active_text_area()._vim_mode == "insert"
+        assert bar.consume_submitted_pane(origin) is False
+
+
+async def test_consume_submitted_pane_noop_when_stack_replaced() -> None:
+    app = CaptureApp("first\n---\nsecond", consume_submitted_pane=False)
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        bar = app.query_one(PromptInputBar)
+
+        await pilot.press("escape", "g", "enter")
+        await pilot.pause()
+        await pilot.pause()
+
+        origin = app.submitted[0].origin
+        assert origin is not None
+        bar.load_stack_from_macro_markdown("replacement\n---\nother")
+        await pilot.pause()
+
+        assert bar.consume_submitted_pane(origin) is False
+        assert bar.all_prompt_texts() == ["replacement", "other"]
 
 
 async def test_ctrl_shift_s_no_longer_submits_selected_pane() -> None:

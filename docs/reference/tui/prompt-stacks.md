@@ -52,7 +52,7 @@ prefix actions currently available.
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Enter`     | Open the submit chooser by default; `Enter` inside that panel confirms the primary action. With `ace.prompt_submission.confirm_on_enter: false`, submit the active pane immediately |
 | `Ctrl+S`    | Stash the active pane; from an empty prompt, open the Prompts overlay on Stash                                                                                                      |
-| `g<enter>`  | Launch the selected pane and remove it from the stack                                                                                                                               |
+| `g<enter>`  | Launch the selected pane; the pane is removed once its launch is accepted, so cancelling the Prompt Inputs panel keeps it                                                          |
 | `Ctrl+C`    | Record the selected pane as cancelled history and remove it; the final remaining pane cancels normally                                                                              |
 | `Escape`    | Enter NORMAL mode for stack navigation                                                                                                                                              |
 | `gj` / `gk` | Focus the next / previous pane in NORMAL mode; inside the panel, jump to the top / bottom prompt pane                                                                               |

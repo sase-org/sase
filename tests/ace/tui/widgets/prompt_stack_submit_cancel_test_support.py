@@ -20,10 +20,12 @@ class CaptureApp(App[None]):
         mode: str = "prompt",
         *,
         confirm_on_enter: bool = True,
+        consume_submitted_pane: bool = True,
     ) -> None:
         super().__init__()
         self._initial_value = initial_value
         self._mode = mode
+        self._consume_submitted_pane = consume_submitted_pane
         self._prompt_submission_settings = PromptSubmissionSettings(
             confirm_on_enter=confirm_on_enter
         )
@@ -55,6 +57,13 @@ class CaptureApp(App[None]):
 
     def on_prompt_input_bar_submitted(self, event: PromptInputBar.Submitted) -> None:
         self.submitted.append(event)
+        origin = event.origin
+        if (
+            self._consume_submitted_pane
+            and origin is not None
+            and origin.consume_on_accept
+        ):
+            origin.bar.consume_submitted_pane(origin)
 
     def get_prompt_submission_settings(self) -> PromptSubmissionSettings:
         """Return prompt submission behavior for widget tests."""
