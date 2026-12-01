@@ -26,9 +26,10 @@ priority order:
    writes its ``ToolUse`` row first. A non-zero ``run_command`` exit or a set
    ``tool_info.error`` marks the result ``failure``.
 4. ``result.response`` is the authoritative reply. Its ``usage`` maps into the
-   shared keys and is written to ``usage.json``. A failed ``result.status``
-   with no answer text is a run failure, surfaced through stderr so the
-   retry and usage-limit matchers keep matching.
+   shared keys and is written to ``usage.json``. When no result usage exists,
+   per-step DONE usage is retained as the cycle totals. A failed
+   ``result.status`` with no answer text is a run failure, surfaced through
+   stderr so the retry and usage-limit matchers keep matching.
 5. ``user_input`` and unknown ``step_type`` values are ignored (counted for
    diagnostics). Bad JSON and unknown ``event`` values never raise; they are
    recorded as bounded artifact diagnostics.
@@ -115,6 +116,7 @@ class _AgyStreamState:
     diagnostics: list[str] = field(default_factory=list)
     usage_totals: dict[str, int] = field(default_factory=initial_usage_totals)
     fallback_usage: dict[str, int] = field(default_factory=initial_usage_totals)
+    result_usage_seen: bool = False
     tool_use_count: int = 0
     pending_tools: dict[str, dict[str, Any]] = field(default_factory=dict)
     start_order: list[tuple[str, str]] = field(default_factory=list)
@@ -180,6 +182,7 @@ def stream_and_parse_agy_json_output(
         timestamps_file=open_live_reply_timestamps_file(),
         on_tick=on_tick,
     )
+    content = ""
     try:
         stderr_content, return_code = stream_json_lines(
             process,
@@ -190,18 +193,12 @@ def stream_and_parse_agy_json_output(
     finally:
         _finish_thinking_tail(state)
         _close_delta_chunk(state)
-        if state.live_reply_file is not None:
-            try:
-                state.live_reply_file.close()
-            except OSError:
-                pass
-        if state.timestamps_file is not None:
-            try:
-                state.timestamps_file.close()
-            except OSError:
-                pass
+        try:
+            content = _resolve_agy_content(state)
+            _finalize_agy_usage(state)
+        finally:
+            _close_agy_live_files(state)
 
-    content = _resolve_agy_content(state)
     progress = _compute_stream_progress(state)
     _finalize_pending_stream_tools(state)
     write_usage_artifact(state.usage_totals)
@@ -364,7 +361,7 @@ def _handle_agent_response(payload: Mapping[str, Any], state: _AgyStreamState) -
     step_index = payload.get("step_index")
     text = payload.get("text_delta")
     usage = payload.get("usage")
-    if isinstance(usage, Mapping):
+    if isinstance(usage, Mapping) and payload.get("state") == STATE_DONE:
         _accumulate_agy_usage(usage, state.fallback_usage)
     if not isinstance(text, str) or not text:
         if payload.get("state") == STATE_DONE and step_index is not None:
@@ -554,6 +551,7 @@ def _handle_result(event: Mapping[str, Any], state: _AgyStreamState) -> None:
         totals = initial_usage_totals()
         _accumulate_agy_usage(usage, totals)
         state.usage_totals = totals
+        state.result_usage_seen = True
     else:
         state.usage_totals = dict(state.fallback_usage)
     if state.result_status is not None and state.result_status != "SUCCESS":
@@ -575,6 +573,28 @@ def _handle_result(event: Mapping[str, Any], state: _AgyStreamState) -> None:
             new_chunk=True,
         )
         _close_delta_chunk(state)
+
+
+def _finalize_agy_usage(state: _AgyStreamState) -> None:
+    """Copy per-step usage when the result event did not supply totals."""
+    if state.result_usage_seen:
+        return
+    state.usage_totals = dict(state.fallback_usage)
+
+
+def _close_agy_live_files(state: _AgyStreamState) -> None:
+    if state.live_reply_file is not None:
+        try:
+            state.live_reply_file.close()
+        except OSError:
+            pass
+        state.live_reply_file = None
+    if state.timestamps_file is not None:
+        try:
+            state.timestamps_file.close()
+        except OSError:
+            pass
+        state.timestamps_file = None
 
 
 def _resolve_agy_content(state: _AgyStreamState) -> str:

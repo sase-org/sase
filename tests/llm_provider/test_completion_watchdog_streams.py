@@ -16,6 +16,7 @@ import textwrap
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -361,7 +362,121 @@ def test_muse_invoke_survives_a_provider_the_watchdog_had_to_kill(
 
 
 def _invoke_muse() -> Any:
-    from unittest.mock import patch
-
     with patch("sase.llm_provider.muse_provider.provider_timer"):
         return MuseProvider().invoke("prompt", model_tier="large", suppress_output=True)
+
+
+def _arm_settled_stall_and_reap(
+    process: subprocess.Popen[str],
+) -> None:
+    stall = TeardownStall(
+        runtime="fake",
+        provider_pid=process.pid,
+        declared_at="2026-12-01T00:00:00+00:00",
+        grace_seconds=0.3,
+    )
+    stall.settled.set()
+    register_teardown_stall(process, stall)
+    if process.stdin is not None:
+        process.stdin.close()
+    process.kill()
+
+
+def test_stream_process_output_keeps_unterminated_line_across_watchdog_teardown(
+    tmp_path: Path,
+) -> None:
+    """A buffered unterminated reply survives the watchdog decoder transition."""
+    script = "import os, sys\nos.write(1, b'partial reply')\nsys.stdin.readline()\n"
+    process = subprocess.Popen(
+        [sys.executable, "-c", script],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    assert process.stdout is not None
+    stdout_fd = process.stdout.fileno()
+    real_read = os.read
+    state = {"fed": False, "teardown": False}
+
+    def patched_read(fd: int, size: int) -> bytes:
+        if fd != stdout_fd:
+            return real_read(fd, size)
+        if state["teardown"]:
+            return real_read(fd, size)
+        if state["fed"]:
+            state["teardown"] = True
+            _arm_settled_stall_and_reap(process)
+            raise BlockingIOError()
+        data = real_read(fd, size)
+        if data:
+            state["fed"] = True
+        return data
+
+    try:
+        with patch(
+            "sase.llm_provider._subprocess_plain.os.read", side_effect=patched_read
+        ):
+            stdout, _stderr, return_code = stream_process_output(
+                process, suppress_output=True
+            )
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+
+    assert state["fed"] is True
+    assert state["teardown"] is True
+    assert return_code == 0
+    assert stdout == "partial reply"
+    assert (tmp_path / "live_reply.md").read_text(encoding="utf-8") == "partial reply"
+
+
+def test_stream_process_output_keeps_split_utf8_across_watchdog_teardown(
+    tmp_path: Path,
+) -> None:
+    """A UTF-8 sequence split across the last pre-reap read still decodes."""
+    script = "import os, sys\nos.write(1, b'caf\\xc3\\xa9')\nsys.stdin.readline()\n"
+    process = subprocess.Popen(
+        [sys.executable, "-c", script],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    assert process.stdout is not None
+    stdout_fd = process.stdout.fileno()
+    real_read = os.read
+    state = {"split": False, "teardown": False}
+
+    def patched_read(fd: int, size: int) -> bytes:
+        if fd != stdout_fd:
+            return real_read(fd, size)
+        if not state["split"]:
+            data = real_read(fd, 4)
+            if data:
+                state["split"] = True
+            return data
+        if not state["teardown"]:
+            state["teardown"] = True
+            _arm_settled_stall_and_reap(process)
+            raise BlockingIOError()
+        return real_read(fd, size)
+
+    try:
+        with patch(
+            "sase.llm_provider._subprocess_plain.os.read", side_effect=patched_read
+        ):
+            stdout, _stderr, return_code = stream_process_output(
+                process, suppress_output=True
+            )
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+
+    assert state["split"] is True
+    assert state["teardown"] is True
+    assert return_code == 0
+    assert stdout == "café"
+    assert (tmp_path / "live_reply.md").read_text(encoding="utf-8") == "café"

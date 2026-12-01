@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 import textwrap
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from sase.llm_provider._subprocess_agy import (
+    AgyCycleResult,
+    AgyTurnProgress,
     _agy_version,
     agy_supports_stream_json,
 )
@@ -24,6 +28,8 @@ from sase.llm_provider._tool_call_agy import (
     normalize_agy_tool_input,
 )
 from sase.llm_provider.agy import AgyProvider
+from sase.llm_provider.retry_config import get_retry_config, is_retryable_error
+from sase.llm_provider.usage_limit_config import detect_usage_limit
 
 
 @pytest.fixture(autouse=True)
@@ -64,6 +70,85 @@ def _run_stream_lines(
     # failures at the parser level only when requested.
     _ = (stderr, return_code)
     return result.content, result.stderr, result.return_code, result.usage or {}
+
+
+def _step_usage(
+    input_tokens: int = 7,
+    output_tokens: int = 3,
+    cache_read_tokens: int = 2,
+) -> dict[str, int]:
+    return {
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "cache_read_tokens": cache_read_tokens,
+    }
+
+
+def _agent_response_line(
+    *,
+    text: str,
+    state: str = "DONE",
+    step_index: int = 1,
+    usage: dict[str, int] | None = None,
+) -> str:
+    payload: dict[str, Any] = {
+        "event": "step_update",
+        "step_update": {
+            "step_index": step_index,
+            "state": state,
+            "step_type": "agent_response",
+            "text_delta": text,
+        },
+    }
+    if usage is not None:
+        payload["step_update"]["usage"] = usage
+    return json.dumps(payload)
+
+
+def _result_line(
+    *,
+    response: str = "done",
+    status: str = "SUCCESS",
+    usage: dict[str, int] | None = None,
+    error: str | None = None,
+) -> str:
+    payload: dict[str, Any] = {
+        "event": "result",
+        "result": {
+            "conversation_id": "c",
+            "status": status,
+            "response": response,
+        },
+    }
+    if usage is not None:
+        payload["result"]["usage"] = usage
+    if error is not None:
+        payload["result"]["error"] = error
+    return json.dumps(payload)
+
+
+def _read_usage_artifact(tmp_path: Path) -> dict[str, int]:
+    return json.loads((tmp_path / "artifacts" / "usage.json").read_text())
+
+
+def _writer_error_reasons(tmp_path: Path) -> list[str]:
+    path = tmp_path / "artifacts" / "tool_calls_writer_errors.jsonl"
+    if not path.is_file():
+        return []
+    return [
+        json.loads(line)["reason"] for line in path.read_text().splitlines() if line
+    ]
+
+
+def _cycle_usage(
+    input_tokens: int, output_tokens: int, cache_read: int = 0
+) -> dict[str, int]:
+    return {
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": cache_read,
+    }
 
 
 def test_init_writes_run_metadata(
@@ -336,6 +421,220 @@ def test_missing_result_salvage_and_plain_text_salvage(
     ]
     content, _, _, _ = _run_stream_lines(lines, tmp_path, monkeypatch)
     assert content == "salvaged"
+    assert "agy_missing_result_event" in _writer_error_reasons(tmp_path)
+
+
+def test_empty_result_falls_back_to_streamed_deltas(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = [
+        json.dumps({"event": "init", "conversation_id": "c", "init": {"model": "m"}}),
+        _agent_response_line(text="salvaged", state="ACTIVE"),
+        _result_line(response=""),
+    ]
+    content, _, _, _ = _run_stream_lines(lines, tmp_path, monkeypatch)
+    assert content == "salvaged"
+    assert "agy_missing_result_event" not in _writer_error_reasons(tmp_path)
+
+
+def test_plain_stdout_salvage_writes_live_reply_before_close(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(artifacts))
+    process = subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stdout.write('plain answer\\n')"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    result = stream_and_parse_agy_json_output(
+        process, suppress_output=True, cwd=str(tmp_path)
+    )
+    assert result.content == "plain answer"
+    assert (artifacts / "live_reply.md").read_text(encoding="utf-8") == "plain answer"
+    timestamps = [
+        json.loads(line)
+        for line in (artifacts / "live_reply_timestamps.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+        if line
+    ]
+    assert len(timestamps) == 1
+    assert timestamps[0]["byte_offset"] == 0
+    assert "agy_stream_flag_ignored" in _writer_error_reasons(tmp_path)
+
+
+def test_missing_result_keeps_step_usage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = [
+        json.dumps({"event": "init", "conversation_id": "c", "init": {"model": "m"}}),
+        _agent_response_line(text="done", usage=_step_usage()),
+    ]
+    content, _, _, usage = _run_stream_lines(lines, tmp_path, monkeypatch)
+    assert content == "done"
+    assert usage["input_tokens"] == 7
+    assert usage["output_tokens"] == 3
+    assert usage["cache_read_input_tokens"] == 2
+    artifact = _read_usage_artifact(tmp_path)
+    assert artifact["input_tokens"] == 7
+    assert artifact["output_tokens"] == 3
+    assert artifact["cache_read_input_tokens"] == 2
+
+
+def test_result_without_usage_keeps_step_usage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = [
+        json.dumps({"event": "init", "conversation_id": "c", "init": {"model": "m"}}),
+        _agent_response_line(text="done", usage=_step_usage()),
+        _result_line(response="done"),
+    ]
+    content, _, _, usage = _run_stream_lines(lines, tmp_path, monkeypatch)
+    assert content == "done"
+    assert usage["input_tokens"] == 7
+    assert usage["output_tokens"] == 3
+    assert usage["cache_read_input_tokens"] == 2
+    assert _read_usage_artifact(tmp_path)["input_tokens"] == 7
+
+
+def test_result_usage_is_authoritative_over_step_usage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = [
+        json.dumps({"event": "init", "conversation_id": "c", "init": {"model": "m"}}),
+        _agent_response_line(text="done", usage=_step_usage()),
+        _result_line(
+            response="done",
+            usage=_step_usage(input_tokens=10, output_tokens=5, cache_read_tokens=4),
+        ),
+    ]
+    _, _, _, usage = _run_stream_lines(lines, tmp_path, monkeypatch)
+    assert usage["input_tokens"] == 10
+    assert usage["output_tokens"] == 5
+    assert usage["cache_read_input_tokens"] == 4
+    assert _read_usage_artifact(tmp_path)["input_tokens"] == 10
+
+
+def test_step_usage_counts_done_once_not_active_and_done(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    usage = _step_usage()
+    lines = [
+        json.dumps({"event": "init", "conversation_id": "c", "init": {"model": "m"}}),
+        _agent_response_line(text="done", state="ACTIVE", usage=usage),
+        _agent_response_line(text="done", state="DONE", usage=usage),
+    ]
+    _, _, _, totals = _run_stream_lines(lines, tmp_path, monkeypatch)
+    assert totals["input_tokens"] == 7
+    assert totals["output_tokens"] == 3
+    assert totals["cache_read_input_tokens"] == 2
+
+
+def test_agy_provider_accumulates_usage_across_continuation_cycles(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "sase.llm_provider.agy.agy_supports_stream_json", lambda _bin: True
+    )
+    cycles = [
+        AgyCycleResult(
+            content="planning",
+            stderr="",
+            return_code=0,
+            usage=_cycle_usage(7, 3, 2),
+            conversation_id="c1",
+            progress=AgyTurnProgress(
+                no_progress=True,
+                reason="stream_pending_run_command",
+                tool_use_count=1,
+            ),
+        ),
+        AgyCycleResult(
+            content="done",
+            stderr="",
+            return_code=0,
+            usage=_cycle_usage(10, 5, 4),
+            conversation_id="c2",
+            progress=AgyTurnProgress(
+                no_progress=False, reason="stream_progress", tool_use_count=1
+            ),
+        ),
+    ]
+
+    def _fake_run(
+        self: AgyProvider, args: list[str], suppress_output: bool, **kwargs: object
+    ) -> AgyCycleResult:
+        assert cycles, "unexpected extra cycle"
+        return cycles.pop(0)
+
+    monkeypatch.setattr(AgyProvider, "_run_subprocess", _fake_run)
+    with patch("sase.llm_provider.agy.provider_timer"):
+        result = AgyProvider().invoke("hi", model_tier="large", suppress_output=True)
+    assert result.content == "done"
+    assert result.usage is not None
+    assert result.usage["input_tokens"] == 17
+    assert result.usage["output_tokens"] == 8
+    assert result.usage["cache_read_input_tokens"] == 6
+    assert not cycles
+
+
+def test_agy_provider_raises_exit_zero_failed_result_for_retry_and_usage_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    fake_agy = tmp_path / "agy"
+    fake_agy.write_text(
+        textwrap.dedent(
+            """\
+            #!/usr/bin/env python3
+            import json
+            import sys
+            if "--version" in sys.argv:
+                print("agy version 1.5.21")
+                raise SystemExit(0)
+            print(json.dumps({
+                "event": "init",
+                "conversation_id": "c",
+                "init": {"model": "m"},
+            }), flush=True)
+            print(json.dumps({
+                "event": "result",
+                "result": {
+                    "conversation_id": "c",
+                    "status": "FAILED",
+                    "error": "RESOURCE_EXHAUSTED: quota exceeded",
+                    "response": "",
+                    "usage": {
+                        "input_tokens": 7,
+                        "output_tokens": 3,
+                        "cache_read_tokens": 2,
+                    },
+                },
+            }), flush=True)
+            """
+        ),
+        encoding="utf-8",
+    )
+    fake_agy.chmod(0o755)
+    monkeypatch.setenv("SASE_AGY_PATH", str(fake_agy))
+    monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(artifacts))
+    monkeypatch.setattr(
+        "sase.llm_provider.agy.agy_supports_stream_json", lambda _bin: True
+    )
+    with pytest.raises(subprocess.CalledProcessError) as exc_info:
+        AgyProvider().invoke("prompt", model_tier="large", suppress_output=True)
+    stderr = exc_info.value.stderr or ""
+    assert exc_info.value.returncode == 0
+    assert "[agy] result FAILED" in stderr
+    assert "RESOURCE_EXHAUSTED" in stderr
+    retry_config = get_retry_config("agy")
+    assert retry_config is not None
+    assert is_retryable_error(stderr, retry_config)
+    assert detect_usage_limit("agy", stderr) is not None
 
 
 def test_bad_json_and_unknown_events_capped(

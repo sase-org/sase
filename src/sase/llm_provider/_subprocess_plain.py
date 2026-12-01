@@ -23,12 +23,11 @@ from ._subprocess_reap import (
     DEFAULT_TERMINATE_TIMEOUT_SECONDS,
     TeardownStall,
     register_teardown_stall,
-    teardown_stall_for,
     terminate_process_tree,
 )
 from ._subprocess_stream import (
     JsonlPipe,
-    drain_reaped_streams,
+    advance_reaped_pipe_settle,
     make_jsonl_pipe,
     settle_teardown_stall,
 )
@@ -314,6 +313,9 @@ def stream_process_output(
     several lines in one write no longer leaves all but the first stranded in
     Python's buffer — where ``select`` cannot see them — until the next OS
     write or exit. Every complete line reaches ``live_reply.md`` at once.
+    Watchdog teardown keeps reading and finalizing through that same decoder
+    state, so a buffered unterminated line or a UTF-8 sequence split across
+    the last pre-reap read still reaches the returned stdout.
 
     Args:
         process: The subprocess.Popen process to stream from.
@@ -394,22 +396,32 @@ def stream_process_output(
                 if pipe.is_stdout:
                     dispatch_stdout()
 
+        settle_deadline: float | None = None
         while pipes:
-            if process.poll() is not None:
-                stall = teardown_stall_for(process)
-                if stall is not None:
-                    drain_reaped_streams(
-                        process, record_stdout, record_stderr_chunk, stall.settled
-                    )
-                    break
-                if all(pipe.eof for pipe in pipes):
-                    break
+            settle_deadline, forced_settle = advance_reaped_pipe_settle(
+                process, settle_deadline
+            )
+            if forced_settle:
+                for pipe in pipes:
+                    finish_pipe(pipe)
+            dispatch_stdout()
+            pending_stdout = stdout_pipe is not None and bool(stdout_pipe.records)
+            if (
+                process.poll() is not None
+                and all(pipe.eof for pipe in pipes)
+                and not pending_stdout
+            ):
+                break
+            if forced_settle and not pending_stdout:
+                break
             active = [pipe for pipe in pipes if not pipe.eof]
             if not active:
                 # Both pipes hit EOF while the child is still alive (it
                 # closed them and kept running); wait for exit, don't spin.
-                time.sleep(0.1)
-                continue
+                if process.poll() is None:
+                    time.sleep(0.1)
+                    continue
+                break
             ready_fds, _, _ = select.select([pipe.fd for pipe in active], [], [], 0.1)
             for pipe in active:
                 if pipe.fd in ready_fds:

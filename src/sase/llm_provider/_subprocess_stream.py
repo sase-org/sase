@@ -5,7 +5,6 @@ import os
 import select
 import subprocess
 import sys
-import threading
 import time
 from collections import deque
 from collections.abc import Callable
@@ -24,58 +23,27 @@ _JSONL_READ_BUDGET = 256 * 1024
 _JSONL_RECORD_BUDGET = 256
 
 
-def drain_reaped_streams(
+def advance_reaped_pipe_settle(
     process: subprocess.Popen[str],
-    on_stdout_chunk: Callable[[str], None],
-    on_stderr_line: Callable[[str], None],
-    settled: threading.Event,
-) -> None:
-    """Read what a watchdog-killed provider left in its pipes, boundedly.
+    settle_deadline: float | None,
+) -> tuple[float | None, bool]:
+    """Advance the bounded settle timer after a watchdog reap.
 
-    A leaked descendant can inherit the provider's stdout or stderr and hold
-    the write end open after the provider itself is dead, which would make a
-    blocking read-to-EOF hang forever. This keeps reading until both streams
-    hit EOF, or until the watchdog has finished its sweep and the pipes have
-    then stayed open for a short settle period.
+    Returns ``(deadline, forced_settle)``. While the process is alive, or the
+    watchdog has not finished recording the stall, the deadline is unchanged
+    and settle is not forced. Once the stall is settled, a short grace period
+    keeps reading inherited pipes through the same descriptor decoders; after
+    that the caller should finish those decoders and stop.
     """
-    streams: dict[str, IO[str]] = {}
-    if process.stdout:
-        streams["stdout"] = process.stdout
-    if process.stderr:
-        streams["stderr"] = process.stderr
-
-    settle_deadline: float | None = None
-    while streams:
-        if settled.is_set():
-            now = time.monotonic()
-            if settle_deadline is None:
-                settle_deadline = now + _REAPED_PIPE_SETTLE_SECONDS
-            elif now >= settle_deadline:
-                return
-        ready, _, _ = select.select(list(streams.values()), [], [], 0.1)
-        for name, stream in list(streams.items()):
-            # ``select`` cannot see lines the text wrapper already buffered,
-            # so read until the wrapper reports nothing more. An empty read
-            # from a stream ``select`` flagged ready (with no data before it)
-            # is EOF; otherwise it only means "nothing available yet".
-            got_data = False
-            at_eof = False
-            while True:
-                try:
-                    chunk = stream.readline()
-                except OSError:
-                    # PTY master raises EIO when the slave side closes.
-                    at_eof = True
-                    break
-                if not chunk:
-                    break
-                got_data = True
-                if name == "stdout":
-                    on_stdout_chunk(chunk)
-                else:
-                    on_stderr_line(chunk)
-            if at_eof or (not got_data and stream in ready):
-                del streams[name]
+    if process.poll() is None:
+        return settle_deadline, False
+    stall = teardown_stall_for(process)
+    if stall is None or not stall.settled.is_set():
+        return settle_deadline, False
+    now = time.monotonic()
+    if settle_deadline is None:
+        return now + _REAPED_PIPE_SETTLE_SECONDS, False
+    return settle_deadline, now >= settle_deadline
 
 
 @dataclass
@@ -165,7 +133,6 @@ def stream_json_lines(
             print(chunk, end="", file=sys.stderr, flush=True)
 
     settle_deadline: float | None = None
-    forced_settle = False
     rotate_first = False
 
     def dispatch_stdout_records(limit: int) -> int:
@@ -212,14 +179,9 @@ def stream_json_lines(
         return records_dispatched
 
     while True:
-        if process.poll() is not None:
-            stall = teardown_stall_for(process)
-            if stall is not None and stall.settled.is_set():
-                now = time.monotonic()
-                if settle_deadline is None:
-                    settle_deadline = now + _REAPED_PIPE_SETTLE_SECONDS
-                elif now >= settle_deadline:
-                    forced_settle = True
+        settle_deadline, forced_settle = advance_reaped_pipe_settle(
+            process, settle_deadline
+        )
 
         # Records already decoded from one bounded read batch are serviced
         # immediately on the next pass, even when select has no new readiness.
