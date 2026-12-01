@@ -57,10 +57,11 @@ Muse Code writes stream-derived rows from its `muse exec --json` JSONL stream wi
 collapse into single rows like the others. Muse's stream never carries tool _arguments_,
 so a Muse row's input target comes from `edit_facts.path` for edits, the parsed command
 for `bash`, and otherwise a bounded preview of the result text — SASE does not invent
-arguments Muse did not emit. Antigravity (`agy`) runs in plain-stdout mode; SASE never
-scrapes display prose, but supported Antigravity versions may contribute guarded
-`source: "trajectory"` rows from the local trajectory DB. When that extractor is
-unavailable, the panel simply shows nothing for `agy` runs. Grok Build writes
+arguments Muse did not emit. Antigravity (`agy`) 1.1.15 and newer writes live
+`source: "stream"` rows from its `stream-json` output; older versions may contribute
+guarded `source: "trajectory"` rows from the local trajectory DB. SASE never scrapes
+display prose, and the panel shows agy rows only when one of those sources is available.
+Grok Build writes
 stream-derived rows from its `streaming-messages-json` output with `runtime: "grok"` and
 `source: "stream"`; Grok's native tool names (`run_terminal_command`, `read_file`,
 `search_replace`, and so on) are mapped onto the same canonical display names Claude

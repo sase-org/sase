@@ -11,15 +11,19 @@ This page describes how SASE integrates Antigravity CLI for agent invocations.
 ## Antigravity (`agy`) Integration
 
 The `AgyProvider` invokes Google's Antigravity CLI (`agy`), the replacement for the
-retired consumer Gemini CLI. It is a plain-stdout provider: the current Antigravity CLI
-does not document a machine-readable JSON/stream output mode, so SASE streams plain
-stdout instead of parsing a structured event stream.
+retired consumer Gemini CLI. With agy 1.1.15 or newer, SASE requests the `stream-json`
+output format and parses its event stream. Older parseable versions use the legacy
+plain-stdout path and guarded local trajectory extraction.
 
 ### Command Construction {#command-construction-1}
 
 ```
-agy --print-timeout <duration> --model <model> --dangerously-skip-permissions --add-dir <workspace> --print <prompt>
+agy --print-timeout <duration> --model <model> --dangerously-skip-permissions --add-dir <workspace> [--output-format stream-json] --print <prompt>
 ```
+
+The output-format option is used when agy is at least 1.1.15 or its version is unknown;
+a known older version keeps the plain-stdout path. The 1.1.15 floor avoids non-ASCII
+delta corruption in earlier stream-json releases.
 
 The prompt is passed as the value of `--print` (not on stdin) as a single argv element,
 so prompts containing quotes, newlines, or shell metacharacters are never
@@ -121,27 +125,35 @@ no shipped size alias routes to a Gemini 4 model.
 `~/.gemini/antigravity-cli/skills/`, the documented Antigravity global skill path. The
 leading `.gemini` here is an Antigravity-owned path, not a Gemini CLI path.
 
-### Structured Artifacts Parity Gap
+### Structured Artifacts {#structured-artifacts-parity-gap}
 
-The Antigravity CLI exposes no stable machine-readable stdout contract: there is no
-documented `--output-format stream-json` or JSON event mode. Because SASE will not
-scrape Antigravity's human TUI rendering to synthesize artifacts, the `agy` provider
-preserves these invariants:
+For agy 1.1.15 and newer, SASE parses `--output-format stream-json` and writes these
+artifacts as events arrive:
 
-- **Tool-call timeline** — SASE never invents rows from stdout display glyphs or prose.
-  For explicitly supported Antigravity versions, a guarded best-effort extractor may
-  decode new rows from Antigravity's local trajectory DB and append
-  `source="trajectory"` records to `tool_calls.jsonl`; otherwise sase's TUI
-  [Agents Tab LLM Calls Panel](../tui/agents-deck-panels.md#agents-tab-llm-calls-panel)
-  shows nothing for `agy` runs.
-- **Usage accounting** — `InvokeResult.usage` is `None` and no `usage.json` is written;
-  `agy` print mode exposes no stable token counters.
-- **Thinking extraction** — no thinking artifact is produced.
+- **Live reply:** assistant response deltas append to `live_reply.md`, with chunk
+  timestamps in `live_reply_timestamps.jsonl`.
+- **Tool-call timeline:** tool events append normalized rows to `tool_calls.jsonl` with
+  `runtime="agy"` and `source="stream"`. The older plain-stdout fallback may append
+  `source="trajectory"` rows when the guarded local trajectory extractor is enabled for
+  that agy version. The TUI shows these in the
+  [Agents Tab LLM Calls Panel](../tui/agents-deck-panels.md#agents-tab-llm-calls-panel).
+- **Usage:** result token counters populate `InvokeResult.usage` and `usage.json`, using
+  the shared `input_tokens`, `output_tokens`, `cache_read_input_tokens`, and
+  `cache_creation_input_tokens` fields. Usage from continuation cycles is accumulated.
+- **Run metadata:** `run_metadata.json` records `runtime="agy"` and, when present,
+  `agy_conversation_id` and `model_id`.
 
-The plain-stdout path still writes `live_reply.md` (and `live_reply_timestamps.jsonl`)
-like every other provider, so the final reply, chat history, and resume support work
-normally. These structured features are fast-follow work gated on a future Antigravity
-machine-readable output/log/conversation contract.
+The stream does not include thinking summaries. SASE reads them separately from agy's
+local `brain/<conversation_id>/.system_generated/logs/transcript.jsonl` file. The
+display-only tail fails soft: a missing or unreadable transcript does not affect the
+reply stream. Each eligible summary appears as a blockquote chunk in `live_reply.md`;
+the displayed text is capped at about 900 characters, while the full text and timestamp
+are appended to `codex_thinking.jsonl`. Thinking summaries never enter the returned
+answer, `response.md`, usage, or no-progress classification.
+
+Below agy 1.1.15, the legacy plain-stdout path continues to write live reply artifacts
+and may use the guarded trajectory extractor. It does not provide stream-derived usage
+or the transcript thinking tail.
 
 ### Timer Display {#timer-display-1}
 
