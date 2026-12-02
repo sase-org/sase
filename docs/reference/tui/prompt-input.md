@@ -256,6 +256,12 @@ as any required frontmatter-declared `input:` arguments. After confirmation, sas
 substitutes the collected values into the prompt and records history for the resolved
 prompt that the agents actually received.
 
+When a Prompt Inputs panel was opened from a live composer submit, press `Ctrl+S` or
+choose **Apply** to write non-empty placeholder values back into the draft without
+launching. Apply can fill only some tags; each changed agent pane is one undo step. It
+changes raw placeholders only, never declared `input:` values, and is unavailable for
+launches without a live composer.
+
 Inline backtick spans, fenced code blocks, and `%macros_enabled:false` regions are
 literal zones. Tags inside those zones are not highlighted as raw placeholders, recorded
 in the saved common-placeholder store, or collected on submit. Their text is still

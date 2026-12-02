@@ -8,6 +8,7 @@ from sase.agent.prompt_inputs import PromptInputError
 from sase.agent.prompt_placeholder_inputs import (
     PromptInputValues,
     apply_prompt_input_values,
+    apply_raw_placeholder_values,
     build_prompt_input_plan,
 )
 
@@ -73,6 +74,23 @@ def test_placeholder_value_is_not_jinja_rendered_without_declared_inputs() -> No
     )
 
     assert out == "Write {{ x }}."
+
+
+def test_raw_apply_preserves_frontmatter_and_template_text() -> None:
+    prompt = (
+        "---\ninput:\n  service: word\ndescription: <tag>\n---\n"
+        "Use <the file> for {{ service }}; keep `<literal>` literal."
+    )
+
+    out = apply_raw_placeholder_values(
+        prompt,
+        {"the file": "{{ generated.path }}"},
+    )
+
+    assert out == (
+        "---\ninput:\n  service: word\ndescription: <tag>\n---\n"
+        "Use {{ generated.path }} for {{ service }}; keep `<literal>` literal."
+    )
 
 
 def test_multi_segment_prompt_collects_once_and_substitutes_every_segment() -> None:

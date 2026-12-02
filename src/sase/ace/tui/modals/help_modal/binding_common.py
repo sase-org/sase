@@ -37,6 +37,7 @@ PROMPT_INPUT_SECTION: tuple[str, list[tuple[str, str]]] = (
         ("Tab / Shift+Tab", "Snippet action else list shift"),
         ("<...>", "Complete raw placeholders"),
         ("Prompt Inputs", "Collect raw <...> on submit"),
+        ("Ctrl+S in panel", "Apply values, don't launch"),
         ("Ctrl+L in panel", "Keep placeholder literal"),
         ("Ctrl+D in panel", "Delete saved completion entry"),
         ("#name / #!name", "Auto-open macro menu"),

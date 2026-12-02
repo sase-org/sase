@@ -130,6 +130,9 @@ collection and launch the tags unchanged; declared
 [`input:`](multi-agent-prompts.md#frontmatter-declared-inputs) values are still collected. Non-interactive
 `sase run` does not collect raw placeholders.
 
+From a live composer submit, use the panel's **Apply** action to write raw-placeholder
+values into the draft without launching; declared inputs remain unchanged.
+
 When an sase's TUI draft is saved through the whole-stack macro flow (`gX` or `Ctrl+G X`
 in macro mode), live raw placeholders are converted before the save preview into
 required `text` inputs:

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import TYPE_CHECKING
 
@@ -18,23 +17,6 @@ else:
 
 
 type _DiffOpcode = tuple[str, int, int, int, int]
-
-
-@dataclass(frozen=True)
-class _PromptFormatResult:
-    """Formatted text plus the diff needed to preserve live cursor state."""
-
-    text: str
-    opcodes: tuple[_DiffOpcode, ...]
-
-
-def _format_prompt_and_diff(source: str) -> _PromptFormatResult:
-    """Format *source* and build its character-level offset mapping off-thread."""
-    formatted = format_agent_prompt_markdown(source)
-    if formatted == source:
-        return _PromptFormatResult(formatted, ())
-    matcher = SequenceMatcher(None, source, formatted, autojunk=False)
-    return _PromptFormatResult(formatted, tuple(matcher.get_opcodes()))
 
 
 def _map_prompt_offset(
@@ -131,17 +113,7 @@ class PromptFormatMixin(_MixinBase):
 
         # Formatting replaces the whole buffer, so dismiss transient surfaces
         # anchored to the old source before the worker starts.
-        self._clear_insert_g_prefix()
-        self._clear_normal_g_prefix()
-        self._clear_file_completion()
-        self._clear_soft_completion(cancel_timer=True)
-        self._clear_macro_arg_hint()
-        self._clear_prompt_search(clear_highlights=True)
-        self._clear_snippet_session()
-        self._pending_macro_completion_spacer = None
-        self._reset_vcs_mru_cycle_state()
-        # ``gf`` is an explicit editor command, not a repeatable Vim mutation.
-        self._mutation_key_buffer.clear()
+        self._clear_prompt_edit_transients()
 
         self.run_worker(
             self._format_prompt_markdown_async(
@@ -160,7 +132,7 @@ class PromptFormatMixin(_MixinBase):
         origin_parent: object,
     ) -> None:
         try:
-            result = await asyncio.to_thread(_format_prompt_and_diff, source)
+            formatted = await asyncio.to_thread(format_agent_prompt_markdown, source)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -178,11 +150,11 @@ class PromptFormatMixin(_MixinBase):
             origin_parent=origin_parent,
         ):
             return
-        if result.text == source:
+        if formatted == source:
             self.notify("Formatting made no changes")
             return
 
-        self._apply_formatted_prompt(source, result)
+        self._apply_formatted_prompt(source, formatted)
 
     def _prompt_format_result_is_current(
         self,
@@ -202,21 +174,38 @@ class PromptFormatMixin(_MixinBase):
     def _apply_formatted_prompt(
         self,
         source: str,
-        result: _PromptFormatResult,
+        formatted: str,
     ) -> None:
-        """Apply one whole-buffer edit while preserving live mode/selection."""
+        """Apply the formatter result through the shared prompt edit path."""
+        if self.text != source:
+            return
+        self.apply_prompt_text(formatted)
+
+    def apply_prompt_text(self, new_text: str) -> bool:
+        """Replace the whole buffer as one undo step while preserving editor state.
+
+        This is shared by explicit formatting and raw-placeholder apply. The
+        character diff is small for prompt-sized buffers and is computed only
+        for an explicit user action.
+        """
+        source = self.text
+        if new_text == source:
+            return False
+        matcher = SequenceMatcher(None, source, new_text, autojunk=False)
+        opcodes = tuple(matcher.get_opcodes())
+
         selection = self.selection
         start_offset = self._absolute_offset(selection.start)
         end_offset = self._absolute_offset(selection.end)
         source_length = len(source)
-        formatted_length = len(result.text)
+        formatted_length = len(new_text)
 
         def map_offset(offset: int) -> int:
             return _map_prompt_offset(
                 offset,
                 source_length=source_length,
                 formatted_length=formatted_length,
-                opcodes=result.opcodes,
+                opcodes=opcodes,
             )
 
         mapped_start = map_offset(start_offset)
@@ -236,20 +225,21 @@ class PromptFormatMixin(_MixinBase):
                     map_offset(self._absolute_offset(cursor)),
                 )
 
+        self._clear_prompt_edit_transients()
         last_row = self.document.line_count - 1
         document_end = (last_row, len(self.document.get_line(last_row)))
         was_read_only = self.read_only
         self.read_only = False
         try:
             edit_result = self._replace_via_keyboard(
-                result.text,
+                new_text,
                 (0, 0),
                 document_end,
             )
         finally:
             self.read_only = was_read_only
         if edit_result is None:
-            return
+            return False
 
         self._dot_insert_capture_offset = mapped_dot_capture
         if visual_offsets is not None:
@@ -261,6 +251,21 @@ class PromptFormatMixin(_MixinBase):
                 self._location_from_absolute(mapped_start),
                 self._location_from_absolute(mapped_end),
             )
+        return True
+
+    def _clear_prompt_edit_transients(self) -> None:
+        """Dismiss surfaces and repeat state anchored to the previous text."""
+        self._clear_insert_g_prefix()
+        self._clear_normal_g_prefix()
+        self._clear_file_completion()
+        self._clear_soft_completion(cancel_timer=True)
+        self._clear_macro_arg_hint()
+        self._clear_prompt_search(clear_highlights=True)
+        self._clear_snippet_session()
+        self._pending_macro_completion_spacer = None
+        self._reset_vcs_mru_cycle_state()
+        # Programmatic whole-buffer changes are not repeatable Vim mutations.
+        self._mutation_key_buffer.clear()
 
 
 __all__ = ["PromptFormatMixin"]

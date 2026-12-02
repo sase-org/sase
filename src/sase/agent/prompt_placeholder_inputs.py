@@ -112,10 +112,23 @@ def apply_prompt_input_values(prompt: str, values: PromptInputValues) -> str:
     are rendered through :func:`render_prompt_with_inputs`. ``PromptInputError``
     is intentionally not wrapped so callers keep the existing input-error path.
     """
-    frontmatter, body = _split_raw_frontmatter(prompt)
-    substituted_body = substitute_raw_placeholders(body, values.placeholders)
-    substituted_prompt = _attach_raw_frontmatter(frontmatter, substituted_body)
+    substituted_prompt = apply_raw_placeholder_values(prompt, values.placeholders)
     return render_prompt_with_inputs(substituted_prompt, values.declared)
+
+
+def apply_raw_placeholder_values(text: str, values: dict[str, str]) -> str:
+    """Substitute raw placeholders in *text* without rendering its template.
+
+    YAML frontmatter is preserved byte-for-byte and the body goes directly
+    through the raw placeholder scanner. In particular, this never renders
+    Jinja or removes declared ``input:`` fields, so the result stays a draft
+    that can be edited and stashed.
+    """
+    frontmatter, body = _split_raw_frontmatter(text)
+    return _attach_raw_frontmatter(
+        frontmatter,
+        substitute_raw_placeholders(body, values),
+    )
 
 
 def _split_raw_frontmatter(prompt: str) -> tuple[str, str]:
@@ -148,4 +161,5 @@ __all__ = [
     "PromptInputsResult",
     "build_prompt_input_plan",
     "apply_prompt_input_values",
+    "apply_raw_placeholder_values",
 ]

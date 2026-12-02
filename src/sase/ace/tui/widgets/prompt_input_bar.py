@@ -28,6 +28,10 @@ from sase.ace.tui.widgets._prompt_input_bar_lifecycle import (
 from sase.ace.tui.widgets._prompt_input_bar_mini_macro_pane import (
     PromptInputBarMiniMacroPaneMixin,
 )
+from sase.ace.tui.widgets._prompt_input_bar_placeholder_apply import (
+    PlaceholderApplyOutcome,
+    PromptInputBarPlaceholderApplyMixin,
+)
 from sase.ace.tui.widgets._prompt_input_bar_messages import (
     AllEditorRequested as _AllEditorRequested,
     Cancelled as _Cancelled,
@@ -79,7 +83,12 @@ from sase.ace.tui.widgets.prompt_stack import (
 )
 from sase.macro.models import InputArg
 
-__all__ = ["PromptInputBar", "PromptSubmissionOrigin", "StashedPromptPane"]
+__all__ = [
+    "PlaceholderApplyOutcome",
+    "PromptInputBar",
+    "PromptSubmissionOrigin",
+    "StashedPromptPane",
+]
 
 
 class PromptInputBar(
@@ -97,6 +106,7 @@ class PromptInputBar(
     PromptInputBarActionsMixin,
     PromptInputBarCompletionMixin,
     PromptInputBarStackRenderingMixin,
+    PromptInputBarPlaceholderApplyMixin,
     Static,
 ):
     """Prompt composer (`PromptInputBar`) at the bottom of the TUI."""

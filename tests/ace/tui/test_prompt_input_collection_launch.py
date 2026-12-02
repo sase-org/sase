@@ -23,6 +23,7 @@ from sase.ace.tui._app_action_availability import check_app_action
 from sase.ace.tui.actions._event_base import EventHandlersBase
 from sase.ace.tui.modals.input_collection_modal import InputCollectionModal
 from sase.ace.tui.widgets.prompt_input_bar import (
+    PlaceholderApplyOutcome,
     PromptInputBar,
     PromptSubmissionOrigin,
 )
@@ -261,6 +262,7 @@ def test_raw_placeholder_opens_panel_then_launches_substituted(
     assert len(app.pushed_screens) == 1
     screen, callback = app.pushed_screens[0]
     assert isinstance(screen, InputCollectionModal)
+    assert screen._allow_apply is False
     assert app.launch_tasks == []
     assert recorded_placeholder_texts == []  # nothing learned until confirm
 
@@ -402,6 +404,25 @@ class _ConsumeBar:
     def __init__(self) -> None:
         self.is_mounted = True
         self.consume_calls: list[PromptSubmissionOrigin] = []
+        self.apply_calls: list[tuple[object, tuple[str, ...], dict[str, str]]] = []
+        self.apply_outcome = PlaceholderApplyOutcome(
+            changed_pane_count=1,
+            applied_name_count=1,
+            remaining_count=0,
+        )
+
+    def can_apply_placeholder_values(self, stack: object) -> bool:
+        del stack
+        return self.is_mounted
+
+    def apply_placeholder_values(
+        self,
+        stack: object,
+        item_ids: tuple[str, ...],
+        values: dict[str, str],
+    ) -> PlaceholderApplyOutcome:
+        self.apply_calls.append((stack, item_ids, values))
+        return self.apply_outcome
 
     def consume_submitted_pane(self, origin: PromptSubmissionOrigin) -> bool:
         self.consume_calls.append(origin)
@@ -473,8 +494,45 @@ def test_selected_pane_placeholder_confirm_consumes_origin() -> None:
     assert bar.consume_calls == [origin]
 
 
-def test_selected_pane_apply_result_does_not_consume() -> None:
+def test_selected_pane_apply_result_does_not_launch_or_consume(
+    recorded_placeholder_texts: list[str],
+) -> None:
     bar, origin = _selected_pane_origin()
+    app = _FakeApp()
+    prompt_context = app._prompt_context
+
+    app._finish_agent_launch(
+        "Refactor <the plan>",
+        keep_bar=True,
+        submission_origin=origin,
+    )
+    screen, callback = app.pushed_screens[0]
+    assert isinstance(screen, InputCollectionModal)
+    assert screen._allow_apply is True
+    callback(
+        PromptInputsResult(
+            "apply",
+            PromptInputValues(placeholders={"the plan": "sase-1w8"}, declared={}),
+        )
+    )
+
+    assert app.launch_tasks == []
+    assert bar.consume_calls == []
+    assert app.unmount_calls == []
+    assert app._prompt_context is prompt_context
+    assert recorded_placeholder_texts == []
+    assert bar.apply_calls == [
+        (origin.stack, origin.item_ids, {"the plan": "sase-1w8"})
+    ]
+    assert ("Applied 1 placeholder (0 remaining)", None) in app.notifications
+
+
+def test_stale_origin_apply_keeps_values_recoverable() -> None:
+    bar, origin = _selected_pane_origin()
+    bar.apply_outcome = PlaceholderApplyOutcome(
+        stale=True,
+        missing_item_ids=origin.item_ids,
+    )
     app = _FakeApp()
 
     app._finish_agent_launch(
@@ -486,13 +544,85 @@ def test_selected_pane_apply_result_does_not_consume() -> None:
     callback(
         PromptInputsResult(
             "apply",
-            PromptInputValues(placeholders={"the plan": "sase-1w8"}, declared={}),
+            PromptInputValues(
+                placeholders={"the plan": "recovered value"}, declared={}
+            ),
         )
     )
 
     assert app.launch_tasks == []
-    assert bar.consume_calls == []
-    assert app.unmount_calls == []
+    assert bar.apply_calls == [
+        (origin.stack, origin.item_ids, {"the plan": "recovered value"})
+    ]
+    assert any(
+        severity == "warning" and "<the plan> → recovered value" in message
+        for message, severity in app.notifications
+    )
+
+
+def test_dead_prompt_session_apply_keeps_values_recoverable() -> None:
+    bar, origin = _selected_pane_origin()
+    app = _FakeApp()
+
+    app._finish_agent_launch(
+        "Refactor <the plan>",
+        keep_bar=True,
+        submission_origin=origin,
+    )
+    _screen, callback = app.pushed_screens[0]
+    app._prompt_context = None
+    callback(
+        PromptInputsResult(
+            "apply",
+            PromptInputValues(placeholders={"the plan": "still visible"}, declared={}),
+        )
+    )
+
+    assert bar.apply_calls == []
+    assert app.launch_tasks == []
+    assert any(
+        severity == "warning" and "<the plan> → still visible" in message
+        for message, severity in app.notifications
+    )
+
+
+def test_partial_origin_apply_reports_surviving_panes() -> None:
+    bar, origin = _selected_pane_origin()
+    second_id = origin.stack.items[0].item_id
+    origin = PromptSubmissionOrigin(
+        bar=origin.bar,
+        stack=origin.stack,
+        item_ids=(origin.item_ids[0], second_id),
+        consume_on_accept=False,
+    )
+    bar.apply_outcome = PlaceholderApplyOutcome(
+        changed_pane_count=1,
+        applied_name_count=1,
+        remaining_count=1,
+        missing_item_ids=(second_id,),
+    )
+    app = _FakeApp()
+
+    app._finish_agent_launch(
+        "Refactor <the plan>",
+        keep_bar=True,
+        submission_origin=origin,
+    )
+    _screen, callback = app.pushed_screens[0]
+    callback(
+        PromptInputsResult(
+            "apply",
+            PromptInputValues(placeholders={"the plan": "new value"}, declared={}),
+        )
+    )
+
+    assert bar.apply_calls == [
+        (origin.stack, origin.item_ids, {"the plan": "new value"})
+    ]
+    assert (
+        "Applied 1 placeholder (1 remaining); applied to 1 of 2 panes",
+        "warning",
+    ) in app.notifications
 
 
 def test_project_tag_preflight_rejection_does_not_consume() -> None:

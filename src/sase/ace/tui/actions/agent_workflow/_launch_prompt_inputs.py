@@ -139,6 +139,11 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
             PromptInputValues,
             apply_prompt_input_values,
         )
+        from sase.ace.tui.widgets._prompt_input_bar_placeholder_apply import (
+            PlaceholderApplyOutcome,
+            placeholder_apply_recovery_message,
+            placeholder_apply_toast,
+        )
         from sase.ace.tui.modals import InputCollectionModal
         from sase.history.prompt_placeholders import record_prompt_placeholders
         from sase.macro.loader_parsing import parse_yaml_front_matter
@@ -146,6 +151,74 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
         agent_count = max(1, len(parse_multi_prompt(prompt).segments))
 
         def _after(result: object) -> None:
+            if isinstance(result, PromptInputsResult) and result.action == "apply":
+                apply_values = result.values
+                if not prompt_session_is_live(self, owner_session_id):
+                    self.notify(  # type: ignore[attr-defined]
+                        placeholder_apply_recovery_message(
+                            apply_values.placeholders,
+                            reason="The prompt session ended before Apply",
+                        ),
+                        severity="warning",
+                    )
+                    return
+                if submission_origin is None:
+                    self.notify(  # type: ignore[attr-defined]
+                        placeholder_apply_recovery_message(
+                            apply_values.placeholders,
+                            reason="This launch has no live composer origin",
+                        ),
+                        severity="warning",
+                    )
+                    return
+
+                try:
+                    outcome = submission_origin.bar.apply_placeholder_values(
+                        submission_origin.stack,
+                        submission_origin.item_ids,
+                        apply_values.placeholders,
+                    )
+                except Exception:
+                    log.warning(
+                        "Could not apply values to the prompt composer", exc_info=True
+                    )
+                    self.notify(  # type: ignore[attr-defined]
+                        placeholder_apply_recovery_message(
+                            apply_values.placeholders,
+                            reason="The prompt composer could not be updated",
+                        ),
+                        severity="warning",
+                    )
+                    return
+
+                if not isinstance(outcome, PlaceholderApplyOutcome):
+                    self.notify(  # type: ignore[attr-defined]
+                        placeholder_apply_recovery_message(
+                            apply_values.placeholders,
+                            reason="The prompt composer is no longer available",
+                        ),
+                        severity="warning",
+                    )
+                    return
+                target_ids = tuple(dict.fromkeys(submission_origin.item_ids))
+                surviving_target_count = len(
+                    set(target_ids) - set(outcome.missing_item_ids)
+                )
+                if outcome.stale or not surviving_target_count:
+                    self.notify(  # type: ignore[attr-defined]
+                        placeholder_apply_recovery_message(
+                            apply_values.placeholders,
+                            reason="The prompt composer is no longer available",
+                        ),
+                        severity="warning",
+                    )
+                    return
+                self.notify(  # type: ignore[attr-defined]
+                    placeholder_apply_toast(outcome, target_ids),
+                    severity="warning" if outcome.missing_item_ids else None,
+                )
+                return
+
             if not prompt_session_is_live(self, owner_session_id):
                 self.notify(  # type: ignore[attr-defined]
                     "Launch cancelled; the prompt composer was closed while collecting inputs.",
@@ -182,7 +255,11 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
             )
 
         self.push_screen(  # type: ignore[attr-defined]
-            InputCollectionModal(plan, agent_count=agent_count),
+            InputCollectionModal(
+                plan,
+                agent_count=agent_count,
+                allow_apply=_submission_origin_is_live(submission_origin),
+            ),
             _after,
         )
 
@@ -327,6 +404,22 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
         if bar is not None:
             return
         self._prompt_context = None
+
+
+def _submission_origin_is_live(
+    submission_origin: PromptSubmissionOrigin | None,
+) -> bool:
+    """Whether a submit-origin still names its mounted prompt composer stack."""
+    if submission_origin is None:
+        return False
+    is_live = getattr(submission_origin.bar, "can_apply_placeholder_values", None)
+    if not callable(is_live):
+        return False
+    try:
+        return bool(is_live(submission_origin.stack))
+    except Exception:
+        log.debug("Could not validate composer origin for Apply", exc_info=True)
+        return False
 
 
 __all__ = ["LaunchPromptInputMixin"]
