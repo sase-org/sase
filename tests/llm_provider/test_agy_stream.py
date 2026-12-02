@@ -18,11 +18,9 @@ from sase.llm_provider._subprocess_agy import (
     _agy_version,
     agy_supports_stream_json,
 )
-from sase.llm_provider._subprocess_agy_stream import (
-    _AgyStreamState,
-    _process_agy_json_line,
-    stream_and_parse_agy_json_output,
-)
+from sase.llm_provider._subprocess_agy_stream import stream_and_parse_agy_json_output
+from sase.llm_provider._subprocess_agy_stream_events import process_agy_json_line
+from sase.llm_provider._subprocess_agy_stream_state import AgyStreamState
 from sase.llm_provider._tool_call_agy import (
     agy_display_tool_name,
     normalize_agy_tool_input,
@@ -157,8 +155,8 @@ def test_init_writes_run_metadata(
     artifacts = tmp_path / "artifacts"
     artifacts.mkdir()
     monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(artifacts))
-    state = _AgyStreamState(suppress_output=True, cwd=str(tmp_path))
-    _process_agy_json_line(
+    state = AgyStreamState(suppress_output=True, cwd=str(tmp_path))
+    process_agy_json_line(
         json.dumps(
             {
                 "event": "init",
@@ -310,9 +308,9 @@ def test_tool_failure_statuses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         artifacts = tmp_path / f"a_{expect}_{len(output)}"
         artifacts.mkdir(parents=True, exist_ok=True)
         monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(artifacts))
-        state = _AgyStreamState(suppress_output=True, cwd=str(tmp_path))
+        state = AgyStreamState(suppress_output=True, cwd=str(tmp_path))
         state.conversation_id = "c"
-        _process_agy_json_line(
+        process_agy_json_line(
             json.dumps(
                 {
                     "event": "step_update",
@@ -344,9 +342,9 @@ def test_done_without_active_writes_use_first(
     artifacts = tmp_path / "artifacts"
     artifacts.mkdir()
     monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(artifacts))
-    state = _AgyStreamState(suppress_output=True, cwd=str(tmp_path))
+    state = AgyStreamState(suppress_output=True, cwd=str(tmp_path))
     state.conversation_id = "c"
-    _process_agy_json_line(
+    process_agy_json_line(
         json.dumps(
             {
                 "event": "step_update",
@@ -643,10 +641,10 @@ def test_bad_json_and_unknown_events_capped(
     artifacts = tmp_path / "artifacts"
     artifacts.mkdir()
     monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(artifacts))
-    state = _AgyStreamState(suppress_output=True, cwd=str(tmp_path))
+    state = AgyStreamState(suppress_output=True, cwd=str(tmp_path))
     for _ in range(10):
-        _process_agy_json_line("not json {", state)
-        _process_agy_json_line(json.dumps({"event": "nope"}), state)
+        process_agy_json_line("not json {", state)
+        process_agy_json_line(json.dumps({"event": "nope"}), state)
     # Never raises; diagnostics are bounded.
     errors = tmp_path / "artifacts" / "tool_calls_writer_errors.jsonl"
     assert errors.is_file()
@@ -674,8 +672,8 @@ def test_non_ascii_delta_split_across_reads(
     raw = payload.encode("utf-8")
     # Split the byte stream mid-character to prove the incremental decoder holds.
     assert _split_multibyte(raw) is True
-    state = _AgyStreamState(suppress_output=True, cwd=str(tmp_path))
-    _process_agy_json_line(payload, state)
+    state = AgyStreamState(suppress_output=True, cwd=str(tmp_path))
+    process_agy_json_line(payload, state)
     assert "".join(state.streamed_deltas) == delta
 
 
@@ -721,10 +719,10 @@ def test_stream_close_writes_interrupted_rows(
 def test_progress_reasons(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from sase.llm_provider._subprocess_agy_stream import _compute_stream_progress
 
-    empty = _AgyStreamState(suppress_output=True)
+    empty = AgyStreamState(suppress_output=True)
     assert _compute_stream_progress(empty) is None
 
-    pending = _AgyStreamState(suppress_output=True)
+    pending = AgyStreamState(suppress_output=True)
     pending.tool_use_count = 1
     pending.pending_tools["c:1"] = {}
     pending.start_order.append(("c:1", "run_command"))
@@ -732,7 +730,7 @@ def test_progress_reasons(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     assert progress is not None and progress.no_progress is True
     assert progress.reason == "stream_pending_run_command"
 
-    done = _AgyStreamState(suppress_output=True)
+    done = AgyStreamState(suppress_output=True)
     done.tool_use_count = 2
     progress = _compute_stream_progress(done)
     assert progress is not None and progress.no_progress is False
