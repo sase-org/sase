@@ -129,6 +129,34 @@ def coverage() -> dict:
     }
 
 
+def pace_block(
+    commits: int,
+    daily: list[int],
+    *,
+    first_day: str = "2026-10-09",
+    window_start_ts: int = RANGE.start_ts,
+    window_end_ts: int = RANGE.end_ts,
+    window_days: float = 7.0,
+) -> dict:
+    return {
+        "window_start_ts": window_start_ts,
+        "window_end_ts": window_end_ts,
+        "window_days": window_days,
+        "commits_per_day": commits / max(window_days, 1.0),
+        "first_day": first_day,
+        "daily": daily,
+    }
+
+
+def _default_daily(commits: int) -> list[int]:
+    if commits == 412:
+        return [18, 52, 0, 61, 70, 97, 66, 48]
+    if commits == 89:
+        return [10, 11, 12, 13, 14, 15, 14, 0]
+    quotient, remainder = divmod(commits, 8)
+    return [quotient + (index < remainder) for index in range(8)]
+
+
 def output(commits: int, plans: int, models: list[dict]) -> dict:
     agent = sum(row["commits"] for row in models if row["kind"] != "no_agent")
     return {
@@ -138,6 +166,7 @@ def output(commits: int, plans: int, models: list[dict]) -> dict:
         "plans_committed": plans,
         "plans_epic": sum(row.get("plans_epic") or 0 for row in models),
         "plans_tale": sum(row.get("plans_tale") or 0 for row in models),
+        "pace": pace_block(commits, _default_daily(commits)),
         "models": models,
         "commit_coverage": coverage(),
         "plan_coverage": coverage(),
@@ -253,6 +282,7 @@ def repo(
             "commits": commits,
             "agent_commits": max(0, commits - 1),
             "agent_share": (max(0, commits - 1) / commits) if commits else 0.0,
+            "pace": pace_block(commits, _default_daily(commits)),
         },
         "lifetime": {
             "first_commit_ts": int(datetime(2026, 2, 14, tzinfo=TZ).timestamp()),

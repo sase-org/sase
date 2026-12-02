@@ -18,6 +18,8 @@ _ASCII_EMPTY = "."
 _STACKED_UNICODE = ("█", "▓", "▒", "░")
 _STACKED_ASCII = ("#", "%", "=", "-")
 _FINE_UNICODE = ("", "▏", "▎", "▍", "▌", "▋", "▊", "▉")
+_COMMIT_SPARKLINE_UNICODE = "▁▂▃▄▅▆▇█"
+_COMMIT_SPARKLINE_ASCII = "_.:-=+*#"
 
 
 def percent(value: float) -> str:
@@ -131,6 +133,23 @@ def stacked_bar(
     return text
 
 
+def commit_sparkline(
+    values: Sequence[float], *, style: str, ascii_fallback: bool
+) -> Text:
+    """Render daily commit values on a zero-based eight-level ramp."""
+    ramp = _COMMIT_SPARKLINE_ASCII if ascii_fallback else _COMMIT_SPARKLINE_UNICODE
+    maximum = max((float(value) for value in values), default=0.0)
+    text = Text()
+    for value in values:
+        value = max(0.0, float(value))
+        if value == 0 or maximum <= 0:
+            level = 0
+        else:
+            level = min(7, max(1, math.ceil(value / maximum * 7)))
+        text.append(ramp[level], style=style)
+    return text
+
+
 def format_count(value: float) -> str:
     """Format a whole-number count with thousands separators."""
     if not math.isfinite(value):
@@ -194,6 +213,7 @@ __all__ = [
     "format_count",
     "format_duration",
     "format_relative_age",
+    "commit_sparkline",
     "fine_bar",
     "percent",
     "share_bar",

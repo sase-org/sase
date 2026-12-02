@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from sase.ace.tui.modals.statistics_pane_data import StatisticsViewData
 from sase.project_display_names import ProjectDisplaySnapshot
@@ -49,6 +51,23 @@ def _populated_project_stats(
     rows = [widgets, engine, integration]
     if project_filter is not None:
         rows = [row for row in rows if project_filter in {row["key"], row["label"]}]
+    timezone = ZoneInfo("America/New_York")
+    first_day = datetime.fromtimestamp(_STATISTICS_RANGE.start_ts, timezone).date()
+    window_days = (_STATISTICS_RANGE.end_ts - _STATISTICS_RANGE.start_ts) / 86_400
+    for row in rows:
+        output = row.get("output")
+        if output is None or output.get("pace") is None:
+            continue
+        pace = output["pace"]
+        pace.update(
+            {
+                "window_start_ts": _STATISTICS_RANGE.start_ts,
+                "window_end_ts": _STATISTICS_RANGE.end_ts,
+                "window_days": window_days,
+                "commits_per_day": output["commits"] / max(window_days, 1.0),
+                "first_day": first_day.isoformat(),
+            }
+        )
     if "code" not in resolved_facets:
         for row in rows:
             row["code"] = None

@@ -18,12 +18,17 @@ from tests.stats._project_render_base import (
 from tests.stats._project_render_views import (
     all_projects_view,
     build_view,
+    clamped_young_view,
     code_pending_view,
     empty_range_view,
+    long_range_view,
     local_plans_view,
     one_project_view,
+    pace_less_view,
     repo_edge_view,
+    subday_view,
     unclassified_view,
+    zero_commit_view,
 )
 
 __all__ = [
@@ -34,11 +39,16 @@ __all__ = [
     "TZ",
     "all_projects_view",
     "build_view",
+    "clamped_young_view",
     "code_pending_view",
     "empty_range_view",
+    "long_range_view",
     "local_plans_view",
     "one_project_view",
+    "pace_less_view",
     "render_context",
     "repo_edge_view",
+    "subday_view",
     "unclassified_view",
+    "zero_commit_view",
 ]

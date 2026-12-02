@@ -41,6 +41,7 @@ from sase.stats.render._text import (
     square_glyph,
 )
 from sase.stats.render.context import RenderContext
+from sase.stats.render.pace import pace_visible, per_day_cell
 from sase.stats.render.primitives import format_count
 
 
@@ -75,11 +76,16 @@ def render_project_table(view: ProjectStatsView, ctx: RenderContext) -> Renderab
     table = _table(ctx=ctx, title=f"PROJECT · {range_heading(view)}")
     table.add_column("PROJECT", style="bold", min_width=10, ratio=1)
     table.add_column("COMMITS", justify="right")
+    show_day = pace_visible(view)
+    show_age = ctx.show_detail_columns or not show_day
+    if show_day:
+        table.add_column("/DAY", justify="right")
     table.add_column("AGENT", justify="right")
     table.add_column("PLANS", justify="right")
     table.add_column("CODE LINES", justify="right")
     table.add_column("TESTS", justify="right")
-    table.add_column("AGE", justify="right")
+    if show_age:
+        table.add_column("AGE", justify="right")
     table.add_column("RUNS", justify="right")
     table.add_column("SUCCESS", justify="right")
     if ctx.show_detail_columns:
@@ -93,9 +99,25 @@ def render_project_table(view: ProjectStatsView, ctx: RenderContext) -> Renderab
         ),
     )
     for project in rows:
-        table.add_row(*_project_row(project, ctx, include_last=ctx.show_detail_columns))
+        table.add_row(
+            *_project_row(
+                project,
+                ctx,
+                include_day=show_day,
+                include_age=show_age,
+                include_last=ctx.show_detail_columns,
+            )
+        )
     table.add_section()
-    table.add_row(*_project_total_row(view, ctx, include_last=ctx.show_detail_columns))
+    table.add_row(
+        *_project_total_row(
+            view,
+            ctx,
+            include_day=show_day,
+            include_age=show_age,
+            include_last=ctx.show_detail_columns,
+        )
+    )
     note = Text(
         f"ᵃ runs launched on this machine ({ctx.machine}).",
         style=DIM,
@@ -104,7 +126,12 @@ def render_project_table(view: ProjectStatsView, ctx: RenderContext) -> Renderab
 
 
 def _project_row(
-    project: ProjectStatsProject, ctx: RenderContext, *, include_last: bool
+    project: ProjectStatsProject,
+    ctx: RenderContext,
+    *,
+    include_day: bool,
+    include_age: bool,
+    include_last: bool,
 ) -> tuple[RenderableType, ...]:
     output = project.output
     code = project.code
@@ -113,6 +140,7 @@ def _project_row(
     cells: list[RenderableType] = [
         _project_cell(project, ctx),
         maybe_int(None if output is None else output.commits),
+        *([per_day_cell(output)] if include_day else []),
         agent_share_cell(output),
         maybe_int(None if output is None else output.plans_committed),
         maybe_int(None if code is None else code.code_lines),
@@ -123,7 +151,11 @@ def _project_row(
             if code.test_share is not None
             else share_of(code.test_lines, code.code_lines)
         ),
-        format_age_days(None if lifetime is None else lifetime.age_days),
+        *(
+            [format_age_days(None if lifetime is None else lifetime.age_days)]
+            if include_age
+            else []
+        ),
         maybe_int(None if runs is None else runs.runs),
         maybe_percent(None if runs is None else runs.success_rate),
     ]
@@ -135,7 +167,12 @@ def _project_row(
 
 
 def _project_total_row(
-    view: ProjectStatsView, ctx: RenderContext, *, include_last: bool
+    view: ProjectStatsView,
+    ctx: RenderContext,
+    *,
+    include_day: bool,
+    include_age: bool,
+    include_last: bool,
 ) -> tuple[RenderableType, ...]:
     portfolio = view.portfolio
     cells: list[RenderableType] = [
@@ -151,6 +188,8 @@ def _project_total_row(
                 runs=portfolio.runs,
             ),
             ctx,
+            include_day=include_day,
+            include_age=include_age,
             include_last=include_last,
         )[1:],
     ]
@@ -162,9 +201,10 @@ def _stacked_projects(view: ProjectStatsView, ctx: RenderContext) -> RenderableT
     for project in view.projects:
         body = Text()
         output = project.output
-        body.append(
-            f"{maybe_int(None if output is None else output.commits)} commits · "
-        )
+        body.append(f"{maybe_int(None if output is None else output.commits)} commits")
+        if pace_visible(view):
+            body.append(f" ({per_day_cell(output)}/day)")
+        body.append(" · ")
         body.append(
             f"{maybe_int(None if output is None else output.plans_committed)} plans"
         )

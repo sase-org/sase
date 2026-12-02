@@ -15,6 +15,7 @@ from sase.stats.render._text import (
 )
 from sase.stats.render.context import RenderContext
 from sase.stats.render.legend import model_coverage_line
+from sase.stats.render.pace import pace_visible
 from sase.stats.render.markdown_card import card_lines
 from sase.stats.render.markdown_language import language_markdown
 from sase.stats.render.markdown_models import model_markdown, patch_markdown
@@ -48,7 +49,7 @@ def render_project_stats_markdown(
             f" · Runs: this machine ({ctx.machine}) only"
         ),
         "",
-        _legend_lines(),
+        _legend_lines(view),
         "",
         _generated(command_line, versions),
     ]
@@ -80,8 +81,10 @@ def _group_lines(
     return model_markdown(view, ctx)
 
 
-def _legend_lines() -> str:
+def _legend_lines(view: ProjectStatsView) -> str:
     compact = {"Commits", "Plans", "Runs", "?", "∅"}
+    if pace_visible(view):
+        compact.add("Per day")
     parts = [
         f"**{entry.term}** = {entry.meaning}"
         for entry in PROJECT_REPORT_LEGENDS

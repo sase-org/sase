@@ -15,23 +15,28 @@ from sase.stats.render._text import (
     share_of,
 )
 from sase.stats.render.context import RenderContext
+from sase.stats.render.pace import pace_visible, per_day_cell
 
 
 def project_markdown(view: ProjectStatsView, ctx: RenderContext) -> list[str]:
-    headers = [
-        "Project",
-        "Commits",
-        "Agent",
-        "Plans",
-        "Code lines",
-        "Tests",
-        "Age",
-        "Runs",
-        "Success",
-        "Last commit",
-    ]
+    show_day = pace_visible(view)
+    headers = ["Project", "Commits"]
+    if show_day:
+        headers.append("Per day")
+    headers.extend(
+        [
+            "Agent",
+            "Plans",
+            "Code lines",
+            "Tests",
+            "Age",
+            "Runs",
+            "Success",
+            "Last commit",
+        ]
+    )
     rows = [
-        _project_md_row(project, ctx)
+        _project_md_row(project, ctx, include_day=show_day)
         for project in sorted(
             view.projects,
             key=lambda project: (
@@ -45,6 +50,7 @@ def project_markdown(view: ProjectStatsView, ctx: RenderContext) -> list[str]:
         [
             "total",
             maybe_int(None if portfolio.output is None else portfolio.output.commits),
+            *([per_day_cell(portfolio.output)] if show_day else []),
             agent_share_cell(portfolio.output),
             maybe_int(
                 None if portfolio.output is None else portfolio.output.plans_committed
@@ -75,7 +81,9 @@ def project_markdown(view: ProjectStatsView, ctx: RenderContext) -> list[str]:
     return ["## By project", ""] + md_table(headers, rows)
 
 
-def _project_md_row(project: ProjectStatsProject, ctx: RenderContext) -> list[str]:
+def _project_md_row(
+    project: ProjectStatsProject, ctx: RenderContext, *, include_day: bool
+) -> list[str]:
     output = project.output
     code = project.code
     runs = project.runs
@@ -83,6 +91,7 @@ def _project_md_row(project: ProjectStatsProject, ctx: RenderContext) -> list[st
     return [
         project.label,
         maybe_int(None if output is None else output.commits),
+        *([per_day_cell(output)] if include_day else []),
         agent_share_cell(output),
         maybe_int(None if output is None else output.plans_committed),
         maybe_int(None if code is None else code.code_lines),

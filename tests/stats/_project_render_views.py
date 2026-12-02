@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
+from datetime import date, datetime, timedelta
+
 from sase.project_display_names import ProjectDisplaySnapshot
 from sase.stats.project.query import ProjectStatsQuery
 from sase.stats.project.view import ProjectStatsView, build_project_stats_view
+from sase.stats.ranges import StatsRange
 from tests.stats._project_render_base import (
     MACHINE,
     NOW_TS,
     RANGE,
+    TZ,
     code,
     coverage,
     models,
     output,
+    pace_block,
     repo,
     runs,
 )
@@ -144,8 +149,41 @@ def portfolio(projects: list[dict]) -> dict:
     else:
         configured = (projects[0].get("code") or {}).get("repos_configured", 0)
         measured = (projects[0].get("code") or {}).get("repos_measured", 0)
+    portfolio_output = output(commits, plans, list(collapsed.values()))
+    project_paces = [
+        (project.get("output") or {}).get("pace")
+        for project in projects
+        if (project.get("output") or {}).get("pace") is not None
+    ]
+    if project_paces:
+        first_days = [date.fromisoformat(pace["first_day"]) for pace in project_paces]
+        first_day = min(first_days)
+        last_day = max(
+            day + timedelta(days=len(pace["daily"]) - 1)
+            for day, pace in zip(first_days, project_paces, strict=True)
+            if pace["daily"]
+        )
+        daily_totals = {
+            first_day + timedelta(days=index): 0
+            for index in range((last_day - first_day).days + 1)
+        }
+        for pace in project_paces:
+            day = date.fromisoformat(pace["first_day"])
+            for index, count in enumerate(pace["daily"]):
+                daily_totals[day + timedelta(days=index)] += count
+        window_start = min(pace["window_start_ts"] for pace in project_paces)
+        window_end = max(pace["window_end_ts"] for pace in project_paces)
+        window_days = (window_end - window_start) / 86_400
+        portfolio_output["pace"] = pace_block(
+            commits,
+            [daily_totals[day] for day in sorted(daily_totals)],
+            first_day=first_day.isoformat(),
+            window_start_ts=window_start,
+            window_end_ts=window_end,
+            window_days=window_days,
+        )
     return {
-        "output": output(commits, plans, list(collapsed.values())),
+        "output": portfolio_output,
         "lifetime": {"commits": 18655, "age_days": 245, "last_commit_ts": NOW_TS - 240},
         "code": code(
             lines=code_lines,
@@ -178,6 +216,8 @@ def build_view(
     facets: set[str] | None = None,
     group_by: str | None = None,
     project_refs: tuple[str, ...] = (),
+    selected_range: StatsRange = RANGE,
+    pace_enabled: bool = True,
 ) -> ProjectStatsView:
     rows = projects if projects is not None else [sase_project(), bob_project()]
     wire = {
@@ -185,7 +225,10 @@ def build_view(
         "metric_policy_version": 1,
         "classifier_version": 1,
         "engine_version": 1,
-        "range": {"start_ts": RANGE.start_ts, "end_ts": RANGE.end_ts},
+        "range": {
+            "start_ts": selected_range.start_ts,
+            "end_ts": selected_range.end_ts,
+        },
         "fingerprint": "golden",
         "projects": rows,
         "portfolio": portfolio(rows),
@@ -198,10 +241,16 @@ def build_view(
             }
         ],
     }
+    if not pace_enabled:
+        for row in rows:
+            row_output = row.get("output")
+            if row_output is not None:
+                row_output.pop("pace", None)
+        wire["portfolio"]["output"].pop("pace", None)
     query = ProjectStatsQuery(
-        range=RANGE,
+        range=selected_range,
         project_refs=project_refs,
-        preset="7d",
+        preset="7d" if selected_range == RANGE else None,
         group_by=group_by,  # type: ignore[arg-type]
     )
     labels = {row["key"]: row["label"] for row in rows}
@@ -320,6 +369,61 @@ def empty_range_view() -> ProjectStatsView:
         if repo_output is not None:
             repo_output.update({"commits": 0, "agent_commits": 0, "agent_share": 0.0})
     return build_view(projects=[project], project_refs=("sase",))
+
+
+def clamped_young_view() -> ProjectStatsView:
+    """A young project whose first commit starts the measured pace window."""
+    start = int(datetime(2026, 10, 12, tzinfo=TZ).timestamp())
+    project_output = output(18, 3, [])
+    project_output["pace"] = pace_block(
+        18,
+        [2, 4, 0, 7, 5],
+        first_day="2026-10-12",
+        window_start_ts=start,
+        window_end_ts=NOW_TS,
+        window_days=(NOW_TS - start) / 86_400,
+    )
+    return build_view(
+        projects=[sase_project(output=project_output)], project_refs=("sase",)
+    )
+
+
+def long_range_view() -> ProjectStatsView:
+    """A 400-day history that exercises calendar binning in the renderer."""
+    start_ts = NOW_TS - 400 * 86_400
+    start_day = datetime.fromtimestamp(start_ts, TZ).date()
+    end_day = datetime.fromtimestamp(NOW_TS - 1, TZ).date()
+    daily = [index % 17 for index in range((end_day - start_day).days + 1)]
+    commits = sum(daily)
+    project_output = output(commits, 0, [])
+    project_output["pace"] = pace_block(
+        commits,
+        daily,
+        first_day=start_day.isoformat(),
+        window_start_ts=start_ts,
+        window_end_ts=NOW_TS,
+        window_days=(NOW_TS - start_ts) / 86_400,
+    )
+    selected = StatsRange(start_ts, NOW_TS, "400 days", "Last 400 days")
+    return build_view(
+        projects=[sase_project(output=project_output)],
+        project_refs=("sase",),
+        selected_range=selected,
+    )
+
+
+def zero_commit_view() -> ProjectStatsView:
+    return empty_range_view()
+
+
+def subday_view() -> ProjectStatsView:
+    start_ts = NOW_TS - 86_400
+    selected = StatsRange(start_ts, NOW_TS, "Last 24 hours", "Last 24 hours")
+    return build_view(selected_range=selected)
+
+
+def pace_less_view() -> ProjectStatsView:
+    return build_view(pace_enabled=False)
 
 
 def local_plans_view() -> ProjectStatsView:

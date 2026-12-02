@@ -1,6 +1,7 @@
 ╭─ ■ sase ─────────────────────────────────────────────────────────────────────╮
 │ OUTPUT   412 commits · 99% by agents · 61 plans committed (14 epic · 47      │
 │          tale)                                                               │
+│ pace     58.9 commits/day  ▃▅▁▆▇█▆▅  peak 97 on Oct 14                       │
 │ by repo  sase                  380 ██████████████ 92%                        │
 │          sase-core              32 █▏             8%                         │
 │          missing                 —                    not measured: not clo… │
@@ -43,9 +44,11 @@ Plans: first committed to the plan store, credited to the proposing model ·
 Runs: this machine (apollo) only
 Issues: gh_sase-org__sase.missing: not cloned
 Commits = default-branch commits in code repos, by committer time in range  ·  
-Plans = plan documents first committed to the plan store, by first-add committer
-time  ·  ? = model not recorded (unpublished page, empty metadata, ambiguous 
-session, or malformed tag)  ·  ∅ = no agent footer on the commit, or no proposer
-on the plan  ·  Runs = agent runs launched on this machine, by launch time
+Per day = commits divided by elapsed 24-hour days, starting at the first 
+commit's local day and using a one-day minimum  ·  Plans = plan documents first 
+committed to the plan store, by first-add committer time  ·  ? = model not 
+recorded (unpublished page, empty metadata, ambiguous session, or malformed tag)
+·  ∅ = no agent footer on the commit, or no proposer on the plan  ·  Runs = 
+agent runs launched on this machine, by launch time
 More: -g repo · -g language · -g patch · -g project · -r all · -j        
 Definitions: sase stats project -h

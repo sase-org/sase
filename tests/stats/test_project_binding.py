@@ -80,7 +80,18 @@ def test_project_binding_counts_root_sidecar_plans_and_preserves_unknowns(
         facets={"output"},
         display_snapshot=ProjectDisplaySnapshot(),
     )
-    assert view.projects[0].output.commits == 1
+    output = view.projects[0].output
+    assert output is not None
+    assert output.commits == 1
+    assert output.commits is not None
+    pace = output.pace
+    assert pace is not None
+    assert sum(pace.daily) == output.commits
+    assert pace.window_days > 0
+    assert (
+        abs(pace.commits_per_day - output.commits / max(pace.window_days, 1.0)) < 1e-9
+    )
+    assert pace.first_day
     assert view.projects[0].output.plans_committed == 1
     assert view.projects[0].lifetime.commits == 1
     assert view.projects[0].code is None

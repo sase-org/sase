@@ -20,7 +20,13 @@ _PROJECT_DESCRIPTION = (
     "them), how big and how old its code is, and this machine's agent runs. "
     "Output and code facts come from each code repo's default branch and match "
     "on every machine; run facts come from this machine's run log and say so. "
-    "Same loader and definitions as the TUI tab."
+    "Same loader and definitions as the TUI tab. Ranges longer than 25 hours "
+    "also report commits per elapsed 24-hour day, clamped to the first commit's "
+    "local day and using a one-day minimum denominator; shorter ranges hide pace. "
+    "Its zero-based sparkline maps quiet days to the baseline and rising activity "
+    "to taller glyphs; long ranges average into ISO weeks, months, quarters, then years. "
+    "JSON exposes pace at .data.projects[].output.pace, "
+    ".data.portfolio.output.pace, and .data.projects[].repos[].output.pace."
 )
 _FORMAT_CHOICES = ("json", "markdown", "rich")
 _GROUP_CHOICES = tuple(sorted(PROJECT_REPORT_GROUPINGS))
@@ -140,6 +146,8 @@ def _project_epilog() -> str:
             "'.data.projects[0].repos[] | select(.tier == \"code\") | {name, commits: .output.commits}'",
             "  sase stats project -p sase -j | jq "
             "'.data.projects[0].code.languages | sort_by(-.lines)'",
+            "  sase stats project -p sase -r 30d -j | jq "
+            "'.data.projects[0].output.pace | {commits_per_day, window_days}'",
         ]
     )
     return "\n".join(lines)

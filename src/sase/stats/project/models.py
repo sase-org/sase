@@ -46,13 +46,24 @@ class ProjectStatsModel:
 
 
 @dataclass(frozen=True, slots=True)
-class _ProjectStatsOutput:
+class ProjectStatsPace:
+    window_start_ts: int = 0
+    window_end_ts: int = 0
+    window_days: float = 0.0
+    commits_per_day: float = 0.0
+    first_day: str = ""
+    daily: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectStatsOutput:
     commits: int | None = None
     agent_commits: int | None = None
     agent_share: float | None = None
     plans_committed: int | None = None
     plans_epic: int | None = None
     plans_tale: int | None = None
+    pace: ProjectStatsPace | None = None
     models: tuple[ProjectStatsModel, ...] = ()
     commit_coverage: ProjectStatsCoverage = ProjectStatsCoverage()
     plan_coverage: ProjectStatsCoverage = ProjectStatsCoverage()
@@ -180,7 +191,7 @@ class ProjectStatsRepo:
     status: str
     issue: ProjectStatsIssue | None = None
     ref: _ProjectStatsRef | None = None
-    output: _ProjectStatsOutput | None = None
+    output: ProjectStatsOutput | None = None
     lifetime: _ProjectStatsLifetime | None = None
     snapshot: _ProjectStatsSnapshot | None = None
 
@@ -196,7 +207,7 @@ class ProjectStatsProject:
     key: str
     label: str
     state: str
-    output: _ProjectStatsOutput | None = None
+    output: ProjectStatsOutput | None = None
     lifetime: _ProjectStatsLifetime | None = None
     code: _ProjectStatsCode | None = None
     runs: _ProjectStatsRuns | None = None
@@ -210,7 +221,7 @@ class ProjectStatsProject:
 
 @dataclass(frozen=True, slots=True)
 class ProjectStatsPortfolio:
-    output: _ProjectStatsOutput | None = None
+    output: ProjectStatsOutput | None = None
     lifetime: _ProjectStatsLifetime | None = None
     code: _ProjectStatsCode | None = None
     runs: _ProjectStatsRuns | None = None

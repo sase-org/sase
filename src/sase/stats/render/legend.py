@@ -17,6 +17,7 @@ from sase.stats.render._text import (
     unknown_reason_label,
 )
 from sase.stats.render.context import RenderContext
+from sase.stats.render.pace import pace_visible
 from sase.stats.render.primitives import format_count
 
 
@@ -25,9 +26,8 @@ _COMPACT_LEGEND_TERMS = ("Commits", "Plans", "Runs", "?", "∅")
 
 def render_legend(view: ProjectStatsView, ctx: RenderContext) -> RenderableType:
     """Render the compact report legend sourced from PROJECT_REPORT_LEGENDS."""
-    selected = tuple(
-        entry for entry in PROJECT_REPORT_LEGENDS if entry.term in _COMPACT_LEGEND_TERMS
-    )
+    terms = (*_COMPACT_LEGEND_TERMS, *(("Per day",) if pace_visible(view) else ()))
+    selected = tuple(entry for entry in PROJECT_REPORT_LEGENDS if entry.term in terms)
     note = Text(style=DIM)
     for index, entry in enumerate(selected):
         if index:

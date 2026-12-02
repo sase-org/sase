@@ -36,6 +36,7 @@ from sase.stats.render._text import (
     square_glyph,
 )
 from sase.stats.render.context import RenderContext
+from sase.stats.render.pace import render_pace_line
 from sase.stats.render.primitives import format_count, stacked_bar
 from sase.stats.render.repos import repo_commit_breakdown, render_repo_breakdown
 
@@ -56,6 +57,10 @@ def render_project_card(view: ProjectStatsView, ctx: RenderContext) -> Renderabl
     body.add_column(style=f"bold {STATS_ACCENT}", no_wrap=True, min_width=8)
     body.add_column(overflow="fold", ratio=1)
     body.add_row("OUTPUT", _output_line(subject))
+    pace_line = render_pace_line(view, subject, ctx)
+    if pace_line is not None:
+        accent = project_border_style(view)
+        body.add_row(Text("pace", style=f"dim {accent}"), pace_line)
     if len(view.projects) == 1:
         breakdown = repo_commit_breakdown(view.projects[0], max_rows=_repo_row_cap(ctx))
         if breakdown is not None:

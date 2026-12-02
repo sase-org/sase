@@ -1,6 +1,8 @@
 ╭─ SASE projects · 2 enabled ────────────────────╮
 │ OUTPUT   501 commits · 99% by agents · 77      │
 │          plans committed (17 epic · 60 tale)   │
+│ pace     71.6 commits/day  ▃▅▂▆▇█▆▄  peak 112  │
+│          on Oct 14                             │
 │ CODE     3.5M lines · 45% tests · 9 of 10 code │
 │          repos                                 │
 │ by lang  Python        2.6M 75% sase, bob-cli  │
@@ -15,10 +17,10 @@
 │          🚀 grok 52  🤖 openai 4  ? 31  ∅ 6    │
 ╰────────── Last 7 days · Oct 09 – Oct 16, 2026 ─╯
 ╭──────────────────── ■ sase ────────────────────╮
-│ 412 commits · 61 plans · 233 runs              │
+│ 412 commits (58.9/day) · 61 plans · 233 runs   │
 ╰────────────────────────────────────────────────╯
 ╭────────────────── ■ bob-cli ───────────────────╮
-│ 89 commits · 16 plans · 170 runs               │
+│ 89 commits (12.7/day) · 16 plans · 170 runs    │
 ╰────────────────────────────────────────────────╯
 Model recorded for 381 of 408 agent commits (93%) 
 · 27 unresolved: 27 agent page not published
@@ -29,11 +31,13 @@ to the proposing model · Runs: this machine
 (apollo) only
 Issues: gh_sase-org__sase.missing: not cloned
 Commits = default-branch commits in code repos, by
-committer time in range  ·  Plans = plan documents
-first committed to the plan store, by first-add 
-committer time  ·  ? = model not recorded 
-(unpublished page, empty metadata, ambiguous 
-session, or malformed tag)  ·  ∅ = no agent footer
-on the commit, or no proposer on the plan  ·  Runs
-= agent runs launched on this machine, by launch 
-time
+committer time in range  ·  Per day = commits 
+divided by elapsed 24-hour days, starting at the 
+first commit's local day and using a one-day 
+minimum  ·  Plans = plan documents first committed
+to the plan store, by first-add committer time  · 
+? = model not recorded (unpublished page, empty 
+metadata, ambiguous session, or malformed tag)  · 
+∅ = no agent footer on the commit, or no proposer 
+on the plan  ·  Runs = agent runs launched on this
+machine, by launch time

@@ -12,6 +12,7 @@ from sase.stats.render._text import (
     share_of,
 )
 from sase.stats.render.context import RenderContext
+from sase.stats.render.pace import pace_markdown_line
 from sase.stats.render.primitives import format_count
 from sase.stats.render.repos import (
     RepoHiddenRow,
@@ -70,6 +71,9 @@ def card_lines(view: ProjectStatsView, ctx: RenderContext) -> list[str]:
             f"{format_agent_time(runs.total_runtime_seconds)} agent time"
         )
     lines = [output_line]
+    pace_line = pace_markdown_line(view, subject, ctx)
+    if pace_line is not None:
+        lines.append(pace_line)
     if len(view.projects) == 1:
         breakdown = repo_commit_breakdown(
             view.projects[0], max_rows=max(1, len(view.projects[0].repos))

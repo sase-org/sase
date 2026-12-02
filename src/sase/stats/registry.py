@@ -85,6 +85,14 @@ PROJECT_REPORT_LEGENDS: tuple[MetricLegend, ...] = (
         "commits with an agent footer, divided by commits",
     ),
     MetricLegend(
+        "Per day",
+        "commits divided by elapsed 24-hour days, starting at the first commit's local day and using a one-day minimum",
+    ),
+    MetricLegend(
+        "Pace",
+        "daily commits in the SASE timezone; the zero-baseline sparkline bins long ranges by ISO week, month, quarter, then year; peak is the busiest local day",
+    ),
+    MetricLegend(
         "Plans",
         "plan documents first committed to the plan store, by first-add committer time",
     ),

@@ -156,6 +156,7 @@ def test_view_decodes_full_wire_and_keeps_null_facets_and_raw_payload(wire):
     assert view.projects[1].label == "Unregistered"
     assert view.projects[1].code is None
     assert view.projects[0].output.commits == 7
+    assert view.projects[0].output.pace is None
     assert view.projects[0].code.languages[0].name == "Python"
     assert view.repos[0].snapshot.role_counts[0].lines == 5
     assert view.repos[0].snapshot.exclusion_counts[0].reasons[0].reason == "oversize"
@@ -173,6 +174,29 @@ def test_view_decodes_full_wire_and_keeps_null_facets_and_raw_payload(wire):
     wire["projects"][0]["output"]["commits"] = 500
     assert view.data["projects"][0]["output"]["commits"] == 7
     assert view.projects[0].output.commits == 7
+
+
+def test_view_decodes_nested_pace_and_tuple_daily_series(wire):
+    pace = {
+        "window_start_ts": 100,
+        "window_end_ts": 200,
+        "window_days": 7.0,
+        "commits_per_day": 1.0,
+        "first_day": "2026-10-09",
+        "daily": [3, 4],
+    }
+    wire["projects"][0]["output"]["pace"] = pace
+
+    view = _view(wire)
+
+    project_output = view.projects[0].output
+    assert project_output is not None
+    decoded = project_output.pace
+    assert decoded is not None
+    assert decoded.window_start_ts == 100
+    assert decoded.commits_per_day == 1.0
+    assert decoded.first_day == "2026-10-09"
+    assert decoded.daily == (3, 4)
 
 
 def test_provider_subtotals_keep_unknown_and_no_agent_separate(wire):
