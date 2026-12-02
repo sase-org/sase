@@ -273,13 +273,13 @@ def test_flag_triage_extend_command_happy_path(gate_home: Path) -> None:
     completed = _run_command(
         gate.bundle_path,
         command_path,
-        json.dumps({"until": "2026-12-01", "release": "0.17.0"}).encode(),
+        json.dumps({"until": "2027-12-01", "release": "0.17.0"}).encode(),
     )
 
     assert completed.returncode == 0
     result = json.loads(completed.stdout)
     assert result["action"] == "extend"
-    assert result["remove_by_date"] == "2026-12-01"
+    assert result["remove_by_date"] == "2027-12-01"
     assert result["remove_by_release"] == "0.17.0"
 
 

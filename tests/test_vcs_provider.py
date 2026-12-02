@@ -1,17 +1,24 @@
 """Tests for the vcs_provider package."""
 
 import os
+import subprocess
 import tempfile
+from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pluggy
 import pytest
+from sase.plugins import entry_point_snapshot as snapshot_mod
+from sase.plugins.entry_point_snapshot import record_entry_point_snapshot
 from sase.vcs_provider import (
     VCSOperationError,
     VCSProvider,
     VCSProviderNotFoundError,
     get_vcs_provider,
 )
+from sase.vcs_provider._hookspec import hookimpl
+from sase.vcs_provider._plugin_manager import VCSPluginManager
 from sase.vcs_provider._registry import (
     _classify_by_url,
     _resolve_vcs_name,
@@ -329,3 +336,98 @@ def test_classify_by_url_empty_url_raises() -> None:
             mock_run.return_value.stdout = ""
             with pytest.raises(VCSProviderNotFoundError):
                 _classify_by_url(tmpdir)
+
+
+# === Snapshot fallback when live sase_vcs discovery is empty ===
+
+
+class _FakeBareGitPlugin:
+    @hookimpl
+    def vcs_classify_repo(self, git_dir: str) -> str | None:
+        del git_dir
+        return None
+
+
+class _FakeGithubPlugin:
+    @hookimpl
+    def vcs_classify_repo(self, git_dir: str) -> str | None:
+        del git_dir
+        return "github"
+
+
+class _FakeVcsEntryPoint:
+    def __init__(self, name: str, plugin_class: type) -> None:
+        self.name = name
+        self.value = f"tests:{name}"
+        self.module = "tests"
+        self._plugin_class = plugin_class
+
+    def load(self) -> type:
+        return self._plugin_class
+
+
+def _git_repo_with_origin(path: Path) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q"], cwd=path, check=True)
+    subprocess.run(
+        ["git", "remote", "add", "origin", "git@github.com:sase-org/sase.git"],
+        cwd=path,
+        check=True,
+    )
+    return path
+
+
+def _empty_sase_vcs(*, group: str | None = None, **_kwargs: Any) -> list[Any]:
+    del group
+    return []
+
+
+def test_get_vcs_provider_uses_boot_snapshot_when_live_discovery_is_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    snapshot_mod._SNAPSHOTS.clear()
+    snapshot_mod._WARNED_GROUPS.clear()
+    monkeypatch.delenv("SASE_VCS_PROVIDER", raising=False)
+    repo = _git_repo_with_origin(tmp_path / "repo")
+
+    def boot_entry_points(*, group: str | None = None, **_kwargs: Any) -> list[Any]:
+        if group != "sase_vcs":
+            return []
+        return [
+            _FakeVcsEntryPoint("bare_git", _FakeBareGitPlugin),
+            _FakeVcsEntryPoint("github", _FakeGithubPlugin),
+        ]
+
+    monkeypatch.setattr(
+        snapshot_mod.importlib.metadata, "entry_points", boot_entry_points
+    )
+    assert record_entry_point_snapshot("sase_vcs") == 2
+    monkeypatch.setattr(
+        snapshot_mod.importlib.metadata, "entry_points", _empty_sase_vcs
+    )
+
+    provider = get_vcs_provider(str(repo))
+    assert isinstance(provider, VCSPluginManager)
+    plugins = list(provider._pm.get_plugins())
+    assert len(plugins) == 1
+    assert isinstance(plugins[0], _FakeGithubPlugin)
+
+
+def test_get_vcs_provider_without_snapshot_still_reports_missing_plugin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    snapshot_mod._SNAPSHOTS.clear()
+    snapshot_mod._WARNED_GROUPS.clear()
+    monkeypatch.delenv("SASE_VCS_PROVIDER", raising=False)
+    repo = _git_repo_with_origin(tmp_path / "repo")
+    monkeypatch.setattr(
+        snapshot_mod.importlib.metadata, "entry_points", _empty_sase_vcs
+    )
+
+    with pytest.raises(VCSProviderNotFoundError) as exc_info:
+        get_vcs_provider(str(repo))
+    assert (
+        "No VCS plugin found for 'bare_git'. "
+        "Install the plugin package that provides a 'bare_git' "
+        "entry point in the 'sase_vcs' group."
+    ) in str(exc_info.value)

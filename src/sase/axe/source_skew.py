@@ -10,7 +10,8 @@ Two halves live here:
 
 *Prevention* -- :func:`preload_post_gate_modules` imports the post-gate surface
 once, while the agent CLI is still booting, so the later path has nothing left
-to import lazily.
+to import lazily. It also snapshots the workspace, VCS, and LLM plugin set so
+a mid-run install swap cannot hide those entry points from this process.
 
 *Honesty* -- :func:`snapshot_source_revision` records the revision the process
 booted against and :func:`code_swap_explanation` labels an import failure that
@@ -23,12 +24,13 @@ checkouts that ``sase dev update`` swaps too. That is why the classifier exists.
 from __future__ import annotations
 
 import importlib
-import importlib.metadata
 import logging
 import os
 import pkgutil
 import time
 from pathlib import Path
+
+from sase.plugins.entry_point_snapshot import record_entry_point_snapshot
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +58,9 @@ _PRELOAD_MODULES = (
 
 # Plugin entry-point groups whose distributions are loaded lazily on first use.
 _PRELOAD_ENTRY_POINT_GROUPS = ("sase_workspace", "sase_vcs", "sase_llm")
+# Monitor supervisors settle host completion; they need the VCS plugins that
+# commit finalizers resolve, without importing the workspace and LLM groups.
+_HOST_COMPLETION_ENTRY_POINT_GROUPS = ("sase_vcs",)
 
 _startup_revision: str | None = None
 _startup_revision_taken = False
@@ -186,18 +191,14 @@ def _walk_package(package_name: str) -> list[str]:
     return names
 
 
-def _preload_entry_point_groups() -> int:
-    """Import every plugin distribution reachable from the preload groups."""
+def _preload_entry_point_groups(groups: tuple[str, ...]) -> int:
+    """Snapshot and import every plugin distribution in *groups*."""
     loaded = 0
-    for group in _PRELOAD_ENTRY_POINT_GROUPS:
+    for group in groups:
         try:
-            entry_points = list(importlib.metadata.entry_points(group=group))
+            loaded += record_entry_point_snapshot(group)
         except Exception as exc:  # noqa: BLE001
             logger.debug("Import preload could not list group %s: %s", group, exc)
-            continue
-        for entry_point in entry_points:
-            if _import_best_effort(entry_point.module):
-                loaded += 1
     return loaded
 
 
@@ -205,11 +206,14 @@ def preload_post_gate_modules() -> int:
     """Import the post-gate surface up front so no later import is deferred.
 
     Best-effort per module: a broken import is logged at debug level and never
-    raised. Set ``SASE_DISABLE_IMPORT_PRELOAD=1`` to skip the preload entirely.
-    Returns the number of modules successfully imported.
+    raised. Set ``SASE_DISABLE_IMPORT_PRELOAD=1`` to skip the preload entirely,
+    including plugin snapshots. Returns the number of modules successfully
+    imported.
     """
     return _preload(
-        _PRELOAD_PACKAGES, _PRELOAD_MODULES, include_entry_point_groups=True
+        _PRELOAD_PACKAGES,
+        _PRELOAD_MODULES,
+        entry_point_groups=_PRELOAD_ENTRY_POINT_GROUPS,
     )
 
 
@@ -218,13 +222,15 @@ def preload_host_completion_modules() -> int:
 
     For a long-lived process that settles a turn through host completion
     after work that may span a code swap (a monitor supervisor). It is much
-    narrower than :func:`preload_post_gate_modules`, and the same kill switch
-    applies. Returns the number of modules successfully imported.
+    narrower than :func:`preload_post_gate_modules`: it imports the finalizers
+    and native binding, and snapshots the ``sase_vcs`` plugin set so commit
+    finalizers can still resolve a VCS provider. The same kill switch applies.
+    Returns the number of modules successfully imported.
     """
     return _preload(
         _HOST_COMPLETION_PACKAGES,
         _NATIVE_BINDING_MODULES,
-        include_entry_point_groups=False,
+        entry_point_groups=_HOST_COMPLETION_ENTRY_POINT_GROUPS,
     )
 
 
@@ -232,7 +238,7 @@ def _preload(
     packages: tuple[str, ...],
     modules: tuple[str, ...],
     *,
-    include_entry_point_groups: bool,
+    entry_point_groups: tuple[str, ...] = (),
 ) -> int:
     if os.environ.get(DISABLE_IMPORT_PRELOAD_ENV) == "1":
         logger.debug("Import preload disabled by %s", DISABLE_IMPORT_PRELOAD_ENV)
@@ -245,8 +251,8 @@ def _preload(
     names.extend(modules)
 
     loaded = sum(1 for name in names if _import_best_effort(name))
-    if include_entry_point_groups:
-        loaded += _preload_entry_point_groups()
+    if entry_point_groups:
+        loaded += _preload_entry_point_groups(entry_point_groups)
 
     elapsed_ms = (time.monotonic() - started) * 1000
     logger.debug(

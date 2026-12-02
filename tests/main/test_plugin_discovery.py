@@ -161,7 +161,7 @@ def test_config_plugin_disabled_returns_defaults(tmp_path: Path) -> None:
 def test_create_provider_for_not_found() -> None:
     """_create_provider_for raises VCSProviderNotFoundError for unknown name."""
     with patch(
-        "sase.vcs_provider._registry.importlib.metadata.entry_points",
+        "sase.plugins.entry_point_snapshot.importlib.metadata.entry_points",
         return_value=[],
     ):
         with pytest.raises(VCSProviderNotFoundError) as exc_info:

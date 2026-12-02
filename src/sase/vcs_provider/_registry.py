@@ -1,10 +1,11 @@
 """Factory and auto-detection for VCS providers."""
 
-import importlib.metadata
 import os
 import subprocess
 
 import pluggy
+
+from sase.plugins.entry_point_snapshot import resilient_entry_points
 
 from ._base import VCSProvider
 from ._errors import VCSProviderNotFoundError
@@ -20,7 +21,7 @@ def _build_classification_pm() -> pluggy.PluginManager:
     """
     pm = pluggy.PluginManager("sase_vcs")
     pm.add_hookspecs(VCSHookSpec)
-    for ep in importlib.metadata.entry_points(group="sase_vcs"):
+    for ep in resilient_entry_points("sase_vcs"):
         plugin_class = ep.load()
         pm.register(plugin_class())
     return pm
@@ -261,7 +262,7 @@ def _find_plugin_class(vcs_name: str) -> type | None:
     Returns:
         The plugin class, or ``None`` if no matching entry point exists.
     """
-    for ep in importlib.metadata.entry_points(group="sase_vcs"):
+    for ep in resilient_entry_points("sase_vcs", expect=vcs_name):
         if ep.name == vcs_name:
             return ep.load()  # type: ignore[no-any-return]
     return None

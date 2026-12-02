@@ -16,6 +16,7 @@ from sase.axe.source_skew import (
     preload_post_gate_modules,
     snapshot_source_revision,
 )
+from sase.plugins import entry_point_snapshot as snapshot_mod
 
 
 @pytest.fixture(autouse=True)
@@ -23,6 +24,8 @@ def _reset_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
     """Give every test a fresh, unsnapshotted module state."""
     monkeypatch.setattr(source_skew, "_startup_revision", None)
     monkeypatch.setattr(source_skew, "_startup_revision_taken", False)
+    snapshot_mod._SNAPSHOTS.clear()
+    snapshot_mod._WARNED_GROUPS.clear()
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -134,6 +137,48 @@ def test_preload_kill_switch_skips_every_import(
 
     assert preload_post_gate_modules() == 0
     assert calls == []
+
+
+def test_post_gate_preload_records_all_plugin_group_snapshots(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorded: list[str] = []
+    monkeypatch.setattr(
+        source_skew,
+        "record_entry_point_snapshot",
+        lambda group: recorded.append(group) or 1,
+    )
+
+    assert preload_post_gate_modules() > 0
+    assert recorded == ["sase_workspace", "sase_vcs", "sase_llm"]
+
+
+def test_preload_kill_switch_records_no_plugin_snapshots(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(DISABLE_IMPORT_PRELOAD_ENV, "1")
+    monkeypatch.setattr(
+        source_skew,
+        "record_entry_point_snapshot",
+        lambda group: pytest.fail(f"snapshotted {group} despite the kill switch"),
+    )
+
+    assert preload_post_gate_modules() == 0
+    assert preload_host_completion_modules() == 0
+
+
+def test_host_completion_preload_records_vcs_snapshot_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorded: list[str] = []
+    monkeypatch.setattr(
+        source_skew,
+        "record_entry_point_snapshot",
+        lambda group: recorded.append(group) or 1,
+    )
+
+    assert preload_host_completion_modules() > 0
+    assert recorded == ["sase_vcs"]
 
 
 # --- revision snapshot -------------------------------------------------------

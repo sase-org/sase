@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import functools
-import importlib.metadata
 import logging
 import re
 from typing import TYPE_CHECKING
 
 import pluggy
 
-if TYPE_CHECKING:
-    from rich.console import Console
+from sase.plugins.entry_point_snapshot import resilient_entry_points
 
 from ._hookspec import (
     ExternalRepoCloneResult,
@@ -28,6 +26,9 @@ from ._hookspec import (
     WorkspaceHookSpec,
 )
 from ._plugin_manager import WorkspacePluginManager
+
+if TYPE_CHECKING:
+    from rich.console import Console
 
 _manager: WorkspacePluginManager | None = None
 _LOGGER = logging.getLogger(__name__)
@@ -53,7 +54,7 @@ def _get_manager() -> WorkspacePluginManager:
     if _manager is None:
         pm = pluggy.PluginManager("sase_workspace")
         pm.add_hookspecs(WorkspaceHookSpec)
-        for ep in importlib.metadata.entry_points(group="sase_workspace"):
+        for ep in resilient_entry_points("sase_workspace"):
             plugin_class = ep.load()
             pm.register(plugin_class())
         _manager = WorkspacePluginManager(pm)

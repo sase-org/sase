@@ -225,7 +225,9 @@ matters:
   Admin Center's update preview print an informational line —
   `N agent runner(s) are running from this checkout and a swap now can break their deferred imports.`
   — so you can decide whether to wait. A runner is deliberately not allowed to block an
-  update indefinitely.
+  update indefinitely. The runner pins the workspace, VCS, and LLM plugin set it booted
+  with, so a swap that briefly hides plugin metadata does not break its post-turn VCS or
+  LLM lookups. When this happens the runner logs a warning naming the missing plugins.
 
 `sase update` stays fail-fast. The TUI writer polls with a bound from a background
 worker, so it never stalls the UI and never holds the lock while waiting. The

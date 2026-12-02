@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from sase.plugins import entry_point_snapshot as _entry_point_snapshot
 from sase.project_tags.catalog import _clear_project_tag_catalog_cache
 from tests._checkout_leak_guard import (
     finish_checkout_leak_guard,
@@ -347,6 +348,16 @@ def _scrub_ambient_tui_profiling_env(
     """
     for key in ("SASE_TUI_PERF", "SASE_TUI_GC_CENSUS", "SASE_TUI_TRACE"):
         monkeypatch.delenv(key, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _reset_plugin_entry_point_snapshots() -> Iterator[None]:
+    """Drop boot-time plugin snapshots so first-wins state cannot leak."""
+    _entry_point_snapshot._SNAPSHOTS.clear()
+    _entry_point_snapshot._WARNED_GROUPS.clear()
+    yield
+    _entry_point_snapshot._SNAPSHOTS.clear()
+    _entry_point_snapshot._WARNED_GROUPS.clear()
 
 
 @pytest.fixture(autouse=True)
