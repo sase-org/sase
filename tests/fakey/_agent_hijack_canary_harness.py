@@ -218,7 +218,9 @@ class CanaryHarness:
             encoding="utf-8",
         )
         config_core.clear_config_cache()
-        from sase.llm_provider.registry import _provider_cli_available
+        from sase.llm_provider._registry_state import (
+            provider_cli_available as _provider_cli_available,
+        )
 
         _provider_cli_available.cache_clear()
 

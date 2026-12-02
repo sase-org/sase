@@ -221,8 +221,10 @@ def test_worker_and_other_are_not_special_aliases(
     assert resolve_model_provider("other") == ("claude", "sonnet")
 
 
-@patch("sase.llm_provider.registry.shutil.which")
-@patch("sase.llm_provider.registry.get_llm_provider_config", return_value={})
+@patch("sase.llm_provider._registry_state.shutil.which")
+@patch(
+    "sase.llm_provider._registry_resolution.get_llm_provider_config", return_value={}
+)
 def test_registry_auto_detect_codex(
     mock_config: MagicMock,
     mock_which: MagicMock,
@@ -235,8 +237,10 @@ def test_registry_auto_detect_codex(
     assert get_default_provider_name() == "codex"
 
 
-@patch("sase.llm_provider.registry.shutil.which")
-@patch("sase.llm_provider.registry.get_llm_provider_config", return_value={})
+@patch("sase.llm_provider._registry_state.shutil.which")
+@patch(
+    "sase.llm_provider._registry_resolution.get_llm_provider_config", return_value={}
+)
 def test_registry_auto_detect_priority(
     mock_config: MagicMock,
     mock_which: MagicMock,
@@ -250,15 +254,17 @@ def test_registry_auto_detect_priority(
 
 
 @patch(
-    "sase.llm_provider.registry._llm_metadata_payload",
+    "sase.llm_provider._registry_resolution.cached_metadata_payload",
     return_value={
         "autodetect_candidates": [
             {"priority": 30, "provider": "agy", "cli_name": "agy"}
         ]
     },
 )
-@patch("sase.llm_provider.registry.shutil.which", return_value=None)
-@patch("sase.llm_provider.registry.get_llm_provider_config", return_value={})
+@patch("sase.llm_provider._registry_state.shutil.which", return_value=None)
+@patch(
+    "sase.llm_provider._registry_resolution.get_llm_provider_config", return_value={}
+)
 def test_registry_auto_detect_does_not_select_missing_agy_fallback(
     mock_config: MagicMock,
     mock_which: MagicMock,

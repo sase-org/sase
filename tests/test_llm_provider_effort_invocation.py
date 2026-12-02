@@ -380,7 +380,14 @@ def test_default_effort_reaches_codex_cli() -> None:
     """A launch with no explicit effort passes the config default to Codex."""
     with (
         patch("sase.llm_provider.config._get_default_effort", return_value="xhigh"),
-        patch("sase.llm_provider.registry._provider_names", return_value=["codex"]),
+        patch(
+            "sase.llm_provider._registry_resolution.registered_provider_names",
+            return_value=["codex"],
+        ),
+        patch(
+            "sase.llm_provider._registry_maps.registered_provider_names",
+            return_value=["codex"],
+        ),
         patch(
             "sase.llm_provider._invoke.get_provider",
             return_value=CodexProvider(),

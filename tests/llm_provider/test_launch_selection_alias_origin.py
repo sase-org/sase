@@ -17,7 +17,8 @@ from tests.llm_provider._provider_config_helpers import mock_provider_config
 
 def _patch_provider_names(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "sase.llm_provider.registry._provider_names", lambda: ["claude"]
+        "sase.llm_provider._registry_resolution.registered_provider_names",
+        lambda: ["claude"],
     )
 
 

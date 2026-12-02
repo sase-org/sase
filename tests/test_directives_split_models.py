@@ -81,7 +81,7 @@ def test_split_prompt_for_models_preserves_alias_prefix_per_branch(
         "sase.llm_provider.config.get_llm_provider_config", lambda: config
     )
     monkeypatch.setattr(
-        "sase.llm_provider.registry.get_llm_provider_config", lambda: config
+        "sase.llm_provider._registry_resolution.get_llm_provider_config", lambda: config
     )
 
     variants = split_prompt_for_models("%{%m:@fast | %m:@deep}\nDo work")

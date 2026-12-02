@@ -48,11 +48,26 @@ ACCEPTED_TOKENS = (
 @pytest.fixture
 def fixture_registry(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Serve one fixture world to the snapshot builder and the resolver."""
-    monkeypatch.setattr(registry, "_provider_names", lambda: list(FIXTURE_PROVIDERS))
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_resolution.registered_provider_names",
+        lambda: list(FIXTURE_PROVIDERS),
+    )
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_maps.registered_provider_names",
+        lambda: list(FIXTURE_PROVIDERS),
+    )
     monkeypatch.setattr(
         registry, "registered_provider_names", lambda: list(FIXTURE_PROVIDERS)
     )
     monkeypatch.setattr(registry, "model_to_provider_map", lambda: dict(FIXTURE_MODELS))
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_resolution.model_to_provider_map",
+        lambda: dict(FIXTURE_MODELS),
+    )
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_maps.model_to_provider_map",
+        lambda: dict(FIXTURE_MODELS),
+    )
     monkeypatch.setattr(
         model_alias_config, "model_alias_names", lambda: set(FIXTURE_ALIASES)
     )

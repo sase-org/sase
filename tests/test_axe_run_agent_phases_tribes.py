@@ -610,7 +610,7 @@ def _mock_provider_config(
 ) -> None:
     monkeypatch.setattr("sase.llm_provider.config.get_llm_provider_config", lambda: cfg)
     monkeypatch.setattr(
-        "sase.llm_provider.registry.get_llm_provider_config", lambda: cfg
+        "sase.llm_provider._registry_resolution.get_llm_provider_config", lambda: cfg
     )
 
 

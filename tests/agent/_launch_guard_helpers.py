@@ -31,7 +31,11 @@ def disable(
 
 def pin_cli_available(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "sase.llm_provider.registry._provider_cli_available",
+        "sase.llm_provider._registry_state.provider_cli_available",
+        lambda _provider: True,
+    )
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_availability.provider_cli_available",
         lambda _provider: True,
     )
 
@@ -73,10 +77,10 @@ def install_disables(
         _snapshot,
     )
     monkeypatch.setattr(
-        "sase.llm_provider.registry.get_active_provider_disables",
+        "sase.llm_provider.registry.capture_provider_disable_snapshot",
         _snapshot,
     )
     monkeypatch.setattr(
-        "sase.llm_provider.registry.capture_provider_disable_snapshot",
+        "sase.llm_provider._registry_availability.capture_provider_disable_snapshot",
         _snapshot,
     )

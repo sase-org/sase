@@ -13,7 +13,7 @@ def mock_provider_config(
 
     monkeypatch.setattr("sase.llm_provider.config.get_llm_provider_config", lambda: cfg)
     monkeypatch.setattr(
-        "sase.llm_provider.registry.get_llm_provider_config", lambda: cfg
+        "sase.llm_provider._registry_resolution.get_llm_provider_config", lambda: cfg
     )
     llm_provider_config._get_model_aliases_for_token.cache_clear()
 

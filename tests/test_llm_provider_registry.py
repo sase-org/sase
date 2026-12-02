@@ -7,12 +7,18 @@ from typing import Any
 
 import pytest
 
+from sase.llm_provider import _registry_state as registry_state
 from sase.llm_provider import registry
+from sase.llm_provider._registry_metadata import (
+    llm_metadata_cache_policy,
+    provider_metadata,
+)
 
 
 def _clear_registry_caches() -> None:
-    registry._build_llm_pm.cache_clear()
-    registry._llm_metadata_payload.cache_clear()
+    registry_state._cached_plugin_manager.cache_clear()
+    registry_state.cached_metadata_payload.cache_clear()
+    registry_state.provider_cli_available.cache_clear()
 
 
 @pytest.fixture(autouse=True)
@@ -26,14 +32,14 @@ def reset_caches() -> Iterator[None]:
 def test_metadata_payload_is_memoized(monkeypatch: pytest.MonkeyPatch) -> None:
     """Repeated metadata lookups should not rebuild the payload."""
     call_count = 0
-    real_payload = registry._direct_llm_metadata_payload
+    real_payload = registry_state._direct_metadata_payload
 
     def counting_payload() -> dict[str, Any]:
         nonlocal call_count
         call_count += 1
         return real_payload()
 
-    monkeypatch.setattr(registry, "_direct_llm_metadata_payload", counting_payload)
+    monkeypatch.setattr(registry_state, "_direct_metadata_payload", counting_payload)
     _clear_registry_caches()
 
     # Touch every public accessor that reads the payload — the expensive
@@ -44,7 +50,7 @@ def test_metadata_payload_is_memoized(monkeypatch: pytest.MonkeyPatch) -> None:
     registry.provider_cli_status_color_map()
     registry.provider_interactive_cli_map()
     registry.provider_vendor_map()
-    registry._provider_names()
+    registry.registered_provider_names()
     try:
         registry.get_default_provider_name()
     except RuntimeError:
@@ -58,14 +64,14 @@ def test_metadata_payload_is_memoized(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_clear_llm_caches_allows_rebuild(monkeypatch: pytest.MonkeyPatch) -> None:
     """clear_llm_caches() must let a follow-up call rebuild the payload."""
     call_count = 0
-    real_payload = registry._direct_llm_metadata_payload
+    real_payload = registry_state._direct_metadata_payload
 
     def counting_payload() -> dict[str, Any]:
         nonlocal call_count
         call_count += 1
         return real_payload()
 
-    monkeypatch.setattr(registry, "_direct_llm_metadata_payload", counting_payload)
+    monkeypatch.setattr(registry_state, "_direct_metadata_payload", counting_payload)
     _clear_registry_caches()
 
     registry.model_to_provider_map()
@@ -79,11 +85,11 @@ def test_clear_llm_caches_allows_rebuild(monkeypatch: pytest.MonkeyPatch) -> Non
 
 def test_clear_llm_caches_resets_plugin_manager() -> None:
     """clear_llm_caches() must also reset the cached plugin manager."""
-    pm_first = registry._build_llm_pm()
-    assert registry._build_llm_pm() is pm_first
+    pm_first = registry_state._cached_plugin_manager()
+    assert registry_state._cached_plugin_manager() is pm_first
 
     _clear_registry_caches()
-    pm_second = registry._build_llm_pm()
+    pm_second = registry_state._cached_plugin_manager()
     # functools.cache rebuilds the value after cache_clear(); a fresh
     # PluginManager instance is observable proof the cache was reset.
     assert pm_second is not pm_first
@@ -112,7 +118,7 @@ def test_cache_policy_env_names_are_derived_for_every_provider() -> None:
     assert "SASE_DISABLE_PLUGIN_LLM" in environment
 
     # Every registered provider contributes its derived path override.
-    for provider_name in registry._provider_names():
+    for provider_name in registry.registered_provider_names():
         assert registry.provider_path_env_var(provider_name) in environment
 
     # agy specifically must be tracked now that it is registered.
@@ -124,9 +130,9 @@ def test_cache_policy_invalidates_on_provider_path_env_change(
 ) -> None:
     """Changing a provider's SASE_<PROVIDER>_PATH must change the cache policy."""
     monkeypatch.delenv("SASE_AGY_PATH", raising=False)
-    before = registry._llm_metadata_cache_policy()["environment"]["SASE_AGY_PATH"]
+    before = llm_metadata_cache_policy()["environment"]["SASE_AGY_PATH"]
     monkeypatch.setenv("SASE_AGY_PATH", "/opt/agy/agy")
-    after = registry._llm_metadata_cache_policy()["environment"]["SASE_AGY_PATH"]
+    after = llm_metadata_cache_policy()["environment"]["SASE_AGY_PATH"]
 
     assert before is None
     assert after == "/opt/agy/agy"
@@ -145,7 +151,7 @@ def test_provider_metadata_includes_auth_evidence() -> None:
                 "api_key_env_vars": ["FAKE_API_KEY"],
             }
 
-    metadata = registry._provider_metadata("fake", FakeProvider())
+    metadata = provider_metadata("fake", FakeProvider())
 
     assert metadata["auth_evidence"] == {
         "credential_paths": ["~/.fake/auth.json"],
@@ -164,7 +170,7 @@ def test_provider_metadata_includes_human_facing_display_name() -> None:
         def llm_skill_template_context(self) -> dict[str, str]:
             return {"provider_name": "Fake Provider"}
 
-    metadata = registry._provider_metadata("fake", FakeProvider())
+    metadata = provider_metadata("fake", FakeProvider())
 
     assert metadata["provider_name"] == "fake"
     assert metadata["display_name"] == "Fake Provider"
@@ -177,7 +183,7 @@ def test_provider_metadata_display_name_falls_back_to_routing_identity() -> None
         def llm_provider_name(self) -> str:
             return "fake"
 
-    metadata = registry._provider_metadata("fake", FakeProvider())
+    metadata = provider_metadata("fake", FakeProvider())
 
     assert metadata["display_name"] == "fake"
 
@@ -196,7 +202,7 @@ def test_provider_metadata_includes_install_metadata() -> None:
                 "scope": "global",
             }
 
-    metadata = registry._provider_metadata("fake", FakeProvider())
+    metadata = provider_metadata("fake", FakeProvider())
 
     assert metadata["install"] == {
         "manager": "npm",
@@ -224,7 +230,7 @@ def test_provider_metadata_tolerantly_normalizes_update_fields() -> None:
                 "unrecognized": {"future": True},
             }
 
-    install = registry._provider_metadata("fake", FakeProvider())["install"]
+    install = provider_metadata("fake", FakeProvider())["install"]
 
     assert install == {
         "manager": "npm",
@@ -259,7 +265,7 @@ def test_provider_metadata_carries_channel_install_and_env_fields() -> None:
                 "self_update_env": {" SYNC_UPDATE ": "1"},
             }
 
-    install = registry._provider_metadata("fake", FakeProvider())["install"]
+    install = provider_metadata("fake", FakeProvider())["install"]
 
     assert install == {
         "manager": "script",
@@ -286,7 +292,7 @@ def test_provider_metadata_hidden_from_model_pickers_true() -> None:
         def llm_hidden_from_model_pickers(self) -> bool:
             return True
 
-    metadata = registry._provider_metadata("fake", FakeProvider())
+    metadata = provider_metadata("fake", FakeProvider())
 
     assert metadata["hidden_from_model_pickers"] is True
 
@@ -301,7 +307,7 @@ def test_provider_metadata_hidden_from_model_pickers_false() -> None:
         def llm_hidden_from_model_pickers(self) -> bool:
             return False
 
-    metadata = registry._provider_metadata("fake", FakeProvider())
+    metadata = provider_metadata("fake", FakeProvider())
 
     assert metadata["hidden_from_model_pickers"] is False
 
@@ -313,7 +319,7 @@ def test_provider_metadata_hidden_from_model_pickers_defaults_to_not_hidden() ->
         def llm_provider_name(self) -> str:
             return "fake"
 
-    metadata = registry._provider_metadata("fake", FakeProvider())
+    metadata = provider_metadata("fake", FakeProvider())
 
     assert metadata["hidden_from_model_pickers"] is False
 
@@ -328,7 +334,7 @@ def test_provider_metadata_hidden_from_agent_cli_management_true() -> None:
         def llm_hidden_from_agent_cli_management(self) -> bool:
             return True
 
-    metadata = registry._provider_metadata("fake", FakeProvider())
+    metadata = provider_metadata("fake", FakeProvider())
 
     assert metadata["hidden_from_agent_cli_management"] is True
 
@@ -343,7 +349,7 @@ def test_provider_metadata_hidden_from_agent_cli_management_false() -> None:
         def llm_hidden_from_agent_cli_management(self) -> bool:
             return False
 
-    metadata = registry._provider_metadata("fake", FakeProvider())
+    metadata = provider_metadata("fake", FakeProvider())
 
     assert metadata["hidden_from_agent_cli_management"] is False
 
@@ -355,7 +361,7 @@ def test_provider_metadata_usage_capabilities_default_to_unsupported() -> None:
         def llm_provider_name(self) -> str:
             return "fake"
 
-    metadata = registry._provider_metadata("fake", FakeProvider())
+    metadata = provider_metadata("fake", FakeProvider())
 
     assert metadata["usage_capabilities"] == {"probe": False, "passive_events": False}
     assert "windows" not in metadata
@@ -368,7 +374,7 @@ def test_provider_metadata_hidden_from_agent_cli_management_defaults_visible() -
         def llm_provider_name(self) -> str:
             return "fake"
 
-    metadata = registry._provider_metadata("fake", FakeProvider())
+    metadata = provider_metadata("fake", FakeProvider())
 
     assert metadata["hidden_from_agent_cli_management"] is False
 
@@ -378,8 +384,8 @@ def test_model_picker_hidden_provider_names_reads_from_payload(
 ) -> None:
     """The public accessor collects hidden providers from cached metadata."""
     monkeypatch.setattr(
-        registry,
-        "_direct_llm_metadata_payload",
+        registry_state,
+        "_direct_metadata_payload",
         lambda: {
             "providers": {
                 "fake_hidden": {"hidden_from_model_pickers": True},
@@ -397,7 +403,7 @@ def test_model_picker_hidden_provider_names_tolerates_missing_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A payload missing the ``providers`` map returns an empty set."""
-    monkeypatch.setattr(registry, "_direct_llm_metadata_payload", lambda: {})
+    monkeypatch.setattr(registry_state, "_direct_metadata_payload", lambda: {})
     _clear_registry_caches()
 
     assert registry.model_picker_hidden_provider_names() == frozenset()

@@ -192,18 +192,18 @@ def test_reweighting_same_members_resets_cursor_via_fingerprint(
 def test_provider_availability_probe_is_cached_and_honors_path_override(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from sase.llm_provider import registry
+    from sase.llm_provider import _registry_state as registry_state
 
     monkeypatch.setattr(
-        registry,
-        "_llm_metadata_payload",
+        registry_state,
+        "cached_metadata_payload",
         lambda: {"providers": {"codex": {"autodetect_cli_name": "codex"}}},
     )
     monkeypatch.setenv("SASE_CODEX_PATH", "/opt/codex/bin/codex")
     which = MagicMock(return_value="/opt/codex/bin/codex")
-    monkeypatch.setattr(registry.shutil, "which", which)
-    registry._provider_cli_available.cache_clear()
+    monkeypatch.setattr(registry_state.shutil, "which", which)
+    registry_state.provider_cli_available.cache_clear()
 
-    assert registry._provider_cli_available("codex") is True
-    assert registry._provider_cli_available("codex") is True
+    assert registry_state.provider_cli_available("codex") is True
+    assert registry_state.provider_cli_available("codex") is True
     which.assert_called_once_with("/opt/codex/bin/codex")

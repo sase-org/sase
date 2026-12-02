@@ -15,9 +15,8 @@ import pytest
 from sase.ace.tui.provider_styles import provider_emoji_badge
 from sase.doctor.checks_providers import setup_hint
 from sase.llm_provider.fakey import FakeyProvider, _extract_usage
+from sase.llm_provider import _registry_state as _registry_state
 from sase.llm_provider.registry import (
-    _build_llm_pm,
-    _llm_metadata_payload,
     get_llm_metadata_payload,
     model_picker_hidden_provider_names,
     model_short_alias_map,
@@ -230,8 +229,9 @@ def test_provider_interrupt_restarts_with_accumulated_prompt(
 def test_registry_metadata_and_autodetect_floor() -> None:
     # Registry metadata is process-cached; clear both documented caches before
     # asserting newly installed entry-point data.
-    _build_llm_pm.cache_clear()
-    _llm_metadata_payload.cache_clear()
+    _registry_state._cached_plugin_manager.cache_clear()
+    _registry_state.cached_metadata_payload.cache_clear()
+    _registry_state.provider_cli_available.cache_clear()
 
     payload = get_llm_metadata_payload()
     candidates = payload["autodetect_candidates"]
@@ -256,8 +256,9 @@ def test_registry_metadata_and_autodetect_floor() -> None:
 
 def test_fakey_hiding_from_pickers_is_display_only() -> None:
     """Hiding fakey from model pickers must never affect routing/resolution."""
-    _build_llm_pm.cache_clear()
-    _llm_metadata_payload.cache_clear()
+    _registry_state._cached_plugin_manager.cache_clear()
+    _registry_state.cached_metadata_payload.cache_clear()
+    _registry_state.provider_cli_available.cache_clear()
 
     payload = get_llm_metadata_payload()
     assert payload["providers"]["fakey"]["hidden_from_model_pickers"] is True
@@ -282,8 +283,9 @@ def test_fakey_opts_out_of_provider_skill_deployment() -> None:
 def test_fakey_retry_defaults_and_user_merge(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _build_llm_pm.cache_clear()
-    _llm_metadata_payload.cache_clear()
+    _registry_state._cached_plugin_manager.cache_clear()
+    _registry_state.cached_metadata_payload.cache_clear()
+    _registry_state.provider_cli_available.cache_clear()
     monkeypatch.setattr(
         "sase.llm_provider.retry_config.load_merged_config",
         lambda: {
@@ -312,8 +314,9 @@ def test_fakey_retry_defaults_and_user_merge(
 def test_fakey_retry_markers_do_not_collide_with_real_providers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _build_llm_pm.cache_clear()
-    _llm_metadata_payload.cache_clear()
+    _registry_state._cached_plugin_manager.cache_clear()
+    _registry_state.cached_metadata_payload.cache_clear()
+    _registry_state.provider_cli_available.cache_clear()
     defaults = _built_in_defaults()
     fakey_config = defaults["fakey"]
     real_configs = {

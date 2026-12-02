@@ -69,7 +69,7 @@ def test_split_prompt_for_models_other_resolves_to_configured_alias(
     # config defines it. Alias resolution goes through registry.
     monkeypatch.setattr("sase.llm_provider.config.get_llm_provider_config", lambda: cfg)
     monkeypatch.setattr(
-        "sase.llm_provider.registry.get_llm_provider_config", lambda: cfg
+        "sase.llm_provider._registry_resolution.get_llm_provider_config", lambda: cfg
     )
     # An active override (to a different runtime/model) must NOT change how
     # "other" resolves for fan-out naming.
@@ -318,7 +318,7 @@ def test_split_prompt_for_models_alias_shorthand_strips_at_before_expansion(
     }
     monkeypatch.setattr("sase.llm_provider.config.get_llm_provider_config", lambda: cfg)
     monkeypatch.setattr(
-        "sase.llm_provider.registry.get_llm_provider_config", lambda: cfg
+        "sase.llm_provider._registry_resolution.get_llm_provider_config", lambda: cfg
     )
     monkeypatch.setattr("sase.macro.processor.get_all_macros", lambda *_: macros)
 

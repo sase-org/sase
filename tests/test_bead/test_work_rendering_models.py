@@ -227,7 +227,7 @@ class TestModelDirective:
             lambda: config,
         )
         monkeypatch.setattr(
-            "sase.llm_provider.registry.get_llm_provider_config",
+            "sase.llm_provider._registry_resolution.get_llm_provider_config",
             lambda: config,
         )
         seed(conn, [epic("e1"), phase("p1"), phase("p2")])
@@ -349,7 +349,7 @@ class TestModelDirective:
             lambda: {"provider": "claude"},
         )
         monkeypatch.setattr(
-            "sase.llm_provider.registry.get_llm_provider_config",
+            "sase.llm_provider._registry_resolution.get_llm_provider_config",
             lambda: {"provider": "claude"},
         )
         monkeypatch.setattr(

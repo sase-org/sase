@@ -85,7 +85,9 @@ def test_provider_effort_accessor_returns_declared_capability(
             "claude": {"supported_reasoning_efforts": ["low", "xhigh"]},
         }
     }
-    monkeypatch.setattr(registry, "_llm_metadata_payload", lambda: payload)
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_maps.cached_metadata_payload", lambda: payload
+    )
     assert registry.provider_supported_reasoning_efforts(provider) == expected
 
 
@@ -99,7 +101,9 @@ def test_reasoning_effort_honour_defaults_unknown_to_show(
             "claude": {"supported_reasoning_efforts": ["xhigh"]},
         }
     }
-    monkeypatch.setattr(registry, "_llm_metadata_payload", lambda: payload)
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_maps.cached_metadata_payload", lambda: payload
+    )
 
     assert registry.reasoning_effort_is_honoured(None, "xhigh")
     assert registry.reasoning_effort_is_honoured("missing", "xhigh")
@@ -114,6 +118,8 @@ def test_reasoning_effort_honour_degrades_on_registry_failure(
     def fail() -> dict[str, object]:
         raise RuntimeError("registry unavailable")
 
-    monkeypatch.setattr(registry, "_llm_metadata_payload", fail)
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_maps.cached_metadata_payload", fail
+    )
     assert registry.provider_supported_reasoning_efforts("claude") is None
     assert registry.reasoning_effort_is_honoured("claude", "xhigh")

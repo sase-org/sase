@@ -76,16 +76,23 @@ def _context(
 def _pin_providers(monkeypatch: pytest.MonkeyPatch) -> None:
     providers = ["claude", "codex", "grok"]
     monkeypatch.setattr(
-        "sase.llm_provider.registry.registered_provider_names",
+        "sase.llm_provider._registry_availability.registered_provider_names",
         lambda: providers,
     )
-    monkeypatch.setattr("sase.llm_provider.registry._provider_names", lambda: providers)
     monkeypatch.setattr(
-        "sase.llm_provider.registry.model_picker_hidden_provider_names",
+        "sase.llm_provider._registry_resolution.registered_provider_names",
+        lambda: providers,
+    )
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_availability.model_picker_hidden_provider_names",
         lambda: frozenset(),
     )
     monkeypatch.setattr(
-        "sase.llm_provider.registry._provider_cli_available",
+        "sase.llm_provider._registry_state.provider_cli_available",
+        lambda _provider: True,
+    )
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_availability.provider_cli_available",
         lambda _provider: True,
     )
 
@@ -209,7 +216,7 @@ def test_priority_affects_autodetect_but_not_configured_provider(
     payload = metadata_payload()
     payload["provider_names"] = ["claude", "codex"]
     monkeypatch.setattr(
-        "sase.llm_provider.registry._llm_metadata_payload",
+        "sase.llm_provider._registry_resolution.cached_metadata_payload",
         lambda: payload,
     )
     configured_context = _context(priority="codex")

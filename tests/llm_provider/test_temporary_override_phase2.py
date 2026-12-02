@@ -52,7 +52,7 @@ def test_get_default_provider_name_falls_through_when_no_override(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "sase.llm_provider.registry.get_llm_provider_config",
+        "sase.llm_provider._registry_resolution.get_llm_provider_config",
         lambda: {"provider": "claude"},
     )
 
@@ -68,7 +68,7 @@ def test_get_default_provider_name_ignores_expired_override(
     from sase.llm_provider.temporary_override_state import state_path
 
     monkeypatch.setattr(
-        "sase.llm_provider.registry.get_llm_provider_config",
+        "sase.llm_provider._registry_resolution.get_llm_provider_config",
         lambda: {"provider": "claude"},
     )
 
@@ -255,7 +255,7 @@ def test_invoke_agent_expired_override_ignored(
     config = {"provider": "claude"}
     monkeypatch.setattr(llm_config, "get_llm_provider_config", lambda: config)
     monkeypatch.setattr(
-        "sase.llm_provider.registry.get_llm_provider_config",
+        "sase.llm_provider._registry_resolution.get_llm_provider_config",
         lambda: config,
     )
     monkeypatch.setattr(

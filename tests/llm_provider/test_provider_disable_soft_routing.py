@@ -71,7 +71,11 @@ def _override(
 
 def _pin_cli_available(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "sase.llm_provider.registry._provider_cli_available",
+        "sase.llm_provider._registry_state.provider_cli_available",
+        lambda _provider: True,
+    )
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_availability.provider_cli_available",
         lambda _provider: True,
     )
 
@@ -163,7 +167,10 @@ def test_pool_selects_soft_member_over_cli_missing_member(
         return provider != "codex"
 
     monkeypatch.setattr(
-        "sase.llm_provider.registry._provider_cli_available", cli_available
+        "sase.llm_provider._registry_state.provider_cli_available", cli_available
+    )
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_availability.provider_cli_available", cli_available
     )
     mock_provider_config(
         monkeypatch,
@@ -225,7 +232,9 @@ def test_fallback_soft_first_candidate_is_not_diverted_unlike_hard(
 def test_get_provider_soft_disable_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
     sentinel = Mock()
     create_provider = Mock(return_value=sentinel)
-    monkeypatch.setattr("sase.llm_provider.registry.create_provider", create_provider)
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_resolution.create_provider", create_provider
+    )
 
     result = get_provider(
         "claude",
@@ -242,7 +251,9 @@ def test_get_provider_hard_disable_still_raises(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     create_provider = Mock(side_effect=AssertionError("provider was created"))
-    monkeypatch.setattr("sase.llm_provider.registry.create_provider", create_provider)
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_resolution.create_provider", create_provider
+    )
 
     with pytest.raises(ProviderTemporarilyDisabledError):
         get_provider(
@@ -261,11 +272,23 @@ def test_autodetection_prefers_preferred_candidate_over_soft(
     payload = metadata_payload()
     payload["provider_names"] = ["claude", "codex"]
     monkeypatch.setattr(
-        "sase.llm_provider.registry._llm_metadata_payload",
+        "sase.llm_provider._registry_resolution.cached_metadata_payload",
         lambda: payload,
     )
     monkeypatch.setattr(
-        "sase.llm_provider.registry.get_llm_provider_config",
+        "sase.llm_provider._registry_availability.cached_metadata_payload",
+        lambda: payload,
+    )
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_maps.cached_metadata_payload",
+        lambda: payload,
+    )
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_state.cached_metadata_payload",
+        lambda: payload,
+    )
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_resolution.get_llm_provider_config",
         lambda: {},
     )
     _pin_cli_available(monkeypatch)
@@ -281,11 +304,23 @@ def test_autodetection_falls_back_to_soft_only_candidate(
     payload = metadata_payload()
     payload["provider_names"] = ["claude"]
     monkeypatch.setattr(
-        "sase.llm_provider.registry._llm_metadata_payload",
+        "sase.llm_provider._registry_resolution.cached_metadata_payload",
         lambda: payload,
     )
     monkeypatch.setattr(
-        "sase.llm_provider.registry.get_llm_provider_config",
+        "sase.llm_provider._registry_availability.cached_metadata_payload",
+        lambda: payload,
+    )
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_maps.cached_metadata_payload",
+        lambda: payload,
+    )
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_state.cached_metadata_payload",
+        lambda: payload,
+    )
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_resolution.get_llm_provider_config",
         lambda: {},
     )
     _pin_cli_available(monkeypatch)
@@ -365,11 +400,7 @@ def test_soft_member_loses_to_non_soft_backup_when_priority_is_in_the_tail(
 ) -> None:
     _pin_cli_available(monkeypatch)
     monkeypatch.setattr(
-        "sase.llm_provider.registry.registered_provider_names",
-        lambda: ["claude", "codex", "grok"],
-    )
-    monkeypatch.setattr(
-        "sase.llm_provider.registry._provider_names",
+        "sase.llm_provider._registry_resolution.registered_provider_names",
         lambda: ["claude", "codex", "grok"],
     )
     mock_provider_config(

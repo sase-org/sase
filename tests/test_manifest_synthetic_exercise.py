@@ -20,6 +20,9 @@ from typing import Any, cast
 import pytest
 import yaml  # type: ignore[import-untyped]
 
+from sase.llm_provider import (
+    _registry_state as registry_state,
+)
 from sase.llm_provider import model_alias_policy, model_manifest, registry
 from sase.llm_provider.config import resolve_model_alias_with_effort
 from sase.llm_provider.load_balancing import (
@@ -84,15 +87,15 @@ def _install_synthetic_manifest(
     monkeypatch.setattr(model_manifest, "get_model_manifest", lambda: parsed)
     monkeypatch.setattr(model_alias_policy, "get_model_manifest", lambda: parsed)
     model_alias_policy._load_model_alias_defaults.cache_clear()
-    registry._llm_metadata_payload.cache_clear()
-    registry._provider_cli_available.cache_clear()
+    registry_state.cached_metadata_payload.cache_clear()
+    registry_state.provider_cli_available.cache_clear()
     model_completion._CATALOG_CACHE = None
 
 
 def _restore_manifest_caches() -> None:
     model_alias_policy._load_model_alias_defaults.cache_clear()
-    registry._llm_metadata_payload.cache_clear()
-    registry._provider_cli_available.cache_clear()
+    registry_state.cached_metadata_payload.cache_clear()
+    registry_state.provider_cli_available.cache_clear()
     model_completion._CATALOG_CACHE = None
 
 

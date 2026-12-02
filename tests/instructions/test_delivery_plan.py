@@ -26,7 +26,7 @@ from sase.llm_provider.instruction_delivery import (
     resolve_delivery_plan,
     sase_owned_instruction_paths,
 )
-from sase.llm_provider.registry import create_provider
+from sase.llm_provider._registry_plugins import create_provider
 from sase.llm_provider.types import InvokeResult
 from tests.instructions.fixture_compiler import make_roots
 

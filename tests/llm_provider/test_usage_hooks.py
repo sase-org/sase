@@ -5,7 +5,7 @@ from __future__ import annotations
 import pluggy
 import pytest
 
-from sase.llm_provider import registry
+from sase.llm_provider import _registry_state as registry_state
 from sase.llm_provider._hookspec import LLMHookSpec, hookimpl
 from sase.llm_provider._plugin_manager import LLMPluginManager
 from sase.llm_provider._registry_metadata import provider_metadata
@@ -104,9 +104,9 @@ def test_probe_does_not_enter_registry_metadata_cache(
         plugin_spec=SYNTHETIC_PLUGIN_SPEC,
         now=1_800_000_000.0,
     )
-    registry._build_llm_pm.cache_clear()
-    registry._llm_metadata_payload.cache_clear()
-    payload = registry._direct_llm_metadata_payload()
+    registry_state._cached_plugin_manager.cache_clear()
+    registry_state.cached_metadata_payload.cache_clear()
+    payload = registry_state._direct_metadata_payload()
     for metadata in payload["providers"].values():
         assert "windows" not in metadata
         assert metadata["usage_capabilities"]["probe"] in {True, False}

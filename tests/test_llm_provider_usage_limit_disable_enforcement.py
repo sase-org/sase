@@ -297,7 +297,14 @@ class TestHandlePossibleUsageLimit:
             resolved_target_is_available,
         )
 
-        monkeypatch.setattr(registry, "_provider_cli_available", lambda _provider: True)
+        monkeypatch.setattr(
+            "sase.llm_provider._registry_state.provider_cli_available",
+            lambda _provider: True,
+        )
+        monkeypatch.setattr(
+            "sase.llm_provider._registry_availability.provider_cli_available",
+            lambda _provider: True,
+        )
         details = model_alias_selector_details(SMALL_MODEL_ALIAS_NAME)
         assert details is not None
         grok_member = next(

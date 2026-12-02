@@ -187,7 +187,7 @@ def test_agent_metadata_routes_model_macro_alias_to_agy(
         "sase.llm_provider.config.get_llm_provider_config", lambda: config
     )
     monkeypatch.setattr(
-        "sase.llm_provider.registry.get_llm_provider_config", lambda: config
+        "sase.llm_provider._registry_resolution.get_llm_provider_config", lambda: config
     )
     # The `#agy_flash` preset expands to the `agy_flash` alias token; inject just
     # that macro so the test does not depend on the live user config.

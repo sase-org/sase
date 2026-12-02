@@ -50,7 +50,7 @@ def _force_pool_availability(monkeypatch: pytest.MonkeyPatch) -> None:
     config = {"provider": "claude"}
     monkeypatch.setattr(llm_config, "get_llm_provider_config", lambda: config)
     monkeypatch.setattr(
-        "sase.llm_provider.registry.get_llm_provider_config", lambda: config
+        "sase.llm_provider._registry_resolution.get_llm_provider_config", lambda: config
     )
     monkeypatch.setattr(llm_config, "_resolved_target_is_available", lambda _t: True)
     monkeypatch.setattr(
@@ -194,7 +194,7 @@ def test_codex_becoming_available_invalidates_soft_claude_reservation(
         _target_available,
     )
     monkeypatch.setattr(
-        "sase.llm_provider.registry._provider_cli_available",
+        "sase.llm_provider._registry_availability.provider_cli_available",
         lambda provider: provider in available,
     )
     disable_provider("claude", None, source="test", mode=PROVIDER_DISABLE_MODE_SOFT)
@@ -279,7 +279,7 @@ def test_healthy_tail_does_not_invalidate_all_soft_primary_reservation(
     }
     monkeypatch.setattr(llm_config, "get_llm_provider_config", lambda: config)
     monkeypatch.setattr(
-        "sase.llm_provider.registry.get_llm_provider_config", lambda: config
+        "sase.llm_provider._registry_resolution.get_llm_provider_config", lambda: config
     )
     llm_config._get_model_aliases_for_token.cache_clear()
 

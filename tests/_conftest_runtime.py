@@ -379,12 +379,12 @@ def _capture_derived_config_cache_helpers() -> tuple[object, object, object]:
     """Bind the real cached helpers before tests replace their names."""
     from sase.llm_provider import config as llm_provider_config
     from sase.llm_provider import launch_alias_overrides
-    from sase.llm_provider.registry import _provider_cli_available
+    from sase.llm_provider._registry_state import provider_cli_available
 
     return (
         llm_provider_config._get_model_aliases_for_token,
         launch_alias_overrides._parse_env_value,
-        _provider_cli_available,
+        provider_cli_available,
     )
 
 

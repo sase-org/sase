@@ -58,7 +58,7 @@ def test_agent_meta_after_clear_uses_configured_default_provider(
     config = {"provider": "claude"}
     monkeypatch.setattr(llm_config, "get_llm_provider_config", lambda: config)
     monkeypatch.setattr(
-        "sase.llm_provider.registry.get_llm_provider_config",
+        "sase.llm_provider._registry_resolution.get_llm_provider_config",
         lambda: config,
     )
     monkeypatch.setattr(

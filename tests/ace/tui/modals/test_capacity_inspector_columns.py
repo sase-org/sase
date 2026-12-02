@@ -451,6 +451,7 @@ def test_unknown_queued_detail_says_selection_may_change() -> None:
 def test_degraded_registry_report_renders_without_more_discovery_or_io(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from sase.llm_provider import _registry_state as registry_state
     from sase.llm_provider import registry
 
     discovery_calls: list[int] = []
@@ -459,9 +460,11 @@ def test_degraded_registry_report_renders_without_more_discovery_or_io(
         discovery_calls.append(threading.get_ident())
         raise RuntimeError("registry unavailable")
 
-    monkeypatch.setattr(registry, "_direct_llm_metadata_payload", _registry_unavailable)
-    monkeypatch.setattr(registry, "_published_llm_metadata_payload", None)
-    registry._llm_metadata_payload.cache_clear()
+    monkeypatch.setattr(
+        registry_state, "_direct_metadata_payload", _registry_unavailable
+    )
+    monkeypatch.setattr(registry_state, "_published_llm_metadata_payload", None)
+    registry_state.cached_metadata_payload.cache_clear()
     try:
         report = _report_from_records(
             [
@@ -526,12 +529,13 @@ def test_degraded_registry_report_renders_without_more_discovery_or_io(
         assert file_reads == []
         assert color_discovery_calls == []
     finally:
-        registry._llm_metadata_payload.cache_clear()
+        registry_state.cached_metadata_payload.cache_clear()
 
 
 def test_off_thread_registry_warmup_publishes_plugin_hues_for_memory_only_render(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from sase.llm_provider import _registry_state as registry_state
     from sase.llm_provider import registry
 
     metadata_threads: list[int] = []
@@ -545,9 +549,9 @@ def test_off_thread_registry_warmup_publishes_plugin_hues_for_memory_only_render
             "provider_cli_status_colors": {"third-party": "#3366FF"},
         }
 
-    monkeypatch.setattr(registry, "_direct_llm_metadata_payload", _metadata_payload)
-    monkeypatch.setattr(registry, "_published_llm_metadata_payload", None)
-    registry._llm_metadata_payload.cache_clear()
+    monkeypatch.setattr(registry_state, "_direct_metadata_payload", _metadata_payload)
+    monkeypatch.setattr(registry_state, "_published_llm_metadata_payload", None)
+    registry_state.cached_metadata_payload.cache_clear()
     try:
         report = asyncio.run(
             asyncio.to_thread(
@@ -575,7 +579,7 @@ def test_off_thread_registry_warmup_publishes_plugin_hues_for_memory_only_render
         def _forbidden(*args: object, **kwargs: object) -> object:
             raise AssertionError("render path requested registry or config resolution")
 
-        monkeypatch.setattr(registry, "_direct_llm_metadata_payload", _forbidden)
+        monkeypatch.setattr(registry_state, "_direct_metadata_payload", _forbidden)
         monkeypatch.setattr(registry, "provider_cli_status_color_map", _forbidden)
         monkeypatch.setattr(llm_config, "resolve_model_alias", _forbidden)
 
@@ -598,7 +602,7 @@ def test_off_thread_registry_warmup_publishes_plugin_hues_for_memory_only_render
         assert "THIRD-PARTY(custom-model)" in detail.plain
         assert any("#3366FF" in str(span.style) for span in detail.spans)
     finally:
-        registry._llm_metadata_payload.cache_clear()
+        registry_state.cached_metadata_payload.cache_clear()
 
 
 def test_unknown_model_detail_is_explicit() -> None:

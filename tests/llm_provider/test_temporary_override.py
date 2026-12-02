@@ -90,7 +90,7 @@ def test_set_unknown_bare_model_falls_back_to_configured_default_provider(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "sase.llm_provider.registry.get_llm_provider_config",
+        "sase.llm_provider._registry_resolution.get_llm_provider_config",
         lambda: {"provider": "claude"},
     )
 

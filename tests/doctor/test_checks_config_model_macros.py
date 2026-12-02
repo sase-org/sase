@@ -32,7 +32,7 @@ def _patch_model_macro_env(
         "sase.llm_provider.config.get_llm_provider_config", lambda: config
     )
     monkeypatch.setattr(
-        "sase.llm_provider.registry.get_llm_provider_config", lambda: config
+        "sase.llm_provider._registry_resolution.get_llm_provider_config", lambda: config
     )
 
 

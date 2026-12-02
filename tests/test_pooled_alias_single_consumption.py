@@ -50,7 +50,7 @@ def _force_pool_availability(monkeypatch: pytest.MonkeyPatch) -> None:
     config = {"provider": "claude"}
     monkeypatch.setattr(llm_config, "get_llm_provider_config", lambda: config)
     monkeypatch.setattr(
-        "sase.llm_provider.registry.get_llm_provider_config", lambda: config
+        "sase.llm_provider._registry_resolution.get_llm_provider_config", lambda: config
     )
     monkeypatch.setattr(llm_config, "_resolved_target_is_available", lambda _t: True)
     monkeypatch.setattr(

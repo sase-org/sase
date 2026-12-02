@@ -23,7 +23,7 @@ from sase.llm_provider.instruction_delivery import (
     current_instruction_delivery,
     resolve_delivery_plan,
 )
-from sase.llm_provider.registry import create_provider
+from sase.llm_provider._registry_plugins import create_provider
 from tests.instructions.fixture_compiler import make_roots, write
 
 

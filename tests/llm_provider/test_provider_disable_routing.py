@@ -64,7 +64,11 @@ def _override(
 
 def _pin_cli_available(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "sase.llm_provider.registry._provider_cli_available",
+        "sase.llm_provider._registry_state.provider_cli_available",
+        lambda _provider: True,
+    )
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_availability.provider_cli_available",
         lambda _provider: True,
     )
 
@@ -242,7 +246,9 @@ def test_dispatch_gate_blocks_disabled_provider_before_creation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     create_provider = Mock(side_effect=AssertionError("provider was created"))
-    monkeypatch.setattr("sase.llm_provider.registry.create_provider", create_provider)
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_resolution.create_provider", create_provider
+    )
 
     with pytest.raises(
         ProviderTemporarilyDisabledError,
@@ -275,11 +281,11 @@ def test_autodetection_skips_disabled_provider(
     payload = metadata_payload()
     payload["provider_names"] = ["claude", "codex"]
     monkeypatch.setattr(
-        "sase.llm_provider.registry._llm_metadata_payload",
+        "sase.llm_provider._registry_resolution.cached_metadata_payload",
         lambda: payload,
     )
     monkeypatch.setattr(
-        "sase.llm_provider.registry.get_llm_provider_config",
+        "sase.llm_provider._registry_resolution.get_llm_provider_config",
         lambda: {},
     )
     _pin_cli_available(monkeypatch)
@@ -346,11 +352,11 @@ def test_provider_routing_statuses_include_disable_and_affected_aliases(
     payload = metadata_payload()
     payload["provider_names"] = ["claude", "codex"]
     monkeypatch.setattr(
-        "sase.llm_provider.registry._llm_metadata_payload",
+        "sase.llm_provider._registry_availability.cached_metadata_payload",
         lambda: payload,
     )
     monkeypatch.setattr(
-        "sase.llm_provider.registry._affected_aliases_by_provider",
+        "sase.llm_provider._registry_availability.affected_aliases_by_provider",
         lambda: {"claude": ("default",)},
     )
     _pin_cli_available(monkeypatch)

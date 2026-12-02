@@ -116,7 +116,7 @@ def test_agent_meta_records_model_alias_and_launch_override_target(
     }
     monkeypatch.setattr(llm_config, "get_llm_provider_config", lambda: config)
     monkeypatch.setattr(
-        "sase.llm_provider.registry.get_llm_provider_config", lambda: config
+        "sase.llm_provider._registry_resolution.get_llm_provider_config", lambda: config
     )
     llm_config._get_model_aliases_for_token.cache_clear()
 
@@ -188,7 +188,7 @@ def test_agent_meta_reserves_alias_pool_and_resume_reuses_selection(
         },
     )
     monkeypatch.setattr(
-        "sase.llm_provider.registry.get_llm_provider_config",
+        "sase.llm_provider._registry_resolution.get_llm_provider_config",
         llm_config.get_llm_provider_config,
     )
     monkeypatch.setattr(
@@ -274,7 +274,7 @@ def test_agent_meta_default_lane_reserves_pool_once(
     config = {"provider": "claude"}
     monkeypatch.setattr(llm_config, "get_llm_provider_config", lambda: config)
     monkeypatch.setattr(
-        "sase.llm_provider.registry.get_llm_provider_config", lambda: config
+        "sase.llm_provider._registry_resolution.get_llm_provider_config", lambda: config
     )
     monkeypatch.setattr(
         llm_config,

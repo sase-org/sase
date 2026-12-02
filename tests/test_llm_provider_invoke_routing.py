@@ -84,7 +84,7 @@ def test_invoke_agent_consumes_pool_once_per_invocation(
     }
     monkeypatch.setattr(llm_config, "get_llm_provider_config", lambda: config)
     monkeypatch.setattr(
-        "sase.llm_provider.registry.get_llm_provider_config", lambda: config
+        "sase.llm_provider._registry_resolution.get_llm_provider_config", lambda: config
     )
     monkeypatch.setattr(
         llm_config, "_resolved_target_is_available", lambda _target: True
@@ -177,7 +177,7 @@ def test_invoke_agent_warns_when_model_override_falls_back_to_default_provider(
     assert "codex" in caplog.text
 
 
-@patch("sase.llm_provider.registry.get_llm_provider_config")
+@patch("sase.llm_provider._registry_resolution.get_llm_provider_config")
 @patch("sase.llm_provider.config.get_llm_provider_config")
 @patch("sase.llm_provider._invoke.get_provider")
 @patch("sase.llm_provider._invoke.preprocess_prompt")
@@ -226,7 +226,7 @@ def test_invoke_agent_no_directive_routes_through_shipped_default_pool(
     config = {"provider": "claude"}
     monkeypatch.setattr(llm_config, "get_llm_provider_config", lambda: config)
     monkeypatch.setattr(
-        "sase.llm_provider.registry.get_llm_provider_config", lambda: config
+        "sase.llm_provider._registry_resolution.get_llm_provider_config", lambda: config
     )
     monkeypatch.setattr(
         llm_config,

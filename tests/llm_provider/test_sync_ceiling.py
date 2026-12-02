@@ -13,7 +13,7 @@ from sase.llm_provider._plugin_manager import _validate_sync_ceiling_seconds
 from sase.llm_provider.claude import ClaudeCodeProvider, _claude_sync_ceiling_seconds
 from sase.llm_provider.muse import MuseProvider
 from sase.llm_provider.preprocessing import _PreprocessResult
-from sase.llm_provider.registry import create_provider
+from sase.llm_provider._registry_plugins import create_provider
 from sase.llm_provider.types import InvokeResult
 
 

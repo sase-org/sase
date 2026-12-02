@@ -28,7 +28,7 @@ def test_reset_derived_caches_tolerates_monkeypatched_cached_helpers(
 ) -> None:
     """Yield teardown must not assume live names still expose cache_clear."""
     monkeypatch.setattr(
-        "sase.llm_provider.registry._provider_cli_available",
+        "sase.llm_provider._registry_state.provider_cli_available",
         lambda _provider: True,
     )
     monkeypatch.setattr(
@@ -46,7 +46,9 @@ def test_reset_derived_caches_clears_originals_while_names_are_patched(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Isolation must still drain the real functools caches under a patch."""
-    from sase.llm_provider.registry import _provider_cli_available
+    from sase.llm_provider._registry_state import (
+        provider_cli_available as _provider_cli_available,
+    )
 
     original = _provider_cli_available
     original.cache_clear()
@@ -54,7 +56,7 @@ def test_reset_derived_caches_clears_originals_while_names_are_patched(
     assert original.cache_info().currsize >= 1
 
     monkeypatch.setattr(
-        "sase.llm_provider.registry._provider_cli_available",
+        "sase.llm_provider._registry_state.provider_cli_available",
         lambda _provider: True,
     )
     _reset_derived_config_caches()

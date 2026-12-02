@@ -105,8 +105,10 @@ def test_get_provider_unknown_raises() -> None:
         get_provider("nonexistent_provider_xyz")
 
 
-@patch("sase.llm_provider.registry.shutil.which", return_value=None)
-@patch("sase.llm_provider.registry.get_llm_provider_config", return_value={})
+@patch("sase.llm_provider._registry_state.shutil.which", return_value=None)
+@patch(
+    "sase.llm_provider._registry_resolution.get_llm_provider_config", return_value={}
+)
 def test_get_default_provider_errors_without_detectable_cli(
     mock_config: MagicMock,
     mock_which: MagicMock,
@@ -116,9 +118,9 @@ def test_get_default_provider_errors_without_detectable_cli(
         get_provider()
 
 
-@patch("sase.llm_provider.registry.shutil.which", return_value="/usr/bin/claude")
+@patch("sase.llm_provider._registry_state.shutil.which", return_value="/usr/bin/claude")
 @patch(
-    "sase.llm_provider.registry.get_llm_provider_config",
+    "sase.llm_provider._registry_resolution.get_llm_provider_config",
     return_value={"provider": "agy"},
 )
 def test_config_provider_overrides_auto_detection(
