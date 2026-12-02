@@ -23,6 +23,33 @@ CapacityQueueTone = Literal[
 
 
 @dataclass(frozen=True)
+class CapacityModelIdentity:
+    """Recorded model facts for one capacity row.
+
+    ``None`` on a row means unknown (an LLM row with no usable model); a
+    non-LLM turn (monitor or gate) carries no identity and names its ``role``
+    instead. ``qualified`` marks a slug recorded under two or more providers;
+    ``planned`` marks a queued identity whose selection may change before
+    admission.
+    """
+
+    model: str
+    provider: str | None = None
+    effort: str | None = None
+    alias: str | None = None
+    advisory_severity: str | None = None
+    qualified: bool = False
+    planned: bool = False
+
+    @property
+    def slug(self) -> str:
+        """Return the display slug, provider-qualified on collision."""
+        if self.qualified and self.provider:
+            return f"{self.provider}/{self.model}"
+        return self.model
+
+
+@dataclass(frozen=True)
 class CapacityHoldingRow:
     """One charged claim, shown once even when several records share it."""
 
@@ -37,6 +64,8 @@ class CapacityHoldingRow:
     project_key: str = ""
     running_seconds: float | None = None
     rider_names: tuple[str, ...] = ()
+    model: CapacityModelIdentity | None = None
+    role: str | None = None
 
 
 @dataclass(frozen=True)
@@ -50,6 +79,8 @@ class CapacityRiderRow:
     holder_artifact_dir: str = ""
     project_key: str = ""
     running_seconds: float | None = None
+    model: CapacityModelIdentity | None = None
+    role: str | None = None
 
 
 @dataclass(frozen=True)
@@ -63,6 +94,8 @@ class CapacityIdleGroup:
     member_artifact_dirs: tuple[str, ...] = ()
     tier: CapacityIdleTier = "waiting"
     explanation: str = ""
+    member_models: tuple[CapacityModelIdentity | None, ...] = ()
+    member_roles: tuple[str | None, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -81,6 +114,8 @@ class CapacityQueuedRow:
     waiting_seconds: float | None = None
     tone: CapacityQueueTone = "capacity"
     blockers: tuple[str, ...] = ()
+    model: CapacityModelIdentity | None = None
+    role: str | None = None
 
 
 @dataclass(frozen=True)
@@ -192,6 +227,7 @@ __all__ = [
     "CapacityHoldingRow",
     "CapacityIdleGroup",
     "CapacityLimitInfo",
+    "CapacityModelIdentity",
     "CapacityQueuedRow",
     "CapacityRiderRow",
     "CapacityTone",

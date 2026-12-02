@@ -47,6 +47,11 @@ class MachineCapacityRecordInputs:
     slot_requested_at: str | None
     authored_queue_capacity: int | None
     run_started_at: str | None
+    model: str | None = None
+    llm_provider: str | None = None
+    reasoning_effort: str | None = None
+    model_alias: str | None = None
+    model_advisory_severity: str | None = None
 
 
 @dataclass(frozen=True)
@@ -121,6 +126,11 @@ def machine_capacity_report_to_json_dict(
                 "slot_requested_at": record_inputs.slot_requested_at,
                 "authored_queue_capacity": record_inputs.authored_queue_capacity,
                 "run_started_at": record_inputs.run_started_at,
+                "model": record_inputs.model,
+                "llm_provider": record_inputs.llm_provider,
+                "reasoning_effort": record_inputs.reasoning_effort,
+                "model_alias": record_inputs.model_alias,
+                "model_advisory_severity": record_inputs.model_advisory_severity,
             }
             for record_inputs in report.record_inputs
         ],
@@ -285,6 +295,7 @@ def _report_from_snapshot(
     snapshot_limit = _finite_float(raw.get("effective_limit"))
     report_limit = effective_limit if snapshot_limit is None else snapshot_limit
     lanes = raw.get("occupied_lanes")
+    memo: dict[tuple[str, ...], Any] = {}
     return MachineCapacityReport(
         machine=local_machine_label(),
         computed_at=now,
@@ -303,26 +314,126 @@ def _report_from_snapshot(
         accounting_valid=accounting_available and raw.get("accounting_valid") is True,
         accounting_available=accounting_available,
         raw_snapshot=raw,
-        record_inputs=tuple(_record_inputs(record) for record in records),
+        record_inputs=tuple(_record_inputs(record, _memo=memo) for record in records),
     )
 
 
-def _record_inputs(record: AgentArtifactRecordWire) -> MachineCapacityRecordInputs:
+def _record_inputs(
+    record: AgentArtifactRecordWire,
+    _memo: dict[tuple[str, ...], Any] | None = None,
+) -> MachineCapacityRecordInputs:
     meta = record.agent_meta
     waiting = record.waiting
     turn = None if meta is None else meta.agent_session_turn
     monitor_id = None
     if turn is not None and turn.kind == "monitor":
         monitor_id = turn.id
+    turn_kind = None if turn is None else turn.kind
+    turn_role = None if meta is None else meta.agent_session_role
+    model, provider, effort, alias, severity = _model_facts(
+        record,
+        turn_kind=turn_kind,
+        turn_role=turn_role,
+        memo=_memo,
+    )
     return MachineCapacityRecordInputs(
         artifact_dir=record.artifact_dir,
-        turn_kind=None if turn is None else turn.kind,
-        turn_role=None if meta is None else meta.agent_session_role,
+        turn_kind=turn_kind,
+        turn_role=turn_role,
         monitor_id=monitor_id,
         slot_requested_at=None if waiting is None else waiting.slot_requested_at,
         authored_queue_capacity=_authored_queue_capacity(record),
         run_started_at=None if meta is None else meta.run_started_at,
+        model=model,
+        llm_provider=provider,
+        reasoning_effort=effort,
+        model_alias=alias,
+        model_advisory_severity=severity,
     )
+
+
+def _model_facts(
+    record: AgentArtifactRecordWire,
+    *,
+    turn_kind: str | None,
+    turn_role: str | None,
+    memo: dict[tuple[str, ...], Any] | None,
+) -> tuple[str | None, str | None, str | None, str | None, str | None]:
+    """Derive recorded model facts, applying the A2/A4/A5 truth rules.
+
+    A monitor turn or gate role never shows an inherited model (A2), so every
+    field stays ``None``. An empty or ``@``-prefixed model makes the whole
+    identity ``None`` (A4). Recorded effort survives only when the provider
+    honours it (A5); unknown capability counts as honoured. Registry lookups
+    are memoized per distinct provider or model within one build, and any
+    registry failure degrades to "capability unknown, no advisory" so the
+    report still builds.
+    """
+    if turn_kind == "monitor" or turn_role == "gate":
+        return (None, None, None, None, None)
+    meta = record.agent_meta
+    model = _clean_text(None if meta is None else meta.model)
+    provider = _clean_text(None if meta is None else meta.llm_provider)
+    if not model:
+        running = record.running
+        if running is not None:
+            model = _clean_text(running.model)
+            if not provider:
+                provider = _clean_text(running.llm_provider)
+    effort = _clean_text(None if meta is None else meta.reasoning_effort)
+    alias = _clean_text(None if meta is None else meta.model_alias)
+    if not model or model.startswith("@"):
+        return (None, None, None, None, None)
+    if effort is not None and not _effort_honoured(provider, effort, memo):
+        effort = None
+    return (model, provider, effort, alias, _advisory_severity(model, memo))
+
+
+def _clean_text(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    return text or None
+
+
+def _effort_honoured(
+    provider: str | None,
+    effort: str,
+    memo: dict[tuple[str, ...], Any] | None,
+) -> bool:
+    key = ("effort", provider or "", effort)
+    if memo is not None and key in memo:
+        return bool(memo[key])
+    try:
+        from sase.llm_provider.registry import reasoning_effort_is_honoured
+
+        honoured = reasoning_effort_is_honoured(provider, effort)
+    except Exception:
+        honoured = True
+    if memo is not None:
+        memo[key] = honoured
+    return honoured
+
+
+def _advisory_severity(
+    model: str,
+    memo: dict[tuple[str, ...], Any] | None,
+) -> str | None:
+    key = ("advisory", model)
+    if memo is not None and key in memo:
+        cached = memo[key]
+        return cached if isinstance(cached, str) and cached else None
+    try:
+        from sase.llm_provider.registry import model_advisory_for
+
+        advisory = model_advisory_for(model)
+        severity = advisory.get("severity") if isinstance(advisory, dict) else None
+        severity = severity if isinstance(severity, str) and severity else None
+    except Exception:
+        severity = None
+    if memo is not None:
+        memo[key] = severity
+    return severity
 
 
 def _authored_queue_capacity(record: AgentArtifactRecordWire) -> int | None:

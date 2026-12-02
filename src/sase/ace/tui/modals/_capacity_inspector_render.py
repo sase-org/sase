@@ -13,6 +13,7 @@ from sase.core.runner_slots import (
     capacity_gauge_cells,
     format_capacity_duration,
 )
+from sase.llm_provider.model_label import middle_truncate
 from sase.ace.tui.widgets._usage_indicator_palette import (
     usage_percent_color,
     usage_rejected_style,
@@ -32,29 +33,6 @@ def empty_charged_message(view: Any) -> str:
     if view.admission_blocked:
         return "No known charged claims — free capacity is unknown"
     return f"Nothing holds capacity — all {format_capacity_number(view.limit)} units are free"
-
-
-def middle_truncate(value: str, width: int) -> str:
-    """Fit *value* to *width* terminal cells, keeping both ends visible."""
-    if width <= 0:
-        return ""
-    if cell_len(value) <= width:
-        return value
-    if width == 1:
-        return "…"
-    target = width - 1
-    left_target = (target + 1) // 2
-    right_target = target - left_target
-    left = _take_cells(value, left_target)
-    right = _take_cells(value, right_target, from_end=True)
-    while cell_len(left) + cell_len(right) > target:
-        if cell_len(left) >= cell_len(right) and left:
-            left = left[:-1]
-        elif right:
-            right = right[1:]
-        else:
-            break
-    return f"{left}…{right}"
 
 
 def render_headline(

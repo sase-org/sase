@@ -8,6 +8,7 @@ from typing import Any
 from ._capacity_view import (
     CapacityHoldingRow,
     CapacityIdleGroup,
+    CapacityModelIdentity,
     CapacityQueuedRow,
     CapacityRiderRow,
     MachineCapacityView,
@@ -110,9 +111,18 @@ def project_capacity_view(
     by_dir = {str(entry.get("artifact_dir")): entry for entry in accounting}
     names = {path: _display_name(entry) for path, entry in by_dir.items()}
 
-    riders, riders_by_holder = _rider_rows(accounting, names, inputs, moment)
+    qualified_models = _qualified_models(inputs)
+    riders, riders_by_holder = _rider_rows(
+        accounting, names, inputs, moment, qualified_models
+    )
     holdings = _holding_rows(
-        report.claims, by_dir, names, inputs, riders_by_holder, moment
+        report.claims,
+        by_dir,
+        names,
+        inputs,
+        riders_by_holder,
+        moment,
+        qualified_models,
     )
     holdings.sort(key=lambda row: row.name)
     charged = tuple(
@@ -128,10 +138,18 @@ def project_capacity_view(
         )
     )
 
-    attention_groups = _idle_groups(accounting, names, tier="attention")
-    waiting_groups = _idle_groups(accounting, names, tier="waiting")
-    inactive_groups = _idle_groups(accounting, names, tier="inactive")
-    queued = _queued_rows(report.waiters, names, inputs, by_dir, moment)
+    attention_groups = _idle_groups(
+        accounting, names, inputs, qualified_models, tier="attention"
+    )
+    waiting_groups = _idle_groups(
+        accounting, names, inputs, qualified_models, tier="waiting"
+    )
+    inactive_groups = _idle_groups(
+        accounting, names, inputs, qualified_models, tier="inactive"
+    )
+    queued = _queued_rows(
+        report.waiters, names, inputs, by_dir, moment, qualified_models
+    )
     return assemble_capacity_view(
         report,
         moment=moment,
@@ -155,6 +173,7 @@ def _holding_rows(
     inputs: dict[str, Any],
     riders_by_holder: dict[str, tuple[str, ...]],
     moment: float,
+    qualified_models: frozenset[str],
 ) -> list[CapacityHoldingRow]:
     holdings: list[CapacityHoldingRow] = []
     for claim in claims:
@@ -164,6 +183,7 @@ def _holding_rows(
         if entry is None:
             continue
         record = inputs.get(holder_dir)
+        identity, role = _row_identity(record, _weight_source(entry), qualified_models)
         holdings.append(
             CapacityHoldingRow(
                 name=names.get(holder_dir, holder_dir),
@@ -179,6 +199,8 @@ def _holding_rows(
                     moment, getattr(record, "run_started_at", None)
                 ),
                 rider_names=riders_by_holder.get(holder_dir, ()),
+                model=identity,
+                role=role,
             )
         )
     return holdings
@@ -189,6 +211,7 @@ def _rider_rows(
     names: dict[str, str],
     inputs: dict[str, Any],
     moment: float,
+    qualified_models: frozenset[str],
 ) -> tuple[list[CapacityRiderRow], dict[str, tuple[str, ...]]]:
     riders: list[CapacityRiderRow] = []
     names_by_holder: dict[str, list[str]] = {}
@@ -200,6 +223,7 @@ def _rider_rows(
         holder = str(holder_dir) if holder_dir else ""
         record = inputs.get(path)
         name = names.get(path, path)
+        identity, role = _row_identity(record, _weight_source(entry), qualified_models)
         riders.append(
             CapacityRiderRow(
                 name=name,
@@ -211,6 +235,8 @@ def _rider_rows(
                 running_seconds=seconds_since_stamp(
                     moment, getattr(record, "run_started_at", None)
                 ),
+                model=identity,
+                role=role,
             )
         )
         if holder:
@@ -239,16 +265,91 @@ def _display_name(entry: Mapping[str, Any]) -> str:
 def _holding_kind(
     entry: Mapping[str, Any], claim: Mapping[str, Any], record: Any
 ) -> str:
-    if str(entry.get("weight_source")) == "explicit_zero":
-        return "wait monitor"
-    turn_kind = getattr(record, "turn_kind", None)
-    if turn_kind == "monitor":
-        return "verify monitor"
-    if getattr(record, "turn_role", None) == "gate":
-        return "gate"
+    role = _record_role(record, _weight_source(entry))
+    if role is not None:
+        return role
     if str(claim.get("claim_kind")) == "parallel_member":
         return "parallel member"
     return "worker"
+
+
+def _record_role(record: Any, weight_source: str | None = None) -> str | None:
+    """Return the non-LLM role label for monitor and gate turns, else None.
+
+    One helper serves both ``kind`` and the new ``role`` field so they cannot
+    drift apart. A monitor turn is a wait monitor only when its weight source
+    is ``explicit_zero``; an explicit-zero LLM worker is a worker (sase-1wb).
+    """
+    if getattr(record, "turn_kind", None) == "monitor":
+        if weight_source == "explicit_zero":
+            return "wait monitor"
+        return "verify monitor"
+    if getattr(record, "turn_role", None) == "gate":
+        return "gate"
+    return None
+
+
+def _weight_source(entry: Mapping[str, Any] | None) -> str | None:
+    if entry is None:
+        return None
+    source = entry.get("weight_source")
+    return source if isinstance(source, str) and source else None
+
+
+def _row_identity(
+    record: Any,
+    weight_source: str | None,
+    qualified_models: frozenset[str],
+    *,
+    planned: bool = False,
+) -> tuple[CapacityModelIdentity | None, str | None]:
+    """Project record inputs onto a row ``(model identity, role)`` pair.
+
+    Non-LLM turns carry their role label and no identity; an LLM row without
+    a usable model carries neither (``model is None`` means unknown).
+    """
+    role = _record_role(record, weight_source)
+    if role is not None:
+        return None, role
+    model = getattr(record, "model", None)
+    if not isinstance(model, str) or not model:
+        return None, None
+    provider = getattr(record, "llm_provider", None)
+    effort = getattr(record, "reasoning_effort", None)
+    alias = getattr(record, "model_alias", None)
+    severity = getattr(record, "model_advisory_severity", None)
+    return (
+        CapacityModelIdentity(
+            model=model,
+            provider=provider if isinstance(provider, str) and provider else None,
+            effort=effort if isinstance(effort, str) and effort else None,
+            alias=alias if isinstance(alias, str) and alias else None,
+            advisory_severity=severity
+            if isinstance(severity, str) and severity
+            else None,
+            qualified=model in qualified_models,
+            planned=planned,
+        ),
+        None,
+    )
+
+
+def _qualified_models(inputs: dict[str, Any]) -> frozenset[str]:
+    """Return recorded slugs appearing under two or more providers."""
+    providers_by_model: dict[str, set[str]] = {}
+    for record in inputs.values():
+        if _record_role(record) is not None:
+            continue
+        model = getattr(record, "model", None)
+        provider = getattr(record, "llm_provider", None)
+        if not isinstance(model, str) or not model:
+            continue
+        if not isinstance(provider, str) or not provider:
+            continue
+        providers_by_model.setdefault(model, set()).add(provider)
+    return frozenset(
+        model for model, providers in providers_by_model.items() if len(providers) > 1
+    )
 
 
 def _idle_reason_code(entry: Mapping[str, Any]) -> str:
@@ -288,10 +389,14 @@ def _explanation(code: str) -> str:
 def _idle_groups(
     accounting: tuple[Mapping[str, Any], ...],
     names: dict[str, str],
+    inputs: dict[str, Any],
+    qualified_models: frozenset[str],
     *,
     tier: str | None = None,
 ) -> tuple[CapacityIdleGroup, ...]:
-    by_reason: dict[str, list[tuple[str, str, str]]] = {}
+    by_reason: dict[
+        str, list[tuple[str, str, str, CapacityModelIdentity | None, str | None]]
+    ] = {}
     for entry in accounting:
         if str(entry.get("state")) in _SKIP_IDLE_STATES:
             continue
@@ -300,7 +405,12 @@ def _idle_groups(
         if tier is not None and group_tier != tier:
             continue
         path = str(entry.get("artifact_dir"))
-        by_reason.setdefault(code, []).append((names.get(path, path), path, group_tier))
+        identity, role = _row_identity(
+            inputs.get(path), _weight_source(entry), qualified_models
+        )
+        by_reason.setdefault(code, []).append(
+            (names.get(path, path), path, group_tier, identity, role)
+        )
     groups: list[CapacityIdleGroup] = []
     ordered = [code for code in _REASON_ORDER if code in by_reason]
     ordered.extend(sorted(code for code in by_reason if code not in _REASON_ORDER))
@@ -312,10 +422,12 @@ def _idle_groups(
                 reason_code=code,
                 reason_label=_reason_label(code),
                 count=len(members),
-                members=tuple(name for name, _, _ in members),
-                member_artifact_dirs=tuple(path for _, path, _ in members),
+                members=tuple(name for name, _, _, _, _ in members),
+                member_artifact_dirs=tuple(path for _, path, _, _, _ in members),
                 tier=group_tier,  # type: ignore[arg-type]
                 explanation=_explanation(code),
+                member_models=tuple(identity for _, _, _, identity, _ in members),
+                member_roles=tuple(role for _, _, _, _, role in members),
             )
         )
     return tuple(groups)
@@ -327,6 +439,7 @@ def _queued_rows(
     inputs: dict[str, Any],
     by_dir: dict[str, Mapping[str, Any]],
     moment: float,
+    qualified_models: frozenset[str],
 ) -> tuple[CapacityQueuedRow, ...]:
     rows: list[CapacityQueuedRow] = []
     for waiter in waiters:
@@ -339,6 +452,9 @@ def _queued_rows(
         blocker_items = [
             item for item in (waiter.get("blockers") or []) if isinstance(item, Mapping)
         ]
+        identity, role = _row_identity(
+            record, _weight_source(entry), qualified_models, planned=True
+        )
         rows.append(
             CapacityQueuedRow(
                 name=names.get(path, _fallback_name(path, record)),
@@ -353,6 +469,8 @@ def _queued_rows(
                 waiting_seconds=seconds_since_stamp(moment, slot_requested_at),
                 tone=_queue_tone(waiter, blocker_items),
                 blockers=tuple(capacity_one_blocker(item) for item in blocker_items),
+                model=identity,
+                role=role,
             )
         )
     return tuple(rows)

@@ -577,6 +577,12 @@ _lint-patch-stitch-terminology: _setup
 # sase-1w1.6.1.3 (inbox_policy) added a shared notification projection adapter.
 # It consumes the module-private _InventoryEntry and has only same-module callers,
 # so it remains private; project_followed_attention_notifications is the caller API.
+# sase-1wd.2 (identity) exports the shared Textual-free model formatters;
+# sase-1wd.3 (inspector) consumes compact_model_token for the unified
+# Model/Role cells and recorded_model_value_text for the detail strip, and
+# sase-1wd.4 (load) consumes compact_model_token for the CLI MODEL column
+# and the cap-chip tooltip. Drop each row once that phase lands its
+# production consumer.
 # Never put a comment
 # line inside the continued command below: just joins the lines, so the comment
 # would swallow every later argument.
@@ -585,6 +591,9 @@ _lint-symvision *args: _setup
     SASE_SYMVISION_BEAD_STATUS_ONLY=1 BD_COMMAND=tools/sase_bead {{ venv_bin }}/symvision src/sase \
         --exclude-decorator gate_command_entrypoint \
         --exclude-decorator builtin_chop \
+        --epic-symbol "sase-1wd.3(compact_model_token)" \
+        --epic-symbol "sase-1wd.3(recorded_model_value_text)" \
+        --epic-symbol "sase-1wd.4(compact_model_token)" \
         {{ args }}
 
 # Check Python file line counts (private, extracted for per-stage wrapping)
