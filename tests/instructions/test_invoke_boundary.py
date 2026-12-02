@@ -33,7 +33,7 @@ BOUNDARY_REL = "src/sase/llm_provider/_instruction_boundary.py"
 ALLOWLIST = {
     # Adapter ``llm_invoke`` hookimpls delegate to their own ``self.invoke``;
     # they are the leaf providers, not root invocation sites.
-    "src/sase/llm_provider/agy.py:llm_invoke",
+    "src/sase/llm_provider/_agy_provider.py:llm_invoke",
     "src/sase/llm_provider/claude.py:llm_invoke",
     "src/sase/llm_provider/codex.py:llm_invoke",
     "src/sase/llm_provider/fakey.py:llm_invoke",

@@ -33,7 +33,7 @@ from sase.macro.directives import PromptDirectives
 def _force_agy_text_mode(monkeypatch: pytest.MonkeyPatch):
     """Pin agy text path for effort tests that mock the plain reader."""
     monkeypatch.setattr(
-        "sase.llm_provider.agy.agy_supports_stream_json", lambda _bin: False
+        "sase.llm_provider._agy_invocation.agy_supports_stream_json", lambda _bin: False
     )
     from sase.llm_provider._subprocess_agy import _agy_version
 
@@ -260,9 +260,9 @@ def test_opencode_appends_variant_flag(
     assert cmd[cmd.index("--variant") + 1] == "high"
 
 
-@patch("sase.llm_provider.agy.stream_process_output")
-@patch("sase.llm_provider.agy.subprocess.Popen")
-@patch("sase.llm_provider.agy.provider_timer")
+@patch("sase.llm_provider._agy_subprocess.stream_process_output")
+@patch("sase.llm_provider._agy_subprocess.subprocess.Popen")
+@patch("sase.llm_provider._agy_invocation.provider_timer")
 def test_agy_explicit_effort_raises_before_launch(
     mock_timer: MagicMock,
     mock_popen: MagicMock,
@@ -283,9 +283,9 @@ def test_agy_explicit_effort_raises_before_launch(
     mock_popen.assert_not_called()
 
 
-@patch("sase.llm_provider.agy.stream_process_output")
-@patch("sase.llm_provider.agy.subprocess.Popen")
-@patch("sase.llm_provider.agy.provider_timer")
+@patch("sase.llm_provider._agy_subprocess.stream_process_output")
+@patch("sase.llm_provider._agy_subprocess.subprocess.Popen")
+@patch("sase.llm_provider._agy_invocation.provider_timer")
 def test_agy_default_effort_is_skipped_and_runs(
     mock_timer: MagicMock,
     mock_popen: MagicMock,

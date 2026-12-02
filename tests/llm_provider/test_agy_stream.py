@@ -7,7 +7,6 @@ import subprocess
 import sys
 import textwrap
 from pathlib import Path
-from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -29,124 +28,22 @@ from sase.llm_provider.agy import AgyProvider
 from sase.llm_provider.retry_config import get_retry_config, is_retryable_error
 from sase.llm_provider.usage_limit_config import detect_usage_limit
 
+from ._agy_stream_helpers import (
+    _agent_response_line,
+    _cycle_usage,
+    _read_usage_artifact,
+    _result_line,
+    _run_stream_lines,
+    _step_usage,
+    _writer_error_reasons,
+)
+
 
 @pytest.fixture(autouse=True)
 def _clear_agy_version_cache():
     _agy_version.cache_clear()
     yield
     _agy_version.cache_clear()
-
-
-def _run_stream_lines(
-    lines: list[str],
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    return_code: int = 0,
-    stderr: str = "",
-) -> tuple[str, str, int, dict]:
-    """Feed *lines* through the real stream loop with a fake process."""
-    artifacts = tmp_path / "artifacts"
-    artifacts.mkdir(exist_ok=True)
-    monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(artifacts))
-    script = tmp_path / "fake_agy.py"
-    script.write_text(
-        "import sys\n"
-        + "".join(f"sys.stdout.write({line!r} + chr(10))\n" for line in lines),
-        encoding="utf-8",
-    )
-    process = subprocess.Popen(
-        ["python3", str(script)],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    assert process.stdout is not None
-    result = stream_and_parse_agy_json_output(
-        process, suppress_output=True, cwd=str(tmp_path)
-    )
-    # Override return code path: the fake script always exits 0, so emulate
-    # failures at the parser level only when requested.
-    _ = (stderr, return_code)
-    return result.content, result.stderr, result.return_code, result.usage or {}
-
-
-def _step_usage(
-    input_tokens: int = 7,
-    output_tokens: int = 3,
-    cache_read_tokens: int = 2,
-) -> dict[str, int]:
-    return {
-        "input_tokens": input_tokens,
-        "output_tokens": output_tokens,
-        "cache_read_tokens": cache_read_tokens,
-    }
-
-
-def _agent_response_line(
-    *,
-    text: str,
-    state: str = "DONE",
-    step_index: int = 1,
-    usage: dict[str, int] | None = None,
-) -> str:
-    payload: dict[str, Any] = {
-        "event": "step_update",
-        "step_update": {
-            "step_index": step_index,
-            "state": state,
-            "step_type": "agent_response",
-            "text_delta": text,
-        },
-    }
-    if usage is not None:
-        payload["step_update"]["usage"] = usage
-    return json.dumps(payload)
-
-
-def _result_line(
-    *,
-    response: str = "done",
-    status: str = "SUCCESS",
-    usage: dict[str, int] | None = None,
-    error: str | None = None,
-) -> str:
-    payload: dict[str, Any] = {
-        "event": "result",
-        "result": {
-            "conversation_id": "c",
-            "status": status,
-            "response": response,
-        },
-    }
-    if usage is not None:
-        payload["result"]["usage"] = usage
-    if error is not None:
-        payload["result"]["error"] = error
-    return json.dumps(payload)
-
-
-def _read_usage_artifact(tmp_path: Path) -> dict[str, int]:
-    return json.loads((tmp_path / "artifacts" / "usage.json").read_text())
-
-
-def _writer_error_reasons(tmp_path: Path) -> list[str]:
-    path = tmp_path / "artifacts" / "tool_calls_writer_errors.jsonl"
-    if not path.is_file():
-        return []
-    return [
-        json.loads(line)["reason"] for line in path.read_text().splitlines() if line
-    ]
-
-
-def _cycle_usage(
-    input_tokens: int, output_tokens: int, cache_read: int = 0
-) -> dict[str, int]:
-    return {
-        "input_tokens": input_tokens,
-        "output_tokens": output_tokens,
-        "cache_creation_input_tokens": 0,
-        "cache_read_input_tokens": cache_read,
-    }
 
 
 def test_init_writes_run_metadata(
@@ -535,7 +432,7 @@ def test_agy_provider_accumulates_usage_across_continuation_cycles(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "sase.llm_provider.agy.agy_supports_stream_json", lambda _bin: True
+        "sase.llm_provider._agy_invocation.agy_supports_stream_json", lambda _bin: True
     )
     cycles = [
         AgyCycleResult(
@@ -569,7 +466,7 @@ def test_agy_provider_accumulates_usage_across_continuation_cycles(
         return cycles.pop(0)
 
     monkeypatch.setattr(AgyProvider, "_run_subprocess", _fake_run)
-    with patch("sase.llm_provider.agy.provider_timer"):
+    with patch("sase.llm_provider._agy_invocation.provider_timer"):
         result = AgyProvider().invoke("hi", model_tier="large", suppress_output=True)
     assert result.content == "done"
     assert result.usage is not None
@@ -621,7 +518,7 @@ def test_agy_provider_raises_exit_zero_failed_result_for_retry_and_usage_limit(
     monkeypatch.setenv("SASE_AGY_PATH", str(fake_agy))
     monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(artifacts))
     monkeypatch.setattr(
-        "sase.llm_provider.agy.agy_supports_stream_json", lambda _bin: True
+        "sase.llm_provider._agy_invocation.agy_supports_stream_json", lambda _bin: True
     )
     with pytest.raises(subprocess.CalledProcessError) as exc_info:
         AgyProvider().invoke("prompt", model_tier="large", suppress_output=True)
@@ -776,7 +673,7 @@ def test_stream_argv_includes_output_format(monkeypatch: pytest.MonkeyPatch) -> 
     from sase.llm_provider._subprocess_agy import AgyCycleResult
 
     monkeypatch.setattr(
-        "sase.llm_provider.agy.agy_supports_stream_json", lambda _bin: True
+        "sase.llm_provider._agy_invocation.agy_supports_stream_json", lambda _bin: True
     )
     captured: dict = {}
     cycle = AgyCycleResult(
@@ -798,7 +695,7 @@ def test_stream_argv_includes_output_format(monkeypatch: pytest.MonkeyPatch) -> 
         return cycle
 
     monkeypatch.setattr(AgyProvider, "_run_subprocess", _fake_run)
-    with patch("sase.llm_provider.agy.provider_timer"):
+    with patch("sase.llm_provider._agy_invocation.provider_timer"):
         result = AgyProvider().invoke("hi", model_tier="large", suppress_output=True)
     assert result.content == "ok"
     assert result.usage is not None and result.usage["input_tokens"] == 1
@@ -929,7 +826,7 @@ def test_synthetic_live_acceptance(
     monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(artifacts))
     monkeypatch.setenv("AGY_RELEASE_FILE", str(release))
     monkeypatch.setattr(
-        "sase.llm_provider.agy.agy_supports_stream_json", lambda _bin: True
+        "sase.llm_provider._agy_invocation.agy_supports_stream_json", lambda _bin: True
     )
 
     import threading
@@ -998,7 +895,7 @@ def test_synthetic_live_thought_is_written_before_process_release(
     monkeypatch.setenv("SASE_AGY_HOME", str(agy_home))
     monkeypatch.setenv("AGY_RELEASE_FILE", str(release))
     monkeypatch.setattr(
-        "sase.llm_provider.agy.agy_supports_stream_json", lambda _bin: True
+        "sase.llm_provider._agy_invocation.agy_supports_stream_json", lambda _bin: True
     )
 
     import threading

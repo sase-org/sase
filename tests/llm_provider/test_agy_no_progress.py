@@ -6,7 +6,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from sase.llm_provider.agy import AgyProvider, _looks_like_no_progress
+from sase.llm_provider._agy_invocation import _looks_like_no_progress
+from sase.llm_provider.agy import AgyProvider
 from sase.llm_provider.types import LLMInvocationError
 
 
@@ -14,7 +15,7 @@ from sase.llm_provider.types import LLMInvocationError
 def _force_agy_text_mode(monkeypatch: pytest.MonkeyPatch):
     """Pin the legacy text path: these tests cover the below-floor fallback."""
     monkeypatch.setattr(
-        "sase.llm_provider.agy.agy_supports_stream_json", lambda _bin: False
+        "sase.llm_provider._agy_invocation.agy_supports_stream_json", lambda _bin: False
     )
     from sase.llm_provider._subprocess_agy import _agy_version
 
@@ -68,9 +69,9 @@ def test_agy_no_progress_text_detection_negative_fixtures() -> None:
     assert _looks_like_no_progress(completed_implementation) is False
 
 
-@patch("sase.llm_provider.agy.stream_process_output")
-@patch("sase.llm_provider.agy.subprocess.Popen")
-@patch("sase.llm_provider.agy.provider_timer")
+@patch("sase.llm_provider._agy_subprocess.stream_process_output")
+@patch("sase.llm_provider._agy_subprocess.subprocess.Popen")
+@patch("sase.llm_provider._agy_invocation.provider_timer")
 def test_agy_provider_continues_once_after_planning_only_reply(
     mock_timer: MagicMock,
     mock_popen: MagicMock,
@@ -108,9 +109,9 @@ def test_agy_provider_continues_once_after_planning_only_reply(
     assert result.content == "Recommendation: use plan B."
 
 
-@patch("sase.llm_provider.agy.stream_process_output")
-@patch("sase.llm_provider.agy.subprocess.Popen")
-@patch("sase.llm_provider.agy.provider_timer")
+@patch("sase.llm_provider._agy_subprocess.stream_process_output")
+@patch("sase.llm_provider._agy_subprocess.subprocess.Popen")
+@patch("sase.llm_provider._agy_invocation.provider_timer")
 def test_agy_provider_clean_answer_does_not_continue(
     mock_timer: MagicMock,
     mock_popen: MagicMock,
@@ -129,9 +130,9 @@ def test_agy_provider_clean_answer_does_not_continue(
 
 
 @patch.dict(os.environ, {"SASE_AGY_MAX_NO_PROGRESS_CONTINUATIONS": "1"})
-@patch("sase.llm_provider.agy.stream_process_output")
-@patch("sase.llm_provider.agy.subprocess.Popen")
-@patch("sase.llm_provider.agy.provider_timer")
+@patch("sase.llm_provider._agy_subprocess.stream_process_output")
+@patch("sase.llm_provider._agy_subprocess.subprocess.Popen")
+@patch("sase.llm_provider._agy_invocation.provider_timer")
 def test_agy_provider_no_progress_cap_exhaustion_raises(
     mock_timer: MagicMock,
     mock_popen: MagicMock,

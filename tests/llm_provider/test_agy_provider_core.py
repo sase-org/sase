@@ -7,12 +7,12 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from sase.llm_provider.agy import (
-    AgyProvider,
+from sase.llm_provider._agy_invocation import (
     _AGY_PRINT_PROMPT_ARGV_BYTE_LIMIT,
     _AGY_WORKSPACE_ENV_VARS,
     _wrap_agy_print_prompt,
 )
+from sase.llm_provider.agy import AgyProvider
 from sase.llm_provider.base import LLMProvider
 from sase.llm_provider.registry import resolve_model_provider
 from sase.llm_provider.types import LLMInvocationError
@@ -22,7 +22,7 @@ from sase.llm_provider.types import LLMInvocationError
 def _force_agy_text_mode(monkeypatch: pytest.MonkeyPatch):
     """Pin the legacy text path so command-shape tests stay deterministic."""
     monkeypatch.setattr(
-        "sase.llm_provider.agy.agy_supports_stream_json", lambda _bin: False
+        "sase.llm_provider._agy_invocation.agy_supports_stream_json", lambda _bin: False
     )
     from sase.llm_provider._subprocess_agy import _agy_version
 
@@ -120,9 +120,9 @@ def test_agy_provider_metadata_hooks() -> None:
     }
 
 
-@patch("sase.llm_provider.agy.stream_process_output")
-@patch("sase.llm_provider.agy.subprocess.Popen")
-@patch("sase.llm_provider.agy.provider_timer")
+@patch("sase.llm_provider._agy_subprocess.stream_process_output")
+@patch("sase.llm_provider._agy_subprocess.subprocess.Popen")
+@patch("sase.llm_provider._agy_invocation.provider_timer")
 def test_agy_provider_command_construction(
     mock_timer: MagicMock,
     mock_popen: MagicMock,
@@ -161,9 +161,9 @@ def test_agy_provider_command_construction(
     assert "stdin" not in mock_popen.call_args.kwargs
 
 
-@patch("sase.llm_provider.agy.stream_process_output")
-@patch("sase.llm_provider.agy.subprocess.Popen")
-@patch("sase.llm_provider.agy.provider_timer")
+@patch("sase.llm_provider._agy_subprocess.stream_process_output")
+@patch("sase.llm_provider._agy_subprocess.subprocess.Popen")
+@patch("sase.llm_provider._agy_invocation.provider_timer")
 def test_agy_provider_model_override_preserves_slug(
     mock_timer: MagicMock,
     mock_popen: MagicMock,
@@ -186,9 +186,9 @@ def test_agy_provider_model_override_preserves_slug(
 
 
 @patch.dict(os.environ, {"SASE_AGY_PATH": "/opt/antigravity/bin/agy"})
-@patch("sase.llm_provider.agy.stream_process_output")
-@patch("sase.llm_provider.agy.subprocess.Popen")
-@patch("sase.llm_provider.agy.provider_timer")
+@patch("sase.llm_provider._agy_subprocess.stream_process_output")
+@patch("sase.llm_provider._agy_subprocess.subprocess.Popen")
+@patch("sase.llm_provider._agy_invocation.provider_timer")
 def test_agy_provider_uses_sase_agy_path(
     mock_timer: MagicMock,
     mock_popen: MagicMock,
@@ -203,9 +203,9 @@ def test_agy_provider_uses_sase_agy_path(
     assert mock_popen.call_args.args[0][0] == "/opt/antigravity/bin/agy"
 
 
-@patch("sase.llm_provider.agy.stream_process_output")
-@patch("sase.llm_provider.agy.subprocess.Popen")
-@patch("sase.llm_provider.agy.provider_timer")
+@patch("sase.llm_provider._agy_subprocess.stream_process_output")
+@patch("sase.llm_provider._agy_subprocess.subprocess.Popen")
+@patch("sase.llm_provider._agy_invocation.provider_timer")
 def test_agy_provider_pins_workspace_cwd_and_add_dir(
     mock_timer: MagicMock,
     mock_popen: MagicMock,
@@ -228,9 +228,9 @@ def test_agy_provider_pins_workspace_cwd_and_add_dir(
     assert mock_popen.call_args.kwargs["cwd"] == expected
 
 
-@patch("sase.llm_provider.agy.stream_process_output")
-@patch("sase.llm_provider.agy.subprocess.Popen")
-@patch("sase.llm_provider.agy.provider_timer")
+@patch("sase.llm_provider._agy_subprocess.stream_process_output")
+@patch("sase.llm_provider._agy_subprocess.subprocess.Popen")
+@patch("sase.llm_provider._agy_invocation.provider_timer")
 def test_agy_provider_skips_missing_workspace_pin(
     mock_timer: MagicMock,
     mock_popen: MagicMock,
@@ -253,9 +253,9 @@ def test_agy_provider_skips_missing_workspace_pin(
 
 
 @patch.dict(os.environ, {"SASE_AGY_PRINT_TIMEOUT": "45m"})
-@patch("sase.llm_provider.agy.stream_process_output")
-@patch("sase.llm_provider.agy.subprocess.Popen")
-@patch("sase.llm_provider.agy.provider_timer")
+@patch("sase.llm_provider._agy_subprocess.stream_process_output")
+@patch("sase.llm_provider._agy_subprocess.subprocess.Popen")
+@patch("sase.llm_provider._agy_invocation.provider_timer")
 def test_agy_provider_print_timeout_env_override(
     mock_timer: MagicMock,
     mock_popen: MagicMock,
@@ -272,9 +272,9 @@ def test_agy_provider_print_timeout_env_override(
 
 
 @patch.dict(os.environ, {"SASE_AGY_SMALL_ARGS": "--sandbox"})
-@patch("sase.llm_provider.agy.stream_process_output")
-@patch("sase.llm_provider.agy.subprocess.Popen")
-@patch("sase.llm_provider.agy.provider_timer")
+@patch("sase.llm_provider._agy_subprocess.stream_process_output")
+@patch("sase.llm_provider._agy_subprocess.subprocess.Popen")
+@patch("sase.llm_provider._agy_invocation.provider_timer")
 def test_agy_provider_extra_args_from_env_small(
     mock_timer: MagicMock,
     mock_popen: MagicMock,
@@ -298,9 +298,9 @@ def test_agy_provider_extra_args_from_env_small(
         "SASE_AGY_LARGE_ARGS": "--agy val2",
     },
 )
-@patch("sase.llm_provider.agy.stream_process_output")
-@patch("sase.llm_provider.agy.subprocess.Popen")
-@patch("sase.llm_provider.agy.provider_timer")
+@patch("sase.llm_provider._agy_subprocess.stream_process_output")
+@patch("sase.llm_provider._agy_subprocess.subprocess.Popen")
+@patch("sase.llm_provider._agy_invocation.provider_timer")
 def test_agy_provider_generic_env_args_precedence(
     mock_timer: MagicMock,
     mock_popen: MagicMock,
@@ -318,7 +318,7 @@ def test_agy_provider_generic_env_args_precedence(
     assert "--agy" not in cmd
 
 
-@patch("sase.llm_provider.agy.subprocess.Popen")
+@patch("sase.llm_provider._agy_subprocess.subprocess.Popen")
 def test_agy_provider_missing_executable_error_mentions_resolution_paths(
     mock_popen: MagicMock,
     monkeypatch: pytest.MonkeyPatch,
@@ -335,7 +335,7 @@ def test_agy_provider_missing_executable_error_mentions_resolution_paths(
     assert "PATH" in message
 
 
-@patch("sase.llm_provider.agy.subprocess.Popen")
+@patch("sase.llm_provider._agy_subprocess.subprocess.Popen")
 def test_agy_provider_missing_cwd_error_mentions_workspace_not_binary(
     mock_popen: MagicMock,
     tmp_path: Path,
@@ -356,7 +356,7 @@ def test_agy_provider_missing_cwd_error_mentions_workspace_not_binary(
     assert "SASE_AGY_PATH" not in message
 
 
-@patch("sase.llm_provider.agy.subprocess.Popen")
+@patch("sase.llm_provider._agy_subprocess.subprocess.Popen")
 def test_agy_provider_rejects_oversized_print_prompt_before_spawn(
     mock_popen: MagicMock,
 ) -> None:
@@ -373,7 +373,7 @@ def test_agy_provider_rejects_oversized_print_prompt_before_spawn(
     assert "Antigravity CLI" in message
 
 
-@patch("sase.llm_provider.agy.subprocess.Popen")
+@patch("sase.llm_provider._agy_subprocess.subprocess.Popen")
 def test_agy_provider_rejects_prompt_when_wrapped_prompt_is_oversized(
     mock_popen: MagicMock,
 ) -> None:
@@ -388,9 +388,9 @@ def test_agy_provider_rejects_prompt_when_wrapped_prompt_is_oversized(
     assert "argv transport" in str(exc_info.value)
 
 
-@patch("sase.llm_provider.agy.stream_process_output")
-@patch("sase.llm_provider.agy.subprocess.Popen")
-@patch("sase.llm_provider.agy.provider_timer")
+@patch("sase.llm_provider._agy_subprocess.stream_process_output")
+@patch("sase.llm_provider._agy_subprocess.subprocess.Popen")
+@patch("sase.llm_provider._agy_invocation.provider_timer")
 def test_agy_provider_raises_called_process_error_on_failure(
     mock_timer: MagicMock,
     mock_popen: MagicMock,
@@ -407,9 +407,9 @@ def test_agy_provider_raises_called_process_error_on_failure(
     assert exc_info.value.stderr == "agy failed"
 
 
-@patch("sase.llm_provider.agy.stream_process_output")
-@patch("sase.llm_provider.agy.subprocess.Popen")
-@patch("sase.llm_provider.agy.provider_timer")
+@patch("sase.llm_provider._agy_subprocess.stream_process_output")
+@patch("sase.llm_provider._agy_subprocess.subprocess.Popen")
+@patch("sase.llm_provider._agy_invocation.provider_timer")
 def test_agy_provider_interrupt_resume_prompt_construction(
     mock_timer: MagicMock,
     mock_popen: MagicMock,

@@ -23,7 +23,7 @@ PROVIDER_DISPLAY_NAMES = {
 #: Adapter modules owning each provider directive (``name`` may be a
 #: constant or a zero-argument factory).
 _DIRECTIVE_SYMBOLS = {
-    "agy": ("sase.llm_provider.agy", "_AGY_PRINT_MODE_DIRECTIVE"),
+    "agy": ("sase.llm_provider.agy", "AGY_PRINT_MODE_DIRECTIVE"),
     "claude": ("sase.llm_provider.claude", "_SINGLE_TURN_DIRECTIVE"),
     "codex": ("sase.llm_provider.codex", "single_turn_directive"),
     "grok": ("sase.llm_provider.grok", "GROK_SINGLE_TURN_DIRECTIVE"),

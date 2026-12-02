@@ -12,7 +12,7 @@ from sase.llm_provider.agy import AgyProvider
 def _force_agy_text_mode(monkeypatch: pytest.MonkeyPatch):
     """Pin the legacy text path: these fakes assert plain-stdout artifacts."""
     monkeypatch.setattr(
-        "sase.llm_provider.agy.agy_supports_stream_json", lambda _bin: False
+        "sase.llm_provider._agy_invocation.agy_supports_stream_json", lambda _bin: False
     )
     from sase.llm_provider._subprocess_agy import _agy_version
 
