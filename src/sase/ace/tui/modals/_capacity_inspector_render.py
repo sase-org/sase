@@ -6,6 +6,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from rich.cells import cell_len
+from rich.console import Console
+from rich.style import Style
 from rich.text import Text
 
 from sase.core.runner_slots import (
@@ -263,6 +265,7 @@ def render_detail(
             "The report is authoritative; this panel does no I/O.\n",
             style="dim",
         )
+    first: str | Text
     if target_kind in {"holder", "zero"} and row is not None:
         project = _project_label(
             str(getattr(row, "project_key", "") or ""), snapshot=snapshot
@@ -383,6 +386,7 @@ def _detail_first(
     text = Text(" · ".join(part for part in parts if part), style="bold")
     if role:
         return text
+    detail: Text | None
     if model is None:
         detail = Text("model unknown", style="dim")
     else:
@@ -467,18 +471,19 @@ def _fit_text(value: Text, width: int) -> Text:
         return Text()
     if cell_len(value.plain) <= width:
         return value.copy()
+    console = Console()
     if width == 1:
-        style = value.get_style_at_offset(0) if value.plain else None
+        style = value.get_style_at_offset(console, 0)
         return Text("…", style=style)
 
     result = Text()
     used = 0
-    last_style = None
+    last_style: Style = value.get_style_at_offset(console, 0)
     for index, char in enumerate(value.plain):
         char_width = cell_len(char)
         if used + char_width > width - 1:
             break
-        last_style = value.get_style_at_offset(index)
+        last_style = value.get_style_at_offset(console, index)
         result.append(char, style=last_style)
         used += char_width
     result.append("…", style=last_style)

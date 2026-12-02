@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -140,7 +141,9 @@ def _model_role_width(
     return width
 
 
-def _all_rows(view: Any):
+def _all_rows(
+    view: Any,
+) -> Iterator[tuple[str, str, Any | None, str | None, bool]]:
     """Yield mark/name/model/role/age facts, including folded members."""
     for group in getattr(view, "attention_groups", ()):
         yield from _group_rows(group, mark="▱?", include_group=False)
@@ -164,7 +167,9 @@ def _all_rows(view: Any):
         yield from _group_rows(group, mark="▸", include_group=True)
 
 
-def _group_rows(group: Any, *, mark: str, include_group: bool):
+def _group_rows(
+    group: Any, *, mark: str, include_group: bool
+) -> Iterator[tuple[str, str, Any | None, str | None, bool]]:
     if include_group:
         yield mark, f"{group.count} {group.reason_label}", None, None, False
     models = getattr(group, "member_models", ())
