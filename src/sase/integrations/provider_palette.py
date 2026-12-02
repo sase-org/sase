@@ -231,7 +231,11 @@ def _plugin_primary_color(provider: str) -> str | None:
     """
     from sase.llm_provider.registry import provider_cli_status_color_map_memory
 
-    return provider_cli_status_color_map_memory().get(provider)
+    try:
+        colors = provider_cli_status_color_map_memory()
+    except Exception:
+        return None
+    return colors.get(provider)
 
 
 def provider_style_for(provider: str | None) -> ProviderPalette:

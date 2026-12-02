@@ -27,7 +27,7 @@ def _plugin_colors(
 ) -> None:
     """Serve *colors* as the plugin-declared provider primaries."""
     monkeypatch.setattr(
-        "sase.llm_provider.registry.provider_cli_status_color_map",
+        "sase.llm_provider.registry.provider_cli_status_color_map_memory",
         lambda: dict(colors),
     )
 
@@ -124,7 +124,7 @@ def test_registry_failure_degrades_to_the_neutral_palette(
         raise RuntimeError("plugin metadata walk failed")
 
     monkeypatch.setattr(
-        "sase.llm_provider.registry.provider_cli_status_color_map", boom
+        "sase.llm_provider.registry.provider_cli_status_color_map_memory", boom
     )
 
     assert provider_text_palette("acme") == _NEUTRAL
@@ -137,7 +137,7 @@ def test_registry_failure_keeps_a_registered_providers_built_in_palette(
         raise RuntimeError("plugin metadata walk failed")
 
     monkeypatch.setattr(
-        "sase.llm_provider.registry.provider_cli_status_color_map", boom
+        "sase.llm_provider.registry.provider_cli_status_color_map_memory", boom
     )
 
     grok = PROVIDER_FALLBACK_STYLES["grok"]
