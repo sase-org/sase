@@ -97,6 +97,10 @@ class QwenProvider(LLMProvider):
         return provider_short_aliases("qwen")
 
     @hookimpl
+    def llm_supported_reasoning_efforts(self) -> list[str]:
+        return []
+
+    @hookimpl
     def llm_skill_template_context(self) -> dict[str, str]:
         return {
             "provider_name": "Qwen",

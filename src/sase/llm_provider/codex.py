@@ -92,6 +92,10 @@ class CodexProvider(LLMProvider):
         return provider_short_aliases("codex")
 
     @hookimpl
+    def llm_supported_reasoning_efforts(self) -> list[str]:
+        return list(EFFORT_CLI_ARGS)
+
+    @hookimpl
     def llm_skill_template_context(self) -> dict[str, str]:
         return {
             "provider_name": "Codex",

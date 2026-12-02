@@ -190,6 +190,10 @@ class ClaudeCodeProvider(LLMProvider):
         return provider_short_aliases("claude")
 
     @hookimpl
+    def llm_supported_reasoning_efforts(self) -> list[str]:
+        return list(_EFFORT_CLI_ARGS)
+
+    @hookimpl
     def llm_skill_template_context(self) -> dict[str, str]:
         return {
             "provider_name": "Claude",

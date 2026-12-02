@@ -14,6 +14,7 @@ from sase.output import provider_timer
 from ._effort_args import effort_cli_args
 from ._grok_cli import GROK_RULES_ARGV_BYTE_LIMIT, resolve_grok_executable
 from ._grok_subprocess import GrokSubprocessMixin
+from ._hookspec import hookimpl
 from .base import LLMProvider
 from .instruction_delivery import current_instruction_delivery
 from .types import InvokeResult, LLMInvocationError, LLMInvocationOptions, ModelTier
@@ -98,6 +99,10 @@ class GrokInvocationMixin(GrokSubprocessMixin, LLMProvider):
     """Methods that build and run a Grok invocation."""
 
     _pending_interrupt_message: str | None = None
+
+    @hookimpl
+    def llm_supported_reasoning_efforts(self) -> list[str]:
+        return list(_EFFORT_CLI_ARGS)
 
     def invocation_option_args(self, options: LLMInvocationOptions | None) -> list[str]:
         """Translate a resolved reasoning effort into ``--effort`` args."""

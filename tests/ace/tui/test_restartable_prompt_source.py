@@ -9,7 +9,10 @@ from pathlib import Path
 
 from sase.agent.artifact_files_cache import get_global_cache
 from sase.ace.tui.models.agent import Agent, AgentType
-from sase.ace.tui.models.artifact_files import get_restartable_prompt_content
+from sase.ace.tui.models.artifact_files import (
+    _restart_model_directive,
+    get_restartable_prompt_content,
+)
 
 
 def _agent(
@@ -149,3 +152,27 @@ def test_restartable_complete_fallback_is_not_duplicated(tmp_path: Path) -> None
     )
 
     assert get_restartable_prompt_content(child, (parent, child)) == complete
+
+
+def test_restart_model_directive_hides_unhonoured_agy_effort(tmp_path: Path) -> None:
+    agent = _agent(
+        tmp_path / "agy",
+        suffix="20260723120200",
+        model="gemini-3.8-flash-high",
+        provider="agy",
+        effort="xhigh",
+    )
+
+    assert _restart_model_directive(agent) == "%model:agy/gemini-3.8-flash-high"
+
+
+def test_restart_model_directive_keeps_honoured_claude_effort(tmp_path: Path) -> None:
+    agent = _agent(
+        tmp_path / "claude",
+        suffix="20260723120201",
+        model="opus",
+        provider="claude",
+        effort="xhigh",
+    )
+
+    assert _restart_model_directive(agent) == "%model:claude/opus@xhigh"

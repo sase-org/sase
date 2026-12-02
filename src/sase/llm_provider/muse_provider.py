@@ -107,6 +107,10 @@ class MuseProvider(LLMProvider):
         return provider_short_aliases("muse")
 
     @hookimpl
+    def llm_supported_reasoning_efforts(self) -> list[str]:
+        return list(MUSE_EFFORT_CLI_ARGS)
+
+    @hookimpl
     def llm_model_advisories(self) -> dict[str, dict[str, str]]:
         # The Contributor model is a real feature and a real hazard. It stays
         # fully reachable by name; this makes the trade visible everywhere the

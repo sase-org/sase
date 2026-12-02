@@ -76,15 +76,15 @@ through pluggy dispatch, so the first matching plugin handles a call. The metada
 are called directly on each registered plugin instance by the registry, so each provider
 contributes its own values:
 
-| Area                  | Hooks                                                                                                                                            |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Identity and models   | `llm_provider_name`, `llm_provider_short_name`, `llm_known_model_names`, `llm_model_short_aliases`, `llm_model_advisories`                       |
-| Skills                | `llm_skill_template_context`, `llm_skill_deploy_subpath`, `llm_additional_skill_deploy_subpaths`                                                 |
-| Detection and display | `llm_cli_status_color`, `llm_autodetect_priority`, `llm_autodetect_cli_name`, `llm_auth_evidence`, `llm_hidden_from_model_pickers`               |
-| CLI management        | `llm_install_metadata`, `llm_interactive_cli`, `llm_hidden_from_agent_cli_management`                                                            |
-| Failure policy        | `llm_default_retry_config`, `llm_default_usage_limit_config`                                                                                     |
-| Instruction delivery  | `llm_instruction_delivery` (see [Delivery](instruction-bundle-internals.md#delivery))                                                            |
-| Subscription usage    | `llm_usage_capabilities`, `llm_usage_probe` (see [Subscription usage extension](../reference/providers/plugins.md#subscription-usage-extension)) |
+| Area                  | Hooks                                                                                                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity and models   | `llm_provider_name`, `llm_provider_short_name`, `llm_known_model_names`, `llm_model_short_aliases`, `llm_model_advisories`, `llm_supported_reasoning_efforts` |
+| Skills                | `llm_skill_template_context`, `llm_skill_deploy_subpath`, `llm_additional_skill_deploy_subpaths`                                                              |
+| Detection and display | `llm_cli_status_color`, `llm_autodetect_priority`, `llm_autodetect_cli_name`, `llm_auth_evidence`, `llm_hidden_from_model_pickers`                            |
+| CLI management        | `llm_install_metadata`, `llm_interactive_cli`, `llm_hidden_from_agent_cli_management`                                                                         |
+| Failure policy        | `llm_default_retry_config`, `llm_default_usage_limit_config`                                                                                                  |
+| Instruction delivery  | `llm_instruction_delivery` (see [Delivery](instruction-bundle-internals.md#delivery))                                                                         |
+| Subscription usage    | `llm_usage_capabilities`, `llm_usage_probe` (see [Subscription usage extension](../reference/providers/plugins.md#subscription-usage-extension))              |
 
 `llm_auth_evidence()` lists credential paths and API-key environment variable names
 (never secret values) for `sase doctor`. `llm_hidden_from_model_pickers()` hides a
@@ -170,6 +170,19 @@ raising, so third-party providers stay compatible. The registry normalizes the m
 every render site reads from it, so a new advisory needs no new render site. See
 [LLM Providers — Model advisories](../reference/providers/models.md#model-advisories)
 for where advisories surface.
+
+`llm_supported_reasoning_efforts()` returns the effort levels the provider adapter can
+apply. SASE uses this optional capability to avoid displaying or restarting with a
+recorded effort that the provider did not honor:
+
+```python
+@hookimpl
+def llm_supported_reasoning_efforts(self) -> list[str]:
+    return ["low", "medium", "high", "xhigh"]
+```
+
+Return an empty list when the provider supports no reasoning-effort levels. Omitting the
+hook means support is unknown, so SASE preserves the recorded effort for compatibility.
 
 See [LLM providers](../reference/providers/index.md) for the provider reference,
 including authoring new providers with `@hookimpl`.

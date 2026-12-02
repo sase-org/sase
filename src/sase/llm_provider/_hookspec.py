@@ -85,6 +85,15 @@ class LLMHookSpec:
     def llm_model_short_aliases(self) -> dict[str, str]: ...
 
     @hookspec(firstresult=True)
+    def llm_supported_reasoning_efforts(self) -> list[str]:
+        """Return the reasoning-effort levels this provider can apply.
+
+        Omitting this optional hook means support is unknown, so consumers
+        preserve recorded effort rather than assuming it was ignored.
+        """
+        ...
+
+    @hookspec(firstresult=True)
     def llm_skill_template_context(self) -> dict[str, str]: ...
 
     @hookspec(firstresult=True)

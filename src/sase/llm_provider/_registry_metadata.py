@@ -51,6 +51,12 @@ def provider_metadata(name: str, plugin: object) -> dict[str, Any]:
     short_name = _call_optional(plugin, "llm_provider_short_name") or name
     known_models = _call_optional(plugin, "llm_known_model_names") or []
     model_aliases = _call_optional(plugin, "llm_model_short_aliases") or {}
+    raw_supported_efforts = _call_optional(plugin, "llm_supported_reasoning_efforts")
+    supported_reasoning_efforts = (
+        _reasoning_effort_levels(raw_supported_efforts)
+        if isinstance(raw_supported_efforts, list | tuple)
+        else None
+    )
     skill_template_context = normalize_str_dict(
         _call_optional(plugin, "llm_skill_template_context") or {}
     )
@@ -80,6 +86,7 @@ def provider_metadata(name: str, plugin: object) -> dict[str, Any]:
         "short_name": short_name,
         "known_model_names": [str(model) for model in known_models],
         "model_short_aliases": normalize_str_dict(model_aliases),
+        "supported_reasoning_efforts": supported_reasoning_efforts,
         "model_advisories": _model_advisories(
             _call_optional(plugin, "llm_model_advisories")
         ),
@@ -325,6 +332,15 @@ def _str_list(value: Any) -> list[str]:
     if isinstance(value, list | tuple):
         return [str(item) for item in value]
     return []
+
+
+def _reasoning_effort_levels(value: list[Any] | tuple[Any, ...]) -> list[str]:
+    """Normalize declared effort levels while dropping empty/non-string items."""
+    levels: list[str] = []
+    for item in value:
+        if isinstance(item, str) and (level := item.strip()):
+            levels.append(level)
+    return levels
 
 
 def _config_fingerprint() -> dict[str, Any]:

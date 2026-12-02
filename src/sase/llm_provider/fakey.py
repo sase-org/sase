@@ -115,6 +115,10 @@ class FakeyProvider(LLMProvider):
         return {"fakey-large": "fakeyl", "fakey-small": "fakeys"}
 
     @hookimpl
+    def llm_supported_reasoning_efforts(self) -> list[str]:
+        return list(_EFFORT_CLI_ARGS)
+
+    @hookimpl
     def llm_skill_deploy_subpath(self) -> None:
         return None
 

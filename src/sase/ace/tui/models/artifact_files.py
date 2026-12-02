@@ -274,6 +274,14 @@ def _restart_model_directive(agent: Agent) -> str:
     if provider and "/" not in model:
         model = f"{provider}/{model}"
     effort = (agent.reasoning_effort or embedded_effort or "").strip()
+    capability_provider = provider
+    if not capability_provider and "/" in model:
+        capability_provider = model.split("/", 1)[0]
+    if effort:
+        from sase.llm_provider.registry import reasoning_effort_is_honoured
+
+        if not reasoning_effort_is_honoured(capability_provider, effort):
+            effort = ""
     if effort:
         model = f"{model}@{effort}"
 

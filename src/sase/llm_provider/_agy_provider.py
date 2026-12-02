@@ -64,6 +64,10 @@ class AgyProvider(AgyInvocationMixin):
         return provider_short_aliases("agy")
 
     @hookimpl
+    def llm_supported_reasoning_efforts(self) -> list[str]:
+        return []
+
+    @hookimpl
     def llm_model_advisories(self) -> dict[str, dict[str, str]]:
         return provider_model_advisories("agy")
 

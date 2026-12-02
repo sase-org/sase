@@ -121,9 +121,14 @@ def model_value_text(
             style=f"bold {model_advisory_color(severity)}",
         )
 
-    # Uniform reasoning-effort suffix, rendered the same way for every provider
-    # so the effective effort reads identically regardless of which CLI ran.
-    if reasoning_effort:
+    # Preserve effort for providers with unknown capability, but suppress a
+    # recorded level when the provider explicitly says it cannot apply it.
+    from sase.llm_provider.registry import provider_supported_reasoning_efforts
+
+    supported_efforts = provider_supported_reasoning_efforts(provider)
+    if reasoning_effort and (
+        supported_efforts is None or reasoning_effort in supported_efforts
+    ):
         value.append(" @ ", style="#878787")
         value.append(reasoning_effort, style="bold #AF87FF")
     _append_model_alias_provenance(value, model_alias)

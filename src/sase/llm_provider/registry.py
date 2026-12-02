@@ -172,6 +172,40 @@ def model_advisory_for(model: str | None) -> dict[str, str] | None:
     return model_advisory_map().get(model)
 
 
+def provider_supported_reasoning_efforts(
+    provider: str | None,
+) -> frozenset[str] | None:
+    """Return a provider's declared effort capability, or ``None`` if unknown.
+
+    The result comes from the process-cached registry metadata. A missing
+    provider or omitted/failed optional hook is unknown rather than empty.
+    """
+    if not provider:
+        return None
+    try:
+        providers = _llm_metadata_payload().get("providers")
+        metadata = providers.get(provider) if isinstance(providers, dict) else None
+        if not isinstance(metadata, dict):
+            return None
+        supported = metadata.get("supported_reasoning_efforts")
+        if not isinstance(supported, list):
+            return None
+        return frozenset(str(level) for level in supported)
+    except Exception:
+        return None
+
+
+def reasoning_effort_is_honoured(provider: str | None, effort: str | None) -> bool:
+    """Whether a provider applies *effort*, defaulting to show when unknown."""
+    if not provider or not effort:
+        return True
+    try:
+        supported = provider_supported_reasoning_efforts(provider)
+    except Exception:
+        return True
+    return supported is None or effort in supported
+
+
 def provider_cli_status_color_map() -> dict[str, str]:
     """Return provider colors from plugin metadata, plus vendor-family defaults."""
     return _string_map(_llm_metadata_payload(), "provider_cli_status_colors")
