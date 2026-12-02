@@ -19,6 +19,8 @@ from rich.text import Text
 from textual import events
 from textual.widgets import Static
 
+from sase.llm_provider.model_label import compact_model_token
+
 from ._usage_indicator_palette import (
     usage_percent_color,
     usage_rejected_style,
@@ -275,6 +277,22 @@ def _holder_tooltip_block(holders: tuple[Any, ...]) -> list[str]:
     return lines
 
 
+def _holder_parenthetical(row: Any) -> str:
+    """Return the tooltip parenthetical: model@effort, role, or kind.
+
+    LLM holders use the shared compact token (plain text). Non-LLM holders
+    keep the role or kind. An unknown model falls back to the kind.
+    """
+    identity = getattr(row, "model", None)
+    if identity is not None:
+        return compact_model_token(identity, show_effort=True).plain
+    role = getattr(row, "role", None)
+    if isinstance(role, str) and role:
+        return role
+    kind = getattr(row, "kind", None)
+    return kind if isinstance(kind, str) and kind else ""
+
+
 def _view_holder_lines(view: Any) -> list[str]:
     """Format charged claims from the shared capacity view model."""
     holdings = tuple(getattr(view, "charged", ()) or ())
@@ -284,9 +302,9 @@ def _view_holder_lines(view: Any) -> list[str]:
     visible = list(holdings[:_HOLDER_TOOLTIP_LIMIT])
     for row in visible:
         name = str(getattr(row, "name", "") or "")
-        kind = getattr(row, "kind", None)
         weight = _format_load_value(getattr(row, "charged_weight", None))
-        suffix = f" ({kind})" if kind else ""
+        parenthetical = _holder_parenthetical(row)
+        suffix = f" ({parenthetical})" if parenthetical else ""
         lines.append(f"• {name}{suffix}: {weight}")
     remaining = len(holdings) - len(visible)
     if remaining > 0:

@@ -28,6 +28,7 @@ from sase.core.runner_slots import (
     capacity_gauge_cells,
     format_capacity_duration,
 )
+from sase.llm_provider.model_label import compact_model_token
 
 ReportFn = Callable[..., Any]
 
@@ -234,9 +235,14 @@ def _attention_text(view: Any) -> Panel | None:
         return None
     text = Text()
     for group in view.attention_groups:
-        for name in group.members:
+        models = tuple(getattr(group, "member_models", ()) or ())
+        roles = tuple(getattr(group, "member_roles", ()) or ())
+        for index, name in enumerate(group.members):
+            identity = models[index] if index < len(models) else None
+            role = roles[index] if index < len(roles) else None
             text.append("▱? ", style="yellow")
             text.append(name, style="bold yellow")
+            _append_model_token(text, identity, role)
             text.append(f"  {group.reason_label}\n", style="dim")
     for line in view.diagnostics:
         text.append(f"• {line}\n", style="yellow")
@@ -251,6 +257,7 @@ def _charged_table(view: Any) -> Panel:
     table = Table(show_header=True, header_style="bold", box=None, pad_edge=False)
     table.add_column("UNITS", justify="right")
     table.add_column("NAME", style="bold")
+    table.add_column("MODEL")
     table.add_column("KIND")
     table.add_column("RUNNING", justify="right")
     table.add_column("NOTE")
@@ -259,6 +266,7 @@ def _charged_table(view: Any) -> Panel:
         table.add_row(
             _fmt(row.charged_weight),
             row.name,
+            _row_model_cell(row),
             row.kind,
             format_capacity_duration(row.running_seconds),
             _holding_note(row),
@@ -274,6 +282,7 @@ def _charged_table(view: Any) -> Panel:
             "",
             "",
             "",
+            "",
         )
     return Panel(table, title=title, border_style="cyan")
 
@@ -285,6 +294,7 @@ def _queued_text(view: Any) -> Panel | Text:
     table = Table(show_header=True, header_style="bold", box=None, pad_edge=False)
     table.add_column("#", justify="right")
     table.add_column("NAME", style="bold")
+    table.add_column("MODEL")
     table.add_column("REQUESTS", justify="right")
     table.add_column("WAITING", justify="right")
     table.add_column("BLOCKER")
@@ -292,6 +302,7 @@ def _queued_text(view: Any) -> Panel | Text:
         table.add_row(
             f"#{row.queue_position}",
             row.name,
+            _row_model_cell(row),
             _fmt(row.requested_weight),
             format_capacity_duration(row.waiting_seconds),
             Text(row.blocker, style=_QUEUE_STYLES.get(row.tone, "yellow")),
@@ -308,6 +319,9 @@ def _zero_weight_text(view: Any) -> Text | None:
     for row in rows:
         text.append("▰0 ", style="dim")
         text.append(f"{row.name}", style="bold")
+        _append_model_token(
+            text, getattr(row, "model", None), getattr(row, "role", None)
+        )
         text.append(
             f"  {row.kind}  {format_capacity_duration(row.running_seconds)}  "
             f"{_holding_note(row)}\n",
@@ -316,6 +330,9 @@ def _zero_weight_text(view: Any) -> Text | None:
     for rider in riders:
         text.append("⇢  ", style="bold")
         text.append(rider.name, style="bold")
+        _append_model_token(
+            text, getattr(rider, "model", None), getattr(rider, "role", None)
+        )
         text.append(
             f"  rider  {format_capacity_duration(rider.running_seconds)}  "
             f"shares {rider.holder_name}'s claim\n",
@@ -368,6 +385,37 @@ def _diagnostics_panel(view: Any) -> Panel:
     if view.admission_blocked:
         text.append("admission blocked\n", style="bold red")
     return Panel(_rstrip_text(text), title="Diagnostics")
+
+
+def _row_model_cell(row: Any) -> Text:
+    """Return the MODEL cell for a charged, queued, zero-weight, or rider row."""
+    return _model_token_cell(getattr(row, "model", None), getattr(row, "role", None))
+
+
+def _model_token_cell(identity: Any | None, role: str | None) -> Text:
+    """Render a compact model token, or leave MODEL empty for a non-LLM role.
+
+    LLM rows with no usable model show a dim ``—``. Queued identities already
+    carry ``planned=True``, so the token uses recessive styling throughout.
+    """
+    if identity is not None:
+        return compact_model_token(
+            identity,
+            show_effort=True,
+            planned=bool(getattr(identity, "planned", False)),
+        )
+    if isinstance(role, str) and role:
+        return Text("")
+    return compact_model_token(None)
+
+
+def _append_model_token(text: Text, identity: Any | None, role: str | None) -> None:
+    """Append a leading-spaced MODEL token when the cell is non-empty."""
+    cell = _model_token_cell(identity, role)
+    if not cell.plain:
+        return
+    text.append("  ")
+    text.append_text(cell)
 
 
 def _holding_note(row: Any) -> str:

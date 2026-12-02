@@ -174,9 +174,20 @@ command shares the inspector's view: a headline of occupied units against the ef
 limit, a text gauge, a plain-English verdict, limit provenance, then tiered sections in
 this order — Needs attention (when accounting is invalid or unknown), Using capacity,
 Queued for capacity, Running at zero weight, live Not running groups, and a dim count of
-ignored inactive records. `sase agent load -j` prints the exact report (raw snapshot
-plus provenance and metadata). Every row below adds the stated amount to
-`occupied_capacity`, or nothing for the stated reason:
+ignored inactive records. The Using-capacity and Queued tables add a MODEL column
+immediately after NAME; KIND stays for compatibility. Zero-weight, rider, and Needs
+attention lines show the same token. MODEL follows the inspector's truth rules: monitors
+and gates never show an inherited model (KIND already names the role, so MODEL is
+empty), queued rows show the planned identity in recessive styling (admission may
+re-resolve the selection before the run starts), an LLM row with no usable model shows a
+dim `—`, and `@effort` appears only when the provider honours that level.
+`sase agent load -j` prints the exact report (raw snapshot plus provenance and
+metadata). Each `record_inputs` object includes the additive keys `model`,
+`llm_provider`, `reasoning_effort`, `model_alias`, and `model_advisory_severity` (all
+nullable). A named multi-step workflow's in-process retry fallback keeps showing the
+launch model until finalize; anonymous workflows reconcile the recorded identity at the
+retry invocation. Every row below adds the stated amount to `occupied_capacity`, or
+nothing for the stated reason:
 
 - **A default worker** adds `1.0`. It charges its own standalone claim at the default
   weight.

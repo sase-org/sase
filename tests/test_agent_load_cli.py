@@ -13,8 +13,10 @@ from sase.ace.tui.widgets._usage_indicator_palette import usage_rejected_style
 from sase.agents.cli_load import (
     handle_agents_load,
     _attention_text,
+    _charged_table,
     _diagnostics_panel,
     _gauge_text,
+    _queued_text,
     _render_load_view,
     _report_to_json_dict,
     _waiting_text,
@@ -23,6 +25,7 @@ from sase.agents.cli_load import (
 from sase.core.runner_slots import capacity_view
 from sase.core.local_machine import local_machine_label
 from tests._runner_slots_helpers import _live_unless_stopped, _record
+from tests.test_capacity_view_models import _model_record
 from tests.test_machine_capacity_report import _report_from_records
 
 
@@ -322,6 +325,130 @@ def test_cli_attention_zero_weight_and_waiting_keep_rich_spans() -> None:
     diag_body = diagnostics.renderable
     assert hasattr(diag_body, "spans")
     assert any("red" in str(span.style) for span in diag_body.spans)
+
+
+def test_cli_model_column_mixed_providers_monitor_queued_and_unknown() -> None:
+    records = [
+        _model_record(
+            "/worker-a",
+            model="opus",
+            provider="claude",
+            effort="xhigh",
+            name="worker-a",
+        ),
+        _model_record("/agy-a", model="kimi-k2.5", provider="agy", name="agy-a"),
+        _model_record(
+            "/verify-a",
+            model="sonnet",
+            provider="claude",
+            agent_session="verify-a",
+            agent_session_role="monitor",
+            monitor_id="verify-a-turn",
+            queue_weight=1.0,
+            name="verify-a",
+        ),
+        _record("/unknown-a", run_started=True, name="unknown-a"),
+        _model_record(
+            "/waiter",
+            model="grok-4.6",
+            provider="grok",
+            requested_at="2026-07-12T12:01:00Z",
+            wait_runners=2,
+            wait_priority=10,
+            queue_weight=1.0,
+            queue_weight_explicit=True,
+            name="waiter",
+        ),
+        _model_record(
+            "/zero",
+            model="gpt-6-astra",
+            provider="codex",
+            effort="xhigh",
+            queue_weight=0.0,
+            queue_weight_explicit=True,
+            name="zero",
+        ),
+        _model_record(
+            "/holder",
+            model="holder-m",
+            provider="codex",
+            agent_session="s1",
+            name="holder",
+        ),
+        _model_record(
+            "/rider",
+            model="rider-m",
+            provider="claude",
+            agent_session="s1",
+            name="rider",
+        ),
+    ]
+    view = capacity_view(_report_from_records(records, configured=8, override=None))
+    rendered = _render(view)
+    charged = _charged_table(view).renderable
+    queued = _queued_text(view)
+    assert charged.columns[2].header == "MODEL"
+    assert queued.renderable.columns[2].header == "MODEL"
+    assert "opus@xhigh" in rendered
+    assert "kimi-k2.5" in rendered
+    assert "grok-4.6" in rendered
+    assert "gpt-6-astra@xhigh" in rendered
+    assert "rider-m" in rendered
+    assert "—" in rendered
+    assert "sonnet" not in rendered
+    assert "verify monitor" in rendered
+    model_cells = [cell.plain for cell in charged.columns[2]._cells]
+    assert "opus@xhigh" in model_cells
+    assert "kimi-k2.5" in model_cells
+    assert "—" in model_cells
+    assert "" in model_cells
+    opus = next(
+        cell
+        for cell in charged.columns[2]._cells
+        if getattr(cell, "plain", "") == "opus@xhigh"
+    )
+    assert opus.spans
+    queued_models = [cell.plain for cell in queued.renderable.columns[2]._cells]
+    assert "grok-4.6" in queued_models
+    zero = _zero_weight_text(view)
+    assert zero is not None
+    assert "gpt-6-astra@xhigh" in zero.plain
+    assert "rider-m" in zero.plain
+
+
+def test_cli_json_flag_carries_additive_record_input_model_keys() -> None:
+    record = _model_record(
+        "/worker-a",
+        model="opus",
+        provider="claude",
+        effort="xhigh",
+        alias="large",
+    )
+    buffer = io.StringIO()
+    with redirect_stdout(buffer):
+        handle_agents_load(
+            argparse.Namespace(json=True, rescan=False),
+            report_fn=lambda force_rescan=False: _report_from_records([record]),
+        )
+    payload = json.loads(buffer.getvalue())
+    entry = next(
+        item for item in payload["record_inputs"] if item["artifact_dir"] == "/worker-a"
+    )
+    assert entry["model"] == "opus"
+    assert entry["llm_provider"] == "claude"
+    assert entry["reasoning_effort"] == "xhigh"
+    assert entry["model_alias"] == "large"
+    assert "model_advisory_severity" in entry
+
+
+def test_cli_attention_line_shows_member_model_token() -> None:
+    bad = _model_record("/bad", model="flagged-model", provider="claude", name="bad")
+    assert bad.agent_meta is not None
+    object.__setattr__(bad.agent_meta, "queue_weight_invalid", True)
+    view = capacity_view(_report_from_records([bad]))
+    attention = _attention_text(view)
+    assert attention is not None
+    assert "flagged-model" in attention.renderable.plain
 
 
 def test_cli_blocked_gauge_styles_known_used_as_rejected() -> None:

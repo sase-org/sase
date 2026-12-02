@@ -26,6 +26,8 @@ from sase.config.runner_limit_override import (
     TemporaryRunnerLimitOverride,
 )
 from sase.core.runner_slots import capacity_view
+from tests._runner_slots_helpers import _record
+from tests.test_capacity_view_models import _model_record
 from tests.test_machine_capacity_report import (
     _report_from_records,
     _screenshot_records,
@@ -266,6 +268,39 @@ def test_tooltip_lists_holders_with_weights_and_kinds() -> None:
     assert "• 0xe--mon-1 (monitor): 1" in tooltip
     assert "• research.3r.cdx: 0.25" in tooltip
     assert ",l opens the capacity inspector" in tooltip
+
+
+def test_report_tooltip_uses_model_slug_role_and_kind_fallback() -> None:
+    records = [
+        _model_record(
+            "/worker-a",
+            model="opus",
+            provider="claude",
+            effort="xhigh",
+            name="worker-a",
+        ),
+        _model_record(
+            "/verify-a",
+            model="sonnet",
+            provider="claude",
+            agent_session="verify-a",
+            agent_session_role="monitor",
+            monitor_id="verify-a-turn",
+            queue_weight=1.0,
+            name="verify-a",
+        ),
+        _record("/unknown-a", run_started=True, name="unknown-a"),
+    ]
+    tooltip = _agent_load_tooltip(
+        8.0,
+        3.0,
+        source="authoritative",
+        report=_report_from_records(records),
+    )
+    assert "• worker-a (opus@xhigh): 1" in tooltip
+    assert "• verify-a (verify monitor): 1" in tooltip
+    assert "• unknown-a (worker): 1" in tooltip
+    assert "sonnet" not in tooltip
 
 
 def test_report_tooltip_puts_verdict_first_and_splits_zero_weight_claims() -> None:

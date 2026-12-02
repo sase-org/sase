@@ -654,7 +654,7 @@ Options:
 usage: sase agent load [-h] [-j] [-r]
 ```
 
-Show this machine's runner capacity the way admission sees it: a verdict and gauge, who is using capacity, who is queued and why, live agents holding nothing, and inactive records counted rather than listed. Reads the same scan cache and Rust snapshot admission uses; display reads never take the admission lock. Exit 0 always: an invalid snapshot reads as blocked, never as free capacity.
+Show this machine's runner capacity the way admission sees it: a verdict and gauge, who is using capacity, who is queued and why, live agents holding nothing, and inactive records counted rather than listed. The Using-capacity and Queued tables add a MODEL column after NAME (provider-colored slug with honoured @effort; dim — when unknown; empty for monitors and gates). -j JSON is additive: each record_inputs object includes model, llm_provider, reasoning_effort, model_alias, and model_advisory_severity. Reads the same scan cache and Rust snapshot admission uses; display reads never take the admission lock. Exit 0 always: an invalid snapshot reads as blocked, never as free capacity.
 
 Options:
 
