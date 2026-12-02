@@ -12,7 +12,7 @@ import pytest
 from sase.llm_provider._subprocess_agy_stream import stream_and_parse_agy_json_output
 
 
-def _run_stream_lines(
+def run_stream_lines(
     lines: list[str],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -45,7 +45,7 @@ def _run_stream_lines(
     return result.content, result.stderr, result.return_code, result.usage or {}
 
 
-def _step_usage(
+def step_usage(
     input_tokens: int = 7,
     output_tokens: int = 3,
     cache_read_tokens: int = 2,
@@ -57,7 +57,7 @@ def _step_usage(
     }
 
 
-def _agent_response_line(
+def agent_response_line(
     *,
     text: str,
     state: str = "DONE",
@@ -78,7 +78,7 @@ def _agent_response_line(
     return json.dumps(payload)
 
 
-def _result_line(
+def result_line(
     *,
     response: str = "done",
     status: str = "SUCCESS",
@@ -100,11 +100,11 @@ def _result_line(
     return json.dumps(payload)
 
 
-def _read_usage_artifact(tmp_path: Path) -> dict[str, int]:
+def read_usage_artifact(tmp_path: Path) -> dict[str, int]:
     return json.loads((tmp_path / "artifacts" / "usage.json").read_text())
 
 
-def _writer_error_reasons(tmp_path: Path) -> list[str]:
+def writer_error_reasons(tmp_path: Path) -> list[str]:
     path = tmp_path / "artifacts" / "tool_calls_writer_errors.jsonl"
     if not path.is_file():
         return []
@@ -113,7 +113,7 @@ def _writer_error_reasons(tmp_path: Path) -> list[str]:
     ]
 
 
-def _cycle_usage(
+def cycle_usage(
     input_tokens: int, output_tokens: int, cache_read: int = 0
 ) -> dict[str, int]:
     return {
@@ -122,3 +122,13 @@ def _cycle_usage(
         "cache_creation_input_tokens": 0,
         "cache_read_input_tokens": cache_read,
     }
+
+
+# Backward-compatible aliases for the previous private names.
+_run_stream_lines = run_stream_lines
+_step_usage = step_usage
+_agent_response_line = agent_response_line
+_result_line = result_line
+_read_usage_artifact = read_usage_artifact
+_writer_error_reasons = writer_error_reasons
+_cycle_usage = cycle_usage
