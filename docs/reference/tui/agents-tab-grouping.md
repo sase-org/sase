@@ -311,6 +311,14 @@ to the agent's Agents-tab row, expanding the collapsed clan, tribe panel, or sta
 group that hides it. Press `y` to copy the exact JSON printed by `sase agent load -j`. A
 new capacity report refreshes the open inspector automatically.
 
+Agent rows use one **Model/Role** column in place of the repeated kind label. LLM rows
+show their recorded model in its provider color, with `@effort` only when that provider
+honours the level; narrow layouts omit effort on every row. Verify and wait monitors and
+gates show their role and never show inherited model metadata. Queued models are planned
+and may change before admission. A dim `—` means the model is unknown. The detail strip
+keeps the full recorded provider, model, effort, and alias; holder details also list
+rider models.
+
 An optional status strip follows in the form
 `[S stopped · T starting · R running · W waiting · F failed · U unread · D done]`, with
 numeric counts in place of the letters and zero-count metrics omitted. These buckets

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from sase.config.runner_limit_override import (
     EffectiveRunnerLimitSnapshot,
     TemporaryRunnerLimitOverride,
 )
+from sase.core.runner_slots import MachineCapacityRecordInputs
 from tests._runner_slots_helpers import _record
 from tests.test_machine_capacity_report import (
     _report_from_records,
@@ -35,6 +37,14 @@ def busy_report():
             run_started_at=_started(3 * 3600 + 12 * 60),
             name="sase-1oa.4",
             queue_weight=2.0,
+            queue_weight_explicit=True,
+        ),
+        _record(
+            "/fractional-holder",
+            run_started=True,
+            run_started_at=_started(11 * 60),
+            name="sase-fractional.1",
+            queue_weight=0.25,
             queue_weight_explicit=True,
         ),
         *[
@@ -150,6 +160,75 @@ def busy_report():
             captured_at=NOW,
         ),
     )
+    return _with_visual_model_facts(report)
+
+
+def _with_visual_model_facts(report):
+    """Add deterministic mixed-provider identities to inspector goldens."""
+    models = {
+        "/holder-heavy": ("gpt-6-astra", "codex", "xhigh", "large", None),
+        "/fractional-holder": ("opus", "claude", "xhigh", None, None),
+        "/worker-1": ("opus", "claude", "xhigh", None, None),
+        "/worker-2": ("grok-4.6", "grok", "high", "large", None),
+        "/worker-3": ("gemini-3.8-flash-high", "agy", None, None, None),
+        "/worker-4": (
+            "muse-spark-1.3-contributor",
+            "muse",
+            "xhigh",
+            "large",
+            "warning",
+        ),
+        "/queue-1": ("gpt-6.1-sol", "codex", "xhigh", None, None),
+        "/queue-2": ("sonnet", "claude", "xhigh", None, None),
+        # This copied launch identity is intentionally suppressed by its role.
+        "/verify-monitor": ("opus", "claude", "xhigh", "large", None),
+        "/verify-rider": (
+            "muse-spark-1.3-contributor",
+            "muse",
+            "xhigh",
+            "large",
+            "warning",
+        ),
+        "/waiting-1": ("grok-4.6", "grok", "high", None, None),
+    }
+    record_inputs = []
+    present = set()
+    for record_input in report.record_inputs:
+        facts = models.get(record_input.artifact_dir)
+        if facts is None:
+            record_inputs.append(record_input)
+            continue
+        present.add(record_input.artifact_dir)
+        model, provider, effort, alias, severity = facts
+        record_inputs.append(
+            replace(
+                record_input,
+                model=model,
+                llm_provider=provider,
+                reasoning_effort=effort,
+                model_alias=alias,
+                model_advisory_severity=severity,
+            )
+        )
+    if "/verify-rider" not in present:
+        model, provider, effort, alias, severity = models["/verify-rider"]
+        record_inputs.append(
+            MachineCapacityRecordInputs(
+                artifact_dir="/verify-rider",
+                turn_kind=None,
+                turn_role=None,
+                monitor_id=None,
+                slot_requested_at=None,
+                authored_queue_capacity=None,
+                run_started_at=_started(9 * 60),
+                model=model,
+                llm_provider=provider,
+                reasoning_effort=effort,
+                model_alias=alias,
+                model_advisory_severity=severity,
+            )
+        )
+    object.__setattr__(report, "record_inputs", tuple(record_inputs))
     return report
 
 

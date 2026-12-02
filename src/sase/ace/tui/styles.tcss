@@ -11320,6 +11320,10 @@ CapacityInspectorModal #capacity-inspector-options {
     scrollbar-gutter: stable;
 }
 
+CapacityInspectorModal #capacity-inspector-options > .option-list--option-highlighted {
+    background: #0062FF 30%;
+}
+
 CapacityInspectorModal #capacity-inspector-detail {
     height: auto;
     min-height: 4;

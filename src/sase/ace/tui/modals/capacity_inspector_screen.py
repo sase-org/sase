@@ -347,6 +347,7 @@ class CapacityInspectorModal(
             self._view,
             expanded_groups=self._expanded_groups,
             width=self._option_width(),
+            dark=self._current_dark_theme(),
         )
         self._option_actions = actions
         self._option_positions = positions

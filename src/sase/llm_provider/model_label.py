@@ -273,7 +273,9 @@ def compact_model_token(
     if getattr(identity, "advisory_severity", None) == "warning":
         from sase.llm_provider.registry import model_advisory_color
 
-        text.append(" ⚠", style=f"bold {model_advisory_color('warning')}")
+        warning_color = model_advisory_color("warning")
+        warning_style = f"dim {warning_color}" if planned else f"bold {warning_color}"
+        text.append(" ⚠", style=warning_style)
     return text
 
 

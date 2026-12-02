@@ -300,9 +300,8 @@ def test_valid_empty_charged_still_shows_all_free() -> None:
 def test_busy_facts_count_includes_riders() -> None:
     modal = CapacityInspectorModal(busy_report(), running_nodes=9)
 
-    assert "9 running · 7 charged · 2 at 0" in modal._facts_text().plain
+    assert "9 running · 8 charged · 2 at 0" in modal._facts_text().plain
     options = "\n".join(_option_text(option) for option in modal._build_options())
-    assert "inherited" in options
     assert "+1 rider" in options
 
 
@@ -388,7 +387,7 @@ async def test_narrow_busy_header_keeps_facts_and_queue_visible() -> None:
         )
         assert "updated" in headline
         assert "9 running" in facts
-        assert "7 charged" in facts
+        assert "8 charged" in facts
         assert "2 at 0" in facts
         assert "QUEUED" in options
         detail = modal.query_one("#capacity-inspector-detail", Static)

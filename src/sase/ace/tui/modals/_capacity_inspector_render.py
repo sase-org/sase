@@ -13,11 +13,13 @@ from sase.core.runner_slots import (
     capacity_gauge_cells,
     format_capacity_duration,
 )
-from sase.llm_provider.model_label import middle_truncate
+from sase.llm_provider.model_label import middle_truncate, recorded_model_value_text
 from sase.ace.tui.widgets._usage_indicator_palette import (
     usage_percent_color,
     usage_rejected_style,
 )
+
+from ._capacity_inspector_columns import CapacityColumnPlan
 
 
 def format_capacity_number(value: float) -> str:
@@ -193,53 +195,40 @@ def render_section_header(label: str, summary: str, *, width: int) -> Text:
 
 def render_capacity_row(
     *,
+    plan: CapacityColumnPlan,
     mark: str,
     name: str,
-    kind: str = "",
+    model_role: Text,
     note: str = "",
     age: str = "",
-    width: int,
     mark_style: str = "bold",
     name_style: str = "bold",
     note_style: str = "dim",
 ) -> Text:
-    """Render one row at the wide or narrow column breakpoint."""
-    width = max(20, int(width))
-    wide = width >= 96
-    mark_width = 4
-    kind_width = 16 if wide else 0
-    name_cap = 40 if wide else 28
-    age_width = 8 if age else 0
-    sep_after_mark = 1
-    sep_after_name = 2
-    sep_after_kind = 2 if wide else 0
-    sep_before_age = 1 if age_width else 0
-    overhead = (
-        mark_width
-        + sep_after_mark
-        + sep_after_name
-        + kind_width
-        + sep_after_kind
-        + sep_before_age
-        + age_width
+    """Render one row, bounding each segment while preserving its style."""
+    text = Text()
+    mark_text = _fit_text(Text(mark, style=mark_style), plan.mark_width)
+    text.append_text(mark_text)
+    text.append(" " * max(0, plan.mark_width - cell_len(mark_text.plain)))
+    text.append(" ")
+    name_text = middle_truncate(name, plan.name_width)
+    text.append(
+        name_text + " " * max(0, plan.name_width - cell_len(name_text)),
+        style=name_style,
     )
-    name_width = min(name_cap, max(8, width - overhead))
-    note_width = max(0, width - overhead - name_width)
-    name_text = _pad_cells(middle_truncate(name, name_width), name_width)
-    note_text = _take_cells(note, note_width)
-    kind_text = _pad_cells(_take_cells(kind, kind_width), kind_width)
-    text = Text(_pad_cells(mark, mark_width), style=mark_style)
-    text.append(" " + name_text, style=name_style)
-    if wide:
-        text.append("  " + kind_text, style="cyan")
-    if note_width:
-        text.append("  " + _pad_cells(note_text, note_width), style=note_style)
-    if age_width:
-        used = cell_len(text.plain)
-        padding = max(sep_before_age, width - used - age_width)
-        text.append(" " * padding + _pad_cells_left(age, age_width), style="dim")
-    if cell_len(text.plain) > width:
-        text = Text(_take_cells(text.plain, width), style=mark_style)
+    text.append("  ")
+    text.append_text(_fit_text(model_role, plan.model_width))
+    text.append(" " * max(0, plan.model_width - cell_len(model_role.plain)))
+    text.append("  ")
+    note_text = _truncate_with_ellipsis(note, plan.note_width)
+    text.append(
+        note_text + " " * max(0, plan.note_width - cell_len(note_text)),
+        style=note_style,
+    )
+    if plan.age_width:
+        text.append(" ")
+        bounded_age = _truncate_with_ellipsis(age, plan.age_width)
+        text.append(_pad_cells_left(bounded_age, plan.age_width), style="dim")
     return text
 
 
@@ -278,7 +267,12 @@ def render_detail(
         project = _project_label(
             str(getattr(row, "project_key", "") or ""), snapshot=snapshot
         )
-        first = " · ".join(part for part in (row.name, row.kind, project) if part)
+        role = getattr(row, "role", None)
+        first = _detail_first(
+            (row.name, role or row.kind, project),
+            getattr(row, "model", None),
+            role=role,
+        )
         weight = format_capacity_number(row.charged_weight)
         source = {
             "default": "default weight",
@@ -292,11 +286,16 @@ def render_detail(
         second = f"charges {weight} {'unit' if row.charged_weight == 1 else 'units'} ({source}) · running {running}"
         if since:
             second += f", since {since}"
+        if role:
+            second += " · no model — this turn runs a command"
         third = (
             "shared with " + ", ".join(row.rider_names)
             if row.rider_names
             else "claim held alone"
         )
+        rider_models = _rider_model_labels(view, row.artifact_dir)
+        if rider_models:
+            third += " · rider models: " + ", ".join(rider_models)
         if row.authored_budget is not None:
             third += f" · launched with %queue(capacity={row.authored_budget})"
         third += " · Enter jumps to this agent"
@@ -305,27 +304,55 @@ def render_detail(
         project = _project_label(
             str(getattr(row, "project_key", "") or ""), snapshot=snapshot
         )
-        first = " · ".join(part for part in (row.name, "rider", project) if part)
+        role = getattr(row, "role", None)
+        first = _detail_first(
+            (row.name, "rider", project),
+            getattr(row, "model", None),
+            role=role,
+        )
         second = f"rides the claim charged through {row.holder_name}"
-        third = "Serial session members share one claim · Enter jumps to this agent"
+        third = (
+            "no model — this turn runs a command · " if role else ""
+        ) + "Serial session members share one claim · Enter jumps to this agent"
         return _three_lines(first, second, third)
     if target_kind == "queued" and row is not None:
         project = _project_label(
             str(getattr(row, "project_key", "") or ""), snapshot=snapshot
         )
-        first = " · ".join(part for part in (row.name, project) if part)
+        role = getattr(row, "role", None)
+        first = _detail_first(
+            (row.name, project),
+            getattr(row, "model", None),
+            role=role,
+            planned=True,
+        )
         waiting = format_capacity_duration(row.waiting_seconds)
         second = (
             f"queue #{row.queue_position} · requests "
             f"{format_capacity_number(row.requested_weight)} · waiting {waiting}"
         )
         blockers = "; ".join(row.blockers) if row.blockers else row.blocker
-        return _three_lines(first, second, f"{blockers} · Enter jumps to this agent")
+        third = blockers
+        if role:
+            third += " · no model — this turn runs a command"
+        elif getattr(row, "model", None) is not None:
+            third += "; selection may change before admission"
+        else:
+            third += " · model unknown"
+        return _three_lines(first, second, f"{third} · Enter jumps to this agent")
     if group is not None:
         first = str(getattr(group, "reason_label", "Capacity group"))
         second = str(getattr(group, "explanation", ""))
         if target_kind == "member" and row is not None:
-            third = f"{row.name} · Enter jumps to this agent"
+            role = getattr(row, "role", None)
+            first = _detail_first(
+                (str(getattr(group, "reason_label", "Member")), row.name),
+                getattr(row, "model", None),
+                role=role,
+            )
+            third = (
+                "no model — this turn runs a command · " if role else ""
+            ) + "Enter jumps to this agent"
         elif group.reason_code in {"not_live", "done", "not_agent_record"}:
             third = "Enter or l expands · h folds this group"
         else:
@@ -334,11 +361,71 @@ def render_detail(
     return Text("This row has no additional detail.", style="dim")
 
 
-def _three_lines(first: str, second: str, third: str) -> Text:
-    text = Text(first, style="bold")
+def _three_lines(first: str | Text, second: str, third: str) -> Text:
+    text = Text()
+    if isinstance(first, Text):
+        text.append_text(first)
+    else:
+        text.append(first, style="bold")
     text.append("\n" + second, style="dim")
     text.append("\n" + third, style="dim")
     return text
+
+
+def _detail_first(
+    parts: tuple[str, ...],
+    model: Any | None,
+    *,
+    role: str | None = None,
+    planned: bool = False,
+) -> Text:
+    """Build a detail heading from the row's recorded model or role facts."""
+    text = Text(" · ".join(part for part in parts if part), style="bold")
+    if role:
+        return text
+    if model is None:
+        detail = Text("model unknown", style="dim")
+    else:
+        detail = recorded_model_value_text(
+            getattr(model, "model", None),
+            getattr(model, "provider", None),
+            getattr(model, "effort", None),
+            getattr(model, "alias", None),
+            getattr(model, "advisory_severity", None),
+        )
+        if detail is None:
+            detail = Text("model unknown", style="dim")
+        elif planned:
+            planned_detail = Text("planned ", style="dim")
+            planned_detail.append_text(detail)
+            detail = planned_detail
+    text.append(" · ")
+    text.append_text(detail)
+    return text
+
+
+def _rider_model_labels(view: Any, holder_artifact_dir: str) -> list[str]:
+    labels: list[str] = []
+    for rider in getattr(view, "riders", ()):
+        if getattr(rider, "holder_artifact_dir", "") != holder_artifact_dir:
+            continue
+        role = getattr(rider, "role", None)
+        model = getattr(rider, "model", None)
+        if role:
+            label = role
+        elif model is None:
+            label = "model unknown"
+        else:
+            value = recorded_model_value_text(
+                getattr(model, "model", None),
+                getattr(model, "provider", None),
+                getattr(model, "effort", None),
+                getattr(model, "alias", None),
+                getattr(model, "advisory_severity", None),
+            )
+            label = "model unknown" if value is None else value.plain
+        labels.append(f"{rider.name} ({label})")
+    return labels
 
 
 def _project_label(project_key: str, snapshot: Any | None = None) -> str:
@@ -374,20 +461,49 @@ def _override_age(seconds: float) -> str:
     return format_capacity_duration(seconds)
 
 
-def _take_cells(value: str, width: int, *, from_end: bool = False) -> str:
+def _fit_text(value: Text, width: int) -> Text:
+    """Fit a Rich segment to *width* cells without flattening its spans."""
     if width <= 0:
-        return ""
-    result = ""
-    iterable = reversed(value) if from_end else iter(value)
-    for char in iterable:
-        if cell_len(result) + cell_len(char) > width:
+        return Text()
+    if cell_len(value.plain) <= width:
+        return value.copy()
+    if width == 1:
+        style = value.get_style_at_offset(0) if value.plain else None
+        return Text("…", style=style)
+
+    result = Text()
+    used = 0
+    last_style = None
+    for index, char in enumerate(value.plain):
+        char_width = cell_len(char)
+        if used + char_width > width - 1:
             break
-        result = f"{char}{result}" if from_end else f"{result}{char}"
+        last_style = value.get_style_at_offset(index)
+        result.append(char, style=last_style)
+        used += char_width
+    result.append("…", style=last_style)
     return result
 
 
-def _pad_cells(value: str, width: int) -> str:
-    return value + " " * max(0, width - cell_len(value))
+def _take_cells(value: str, width: int) -> str:
+    if width <= 0:
+        return ""
+    result = ""
+    for char in value:
+        if cell_len(result) + cell_len(char) > width:
+            break
+        result += char
+    return result
+
+
+def _truncate_with_ellipsis(value: str, width: int) -> str:
+    if width <= 0:
+        return ""
+    if cell_len(value) <= width:
+        return value
+    if width == 1:
+        return "…"
+    return _take_cells(value, width - 1) + "…"
 
 
 def _pad_cells_left(value: str, width: int) -> str:

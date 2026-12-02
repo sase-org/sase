@@ -16,6 +16,11 @@ from ._capacity_inspector_render import (
     render_capacity_row,
     render_section_header,
 )
+from ._capacity_inspector_columns import (
+    CapacityColumnPlan,
+    build_capacity_column_plan,
+    model_role_cell,
+)
 from ._capacity_inspector_shared import OptionAction
 
 
@@ -23,6 +28,8 @@ from ._capacity_inspector_shared import OptionAction
 class _GroupMember:
     name: str
     artifact_dir: str
+    model: Any | None = None
+    role: str | None = None
 
 
 def build_capacity_options(
@@ -30,6 +37,7 @@ def build_capacity_options(
     *,
     expanded_groups: set[str],
     width: int,
+    dark: bool = True,
 ) -> tuple[
     list[Option],
     dict[str, OptionAction],
@@ -54,6 +62,8 @@ def build_capacity_options(
         _add_disabled(options, "This sase-core build reports totals only.")
         return options, option_actions, option_positions, section_option_ids
 
+    plan = build_capacity_column_plan(view, width)
+
     attention_count = sum(group.count for group in view.attention_groups)
     if attention_count or view.diagnostics:
         _add_header(
@@ -63,12 +73,15 @@ def build_capacity_options(
             width,
         )
         for group in view.attention_groups:
-            for name, artifact_dir in zip(
-                group.members,
-                group.member_artifact_dirs,
-                strict=False,
+            for index, (name, artifact_dir) in enumerate(
+                zip(group.members, group.member_artifact_dirs, strict=False)
             ):
-                member = _GroupMember(name, artifact_dir)
+                member = _GroupMember(
+                    name,
+                    artifact_dir,
+                    _member_value(group, "member_models", index),
+                    _member_value(group, "member_roles", index),
+                )
                 _add_agent(
                     options,
                     option_actions,
@@ -81,9 +94,9 @@ def build_capacity_options(
                     group=group,
                     mark="▱?",
                     name=name,
-                    kind="attention",
                     note=group.reason_label,
-                    width=width,
+                    plan=plan,
+                    dark=dark,
                     mark_style="yellow",
                     name_style="yellow",
                 )
@@ -101,15 +114,17 @@ def build_capacity_options(
         _add_disabled(options, empty_charged_message(view))
     for row in charged:
         note_parts = []
+        if row.rider_names:
+            noun = "rider" if len(row.rider_names) == 1 else "riders"
+            note_parts.append(f"+{len(row.rider_names)} {noun}")
         if row.weight_source == "explicit":
             note_parts.append("explicit weight")
         elif row.weight_source == "inherited":
             note_parts.append("inherited")
         if row.authored_budget is not None:
             note_parts.append(f"budget {row.authored_budget}")
-        if row.rider_names:
-            noun = "rider" if len(row.rider_names) == 1 else "riders"
-            note_parts.append(f"+{len(row.rider_names)} {noun}")
+        if row.kind == "parallel member":
+            note_parts.insert(0, "parallel")
         _add_agent(
             options,
             option_actions,
@@ -121,10 +136,10 @@ def build_capacity_options(
             detail_kind="holder",
             mark=f"▰{format_capacity_number(row.charged_weight)}",
             name=row.name,
-            kind=row.kind,
             note=" · ".join(note_parts),
             age=format_capacity_duration(row.running_seconds),
-            width=width,
+            plan=plan,
+            dark=dark,
         )
 
     _add_header(options, "Queued", f"{len(view.queued)} waiting", width)
@@ -150,10 +165,10 @@ def build_capacity_options(
             detail_kind="queued",
             mark=f"#{row.queue_position}",
             name=row.name,
-            kind="waiter",
             note=row.blocker,
             age=format_capacity_duration(row.waiting_seconds),
-            width=width,
+            plan=plan,
+            dark=dark,
             mark_style=tone_styles.get(row.tone, "yellow"),
             note_style=tone_styles.get(row.tone, "yellow"),
         )
@@ -179,10 +194,10 @@ def build_capacity_options(
                 detail_kind="zero",
                 mark="▰0",
                 name=row.name,
-                kind=row.kind,
                 note="explicit zero weight",
                 age=format_capacity_duration(row.running_seconds),
-                width=width,
+                plan=plan,
+                dark=dark,
                 mark_style="dim",
             )
         for row in riders:
@@ -197,10 +212,10 @@ def build_capacity_options(
                 detail_kind="rider",
                 mark="⇢",
                 name=row.name,
-                kind="rider",
                 note=f"shares {row.holder_name}'s claim",
                 age=format_capacity_duration(row.running_seconds),
-                width=width,
+                plan=plan,
+                dark=dark,
             )
 
     waiting_groups = tuple(view.waiting_groups)
@@ -222,7 +237,8 @@ def build_capacity_options(
                 section_option_ids,
                 group,
                 expanded_groups=expanded_groups,
-                width=width,
+                plan=plan,
+                dark=dark,
             )
     return options, option_actions, option_positions, section_option_ids
 
@@ -262,9 +278,9 @@ def _add_agent(
     detail_kind: str,
     mark: str,
     name: str,
-    kind: str,
     note: str,
-    width: int,
+    plan: CapacityColumnPlan,
+    dark: bool,
     age: str = "",
     mark_style: str = "bold",
     name_style: str = "bold",
@@ -273,12 +289,18 @@ def _add_agent(
     group_code: str | None = None,
 ) -> None:
     prompt = render_capacity_row(
+        plan=plan,
         mark=mark,
         name=name,
-        kind=kind,
+        model_role=model_role_cell(
+            getattr(row, "model", None),
+            getattr(row, "role", None),
+            plan=plan,
+            dark=dark,
+            queued=detail_kind == "queued",
+        ),
         note=note,
         age=age,
-        width=width,
         mark_style=mark_style,
         name_style=name_style,
         note_style=note_style,
@@ -304,17 +326,18 @@ def _add_group(
     group: Any,
     *,
     expanded_groups: set[str],
-    width: int,
+    plan: CapacityColumnPlan,
+    dark: bool,
 ) -> None:
     expanded = group.reason_code in expanded_groups
     preview = ", ".join(group.members)
     option_id = f"group:{group.reason_code}"
     prompt = render_capacity_row(
+        plan=plan,
         mark="▾" if expanded else "▸",
         name=f"{group.count} {group.reason_label}",
-        kind="",
+        model_role=Text(),
         note=preview,
-        width=width,
         mark_style="dim" if group.tier == "inactive" else "bold",
         name_style="dim" if group.tier == "inactive" else "bold",
     )
@@ -330,12 +353,15 @@ def _add_group(
     )
     if not expanded:
         return
-    for name, artifact_dir in zip(
-        group.members,
-        group.member_artifact_dirs,
-        strict=False,
+    for index, (name, artifact_dir) in enumerate(
+        zip(group.members, group.member_artifact_dirs, strict=False)
     ):
-        member = _GroupMember(name, artifact_dir)
+        member = _GroupMember(
+            name,
+            artifact_dir,
+            _member_value(group, "member_models", index),
+            _member_value(group, "member_roles", index),
+        )
         _add_agent(
             options,
             option_actions,
@@ -347,14 +373,19 @@ def _add_group(
             detail_kind="member",
             mark="↳",
             name=name,
-            kind="",
             note="",
-            width=width,
+            plan=plan,
+            dark=dark,
             mark_style="dim" if group.tier == "inactive" else "",
             name_style="dim" if group.tier == "inactive" else "bold",
             group=group,
             group_code=group.reason_code,
         )
+
+
+def _member_value(group: Any, field: str, index: int) -> Any:
+    values = getattr(group, field, ())
+    return values[index] if index < len(values) else None
 
 
 __all__ = ["build_capacity_options"]

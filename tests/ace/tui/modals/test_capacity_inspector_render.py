@@ -5,7 +5,9 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from rich.cells import cell_len
+from rich.text import Text
 
+from sase.ace.tui.modals._capacity_inspector_columns import CapacityColumnPlan
 from sase.ace.tui.modals._capacity_inspector_render import (
     empty_charged_message,
     middle_truncate,
@@ -29,6 +31,22 @@ from tests.test_machine_capacity_report import (
 )
 
 
+def _plan(width: int, *, mark_width: int = 4) -> CapacityColumnPlan:
+    age_width = 8
+    name_width = 24 if width >= 96 else 18
+    model_width = 18 if width >= 96 else 14
+    note_width = max(0, width - mark_width - 6 - age_width - name_width - model_width)
+    return CapacityColumnPlan(
+        width=width,
+        mark_width=mark_width,
+        name_width=name_width,
+        model_width=model_width,
+        note_width=note_width,
+        age_width=age_width,
+        show_effort=width >= 96,
+    )
+
+
 def test_middle_truncation_preserves_name_head_and_tail_by_cell_width() -> None:
     value = "bob-cli-an.6.6.6.5.6.5.5.6.6.6.6.6.land"
     rendered = middle_truncate(value, 24)
@@ -38,28 +56,30 @@ def test_middle_truncation_preserves_name_head_and_tail_by_cell_width() -> None:
     assert "…" in rendered
 
 
-def test_capacity_row_drops_kind_at_narrow_breakpoint() -> None:
+def test_capacity_row_keeps_model_role_column_at_every_width() -> None:
+    model_role = Text("opus@xhigh", style="green")
     wide = render_capacity_row(
+        plan=_plan(110),
         mark="▰2",
         name="alpha-with-a-long-name",
-        kind="worker-kind",
+        model_role=model_role,
         note="explicit weight",
         age="3h12m",
-        width=110,
     )
     narrow = render_capacity_row(
+        plan=_plan(80),
         mark="▰2",
         name="alpha-with-a-long-name",
-        kind="worker-kind",
+        model_role=Text("opus", style="green"),
         note="explicit weight",
         age="3h12m",
-        width=80,
     )
 
-    assert "worker-kind" in wide.plain
-    assert "worker-kind" not in narrow.plain
+    assert "opus@xhigh" in wide.plain
+    assert "opus" in narrow.plain
     assert "explicit weight" in narrow.plain
-    assert len(narrow.plain) <= 80
+    assert cell_len(wide.plain) == 110
+    assert cell_len(narrow.plain) == 80
 
 
 def test_gauge_highlight_colors_the_selected_owner_span() -> None:
@@ -88,21 +108,22 @@ def test_section_header_fills_rule_and_right_aligns_summary() -> None:
 
 
 def test_capacity_rows_align_kind_and_age_across_name_lengths() -> None:
+    plan = _plan(110)
     short = render_capacity_row(
+        plan=plan,
         mark="▰1",
         name="short",
-        kind="worker-kind",
+        model_role=Text("worker-kind", style="cyan"),
         note="n",
         age="3h12m",
-        width=110,
     )
     long = render_capacity_row(
+        plan=plan,
         mark="▰1",
         name="much-longer-worker-name",
-        kind="worker-kind",
+        model_role=Text("worker-kind", style="cyan"),
         note="explicit weight",
         age="50m",
-        width=110,
     )
 
     assert short.plain.index("worker-kind") == long.plain.index("worker-kind")
@@ -112,23 +133,24 @@ def test_capacity_rows_align_kind_and_age_across_name_lengths() -> None:
     assert long.plain.endswith("50m")
     assert short.plain.index("worker-kind") > short.plain.index("short") + len("short")
 
+    narrow_plan = _plan(80)
     narrow_short = render_capacity_row(
+        plan=narrow_plan,
         mark="▰1",
         name="short",
-        kind="worker-kind",
+        model_role=Text("worker-kind", style="cyan"),
         note="explicit weight",
         age="3h12m",
-        width=80,
     )
     narrow_long = render_capacity_row(
+        plan=narrow_plan,
         mark="▰1",
         name="much-longer-worker-name",
-        kind="worker-kind",
+        model_role=Text("worker-kind", style="cyan"),
         note="explicit weight",
         age="50m",
-        width=80,
     )
-    assert "worker-kind" not in narrow_short.plain
+    assert "worker-kind" in narrow_short.plain
     assert cell_len(narrow_short.plain) == 80
     assert cell_len(narrow_long.plain) == 80
     assert narrow_short.plain.endswith("3h12m")
@@ -137,17 +159,18 @@ def test_capacity_rows_align_kind_and_age_across_name_lengths() -> None:
 
 def test_capacity_row_fits_unicode_cell_widths() -> None:
     rendered = render_capacity_row(
+        plan=_plan(110),
         mark="▰2",
         name="α" * 24,
-        kind="worker",
+        model_role=Text("worker", style="cyan"),
         note="inherited",
         age="18m",
-        width=110,
     )
 
     assert cell_len(rendered.plain) <= 110
     assert "worker" in rendered.plain
     assert rendered.plain.endswith("18m")
+    assert any("cyan" in str(span.style) for span in rendered.spans)
 
 
 def test_busy_facts_count_zero_weight_claims_and_riders() -> None:
@@ -155,8 +178,8 @@ def test_busy_facts_count_zero_weight_claims_and_riders() -> None:
     facts = render_facts(view)
     wrapped = render_facts(view, width=40)
 
-    assert "9 running · 7 charged · 2 at 0" in facts.plain
-    assert "9 running · 7 charged · 2 at 0" in wrapped.plain
+    assert "9 running · 8 charged · 2 at 0" in facts.plain
+    assert "9 running · 8 charged · 2 at 0" in wrapped.plain
     assert "\n" in wrapped.plain
 
 
