@@ -309,7 +309,7 @@ def render_detail(
         )
         role = getattr(row, "role", None)
         first = _detail_first(
-            (row.name, "rider", project),
+            (row.name, "rider", role or "", project),
             getattr(row, "model", None),
             role=role,
         )
@@ -324,7 +324,7 @@ def render_detail(
         )
         role = getattr(row, "role", None)
         first = _detail_first(
-            (row.name, project),
+            (row.name, role or "", project),
             getattr(row, "model", None),
             role=role,
             planned=True,
@@ -341,7 +341,7 @@ def render_detail(
         elif getattr(row, "model", None) is not None:
             third += "; selection may change before admission"
         else:
-            third += " · model unknown"
+            third += " · model unknown; selection may change before admission"
         return _three_lines(first, second, f"{third} · Enter jumps to this agent")
     if group is not None:
         first = str(getattr(group, "reason_label", "Capacity group"))
@@ -349,7 +349,11 @@ def render_detail(
         if target_kind == "member" and row is not None:
             role = getattr(row, "role", None)
             first = _detail_first(
-                (str(getattr(group, "reason_label", "Member")), row.name),
+                (
+                    str(getattr(group, "reason_label", "Member")),
+                    row.name,
+                    role or "",
+                ),
                 getattr(row, "model", None),
                 role=role,
             )
@@ -383,7 +387,19 @@ def _detail_first(
     planned: bool = False,
 ) -> Text:
     """Build a detail heading from the row's recorded model or role facts."""
-    text = Text(" · ".join(part for part in parts if part), style="bold")
+    heading_parts: list[str] = []
+    role_added = False
+    for part in parts:
+        if not part:
+            continue
+        if role and part == role:
+            if role_added:
+                continue
+            role_added = True
+        heading_parts.append(part)
+    if role and not role_added:
+        heading_parts.insert(1, role)
+    text = Text(" · ".join(heading_parts), style="bold")
     if role:
         return text
     detail: Text | None

@@ -223,17 +223,15 @@ def _derived_style(primary: str) -> ProviderPalette:
 
 
 def _plugin_primary_color(provider: str) -> str | None:
-    """Return the plugin-declared primary color, or ``None`` when unavailable.
+    """Read a plugin color already published by registry metadata work.
 
-    Called from render paths, so a registry failure must degrade to the
-    built-in palettes rather than raise.
+    Palette lookups are used by render paths. They must not discover plugins;
+    before the registry has warmed, the built-in or neutral palette is the
+    deterministic fallback.
     """
-    try:
-        from sase.llm_provider.registry import provider_cli_status_color_map
+    from sase.llm_provider.registry import provider_cli_status_color_map_memory
 
-        return provider_cli_status_color_map().get(provider)
-    except Exception:
-        return None
+    return provider_cli_status_color_map_memory().get(provider)
 
 
 def provider_style_for(provider: str | None) -> ProviderPalette:

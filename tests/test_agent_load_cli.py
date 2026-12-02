@@ -6,6 +6,7 @@ import argparse
 import io
 import json
 from contextlib import redirect_stdout
+from types import SimpleNamespace
 
 from rich.console import Console
 
@@ -389,6 +390,7 @@ def test_cli_model_column_mixed_providers_monitor_queued_and_unknown() -> None:
     queued = _queued_text(view)
     assert charged.columns[2].header == "MODEL"
     assert queued.renderable.columns[2].header == "MODEL"
+    assert queued.renderable.columns[3].header == "KIND"
     assert "opus@xhigh" in rendered
     assert "kimi-k2.5" in rendered
     assert "grok-4.6" in rendered
@@ -449,6 +451,69 @@ def test_cli_attention_line_shows_member_model_token() -> None:
     attention = _attention_text(view)
     assert attention is not None
     assert "flagged-model" in attention.renderable.plain
+
+
+def test_cli_non_llm_roles_are_explicit_without_inherited_models() -> None:
+    queued_row = SimpleNamespace(
+        queue_position=1,
+        name="queued-verify",
+        model=SimpleNamespace(model="inherited-opus", provider="claude"),
+        role="verify monitor",
+        requested_weight=1.0,
+        waiting_seconds=30.0,
+        blocker="blocked by capacity",
+        tone="capacity",
+    )
+    queued = _queued_text(SimpleNamespace(queued=(queued_row,))).renderable
+    assert queued.columns[2]._cells[0].plain == ""
+    assert queued.columns[3]._cells[0] == "verify monitor"
+    assert "inherited-opus" not in " ".join(
+        cell.plain for cell in queued.columns[2]._cells
+    )
+
+    zero_row = SimpleNamespace(
+        name="zero-wait",
+        model=SimpleNamespace(model="inherited-opus", provider="claude"),
+        role="wait monitor",
+        kind="wait monitor",
+        running_seconds=60.0,
+        weight_source="explicit_zero",
+        authored_budget=None,
+        rider_names=(),
+    )
+    rider = SimpleNamespace(
+        name="rider-wait",
+        model=SimpleNamespace(model="inherited-opus", provider="claude"),
+        role="wait monitor",
+        running_seconds=30.0,
+        holder_name="holder",
+    )
+    zero_text = _zero_weight_text(
+        SimpleNamespace(zero_weight=(zero_row,), riders=(rider,))
+    )
+    assert zero_text is not None
+    zero_lines = zero_text.plain.splitlines()
+    assert zero_lines[1].count("wait monitor") == 1
+    assert "inherited-opus" not in zero_text.plain
+    assert "rider (wait monitor)" in zero_text.plain
+
+    attention = _attention_text(
+        SimpleNamespace(
+            attention_groups=(
+                SimpleNamespace(
+                    members=("attention-gate",),
+                    member_models=(SimpleNamespace(model="inherited-opus"),),
+                    member_roles=("gate",),
+                    reason_label="invalid weight",
+                ),
+            ),
+            diagnostics=(),
+        )
+    )
+    assert attention is not None
+    attention_text = attention.renderable.plain
+    assert attention_text.split().count("gate") == 1
+    assert "inherited-opus" not in attention_text
 
 
 def test_cli_blocked_gauge_styles_known_used_as_rejected() -> None:

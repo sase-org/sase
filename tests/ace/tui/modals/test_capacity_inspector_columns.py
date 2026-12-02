@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
+import builtins
 from dataclasses import replace
+import os
+from pathlib import Path
+import threading
 from types import SimpleNamespace
 
+import pytest
 from rich.cells import cell_len
 from rich.text import Text
 
@@ -18,8 +24,12 @@ from sase.ace.tui.modals._capacity_inspector_render import (
 )
 from sase.ace.tui.modals.capacity_inspector_options import build_capacity_options
 from sase.core.runner_slots import CapacityModelIdentity, capacity_view
+from sase.llm_provider import config as llm_config
+from sase.project_display_names import ProjectDisplaySnapshot
 from tests.ace.tui.visual._capacity_inspector_fixtures import busy_report
 from tests.ace.tui.visual._capacity_inspector_fixtures import blocked_report
+from tests.test_capacity_view_models import _model_record
+from tests.test_machine_capacity_report import _report_from_records
 
 
 def _view(*, charged=(), queued=(), groups=()):
@@ -320,6 +330,275 @@ def test_gate_detail_suppresses_inherited_model_label() -> None:
     assert identity.model not in detail
     assert "gate" in detail
     assert "no model — this turn runs a command" in detail
+
+
+def test_detail_headings_include_each_non_llm_role_once() -> None:
+    inherited = CapacityModelIdentity(model="opus", provider="claude")
+    cases = (
+        (
+            "holder",
+            SimpleNamespace(
+                name="verify-holder",
+                kind="verify monitor",
+                role="verify monitor",
+                model=inherited,
+                project_key="",
+                charged_weight=1.0,
+                weight_source="default",
+                since=None,
+                running_seconds=60,
+                rider_names=(),
+                artifact_dir="/verify-holder",
+                authored_budget=None,
+            ),
+            None,
+            ("verify monitor",),
+        ),
+        (
+            "zero",
+            SimpleNamespace(
+                name="wait-holder",
+                kind="wait monitor",
+                role="wait monitor",
+                model=inherited,
+                project_key="",
+                charged_weight=0.0,
+                weight_source="explicit_zero",
+                since=None,
+                running_seconds=60,
+                rider_names=(),
+                artifact_dir="/wait-holder",
+                authored_budget=None,
+            ),
+            None,
+            ("wait monitor",),
+        ),
+        (
+            "rider",
+            SimpleNamespace(
+                name="wait-rider",
+                role="wait monitor",
+                model=inherited,
+                project_key="",
+                holder_name="holder",
+            ),
+            None,
+            ("wait monitor",),
+        ),
+        (
+            "queued",
+            SimpleNamespace(
+                name="queued-verify",
+                role="verify monitor",
+                model=inherited,
+                project_key="",
+                queue_position=1,
+                requested_weight=1.0,
+                waiting_seconds=30,
+                blocker="blocked by capacity",
+                blockers=(),
+            ),
+            None,
+            ("verify monitor",),
+        ),
+        (
+            "member",
+            SimpleNamespace(
+                name="gate-member",
+                role="gate",
+                model=inherited,
+            ),
+            SimpleNamespace(reason_label="Not started"),
+            ("gate",),
+        ),
+    )
+
+    for target_kind, row, group, roles in cases:
+        detail = render_detail(
+            view=SimpleNamespace(riders=()),
+            target_kind=target_kind,
+            row=row,
+            group=group,
+        ).plain
+        for role in roles:
+            assert detail.splitlines()[0].split(" · ").count(role) == 1
+        assert "opus" not in detail
+
+
+def test_unknown_queued_detail_says_selection_may_change() -> None:
+    row = SimpleNamespace(
+        name="queued-unknown",
+        role=None,
+        model=None,
+        project_key="",
+        queue_position=1,
+        requested_weight=1.0,
+        waiting_seconds=30,
+        blocker="blocked by capacity",
+        blockers=(),
+    )
+    detail = render_detail(
+        view=SimpleNamespace(riders=()),
+        target_kind="queued",
+        row=row,
+        group=None,
+    ).plain
+
+    assert "model unknown" in detail
+    assert "selection may change before admission" in detail
+
+
+def test_degraded_registry_report_renders_without_more_discovery_or_io(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase.llm_provider import registry
+
+    discovery_calls: list[int] = []
+
+    def _registry_unavailable() -> dict[str, object]:
+        discovery_calls.append(threading.get_ident())
+        raise RuntimeError("registry unavailable")
+
+    monkeypatch.setattr(registry, "_direct_llm_metadata_payload", _registry_unavailable)
+    monkeypatch.setattr(registry, "_published_llm_metadata_payload", None)
+    registry._llm_metadata_payload.cache_clear()
+    try:
+        report = _report_from_records(
+            [
+                _model_record(
+                    "/degraded-agy",
+                    model="gemini-3.8-flash-high",
+                    provider="agy",
+                    effort="xhigh",
+                )
+            ]
+        )
+        calls_after_report = len(discovery_calls)
+        assert calls_after_report > 0
+        view = capacity_view(report)
+        row = next(
+            item for item in view.charged if item.artifact_dir == "/degraded-agy"
+        )
+
+        config_calls: list[str] = []
+        file_reads: list[str] = []
+        color_discovery_calls: list[str] = []
+
+        def _forbidden_config(*args: object, **kwargs: object) -> str:
+            config_calls.append("resolve_model_alias")
+            raise AssertionError("render path resolved model config")
+
+        def _forbidden_read(*args: object, **kwargs: object) -> object:
+            file_reads.append("read")
+            raise AssertionError("render path read the filesystem")
+
+        def _forbidden_color_discovery() -> dict[str, str]:
+            color_discovery_calls.append("provider colors")
+            raise AssertionError("render path discovered plugin colors")
+
+        monkeypatch.setattr(llm_config, "resolve_model_alias", _forbidden_config)
+        monkeypatch.setattr(
+            registry, "provider_cli_status_color_map", _forbidden_color_discovery
+        )
+        monkeypatch.setattr(builtins, "open", _forbidden_read)
+        monkeypatch.setattr(Path, "open", _forbidden_read)
+        monkeypatch.setattr(os, "scandir", _forbidden_read)
+
+        options, _, _, _ = build_capacity_options(
+            view,
+            expanded_groups=set(),
+            width=110,
+            dark=True,
+        )
+        option = _option(options, "agent:/degraded-agy")
+        detail = render_detail(
+            view=view,
+            target_kind="holder",
+            row=row,
+            group=None,
+            snapshot=ProjectDisplaySnapshot({"proj": "Project"}),
+        )
+
+        assert "gemini-3.8-flash-high" in _row_text(option)
+        assert "AGY(gemini-3.8-flash-high)" in detail.plain
+        assert len(discovery_calls) == calls_after_report
+        assert config_calls == []
+        assert file_reads == []
+        assert color_discovery_calls == []
+    finally:
+        registry._llm_metadata_payload.cache_clear()
+
+
+def test_off_thread_registry_warmup_publishes_plugin_hues_for_memory_only_render(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase.llm_provider import registry
+
+    metadata_threads: list[int] = []
+    main_thread = threading.get_ident()
+
+    def _metadata_payload() -> dict[str, object]:
+        metadata_threads.append(threading.get_ident())
+        return {
+            "providers": {"third-party": {"supported_reasoning_efforts": []}},
+            "model_advisories": {},
+            "provider_cli_status_colors": {"third-party": "#3366FF"},
+        }
+
+    monkeypatch.setattr(registry, "_direct_llm_metadata_payload", _metadata_payload)
+    monkeypatch.setattr(registry, "_published_llm_metadata_payload", None)
+    registry._llm_metadata_payload.cache_clear()
+    try:
+        report = asyncio.run(
+            asyncio.to_thread(
+                _report_from_records,
+                [
+                    _model_record(
+                        "/plugin-model",
+                        model="custom-model",
+                        provider="third-party",
+                        effort="xhigh",
+                    )
+                ],
+            )
+        )
+        assert metadata_threads
+        assert all(thread_id != main_thread for thread_id in metadata_threads)
+        assert registry.provider_cli_status_color_map_memory() == {
+            "third-party": "#3366FF"
+        }
+        view = capacity_view(report)
+        row = next(
+            item for item in view.charged if item.artifact_dir == "/plugin-model"
+        )
+
+        def _forbidden(*args: object, **kwargs: object) -> object:
+            raise AssertionError("render path requested registry or config resolution")
+
+        monkeypatch.setattr(registry, "_direct_llm_metadata_payload", _forbidden)
+        monkeypatch.setattr(registry, "provider_cli_status_color_map", _forbidden)
+        monkeypatch.setattr(llm_config, "resolve_model_alias", _forbidden)
+
+        options, _, _, _ = build_capacity_options(
+            view,
+            expanded_groups=set(),
+            width=110,
+            dark=True,
+        )
+        option = _option(options, "agent:/plugin-model")
+        detail = render_detail(
+            view=view,
+            target_kind="holder",
+            row=row,
+            group=None,
+            snapshot=ProjectDisplaySnapshot({"proj": "Project"}),
+        )
+
+        assert any("#84A3FF" in str(span.style) for span in option.prompt.spans)
+        assert "THIRD-PARTY(custom-model)" in detail.plain
+        assert any("#3366FF" in str(span.style) for span in detail.spans)
+    finally:
+        registry._llm_metadata_payload.cache_clear()
 
 
 def test_unknown_model_detail_is_explicit() -> None:

@@ -243,6 +243,8 @@ def _attention_text(view: Any) -> Panel | None:
             text.append("▱? ", style="yellow")
             text.append(name, style="bold yellow")
             _append_model_token(text, identity, role)
+            if role:
+                text.append(f"  {role}", style="cyan")
             text.append(f"  {group.reason_label}\n", style="dim")
     for line in view.diagnostics:
         text.append(f"• {line}\n", style="yellow")
@@ -295,6 +297,7 @@ def _queued_text(view: Any) -> Panel | Text:
     table.add_column("#", justify="right")
     table.add_column("NAME", style="bold")
     table.add_column("MODEL")
+    table.add_column("KIND")
     table.add_column("REQUESTS", justify="right")
     table.add_column("WAITING", justify="right")
     table.add_column("BLOCKER")
@@ -303,6 +306,7 @@ def _queued_text(view: Any) -> Panel | Text:
             f"#{row.queue_position}",
             row.name,
             _row_model_cell(row),
+            getattr(row, "role", None) or "worker",
             _fmt(row.requested_weight),
             format_capacity_duration(row.waiting_seconds),
             Text(row.blocker, style=_QUEUE_STYLES.get(row.tone, "yellow")),
@@ -333,8 +337,10 @@ def _zero_weight_text(view: Any) -> Text | None:
         _append_model_token(
             text, getattr(rider, "model", None), getattr(rider, "role", None)
         )
+        role = getattr(rider, "role", None)
+        kind = f"rider ({role})" if role else "rider"
         text.append(
-            f"  rider  {format_capacity_duration(rider.running_seconds)}  "
+            f"  {kind}  {format_capacity_duration(rider.running_seconds)}  "
             f"shares {rider.holder_name}'s claim\n",
             style="dim",
         )
@@ -398,14 +404,14 @@ def _model_token_cell(identity: Any | None, role: str | None) -> Text:
     LLM rows with no usable model show a dim ``—``. Queued identities already
     carry ``planned=True``, so the token uses recessive styling throughout.
     """
+    if isinstance(role, str) and role:
+        return Text("")
     if identity is not None:
         return compact_model_token(
             identity,
             show_effort=True,
             planned=bool(getattr(identity, "planned", False)),
         )
-    if isinstance(role, str) and role:
-        return Text("")
     return compact_model_token(None)
 
 

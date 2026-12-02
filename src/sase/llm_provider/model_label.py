@@ -113,9 +113,9 @@ def recorded_model_value_text(
         value.append(model, style="#AFFF5F")
         value.append(")", style="#5FAF00")
     elif provider:
-        from sase.llm_provider.registry import provider_cli_status_color_map
+        from sase.llm_provider.registry import provider_cli_status_color_map_memory
 
-        color = provider_cli_status_color_map().get(provider, "#AF87D7")
+        color = provider_cli_status_color_map_memory().get(provider, "#AF87D7")
         value.append(provider.upper(), style=f"bold {color}")
         value.append("(", style=color)
         value.append(model, style=color)

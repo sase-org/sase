@@ -142,7 +142,7 @@ _DERIVED_CAPTURE: dict[str, ProviderPalette] = {
 def _no_plugin_colors(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep the capture table independent of plugins installed on the host."""
     monkeypatch.setattr(
-        "sase.llm_provider.registry.provider_cli_status_color_map",
+        "sase.llm_provider.registry.provider_cli_status_color_map_memory",
         lambda: {},
     )
 
@@ -197,3 +197,18 @@ def test_derived_style_accepts_rgb_and_short_hex() -> None:
 def test_unparseable_named_css_color_degrades_to_neutral() -> None:
     assert _derived_style("red") == NEUTRAL_PROVIDER_STYLE
     assert _derived_style("not-a-color") == NEUTRAL_PROVIDER_STYLE
+
+
+def test_cold_palette_lookup_uses_fallback_without_registry_discovery(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _discovery_forbidden() -> dict[str, str]:
+        raise AssertionError("palette lookup attempted registry discovery")
+
+    monkeypatch.setattr(
+        "sase.llm_provider.registry.provider_cli_status_color_map",
+        _discovery_forbidden,
+    )
+
+    assert provider_style_for("agy") == _FALLBACK_CAPTURE["agy"]
+    assert provider_style_for("third-party") == NEUTRAL_PROVIDER_STYLE

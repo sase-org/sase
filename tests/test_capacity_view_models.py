@@ -146,12 +146,93 @@ def test_running_marker_fallback_keeps_meta_effort_and_alias() -> None:
         provider="claude",
         running=RunningMarkerWire(model="opus", llm_provider="codex"),
     )
-    inputs = _inputs_by_dir(_report_from_records([record]))["/fallback"]
+    report = _report_from_records([record])
+    inputs = _inputs_by_dir(report)["/fallback"]
     assert inputs.model == "opus"
-    # The marker supplies only model/provider; effort and alias stay on meta.
-    assert inputs.llm_provider == "claude"
+    # The marker supplies its model/provider pair; effort and alias stay on meta.
+    assert inputs.llm_provider == "codex"
     assert inputs.reasoning_effort == "xhigh"
     assert inputs.model_alias == "large"
+    payload = machine_capacity_report_to_json_dict(report)
+    entry = next(
+        item for item in payload["record_inputs"] if item["artifact_dir"] == "/fallback"
+    )
+    assert entry["model"] == "opus"
+    assert entry["llm_provider"] == "codex"
+    row = next(
+        row for row in capacity_view(report).charged if row.artifact_dir == "/fallback"
+    )
+    assert row.model is not None
+    assert row.model.model == "opus"
+    assert row.model.provider == "codex"
+    assert row.model.effort == "xhigh"
+
+
+def test_running_marker_fallback_gates_effort_by_marker_provider() -> None:
+    record = _model_record(
+        "/fallback-agy",
+        effort="xhigh",
+        alias="large",
+        provider="claude",
+        running=RunningMarkerWire(
+            model="gemini-3.8-flash-high",
+            llm_provider="agy",
+        ),
+    )
+    report = _report_from_records([record])
+    inputs = _inputs_by_dir(report)["/fallback-agy"]
+    assert inputs.model == "gemini-3.8-flash-high"
+    assert inputs.llm_provider == "agy"
+    assert inputs.reasoning_effort is None
+    assert inputs.model_alias == "large"
+
+    payload = machine_capacity_report_to_json_dict(report)
+    entry = next(
+        item
+        for item in payload["record_inputs"]
+        if item["artifact_dir"] == "/fallback-agy"
+    )
+    assert entry["llm_provider"] == "agy"
+    assert entry["reasoning_effort"] is None
+    row = next(
+        row
+        for row in capacity_view(report).charged
+        if row.artifact_dir == "/fallback-agy"
+    )
+    assert row.model is not None
+    assert row.model.provider == "agy"
+    assert row.model.effort is None
+
+
+def test_running_marker_without_provider_does_not_borrow_meta_provider() -> None:
+    record = _model_record(
+        "/fallback-unknown-provider",
+        effort="xhigh",
+        provider="claude",
+        running=RunningMarkerWire(model="opus", llm_provider=None),
+    )
+    report = _report_from_records([record])
+    inputs = _inputs_by_dir(report)["/fallback-unknown-provider"]
+    assert inputs.model == "opus"
+    assert inputs.llm_provider is None
+    assert inputs.reasoning_effort == "xhigh"
+
+    payload = machine_capacity_report_to_json_dict(report)
+    entry = next(
+        item
+        for item in payload["record_inputs"]
+        if item["artifact_dir"] == "/fallback-unknown-provider"
+    )
+    assert entry["llm_provider"] is None
+    assert entry["reasoning_effort"] == "xhigh"
+    row = next(
+        row
+        for row in capacity_view(report).charged
+        if row.artifact_dir == "/fallback-unknown-provider"
+    )
+    assert row.model is not None
+    assert row.model.provider is None
+    assert row.model.effort == "xhigh"
 
 
 def test_running_marker_provider_fallback() -> None:

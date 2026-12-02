@@ -378,8 +378,11 @@ def _model_facts(
         running = record.running
         if running is not None:
             model = _clean_text(running.model)
-            if not provider:
-                provider = _clean_text(running.llm_provider)
+            # The running marker is a recorded model/provider pair. A provider
+            # attached to metadata without a model cannot describe the marker's
+            # fallback model, so keep the pair together (or leave its provider
+            # unknown when the marker did not record one).
+            provider = _clean_text(running.llm_provider)
     effort = _clean_text(None if meta is None else meta.reasoning_effort)
     alias = _clean_text(None if meta is None else meta.model_alias)
     if not model or model.startswith("@"):

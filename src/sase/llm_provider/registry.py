@@ -18,6 +18,7 @@ import functools
 import os
 import shutil
 from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any
 
 import pluggy
@@ -76,6 +77,12 @@ from .types import ModelTier
 
 LLM_EXEC_PROVIDER_ENV = "SASE_LLM_EXEC_PROVIDER"
 
+# Display helpers may run on the TUI thread, where invoking registry discovery
+# would turn a paint into plugin loading and metadata I/O. Keep a reference to
+# the existing registry cache's last successfully collected payload so those
+# helpers can read its colors without resolving the registry themselves.
+_published_llm_metadata_payload: Mapping[str, Any] | None = None
+
 
 @functools.cache
 def _build_llm_pm() -> pluggy.PluginManager:
@@ -121,7 +128,10 @@ def _llm_metadata_payload() -> dict[str, Any]:
     entry points must clear both caches via
     ``_build_llm_pm.cache_clear()`` and ``_llm_metadata_payload.cache_clear()``.
     """
-    return _direct_llm_metadata_payload()
+    payload = _direct_llm_metadata_payload()
+    global _published_llm_metadata_payload
+    _published_llm_metadata_payload = MappingProxyType(payload)
+    return payload
 
 
 def get_llm_metadata_payload() -> dict[str, Any]:
@@ -209,6 +219,20 @@ def reasoning_effort_is_honoured(provider: str | None, effort: str | None) -> bo
 def provider_cli_status_color_map() -> dict[str, str]:
     """Return provider colors from plugin metadata, plus vendor-family defaults."""
     return _string_map(_llm_metadata_payload(), "provider_cli_status_colors")
+
+
+def provider_cli_status_color_map_memory() -> dict[str, str]:
+    """Return published provider colors without loading plugins or reading files.
+
+    Before a successful registry metadata build, callers get an empty mapping
+    and can use their deterministic built-in or neutral palette. A later
+    successful call to :func:`provider_cli_status_color_map` publishes the
+    colors from that same cached payload for memory-only display paths.
+    """
+    payload = _published_llm_metadata_payload
+    if payload is None:
+        return {}
+    return _string_map(payload, "provider_cli_status_colors")
 
 
 def provider_interactive_cli_map() -> dict[str, dict[str, Any]]:
