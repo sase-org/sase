@@ -27,6 +27,8 @@ def test_help_modal_lists_prompt_pane_focus_and_reorder() -> None:
         assert ("gj / gk", "Focus prompt panes (NORMAL)") in pairs
         assert ("gJ / gK", "Move prompt pane (NORMAL)") in pairs
         assert ("g-", "Add prompt pane") in pairs
+        assert ("g< / Ctrl+G <", "Fill placeholders, no launch") in pairs
+        assert ("Ctrl+S in panel", "Apply values, don't launch") in pairs
 
 
 def test_help_modal_lists_operator_search_motions() -> None:

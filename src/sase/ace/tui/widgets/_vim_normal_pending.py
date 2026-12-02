@@ -49,7 +49,7 @@ class VimNormalPendingMixin(VimVisualModeMixin):
 
         # Host-specific ``g`` continuations win over vim's own ``g`` commands:
         # let the host try to dispatch ``g<enter>`` / ``gf`` / ``gG`` / ``gm`` /
-        # ``gj`` / ``gk`` / ``gJ`` / ``gK`` / ``g-`` / ``g=`` / ``gs`` first (the
+        # ``gj`` / ``gk`` / ``gJ`` / ``gK`` / ``g-`` / ``g=`` / ``g<`` / ``gs`` first (the
         # prompt bar forwards these to its stack actions). Anything the host
         # does not own (``gg``, ``ge``/``gE``, ``gu``/``gU``/``g~``) falls
         # through to the vim branches below. The pending state is already

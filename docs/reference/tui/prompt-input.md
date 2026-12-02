@@ -262,6 +262,13 @@ launching. Apply can fill only some tags; each changed agent pane is one undo st
 changes raw placeholders only, never declared `input:` values, and is unavailable for
 launches without a live composer.
 
+From the composer, press `g<` in NORMAL mode or `Ctrl+G <` in INSERT or NORMAL to open
+the same panel in fill mode without submitting. Fill mode covers every agent pane, never
+launches, and still works when `ace.prompt_inputs.collect_raw_placeholders` is off. For
+a value an upstream agent will produce, wait with `%wait` and read it later through
+`{{ agents["<id>"]… }}` — see
+[Template Context](../macros/templating.md#template-context).
+
 Inline backtick spans, fenced code blocks, and `%macros_enabled:false` regions are
 literal zones. Tags inside those zones are not highlighted as raw placeholders, recorded
 in the saved common-placeholder store, or collected on submit. Their text is still

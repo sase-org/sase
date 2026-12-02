@@ -140,9 +140,8 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
             apply_prompt_input_values,
         )
         from sase.ace.tui.widgets._prompt_input_bar_placeholder_apply import (
-            PlaceholderApplyOutcome,
+            apply_placeholder_values_and_notify,
             placeholder_apply_recovery_message,
-            placeholder_apply_toast,
         )
         from sase.ace.tui.modals import InputCollectionModal
         from sase.history.prompt_placeholders import record_prompt_placeholders
@@ -172,50 +171,12 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
                     )
                     return
 
-                try:
-                    outcome = submission_origin.bar.apply_placeholder_values(
-                        submission_origin.stack,
-                        submission_origin.item_ids,
-                        apply_values.placeholders,
-                    )
-                except Exception:
-                    log.warning(
-                        "Could not apply values to the prompt composer", exc_info=True
-                    )
-                    self.notify(  # type: ignore[attr-defined]
-                        placeholder_apply_recovery_message(
-                            apply_values.placeholders,
-                            reason="The prompt composer could not be updated",
-                        ),
-                        severity="warning",
-                    )
-                    return
-
-                if not isinstance(outcome, PlaceholderApplyOutcome):
-                    self.notify(  # type: ignore[attr-defined]
-                        placeholder_apply_recovery_message(
-                            apply_values.placeholders,
-                            reason="The prompt composer is no longer available",
-                        ),
-                        severity="warning",
-                    )
-                    return
-                target_ids = tuple(dict.fromkeys(submission_origin.item_ids))
-                surviving_target_count = len(
-                    set(target_ids) - set(outcome.missing_item_ids)
-                )
-                if outcome.stale or not surviving_target_count:
-                    self.notify(  # type: ignore[attr-defined]
-                        placeholder_apply_recovery_message(
-                            apply_values.placeholders,
-                            reason="The prompt composer is no longer available",
-                        ),
-                        severity="warning",
-                    )
-                    return
-                self.notify(  # type: ignore[attr-defined]
-                    placeholder_apply_toast(outcome, target_ids),
-                    severity="warning" if outcome.missing_item_ids else None,
+                apply_placeholder_values_and_notify(
+                    submission_origin.bar,
+                    submission_origin.stack,
+                    submission_origin.item_ids,
+                    apply_values.placeholders,
+                    self.notify,  # type: ignore[attr-defined]
                 )
                 return
 

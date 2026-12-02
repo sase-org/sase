@@ -20,6 +20,7 @@ def test_resolve_g_prefix_second_key_uses_printable_characters_only() -> None:
     assert _resolve_g_prefix_second_key(Key("enter", "\r")) == "enter"
     assert _resolve_g_prefix_second_key(Key("minus", "-")) == "-"
     assert _resolve_g_prefix_second_key(Key("equals_sign", "=")) == "="
+    assert _resolve_g_prefix_second_key(Key("less_than_sign", "<")) == "<"
     assert _resolve_g_prefix_second_key(Key("j", "j")) == "j"
 
 
@@ -259,4 +260,24 @@ async def test_feedback_bar_hints_prompt_formatting_only() -> None:
     async with app.run_test(size=(80, 24)):
         bar = app.query_one(PromptInputBar)
 
+        assert entry_pairs(bar) == [("f", "format prompt")]
+
+
+async def test_fill_placeholders_hint_requires_a_live_raw_tag() -> None:
+    tagged = GPrefixHintApp("Use <file> and keep `<div>` literal")
+    backtick_only = GPrefixHintApp("keep `<div>` and `<span>` literal")
+    feedback = GPrefixHintApp("Use <file>", mode="feedback")
+
+    async with tagged.run_test(size=(80, 24)):
+        bar = tagged.query_one(PromptInputBar)
+        assert ("<", "fill placeholders (1)") in entry_pairs(bar)
+        assert ("<", "fill placeholders (1)") in entry_pairs(bar, via_ctrl_g=True)
+
+    async with backtick_only.run_test(size=(80, 24)):
+        bar = backtick_only.query_one(PromptInputBar)
+        keys = [key for key, _ in entry_pairs(bar)]
+        assert "<" not in keys
+
+    async with feedback.run_test(size=(80, 24)):
+        bar = feedback.query_one(PromptInputBar)
         assert entry_pairs(bar) == [("f", "format prompt")]

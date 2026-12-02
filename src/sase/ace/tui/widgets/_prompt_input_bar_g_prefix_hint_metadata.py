@@ -9,6 +9,7 @@ if TYPE_CHECKING:
 
     from sase.ace.tui.widgets.prompt_stack import PromptStackState
     from sase.ace.tui.widgets.prompt_text_area import PromptTextArea
+    from sase.agent.prompt_placeholder_inputs import PromptInputPlan
 else:
     _MixinBase = object
 
@@ -99,6 +100,27 @@ class PromptInputBarGPrefixHintMetadataMixin(_MixinBase):
     def _g_prefix_available_frontmatter(self) -> bool:
         """Whether ``g=`` can toggle the prompt frontmatter panel."""
         return self._mode == "prompt"
+
+    def _g_prefix_available_fill_placeholders(self) -> bool:
+        """Whether ``g<`` can open fill mode for a live raw tag."""
+        return self._mode == "prompt" and bool(
+            self._raw_placeholder_fill_plan().placeholders
+        )
+
+    def _raw_placeholder_fill_plan(self) -> PromptInputPlan:
+        """Scan agent panes for live raw tags, short-circuiting on ``<``."""
+        from sase.agent.prompt_placeholder_inputs import (
+            PromptInputPlan,
+            build_raw_placeholder_fill_plan,
+        )
+
+        if self._mode != "prompt":
+            return PromptInputPlan(placeholders=(), declared=None)
+        self._sync_state_from_widgets()
+        texts = [item.text for item in self._stack.agent_items]
+        if not any("<" in text for text in texts):
+            return PromptInputPlan(placeholders=(), declared=None)
+        return build_raw_placeholder_fill_plan(texts)
 
     def _g_prefix_available_stash_all(self) -> bool:
         """Whether ``gs`` would capture at least one pane in a real stack."""
@@ -225,6 +247,11 @@ class PromptInputBarGPrefixHintMetadataMixin(_MixinBase):
     def _g_prefix_label_frontmatter(self) -> str:
         """Return the ``g=`` label."""
         return "toggle frontmatter"
+
+    def _g_prefix_label_fill_placeholders(self) -> str:
+        """Return the ``g<`` label with the live unique-tag count."""
+        count = len(self._raw_placeholder_fill_plan().placeholders)
+        return f"fill placeholders ({count})"
 
     def _g_prefix_label_stash_all(self) -> str:
         """Return the ``gs`` label."""

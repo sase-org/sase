@@ -67,6 +67,7 @@ async def test_dispatch_g_prefix_key_routes_each_continuation(
         monkeypatch.setattr(bar, "action_cancel_all", lambda: calls.append("ctrl+c"))
         monkeypatch.setattr(bar, "add_bottom_pane", lambda: calls.append("-"))
         monkeypatch.setattr(bar, "toggle_frontmatter_panel", lambda: calls.append("="))
+        monkeypatch.setattr(bar, "open_placeholder_fill", lambda: calls.append("<"))
         monkeypatch.setattr(bar, "stash_all_panes", lambda: calls.append("s"))
         monkeypatch.setattr(
             bar, "request_update_pinned_stash", lambda: calls.append("S")
@@ -104,6 +105,7 @@ async def test_dispatch_g_prefix_key_routes_each_continuation(
             "K",
             "-",
             "=",
+            "<",
             "s",
             "S",
             "t",
@@ -113,6 +115,7 @@ async def test_dispatch_g_prefix_key_routes_each_continuation(
             "L",
         ):
             assert bar.dispatch_g_prefix_key(key) is True
+        assert bar.dispatch_g_prefix_key("less_than_sign") is True
         assert bar.dispatch_g_prefix_key("ctrl+c") is False
         assert bar.dispatch_g_prefix_key("ctrl+c", via_ctrl_g=True) is True
         assert bar.dispatch_g_prefix_key("ctrl+x") is False
@@ -144,6 +147,7 @@ async def test_dispatch_g_prefix_key_routes_each_continuation(
             "move-1",
             "-",
             "=",
+            "<",
             "s",
             "S",
             "t",
@@ -151,6 +155,7 @@ async def test_dispatch_g_prefix_key_routes_each_continuation(
             "x",
             "X",
             "L",
+            "<",
             "ctrl+c",
             "x",
             "t",

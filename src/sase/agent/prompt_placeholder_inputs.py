@@ -8,6 +8,7 @@ applies collected values in the same order the TUI launch path will use.
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -78,6 +79,21 @@ def build_prompt_input_plan(prompt: str) -> PromptInputPlan:
         placeholders=placeholders,
         declared=parse_prompt_input_request(prompt),
     )
+
+
+def build_raw_placeholder_fill_plan(texts: Sequence[str]) -> PromptInputPlan:
+    """Return a fill-mode plan for live raw tags in *texts*.
+
+    Each agent-pane body is scanned after the same frontmatter split the
+    launch path uses, then joined in stack order with ``\\n---\\n``. The
+    result never includes declared ``input:`` fields, and it ignores
+    ``ace.prompt_inputs.collect_raw_placeholders`` — that toggle is a
+    submit-time gate only.
+    """
+    bodies = [parse_yaml_front_matter(text)[1] for text in texts]
+    joined = "\n---\n".join(bodies)
+    placeholders = raw_placeholder_fields(joined) if joined else ()
+    return PromptInputPlan(placeholders=placeholders, declared=None)
 
 
 def _collect_raw_placeholders_enabled() -> bool:
@@ -160,6 +176,7 @@ __all__ = [
     "PromptInputValues",
     "PromptInputsResult",
     "build_prompt_input_plan",
+    "build_raw_placeholder_fill_plan",
     "apply_prompt_input_values",
     "apply_raw_placeholder_values",
 ]

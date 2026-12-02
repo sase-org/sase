@@ -131,7 +131,9 @@ collection and launch the tags unchanged; declared
 `sase run` does not collect raw placeholders.
 
 From a live composer submit, use the panel's **Apply** action to write raw-placeholder
-values into the draft without launching; declared inputs remain unchanged.
+values into the draft without launching; declared inputs remain unchanged. From the
+composer itself, `g<` / `Ctrl+G <` opens that panel in fill mode over every agent pane
+even when `ace.prompt_inputs.collect_raw_placeholders` is off.
 
 When an sase's TUI draft is saved through the whole-stack macro flow (`gX` or `Ctrl+G X`
 in macro mode), live raw placeholders are converted before the save preview into

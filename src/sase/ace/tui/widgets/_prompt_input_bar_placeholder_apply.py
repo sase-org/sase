@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
-from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
 
 from sase.agent.prompt_placeholder_inputs import apply_raw_placeholder_values
 from sase.macro.loader_parsing import parse_yaml_front_matter
 from sase.macro.raw_placeholders import raw_placeholder_fields
+
+log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from textual.widgets import Static as _MixinBase
@@ -132,7 +135,7 @@ def placeholder_apply_recovery_message(
     return f"{reason}; no values were applied. Recover them here:\n{pairs}"
 
 
-def placeholder_apply_toast(
+def _placeholder_apply_toast(
     outcome: PlaceholderApplyOutcome,
     item_ids: tuple[str, ...],
 ) -> str:
@@ -153,9 +156,55 @@ def placeholder_apply_toast(
     return message
 
 
+def apply_placeholder_values_and_notify(
+    bar: Any,
+    stack: Any,
+    item_ids: tuple[str, ...],
+    values: Mapping[str, str],
+    notify: Callable[..., Any],
+) -> None:
+    """Apply collected values and toast the shared submit/fill outcome."""
+    try:
+        outcome = bar.apply_placeholder_values(stack, item_ids, values)
+    except Exception:
+        log.warning("Could not apply values to the prompt composer", exc_info=True)
+        notify(
+            placeholder_apply_recovery_message(
+                values,
+                reason="The prompt composer could not be updated",
+            ),
+            severity="warning",
+        )
+        return
+    if not isinstance(outcome, PlaceholderApplyOutcome):
+        notify(
+            placeholder_apply_recovery_message(
+                values,
+                reason="The prompt composer is no longer available",
+            ),
+            severity="warning",
+        )
+        return
+    target_ids = tuple(dict.fromkeys(item_ids))
+    surviving_target_count = len(set(target_ids) - set(outcome.missing_item_ids))
+    if outcome.stale or not surviving_target_count:
+        notify(
+            placeholder_apply_recovery_message(
+                values,
+                reason="The prompt composer is no longer available",
+            ),
+            severity="warning",
+        )
+        return
+    notify(
+        _placeholder_apply_toast(outcome, target_ids),
+        severity="warning" if outcome.missing_item_ids else None,
+    )
+
+
 __all__ = [
     "PlaceholderApplyOutcome",
     "PromptInputBarPlaceholderApplyMixin",
+    "apply_placeholder_values_and_notify",
     "placeholder_apply_recovery_message",
-    "placeholder_apply_toast",
 ]

@@ -10,6 +10,7 @@ from sase.agent.prompt_placeholder_inputs import (
     apply_prompt_input_values,
     apply_raw_placeholder_values,
     build_prompt_input_plan,
+    build_raw_placeholder_fill_plan,
 )
 
 
@@ -106,6 +107,38 @@ def test_multi_segment_prompt_collects_once_and_substitutes_every_segment() -> N
         ("target", 2)
     ]
     assert out == "First auth.\n---\nSecond auth."
+
+
+def test_fill_plan_joins_bodies_and_omits_frontmatter_and_declared_inputs() -> None:
+    texts = [
+        "---\ndescription: mention <name>\ninput:\n  service: word\n---\nUse <task>.",
+        "Also <task> and <file>; keep `<div>` literal.",
+    ]
+
+    plan = build_raw_placeholder_fill_plan(texts)
+
+    assert [(field.text, field.occurrences) for field in plan.placeholders] == [
+        ("task", 2),
+        ("file", 1),
+    ]
+    assert plan.declared is None
+    assert plan.needs_collection is True
+
+
+def test_fill_plan_ignores_collect_raw_placeholders_toggle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "sase.agent.prompt_placeholder_inputs.load_merged_config",
+        lambda: {"ace": {"prompt_inputs": {"collect_raw_placeholders": False}}},
+    )
+
+    launch_plan = build_prompt_input_plan("Use <file> for <task>")
+    fill_plan = build_raw_placeholder_fill_plan(["Use <file> for <task>"])
+
+    assert launch_plan.placeholders == ()
+    assert [field.text for field in fill_plan.placeholders] == ["file", "task"]
+    assert fill_plan.declared is None
 
 
 def test_optional_declared_inputs_do_not_require_collection() -> None:

@@ -58,6 +58,7 @@ prefix actions currently available.
 | `gj` / `gk` | Focus the next / previous pane in NORMAL mode; inside the panel, jump to the top / bottom prompt pane                                                                               |
 | `gJ` / `gK` | Move the active pane down / up in NORMAL mode; reorder cycles at the stack edges                                                                                                    |
 | `g-`        | Add an empty bottom pane in NORMAL mode and switch it to INSERT mode                                                                                                                |
+| `g<`        | Open Prompt Inputs in fill mode over every agent pane when a live raw `<placeholder>` exists; apply writes values back without launching                                            |
 | `gG`        | Open the Memory panel; seeds from the glossary term under the cursor when there is one                                                                                              |
 | `gm`        | Open the Memory panel; seeds from the `#memory/<stem>` reference under the cursor when there is one                                                                                 |
 | `gD`        | Choose a local or eligible enrolled launch target and update the pane's `%dispatch` selector                                                                                        |

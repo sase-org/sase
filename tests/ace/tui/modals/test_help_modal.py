@@ -69,8 +69,8 @@ def test_help_modal_refresh_for_tab_rebuilds_sections() -> None:
     # first section and re-baseline the help keymap PNG goldens, so tolerate the
     # small drift that new right-column rows (e.g. General) add over time.
     # Hiding the Agent and beta Files sections trims the left column.
-    # The Prompt Inputs Apply row adds one line to the shared prompt help.
-    assert abs(len(left.splitlines()) - len(right.splitlines())) <= 67
+    # The Prompt Inputs Apply and g< fill rows each add one line of prompt help.
+    assert abs(len(left.splitlines()) - len(right.splitlines())) <= 68
 
     modal.refresh_for_tab("agents", active_query=None)
 
@@ -92,6 +92,8 @@ def test_help_modal_refresh_for_tab_rebuilds_sections() -> None:
     assert "Handoff-aware miss report" in agents_combined
     assert "Ctrl+S in panel" in agents_combined
     assert "Apply values, don't launch" in agents_combined
+    assert "g< / Ctrl+G <" in agents_combined
+    assert "Fill placeholders, no launch" in agents_combined
 
 
 async def test_help_digits_do_not_load_saved_queries(monkeypatch) -> None:

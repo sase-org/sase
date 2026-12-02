@@ -37,6 +37,18 @@ class _PromptGPrefixBinding:
     ctrl_g_aliases: tuple[str, ...] = ()
 
 
+_G_PREFIX_NAMED_KEYS = {
+    "less_than_sign": "<",
+    "minus": "-",
+    "equals_sign": "=",
+}
+
+
+def _canonical_g_prefix_key(key: str) -> str:
+    """Map Textual named keys onto the printable ``g`` continuation glyphs."""
+    return _G_PREFIX_NAMED_KEYS.get(key, key)
+
+
 _PROMPT_G_PREFIX_BINDINGS: tuple[_PromptGPrefixBinding, ...] = (
     _PromptGPrefixBinding(
         "d",
@@ -126,6 +138,12 @@ _PROMPT_G_PREFIX_BINDINGS: tuple[_PromptGPrefixBinding, ...] = (
         "toggle_frontmatter_panel",
         "_g_prefix_label_frontmatter",
         "_g_prefix_available_frontmatter",
+    ),
+    _PromptGPrefixBinding(
+        "<",
+        "open_placeholder_fill",
+        "_g_prefix_label_fill_placeholders",
+        "_g_prefix_available_fill_placeholders",
     ),
     _PromptGPrefixBinding(
         "s",
@@ -221,6 +239,7 @@ class PromptInputBarGPrefixDispatchMixin(_MixinBase):
         destination pane in INSERT. ``via_ctrl_g`` exposes continuations that
         belong only to the ``Ctrl+G`` prefix, not bare vim ``g``.
         """
+        key = _canonical_g_prefix_key(key)
         for binding in _PROMPT_G_PREFIX_BINDINGS:
             if binding.key != key and not (
                 via_ctrl_g and key in binding.ctrl_g_aliases

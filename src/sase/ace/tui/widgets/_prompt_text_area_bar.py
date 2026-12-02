@@ -113,7 +113,11 @@ class PromptTextAreaBarMixin(_MixinBase):
             bar.border_subtitle = subtitle
 
     def _dispatch_host_g_prefix_key(self, key: str) -> bool:
-        """Forward a pending ``g<key>`` to the parent bar's stack dispatcher."""
+        """Forward a pending ``g<key>`` to the parent bar's stack dispatcher.
+
+        Named Textual keys such as ``less_than_sign`` are canonicalized inside
+        the dispatcher so ``g<`` matches the ``Ctrl+G <`` continuation.
+        """
         bar = self._find_prompt_bar()
         dispatch = (
             getattr(bar, "dispatch_g_prefix_key", None) if bar is not None else None

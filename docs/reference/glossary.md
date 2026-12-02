@@ -532,9 +532,10 @@ an `a` property picker and an `R` raw-YAML view. Local `_helper` macros declared
 complete in every pane, and a single-pane launch re-attaches the shared frontmatter; on
 a mini-macro pane the panel switches to that macro's own frontmatter scope.
 
-Distinct from the read-only Agents-tab prompt panel, the Prompts overlay, the
-post-submit Prompt Inputs panel, and external `$EDITOR` sessions. Plan Feedback and
-Coder Prompt reuse the widget as a single pane without a stack or property panel.
+Distinct from the read-only Agents-tab prompt panel, the Prompts overlay, the Prompt
+Inputs panel (opened on submit or with `g<`), and external `$EDITOR` sessions. Plan
+Feedback and Coder Prompt reuse the widget as a single pane without a stack or property
+panel.
 
 ## Prompt Stash {#prompt-stash}
 
