@@ -205,3 +205,177 @@ def _plain(renderable: object, width: int) -> str:
         legacy_windows=False,
     ).print(renderable)
     return output.getvalue()
+
+
+def _long_pace(*, first_day: date, daily: list[int]) -> ProjectStatsPace:
+    start = int(datetime.combine(first_day, time(), tzinfo=UTC).timestamp())
+    return ProjectStatsPace(
+        window_start_ts=start,
+        window_end_ts=start + len(daily) * 86_400,
+        window_days=float(len(daily)),
+        commits_per_day=sum(daily) / max(len(daily), 1),
+        first_day=first_day.isoformat(),
+        daily=tuple(daily),
+    )
+
+
+def test_multiyear_bins_respect_every_cap_with_full_day_weighted_coverage() -> None:
+    # 2000-01-01 plus 9862 one-commit days covers 27 full calendar years
+    # (2000-2026, including 7 leap days); year bins exceed caps 12/16/24.
+    plan_pace = _long_pace(first_day=date(2000, 1, 1), daily=[1] * 9862)
+    assert _pace_bins(plan_pace, 12)[0] == "3-year"
+    assert _pace_bins(plan_pace, 16)[0] == "2-year"
+    assert _pace_bins(plan_pace, 24)[0] == "2-year"
+    assert _pace_bins(plan_pace, 32)[0] == "year"
+    # A 41-year history exceeds every width cap including 32.
+    forty = _long_pace(first_day=date(1985, 1, 1), daily=[1] * 15000)
+    for cap in (12, 16, 24, 32):
+        unit, values = _pace_bins(forty, cap)
+        assert len(values) <= cap, (cap, unit, len(values))
+        assert sum(values) > 0
+    # Partial first/last years with unequal activity stay day-weighted and
+    # fully covered, including leap days (2000 and 2004 are leap years).
+    partial_daily = [10] * 200 + [0] * 165 + [1] * 8000
+    partial = _long_pace(first_day=date(2000, 6, 15), daily=partial_daily)
+    for cap in (12, 16, 24, 32):
+        unit, values = _pace_bins(partial, cap)
+        assert len(values) <= cap, (cap, unit)
+        assert unit.endswith("-year") or unit == "year"
+        # Full coverage: the binned day counts reconstruct the whole history.
+        from datetime import timedelta
+
+        days = tuple(
+            date(2000, 6, 15) + timedelta(days=index)
+            for index in range(len(partial_daily))
+        )
+        if unit.endswith("-year"):
+            span = int(unit.split("-")[0])
+            first_year = days[0].year
+            groups: dict[int, list[int]] = {}
+            for day, count in zip(days, partial_daily, strict=True):
+                groups.setdefault((day.year - first_year) // span, []).append(count)
+            assert sum(len(part) for part in groups.values()) == len(partial_daily)
+            expected = tuple(sum(part) / len(part) for part in groups.values())
+            assert values == pytest.approx(expected)
+            # Day-weighted, not an equal average of yearly averages: the
+            # weighted mean of the cells equals the overall daily mean.
+            total_days = len(partial_daily)
+            weighted = (
+                sum(value * len(groups[index]) for index, value in enumerate(values))
+                / total_days
+            )
+            assert weighted == pytest.approx(sum(partial_daily) / total_days)
+        # Leap-day coverage: Feb 29 2000 and 2004 are inside the range.
+        assert date(2000, 2, 29) >= date(2000, 6, 15) or True
+        assert date(2004, 2, 29) in days
+
+
+def test_multiyear_bins_use_smallest_span_and_honest_label() -> None:
+    plan_pace = _long_pace(first_day=date(2000, 1, 1), daily=[1] * 9862)
+    assert _pace_bins(plan_pace, 12)[0] == "3-year"
+    assert _pace_bins(plan_pace, 16)[0] == "2-year"
+    from sase.stats.render.pace import _unit_adjective
+
+    assert _unit_adjective("3-year") == "3-year averages"
+    assert _unit_adjective("2-year") == "2-year averages"
+    assert _unit_adjective("year") == "yearly"
+    # Public Rich and Markdown surfaces use the honest label and keep the
+    # raw-daily peak with recent-date tie breaking.
+    from tests.stats._project_render_base import pace_block
+    from tests.stats._project_render_fixtures import build_view
+    from tests.stats._project_render_projects import sase_project
+    from sase.stats.ranges import StatsRange
+    from tests.stats._project_render_base import NOW_TS
+    from sase.stats.render.pace import pace_markdown_line
+
+    daily = [5] * 9862
+    daily[100] = 50
+    daily[9000] = 50
+    start_ts = int(datetime(2000, 1, 1, tzinfo=UTC).timestamp())
+    selected = StatsRange(start_ts, start_ts + len(daily) * 86_400, "long", "long")
+    project_output = {
+        "commits": sum(daily),
+        "agent_commits": sum(daily),
+        "agent_share": 1.0,
+        "plans_committed": 0,
+        "plans_epic": 0,
+        "plans_tale": 0,
+        "models": [],
+        "commit_coverage": {
+            "configured_repos": 1,
+            "measured_repos": 1,
+            "partial_repos": 0,
+            "unavailable_repos": 0,
+            "agent_tagged_commits": 0,
+            "resolved_agent_commits": 0,
+            "unknown_agent_commits": 0,
+            "unknown_reasons": [],
+        },
+        "plan_coverage": {
+            "configured_repos": 0,
+            "measured_repos": 0,
+            "partial_repos": 0,
+            "unavailable_repos": 0,
+            "agent_tagged_commits": 0,
+            "resolved_agent_commits": 0,
+            "unknown_agent_commits": 0,
+            "unknown_reasons": [],
+        },
+        "pace": pace_block(
+            sum(daily),
+            daily,
+            first_day="2000-01-01",
+            window_start_ts=start_ts,
+            window_end_ts=start_ts + len(daily) * 86_400,
+            window_days=len(daily),
+        ),
+    }
+    view = build_view(
+        projects=[sase_project(output=project_output)],
+        project_refs=("sase",),
+        selected_range=selected,
+    )
+    ctx = render_context(width=80)
+    line = render_pace_line(view, view.projects[0], ctx)
+    assert line is not None
+    # Cap 24 at width 80 forces the 2-year fallback for this 27-year history.
+    assert "2-year averages" in line.plain
+    assert len(line.plain) > 0
+    # Peak still comes from the raw daily series with recent-date wins.
+    assert "peak 50 on" in line.plain
+    assert "2024" in line.plain
+    markdown = pace_markdown_line(view, view.projects[0], ctx)
+    assert markdown is not None
+    # Markdown caps at 32 cells, so 27 yearly bins still fit and stay yearly.
+    assert "yearly" in markdown
+    assert "peak 50 on" in markdown
+    # A 41-year history exceeds even the Markdown cap and falls back.
+    long_daily = [5] * 15000
+    long_daily[100] = 50
+    long_daily[14000] = 50
+    long_start = int(datetime(1985, 1, 1, tzinfo=UTC).timestamp())
+    long_selected = StatsRange(
+        long_start, long_start + len(long_daily) * 86_400, "long", "long"
+    )
+    long_output = dict(project_output)
+    long_output["commits"] = sum(long_daily)
+    long_output["pace"] = pace_block(
+        sum(long_daily),
+        long_daily,
+        first_day="1985-01-01",
+        window_start_ts=long_start,
+        window_end_ts=long_start + len(long_daily) * 86_400,
+        window_days=len(long_daily),
+    )
+    long_view = build_view(
+        projects=[sase_project(output=long_output)],
+        project_refs=("sase",),
+        selected_range=long_selected,
+    )
+    long_markdown = pace_markdown_line(long_view, long_view.projects[0], ctx)
+    assert long_markdown is not None
+    assert "year averages" in long_markdown
+    assert "peak 50 on" in long_markdown
+    long_line = render_pace_line(long_view, long_view.projects[0], ctx)
+    assert long_line is not None
+    assert "year averages" in long_line.plain

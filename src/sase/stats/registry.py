@@ -90,7 +90,7 @@ PROJECT_REPORT_LEGENDS: tuple[MetricLegend, ...] = (
     ),
     MetricLegend(
         "Pace",
-        "daily commits in the SASE timezone; the zero-baseline sparkline bins long ranges by ISO week, month, quarter, then year; peak is the busiest local day",
+        "daily commits in the SASE timezone; the zero-baseline sparkline bins long ranges by ISO week, month, quarter, then year, grouping years into N-year averages past the cell cap; peak is the busiest local day",
     ),
     MetricLegend(
         "Plans",

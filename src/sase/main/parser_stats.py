@@ -24,7 +24,7 @@ _PROJECT_DESCRIPTION = (
     "also report commits per elapsed 24-hour day, clamped to the first commit's "
     "local day and using a one-day minimum denominator; shorter ranges hide pace. "
     "Its zero-based sparkline maps quiet days to the baseline and rising activity "
-    "to taller glyphs; long ranges average into ISO weeks, months, quarters, then years. "
+    "to taller glyphs; long ranges average into ISO weeks, months, quarters, then years, grouping years into N-year averages past the cell cap. "
     "JSON exposes pace at .data.projects[].output.pace, "
     ".data.portfolio.output.pace, and .data.projects[].repos[].output.pace."
 )

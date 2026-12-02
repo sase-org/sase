@@ -65,8 +65,24 @@ def _pace_bins(
             grouped.setdefault(_bin_key(day, unit), []).append(count)
         if len(grouped) <= cap:
             return unit, tuple(sum(values) / len(values) for values in grouped.values())
-    # The year bin always fits every nonempty finite history.
-    return "year", tuple(sum(values) / len(values) for values in grouped.values())
+    # Years alone exceed the cap: group adjacent calendar years into the
+    # smallest uniform integer-year span that fits, anchored to the first
+    # represented calendar year. Each cell averages its represented days
+    # (including quiet days and partial edge years) so coverage stays full
+    # and day-weighted instead of averaging yearly averages.
+    years = sorted({day.year for day in days})
+    first_year = years[0]
+    num_years = len(years)
+    span = 2
+    while span < num_years and (num_years + span - 1) // span > cap:
+        span += 1
+    spanned: OrderedDict[int, list[int]] = OrderedDict()
+    for day, count in zip(days, pace.daily, strict=True):
+        spanned.setdefault((day.year - first_year) // span, []).append(count)
+    return (
+        f"{span}-year",
+        tuple(sum(values) / len(values) for values in spanned.values()),
+    )
 
 
 def _peak_day(pace: ProjectStatsPace) -> tuple[int, date] | None:
@@ -163,6 +179,8 @@ def _bin_key(day: date, unit: _Unit) -> object:
 
 
 def _unit_adjective(unit: _Unit) -> str:
+    if unit.endswith("-year"):
+        return f"{unit} averages"
     return {
         "week": "weekly",
         "month": "monthly",
