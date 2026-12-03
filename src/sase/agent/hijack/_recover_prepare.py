@@ -372,11 +372,12 @@ def _default_execution_facts(
 
     provider, model = _target_provider_model(pinned_target)
     disables = peek_active_provider_disables()
-    provider_disabled = provider in disables
+    disable = disables.get(provider)
+    provider_disabled = disable is not None and disable.is_hard
     available = False
     reason: str | None = None
     if provider_disabled:
-        reason = f"provider {provider!r} is disabled"
+        reason = f"provider {provider!r} is hard-disabled"
     else:
         try:
             available = resolved_target_is_available(

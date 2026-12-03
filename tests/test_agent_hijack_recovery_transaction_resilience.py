@@ -15,9 +15,21 @@ from tests._agent_hijack_recovery_transaction_support import Transaction, parent
 
 def _disable_provider(monkeypatch: pytest.MonkeyPatch, provider: str) -> None:
     from sase.llm_provider import provider_disable_peek as peek_module
+    from sase.llm_provider.provider_disable import TemporaryProviderDisable
 
     monkeypatch.setattr(
-        peek_module, "peek_active_provider_disables", lambda: {provider: object()}
+        peek_module,
+        "peek_active_provider_disables",
+        lambda: {
+            provider: TemporaryProviderDisable(
+                version=2,
+                provider=provider,
+                created_at=1.0,
+                expires_at=None,
+                source="test",
+                mode="hard",
+            )
+        },
     )
 
 

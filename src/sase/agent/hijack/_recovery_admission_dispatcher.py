@@ -398,8 +398,9 @@ def _target_available(target: str) -> tuple[bool, str | None]:
         if not separator or not provider or not model:
             return False, "recovery target is not a concrete provider/model"
         disables = peek_active_provider_disables()
-        if provider in disables:
-            return False, f"provider {provider!r} is disabled"
+        disable = disables.get(provider)
+        if disable is not None and disable.is_hard:
+            return False, f"provider {provider!r} is hard-disabled"
         if not resolved_target_is_available(
             f"{provider}/{model}", provider_disables=disables
         ):
