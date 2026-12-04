@@ -18,7 +18,11 @@ from ._start_stage_shared import claim_context
 from ._start_stage_adopt_context import reconstruct_launch_context, revalidate_claim
 from ._start_stage_adopt_prepared import bind_staged_prepared_completion
 from ._start_stage_adopt_proc import adopt_existing_proc
-from .models import MonitorError, MonitorRecord
+from .models import (
+    MONITOR_TOOL_RUN_BUSY_TIMEOUT_MS,
+    MonitorError,
+    MonitorRecord,
+)
 from .staged_owner import launch_payload_path
 from .start_launch import MonitorLaunchContext
 from .start_metadata import read_start_meta
@@ -256,7 +260,8 @@ def _release_staged_join_reservation(
             "run_id": run_id,
             "staged_id": context.staged_id,
             "monitor_id": context.monitor_id,
-        }
+        },
+        busy_timeout_ms=MONITOR_TOOL_RUN_BUSY_TIMEOUT_MS,
     )
     outcome = result.get("outcome") if isinstance(result, dict) else None
     if outcome not in {"released", "not_reserved"}:

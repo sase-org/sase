@@ -22,7 +22,7 @@ from sase.agent.staged_handoff import discard_staged_handoff
 
 from ._start_stage_shared import claim_context, optional_str
 from ._start_stage_shared import prepared_intent_ref as shared_prepared_intent_ref
-from .models import MonitorError
+from .models import MONITOR_TOOL_RUN_BUSY_TIMEOUT_MS, MonitorError
 from .staged_owner import clear_staged_owner_index, launch_payload_path
 from .start_metadata import read_start_meta
 from .start_runtime import teardown_failed_member
@@ -203,7 +203,8 @@ def _release_staged_join(run_id: str, staged_id: str, monitor_id: str) -> bool:
                 "run_id": run_id,
                 "staged_id": staged_id,
                 "monitor_id": monitor_id,
-            }
+            },
+            busy_timeout_ms=MONITOR_TOOL_RUN_BUSY_TIMEOUT_MS,
         )
     except Exception:  # noqa: BLE001 - cleanup is best effort and idempotent.
         return False

@@ -28,6 +28,7 @@ from .claims import MONITOR_WORKSPACE_CLAIM_WORKFLOW
 from .diagnostics import diagnostics_dir
 from .logs import append_monitor_log_bytes
 from .models import (
+    MONITOR_TOOL_RUN_BUSY_TIMEOUT_MS,
     MonitorError,
     MonitorRecord,
 )
@@ -131,7 +132,7 @@ def _record_monitor_join(
 
     from sase.core.tool_run import tool_run_join
 
-    from .join import show_pointer
+    from .join import show_pointer, with_store_busy_retry_guidance
 
     caller = (os.environ.get("SASE_AGENT_NAME") or "").strip()
     join_request: dict[str, Any] = {
@@ -144,7 +145,9 @@ def _record_monitor_join(
     if caller:
         join_request["agent"] = caller
     try:
-        result = tool_run_join(join_request)
+        result = tool_run_join(
+            join_request, busy_timeout_ms=MONITOR_TOOL_RUN_BUSY_TIMEOUT_MS
+        )
     except Exception as exc:  # noqa: BLE001 - a failed join starts no monitor.
         _teardown_refused_join(
             artifacts_dir,
@@ -154,8 +157,11 @@ def _record_monitor_join(
             completion_artifacts_dir=completion_artifacts_dir,
         )
         raise MonitorError(
-            f"could not join tool run {run_id} ({exc}); "
-            f"no monitor started ({show_pointer(run_id)})"
+            with_store_busy_retry_guidance(
+                f"could not join tool run {run_id} ({exc}); "
+                f"no monitor started ({show_pointer(run_id)})",
+                exc,
+            )
         ) from exc
     if not isinstance(result, dict) or result.get("outcome") != "joined":
         refusal = (
@@ -164,7 +170,9 @@ def _record_monitor_join(
             else "refused"
         )
         run = result.get("run") if isinstance(result, dict) else None
-        message = _join_refusal_message(run_id, refusal, run)
+        message = with_store_busy_retry_guidance(
+            _join_refusal_message(run_id, refusal, run), refusal
+        )
         _teardown_refused_join(
             artifacts_dir,
             bound_completion_ref,
@@ -241,7 +249,8 @@ def _release_monitor_join(run_id: str, monitor_id: str) -> None:
                 "run_id": run_id,
                 "joiner_kind": "monitor",
                 "joiner_id": monitor_id,
-            }
+            },
+            busy_timeout_ms=MONITOR_TOOL_RUN_BUSY_TIMEOUT_MS,
         )
     except Exception:  # noqa: BLE001 - the teardown below reports the failure.
         pass
@@ -260,7 +269,7 @@ def _activate_staged_join(
 
     from sase.core.tool_run import tool_run_activate_staged_join
 
-    from .join import show_pointer
+    from .join import show_pointer, with_store_busy_retry_guidance
 
     try:
         result = tool_run_activate_staged_join(
@@ -269,7 +278,8 @@ def _activate_staged_join(
                 "run_id": run_id,
                 "staged_id": staged_id,
                 "monitor_id": monitor_id,
-            }
+            },
+            busy_timeout_ms=MONITOR_TOOL_RUN_BUSY_TIMEOUT_MS,
         )
     except Exception as exc:  # noqa: BLE001 - a failed activate starts no proc.
         _teardown_refused_join(
@@ -280,8 +290,11 @@ def _activate_staged_join(
             completion_artifacts_dir=completion_artifacts_dir,
         )
         raise MonitorError(
-            f"could not activate staged join for tool run {run_id} ({exc}); "
-            f"no monitor started ({show_pointer(run_id)})"
+            with_store_busy_retry_guidance(
+                f"could not activate staged join for tool run {run_id} ({exc}); "
+                f"no monitor started ({show_pointer(run_id)})",
+                exc,
+            )
         ) from exc
     if not isinstance(result, dict) or result.get("outcome") != "activated":
         refusal = (
@@ -290,7 +303,9 @@ def _activate_staged_join(
             else "refused"
         )
         run = result.get("run") if isinstance(result, dict) else None
-        message = _join_refusal_message(run_id, refusal, run)
+        message = with_store_busy_retry_guidance(
+            _join_refusal_message(run_id, refusal, run), refusal
+        )
         _teardown_refused_join(
             artifacts_dir,
             bound_completion_ref,

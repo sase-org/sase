@@ -20,7 +20,12 @@ from sase.continuation_capture.rollout import (
 from . import naming, store_lane
 from .logs import append_monitor_log_bytes, monitor_log_path
 from .member import create_monitor_member
-from .models import MonitorAlreadyRunningError, MonitorError, MonitorRecord
+from .models import (
+    MONITOR_TOOL_RUN_BUSY_TIMEOUT_MS,
+    MonitorAlreadyRunningError,
+    MonitorError,
+    MonitorRecord,
+)
 from .request import (
     StartMonitorRequest,
     active_monitor_message,
@@ -272,7 +277,11 @@ def _reserve_staged_join(
     """Reserve an existing ToolRun for this staged monitor, or roll back."""
     from sase.core.tool_run import tool_run_reserve_staged_join
 
-    from .join import join_recovery_guidance, show_pointer
+    from .join import (
+        join_recovery_guidance,
+        show_pointer,
+        with_store_busy_retry_guidance,
+    )
 
     request: dict[str, Any] = {
         "schema_version": 1,
@@ -282,14 +291,19 @@ def _reserve_staged_join(
         "agent": (agent or "").strip() or "sase",
     }
     try:
-        result = tool_run_reserve_staged_join(request)
+        result = tool_run_reserve_staged_join(
+            request, busy_timeout_ms=MONITOR_TOOL_RUN_BUSY_TIMEOUT_MS
+        )
     except Exception as exc:  # noqa: BLE001 - a failed reserve starts no monitor.
         _teardown_prepare_failure(
             artifacts_dir, bound_completion_ref, monitor_id, str(exc)
         )
         raise MonitorError(
-            f"could not reserve join for tool run {run_id} ({exc}); "
-            f"no monitor started ({show_pointer(run_id)})"
+            with_store_busy_retry_guidance(
+                f"could not reserve join for tool run {run_id} ({exc}); "
+                f"no monitor started ({show_pointer(run_id)})",
+                exc,
+            )
         ) from exc
     if not isinstance(result, dict) or result.get("outcome") != "reserved":
         refusal = (
@@ -298,10 +312,11 @@ def _reserve_staged_join(
             else "refused"
         )
         run = result.get("run") if isinstance(result, dict) else None
-        message = (
+        message = with_store_busy_retry_guidance(
             f"tool run {run_id} cannot be reserved for staged join "
             f"({refusal}); no monitor started ({show_pointer(run_id)})\n"
-            f"{join_recovery_guidance(run_id, run if isinstance(run, dict) else None)}"
+            f"{join_recovery_guidance(run_id, run if isinstance(run, dict) else None)}",
+            refusal,
         )
         _teardown_prepare_failure(
             artifacts_dir, bound_completion_ref, monitor_id, message

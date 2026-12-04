@@ -128,6 +128,28 @@ def show_pointer(run_id: str) -> str:
     return f"sase tool show {run_id}"
 
 
+#: Prefix of ToolRun store contention errors raised by sase-core. A busy
+#: store means no effect committed, so the failed operation is safe to retry.
+STORE_BUSY_PREFIX = "tool run store is busy"
+
+
+def with_store_busy_retry_guidance(message: str, cause: object) -> str:
+    """Append safe-retry guidance to *message* when *cause* is store contention.
+
+    A busy join or reserve refused synchronously inside the starter's turn,
+    so rerunning the same ``sase monitor start`` command is safe. Non-busy
+    failures pass through unchanged.
+    """
+
+    if str(cause).startswith(STORE_BUSY_PREFIX):
+        return (
+            f"{message}\n"
+            "The ToolRun store was transiently contended and no monitor "
+            "started; rerunning the same `sase monitor start` command is safe."
+        )
+    return message
+
+
 def inspect_join_target(run_id: str, caller: str) -> JoinTarget | JoinRefusal:
     """Inspect *run_id* for a join by *caller*.
 
@@ -213,10 +235,12 @@ def inspect_join_target(run_id: str, caller: str) -> JoinTarget | JoinRefusal:
 __all__ = [
     "JoinRefusal",
     "JoinTarget",
+    "STORE_BUSY_PREFIX",
     "default_join_label",
     "default_join_reason",
     "inspect_join_target",
     "join_caller_agent",
     "join_recovery_guidance",
     "show_pointer",
+    "with_store_busy_retry_guidance",
 ]

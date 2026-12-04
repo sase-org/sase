@@ -50,6 +50,13 @@ TERMINAL_MONITOR_STATES: frozenset[str] = frozenset(
 #: follow-up *is* running -- just not necessarily where the command ran.
 MONITOR_FOLLOWUP_DEGRADED_OUTCOME = "launched-degraded"
 
+#: Busy budget (ms) for synchronous ToolRun join, reserve, activate, and
+#: release calls on the monitor start, adopt, and cleanup paths. Those
+#: operations are one-shot, fail-closed, and agent-visible, so a brief store
+#: contention spike must not abort the monitor. Precedent:
+#: ``sase.tool.admission._BUSY_TIMEOUT_MS`` uses the same 2,000 ms.
+MONITOR_TOOL_RUN_BUSY_TIMEOUT_MS = 2_000
+
 
 class MonitorError(RuntimeError):
     """Base class for monitor lifecycle failures."""
@@ -328,6 +335,7 @@ def _done_first(
 __all__ = [
     "MONITOR_FOLLOWUP_DEGRADED_OUTCOME",
     "MONITOR_STATES",
+    "MONITOR_TOOL_RUN_BUSY_TIMEOUT_MS",
     "TERMINAL_MONITOR_STATES",
     "MonitorAlreadyRunningError",
     "MonitorError",
