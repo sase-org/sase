@@ -173,3 +173,77 @@ def test_publish_staged_gate_passes_frozen_auto_and_skips_env(
     assert "notes.md" in captured["resource_bytes"]
     assert captured["resource_bytes"]["notes.md"] == b"editable notes\n"
     assert [str(source) for source in captured["spec_source"]] == ["notes.md"]
+
+
+def test_gate_creation_failure_reason_names_gate_error() -> None:
+    from sase.gate_turn.transaction import _gate_creation_failure_reason
+    from sase.notification_gates.model_validation import GateError
+
+    exc = GateError("agent_writable_executable", "commands[0].argv[0]", "nope")
+    reason = _gate_creation_failure_reason(exc)
+    assert reason.startswith("gate creation failed: ")
+    assert "agent_writable_executable" in reason
+    assert "nope" in reason
+
+    other = _gate_creation_failure_reason(ValueError("boom\nsecond"))
+    assert other == "gate creation failed: ValueError: boom"
+    assert "\n" not in other
+
+    long_exc = GateError("invalid_presentation", "presentation.title", "x" * 500)
+    long_reason = _gate_creation_failure_reason(long_exc)
+    assert long_reason.startswith("gate creation failed: ")
+    assert len(long_reason) <= 240
+    assert "\n" not in long_reason
+
+
+def test_publish_gate_turn_records_gate_error_cause(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sase.gate_turn.transaction import publish_gate_turn
+    from sase.notification_gates.model_validation import GateError
+    from tests.gate_turn.test_transaction_gate_intent import (
+        _install_transaction_fakes,
+        _shell_gate_spec,
+    )
+    from sase.gate_turn._transaction_spec import spec_from_request
+    from sase.gate_turn._transaction_creator import CreatorContext
+
+    record = _install_transaction_fakes(tmp_path, monkeypatch)
+    captured: dict[str, str] = {}
+
+    def boom(_spec: object) -> object:
+        raise GateError(
+            "agent_writable_executable",
+            "commands[0].argv[0]",
+            "sudo command executable is writable by this agent",
+        )
+
+    def capture_settle(
+        failed_record: object, creator: object, *, reason: str, **_kwargs: object
+    ) -> None:
+        del failed_record, creator
+        captured["reason"] = reason
+
+    monkeypatch.setattr(transaction_module, "create_gate", boom)
+    monkeypatch.setattr(
+        transaction_module, "_settle_failed_gate_publication", capture_settle
+    )
+    spec = spec_from_request(_shell_gate_spec())
+    creator = CreatorContext(
+        project_name="proj",
+        project_file=str(tmp_path / "proj.sase"),
+        artifacts_dir=str(tmp_path / "creator"),
+        timestamp="20260916115959",
+        target_name="agent",
+        durable_lane="agent",
+        meta={"name": "agent"},
+        workspace_num=None,
+        runner_pid=None,
+        cl_name=None,
+    )
+    with pytest.raises(GateError):
+        publish_gate_turn(spec, creator=creator)
+
+    assert captured["reason"].startswith("gate creation failed: ")
+    assert "agent_writable_executable" in captured["reason"]
+    assert record.gate_id == "intent-one"

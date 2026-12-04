@@ -355,3 +355,19 @@ def test_hitl_gate_does_not_require_title_icon_or_notes(gate_home: Path) -> None
     result = create_gate(spec)
 
     assert result.kind == "hitl"
+
+
+def test_fit_gate_title_elides_left_to_bound() -> None:
+    from sase.notification_gates.presentation import (
+        MAX_GATE_TITLE_LENGTH,
+        fit_gate_title,
+    )
+
+    assert MAX_GATE_TITLE_LENGTH == 120
+    short = "Sudo request: true"
+    assert fit_gate_title(short) == short
+    long_title = "x" * (MAX_GATE_TITLE_LENGTH + 10)
+    fitted = fit_gate_title(long_title)
+    assert len(fitted) <= MAX_GATE_TITLE_LENGTH
+    assert fitted.startswith("…")
+    assert fitted.endswith("x")

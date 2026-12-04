@@ -53,7 +53,11 @@ from sase.gate_turn.store import (
 )
 from sase.notification_gates.model_request import GateSpec
 from sase.notification_gates.model_results import GateCreationResult
+from sase.notification_gates.models import GateError
 from sase.notification_gates.service import create_gate
+
+_GATE_CREATION_FAILURE_PREFIX = "gate creation failed"
+_MAX_FAILURE_REASON_LENGTH = 240
 
 _FINALIZER_OWNED_TURN_ERROR = (
     "gate turns cannot be created from a host finalizer turn: this turn cannot "
@@ -217,12 +221,12 @@ def publish_gate_turn(
                 frozen_auto=frozen_auto,
                 resource_bytes=resource_bytes,
             )
-        except BaseException:
+        except BaseException as exc:
             record = _read_required_record(project_name, artifacts_dir)
             _settle_failed_gate_publication(
                 record,
                 creator,
-                reason="gate creation failed",
+                reason=_gate_creation_failure_reason(exc),
                 creator_live=creator_live,
                 before_retention=lambda: restore_gate_turn_claim(
                     creator.project_file,
@@ -307,13 +311,13 @@ def _finish_existing_gate_turn(
             frozen_auto=frozen_auto,
             resource_bytes=resource_bytes,
         )
-    except BaseException:
+    except BaseException as exc:
         if claim_move is not None and not replay.is_terminal:
             record = _read_required_record(creator.project_name, replay.artifacts_dir)
             _settle_failed_gate_publication(
                 record,
                 creator,
-                reason="gate creation failed",
+                reason=_gate_creation_failure_reason(exc),
                 creator_live=creator_live,
                 before_retention=lambda: restore_gate_turn_claim(
                     creator.project_file,
@@ -393,6 +397,22 @@ def _repair_replay_claim(
         return None
     _record_creator_claim(replay.artifacts_dir, claim_move)
     return claim_move
+
+
+def _gate_creation_failure_reason(exc: BaseException) -> str:
+    """Return a one-line ``gate creation failed: <cause>`` reason."""
+    if isinstance(exc, GateError):
+        summary = f"{exc.code}: {exc}"
+    else:
+        first_line = str(exc).splitlines()[0] if str(exc).strip() else ""
+        summary = (
+            f"{type(exc).__name__}: {first_line}" if first_line else type(exc).__name__
+        )
+    reason = f"{_GATE_CREATION_FAILURE_PREFIX}: {summary.strip()}"
+    reason = reason.splitlines()[0].strip()
+    if len(reason) > _MAX_FAILURE_REASON_LENGTH:
+        reason = reason[: _MAX_FAILURE_REASON_LENGTH - 1].rstrip() + "…"
+    return reason
 
 
 def _settle_failed_gate_publication(

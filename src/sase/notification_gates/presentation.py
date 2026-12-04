@@ -28,7 +28,15 @@ _GATE_PANEL_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 _MAX_GATE_CHIP_LABEL_LENGTH = 32
 _MAX_GATE_PANEL_LENGTH = 32
 _MAX_GATE_ORIGIN_AGENT_LENGTH = 128
-_MAX_GATE_TITLE_LENGTH = 120
+MAX_GATE_TITLE_LENGTH = 120
+_MAX_GATE_TITLE_LENGTH = MAX_GATE_TITLE_LENGTH
+
+
+def fit_gate_title(title: str) -> str:
+    """Return *title* bounded to the gate title length, eliding the left."""
+    if len(title) <= MAX_GATE_TITLE_LENGTH:
+        return title
+    return "…" + title[-(MAX_GATE_TITLE_LENGTH - 1) :]
 
 
 @dataclass(frozen=True)
@@ -285,8 +293,10 @@ __all__ = [
     "GATE_PANEL_ACTION_DATA_KEY",
     "GATE_PANEL_ICON_ACTION_DATA_KEY",
     "GATE_TITLE_ACTION_DATA_KEY",
+    "MAX_GATE_TITLE_LENGTH",
     "RESERVED_GATE_PANELS",
     "GateChip",
+    "fit_gate_title",
     "gate_chip_from_action_data",
     "normalize_gate_chip",
     "normalize_gate_origin_agent",

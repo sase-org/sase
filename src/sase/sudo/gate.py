@@ -9,6 +9,7 @@ from typing import Any
 from uuid import uuid4
 
 from sase.notification_gates.models import GATE_REQUEST_SCHEMA_VERSION
+from sase.notification_gates.presentation import MAX_GATE_TITLE_LENGTH, fit_gate_title
 from sase.sudo.commands import sudo_approve_command_script, sudo_deny_command_script
 from sase.sudo.core import DEFAULT_SUDO_CORE, SudoCoreBinding
 from sase.sudo.models import (
@@ -25,6 +26,23 @@ APPROVE_OPTION_ID = "approve"
 DENY_OPTION_ID = "deny"
 APPROVE_COMMAND_PATH = "commands/approve"
 DENY_COMMAND_PATH = "commands/deny"
+_SUDO_TITLE_PREFIX = "Sudo request: "
+
+
+def _sudo_gate_title(argv0: str, *, extra_commands: int = 0) -> str:
+    """Return a gate title that always fits and keeps the executable tail."""
+    suffix = f" (+{extra_commands})" if extra_commands > 0 else ""
+    full = f"{_SUDO_TITLE_PREFIX}{argv0}{suffix}"
+    if len(full) <= MAX_GATE_TITLE_LENGTH:
+        return full
+    available = MAX_GATE_TITLE_LENGTH - len(_SUDO_TITLE_PREFIX) - len(suffix) - 1
+    if available <= 0:
+        return fit_gate_title(full)
+    tail = argv0[-available:]
+    slash = tail.find("/")
+    if slash > 0:
+        tail = tail[slash:]
+    return f"{_SUDO_TITLE_PREFIX}…{tail}{suffix}"
 
 
 def build_sudo_gate_request(
@@ -40,9 +58,10 @@ def build_sudo_gate_request(
     manifest = core.validate_manifest(_manifest(request, request_id, target))
     manifest_sha256 = core.manifest_sha256(manifest)
     risk_badges = core.risk_badges(manifest)
-    title = f"Sudo request: {request.commands[0].argv[0]}"
-    if len(request.commands) > 1:
-        title += f" (+{len(request.commands) - 1})"
+    title = _sudo_gate_title(
+        request.commands[0].argv[0],
+        extra_commands=len(request.commands) - 1,
+    )
     next_prompt = request.next_prompt
     return {
         "schema_version": GATE_REQUEST_SCHEMA_VERSION,

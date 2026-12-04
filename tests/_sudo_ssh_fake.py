@@ -77,12 +77,51 @@ if args[:2] == ["sudo", "exec"] and "--snapshot" in args:
                     entry["message"] = (
                         "sudo command executable is writable by this agent"
                     )
+                elif st.st_uid == os.geteuid():
+                    entry["error_code"] = "agent_writable_executable"
+                    entry["message"] = (
+                        "sudo command executable is owned by this agent's user"
+                    )
                 else:
-                    digest = hashlib.sha256()
-                    with location.open("rb") as handle:
-                        for block in iter(lambda: handle.read(1024 * 1024), b""):
-                            digest.update(block)
-                    entry["sha256"] = digest.hexdigest()
+                    parent_problem = None
+                    try:
+                        current = location.resolve()
+                    except OSError:
+                        current = location
+                    for parent in [current.parent, *current.parents]:
+                        try:
+                            parent_st = parent.lstat()
+                        except OSError:
+                            break
+                        # Determine the direct child on the path to `current`.
+                        try:
+                            rel = current.relative_to(parent)
+                            child = parent / rel.parts[0] if rel.parts else parent
+                            child_uid = child.lstat().st_uid
+                        except OSError:
+                            break
+                        if parent_st.st_uid == os.geteuid():
+                            parent_problem = str(parent)
+                            break
+                        is_sticky = bool(parent_st.st_mode & stat.S_ISVTX)
+                        if is_sticky and child_uid != os.geteuid():
+                            continue
+                        if os.access(parent, os.W_OK):
+                            parent_problem = str(parent)
+                            break
+                    if parent_problem is not None:
+                        entry["error_code"] = "agent_writable_executable"
+                        entry["message"] = (
+                            "sudo command executable can be replaced by this agent: "
+                            f"directory {parent_problem} is writable by or owned by "
+                            "this agent's user"
+                        )
+                    else:
+                        digest = hashlib.sha256()
+                        with location.open("rb") as handle:
+                            for block in iter(lambda: handle.read(1024 * 1024), b""):
+                                digest.update(block)
+                        entry["sha256"] = digest.hexdigest()
         executables.append(entry)
     print(
         json.dumps(

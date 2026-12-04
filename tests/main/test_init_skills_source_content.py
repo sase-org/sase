@@ -181,6 +181,15 @@ def test_sase_sudo_skill_teaches_reviewed_request_contract() -> None:
     assert "Do not wait for your own staged gate" in flat
     assert "the gate was not created" in flat
     assert "does not mean the gate was created" in flat
+    assert "argv[0] must be an absolute path the requesting user cannot modify" in flat
+    assert "not writable, not owned by that user" in flat
+    assert "In practice, a root-owned system binary" in flat
+    assert "even after `chmod a-w`" in flat
+    assert "A `sase sudo request` rejection is policy, not an obstacle" in flat
+    assert "never read SASE's validator source" in flat
+    assert "Prefer direct system commands batched with `stop_on_failure`" in flat
+    assert "install it root-owned into a fresh root-owned directory" in flat
+    assert "Bryan reviews and approves twice" in flat
 
 
 @pytest.mark.parametrize("skill_name", ["sase_git_commit"])

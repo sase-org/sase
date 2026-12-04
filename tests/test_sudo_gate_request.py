@@ -416,3 +416,52 @@ def test_preview_omits_tcc_warning_for_linux_and_missing_facts() -> None:
         )
         is None
     )
+
+
+def test_owned_0555_executable_is_rejected_in_turn(tmp_path: Path) -> None:
+    target = tmp_path / "owned-tool"
+    target.write_bytes(b"#!/bin/sh\n")
+    target.chmod(0o555)
+    request = _request()
+    request["commands"][0]["argv"] = [str(target)]
+
+    with pytest.raises(GateError) as excinfo:
+        build_sudo_gate_request(request)
+
+    assert excinfo.value.code == "agent_writable_executable"
+
+
+def test_short_sudo_title_is_unchanged() -> None:
+    spec = build_sudo_gate_request(_request())
+    assert spec["presentation"]["title"].startswith("Sudo request: ")
+    assert len(spec["presentation"]["title"]) <= 120
+    assert "true" in spec["presentation"]["title"]
+
+
+def test_over_long_sudo_title_elides_left_but_keeps_tail() -> None:
+    from sase.sudo.gate import _sudo_gate_title
+
+    argv0 = "/usr/bin/" + "very-long-directory-name/" * 12 + "true"
+    title = _sudo_gate_title(argv0, extra_commands=2)
+    assert len(title) <= 120
+    assert title.startswith("Sudo request: ")
+    assert title.endswith("true (+2)")
+
+    single = _sudo_gate_title(argv0)
+    assert len(single) <= 120
+    assert single.endswith("true")
+
+
+def test_request_with_over_long_argv0_still_builds() -> None:
+    executable = _request()["commands"][0]["argv"][0]
+    base_dir = str(Path(executable).parent)
+    # Pad with redundant slashes so the kernel still resolves to the same
+    # binary while the title string itself is over the gate limit.
+    padded = base_dir + "/" + "/" * 150 + Path(executable).name
+    assert len(f"Sudo request: {padded}") > 120
+    request = _request()
+    request["commands"][0]["argv"] = [padded]
+    spec = build_sudo_gate_request(request)
+    title = spec["presentation"]["title"]
+    assert len(title) <= 120
+    assert Path(executable).name in title

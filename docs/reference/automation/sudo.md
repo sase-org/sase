@@ -48,9 +48,11 @@ package. SASE looks for it next to the running Python interpreter first, then on
 Agents must do all non-root preparation first, then batch the root work into one
 `sase sudo request` JSON object on stdin. Each command needs a stable `id`, an exact
 `argv` array whose executable is an absolute path on the execution host, and a short
-`why` that explains why root is needed. SASE snapshots and write-guards that executable
-on the host that will run it, so a remote request may name binaries that exist only on
-the target.
+`why` that explains why root is needed. SASE snapshots and guards that executable on the
+host that will run it, so a remote request may name binaries that exist only on the
+target. For local requests, this ownership- and directory-aware guard is what keeps the
+command hash-bound from review to execution. The generated gate title elides the left
+side of over-long executable paths, keeping the basename and command count.
 
 | Field                  | Default           | Meaning                                                                |
 | ---------------------- | ----------------- | ---------------------------------------------------------------------- |
@@ -91,8 +93,10 @@ interactive root programs. Request validation enforces that boundary and rejects
 - shells and interactive programs (`sh`, `bash`, `dash`, `zsh`, `fish`, `ssh`, `vi`,
   `vim`, `nano`, `less`, `more`, `top`, and `htop`), plus any command with a bare `-c`
   argument;
-- executables that are relative, missing, not a regular file, or writable by the
-  requesting user on the execution host;
+- executables that are relative, missing, not a regular file, or modifiable or
+  replaceable by the requesting user on the execution host (writable, owned by that
+  user, or reached through a directory that user can write or owns; sticky directories
+  are exempt for entries that user does not own);
 - credential-shaped data: argv or environment values containing `password=`, `passwd=`,
   `passphrase=`, `secret=`, or `token=`, and environment keys containing those words;
 - loader and askpass variables: `LD_*`, `DYLD_*`, `PYTHONPATH`, `PYTHONINSPECT`,
@@ -310,13 +314,15 @@ material.
 
 Commands are hash-bound from review to execution on the host that runs them. At request
 time, SASE snapshots each argv0 on that host (locally, or over SSH with
-`sase sudo exec --snapshot`). Staging and creation re-hash local executables and
-compare; for remote requests they accept the declared 64-hex hashes without touching the
-local filesystem or making an SSH call. Approval re-snapshots remote executables on the
-target and compares them with the reviewed hashes before staging a manifest. The sudo
-runner then verifies the sealed manifest hash before running anything. After a batch
-settles, the runner invalidates the sudo timestamp so approval does not create reusable
-ambient privilege.
+`sase sudo exec --snapshot`). For local requests, the ownership- and directory-aware
+executable guard is what keeps that hash binding from review to execution: it rejects an
+argv[0] the requesting user could modify or replace. Staging and creation re-hash local
+executables and compare; for remote requests they accept the declared 64-hex hashes
+without touching the local filesystem or making an SSH call. Approval re-snapshots
+remote executables on the target and compares them with the reviewed hashes before
+staging a manifest. The sudo runner then verifies the sealed manifest hash before
+running anything. After a batch settles, the runner invalidates the sudo timestamp so
+approval does not create reusable ambient privilege.
 
 ## Recovery
 
