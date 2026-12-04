@@ -256,6 +256,42 @@ def monitor_row_lane_bucket(row: Agent) -> str:
     )
 
 
+def agent_session_member_headline_index(members: Sequence[Agent]) -> int | None:
+    """Return the index of the member that currently headlines its session lane.
+
+    A monitor that settled before its starter finished records a refusal from
+    inside the starter's turn. Keep that monitor in the roster, but let the
+    starter (or a later real member) represent the lane. A missing starter stop
+    time counts as later only while the starter is still in flight.
+    """
+    for index in range(len(members) - 1, -1, -1):
+        member = members[index]
+        if (
+            member.is_monitor
+            and monitor_row_is_settled(member)
+            and member.stop_time is not None
+            and not row_is_not_adopted_handoff(member)
+            and member.parent_timestamp
+        ):
+            starter_preceded_monitor = any(
+                starter_index < index
+                and starter.raw_suffix == member.parent_timestamp
+                and not row_is_agent_session_turn(starter)
+                and (
+                    (
+                        starter.stop_time is not None
+                        and starter.stop_time > member.stop_time
+                    )
+                    or (starter.stop_time is None and agent_row_is_in_flight(starter))
+                )
+                for starter_index, starter in enumerate(members)
+            )
+            if starter_preceded_monitor:
+                continue
+        return index
+    return None
+
+
 def agent_session_member_status_buckets(members: Sequence[Agent]) -> tuple[str, ...]:
     """Return effective buckets for an ordered sequential agent session.
 
@@ -267,13 +303,14 @@ def agent_session_member_status_buckets(members: Sequence[Agent]) -> tuple[str, 
     default would otherwise keep a finished predecessor counted as running.  A
     non-final member that *is* still executing keeps its bucket: a member
     attached to a running parent is created as ``WAITING``, so the running
-    predecessor is the real state of the lane.  The final member always keeps
-    the global bucket.
+    predecessor is the real state of the lane. A monitor that stopped before
+    its starter finished is excluded from the headline index, while retaining
+    its own bucket. The selected headline member keeps the global bucket.
     """
-    final_index = len(members) - 1
+    headline_index = agent_session_member_headline_index(members)
     return tuple(
         _settled_member_bucket(member)
-        if index < final_index
+        if headline_index is not None and index < headline_index
         else agent_status_bucket(member)
         for index, member in enumerate(members)
     )

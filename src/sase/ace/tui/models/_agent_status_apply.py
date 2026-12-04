@@ -38,6 +38,7 @@ from .agent import Agent, AgentType
 from .agent_status import HIJACK_SETTLED_STATUSES
 from .agent_session_members import (
     agent_row_is_in_flight,
+    agent_session_member_headline_index,
     monitor_row_lane_bucket,
     row_is_agent_session_turn,
     row_is_not_adopted_handoff,
@@ -551,10 +552,39 @@ def apply_status_overrides(
                 copy_missing_display_metadata(parent, next_waiting)
             continue
 
-        newest_pool = [*children, *descendant_turns]
+        newest_pool: list[Agent] = []
+        seen_newest_ids: set[int] = set()
+        for row in (*children, *descendant_turns):
+            if id(row) in seen_newest_ids:
+                continue
+            seen_newest_ids.add(id(row))
+            newest_pool.append(row)
         if not newest_pool:
             continue
-        newest = max(newest_pool, key=child_launch_time)
+        # Existing max() selected the first row on equal timestamps. Reverse
+        # that stable order so the shared selector's final index preserves the
+        # same tie behavior.
+        newest_pool = [
+            row
+            for _index, row in sorted(
+                enumerate(newest_pool),
+                key=lambda item: (child_launch_time(item[1]), -item[0]),
+            )
+        ]
+        headline_rows = list(newest_pool)
+        if (
+            not is_plan_root
+            and parent.agent_type == AgentType.RUNNING
+            and id(parent) not in seen_newest_ids
+        ):
+            # A plain agent root can itself be the monitor's starter. Keep it
+            # available to the shared headline selector without changing the
+            # existing newest-child order when no monitor is demoted.
+            headline_rows.insert(0, parent)
+        headline_index = agent_session_member_headline_index(headline_rows)
+        if headline_index is None:
+            continue
+        newest = headline_rows[headline_index]
         newest_bucket = agent_status_bucket(newest)
         newest_is_failure_frontier = (
             parent.status not in HIJACK_SETTLED_STATUSES

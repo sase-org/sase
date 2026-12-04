@@ -29,6 +29,9 @@ __all__ = [
     "test_current_agent_session_turn_selects_nested_running_monitor",
     "test_current_agent_session_turn_uses_newest_active_candidate_in_chain_order",
     "test_plain_agent_session_root_mirrors_newest_failed_member",
+    "test_root_rollup_keeps_running_starter_when_monitor_stops_during_its_turn",
+    "test_root_rollup_keeps_monitor_failure_after_starter_stops",
+    "test_root_rollup_skips_monitor_that_stopped_before_starter",
     "test_root_rollup_keeps_failed_bucket_when_followup_errored",
     "test_root_rollup_maps_final_launched_monitor_to_running_lane",
     "test_root_rollup_skips_failed_monitor_handed_to_later_continuation",
@@ -85,6 +88,54 @@ def test_plain_agent_session_root_mirrors_newest_failed_member() -> None:
 
     assert root.status == "FAILED"
     assert agent_status_bucket(root) == "Failed"
+
+
+def test_root_rollup_skips_monitor_that_stopped_before_starter() -> None:
+    root = make_agent(
+        "alpha--code",
+        role="code",
+        status="DONE",
+        status_bucket="Done",
+        stop_offset=3,
+    )
+    monitor = _failed_monitor("alpha--mon", root=root)
+    root.runtime_children = [monitor]
+
+    apply_status_overrides([root, monitor])
+
+    assert root.status == "DONE"
+    assert agent_status_bucket(root) == "Done"
+    assert agent_status_bucket(monitor) == "Failed"
+
+
+def test_root_rollup_keeps_running_starter_when_monitor_stops_during_its_turn() -> None:
+    root = make_agent("alpha--code", role="code", status="RUNNING")
+    monitor = _failed_monitor("alpha--mon", root=root)
+    root.runtime_children = [monitor]
+
+    apply_status_overrides([root, monitor])
+
+    assert root.status == "RUNNING"
+    assert agent_status_bucket(root) == "Running"
+    assert agent_status_bucket(monitor) == "Failed"
+
+
+def test_root_rollup_keeps_monitor_failure_after_starter_stops() -> None:
+    root = make_agent(
+        "alpha--code",
+        role="code",
+        status="DONE",
+        status_bucket="Done",
+        stop_offset=1,
+    )
+    monitor = _failed_monitor("alpha--mon", root=root)
+    root.runtime_children = [monitor]
+
+    apply_status_overrides([root, monitor])
+
+    assert root.status == "TESTED"
+    assert agent_status_bucket(root) == "Failed"
+    assert agent_status_bucket(monitor) == "Failed"
 
 
 def test_current_agent_session_turn_selects_later_serial_continuation() -> None:

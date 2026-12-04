@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from sase.ace.tui.models.agent_session_members import (
     concrete_agent_statuses,
+    agent_session_member_headline_index,
     agent_session_member_status_buckets,
 )
 
@@ -126,3 +127,55 @@ def test_failed_and_question_non_final_members_keep_their_buckets() -> None:
         "Stopped",
         "Done",
     )
+
+
+def _failed_monitor(starter):
+    monitor = _agent(
+        "alpha--mon",
+        role="monitor",
+        parent_timestamp=starter.raw_suffix,
+        status="TESTED",
+        status_bucket="Failed",
+        start_offset=1,
+        stop_offset=2,
+    )
+    monitor.monitor_id = "m-refused"
+    monitor.monitor_state = "failed"
+    return monitor
+
+
+def test_monitor_stopped_before_starter_does_not_headline_session() -> None:
+    starter = _agent(
+        "alpha--code",
+        role="code",
+        status="DONE",
+        stop_offset=3,
+    )
+    monitor = _failed_monitor(starter)
+    members = (starter, monitor)
+
+    assert agent_session_member_headline_index(members) == 0
+    assert agent_session_member_status_buckets(members) == ("Done", "Failed")
+
+
+def test_refused_monitor_during_running_starter_keeps_running_headline() -> None:
+    starter = _agent("alpha--code", role="code", status="RUNNING")
+    monitor = _failed_monitor(starter)
+
+    assert agent_session_member_headline_index((starter, monitor)) == 0
+    assert agent_session_member_status_buckets((starter, monitor)) == (
+        "Running",
+        "Failed",
+    )
+
+
+def test_monitor_stopped_after_starter_remains_session_headline() -> None:
+    starter = _agent(
+        "alpha--code",
+        role="code",
+        status="DONE",
+        stop_offset=2,
+    )
+    monitor = _failed_monitor(starter)
+
+    assert agent_session_member_headline_index((starter, monitor)) == 1
