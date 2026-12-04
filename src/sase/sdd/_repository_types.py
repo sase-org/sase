@@ -47,6 +47,9 @@ class SddIntegrationStatus(StrEnum):
     # SASE's rollback was verified; the checkout is presumed as-found and the
     # attempt should simply be retried later.
     TIMED_OUT = "git_timed_out_state_unknown"
+    # Internal recovery handoff; machine-managed integration retries before it
+    # returns a terminal outcome to callers.
+    REATTACHED = "machine_managed_reattached"
     RECOVERED = "machine_managed_recovered"
     RECOVERY_COOLDOWN = "machine_managed_recovery_cooldown"
     RECOVERY_FAILED = "machine_managed_recovery_failed"
@@ -112,6 +115,7 @@ class SddIntegrationOutcome:
     resolved_files: tuple[str, ...] = ()
     bead_relocations: tuple[BeadIdRelocation, ...] = ()
     recovery_ref: str | None = None
+    reattached_branch: str | None = None
 
     @property
     def succeeded(self) -> bool:

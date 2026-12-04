@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 import logging
 from pathlib import Path
 
@@ -175,6 +176,62 @@ def integrate_machine_managed_sdd_repository(
         recovery_cooldown_seconds=recovery_cooldown_seconds,
         event_logger=event_logger,
     )
+    if recovered.status is SddIntegrationStatus.REATTACHED:
+        reattached_branch = recovered.reattached_branch
+        retried = integrate_sdd_repository(
+            repo_root,
+            beads_dir=beads_dir,
+            upstream=upstream,
+            fetch=fetch,
+            fetch_remote=fetch_remote,
+            expected_branch=expected_branch,
+            op_prefix=f"{op_prefix}.reattach_retry",
+            git_runner=git_runner,
+            lock_factory=lock_factory,
+            event_logger=event_logger,
+        )
+        if retried.succeeded and require_upstream_alignment:
+            alignment_error, upstream_present, alignment_timed_out = (
+                _machine_upstream_alignment_error(
+                    repo_root,
+                    upstream=upstream,
+                    git_runner=git_runner,
+                    op_prefix=f"{op_prefix}.reattach_retry",
+                )
+            )
+            if alignment_timed_out:
+                retried = SddIntegrationOutcome(
+                    SddIntegrationStatus.TIMED_OUT,
+                    upstream_present=upstream_present,
+                    error=alignment_error,
+                )
+            elif alignment_error is not None:
+                retried = SddIntegrationOutcome(
+                    SddIntegrationStatus.LOCAL_CHANGES,
+                    upstream_present=upstream_present,
+                    error=alignment_error,
+                )
+        if retried.succeeded or retried.status in {
+            SddIntegrationStatus.REMOTE_UNAVAILABLE,
+            SddIntegrationStatus.ABORTED_UNSUPPORTED_CONFLICTS,
+            SddIntegrationStatus.LOCK_UNAVAILABLE,
+            SddIntegrationStatus.TIMED_OUT,
+        }:
+            recovered = replace(retried, reattached_branch=reattached_branch)
+        else:
+            recovered = recover_machine_managed_sdd_repository(
+                repo_root,
+                original=retried,
+                beads_dir=beads_dir,
+                expected_branch=expected_branch,
+                op_prefix=op_prefix,
+                git_runner=git_runner,
+                lock_factory=lock_factory,
+                clock=clock,
+                recovery_cooldown_seconds=recovery_cooldown_seconds,
+                event_logger=event_logger,
+            )
+            recovered = replace(recovered, reattached_branch=reattached_branch)
     if recovered.succeeded and recovered.upstream_present:
         _safe_reap_recovery_residue(
             repo_root,

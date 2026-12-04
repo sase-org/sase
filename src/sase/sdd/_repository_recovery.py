@@ -14,6 +14,7 @@ from sase.sdd._repository_recovery_git import (
     managed_recovery_failure as _managed_recovery_failure,
     recovery_error as _recovery_error,
     recovery_ref as _recovery_ref,
+    reattach_clean_detached_head as _reattach_clean_detached_head,
     update_and_verify_ref as _update_and_verify_ref,
     verify_managed_reset as _verify_managed_reset,
     verify_rebase_cleared as _verify_rebase_cleared,
@@ -107,6 +108,51 @@ def recover_machine_managed_sdd_repository(
                     original,
                     f"could not inspect the managed clone: {safe_git_error_text(exc)}",
                 ),
+            )
+
+        try:
+            reattached_branch, reattach_error = _reattach_clean_detached_head(
+                root,
+                starting,
+                expected_branch=expected_branch,
+                runner=runner,
+                op_prefix=op_prefix,
+            )
+        except _Timeout as exc:
+            return _managed_recovery_failure(
+                root,
+                original=original,
+                detail=(
+                    "could not prove or reattach the detached HEAD because git "
+                    f"timed out: {safe_git_error_text(exc)}"
+                ),
+                runner=runner,
+                expected_branch=expected_branch,
+            )
+        except Exception as exc:  # noqa: BLE001 - attempted recovery must fail closed
+            return _managed_recovery_failure(
+                root,
+                original=original,
+                detail=(
+                    "could not prove or reattach the detached HEAD: "
+                    + safe_git_error_text(exc)
+                ),
+                runner=runner,
+                expected_branch=expected_branch,
+            )
+        if reattach_error is not None:
+            return _managed_recovery_failure(
+                root,
+                original=original,
+                detail=reattach_error,
+                runner=runner,
+                expected_branch=expected_branch,
+            )
+        if reattached_branch is not None:
+            return SddIntegrationOutcome(
+                SddIntegrationStatus.REATTACHED,
+                upstream_present=original.upstream_present,
+                reattached_branch=reattached_branch,
             )
 
         branch, branch_error = _managed_recovery_branch(starting)

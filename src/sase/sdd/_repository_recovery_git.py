@@ -64,6 +64,204 @@ def managed_recovery_branch(
     return next(iter(head_names)), None
 
 
+def reattach_clean_detached_head(
+    repo_root: Path,
+    state: SddRepositoryState,
+    *,
+    expected_branch: str | None,
+    runner: GitRunner,
+    op_prefix: str,
+) -> tuple[str | None, str | None]:
+    """Reattach a clean detached HEAD only when a unique branch contains it.
+
+    A ``(None, None)`` result means the checkout did not meet the narrow
+    reattachment proof and should continue through the ordinary refusal path.
+    A non-empty error means a switch was attempted but could not be verified.
+    """
+    if (
+        not state.valid_worktree
+        or state.branch is not None
+        or state.operation_markers
+        or state.unmerged_error is not None
+        or state.unmerged_paths
+        or state.status_porcelain
+        or state.head is None
+    ):
+        return None, None
+
+    candidates = _detached_head_candidates(
+        repo_root,
+        expected_branch=expected_branch,
+        runner=runner,
+        op_prefix=op_prefix,
+    )
+    if len(candidates) != 1:
+        return None, None
+    branch = candidates[0]
+
+    contained = _head_contained_by(
+        repo_root,
+        state.head,
+        branch,
+        runner=runner,
+        op_prefix=op_prefix,
+    )
+    if not contained:
+        upstream = runner(
+            repo_root,
+            [
+                "rev-parse",
+                "--abbrev-ref",
+                "--symbolic-full-name",
+                f"{branch}@{{upstream}}",
+            ],
+            op=f"{op_prefix}.recovery.reattach.upstream",
+        )
+        _raise_reattach_timeout(upstream, "resolve candidate upstream")
+        if upstream.returncode != 0 or not upstream.stdout.strip():
+            return None, None
+        contained = _head_contained_by(
+            repo_root,
+            state.head,
+            upstream.stdout.strip(),
+            runner=runner,
+            op_prefix=op_prefix,
+        )
+    if not contained:
+        return None, None
+
+    switched = runner(
+        repo_root,
+        ["switch", branch],
+        op=f"{op_prefix}.recovery.reattach",
+    )
+    _raise_reattach_timeout(switched, "reattach detached HEAD")
+    if switched.returncode != 0:
+        return None, format_git_error(
+            f"could not reattach detached HEAD to {branch!r}", switched
+        )
+
+    try:
+        attached = inspect_sdd_repository(repo_root, runner)
+    except Exception as exc:  # noqa: BLE001 - attempted reattach must fail closed
+        return (
+            None,
+            f"could not inspect the reattached checkout: {safe_git_error_text(exc)}",
+        )
+    branch_tip = runner(
+        repo_root,
+        ["rev-parse", "--verify", f"refs/heads/{branch}"],
+        op=f"{op_prefix}.recovery.reattach.branch_tip",
+    )
+    _raise_reattach_timeout(branch_tip, "verify reattached branch tip")
+    if branch_tip.returncode != 0 or not branch_tip.stdout.strip():
+        return None, format_git_error(
+            f"could not verify the tip of reattached branch {branch!r}", branch_tip
+        )
+    problems: list[str] = []
+    if not attached.valid_worktree:
+        problems.append("checkout is not a valid Git worktree")
+    if attached.branch != branch:
+        problems.append(f"attached branch is {attached.branch!r}, expected {branch!r}")
+    if attached.operation_markers:
+        problems.append("Git operation markers remain after reattachment")
+    if attached.unmerged_error is not None:
+        problems.append("could not determine unmerged entries after reattachment")
+    elif attached.unmerged_paths:
+        problems.append("unmerged entries remain after reattachment")
+    if attached.status_porcelain:
+        problems.append("worktree or index is not clean after reattachment")
+    if attached.head != branch_tip.stdout.strip():
+        problems.append(
+            f"HEAD is {attached.head!r}, expected branch tip {branch_tip.stdout.strip()!r}"
+        )
+    if problems:
+        return None, "reattached checkout could not be verified: " + "; ".join(problems)
+    return branch, None
+
+
+def _detached_head_candidates(
+    repo_root: Path,
+    *,
+    expected_branch: str | None,
+    runner: GitRunner,
+    op_prefix: str,
+) -> list[str]:
+    if expected_branch is not None:
+        branch_ref = runner(
+            repo_root,
+            ["show-ref", "--verify", "--quiet", f"refs/heads/{expected_branch}"],
+            op=f"{op_prefix}.recovery.reattach.candidate",
+        )
+        _raise_reattach_timeout(branch_ref, "resolve expected branch")
+        return [expected_branch] if branch_ref.returncode == 0 else []
+
+    branches = runner(
+        repo_root,
+        ["for-each-ref", "--format=%(refname:short)", "refs/heads/"],
+        op=f"{op_prefix}.recovery.reattach.branches",
+    )
+    _raise_reattach_timeout(branches, "list local branches")
+    if branches.returncode != 0:
+        return []
+
+    candidates: list[str] = []
+    for branch_name in (line.strip() for line in branches.stdout.splitlines()):
+        if not branch_name:
+            continue
+        remote = runner(
+            repo_root,
+            ["config", "--get", f"branch.{branch_name}.remote"],
+            op=f"{op_prefix}.recovery.reattach.branch_remote",
+        )
+        _raise_reattach_timeout(remote, f"resolve upstream remote for {branch_name!r}")
+        merge = runner(
+            repo_root,
+            ["config", "--get", f"branch.{branch_name}.merge"],
+            op=f"{op_prefix}.recovery.reattach.branch_merge",
+        )
+        _raise_reattach_timeout(merge, f"resolve upstream merge for {branch_name!r}")
+        if (
+            remote.returncode == 0
+            and remote.stdout.strip()
+            and merge.returncode == 0
+            and merge.stdout.strip()
+        ):
+            candidates.append(branch_name)
+    return candidates
+
+
+def _head_contained_by(
+    repo_root: Path,
+    head: str,
+    revision: str,
+    *,
+    runner: GitRunner,
+    op_prefix: str,
+) -> bool:
+    result = runner(
+        repo_root,
+        ["merge-base", "--is-ancestor", head, revision],
+        op=f"{op_prefix}.recovery.reattach.containment",
+    )
+    _raise_reattach_timeout(result, "check detached HEAD containment")
+    return result.returncode == 0
+
+
+def _raise_reattach_timeout(result: object, detail: str) -> None:
+    from sase.sdd._repository_types import is_git_timeout
+
+    if is_git_timeout(result):
+        text = ""
+        if hasattr(result, "stderr"):
+            text = (
+                getattr(result, "stderr", "") or getattr(result, "stdout", "")
+            ).strip()
+        raise SddGitCommandTimeout(
+            f"git timed out while trying to {detail}" + (f": {text}" if text else "")
+        )
+
+
 def configured_upstream(
     repo_root: Path,
     branch: str,

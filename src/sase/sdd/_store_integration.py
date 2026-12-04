@@ -91,6 +91,12 @@ def pull_sdd_clone(
     )
     if outcome.succeeded:
         clear_failed_integration_marker(workspace_sdd)
+        if outcome.reattached_branch is not None:
+            _logger.warning(
+                "Reattached detached HEAD of workspace SDD clone %s to %s",
+                workspace_sdd,
+                outcome.reattached_branch,
+            )
         if (
             outcome.status is SddIntegrationStatus.RECOVERED
             and outcome.recovery_ref is not None

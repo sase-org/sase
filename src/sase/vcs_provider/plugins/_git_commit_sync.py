@@ -1,6 +1,9 @@
 """Origin synchronization and push helpers for git commit dispatch."""
 
 from typing import TYPE_CHECKING, Any, Literal
+from contextlib import contextmanager
+from pathlib import Path
+from collections.abc import Iterator
 
 from sase.vcs_provider._command_runner import CommandRunner
 from sase.vcs_provider._types import CommandOutput
@@ -31,6 +34,37 @@ class GitCommitSyncMixin(CommandRunner):
         def vcs_existing_branch_suffixes(
             self, base_name: str, cwd: str
         ) -> set[int]: ...
+
+    @contextmanager
+    def _store_write_lock_for_checkout(self, cwd: str, *, op: str) -> Iterator[bool]:
+        """Serialize local Git mutations with SDD writers for this checkout."""
+        root = Path(cwd).expanduser().resolve()
+        if not root.exists():
+            # Some provider unit tests deliberately use a virtual cwd. A real
+            # checkout always exists, and Git will reject mutations otherwise.
+            yield True
+            return
+
+        from sase.sdd._git_contention import (
+            store_git_write_lock,
+            store_write_lock_is_held,
+        )
+
+        if store_write_lock_is_held(root):
+            yield True
+            return
+        with store_git_write_lock(
+            root,
+            op=op,
+            mutates_worktree=True,
+        ) as acquired:
+            yield acquired
+
+    def _store_write_lock_busy_message(self, cwd: str) -> str:
+        root = Path(cwd).expanduser().resolve()
+        return (
+            f"{root} store write lock is busy; retry after the active writer finishes"
+        )
 
     def _current_branch(self, cwd: str) -> str | None:
         """Return the checked-out branch, or None for detached HEAD."""
@@ -89,14 +123,21 @@ class GitCommitSyncMixin(CommandRunner):
         payload: dict | None = None,
         gate_capture: dict[str, Any] | None = None,
     ) -> tuple[bool, str | None]:
-        rebase = self._run(
-            ["git", "rebase", "--autostash", f"origin/{default_branch}"],
-            cwd,
-            timeout=600,
-        )
-        semantic_rebase = False
-        if not rebase.success:
-            semantic_rebase = self._continue_rebase_resolving_semantic_conflicts(cwd)
+        with self._store_write_lock_for_checkout(
+            cwd, op="vcs.commit.push_rebase"
+        ) as acquired:
+            if not acquired:
+                return (False, self._store_write_lock_busy_message(cwd))
+            rebase = self._run(
+                ["git", "rebase", "--autostash", f"origin/{default_branch}"],
+                cwd,
+                timeout=600,
+            )
+            semantic_rebase = False
+            if not rebase.success:
+                semantic_rebase = self._continue_rebase_resolving_semantic_conflicts(
+                    cwd
+                )
         if rebase.success or semantic_rebase:
             if payload is not None:
                 from sase.workflows.commit.rebase_gate_coordinator import (
@@ -216,12 +257,74 @@ class GitCommitSyncMixin(CommandRunner):
             err = push_out.stderr.strip() or push_out.stdout.strip()
             return (False, f"git push failed: {err}")
 
-        # Pull and retry
-        pull_out = self._run(["git", "pull", "--no-edit"], cwd)
-        if not pull_out.success:
-            self._run(["git", "merge", "--abort"], cwd)
-            err = pull_out.stderr.strip() or pull_out.stdout.strip()
+        # Fetch before locking, then update the worktree under the shared
+        # checkout lock. This keeps the network wait outside the lock while
+        # protecting either merge or rebase state from a concurrent SDD writer.
+        branch = self._current_branch(cwd)
+        if branch is None:
+            return (
+                False,
+                "git push failed and pull could not resolve it: detached HEAD",
+            )
+        upstream = self._run(
+            [
+                "git",
+                "rev-parse",
+                "--abbrev-ref",
+                "--symbolic-full-name",
+                "@{upstream}",
+            ],
+            cwd,
+        )
+        if not upstream.success or not upstream.stdout.strip():
+            err = upstream.stderr.strip() or upstream.stdout.strip()
             return (False, f"git push failed and pull could not resolve it: {err}")
+
+        fetch = self._run(["git", "fetch", "--quiet"], cwd, timeout=600)
+        if not fetch.success:
+            err = fetch.stderr.strip() or fetch.stdout.strip()
+            return (False, f"git push failed and pull could not resolve it: {err}")
+
+        branch_rebase = self._run(
+            ["git", "config", "--get", f"branch.{branch}.rebase"], cwd
+        )
+        pull_rebase = (
+            branch_rebase
+            if branch_rebase.success
+            else self._run(["git", "config", "--get", "pull.rebase"], cwd)
+        )
+        rebase_pull = pull_rebase.success and pull_rebase.stdout.strip().lower() in {
+            "true",
+            "yes",
+            "on",
+            "1",
+            "merges",
+            "interactive",
+        }
+        lock_op = "vcs.commit.push_rebase" if rebase_pull else "vcs.commit.push_merge"
+        with self._store_write_lock_for_checkout(cwd, op=lock_op) as acquired:
+            if not acquired:
+                err = self._store_write_lock_busy_message(cwd)
+                return (False, f"git push failed and pull could not resolve it: {err}")
+            integrate_args = (
+                ["git", "rebase", upstream.stdout.strip()]
+                if rebase_pull
+                else ["git", "merge", "--no-edit", upstream.stdout.strip()]
+            )
+            pull_out = self._run(integrate_args, cwd)
+            if not pull_out.success:
+                abort_args = (
+                    ["git", "rebase", "--abort"]
+                    if rebase_pull
+                    else [
+                        "git",
+                        "merge",
+                        "--abort",
+                    ]
+                )
+                self._run(abort_args, cwd)
+                err = pull_out.stderr.strip() or pull_out.stdout.strip()
+                return (False, f"git push failed and pull could not resolve it: {err}")
 
         push2 = self._run(["git", "push"] + push_args, cwd)
         if not push2.success:

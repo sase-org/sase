@@ -199,9 +199,14 @@ class GitCommitDispatchMixin(GitCommitSyncMixin):
                 next_n += 1
             new_name = f"{base}_{next_n}"
 
-            rename = self._run(["git", "branch", "-m", new_name], cwd)
-            if not rename.success:
-                return self._to_result(rename, "git branch -m")
+            with self._store_write_lock_for_checkout(
+                cwd, op="vcs.commit.branch_rename"
+            ) as acquired:
+                if not acquired:
+                    return (False, self._store_write_lock_busy_message(cwd))
+                rename = self._run(["git", "branch", "-m", new_name], cwd)
+                if not rename.success:
+                    return self._to_result(rename, "git branch -m")
 
             ok, err = self._push_with_retry(cwd, ["-u", "origin", new_name])
             if ok:
@@ -281,33 +286,39 @@ class GitCommitDispatchMixin(GitCommitSyncMixin):
         message = payload.get("message", "")
         files = payload.get("files", [])
 
-        # Stage user files
-        if files:
-            out = self._run(["git", "add", "--"] + files, cwd)
-        else:
-            ok, err = self._validate_excludes(payload, cwd)
+        with self._store_write_lock_for_checkout(
+            cwd, op="vcs.commit.create"
+        ) as acquired:
+            if not acquired:
+                return (False, self._store_write_lock_busy_message(cwd))
+
+            # Stage user files
+            if files:
+                out = self._run(["git", "add", "--"] + files, cwd)
+            else:
+                ok, err = self._validate_excludes(payload, cwd)
+                if not ok:
+                    return (False, err)
+                out = self._stage_all_except(payload.get("exclude") or [], cwd)
+            if not out.success:
+                return self._to_result(out, "git add")
+
+            # Stage bead state and extra paths (plan file)
+            self._stage_bead_dirs(cwd)
+            self._stage_extra_paths(payload, cwd)
+
+            # Validate staged changes exist
+            ok, err = self._validate_staged(cwd)
             if not ok:
                 return (False, err)
-            out = self._stage_all_except(payload.get("exclude") or [], cwd)
-        if not out.success:
-            return self._to_result(out, "git add")
 
-        # Stage bead state and extra paths (plan file)
-        self._stage_bead_dirs(cwd)
-        self._stage_extra_paths(payload, cwd)
+            out = self._run(["git", "commit", "-m", message], cwd)
+            if not out.success:
+                return self._to_result(out, "git commit")
 
-        # Validate staged changes exist
-        ok, err = self._validate_staged(cwd)
-        if not ok:
-            return (False, err)
-
-        out = self._run(["git", "commit", "-m", message], cwd)
-        if not out.success:
-            return self._to_result(out, "git commit")
-
-        # Fold post-commit bead changes in (skip for create_proposal delegation)
-        if not payload.get("_skip_bead_amend"):
-            self._amend_bead_changes(payload, cwd)
+            # Fold post-commit bead changes in (skip for create_proposal delegation)
+            if not payload.get("_skip_bead_amend"):
+                self._amend_bead_changes(payload, cwd)
 
         ok, err = self._sync_with_origin_after_commit(cwd, payload)
         if not ok:
@@ -367,29 +378,34 @@ class GitCommitDispatchMixin(GitCommitSyncMixin):
             if not ok:
                 return (False, err)
 
-        out = self._run(["git", "checkout", "-b", name], cwd)
-        if not out.success:
-            return self._to_result(out, "git checkout -b")
+        with self._store_write_lock_for_checkout(
+            cwd, op="vcs.commit.create"
+        ) as acquired:
+            if not acquired:
+                return (False, self._store_write_lock_busy_message(cwd))
+            out = self._run(["git", "checkout", "-b", name], cwd)
+            if not out.success:
+                return self._to_result(out, "git checkout -b")
 
-        if files:
-            out = self._run(["git", "add", "--"] + files, cwd)
-        else:
-            out = self._stage_all_except(payload.get("exclude") or [], cwd)
-        if not out.success:
-            return self._to_result(out, "git add")
+            if files:
+                out = self._run(["git", "add", "--"] + files, cwd)
+            else:
+                out = self._stage_all_except(payload.get("exclude") or [], cwd)
+            if not out.success:
+                return self._to_result(out, "git add")
 
-        # Stage bead state and extra paths
-        self._stage_bead_dirs(cwd)
-        self._stage_extra_paths(payload, cwd)
+            # Stage bead state and extra paths
+            self._stage_bead_dirs(cwd)
+            self._stage_extra_paths(payload, cwd)
 
-        # Validate staged changes
-        ok, err = self._validate_staged(cwd)
-        if not ok:
-            return (False, err)
+            # Validate staged changes
+            ok, err = self._validate_staged(cwd)
+            if not ok:
+                return (False, err)
 
-        out = self._run(["git", "commit", "-m", message], cwd)
-        if not out.success:
-            return self._to_result(out, "git commit")
+            out = self._run(["git", "commit", "-m", message], cwd)
+            if not out.success:
+                return self._to_result(out, "git commit")
 
         ok, err = self._push_with_retry(cwd, ["-u", "origin", name])
         if not ok:
@@ -425,7 +441,17 @@ class GitCommitDispatchMixin(GitCommitSyncMixin):
         )
 
         if not payload.get("_skip_bead_amend"):
-            self._amend_bead_changes(payload, cwd)
+            with self._store_write_lock_for_checkout(
+                cwd, op="vcs.commit.create"
+            ) as acquired:
+                if not acquired:
+                    return (
+                        False,
+                        self._format_unpushed_commit_failure(
+                            payload, cwd, self._store_write_lock_busy_message(cwd)
+                        ),
+                    )
+                self._amend_bead_changes(payload, cwd)
         # Run pending gate work even when no fresh rebase occurs: an unchanged
         # broken tree must block again, and repairs are folded into the
         # refreshed context (unstaged edits never count as a fixed tree).
