@@ -29,7 +29,6 @@ _MAX_GATE_CHIP_LABEL_LENGTH = 32
 _MAX_GATE_PANEL_LENGTH = 32
 _MAX_GATE_ORIGIN_AGENT_LENGTH = 128
 MAX_GATE_TITLE_LENGTH = 120
-_MAX_GATE_TITLE_LENGTH = MAX_GATE_TITLE_LENGTH
 
 
 def fit_gate_title(title: str) -> str:
@@ -146,9 +145,9 @@ def normalize_gate_title(value: object) -> str | None:
     title = value.strip()
     if not title:
         raise _invalid_title(value, "must be non-empty")
-    if len(title) > _MAX_GATE_TITLE_LENGTH:
+    if len(title) > MAX_GATE_TITLE_LENGTH:
         raise _invalid_title(
-            value, f"must be at most {_MAX_GATE_TITLE_LENGTH} characters"
+            value, f"must be at most {MAX_GATE_TITLE_LENGTH} characters"
         )
     if "\n" in title:
         raise _invalid_title(value, "must be a single line")

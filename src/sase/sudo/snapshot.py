@@ -5,7 +5,6 @@ from __future__ import annotations
 import errno
 import hashlib
 import os
-import posixpath
 import stat
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -51,6 +50,17 @@ class ExecutableSnapshot:
         }
 
 
+def _replace_problem(directory: str) -> str:
+    return (
+        "sudo command executable can be replaced by this agent: "
+        f"directory {directory} is writable by or owned by this agent's user"
+    )
+
+
+def _join(parts: Sequence[str]) -> str:
+    return "/" + "/".join(parts)
+
+
 def _mutable_parent_dir(
     parent: str,
     child_uid: int,
@@ -58,166 +68,103 @@ def _mutable_parent_dir(
     uid: int,
     lstat: LstatFn,
     access: AccessFn,
-) -> str | None:
-    """Return *parent* when the user can replace *child* through it."""
+) -> bool:
+    """Return whether the user can replace a *child_uid* entry in *parent*."""
     try:
         parent_st = lstat(parent)
     except OSError as exc:
         raise _UnresolvableExecutable(f"cannot stat directory {parent}: {exc}") from exc
     if parent_st.st_uid == uid:
-        return parent
-    is_sticky = bool(parent_st.st_mode & stat.S_ISVTX)
-    if is_sticky and child_uid != uid:
-        return None
-    try:
-        writable = bool(access(parent, os.W_OK))
-    except Exception:
-        writable = False
-    if writable:
-        return parent
-    return None
+        return True
+    if parent_st.st_mode & stat.S_ISVTX and child_uid != uid:
+        # Sticky semantics stop the user renaming or unlinking entries it
+        # does not own, even in a world-writable directory such as /tmp.
+        return False
+    return bool(access(parent, os.W_OK))
 
 
 def _resolve_executable(
     path: str,
     *,
     uid: int,
-    lstat: LstatFn,
-    access: AccessFn,
-    readlink: ReadlinkFn,
+    lstat: LstatFn = os.lstat,
+    access: AccessFn = os.access,
+    readlink: ReadlinkFn = os.readlink,
 ) -> tuple[str, str | None]:
-    """Resolve *path* like the kernel and report mutability.
+    """Resolve *path* the way the kernel does and report its mutability.
 
-    Returns ``(resolved_path, problem)`` where *problem* is the base
-    mutability message without the shared remedy, or ``None`` when the
-    requesting user can neither modify nor replace the executable.
-    Raises :class:`_UnresolvableExecutable` for symlink overflow, loops,
-    or vanished entries.
+    Every traversed entry (intermediate directories, each symlink hop, and
+    the final file) is checked against its parent directory. ``..`` is
+    applied to the already-resolved directory, never textually, so the walk
+    matches what ``execve`` would open.
+
+    Returns ``(resolved_path, problem)`` where *problem* is the mutability
+    message without the shared remedy, or ``None`` when the user can
+    neither modify nor replace the executable. Raises
+    :class:`_UnresolvableExecutable` for symlink loops, more than
+    ``_MAX_SYMLINK_HOPS`` hops, or entries that cannot be inspected.
     """
     try:
         root_st = lstat("/")
     except OSError as exc:
         raise _UnresolvableExecutable(f"cannot stat directory /: {exc}") from exc
-    if root_st.st_uid == uid:
-        return (
-            path,
-            "sudo command executable can be replaced by this agent: "
-            "directory / is writable by or owned by this agent's user",
-        )
-    try:
-        if bool(access("/", os.W_OK)):
-            return (
-                path,
-                "sudo command executable can be replaced by this agent: "
-                "directory / is writable by or owned by this agent's user",
-            )
-    except Exception:
-        pass
+    if root_st.st_uid == uid or access("/", os.W_OK):
+        return path, _replace_problem("/")
 
-    current = posixpath.normpath(path)
+    pending = path.split("/")
+    resolved: list[str] = []
+    final_st: Any | None = None
     hops = 0
-    while True:
-        components = [part for part in current.split("/") if part not in ("", ".")]
-        if not components:
-            raise _UnresolvableExecutable(f"cannot resolve executable {path}")
-        resolved_parts: list[str] = []
-        final_st: Any | None = None
-        final_resolved: str | None = None
-        restarted = False
-        index = 0
-        while index < len(components):
-            part = components[index]
-            if part == "..":
-                if resolved_parts:
-                    resolved_parts.pop()
-                index += 1
-                continue
-            cur = "/" + "/".join([*resolved_parts, part])
-            try:
-                entry_st = lstat(cur)
-            except OSError as exc:
-                raise _UnresolvableExecutable(f"cannot stat {cur}: {exc}") from exc
-            parent = "/" if not resolved_parts else "/" + "/".join(resolved_parts)
-            mutable = _mutable_parent_dir(
-                parent,
-                int(entry_st.st_uid),
-                uid=uid,
-                lstat=lstat,
-                access=access,
-            )
-            if mutable is not None:
-                return (
-                    current,
-                    "sudo command executable can be replaced by this agent: "
-                    f"directory {mutable} is writable by or owned by "
-                    "this agent's user",
-                )
-            if stat.S_ISLNK(int(entry_st.st_mode)):
-                hops += 1
-                if hops > _MAX_SYMLINK_HOPS:
-                    raise _UnresolvableExecutable(
-                        f"too many symlink hops resolving {path}"
-                    )
-                try:
-                    target = readlink(cur)
-                except OSError as exc:
-                    raise _UnresolvableExecutable(
-                        f"cannot read link {cur}: {exc}"
-                    ) from exc
-                if isinstance(target, bytes):
-                    target = os.fsdecode(target)
-                remaining = components[index + 1 :]
-                if target.startswith("/"):
-                    new_base = posixpath.normpath(target)
-                else:
-                    base = "/" if not resolved_parts else "/" + "/".join(resolved_parts)
-                    new_base = posixpath.normpath(posixpath.join(base, target))
-                if remaining:
-                    if new_base == "/":
-                        current = "/" + "/".join(remaining)
-                    else:
-                        current = new_base.rstrip("/") + "/" + "/".join(remaining)
-                else:
-                    current = new_base
-                restarted = True
-                break
-            resolved_parts.append(part)
-            if index == len(components) - 1:
-                final_st = entry_st
-                final_resolved = cur
-            index += 1
-        if restarted:
+    while pending:
+        part = pending.pop(0)
+        if part in ("", "."):
             continue
-        if final_st is None or final_resolved is None:
-            raise _UnresolvableExecutable(f"cannot resolve executable {path}")
+        if part == "..":
+            if resolved:
+                resolved.pop()
+            final_st = None
+            continue
+        entry = _join([*resolved, part])
         try:
-            writable = bool(access(final_resolved, os.W_OK))
-        except Exception:
-            writable = False
-        if writable:
-            return (final_resolved, "sudo command executable is writable by this agent")
-        if int(final_st.st_uid) == uid:
-            return (
-                final_resolved,
-                "sudo command executable is owned by this agent's user, "
-                "which can make it writable again",
-            )
-        return (final_resolved, None)
+            entry_st = lstat(entry)
+        except OSError as exc:
+            raise _UnresolvableExecutable(f"cannot stat {entry}: {exc}") from exc
+        parent = _join(resolved)
+        if _mutable_parent_dir(
+            parent, int(entry_st.st_uid), uid=uid, lstat=lstat, access=access
+        ):
+            return entry, _replace_problem(parent)
+        if stat.S_ISLNK(int(entry_st.st_mode)):
+            hops += 1
+            if hops > _MAX_SYMLINK_HOPS:
+                raise _UnresolvableExecutable(
+                    f"more than {_MAX_SYMLINK_HOPS} symlink hops resolving {path}"
+                )
+            try:
+                target = os.fsdecode(readlink(entry))
+            except OSError as exc:
+                raise _UnresolvableExecutable(
+                    f"cannot read link {entry}: {exc}"
+                ) from exc
+            if target.startswith("/"):
+                resolved = []
+            pending = target.split("/") + pending
+            final_st = None
+            continue
+        resolved.append(part)
+        final_st = entry_st
 
-
-def _executable_mutability_problem(
-    path: str,
-    *,
-    uid: int,
-    lstat: LstatFn = os.lstat,
-    access: AccessFn = os.access,
-    readlink: ReadlinkFn = os.readlink,
-) -> str | None:
-    """Return why the user can change *path*, or ``None`` when safe."""
-    _, problem = _resolve_executable(
-        path, uid=uid, lstat=lstat, access=access, readlink=readlink
-    )
-    return problem
+    if final_st is None:
+        raise _UnresolvableExecutable(f"cannot resolve executable {path}")
+    final = _join(resolved)
+    if access(final, os.W_OK):
+        return final, "sudo command executable is writable by this agent"
+    if int(final_st.st_uid) == uid:
+        return final, (
+            "sudo command executable is owned by this agent's user, "
+            "which can make it writable again"
+        )
+    return final, None
 
 
 def snapshot_executable(path: str) -> ExecutableSnapshot:
@@ -244,7 +191,7 @@ def snapshot_executable(path: str) -> ExecutableSnapshot:
             message="sudo command executable must be a regular file",
         )
     try:
-        problem = _executable_mutability_problem(path, uid=os.geteuid())
+        resolved, problem = _resolve_executable(path, uid=os.geteuid())
     except _UnresolvableExecutable as exc:
         return ExecutableSnapshot(
             path=path,
@@ -257,20 +204,8 @@ def snapshot_executable(path: str) -> ExecutableSnapshot:
             error_code="agent_writable_executable",
             message=f"{problem}. {_MUTABILITY_REMEDY}",
         )
-    try:
-        resolved, _ = _resolve_executable(
-            path,
-            uid=os.geteuid(),
-            lstat=os.lstat,
-            access=os.access,
-            readlink=os.readlink,
-        )
-    except _UnresolvableExecutable as exc:
-        return ExecutableSnapshot(
-            path=path,
-            error_code="unsnapshotshotted_executable",
-            message=f"cannot snapshot executable: {exc}",
-        )
+    # Hash the file the guard checked, not whatever the original string
+    # names, so the reviewed digest is bound to the guarded executable.
     digest = hashlib.sha256()
     try:
         with open(resolved, "rb") as handle:

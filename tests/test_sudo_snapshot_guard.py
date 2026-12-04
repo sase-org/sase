@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 
 from sase.sudo.snapshot import (
+    _resolve_executable,
     _UnresolvableExecutable,
-    _executable_mutability_problem,
     snapshot_executable,
 )
 
@@ -53,6 +53,11 @@ def _make_fake(
         raise OSError(f"not a link: {path}")
 
     return fake_lstat, fake_access, fake_readlink
+
+
+def _executable_mutability_problem(path: str, **seams) -> str | None:
+    _resolved, problem = _resolve_executable(path, **seams)
+    return problem
 
 
 def _dir(uid: int, mode: int = 0o755) -> tuple[int, int]:
@@ -198,3 +203,65 @@ def test_real_system_binary_is_still_accepted() -> None:
     result = snapshot_executable(executable)
     assert result.error_code is None
     assert result.sha256 is not None
+
+
+def test_dotdot_after_symlink_resolves_against_link_target() -> None:
+    # /opt/app/current -> /srv/release, so /opt/app/current/../tool is
+    # /srv/tool for the kernel, not the textual /opt/app/tool.
+    lstat, access, readlink = _make_fake(
+        entries={
+            "/": _dir(_ROOT_UID),
+            "/opt": _dir(_ROOT_UID),
+            "/opt/app": _dir(_ROOT_UID),
+            "/opt/app/tool": _file(_ROOT_UID),
+            "/srv": _dir(_AGENT_UID),
+            "/srv/release": _dir(_ROOT_UID),
+            "/srv/tool": _file(_ROOT_UID),
+        },
+        symlinks={"/opt/app/current": (_ROOT_UID, "/srv/release")},
+    )
+    resolved, problem = _resolve_executable(
+        "/opt/app/current/../tool",
+        uid=_AGENT_UID,
+        lstat=lstat,
+        access=access,
+        readlink=readlink,
+    )
+    assert problem is not None
+    assert "directory /srv " in problem
+    assert resolved == "/srv/release"
+
+
+def test_relative_symlink_to_root_owned_file_is_accepted() -> None:
+    lstat, access, readlink = _make_fake(
+        entries={
+            "/": _dir(_ROOT_UID),
+            "/usr": _dir(_ROOT_UID),
+            "/usr/bin": _dir(_ROOT_UID),
+            "/usr/bin/tool": _file(_ROOT_UID),
+            "/usr/sbin": _dir(_ROOT_UID),
+        },
+        symlinks={"/usr/sbin/tool": (_ROOT_UID, "../bin/tool")},
+    )
+    assert _resolve_executable(
+        "/usr/sbin/tool",
+        uid=_AGENT_UID,
+        lstat=lstat,
+        access=access,
+        readlink=readlink,
+    ) == ("/usr/bin/tool", None)
+
+
+def test_writable_root_directory_is_rejected() -> None:
+    lstat, access, readlink = _make_fake(
+        entries={
+            "/": _dir(_ROOT_UID, 0o777),
+            "/tool": _file(_ROOT_UID),
+        },
+        writable={"/"},
+    )
+    problem = _executable_mutability_problem(
+        "/tool", uid=_AGENT_UID, lstat=lstat, access=access, readlink=readlink
+    )
+    assert problem is not None
+    assert "directory / " in problem
