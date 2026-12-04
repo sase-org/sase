@@ -500,9 +500,15 @@ def apply_status_overrides(
             continue
 
         is_plan_root = is_root_plan_workflow(parent)
+        has_concrete_planner_step = any(
+            is_main_workflow_agent_step(child) for child in children
+        )
+        plan_root_is_fallback_starter = is_plan_root and not has_concrete_planner_step
         descendant_turns = _descendant_agent_session_turns(children, children_by_parent)
         candidates = list(children)
-        if not is_plan_root and parent.agent_type == AgentType.RUNNING:
+        if (
+            not is_plan_root or plan_root_is_fallback_starter
+        ) and parent.agent_type == AgentType.RUNNING:
             candidates.append(parent)
 
         active = [
@@ -573,11 +579,11 @@ def apply_status_overrides(
         ]
         headline_rows = list(newest_pool)
         if (
-            not is_plan_root
-            and parent.agent_type == AgentType.RUNNING
-            and id(parent) not in seen_newest_ids
-        ):
-            # A plain agent root can itself be the monitor's starter. Keep it
+            (not is_plan_root and parent.agent_type == AgentType.RUNNING)
+            or plan_root_is_fallback_starter
+        ) and id(parent) not in seen_newest_ids:
+            # Plain roots and plan roots without a loaded concrete main step
+            # are compatibility starters for attached monitors. Keep them
             # available to the shared headline selector without changing the
             # existing newest-child order when no monitor is demoted.
             headline_rows.insert(0, parent)
