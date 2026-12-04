@@ -7,7 +7,9 @@ only and never
 touch the event loop (no I/O, bounded string scanning over the current document
 text). Mirrors the conservative subset of ``windwp/nvim-autopairs`` we want:
 auto-close on a safe opener, paired-delete an empty pair, and move over an
-existing closer instead of duplicating it.
+existing closer instead of duplicating it. Closers inserted by the composer
+are pinned to the unchanged text around their pair and always typed over;
+other closers use local quote/backtick rules and clamped bracket depth.
 
 Every planner takes the *current* document ``text`` plus an absolute cursor
 ``offset`` and returns a :class:`TextEdit` describing the replacement to apply,
@@ -41,6 +43,53 @@ class TextEdit:
     end: int
     text: str
     cursor: int
+
+
+@dataclass(frozen=True, slots=True)
+class AutoClosedPair:
+    """A composer-inserted pair pinned by the text outside its delimiters."""
+
+    prefix: str
+    suffix: str
+
+
+def track_auto_closed_pair(text: str, edit: TextEdit) -> AutoClosedPair:
+    """Snapshot the text around an applied ``plan_pair_insert`` edit.
+
+    ``text`` is the post-edit document. The opener is immediately before the
+    planned cursor and the closer starts at that cursor.
+    """
+    return AutoClosedPair(prefix=text[: edit.start + 1], suffix=text[edit.cursor :])
+
+
+def live_auto_closed_pairs(
+    text: str,
+    pairs: tuple[AutoClosedPair, ...],
+) -> tuple[AutoClosedPair, ...]:
+    """Keep snapshots that still frame the current document text."""
+    return tuple(
+        pair
+        for pair in pairs
+        if len(pair.prefix) + len(pair.suffix) <= len(text)
+        and text.startswith(pair.prefix)
+        and text.endswith(pair.suffix)
+    )
+
+
+def plan_auto_closed_overtype(
+    text: str,
+    offset: int,
+    char: str,
+    pairs: tuple[AutoClosedPair, ...],
+) -> TextEdit | None:
+    """Plan moving over a live composer-inserted closer at ``offset``."""
+    for pair in live_auto_closed_pairs(text, pairs):
+        if not pair.suffix:
+            continue
+        closer_offset = len(text) - len(pair.suffix)
+        if closer_offset == offset and pair.suffix[0] == char:
+            return TextEdit(start=offset, end=offset, text="", cursor=offset + 1)
+    return None
 
 
 def _is_word_char(char: str) -> bool:
@@ -97,7 +146,7 @@ def _has_unmatched_opener(text: str, offset: int, opener: str, closer: str) -> b
         if char == opener:
             depth += 1
         elif char == closer:
-            depth -= 1
+            depth = max(0, depth - 1)
     return depth > 0
 
 
@@ -108,6 +157,50 @@ def _count_unescaped(text: str, offset: int, char: str) -> int:
         if text[index] == char and not _is_escaped(text, index):
             count += 1
     return count
+
+
+def _is_intraword_apostrophe(text: str, offset: int) -> bool:
+    """Return True when an apostrophe has word characters on both sides."""
+    return (
+        offset > 0
+        and offset + 1 < len(text)
+        and _is_word_char(text[offset - 1])
+        and _is_word_char(text[offset + 1])
+    )
+
+
+def _backtick_span_before(
+    text: str,
+    start: int,
+    offset: int,
+) -> tuple[int | None, bool]:
+    """Return the open code-span run and whether its next tick is escaped.
+
+    Outside a span, a backslash escapes the next character. Inside a span,
+    backslashes are literal and only a run matching the opener closes it.
+    """
+    open_run: int | None = None
+    index = start
+    while index < offset:
+        if open_run is None and text[index] == "\\":
+            index += 1
+            if index == offset:
+                return None, True
+            index += 1
+            continue
+        if text[index] != "`":
+            index += 1
+            continue
+        run_end = index + 1
+        while run_end < offset and text[run_end] == "`":
+            run_end += 1
+        run_length = run_end - index
+        if open_run is None:
+            open_run = run_length
+        elif run_length == open_run:
+            open_run = None
+        index = run_end
+    return open_run, False
 
 
 def plan_pair_insert(text: str, offset: int, char: str) -> TextEdit | None:
@@ -145,10 +238,10 @@ def plan_pair_close_skip(text: str, offset: int, char: str) -> TextEdit | None:
     """Plan moving over an existing closer instead of inserting a duplicate.
 
     Applies only when *char* is exactly the next character and context shows the
-    closer belongs to a live pair: brackets require an unmatched opener of the
-    same kind before the cursor, and quotes require an odd count of unescaped
-    matching delimiters before the cursor. The edit inserts nothing and advances
-    the cursor one character. Returns ``None`` otherwise.
+    closer belongs to a live pair. Brackets require an unmatched opener of the
+    same kind in the document, quotes are judged on the current logical line,
+    and backticks follow Markdown code-span runs. The edit inserts nothing and
+    advances the cursor one character. Returns ``None`` otherwise.
     """
     if offset >= len(text) or text[offset] != char:
         return None
@@ -158,7 +251,30 @@ def plan_pair_close_skip(text: str, offset: int, char: str) -> TextEdit | None:
             return None
         return TextEdit(start=offset, end=offset, text="", cursor=offset + 1)
     if char in _QUOTE_CHARS:
-        if _count_unescaped(text, offset, char) % 2 == 0:
+        line_start = text.rfind("\n", 0, offset) + 1
+        if char == "`":
+            open_run, escaped = _backtick_span_before(text, line_start, offset)
+            if open_run is None or escaped:
+                return None
+            close_run = 1
+            while offset + close_run < len(text) and text[offset + close_run] == "`":
+                close_run += 1
+            if close_run != open_run:
+                return None
+            return TextEdit(start=offset, end=offset, text="", cursor=offset + 1)
+        if char == "'":
+            quote_count = sum(
+                1
+                for index in range(line_start, offset)
+                if text[index] == "'"
+                and not _is_escaped(text, index)
+                and not _is_intraword_apostrophe(text, index)
+            )
+            if _is_intraword_apostrophe(text, offset) or quote_count % 2 == 0:
+                return None
+            return TextEdit(start=offset, end=offset, text="", cursor=offset + 1)
+        line_prefix = text[line_start:offset]
+        if _count_unescaped(line_prefix, len(line_prefix), char) % 2 == 0:
             return None
         return TextEdit(start=offset, end=offset, text="", cursor=offset + 1)
     return None

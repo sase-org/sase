@@ -133,12 +133,15 @@ only the count; if even that cannot fit, only `Ln, Col` remains.
 | `Escape` / `Ctrl+]`          | Switch to vim NORMAL mode; `Ctrl+]` is the race-free alternative when typing following NORMAL commands quickly                                                                                                                                                                                                                  |
 
 In prompt INSERT mode, sase's TUI auto-pairs safe openers for `()`, `[]`, `{}`, `<>`,
-single quotes, double quotes, and backticks. Typing the matching closer over an
-auto-inserted closer moves the cursor across it instead of duplicating it, and backspace
-or delete removes both sides of an empty pair. Pairing is conservative: it is suppressed
-before token characters, when text is selected (the typed character replaces the
-selection literally), for contractions or possessives, and for repeated quotes/backticks
-needed to type Markdown fences or code spans.
+single quotes, double quotes, and backticks. Typing the matching closer immediately
+before a closer the composer inserted always moves the cursor across it, including after
+a backslash, while the text outside that pair stays unchanged. Backspace or delete
+removes both sides of an empty pair. For other closers, quote and backtick matching is
+judged on the current line: backticks follow Markdown code-span rules, and apostrophes in
+contractions such as `can't` do not count as quote delimiters. Pairing is conservative:
+it is suppressed before token characters, when text is selected (the typed character
+replaces the selection literally), for contractions or possessives, and for repeated
+quotes/backticks needed to type Markdown fences or code spans.
 
 When `(` is typed immediately after a macro or supported directive argument delimiter,
 the prompt composer normalizes the shorthand in one keyboard edit. A single colon is

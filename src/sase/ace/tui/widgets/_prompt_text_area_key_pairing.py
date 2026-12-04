@@ -24,8 +24,11 @@ from sase.ace.tui.widgets._alt_syntax_editing import (
 )
 from sase.ace.tui.widgets._paired_text_editing import (
     TextEdit,
+    live_auto_closed_pairs,
+    plan_auto_closed_overtype,
     plan_pair_close_skip,
     plan_pair_insert,
+    track_auto_closed_pair,
 )
 from sase.ace.tui.widgets.jinja_completion import (
     build_jinja_completion_result,
@@ -33,6 +36,7 @@ from sase.ace.tui.widgets.jinja_completion import (
 )
 
 if TYPE_CHECKING:
+    from sase.ace.tui.widgets._paired_text_editing import AutoClosedPair
     from textual.widgets import TextArea as _MixinBase
 else:
     _MixinBase = object
@@ -42,6 +46,7 @@ class PromptTextAreaKeyPairingMixin(_MixinBase):
     """Auto-pair Jinja / brackets / quotes and apply planned text edits."""
 
     if TYPE_CHECKING:
+        _auto_closed_pairs: tuple[AutoClosedPair, ...]
         _dot_insert_capture_offset: int | None
 
         def _absolute_offset(self, location: tuple[int, int]) -> int: ...
@@ -150,6 +155,7 @@ class PromptTextAreaKeyPairingMixin(_MixinBase):
             return False
         text = self.text
         offset = self._absolute_offset(self.cursor_location)
+        track_pair = False
         if char == "|":
             if (
                 build_jinja_completion_result(
@@ -194,15 +200,41 @@ class PromptTextAreaKeyPairingMixin(_MixinBase):
             plan = plan_pair_close_skip(text, offset, char)
             if plan is None:
                 plan = plan_pair_insert(text, offset, char)
+                track_pair = plan is not None
         else:
+            if char in (")", "]", "}", "'", '"', "`"):
+                self._auto_closed_pairs = live_auto_closed_pairs(
+                    text,
+                    self._auto_closed_pairs,
+                )
+                overtype = plan_auto_closed_overtype(
+                    text,
+                    offset,
+                    char,
+                    self._auto_closed_pairs,
+                )
+                if overtype is not None:
+                    self._auto_closed_pairs = tuple(
+                        pair
+                        for pair in self._auto_closed_pairs
+                        if len(text) - len(pair.suffix) != offset
+                    )
+                    self._apply_planned_text_edit(overtype)
+                    return True
             plan = plan_pair_close_skip(text, offset, char)
             if plan is None and char == "{":
                 plan = plan_alt_brace_pair(text, offset)
             if plan is None:
                 plan = plan_pair_insert(text, offset, char)
+                track_pair = plan is not None
         if plan is None:
             return False
         self._apply_planned_text_edit(plan)
+        if track_pair:
+            self._auto_closed_pairs = (
+                *live_auto_closed_pairs(self.text, self._auto_closed_pairs),
+                track_auto_closed_pair(self.text, plan),
+            )[-16:]
         if char == "(":
             self._open_auto_reference_completion_after_change(char)
         return True

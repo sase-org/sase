@@ -184,6 +184,7 @@ class PromptTextArea(
         self._pending_macro_completion_spacer: PendingMacroCompletionSpacer | None = (
             None
         )
+        self._auto_closed_pairs = ()
         self._macro_arg_assist_entries_by_project: dict[
             str | None, list[MacroAssistEntry]
         ] = {}
