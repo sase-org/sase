@@ -6,12 +6,14 @@ from types import SimpleNamespace
 
 from sase.core.rust import require_rust_binding
 from sase.doctor.checks_artifact_links import (
-    _check_artifact_links_aggregate,
-    _check_artifact_link_cutover,
-    _check_primary_sidecar_link_dirt,
-    _collect_primary_sidecar_link_dirt,
     apply_primary_sidecar_link_dirt_repairs,
     artifact_links_check_specs,
+)
+from sase.doctor._artifact_links_aggregate import check_artifact_links_aggregate
+from sase.doctor._artifact_link_cutover import check_artifact_link_cutover
+from sase.doctor._primary_sidecar_link_dirt import (
+    check_primary_sidecar_link_dirt,
+    _collect_primary_sidecar_link_dirt,
 )
 from sase.sdd._artifact_link_cutover_state import (
     ArtifactLinkBaselineEventIdentity,
@@ -58,10 +60,10 @@ def test_artifact_links_check_specs_register_the_aggregate_check(
 
 def test_artifact_links_check_skips_without_store(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(
-        "sase.doctor.checks_artifact_links._resolve_store",
+        "sase.doctor._artifact_links_aggregate.resolve_store",
         lambda _context: None,
     )
-    check = _check_artifact_links_aggregate(_context(tmp_path))
+    check = check_artifact_links_aggregate(_context(tmp_path))
     assert check.status == "SKIP"
     assert "no SDD store" in check.summary
 
@@ -71,14 +73,14 @@ def test_artifact_links_check_errors_without_project_key(
 ) -> None:
     store = SddStore("sidecar_repos", tmp_path, tmp_path)
     monkeypatch.setattr(
-        "sase.doctor.checks_artifact_links._resolve_store",
+        "sase.doctor._artifact_links_aggregate.resolve_store",
         lambda _context: store,
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_artifact_links._project_key",
+        "sase.doctor._artifact_links_aggregate.resolve_project_key",
         lambda _context: None,
     )
-    check = _check_artifact_links_aggregate(_context(tmp_path))
+    check = check_artifact_links_aggregate(_context(tmp_path))
     assert check.status == "ERROR"
     assert "canonical project key" in check.summary
 
@@ -87,14 +89,14 @@ def test_artifact_links_check_ok_when_empty(monkeypatch, tmp_path: Path) -> None
     redirect_sase_home(monkeypatch, tmp_path / ".sase")
     store = SddStore("sidecar_repos", tmp_path, tmp_path)
     monkeypatch.setattr(
-        "sase.doctor.checks_artifact_links._resolve_store",
+        "sase.doctor._artifact_links_aggregate.resolve_store",
         lambda _context: store,
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_artifact_links._project_key",
+        "sase.doctor._artifact_links_aggregate.resolve_project_key",
         lambda _context: "gh_sase-org__sase",
     )
-    check = _check_artifact_links_aggregate(_context(tmp_path))
+    check = check_artifact_links_aggregate(_context(tmp_path))
     assert check.status == "OK"
     assert check.data["rows"] == 0
     assert check.data["parked"] == 0
@@ -107,11 +109,11 @@ def test_artifact_links_check_reports_parked_counts_without_failing(
     redirect_sase_home(monkeypatch, tmp_path / ".sase")
     store = SddStore("sidecar_repos", tmp_path, tmp_path)
     monkeypatch.setattr(
-        "sase.doctor.checks_artifact_links._resolve_store",
+        "sase.doctor._artifact_links_aggregate.resolve_store",
         lambda _context: store,
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_artifact_links._project_key",
+        "sase.doctor._artifact_links_aggregate.resolve_project_key",
         lambda _context: "gh_sase-org__sase",
     )
     project_key = "gh_sase-org__sase"
@@ -150,7 +152,7 @@ def test_artifact_links_check_reports_parked_counts_without_failing(
         project_key, drained_ids={entry.id}, dropped=[]
     )
 
-    check = _check_artifact_links_aggregate(_context(tmp_path))
+    check = check_artifact_links_aggregate(_context(tmp_path))
 
     assert check.status == "OK"
     assert check.data["parked"] == 1
@@ -163,15 +165,15 @@ def test_artifact_link_cutover_check_ok_without_marker(
 ) -> None:
     store = SddStore("sidecar_repos", tmp_path, tmp_path)
     monkeypatch.setattr(
-        "sase.doctor.checks_artifact_links._resolve_store",
+        "sase.doctor._artifact_link_cutover.resolve_store",
         lambda _context: store,
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_artifact_links._project_key",
+        "sase.doctor._artifact_link_cutover.resolve_project_key",
         lambda _context: "gh_sase-org__sase",
     )
 
-    check = _check_artifact_link_cutover(_context(tmp_path))
+    check = check_artifact_link_cutover(_context(tmp_path))
 
     assert check.status == "OK"
     assert check.data["state"] == "none"
@@ -221,15 +223,15 @@ def test_artifact_link_cutover_check_flags_imported_links_tree_stragglers(
     link_path.write_text("{}\n", encoding="utf-8")
     store = SddStore("sidecar_repos", plans, plans)
     monkeypatch.setattr(
-        "sase.doctor.checks_artifact_links._resolve_store",
+        "sase.doctor._artifact_link_cutover.resolve_store",
         lambda _context: store,
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_artifact_links._project_key",
+        "sase.doctor._artifact_link_cutover.resolve_project_key",
         lambda _context: "gh_sase-org__sase",
     )
 
-    check = _check_artifact_link_cutover(_context(tmp_path))
+    check = check_artifact_link_cutover(_context(tmp_path))
 
     assert check.status == "ERROR"
     assert check.data["state"] == "imported"
@@ -273,19 +275,19 @@ def test_artifact_links_check_reports_row_level_and_projected_drift(
         },
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_artifact_links._resolve_store",
+        "sase.doctor._artifact_links_aggregate.resolve_store",
         lambda _context: store,
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_artifact_links._project_key",
+        "sase.doctor._artifact_links_aggregate.resolve_project_key",
         lambda _context: "gh_sase-org__sase",
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_artifact_links.ArtifactLinkStore.from_sdd_store",
+        "sase.doctor._artifact_links_aggregate.ArtifactLinkStore.from_sdd_store",
         lambda _store, _project_key: adapter,
     )
 
-    check = _check_artifact_links_aggregate(_context(tmp_path))
+    check = check_artifact_links_aggregate(_context(tmp_path))
 
     assert check.status == "ERROR"
     assert check.data["missing_rows"] == 2
@@ -335,10 +337,10 @@ def test_primary_sidecar_link_dirt_skips_without_store(
     monkeypatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(
-        "sase.doctor.checks_artifact_links._resolve_primary_sidecar_store",
+        "sase.doctor._primary_sidecar_link_dirt._resolve_primary_sidecar_store",
         lambda _context: None,
     )
-    check = _check_primary_sidecar_link_dirt(_context(tmp_path))
+    check = check_primary_sidecar_link_dirt(_context(tmp_path))
     assert check.status == "SKIP"
     assert "no primary sidecar store" in check.summary
 
@@ -349,11 +351,11 @@ def test_primary_sidecar_link_dirt_ok_when_clean(monkeypatch, tmp_path: Path) ->
     _init_sidecar_clone(research)
     store = _primary_store(primary, research)
     monkeypatch.setattr(
-        "sase.doctor.checks_artifact_links._resolve_primary_sidecar_store",
+        "sase.doctor._primary_sidecar_link_dirt._resolve_primary_sidecar_store",
         lambda _context: (primary, store),
     )
 
-    check = _check_primary_sidecar_link_dirt(_context(tmp_path))
+    check = check_primary_sidecar_link_dirt(_context(tmp_path))
 
     assert _collect_primary_sidecar_link_dirt(primary, store) == ()
     assert check.status == "OK"
@@ -369,11 +371,11 @@ def test_primary_sidecar_link_dirt_errors_on_stranded_deletions(
     index.unlink()
     store = _primary_store(primary, research)
     monkeypatch.setattr(
-        "sase.doctor.checks_artifact_links._resolve_primary_sidecar_store",
+        "sase.doctor._primary_sidecar_link_dirt._resolve_primary_sidecar_store",
         lambda _context: (primary, store),
     )
 
-    check = _check_primary_sidecar_link_dirt(_context(tmp_path))
+    check = check_primary_sidecar_link_dirt(_context(tmp_path))
 
     assert check.status == "ERROR"
     assert check.data["restorable_deletions"] == 1
@@ -516,15 +518,15 @@ def test_artifact_link_cutover_check_ok_with_unobserved_research(
         sidecar_dirs={"research": missing_research},
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_artifact_links._resolve_store",
+        "sase.doctor._artifact_link_cutover.resolve_store",
         lambda _context: store,
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_artifact_links._project_key",
+        "sase.doctor._artifact_link_cutover.resolve_project_key",
         lambda _context: "gh_sase-org__sase",
     )
 
-    check = _check_artifact_link_cutover(_context(tmp_path))
+    check = check_artifact_link_cutover(_context(tmp_path))
 
     assert check.status == "OK"
     assert check.data["state"] == "imported"
@@ -568,14 +570,14 @@ def test_artifact_link_cutover_next_steps_serialize_as_sentences(
         sidecar_dirs={"research": research},
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_artifact_links._resolve_store",
+        "sase.doctor._artifact_link_cutover.resolve_store",
         lambda _context: store,
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_artifact_links._project_key",
+        "sase.doctor._artifact_link_cutover.resolve_project_key",
         lambda _context: "gh_sase-org__sase",
     )
-    incomplete = _check_artifact_link_cutover(_context(tmp_path))
+    incomplete = check_artifact_link_cutover(_context(tmp_path))
     assert incomplete.status == "ERROR"
     assert incomplete.data["state"] == "incomplete"
     assert len(incomplete.next_steps) == 1
