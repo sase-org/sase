@@ -10,6 +10,7 @@ from sase.agent.names import is_process_alive
 from sase.agent.status_buckets import valid_status_bucket
 from sase.core.agent_scan_wire import AgentArtifactRecordWire, AgentArtifactScanWire
 from sase.core.time import get_timezone
+from sase.duration_presentation import SECONDS_PER_DAY, format_day_hour_minute
 from sase.monitor_state import is_monitor_member_role, monitor_state_bucket
 from sase.plan_chain import (
     agent_session_role_value,
@@ -47,6 +48,9 @@ def finish_decode_trace(
 
 
 def format_duration(seconds: int) -> str:
+    total = max(0, int(seconds))
+    if total >= SECONDS_PER_DAY:
+        return format_day_hour_minute(total, pad=False, trim_zero=False)
     hours, remainder = divmod(seconds, 3600)
     minutes, secs = divmod(remainder, 60)
     if hours > 0:

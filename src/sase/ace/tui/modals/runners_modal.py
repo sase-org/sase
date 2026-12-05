@@ -13,6 +13,7 @@ from textual.widgets import Static
 
 from sase.ace.tui.proc_gear_chips import PROC_GEAR_HUE
 from sase.core.time import local_now
+from sase.duration_presentation import SECONDS_PER_DAY, format_day_hour_minute
 from sase.project_display_names import humanize_cl_name, humanize_vcs_refs_in_text
 
 from ._runners_data import RunnerInfo, collect_runners, get_runner_count
@@ -116,6 +117,8 @@ def _format_duration(start_time: datetime | None) -> str:
         return "?"
     delta = local_now() - start_time
     total_seconds = int(delta.total_seconds())
+    if total_seconds >= SECONDS_PER_DAY:
+        return format_day_hour_minute(total_seconds, pad=False, trim_zero=False)
     if total_seconds < 60:
         return f"{total_seconds}s"
     minutes = total_seconds // 60

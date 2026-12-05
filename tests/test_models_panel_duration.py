@@ -34,6 +34,11 @@ def test_format_duration_chosen_finite() -> None:
     assert _format_duration_chosen(90 * 60.0) == "1h30m"
 
 
+def test_format_remaining_days() -> None:
+    assert _format_remaining(190_260) == "2d4h51m"
+    assert _format_remaining(86_400) == "1d"
+
+
 def _make_duration_modal() -> _DurationPickerModal:
     modal = _DurationPickerModal()
     modal.dismiss = MagicMock()  # type: ignore[method-assign,assignment]

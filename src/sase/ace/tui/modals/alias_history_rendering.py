@@ -14,6 +14,7 @@ from rich.text import Text
 
 from sase.ace.tui.model_alias_styles import OWNERSHIP_ACCENT, provider_model_text
 from sase.core.time import format_local, get_timezone, parse_local
+from sase.duration_presentation import SECONDS_PER_DAY, format_day_hour_minute
 from sase.llm_provider.alias_history import (
     AliasHistoryGroup,
     AliasHistoryRun,
@@ -377,6 +378,8 @@ def _start_duration_label(run: AliasHistoryRun) -> str | None:
 
 def _format_run_duration(seconds: float) -> str:
     total = int(max(0.0, seconds))
+    if total >= SECONDS_PER_DAY:
+        return format_day_hour_minute(total, pad=False, trim_zero=False)
     hours, remainder = divmod(total, 3600)
     minutes, secs = divmod(remainder, 60)
     if hours:

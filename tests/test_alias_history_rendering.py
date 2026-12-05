@@ -6,6 +6,7 @@ from sase.ace.tui.modals.alias_history_rendering import (
     _alias_history_empty_text,
     _alias_history_group_header_text,
     _alias_history_row_text,
+    _format_run_duration,
     alias_history_detail_text,
     alias_history_footer_markup,
     alias_history_title_text,
@@ -282,3 +283,7 @@ def test_footer_lists_load_more_and_unload_chords() -> None:
     assert "Load more" in markup
     assert "ctrl+k" in markup
     assert "Unload" in markup
+
+
+def test_format_run_duration_days() -> None:
+    assert _format_run_duration(190_260) == "2d4h51m"

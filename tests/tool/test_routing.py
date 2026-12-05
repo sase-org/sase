@@ -14,6 +14,7 @@ from sase.tool.executor import ToolRunCliRequest, execute_tool_run
 from sase.tool.routing import (
     inline_refusal,
     monitor_start_form,
+    _format_elapsed,
     _read_sync_ceiling,
 )
 
@@ -223,6 +224,11 @@ def test_read_sync_ceiling_accepts_only_positive_integers() -> None:
     for raw in ("abc", "0", "-5", "", "  ", "6.5"):
         assert _read_sync_ceiling({"SASE_PROVIDER_SYNC_CEILING_SECONDS": raw}) is None
     assert _read_sync_ceiling({}) is None
+
+
+def test_format_elapsed_days() -> None:
+    assert _format_elapsed(190_260) == "2d4h51m"
+    assert _format_elapsed(86_400) == "1d"
 
 
 def test_monitor_start_form_matches_handoff_refusal() -> None:

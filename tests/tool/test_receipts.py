@@ -376,3 +376,9 @@ def test_receipt_settlement_preserves_store_budget(
     assert settle_receipt_for_run("run-1", resolved, **kwargs) == {"minted": False}
     binding.assert_called_once()
     assert binding.call_args.args[-1] == (0 if budget is None else budget)
+
+
+def test_receipt_query_format_age_days() -> None:
+    from sase.tool.receipt_query import _format_age
+
+    assert _format_age(190_260) == "2d04h51m"

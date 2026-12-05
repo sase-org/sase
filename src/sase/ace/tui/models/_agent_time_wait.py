@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from sase.core.time import get_timezone, local_now, parse_local, to_local
+from sase.duration_presentation import SECONDS_PER_DAY, format_day_hour_minute
 
 if TYPE_CHECKING:
     from sase.ace.tui.models.agent import Agent
@@ -40,14 +41,17 @@ def format_wait_until(iso_str: str, now: datetime | None = None) -> str:
 
 
 def format_compact_duration(seconds: float) -> str:
-    """Format seconds as a compact duration string (e.g., '4m32s', '1h5m').
+    """Format seconds as a compact duration string (e.g., '4m32s', '1h05m').
 
     Shows the two most significant non-zero units:
+    - >= 1d: 'XdYhZm' (e.g. '1d20h34m')
     - >= 1h: 'Xh Ym'
     - >= 1m: 'Xm Ys'
     - < 1m: 'Xs'
     """
     total = max(0, int(seconds))
+    if total >= SECONDS_PER_DAY:
+        return format_day_hour_minute(total, pad=True, trim_zero=True)
     h, remainder = divmod(total, 3600)
     m, s = divmod(remainder, 60)
     if h > 0:

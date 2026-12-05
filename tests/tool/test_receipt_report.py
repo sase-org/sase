@@ -11,7 +11,12 @@ import yaml
 
 from sase.config.core import clear_config_cache
 from sase.tool.executor import ToolRunCliRequest, execute_tool_run
-from sase.tool.receipt_report import ToolReceiptsCliRequest, handle_receipts
+from sase.tool.receipt_report import (
+    ToolReceiptsCliRequest,
+    _format_age,
+    _format_duration_ms,
+    handle_receipts,
+)
 
 
 def _report_project(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
@@ -205,3 +210,11 @@ def test_incomplete_fingerprint_is_uncomparable(
     assert "incomplete fingerprint" in runs[0]["reason"]
     opportunities = envelope["opportunities"]
     assert isinstance(opportunities, dict) and opportunities["group_count"] == 0
+
+
+def test_format_age_days() -> None:
+    assert _format_age(190_260) == "2d04h51m"
+
+
+def test_format_duration_ms_days() -> None:
+    assert _format_duration_ms(190_260_000) == "2d04h51m"

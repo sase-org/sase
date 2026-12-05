@@ -24,6 +24,7 @@ from sase.agent._restart_types import (
 )
 from sase.agent.names import AgentNameWipePreview, NamedAgent
 from sase.core.time import get_timezone
+from sase.duration_presentation import SECONDS_PER_DAY, format_day_hour_minute
 
 _PROMPT_EXCERPT_CHARS = 160
 _LIVE_WARNING = "Restarting a running agent discards its in-flight work."
@@ -269,6 +270,8 @@ def _elapsed_label(
     finished = _parse_iso(optional_str(done.get("finished_at")))
     end = finished or datetime.now(get_timezone())
     seconds = int(max(0.0, (end - started).total_seconds()))
+    if seconds >= SECONDS_PER_DAY:
+        return format_day_hour_minute(seconds, pad=False, trim_zero=False)
     hours, remainder = divmod(seconds, 3600)
     minutes, secs = divmod(remainder, 60)
     if hours > 0:

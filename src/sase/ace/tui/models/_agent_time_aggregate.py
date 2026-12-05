@@ -325,10 +325,10 @@ def _display_bucket(now_epoch: float, elapsed_hint: float | None) -> tuple[int, 
     """Return the ``(quantum, bucket)`` the displayed duration ticks on.
 
     Sub-hour durations render second granularity (``"59s"``, ``"4m32s"``);
-    hour-plus durations render minute granularity (``"2h05m"``), so the
-    bucket only advances once a minute there. The hint is the row's last
-    computed elapsed; a quantum change forces exactly one recompute at the
-    hour boundary.
+    hour-plus durations render minute granularity (``"2h05m"``,
+    ``"1d02h05m"``), so the bucket only advances once a minute there. The
+    hint is the row's last computed elapsed; a quantum change forces exactly
+    one recompute at the hour boundary.
     """
     quantum = 60 if elapsed_hint is not None and elapsed_hint >= 3600 else 1
     return (quantum, int(now_epoch // quantum))

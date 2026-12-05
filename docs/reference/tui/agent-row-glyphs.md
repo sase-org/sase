@@ -170,7 +170,7 @@ right-hand `%id` / session-member name. Parallel rows fan out into structural ch
 and `prompt_part` rows are invisible by default.
 
 The right-hand edge of each row carries a runtime suffix
-(`<start-timestamp> · <elapsed>`) right-aligned within the panel. Active rows that have
+(`<start-timestamp> · <elapsed>`) right-aligned within the panel. The elapsed format is `45s`, `4m32s`, `2h05m`, and from 24 hours on `1d20h34m` (for example `2d04h51m`). Active rows that have
 actually started include a `🏃‍♂️` marker before the ticking elapsed duration; unread
 completed rows use a `✅` marker in the same suffix slot, or `❌` when the agent
 finished in a `FAILED` state; and user-paused rows (`PLAN`, `QUESTION`, `WAITING INPUT`)

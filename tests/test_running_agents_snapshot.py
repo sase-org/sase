@@ -308,3 +308,10 @@ def test_active_status_for_answered_question_queued_on_runner_slot(
     )
 
     assert _active_status_for_record(record) == "WAITING"
+
+
+def test_running_listing_format_duration_days() -> None:
+    from sase.agent._running_listing_common import format_duration
+
+    assert format_duration(190_260) == "2d4h51m"
+    assert format_duration(3_600) == "1h0m"

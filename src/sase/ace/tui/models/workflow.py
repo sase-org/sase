@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from sase.core.time import local_now
+from sase.duration_presentation import SECONDS_PER_DAY, format_day_hour_minute
 from sase.macro import StepState, StepStatus
 
 
@@ -78,6 +79,8 @@ class WorkflowEntry:
             return "?"
         delta = local_now() - self.start_time
         total_seconds = int(delta.total_seconds())
+        if total_seconds >= SECONDS_PER_DAY:
+            return format_day_hour_minute(total_seconds, pad=False, trim_zero=False)
         hours, remainder = divmod(total_seconds, 3600)
         minutes, seconds = divmod(remainder, 60)
         if hours > 0:

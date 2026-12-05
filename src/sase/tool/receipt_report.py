@@ -34,6 +34,7 @@ from rich.table import Table
 from sase.config.tools import tool_project_identity
 from sase.content_layout import discover_project_root
 from sase.core.tool_run import tool_run_receipts_report
+from sase.duration_presentation import SECONDS_PER_DAY, format_day_hour_minute
 from sase.tool.liveness import reconcile_unsettled_tool_runs
 from sase.tool.render import EMPTY
 
@@ -204,6 +205,8 @@ def _format_age(age_seconds: object) -> str:
     if type(age_seconds) is bool or not isinstance(age_seconds, (int, float)):
         return EMPTY
     total = max(0, int(age_seconds))
+    if total >= SECONDS_PER_DAY:
+        return format_day_hour_minute(total, pad=True, trim_zero=False)
     if total < 60:
         return f"{total}s"
     minutes, seconds = divmod(total, 60)
@@ -220,6 +223,8 @@ def _format_duration_ms(value: object) -> str:
     if total_ms < 1000:
         return f"{total_ms}ms"
     total_seconds = total_ms // 1000
+    if total_seconds >= SECONDS_PER_DAY:
+        return format_day_hour_minute(total_seconds, pad=True, trim_zero=False)
     if total_seconds < 60:
         return f"{total_seconds}s"
     minutes, seconds = divmod(total_seconds, 60)

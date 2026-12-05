@@ -13,6 +13,7 @@ from sase.core.agent_identity_facade import (
 )
 from sase.core.paths import shorten_path
 from sase.core.time import local_now, parse_local, to_local
+from sase.duration_presentation import SECONDS_PER_DAY, format_day_hour_minute
 from sase.gate_turn.state import is_real_gate_member
 from sase.monitor_state import is_monitor_member_role
 from sase.plan_chain import (
@@ -481,6 +482,8 @@ class Agent(AgentState):
         end = self.stop_time or local_now()
         delta = end - self.start_time
         total_seconds = int(delta.total_seconds())
+        if total_seconds >= SECONDS_PER_DAY:
+            return format_day_hour_minute(total_seconds, pad=False, trim_zero=False)
         hours, remainder = divmod(total_seconds, 3600)
         minutes, seconds = divmod(remainder, 60)
         if hours > 0:

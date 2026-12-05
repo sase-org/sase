@@ -123,6 +123,25 @@ def test_agent_duration_display_hours() -> None:
     assert "h" in agent.duration_display
 
 
+def test_format_compact_duration_days() -> None:
+    assert format_compact_duration(86_399) == "23h59m"
+    assert format_compact_duration(160_440) == "1d20h34m"
+    assert format_compact_duration(190_260) == "2d04h51m"
+
+
+def test_agent_duration_display_days() -> None:
+    start = datetime(2026, 1, 1, 0, 0, 0)
+    agent = Agent(
+        agent_type=AgentType.RUNNING,
+        cl_name="my_feature",
+        project_file="/tmp/test.sase",
+        status="DONE",
+        start_time=start,
+        stop_time=start + timedelta(seconds=190_260),
+    )
+    assert agent.duration_display == "2d4h51m"
+
+
 # --- AgentType Enum Tests ---
 
 

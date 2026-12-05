@@ -13,6 +13,7 @@ import sys
 from typing import Any
 
 from sase.core.tool_run import tool_run_receipt_lookup
+from sase.duration_presentation import SECONDS_PER_DAY, format_day_hour_minute
 from sase.tool.argv import ToolRunUsageError, resolve_run_argv
 from sase.tool.liveness import reconcile_unsettled_tool_runs
 from sase.tool.observe import observe_fingerprint
@@ -128,6 +129,8 @@ def _format_age(age_seconds: object) -> str:
     if type(age_seconds) is bool or not isinstance(age_seconds, (int, float)):
         return "-"
     total = max(0, int(age_seconds))
+    if total >= SECONDS_PER_DAY:
+        return format_day_hour_minute(total, pad=True, trim_zero=False)
     if total < 60:
         return f"{total}s"
     minutes, seconds = divmod(total, 60)

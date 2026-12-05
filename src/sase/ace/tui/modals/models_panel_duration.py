@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
+from sase.duration_presentation import SECONDS_PER_DAY, format_day_hour_minute
 from sase.llm_provider import parse_override_duration
 
 from .duration_choice_modal import (
@@ -23,6 +24,8 @@ def now() -> float:
 def format_remaining(seconds: float) -> str:
     """Format an integer-second remaining duration as ``"1h30m"`` etc."""
     total = max(0, int(seconds))
+    if total >= SECONDS_PER_DAY:
+        return format_day_hour_minute(total, pad=False, trim_zero=True)
     hours, rem = divmod(total, 3600)
     minutes, secs = divmod(rem, 60)
     parts: list[str] = []

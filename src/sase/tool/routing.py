@@ -15,6 +15,7 @@ import sys
 from collections.abc import Mapping
 
 from sase.core.tool_run import tool_run_duration_fit
+from sase.duration_presentation import SECONDS_PER_DAY, format_day_hour_minute
 from sase.env_contracts import (
     SASE_PROVIDER_SYNC_CEILING_SECONDS_ENV,
     SASE_PROVIDER_SYNC_SOFT_CEILING_SECONDS_ENV,
@@ -320,6 +321,8 @@ def _format_elapsed(seconds: float) -> str:
     """Format an elapsed duration as ``45s``, ``8m30s``, or ``2h5m``."""
 
     total = int(seconds)
+    if total >= SECONDS_PER_DAY:
+        return format_day_hour_minute(total, pad=False, trim_zero=True)
     if total < 60:
         return f"{total}s"
     minutes, rem = divmod(total, 60)
