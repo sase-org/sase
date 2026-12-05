@@ -84,11 +84,12 @@ class ArtifactLinkStoreCoreMixin:
             return False
         if inspection.imported:
             return any(
-                self.sidecar_root_for(str(row.get(key) or "")) is not None
+                _observed_sidecar_root(self.sidecar_root_for(str(row.get(key) or "")))
+                is not None
                 for key in ("source_ref", "target_ref")
             )
         for ref in (str(row.get("source_ref") or ""), str(row.get("target_ref") or "")):
-            root = self.sidecar_root_for(ref)
+            root = _observed_sidecar_root(self.sidecar_root_for(ref))
             if root is None:
                 continue
             path = sidecar_index_path(root, ref)
@@ -295,6 +296,19 @@ class _FreshnessEvidence:
         root = result.stdout.strip()
         self._git_roots[key] = Path(root) if root else None
         return self._git_roots[key]
+
+
+def _observed_sidecar_root(root: Path | None) -> Path | None:
+    """Return *root* when it names a cloned sidecar directory, else None."""
+
+    if root is None:
+        return None
+    try:
+        if not root.expanduser().resolve(strict=False).is_dir():
+            return None
+    except OSError:
+        return None
+    return root
 
 
 def _source_is_fresh_for_row(observed_at: float | None, row: Mapping[str, Any]) -> bool:

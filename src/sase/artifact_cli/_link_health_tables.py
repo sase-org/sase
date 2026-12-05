@@ -125,6 +125,11 @@ def markdown_path_for(store: ArtifactLinkStore, artifact_ref: str) -> Path | Non
     root = store.sidecar_root_for(artifact_ref)
     if root is None:
         return None
+    try:
+        if not root.expanduser().resolve(strict=False).is_dir():
+            return None
+    except OSError:
+        return None
     _kind, _sep, relpath = artifact_ref.partition(":")
     if not relpath:
         return None

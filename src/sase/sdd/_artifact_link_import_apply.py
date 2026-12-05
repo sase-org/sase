@@ -91,6 +91,16 @@ def import_artifact_link_indexes(
     plan = plan_artifact_link_index_import(store)
     outbox = inspect_artifact_link_outbox(store.project_key)
     if not apply:
+        progress = _import_progress(store, plan)
+        if str(progress.get("phase") or "") == "complete":
+            return ArtifactLinkIndexImportReport(
+                plan=plan,
+                applied=False,
+                already_imported=True,
+                aggregate_rows=len(store.load_aggregate().get("rows", [])),
+                queued_legacy_outbox_entries=outbox.legacy_queued,
+                queued_invalid_outbox_entries=outbox.invalid_queued,
+            )
         return ArtifactLinkIndexImportReport(
             plan=plan,
             applied=False,

@@ -207,7 +207,7 @@ class ArtifactLinkStoreRowsMixin:
                 return _merge_event_rows(bead_rows, event_rows)
             return event_rows
         root = self.sidecar_root_for(canonical)
-        if root is not None:
+        if root is not None and root.expanduser().resolve(strict=False).is_dir():
             index = read_artifact_link_index(
                 sidecar_index_path(root, canonical),
                 artifact_ref=canonical,

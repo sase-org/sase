@@ -57,10 +57,16 @@ class DiagnosticCheck:
         if not self.title:
             raise ValueError("DiagnosticCheck.title must be non-empty")
 
-        object.__setattr__(self, "details", tuple(str(item) for item in self.details))
-        object.__setattr__(
-            self, "next_steps", tuple(str(item) for item in self.next_steps)
-        )
+        if isinstance(self.details, str):
+            details: tuple[str, ...] = (self.details,)
+        else:
+            details = tuple(str(item) for item in self.details)
+        if isinstance(self.next_steps, str):
+            next_steps: tuple[str, ...] = (self.next_steps,)
+        else:
+            next_steps = tuple(str(item) for item in self.next_steps)
+        object.__setattr__(self, "details", details)
+        object.__setattr__(self, "next_steps", next_steps)
         object.__setattr__(self, "data", _freeze_mapping(dict(self.data)))
         object.__setattr__(self, "duration_ms", max(int(self.duration_ms), 0))
 

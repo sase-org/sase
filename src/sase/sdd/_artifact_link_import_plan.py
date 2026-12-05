@@ -247,9 +247,11 @@ def _frozen_roles_from_marker(
     }
     for role in marker.roles:
         root = roots_by_kind.get(role.kind)
-        if root is None:
+        if root is None or not root.is_dir():
+            missing = root if root is not None else role.kind
             raise RuntimeError(
-                f"artifact-link cutover marker references missing sidecar kind {role.kind}"
+                "artifact-link import needs every document sidecar cloned; "
+                f"{role.role} is not cloned at {missing}"
             )
         current_links_tree = _links_tree_identity(root)
         if current_links_tree != role.links_tree:

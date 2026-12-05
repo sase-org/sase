@@ -330,6 +330,51 @@ def test_import_indexes_rejects_conflicting_duplicate_identity(
         import_artifact_link_indexes(store)
 
 
+def test_import_indexes_preview_reports_already_imported(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    redirect_sase_home(monkeypatch, tmp_path / ".sase")
+    allow_machine_sidecar_writes(monkeypatch)
+    repo = _init_repo(tmp_path / "plans")
+    _write_index(repo, "a.md", [_row(target="plan:b.md")])
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "legacy link indexes")
+    store = ArtifactLinkStore(project_key=PROJECT_KEY, sidecar_roots={"plan": repo})
+    applied = import_artifact_link_indexes(store, apply=True, push_after_commit=False)
+    assert applied.already_imported is False
+
+    preview = import_artifact_link_indexes(store, apply=False)
+
+    assert preview.applied is False
+    assert preview.already_imported is True
+
+
+def test_import_indexes_missing_marker_role_root_raises_not_cloned(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    redirect_sase_home(monkeypatch, tmp_path / ".sase")
+    allow_machine_sidecar_writes(monkeypatch)
+    plans = _init_repo(tmp_path / "plans")
+    research = _init_repo(tmp_path / "research")
+    _write_index(plans, "a.md", [_row(target="research:202608/a.md")])
+    _git(plans, "add", "-A")
+    _git(plans, "commit", "-q", "-m", "legacy link indexes")
+    full = ArtifactLinkStore(
+        project_key=PROJECT_KEY,
+        sidecar_roots={"plan": plans, "research": research},
+    )
+    import_artifact_link_indexes(full, apply=True, push_after_commit=False)
+    partial = ArtifactLinkStore(
+        project_key=PROJECT_KEY,
+        sidecar_roots={"plan": plans, "research": tmp_path / "research-missing"},
+    )
+
+    with pytest.raises(RuntimeError, match="needs every document sidecar cloned"):
+        import_artifact_link_indexes(partial)
+
+
 def _init_repo(repo: Path) -> Path:
     repo.mkdir(parents=True)
     _git(repo, "init", "-q", "-b", "main")

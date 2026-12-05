@@ -9,11 +9,15 @@ from typing import TYPE_CHECKING, Any
 
 from sase.agents_sync.io import atomic_write_json
 from sase.memory.locks import locked_file
-from sase.sdd._artifact_link_cutover_state import legacy_artifact_link_writes_fenced
+from sase.sdd._artifact_link_cutover_state import (
+    legacy_artifact_link_writes_fenced,
+    role_for_artifact_link_kind,
+)
 from sase.sdd._artifact_link_files import artifact_link_lock_path
 from sase.sdd._artifact_link_store_support import (
     ARTIFACT_LINK_ROW_SCHEMA_VERSION,
     canonicalize_artifact_link_ref,
+    kind_of_ref,
     pair_matches,
     read_artifact_link_index,
     sidecar_index_path,
@@ -38,6 +42,7 @@ class ArtifactLinkStoreSidecarMixin:
         root = self.sidecar_root_for(artifact_ref)
         if root is None:
             return None
+        _require_cloned_sidecar_root(root, artifact_ref)
         if legacy_artifact_link_writes_fenced(
             self.sidecar_roots,
             project_key=self.project_key,
@@ -73,6 +78,7 @@ class ArtifactLinkStoreSidecarMixin:
         root = self.sidecar_root_for(artifact_ref)
         if root is None:
             return [], None
+        _require_cloned_sidecar_root(root, artifact_ref)
         if legacy_artifact_link_writes_fenced(
             self.sidecar_roots,
             project_key=self.project_key,
@@ -124,3 +130,19 @@ class ArtifactLinkStoreSidecarMixin:
                 for row in index.get("rows", []):
                     if isinstance(row, dict):
                         yield dict(row)
+
+
+def _require_cloned_sidecar_root(root: Path, artifact_ref: str) -> None:
+    """Fail closed when a legacy write would create an uncloned sidecar root."""
+
+    try:
+        cloned = root.expanduser().resolve(strict=False).is_dir()
+    except OSError:
+        cloned = False
+    if cloned:
+        return
+    role = role_for_artifact_link_kind(kind_of_ref(artifact_ref))
+    raise RuntimeError(
+        f"artifact-link sidecar '{role}' is not cloned at {root}; "
+        f"run `sase repo open {role}` to clone it"
+    )

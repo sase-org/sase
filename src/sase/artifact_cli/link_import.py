@@ -90,6 +90,8 @@ def _print_report(report: ArtifactLinkIndexImportReport) -> None:
         print(f"aggregate rows: {data['aggregate_rows']}")
         if data["already_imported"]:
             print("state: already imported")
+    elif data.get("already_imported"):
+        print("state: already imported; nothing to apply")
     else:
         print(
             "state: preview only; rerun with "

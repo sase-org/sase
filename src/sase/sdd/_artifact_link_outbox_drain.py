@@ -441,6 +441,11 @@ def _machine_writable_roots_for_entry(
         root = store.beads_dir if kind == BEAD_KIND else store.sidecar_root_for(ref)
         if root is None:
             continue
+        try:
+            if not root.expanduser().resolve(strict=False).is_dir():
+                continue
+        except OSError:
+            continue
         resolved = root.expanduser().resolve(strict=False)
         key = (kind, resolved)
         if key in seen:

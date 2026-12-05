@@ -104,6 +104,7 @@ class _ArtifactLinkCutoverInspection:
     marker: ArtifactLinkCutoverMarker | None = None
     incomplete_roles: tuple[str, ...] = ()
     diagnostics: tuple[str, ...] = ()
+    unobserved_roles: tuple[str, ...] = ()
 
     @property
     def fenced(self) -> bool:
@@ -250,7 +251,11 @@ def inspect_artifact_link_cutover_markers(
     if not roots_by_role:
         return _ArtifactLinkCutoverInspection(state="none")
     observations: list[dict[str, Any]] = []
+    unobserved: list[str] = []
     for role, root in sorted(roots_by_role.items()):
+        if not root.is_dir():
+            unobserved.append(role)
+            continue
         marker = read_artifact_link_cutover_marker(
             root,
             expected_project_key=project_key,
@@ -270,6 +275,7 @@ def inspect_artifact_link_cutover_markers(
         marker=marker,
         incomplete_roles=tuple(str(role) for role in state.get("incomplete_roles", ())),
         diagnostics=tuple(str(item) for item in state.get("diagnostics", ())),
+        unobserved_roles=tuple(sorted(unobserved)),
     )
 
 

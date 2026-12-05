@@ -126,7 +126,7 @@ def _check_artifact_links_aggregate(context: DoctorContext) -> DiagnosticCheck:
             summary="could not resolve a canonical project key for artifact links",
             next_steps=(
                 "Check the workspace marker, ProjectSpec key, PROJECT_NAME, "
-                "aliases, and provider slug for this checkout."
+                "aliases, and provider slug for this checkout.",
             ),
             data={"stale": False},
         )
@@ -343,18 +343,26 @@ def _check_artifact_link_cutover(context: DoctorContext) -> DiagnosticCheck:
             summary="artifact-link cutover marker is invalid",
             next_steps=(
                 "Repair link-events/STORE.json in every document sidecar root "
-                "before reading or writing artifact links."
+                "before reading or writing artifact links.",
             ),
             data={"state": "invalid", "error": str(exc)},
         )
     if inspection.marker is None:
+        summary = "no artifact-link cutover marker present"
+        if inspection.unobserved_roles:
+            summary += (
+                " (not cloned here: " + ", ".join(inspection.unobserved_roles) + ")"
+            )
         return DiagnosticCheck(
             id=_CUTOVER_CHECK_ID,
             group="project",
             status="OK",
             title=_CUTOVER_TITLE,
-            summary="no artifact-link cutover marker present",
-            data={"state": "none"},
+            summary=summary,
+            data={
+                "state": "none",
+                "unobserved_roles": list(inspection.unobserved_roles),
+            },
         )
     if inspection.state == "incomplete":
         return DiagnosticCheck(
@@ -365,13 +373,14 @@ def _check_artifact_link_cutover(context: DoctorContext) -> DiagnosticCheck:
             summary="artifact-link cutover is incomplete",
             next_steps=(
                 "Resume the import with `sase artifact link import-indexes --apply "
-                "<attestation>` before reading or writing artifact links."
+                "<attestation>` before reading or writing artifact links.",
             ),
             data={
                 "state": "incomplete",
                 "import_id": inspection.marker.import_id,
                 "roles": list(inspection.incomplete_roles),
                 "diagnostics": list(inspection.diagnostics),
+                "unobserved_roles": list(inspection.unobserved_roles),
             },
         )
 
@@ -387,21 +396,25 @@ def _check_artifact_link_cutover(context: DoctorContext) -> DiagnosticCheck:
                 "Do not commit legacy links/ changes after import. Recreate "
                 "the equivalent immutable link events, then restore the links/ "
                 "tree to the frozen marker identity. Older SASE binaries do "
-                "not understand link-events/STORE.json."
+                "not understand link-events/STORE.json.",
             ),
             data={
                 "state": inspection.state,
                 "import_id": inspection.marker.import_id,
                 "stragglers": stragglers,
+                "unobserved_roles": list(inspection.unobserved_roles),
             },
         )
 
+    summary = f"artifact-link event store is {inspection.state}"
+    if inspection.unobserved_roles:
+        summary += " (not cloned here: " + ", ".join(inspection.unobserved_roles) + ")"
     return DiagnosticCheck(
         id=_CUTOVER_CHECK_ID,
         group="project",
         status="OK",
         title=_CUTOVER_TITLE,
-        summary=f"artifact-link event store is {inspection.state}",
+        summary=summary,
         next_steps=(
             ("Older SASE binaries do not understand link-events/STORE.json.",)
             if inspection.state == "fenced"
@@ -411,6 +424,7 @@ def _check_artifact_link_cutover(context: DoctorContext) -> DiagnosticCheck:
             "state": inspection.state,
             "import_id": inspection.marker.import_id,
             "roles": [role.role for role in inspection.marker.roles],
+            "unobserved_roles": list(inspection.unobserved_roles),
         },
     )
 
@@ -425,6 +439,11 @@ def _cutover_links_tree_stragglers(
     for role in marker.roles:
         root = adapter.sidecar_roots.get(role.kind)
         if root is None:
+            continue
+        try:
+            if not root.expanduser().resolve(strict=False).is_dir():
+                continue
+        except OSError:
             continue
         current = artifact_link_legacy_links_tree_identity(root)
         if current != role.links_tree:
