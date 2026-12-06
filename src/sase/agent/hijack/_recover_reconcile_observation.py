@@ -317,7 +317,6 @@ def _successor_kind(
             and admission.get("in_flight") is False
             and ack is None
             and _ack_is_absent(artifacts_dir)
-            and not _successor_completed(artifacts_dir)
         ):
             process_state, successor_pid = _successor_process_state(
                 record=record,
