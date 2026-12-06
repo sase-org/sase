@@ -283,6 +283,31 @@ def _prepare_workspace_locked(
         expected_branch = update_target[len("origin/") :]
     else:
         expected_branch = update_target
+    from sase.workspace_provider.rescue import preserve_local_commits
+
+    try:
+        local_commits = preserve_local_commits(
+            workspace_dir,
+            workspace_dir=workspace_dir,
+            workspace_num=workspace_num,
+            label="checkout",
+            reason="workspace preparation: preserving local commits before checkout",
+            head_only=True,
+        )
+    except Exception as exc:
+        reason = (
+            "could not preserve local-only commits before changing the workspace "
+            f"checkout: {exc}"
+        )
+        print(reason, file=sys.stderr)
+        raise WorkspacePreparationError(
+            reason,
+            step="local-commit-preservation",
+            workspace_dir=workspace_dir,
+            reclone_eligible=healing,
+        ) from exc
+    if local_commits is not None and local_commits.bundle_path is not None:
+        print(f"Verified local commit preservation: {local_commits.bundle_path}")
     print(f"Updating workspace to {update_target}...")
     checkout_ok, checkout_err = provider.checkout(update_target, workspace_dir)
     if not checkout_ok and healing:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from sase.workspace_provider._utils_checkout_clone import ensure_git_clone_at
@@ -35,13 +36,16 @@ def recreate_managed_workspace(
     Refuses ``workspace_num <= 1``: the primary checkout may hold the user's
     own work and is never re-created.
     """
-    from sase.workspace_provider.rescue import rescue_git_repo
     from sase.workspace_provider.snapshot import (
         NestedPreservationError,
         PreservationError,
         format_preservation_locations,
         preserve_nested_repositories,
         snapshot_git_repo,
+    )
+    from sase.workspace_provider.rescue import (
+        preserve_local_commits,
+        quarantine_directory,
     )
 
     if workspace_num <= 1:
@@ -51,6 +55,50 @@ def recreate_managed_workspace(
         )
     checkout = workspace_dir.rstrip("/") or workspace_dir
     locations: list[str] = []
+    try:
+        local_commits = preserve_local_commits(
+            checkout,
+            workspace_dir=checkout,
+            workspace_num=workspace_num,
+            label="checkout",
+            reason="last-resort workspace re-creation: local commit preservation",
+            require_git_repo=True,
+        )
+    except Exception as exc:
+        quarantined = quarantine_directory(
+            checkout,
+            workspace_dir=checkout,
+            workspace_num=workspace_num,
+            label="reclone-checkout",
+            reason=(
+                "workspace checkout could not be bundled; preserving the complete "
+                "checkout instead of deleting it"
+            ),
+        )
+        if quarantined is None:
+            if not Path(checkout).exists():
+                raise RuntimeError(
+                    "workspace checkout was moved into preservation storage after "
+                    "bundle failure, but its preservation record could not be "
+                    f"verified: {checkout}: {exc}"
+                ) from exc
+            raise RuntimeError(
+                "refusing to re-create workspace checkout: local commits could not "
+                f"be bundled or the checkout quarantined ({checkout}): {exc}"
+            ) from exc
+        location = quarantined.quarantined_path or quarantined.rescue_dir
+        print(
+            "Preserved complete workspace checkout after bundle failure: "
+            f"{location} ({exc})"
+        )
+        from sase.sdd._paths import get_primary_workspace_dir
+
+        primary = get_primary_workspace_dir(checkout, workspace_num)
+        return ensure_workspace_checkout(
+            primary, workspace_num, config=config, env=env, project_file=project_file
+        )
+    if local_commits is not None and local_commits.bundle_path is not None:
+        print(f"Verified local commit preservation: {local_commits.bundle_path}")
     try:
         snapshot_record = snapshot_git_repo(
             checkout,
@@ -94,14 +142,6 @@ def recreate_managed_workspace(
     locations.extend(nested.locations)
     if nested.locations:
         print(f"Verified nested preservation: {', '.join(nested.locations)}")
-    rescue_git_repo(
-        checkout,
-        workspace_dir=checkout,
-        workspace_num=workspace_num,
-        label="checkout",
-        reason="last-resort workspace re-creation: rescuing main checkout",
-        include_worktree=True,
-    )
     from sase.axe.runner_workspace_prepare import rescue_sidecars_before_eviction
 
     rescue_sidecars_before_eviction(checkout, workspace_num=workspace_num)

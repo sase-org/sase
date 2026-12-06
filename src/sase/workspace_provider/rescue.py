@@ -2,6 +2,7 @@
 
 from sase.workspace_provider._rescue_git import (
     RESCUE_BUNDLE_NAME,
+    preserve_local_commits,
     rescue_git_repo,
 )
 from sase.workspace_provider._rescue_git_commands import RESCUE_GIT_TIMEOUT_SECONDS
@@ -42,6 +43,7 @@ __all__ = [
     "RescueRecord",
     "SnapshotRecord",
     "quarantine_directory",
+    "preserve_local_commits",
     "rescue_dedup_key",
     "rescue_git_repo",
     "restore_git_snapshot",

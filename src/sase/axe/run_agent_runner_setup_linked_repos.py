@@ -75,27 +75,64 @@ def _recreate_linked_repo_clone(repo: Any, *, expected_remote_url: str | None) -
     untouched. Returns the re-materialized workspace directory.
     """
     from sase._linked_repo_workspaces import move_aside_for_background_delete
-    from sase.workspace_provider.rescue import rescue_git_repo
+    from sase.workspace_provider.rescue import (
+        preserve_local_commits,
+        quarantine_directory,
+    )
 
     workspace_dir = str(repo.workspace_dir)
-    rescue_git_repo(
-        workspace_dir,
-        workspace_dir=workspace_dir,
-        workspace_num=repo.workspace_num,
-        label=f"linked-{repo.name}",
-        reason=(
-            "last-resort linked-repo re-creation: rescuing retained clone "
-            f"for {repo.name!r}"
-        ),
-        include_worktree=True,
-    )
+    quarantined_checkout = False
+    preserved = None
     try:
-        move_aside_for_background_delete(workspace_dir, tag="sase-reclone-trash")
-    except OSError as exc:
-        raise RuntimeError(
-            "could not move linked repo workspace aside for re-creation: "
-            f"{workspace_dir}: {exc}"
-        ) from exc
+        preserved = preserve_local_commits(
+            workspace_dir,
+            workspace_dir=workspace_dir,
+            workspace_num=repo.workspace_num,
+            label=f"linked-{repo.name}",
+            reason=(
+                "last-resort linked-repo re-creation: local commit preservation "
+                f"for {repo.name!r}"
+            ),
+            require_git_repo=True,
+        )
+    except Exception as exc:
+        quarantined = quarantine_directory(
+            workspace_dir,
+            workspace_dir=workspace_dir,
+            workspace_num=repo.workspace_num,
+            label=f"linked-{repo.name}",
+            reason=(
+                "linked repo clone could not be bundled; preserving the complete "
+                "clone instead of deleting it"
+            ),
+        )
+        if quarantined is None:
+            if not os.path.lexists(workspace_dir):
+                raise RuntimeError(
+                    "linked repo clone was moved into preservation storage after "
+                    "bundle failure, but its preservation record could not be "
+                    f"verified: {workspace_dir}: {exc}"
+                ) from exc
+            raise RuntimeError(
+                "refusing to re-create linked repo clone: local commits could not "
+                f"be bundled or the clone quarantined ({workspace_dir}): {exc}"
+            ) from exc
+        location = quarantined.quarantined_path or quarantined.rescue_dir
+        print(
+            "Preserved complete linked repo clone after bundle failure: "
+            f"{location} ({exc})"
+        )
+        quarantined_checkout = True
+    if preserved is not None and preserved.bundle_path is not None:
+        print(f"Verified local commit preservation: {preserved.bundle_path}")
+    if not quarantined_checkout:
+        try:
+            move_aside_for_background_delete(workspace_dir, tag="sase-reclone-trash")
+        except OSError as exc:
+            raise RuntimeError(
+                "could not move linked repo workspace aside for re-creation: "
+                f"{workspace_dir}: {exc}"
+            ) from exc
     from sase.linked_repos import materialize_linked_repo_workspace
 
     try:

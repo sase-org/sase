@@ -352,10 +352,10 @@ def test_self_heal_rescues_detached_orphan(
     ), "rescue temp refs must be cleaned up"
 
 
-def test_self_heal_carries_clean_rebase_without_rescue(
+def test_self_heal_preserves_head_before_carrying_clean_rebase(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A non-conflicting divergence still rebases; no rescue entry is filed."""
+    """A non-conflicting divergence rebases after the old head is bundled."""
     home, _ = _redirect_state(tmp_path, monkeypatch)
     origin = tmp_path / "origin"
     _init_origin(origin)
@@ -363,6 +363,7 @@ def test_self_heal_carries_clean_rebase_without_rescue(
     _advance_origin(origin, "origin v2\n")
     (checkout / "other.txt").write_text("local other\n", encoding="utf-8")
     _git(checkout, "commit", "-aq", "-m", "local non-conflicting change")
+    local_sha = _head(checkout)
     _git(checkout, "fetch", "-q", "origin")
 
     _prepare(checkout)
@@ -371,7 +372,7 @@ def test_self_heal_carries_clean_rebase_without_rescue(
     assert "local non-conflicting change" in log
     assert "advance" in log
     assert _porcelain(checkout) == ""
-    assert _rescue_entries(home) == []
+    assert _entry_holds_sha(_rescue_entries(home), local_sha)
 
 
 def test_self_heal_stashes_plain_dirty_worktree_without_rescue(

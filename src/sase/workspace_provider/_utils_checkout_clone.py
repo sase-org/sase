@@ -376,8 +376,55 @@ def _remove_corrupt_checkout(target_checkout_dir: str, workspace_num: int) -> No
         format_preservation_locations,
         preserve_nested_repositories,
     )
+    from sase.workspace_provider.rescue import (
+        preserve_local_commits,
+        quarantine_directory,
+    )
 
     target = target_checkout_dir.rstrip("/") or target_checkout_dir
+    local_commits = None
+    if os.path.lexists(os.path.join(target, ".git")):
+        try:
+            local_commits = preserve_local_commits(
+                target,
+                workspace_dir=target,
+                workspace_num=workspace_num,
+                label="checkout",
+                reason=(
+                    "corrupt workspace checkout replacement: local commit preservation"
+                ),
+                require_git_repo=True,
+            )
+        except Exception as exc:
+            quarantined = quarantine_directory(
+                target,
+                workspace_dir=target,
+                workspace_num=workspace_num,
+                label="corrupt-checkout",
+                reason=(
+                    "corrupt workspace checkout could not be bundled; preserving "
+                    "the complete checkout instead of deleting it"
+                ),
+            )
+            if quarantined is None:
+                if not os.path.lexists(target):
+                    raise RuntimeError(
+                        "corrupt checkout was moved into preservation storage after "
+                        "bundle failure, but its preservation record could not be "
+                        f"verified: {target}: {exc}"
+                    ) from exc
+                raise RuntimeError(
+                    "refusing to replace corrupt workspace checkout: local commits "
+                    f"could not be bundled or the checkout quarantined ({target}): {exc}"
+                ) from exc
+            location = quarantined.quarantined_path or quarantined.rescue_dir
+            print(
+                "Preserved complete corrupt checkout after bundle failure: "
+                f"{location} ({exc})"
+            )
+            return
+    if local_commits is not None and local_commits.bundle_path is not None:
+        print(f"Verified local commit preservation: {local_commits.bundle_path}")
     try:
         nested = preserve_nested_repositories(
             target,

@@ -211,6 +211,70 @@ class TestRecreateManagedWorkspaceRealGit:
 
 
 class TestCorruptCheckoutPath:
+    def test_bundle_failure_quarantines_whole_checkout_before_replacement(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from sase.workspace_provider.utils import ensure_git_clone_at
+
+        home, _notified = _redirect_state(tmp_path, monkeypatch)
+        origin = tmp_path / "origin"
+        _init_origin(origin)
+        primary = _clone(origin, tmp_path / "primary")
+        target = _clone(primary, tmp_path / "primary_7")
+        (target / "local-only.txt").write_text("local commit\n", encoding="utf-8")
+        _git(target, "add", ".")
+        _git(target, "commit", "-q", "-m", "local-only commit")
+        local_commit = _head(target)
+        (target / ".git" / "index").write_bytes(b"\x00corrupt")
+        assert _git_no_check(target, "status").returncode != 0
+        monkeypatch.setattr(
+            "sase.workspace_provider._rescue_git._write_bundle",
+            lambda *_args, **_kwargs: (_ for _ in ()).throw(
+                RuntimeError("injected bundle failure")
+            ),
+        )
+
+        ensure_git_clone_at(str(primary), 7, str(target))
+
+        assert _head(target) == _head(primary)
+        quarantined = next(home.rglob("quarantined-clone"))
+        assert _head(quarantined) == local_commit
+        assert list(target.parent.glob("primary_7.sase-corrupt-trash-*")) == []
+
+    def test_local_only_commit_is_bundled_before_corrupt_checkout_replacement(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from sase.workspace_provider.utils import ensure_git_clone_at
+
+        home, _notified = _redirect_state(tmp_path, monkeypatch)
+        origin = tmp_path / "origin"
+        _init_origin(origin)
+        primary = _clone(origin, tmp_path / "primary")
+        target = _clone(primary, tmp_path / "primary_7")
+        (target / "local-only.txt").write_text("local commit\n", encoding="utf-8")
+        _git(target, "add", ".")
+        _git(target, "commit", "-q", "-m", "local-only commit")
+        local_commit = _head(target)
+
+        (target / ".git" / "index").write_bytes(b"\x00corrupt")
+        assert _git_no_check(target, "status").returncode != 0
+
+        ensure_git_clone_at(str(primary), 7, str(target))
+
+        assert _head(target) == _head(primary)
+        bundle = next(
+            path
+            for path in home.rglob("local-commits.bundle")
+            if local_commit in _bundle_shas(path)
+        )
+        _git(
+            target,
+            "fetch",
+            str(bundle),
+            "refs/*:refs/sase/rescued-corrupt/*",
+        )
+        _git(target, "cat-file", "-e", local_commit)
+
     def test_corrupt_checkout_rescues_sidecars_before_replacing(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -242,6 +306,177 @@ class TestCorruptCheckoutPath:
             for entry in entries
             if (entry / "local-commits.bundle").exists()
         )
+
+
+class TestWorkspacePreparationLocalCommitPreservation:
+    def test_checkout_without_local_commits_allocates_no_bundle(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from sase.workspace_provider.rescue import preserve_local_commits
+
+        home, _notified = _redirect_state(tmp_path, monkeypatch)
+        origin = tmp_path / "origin"
+        _init_origin(origin)
+        primary = _clone(origin, tmp_path / "primary")
+        workspace = _clone(primary, tmp_path / "primary_7")
+
+        record = preserve_local_commits(
+            workspace,
+            workspace_dir=workspace,
+            workspace_num=7,
+            label="checkout",
+            reason="test clean checkout preservation",
+        )
+
+        assert record is None
+        assert list(home.rglob("local-commits.bundle")) == []
+
+    def test_local_only_commit_is_bundled_before_checkout_resets_branch(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        home, _notified = _redirect_state(tmp_path, monkeypatch)
+        origin = tmp_path / "origin"
+        _init_origin(origin)
+        primary = _clone(origin, tmp_path / "primary")
+        workspace = _clone(primary, tmp_path / "primary_7")
+        (workspace / "local-only.txt").write_text("local commit\n", encoding="utf-8")
+        _git(workspace, "add", ".")
+        _git(workspace, "commit", "-q", "-m", "local-only commit")
+        local_commit = _head(workspace)
+
+        class ResettingProvider:
+            def get_default_parent_revision(self, cwd: str) -> str:
+                return "origin/main"
+
+            def checkout(self, revision: str, cwd: str) -> tuple[bool, str | None]:
+                _git(Path(cwd), "reset", "--hard", revision)
+                return True, None
+
+            def sync_workspace(self, cwd: str) -> tuple[bool, str | None]:
+                return True, None
+
+        monkeypatch.setattr(
+            "sase.workflows.commit_utils.run_sase_hg_clean",
+            lambda *_args, **_kwargs: (True, ""),
+        )
+        monkeypatch.setattr(
+            "sase.axe.runner_workspace_prepare.get_vcs_provider",
+            lambda _cwd: ResettingProvider(),
+        )
+
+        from sase.axe.runner_workspace import prepare_workspace
+
+        prepare_workspace(
+            str(workspace),
+            "local-commit-preservation",
+            VCS_DEFAULT_REVISION,
+            workspace_num=7,
+        )
+
+        assert _head(workspace) == _head(primary)
+        bundle = next(
+            path
+            for path in home.rglob("local-commits.bundle")
+            if local_commit in _bundle_shas(path)
+        )
+        _git(
+            workspace,
+            "fetch",
+            str(bundle),
+            "HEAD:refs/sase/rescued-preparation/head",
+        )
+        _git(workspace, "cat-file", "-e", local_commit)
+
+    def test_operational_lease_force_checkout_bundles_local_head(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        home, _notified = _redirect_state(tmp_path, monkeypatch)
+        origin = tmp_path / "origin"
+        _init_origin(origin)
+        primary = _clone(origin, tmp_path / "primary")
+        workspace = _clone(primary, tmp_path / "primary_13")
+        (workspace / "local-only.txt").write_text("local commit\n", encoding="utf-8")
+        _git(workspace, "add", ".")
+        _git(workspace, "commit", "-q", "-m", "local-only commit")
+        local_commit = _head(workspace)
+
+        from sase.workspace_provider._lease_git import prepare_from_primary_remote
+
+        prepare_from_primary_remote(
+            workspace,
+            workspace_num=13,
+            credential_budget=None,
+            env={},
+        )
+
+        assert _head(workspace) == _head(primary)
+        bundle = next(
+            path
+            for path in home.rglob("local-commits.bundle")
+            if local_commit in _bundle_shas(path)
+        )
+        _git(
+            workspace,
+            "fetch",
+            str(bundle),
+            "HEAD:refs/sase/rescued-lease/head",
+        )
+        _git(workspace, "cat-file", "-e", local_commit)
+
+
+class TestLeaseMaterializationMissingOrigin:
+    def test_missing_origin_fails_materialization_without_replacing_checkout(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from sase.workspace_provider._lease_checkout import materialize_leased_checkout
+        from sase.workspace_provider._lease_model import OperationalLeaseError
+        from sase.workspace_provider.store import WorkspaceStore
+
+        origin = tmp_path / "origin"
+        _init_origin(origin)
+        primary = _clone(origin, tmp_path / "primary")
+        config = {
+            "workspace": {
+                "root": str(tmp_path / "managed-workspaces"),
+                "project_key": "test-project",
+                "share_git_objects": False,
+            }
+        }
+        env = {"SASE_HOME": str(tmp_path / "sase-home")}
+        store = WorkspaceStore(str(primary), config=config, env=env)
+        workspace = Path(store.resolve(13).checkout_dir)
+        workspace.parent.mkdir(parents=True, exist_ok=True)
+        _clone(primary, workspace)
+        _git(workspace, "remote", "remove", "origin")
+        (workspace / "local-only.txt").write_text("local commit\n", encoding="utf-8")
+        _git(workspace, "add", ".")
+        _git(workspace, "commit", "-q", "-m", "local-only commit")
+        local_commit = _head(workspace)
+        project_file = tmp_path / "project.gp"
+        project_file.write_text(
+            f"WORKSPACE_DIR: {primary}\nNAME: test-project\n",
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(
+            "sase.workspace_provider._utils_origin._managed_origin_reconciliation_decision",
+            lambda _request: {
+                "action": "fail",
+                "reason": "origin missing and current reconciler cannot restore it",
+            },
+        )
+
+        with pytest.raises(OperationalLeaseError, match="origin missing"):
+            materialize_leased_checkout(
+                project_file,
+                "test-project",
+                13,
+                config=config,
+                env=env,
+            )
+
+        assert workspace.is_dir()
+        assert _head(workspace) == local_commit
+        assert _git(workspace, "remote").stdout.strip() == ""
 
 
 class TestRecreateEndToEnd:

@@ -98,6 +98,73 @@ def rescue_git_repo(
         return None
 
 
+def preserve_local_commits(
+    repo_root: str | Path,
+    *,
+    workspace_dir: str | Path,
+    workspace_num: int,
+    label: str,
+    reason: str,
+    head_only: bool = False,
+    require_git_repo: bool = False,
+) -> RescueRecord | None:
+    """Durably bundle local-only commits or raise when that cannot be proved.
+
+    Unlike :func:`rescue_git_repo`, this is a required-preservation boundary:
+    callers must not replace a checkout or move its branch when bundling fails.
+    A checkout with no local-only commit anchors returns ``None`` and allocates
+    no rescue entry.
+    """
+    root = Path(repo_root)
+    if not _is_git_repo(root):
+        if not require_git_repo:
+            return None
+        raise RuntimeError(f"cannot bundle local commits from unreadable repo {root}")
+    head = run_git(root, "rev-parse", "--verify", "HEAD")
+    if head_only:
+        if head.returncode != 0:
+            # An unborn current branch has no commit to preserve. Other local
+            # refs are unaffected by the caller's forced checkout of HEAD.
+            return None
+        unpublished_head = run_git(root, "rev-list", "-1", "HEAD", "--not", "--remotes")
+        if unpublished_head.returncode == 0 and not unpublished_head.stdout.strip():
+            return None
+        needs_bundle = unpublished_head.returncode != 0 or bool(
+            unpublished_head.stdout.strip()
+        )
+        if not needs_bundle:
+            return None
+        try:
+            return _rescue_git_repo_body(
+                root,
+                workspace_dir=Path(workspace_dir),
+                workspace_num=workspace_num,
+                label=label,
+                reason=reason,
+                include_worktree=False,
+                strict_bundle=True,
+                head_only=True,
+            )
+        finally:
+            _delete_rescue_tmp_namespace(root)
+    stash_shas = _stash_shas(root)
+    collected = _collect_work_refs(root, head=head, stash_shas=stash_shas)
+    if not _anchors_need_bundle(root, collected.all_anchors()):
+        return None
+    try:
+        return _rescue_git_repo_body(
+            root,
+            workspace_dir=Path(workspace_dir),
+            workspace_num=workspace_num,
+            label=label,
+            reason=reason,
+            include_worktree=False,
+            strict_bundle=True,
+        )
+    finally:
+        _delete_rescue_tmp_namespace(root)
+
+
 def _rescue_git_repo(
     repo_root: Path,
     *,
@@ -130,6 +197,8 @@ def _rescue_git_repo_body(
     label: str,
     reason: str,
     include_worktree: bool,
+    strict_bundle: bool = False,
+    head_only: bool = False,
 ) -> RescueRecord | None:
     head = run_git(repo_root, "rev-parse", "--verify", "HEAD")
     branch = run_git(repo_root, "symbolic-ref", "-q", "--short", "HEAD")
@@ -141,7 +210,15 @@ def _rescue_git_repo_body(
         has_worktree_changes = False
 
     collected = _collect_work_refs(repo_root, head=head, stash_shas=stash_shas)
-    needs_bundle = _anchors_need_bundle(repo_root, collected.all_anchors())
+    if head_only:
+        unpublished_head = run_git(
+            repo_root, "rev-list", "-1", "HEAD", "--not", "--remotes"
+        )
+        needs_bundle = unpublished_head.returncode != 0 or bool(
+            unpublished_head.stdout.strip()
+        )
+    else:
+        needs_bundle = _anchors_need_bundle(repo_root, collected.all_anchors())
     if not needs_bundle and not has_worktree_changes:
         return None
 
@@ -157,70 +234,88 @@ def _rescue_git_repo_body(
     rescue_dir.mkdir(parents=True, exist_ok=True)
 
     bundle_path: Path | None = None
-    if needs_bundle:
-        bundle_refs, _ = _prepare_bundle_refs(repo_root, collected)
-        bundle_path = _write_bundle(repo_root, rescue_dir, bundle_refs)
+    try:
+        if needs_bundle:
+            if head_only:
+                bundle_refs = ["HEAD"]
+            else:
+                bundle_refs, _ = _prepare_bundle_refs(repo_root, collected)
+            bundle_path = _write_bundle(
+                repo_root, rescue_dir, bundle_refs, strict=strict_bundle
+            )
+            if strict_bundle and bundle_path is None:
+                raise RuntimeError(
+                    f"git bundle did not preserve local commits in {repo_root}"
+                )
 
-    patch_path: Path | None = None
-    patch_note: str | None = None
-    if include_worktree and has_worktree_changes:
-        patch_path, patch_note = write_worktree_patch(
-            repo_root, rescue_dir, head_sha=head.stdout.strip() or None
+        patch_path: Path | None = None
+        patch_note: str | None = None
+        if include_worktree and has_worktree_changes:
+            patch_path, patch_note = write_worktree_patch(
+                repo_root, rescue_dir, head_sha=head.stdout.strip() or None
+            )
+
+        if (
+            bundle_path is None
+            and patch_path is None
+            and not stash_shas
+            and not (status.stdout or "").strip()
+        ):
+            # Bundling found nothing (e.g. every ref is already remote-reachable)
+            # and the worktree is clean: no rescue entry needed.
+            shutil.rmtree(rescue_dir, ignore_errors=True)
+            return None
+
+        operation_markers = _operation_markers(repo_root)
+        files = sorted(
+            path.name
+            for path in (rescue_dir.glob("*"))
+            if path.is_file() and path.name != RESCUE_MANIFEST_NAME
+        )
+        manifest = {
+            "schema_version": RESCUE_SCHEMA_VERSION,
+            "timestamp": stamp,
+            "repo_root": str(repo_root),
+            "workspace_dir": str(workspace_dir),
+            "workspace_num": workspace_num,
+            "label": safe_label,
+            "reason": reason,
+            "branch": branch.stdout.strip() or None,
+            "head": head.stdout.strip() or None,
+            "upstream": upstream.stdout.strip() or None,
+            "operation_markers": operation_markers,
+            "status_porcelain": status.stdout or "",
+            "stash_entries": len(stash_shas),
+            "files": files,
+            "restore": _restore_commands(
+                bundle_path.name if bundle_path else None,
+                patch_path.name if patch_path else None,
+                stamp,
+            ),
+        }
+        if patch_note is not None:
+            manifest["patch_note"] = patch_note
+        manifest_path = rescue_dir / RESCUE_MANIFEST_NAME
+        manifest_path.write_text(
+            json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
         )
 
-    if (
-        bundle_path is None
-        and patch_path is None
-        and not stash_shas
-        and not (status.stdout or "").strip()
-    ):
-        # Bundling found nothing (e.g. every ref is already remote-reachable)
-        # and the worktree is clean: no rescue entry needed.
-        shutil.rmtree(rescue_dir, ignore_errors=True)
-        return None
-
-    operation_markers = _operation_markers(repo_root)
-    files = sorted(
-        path.name
-        for path in (rescue_dir.glob("*"))
-        if path.is_file() and path.name != RESCUE_MANIFEST_NAME
-    )
-    manifest = {
-        "schema_version": RESCUE_SCHEMA_VERSION,
-        "timestamp": stamp,
-        "repo_root": str(repo_root),
-        "workspace_dir": str(workspace_dir),
-        "workspace_num": workspace_num,
-        "label": safe_label,
-        "reason": reason,
-        "branch": branch.stdout.strip() or None,
-        "head": head.stdout.strip() or None,
-        "upstream": upstream.stdout.strip() or None,
-        "operation_markers": operation_markers,
-        "status_porcelain": status.stdout or "",
-        "stash_entries": len(stash_shas),
-        "files": files,
-        "restore": _restore_commands(
-            bundle_path.name if bundle_path else None,
-            patch_path.name if patch_path else None,
-            stamp,
-        ),
-    }
-    if patch_note is not None:
-        manifest["patch_note"] = patch_note
-    manifest_path = rescue_dir / RESCUE_MANIFEST_NAME
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-
-    record = RescueRecord(
-        rescue_dir=rescue_dir,
-        manifest_path=manifest_path,
-        bundle_path=bundle_path,
-        patch_path=patch_path,
-        note=patch_note,
-    )
-    notify_rescue(record, label=safe_label, reason=reason, workspace_dir=workspace_dir)
-    reap_rescue_store()
-    return record
+        record = RescueRecord(
+            rescue_dir=rescue_dir,
+            manifest_path=manifest_path,
+            bundle_path=bundle_path,
+            patch_path=patch_path,
+            note=patch_note,
+        )
+        notify_rescue(
+            record, label=safe_label, reason=reason, workspace_dir=workspace_dir
+        )
+        reap_rescue_store()
+        return record
+    except Exception:
+        if strict_bundle:
+            shutil.rmtree(rescue_dir, ignore_errors=True)
+        raise
 
 
 def _is_git_repo(repo_root: Path) -> bool:
@@ -397,7 +492,13 @@ def _delete_rescue_tmp_namespace(repo_root: Path) -> None:
     _delete_temp_refs(repo_root, _refnames(repo_root, "refs/sase/rescue-tmp"))
 
 
-def _write_bundle(repo_root: Path, rescue_dir: Path, refs: list[str]) -> Path | None:
+def _write_bundle(
+    repo_root: Path,
+    rescue_dir: Path,
+    refs: list[str],
+    *,
+    strict: bool = False,
+) -> Path | None:
     bundle_path = rescue_dir / RESCUE_BUNDLE_NAME
     temp_refs = [ref for ref in refs if ref.startswith("refs/sase/rescue-tmp/")]
     try:
@@ -408,15 +509,26 @@ def _write_bundle(repo_root: Path, rescue_dir: Path, refs: list[str]) -> Path | 
         if result.returncode != 0:
             detail = (result.stderr or result.stdout or "").strip()
             if "Refusing to create empty bundle" in detail:
+                if strict:
+                    raise RuntimeError(
+                        f"git bundle found no local commit heads in {repo_root}"
+                    )
                 return None
             logger.warning("Workspace rescue bundle failed: %s", detail)
+            if strict:
+                raise RuntimeError(f"git bundle failed for {repo_root}: {detail}")
             return None
         verify = run_git(repo_root, "bundle", "verify", str(bundle_path))
         if verify.returncode != 0:
+            detail = (verify.stderr or verify.stdout or "").strip()
             logger.warning(
                 "Workspace rescue bundle failed verification: %s",
-                (verify.stderr or verify.stdout or "").strip(),
+                detail,
             )
+            if strict:
+                raise RuntimeError(
+                    f"git bundle verification failed for {repo_root}: {detail}"
+                )
             return None
         return bundle_path
     finally:
