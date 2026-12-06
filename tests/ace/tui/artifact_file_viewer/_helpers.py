@@ -28,9 +28,9 @@ def _tmux_which(tool: str) -> str | None:
     return f"/usr/bin/{tool}"
 
 
-# Public aliases for the split video-inspect test modules, which must not
-# import ``_``-prefixed names across files. Existing importers of the
-# ``_``-prefixed names keep working unchanged.
+# Public aliases for the split video-inspect and tmux test modules, which
+# must not import ``_``-prefixed names across files. Existing importers of
+# the ``_``-prefixed names keep working unchanged.
 TEST_IMAGE_AREA = _TEST_IMAGE_AREA
 strip_ansi = _strip_ansi
 test_icat_command = _test_icat_command
@@ -137,3 +137,10 @@ def _tmux_split_env(cmd: list[str]) -> dict[str, str]:
             continue
         index += 1
     return env
+
+
+# Public aliases for the split tmux test modules, which must not import
+# ``_``-prefixed names across files.
+patch_tmux_which = _patch_tmux_which
+patch_tmux_run = _patch_tmux_run
+tmux_split_env = _tmux_split_env
