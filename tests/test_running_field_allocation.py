@@ -186,6 +186,23 @@ def test_claim_next_axe_workspace_empty_running_field(tmp_path: Path) -> None:
         Path(project_file).unlink()
 
 
+def test_claim_next_axe_workspace_excludes_failed_materialization_slots(
+    tmp_path: Path,
+) -> None:
+    project_file = create_project_file_with_running(tmp_path)
+    try:
+        workspace_num = claim_next_axe_workspace(
+            project_file,
+            "spy-foo",
+            12345,
+            cl_name="foo",
+            exclude_workspaces=(10,),
+        )
+        assert workspace_num == 11
+    finally:
+        Path(project_file).unlink()
+
+
 def test_claim_next_axe_workspace_empty_running_header(tmp_path: Path) -> None:
     """Atomic claim on a file with an empty RUNNING field allocates ``#10``."""
     with tempfile.NamedTemporaryFile(

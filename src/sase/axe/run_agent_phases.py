@@ -110,8 +110,11 @@ def claim_deferred_workspace(
                 print(
                     "Failed to claim a real workspace after dependencies completed "
                     f"for {project_name}/{cl_name} after {max_attempts} attempts; "
-                    "axe workspaces may all be claimed or racing with other launches."
-                    + (f" Last error: {last_error}" if last_error else ""),
+                    + (
+                        f" {last_error}"
+                        if last_error
+                        else " allocator returned no slot."
+                    ),
                     file=sys.stderr,
                 )
                 sys.exit(1)
@@ -140,8 +143,7 @@ def claim_deferred_workspace(
             print(
                 "Failed to claim a real workspace after dependencies completed "
                 f"for {project_name}/{cl_name} after {max_attempts} attempts; "
-                "axe workspaces may all be claimed or racing with other launches."
-                + (f" Last error: {last_error}" if last_error else ""),
+                + (f" {last_error}" if last_error else " allocator returned no slot."),
                 file=sys.stderr,
             )
             sys.exit(1)
@@ -210,6 +212,7 @@ def _claim_next_deferred_workspace(
     from sase.running_field import claim_next_axe_workspace, release_workspace
 
     last_error: BaseException | None = None
+    failed_slots: dict[int, str] = {}
     for _attempt in range(1, max_attempts + 1):
         claimed_num = 0
         try:
@@ -220,6 +223,7 @@ def _claim_next_deferred_workspace(
                 cl_name,
                 artifacts_timestamp=artifacts_timestamp,
                 caller_tag="deferred-claim",
+                exclude_workspaces=tuple(failed_slots),
             )
             workspace_dir = _resolve_deferred_workspace_dir(
                 workspace_num=claimed_num,
@@ -233,6 +237,16 @@ def _claim_next_deferred_workspace(
         except Exception as exc:
             last_error = exc
             if claimed_num:
+                failed_slots[claimed_num] = f"{type(exc).__name__}: {exc}"
+                from sase.workspace_provider.materialization_failure import (
+                    notify_slot_materialization_failure,
+                )
+
+                notify_slot_materialization_failure(
+                    project_name,
+                    claimed_num,
+                    exc,
+                )
                 release_workspace(
                     project_file,
                     claimed_num,
@@ -240,6 +254,14 @@ def _claim_next_deferred_workspace(
                     cl_name,
                     caller_tag="deferred-claim",
                 )
+    if failed_slots:
+        details = "; ".join(
+            f"#{workspace_num}: {error}"
+            for workspace_num, error in sorted(failed_slots.items())
+        )
+        if last_error is not None and not claimed_num:
+            details += f"; allocator: {type(last_error).__name__}: {last_error}"
+        return 0, "", RuntimeError(f"Slot materialization failures: {details}")
     return 0, "", last_error
 
 

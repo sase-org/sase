@@ -262,6 +262,47 @@ class TestDeferredWorkspacePreparation:
         )
         chdir_mock.assert_not_called()
 
+    def test_materialization_exhaustion_reports_each_failed_slot(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        from sase.axe.run_agent_phases import claim_deferred_workspace
+
+        monkeypatch.setenv("SASE_AGENT_WORKSPACE_ALLOCATION_MAX_RETRIES", "2")
+        claim_next = MagicMock(side_effect=[10, 11])
+        with (
+            patch("sase.running_field.release_workspace"),
+            patch("sase.running_field.claim_next_axe_workspace", claim_next),
+            patch(
+                "sase.workspace_provider.materialization_failure.notify_slot_materialization_failure"
+            ),
+            patch(
+                "sase.running_field.get_workspace_directory_for_num",
+                side_effect=[
+                    RuntimeError("bad origin"),
+                    RuntimeError("broken checkout"),
+                ],
+            ),
+            patch("sase.axe.run_agent_phases.os.chdir") as chdir_mock,
+        ):
+            with pytest.raises(SystemExit) as exc_info:
+                claim_deferred_workspace(
+                    str(tmp_path / "project.sase"),
+                    "test-project",
+                    "test-workflow",
+                    "test-cl",
+                    "20260316_120000",
+                )
+
+        assert exc_info.value.code == 1
+        error = capsys.readouterr().err
+        assert "#10: RuntimeError: bad origin" in error
+        assert "#11: RuntimeError: broken checkout" in error
+        assert claim_next.call_args_list[1].kwargs["exclude_workspaces"] == (10,)
+        chdir_mock.assert_not_called()
+
     def test_claim_deferred_workspace_skips_number_claimed_at_claim_time(
         self, tmp_path: Path
     ) -> None:
@@ -308,6 +349,9 @@ class TestDeferredWorkspacePreparation:
             patch("sase.running_field.release_workspace", release_mock),
             patch("sase.running_field.claim_next_axe_workspace", claim_next),
             patch(
+                "sase.workspace_provider.materialization_failure.notify_slot_materialization_failure"
+            ) as notify,
+            patch(
                 "sase.running_field.get_workspace_directory_for_num",
                 side_effect=[
                     RuntimeError("clone failed"),
@@ -329,6 +373,9 @@ class TestDeferredWorkspacePreparation:
         released_nums = [call.args[1] for call in release_mock.call_args_list]
         assert released_nums[0] == 0
         assert 7 in released_nums
+        assert claim_next.call_args_list[0].kwargs["exclude_workspaces"] == ()
+        assert claim_next.call_args_list[1].kwargs["exclude_workspaces"] == (7,)
+        notify.assert_called_once()
         chdir_mock.assert_called_once_with(str(tmp_path / "ws8"))
 
     def test_pinned_target_held_by_live_pid_fails_with_occupant(

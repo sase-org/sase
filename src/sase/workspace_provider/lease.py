@@ -92,19 +92,58 @@ def acquire_operational_lease(
     claim_pid = os.getpid() if pid is None else pid
     workspace_num: int | None = None
     try:
-        workspace_num = _claim_pool_workspace(
-            spec,
-            workflow=claim_workflow,
-            pid=claim_pid,
-            cl_name=claim_name,
-        )
-        checkout = _materialize_leased_checkout(
-            spec,
-            project,
-            workspace_num,
-            config=config,
-            env=env,
-        )
+        failed_slots: dict[int, str] = {}
+        checkout: Path | None = None
+        for _attempt in range(3):
+            try:
+                workspace_num = _claim_pool_workspace(
+                    spec,
+                    workflow=claim_workflow,
+                    pid=claim_pid,
+                    cl_name=claim_name,
+                    exclude_workspaces=tuple(failed_slots),
+                )
+            except Exception as exc:
+                if not failed_slots:
+                    raise
+                details = "; ".join(
+                    f"#{num}: {error}" for num, error in sorted(failed_slots.items())
+                )
+                raise _OperationalLeaseError(
+                    "materialization",
+                    f"Workspace materialization failed: {details}; allocator: {exc}",
+                ) from exc
+            try:
+                checkout = _materialize_leased_checkout(
+                    spec,
+                    project,
+                    workspace_num,
+                    config=config,
+                    env=env,
+                )
+                break
+            except Exception as exc:
+                failed_slots[workspace_num] = f"{type(exc).__name__}: {exc}"
+                from sase.workspace_provider.materialization_failure import (
+                    notify_slot_materialization_failure,
+                )
+
+                notify_slot_materialization_failure(project, workspace_num, exc)
+                _release_acquired_claim(spec, workspace_num, claim_workflow, claim_name)
+                workspace_num = None
+        if checkout is None:
+            details = "; ".join(
+                f"#{num}: {error}" for num, error in sorted(failed_slots.items())
+            )
+            raise _OperationalLeaseError(
+                "materialization",
+                f"Workspace materialization failed after {len(failed_slots)} slots: {details}",
+            )
+        if workspace_num is None:
+            raise _OperationalLeaseError(
+                "allocation",
+                "materialized checkout has no claimed workspace number",
+            )
         _prepare_from_primary_remote(
             checkout,
             workspace_num=workspace_num,
@@ -333,6 +372,7 @@ def _claim_pool_workspace(
     workflow: str,
     pid: int,
     cl_name: str | None,
+    exclude_workspaces: tuple[int, ...] = (),
 ) -> int:
     try:
         workspace_num = claim_next_axe_workspace(
@@ -340,6 +380,7 @@ def _claim_pool_workspace(
             workflow,
             pid,
             cl_name=cl_name,
+            exclude_workspaces=exclude_workspaces,
         )
     except WorkspaceClaimError as exc:
         raise _OperationalLeaseError("allocation", str(exc)) from exc

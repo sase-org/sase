@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -358,10 +359,11 @@ class TestAcquireAndContextManager:
             monkeypatch,
             checkout=checkout,
             primary=primary,
+            claim=Mock(side_effect=[10, WorkspaceClaimError("no more slots")]),
             materialize=_materialize,
         )
 
-        with pytest.raises(OperationalLeaseError, match="materialization"):
+        with pytest.raises(OperationalLeaseError, match="materialization") as exc_info:
             acquire_operational_lease(
                 "demo",
                 workflow="chop:demo",
@@ -372,6 +374,54 @@ class TestAcquireAndContextManager:
         assert calls["released"] == [
             (str(project_file.resolve()), 10, "lease(chop:demo)", "axe")
         ]
+        assert "#10:" in str(exc_info.value)
+        assert "clone failed" in str(exc_info.value)
+
+    def test_materialization_failure_skips_slot_and_returns_next_lease(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        primary = tmp_path / "proj"
+        primary.mkdir()
+        checkout = tmp_path / "proj_11"
+        project_file = _write_project_file(tmp_path / "demo.sase", primary=primary)
+        claimed: list[tuple[int, ...]] = []
+
+        def claim(*_args: object, **kwargs: Any) -> int:
+            excluded = tuple(kwargs.get("exclude_workspaces", ()))
+            claimed.append(excluded)
+            return 10 if not excluded else 11
+
+        def materialize(
+            _spec: Path, _project: str, workspace_num: int, **_kwargs: object
+        ) -> Path:
+            if workspace_num == 10:
+                raise RuntimeError("clone failed")
+            return checkout
+
+        calls = _patch_acquire_steps(
+            monkeypatch,
+            checkout=checkout,
+            primary=primary,
+            claim=claim,
+            materialize=materialize,
+        )
+        monkeypatch.setattr(
+            "sase.workspace_provider.materialization_failure.notify_slot_materialization_failure",
+            lambda *_args: None,
+        )
+
+        lease = acquire_operational_lease(
+            "demo",
+            workflow="chop:demo",
+            holder="axe",
+            project_file=project_file,
+            config=_adjacent_config(),
+            env={},
+        )
+
+        assert lease.workspace_num == 11
+        assert claimed == [(), (10,)]
+        assert [call[1] for call in calls["released"]] == [10]
 
     def test_prepare_failure_releases_claim(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

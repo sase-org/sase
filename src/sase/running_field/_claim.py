@@ -2,6 +2,7 @@
 
 import os
 import time
+from collections.abc import Iterable
 from pathlib import Path
 
 from sase.ace.patch import patch_lock, write_patch_atomic
@@ -195,6 +196,7 @@ def claim_next_axe_workspace(
     min_workspace: int | None = None,
     max_workspace: int | None = None,
     caller_tag: str | None = None,
+    exclude_workspaces: Iterable[int] | None = None,
 ) -> int:
     """Atomically find and claim the next available axe workspace.
 
@@ -219,6 +221,8 @@ def claim_next_axe_workspace(
         max_workspace: Maximum workspace number to consider (default: 999).
         caller_tag: Optional short tag naming the calling code path, recorded
             in the workspace-claim mutation ledger.
+        exclude_workspaces: Workspace numbers unavailable to this allocation
+            attempt, in addition to standing slot refusals.
 
     Returns:
         The claimed workspace number.
@@ -267,7 +271,12 @@ def claim_next_axe_workspace(
                         cl_name=cl_name or "",
                         artifacts_timestamp=artifacts_timestamp or "",
                         pinned=pinned,
-                        skip_workspaces=_skip_workspaces_for(project_file),
+                        skip_workspaces=tuple(
+                            sorted(
+                                set(_skip_workspaces_for(project_file))
+                                | {int(num) for num in (exclude_workspaces or ())}
+                            )
+                        ),
                     ),
                 )
                 outcome = dict(plan["outcome"])
