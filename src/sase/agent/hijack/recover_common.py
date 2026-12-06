@@ -178,6 +178,9 @@ def record_launch_stage(
     *,
     stage: str,
     error: str | None = None,
+    successor_pid: int | None = None,
+    successor_process_identity_token: str | None = None,
+    successor_artifacts_dir: str | None = None,
 ) -> None:
     event: dict[str, Any] = {
         "event": "record_launch",
@@ -188,6 +191,12 @@ def record_launch_stage(
     }
     if error:
         event["error"] = error
+    if successor_pid is not None:
+        event["successor_pid"] = int(successor_pid)
+    if successor_process_identity_token:
+        event["successor_process_identity_token"] = successor_process_identity_token
+    if successor_artifacts_dir:
+        event["successor_artifacts_dir"] = successor_artifacts_dir
     try:
         ledger.cas_advance_record(dict(resolving), event)
     except (ledger.HijackLedgerConflict, ValueError):
@@ -286,9 +295,10 @@ class RecoveryDeps:
     terminate_successor: Callable[..., Mapping[str, Any] | bool] | None = None
     restore_custody: Callable[..., tuple[bool, str]] | None = None
     process_identity_token: Callable[[int], str | None] | None = None
+    successor_alive: Callable[[int | None, str | None], bool] | None = None
     sleep: Callable[[float], None] | None = None
     admission_spawn_coordinator: bool = True
-    settle_timeout_seconds: float = 20.0
+    settle_timeout_seconds: float = 180.0
     settle_poll_seconds: float = 0.5
 
 

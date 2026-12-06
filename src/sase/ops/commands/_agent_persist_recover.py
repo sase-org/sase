@@ -118,6 +118,12 @@ def _result_payload(action: str, result: RecoveryResult) -> Mapping[str, Any]:
 
 def _default_message(result: RecoveryResult) -> str:
     if result.kind == "queued":
+        if dict(result.detail).get("code") == "ack_pending":
+            return (
+                f"Successor {result.successor or 'unknown'} is still booting; "
+                "the record stays resolving and reconciliation settles it "
+                "once its bootstrap ack lands."
+            )
         return "Recovery is queued; the held workspace stays pinned until ownership transfers."
     if result.kind == "launched":
         return f"Recovery launched {result.successor or 'a successor'} in the held workspace."

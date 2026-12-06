@@ -25,7 +25,11 @@ from sase.agent.hijack.recover_common import (
     record_workspace_num,
     reload_record,
 )
-from sase.agent.hijack._recover_confirm_utils import process_identity_token, same_path
+from sase.agent.hijack._recover_confirm_utils import (
+    process_identity_token,
+    reap_direct_child,
+    same_path,
+)
 
 
 def successor_holds_claim(
@@ -292,7 +296,13 @@ def _default_terminate_successor(
     artifacts_dir: str | None,
     expected_token: str | None,
 ) -> dict[str, Any]:
-    """Stop the recorded process tree and return only verified death evidence."""
+    """Stop the recorded process tree and return only verified death evidence.
+
+    The successor is usually a direct child of the resolver, so killing it
+    can leave a zombie until the resolver reaps it. A zombie keeps its
+    ``/proc`` identity token, so death is verified from the reaped/disappeared
+    process-table row rather than from a token change alone.
+    """
     if not expected_token:
         return {"verified_dead": False, "state": "identity_missing"}
     current_token = process_identity_token(pid)
@@ -308,17 +318,23 @@ def _default_terminate_successor(
     status = str(getattr(result, "status", ""))
     success = bool(getattr(result, "success", False))
     survivors = tuple(getattr(result, "survivors", ()) or ())
+    reaped = reap_direct_child(int(pid))
+    from sase.agent.process_tree import read_process_row
+
+    row = read_process_row(int(pid))
     after = process_identity_token(pid)
+    gone = bool(reaped or row is None or row.is_dead or after != expected_token)
     verified = bool(
         success
         and status in {"killed", "force_killed", "already_stopped"}
         and not survivors
-        and after != expected_token
+        and gone
     )
     return {
         "verified_dead": verified,
         "state": status or "uncertain",
         "survivors": list(survivors),
+        "reaped": reaped,
         "message": getattr(result, "error", None),
     }
 

@@ -16,6 +16,7 @@ from sase.agent.hijack.core import (
 from sase.agent.hijack.recover_common import (
     RESULT_ERROR,
     RESULT_LAUNCHED,
+    RESULT_QUEUED,
     RESULT_UNCERTAIN,
     RecoveryDeps,
     RecoveryRefusal,
@@ -23,6 +24,7 @@ from sase.agent.hijack.recover_common import (
     RecoverySubject,
     RecoveryTarget,
     clean_string,
+    record_launch_stage,
     record_pid,
     record_revision,
     record_workspace_num,
@@ -35,7 +37,11 @@ from sase.agent.hijack._recover_confirm_rollback import (
     rollback_failed_confirmation,
     successor_holds_claim,
 )
-from sase.agent.hijack._recover_confirm_utils import process_identity_token, same_path
+from sase.agent.hijack._recover_confirm_utils import (
+    process_identity_token,
+    same_path,
+    successor_is_alive,
+)
 from sase.agent.hijack.recovery_successor import BOOTSTRAP_ACK_SCHEMA_VERSION
 
 
@@ -59,11 +65,30 @@ def confirm_and_settle(
     successor_pid = record_pid(getattr(launched, "pid", None))
     successor_artifacts = clean_string(getattr(launched, "artifacts_dir", None))
     base_detail: dict[str, Any] = {"context_mode": context_mode}
-    ack = _wait_for_successor_ack(successor_artifacts, seams=seams)
+    token_reader = seams.process_identity_token or process_identity_token
+    try:
+        successor_token = token_reader(successor_pid) if successor_pid else None
+    except Exception:
+        successor_token = None
+    record_launch_stage(
+        resolving,
+        launch_identity,
+        binding,
+        stage="prepared",
+        successor_pid=successor_pid,
+        successor_process_identity_token=successor_token,
+        successor_artifacts_dir=successor_artifacts,
+    )
+    resolving = reload_record(hijack_id, resolving)
+    ack, wait_outcome = _wait_for_successor_ack(
+        successor_artifacts,
+        seams=seams,
+        successor_pid=successor_pid,
+        successor_token=successor_token,
+    )
     child_meta = _read_successor_meta(successor_artifacts)
     meta_pid = record_pid(child_meta.get("pid"))
     meta_token = clean_string(child_meta.get("process_identity"))
-    token_reader = seams.process_identity_token or process_identity_token
     try:
         observed_token = token_reader(successor_pid) if successor_pid else None
     except Exception:
@@ -189,6 +214,21 @@ def confirm_and_settle(
     }
     decision = hijack_recovery_confirm(dict(resolving), facts)
     if decision.get("outcome") != "settle":
+        if (
+            decision.get("code") == "ack_missing"
+            and wait_outcome == "deadline"
+            and successor_pid is not None
+        ):
+            return _retain_pending_ack(
+                resolving,
+                hijack_id=hijack_id,
+                target=target,
+                successor_name=successor_name or reserved_name,
+                successor_pid=successor_pid,
+                launch_identity=launch_identity,
+                binding=binding,
+                base_detail=base_detail,
+            )
         return rollback_failed_confirmation(
             resolving,
             hijack_id=hijack_id,
@@ -299,16 +339,81 @@ def _terminal_launched_request(
     )
 
 
+def _retain_pending_ack(
+    resolving: Mapping[str, Any],
+    *,
+    hijack_id: str,
+    target: RecoveryTarget,
+    successor_name: str,
+    successor_pid: int,
+    launch_identity: str,
+    binding: Mapping[str, str],
+    base_detail: Mapping[str, Any],
+) -> RecoveryResult:
+    """Retain a live pre-ack successor instead of rolling it back.
+
+    The successor is provably alive but its bootstrap ack has not landed
+    within the ceiling. Killing it here is what stranded recoveries in
+    RECOVERING; reconciliation settles the record once the ack lands.
+    """
+    record_launch_stage(
+        resolving,
+        launch_identity,
+        binding,
+        stage="prepared",
+    )
+    current = reload_record(hijack_id, resolving)
+    return RecoveryResult(
+        kind=RESULT_QUEUED,
+        hijack_id=hijack_id,
+        revision=record_revision(current),
+        action=target.action,
+        successor=successor_name,
+        launch_identity=launch_identity,
+        admission_request_id=binding["admission_request_id"],
+        concrete_target=target.concrete_target,
+        model_changed=target.model_changed,
+        message=(
+            f"Successor {successor_name} (pid {successor_pid}) is still "
+            "booting; the record stays resolving and reconciliation "
+            "settles it once its bootstrap ack lands"
+        ),
+        detail={
+            **dict(base_detail),
+            "launch_stage": "prepared",
+            "code": "ack_pending",
+        },
+    )
+
+
 def _wait_for_successor_ack(
-    artifacts_dir: str | None, *, seams: RecoveryDeps
-) -> Mapping[str, Any] | None:
-    if not artifacts_dir:
-        return None
+    artifacts_dir: str | None,
+    *,
+    seams: RecoveryDeps,
+    successor_pid: int | None = None,
+    successor_token: str | None = None,
+) -> tuple[Mapping[str, Any] | None, str]:
+    """Poll for the bootstrap ack while the successor provably lives.
+
+    Returns ``(ack, outcome)`` where outcome is ``"ack"`` when the ack
+    landed, ``"exited"`` when the successor is gone before acking, or
+    ``"deadline"`` when it is still alive at the ceiling.
+    """
     reader = seams.read_ack
     if reader is None:
         from sase.agent.hijack.recovery_successor import read_recovery_ack
 
         reader = read_recovery_ack
+    alive_seam = seams.successor_alive
+
+    def _alive() -> bool:
+        if alive_seam is not None:
+            try:
+                return bool(alive_seam(successor_pid, successor_token))
+            except Exception:
+                return True
+        return successor_is_alive(successor_pid, successor_token)
+
     pause = seams.sleep or time.sleep
     try:
         interval = float(seams.settle_poll_seconds)
@@ -317,18 +422,21 @@ def _wait_for_successor_ack(
     interval = interval if interval > 0 else 0.5
     deadline = time.monotonic() + max(0.0, float(seams.settle_timeout_seconds))
     while True:
-        try:
-            ack = reader(artifacts_dir)
-        except Exception:
-            ack = None
-        if isinstance(ack, Mapping) and ack:
-            return dict(ack)
+        if artifacts_dir:
+            try:
+                ack = reader(artifacts_dir)
+            except Exception:
+                ack = None
+            if isinstance(ack, Mapping) and ack:
+                return dict(ack), "ack"
+        if successor_pid is not None and not _alive():
+            return None, "exited"
         if time.monotonic() >= deadline:
-            return None
+            return None, "deadline"
         try:
             pause(interval)
         except Exception:
-            return None
+            return None, "deadline"
 
 
 def _read_successor_meta(artifacts_dir: str | None) -> dict[str, Any]:
