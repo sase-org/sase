@@ -485,6 +485,7 @@ plugins:
         'xprompt.md': 'macros.md'
   - blog:
       post_url_format: "posts/{slug}"
+      post_excerpt: required
       archive: false
       categories: false
   - rss:
@@ -500,6 +501,7 @@ markdown_extensions:
   - abbr
   - admonition
   - attr_list
+  - footnotes
   - md_in_html
   - tables
   - toc:

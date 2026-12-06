@@ -33,6 +33,13 @@ _MACRO_DOCS_SCOPES = (
 )
 
 _MACRO_DOCS_DECISIONS = Path("sase/memory/decisions")
+_FROZEN_POSTS_DIR = Path("docs/blog/posts")
+
+
+def _is_frozen_blog_post(relative: Path) -> bool:
+    """Published essays are historical records, not terminology migration targets."""
+    return relative.parent == _FROZEN_POSTS_DIR and relative.suffix == ".md"
+
 
 # Whole-file generated pages whose sources are already guarded: the glossary
 # roster renders the allowlisted Macro alias and formerly clause, and the
@@ -217,6 +224,8 @@ def test_macro_docs_paths_avoid_xprompt_components() -> None:
     findings: list[str] = []
     for path in _iter_docs_files():
         relative = path.relative_to(ROOT)
+        if _is_frozen_blog_post(relative):
+            continue
         for part in relative.parts:
             if "xprompt" in part.lower():
                 findings.append(f"{relative}: path component {part!r}")
@@ -225,11 +234,18 @@ def test_macro_docs_paths_avoid_xprompt_components() -> None:
     assert findings == []
 
 
+def test_published_blog_posts_are_exempt_from_macro_guard() -> None:
+    assert _is_frozen_blog_post(Path("docs/blog/posts/essay.md"))
+    assert not _is_frozen_blog_post(Path("docs/blog/drafts/essay.md"))
+
+
 def test_macro_docs_and_memory_avoid_xprompt_terms() -> None:
     findings: list[str] = []
     for path in _iter_docs_files():
         relative = path.relative_to(ROOT)
         if relative in SELF_TESTS:
+            continue
+        if _is_frozen_blog_post(relative):
             continue
         if relative in _MACRO_GENERATED_DOCS_EXEMPT:
             continue

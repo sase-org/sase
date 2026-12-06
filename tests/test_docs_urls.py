@@ -67,3 +67,24 @@ def test_url_extraction_keeps_fragments_and_drops_sentence_punctuation() -> None
     )
 
     assert urls == {"https://sase.sh/ace/#prompt-history-modal", "https://sase.sh"}
+
+
+def test_blog_post_urls_are_checked_against_the_built_site(tmp_path: Path) -> None:
+    checker = _load_checker()
+    posts_dir = tmp_path / "docs" / "blog" / "posts"
+    posts_dir.mkdir(parents=True)
+    (posts_dir / "essay.md").write_text(
+        "See https://sase.sh/existing/#kept and https://sase.sh/missing/.",
+        encoding="utf-8",
+    )
+    site_dir = tmp_path / "site"
+    page = site_dir / "existing" / "index.html"
+    page.parent.mkdir(parents=True)
+    page.write_text('<html><h1 id="kept"></h1></html>', encoding="utf-8")
+
+    references = checker.collect_blog_post_references(posts_dir)
+    errors = checker.validate_urls(site_dir, sorted(references), {})
+
+    assert len(errors) == 1
+    assert "docs/blog/posts/essay.md" in errors[0]
+    assert "missing page" in errors[0]

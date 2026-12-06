@@ -73,6 +73,9 @@ BLOG_ONLY_KEYS = frozenset(
         "slug",
         "links",
         "image",
+        "image_alt",
+        "image_width",
+        "image_height",
         "authors",
         "readtime",
         "comments",
@@ -331,6 +334,13 @@ def check_frontmatter(
     """Rule 2: typed pages need title + description; unknown keys fail."""
     findings: list[Finding] = []
     head, _ = _parse_frontmatter(text)
+    if tier == "blog" and head.get("image") and not head.get("image_alt"):
+        findings.append(
+            Finding(
+                "error",
+                f"{rel}: blog posts with 'image' must provide 'image_alt' for social metadata.",
+            )
+        )
     allowed = _allowed_keys(tier)
     for key in sorted(head):
         if key not in allowed:

@@ -134,6 +134,13 @@ _STALE_PHRASE_SCOPES = (
     Path("src/sase/macros"),
     Path("sase/memory"),
 )
+_FROZEN_POSTS_DIR = Path("docs/blog/posts")
+
+
+def _is_frozen_blog_post(relative: Path) -> bool:
+    """Published essays preserve the terminology used when they were written."""
+    return relative.parent == _FROZEN_POSTS_DIR and relative.suffix == ".md"
+
 
 # Concept phrases that must not reappear in ``src/``. Matched
 # case-insensitively as substrings: the space forms mirror the vocabulary
@@ -238,6 +245,11 @@ def test_current_source_avoids_shell_concept_identifiers() -> None:
     assert findings == []
 
 
+def test_published_blog_posts_are_exempt_from_terminology_guard() -> None:
+    assert _is_frozen_blog_post(Path("docs/blog/posts/essay.md"))
+    assert not _is_frozen_blog_post(Path("docs/blog/index.md"))
+
+
 def test_current_source_avoids_stale_shell_concept_phrases() -> None:
     findings: list[str] = []
     candidates = [
@@ -271,6 +283,8 @@ def test_current_docs_skills_and_memory_avoid_stale_shell_phrases() -> None:
             # Accepted decision records are immutable history and keep the
             # old word on purpose (bridged by the Gate Turn strand).
             if relative.parts[:3] == ("sase", "memory", "decisions"):
+                continue
+            if _is_frozen_blog_post(relative):
                 continue
             if relative in _GENERATED_DOCS_EXEMPT:
                 continue

@@ -116,6 +116,13 @@ _STALE_PHRASE_ALLOWLIST = {
 # roster renders the allowlisted formerly-called clause above. Its wording is
 # scanned where it lives, not where it renders.
 _GENERATED_DOCS_EXEMPT = frozenset({Path("docs/reference/glossary.md")})
+_FROZEN_POSTS_DIR = Path("docs/blog/posts")
+
+
+def _is_frozen_blog_post(relative: Path) -> bool:
+    """Published essays preserve the terminology used when they were written."""
+    return relative.parent == _FROZEN_POSTS_DIR and relative.suffix == ".md"
+
 
 _STALE_PHRASE_SCOPES = (
     Path("docs"),
@@ -143,11 +150,18 @@ def test_current_source_avoids_agent_family_identifiers() -> None:
     assert findings == []
 
 
+def test_published_blog_posts_are_exempt_from_terminology_guard() -> None:
+    assert _is_frozen_blog_post(Path("docs/blog/posts/essay.md"))
+    assert not _is_frozen_blog_post(Path("docs/blog/index.md"))
+
+
 def test_current_docs_skills_and_memory_avoid_stale_family_phrases() -> None:
     findings: list[str] = []
     for scope in _STALE_PHRASE_SCOPES:
         for path in sorted((_ROOT / scope).rglob("*.md")):
             relative = path.relative_to(_ROOT)
+            if _is_frozen_blog_post(relative):
+                continue
             if relative in _GENERATED_DOCS_EXEMPT:
                 continue
             content = path.read_text(encoding="utf-8")

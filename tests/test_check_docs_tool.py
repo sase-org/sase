@@ -183,6 +183,30 @@ def test_unknown_frontmatter_key_fails(tmp_path: Path) -> None:
     assert any("unknown frontmatter key 'nope'" in e for e in errors)
 
 
+def test_blog_post_image_requires_alt_text(tmp_path: Path) -> None:
+    tool = _load_tool()
+    fix = _fixture(tmp_path)
+    post = fix["docs"] / "blog" / "posts" / "essay.md"
+    _write(
+        post,
+        "---\ntitle: Essay\ndescription: A dated essay.\n"
+        "image: images/essay.png\n---\n\n# Essay\n",
+    )
+    errors = _errors(_check(tool, fix))
+    assert any("must provide 'image_alt'" in error for error in errors)
+
+    _write(
+        post,
+        "---\ntitle: Essay\ndescription: A dated essay.\n"
+        "image: images/essay.png\nimage_alt: The essay cover\n"
+        "image_width: 1200\nimage_height: 627\n---\n\n# Essay\n",
+    )
+    errors = _errors(_check(tool, fix))
+    assert not any(
+        "image_alt" in error or "unknown frontmatter key" in error for error in errors
+    )
+
+
 def test_covers_allowed_only_under_reference(tmp_path: Path) -> None:
     tool = _load_tool()
     fix = _fixture(tmp_path)

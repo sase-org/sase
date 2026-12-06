@@ -48,9 +48,23 @@
 <meta property="og:image:height" content="627" />
 <meta property="og:image:alt" content="{{ image_alt | e }}" />
 <meta name="twitter:image:alt" content="{{ image_alt | e }}" />
+{% elif is_article and page.meta.image_alt %}
+<meta property="og:image:alt" content="{{ page.meta.image_alt | e }}" />
+<meta name="twitter:image:alt" content="{{ page.meta.image_alt | e }}" />
+{% if page.meta.image_width is defined %}
+<meta property="og:image:width" content="{{ page.meta.image_width | e }}" />
+{% endif %}
+{% if page.meta.image_height is defined %}
+<meta property="og:image:height" content="{{ page.meta.image_height | e }}" />
+{% endif %}
 {% endif %}
 {% if published_time %}
 <meta property="article:published_time" content="{{ published_time | e }}" />
+{% endif %}
+{% if is_article and page.meta.authors %}
+  {% for author in page.meta.authors %}
+<meta property="article:author" content="{{ author.url | e }}" />
+  {% endfor %}
 {% endif %}
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="{{ meta_title | e }}" />

@@ -264,6 +264,16 @@ def _latest_release_readme() -> tuple[str, str] | None:
     return f"latest release README ({tag})", result.stdout
 
 
+def collect_blog_post_references(posts_dir: Path) -> set[tuple[str, str]]:
+    """Return every absolute sase.sh URL used by source blog posts."""
+    references: set[tuple[str, str]] = set()
+    for post_path in sorted(posts_dir.glob("*.md")):
+        text = post_path.read_text(encoding="utf-8")
+        origin = f"docs/blog/posts/{post_path.name}"
+        references.update((url, origin) for url in extract_sase_urls(text))
+    return references
+
+
 def collect_references(site_dir: Path) -> list[tuple[str, str]]:
     references: set[tuple[str, str]] = set()
     for url in read_url_contract(URL_CONTRACT):
@@ -301,6 +311,10 @@ def collect_references(site_dir: Path) -> list[tuple[str, str]]:
     for origin, text in source_references:
         for url in extract_sase_urls(text):
             references.add((url, origin))
+
+    references.update(
+        collect_blog_post_references(ROOT / "docs" / "blog" / "posts")
+    )
 
     redirects = read_redirects(ROOT / "docs" / "_redirects")
     for source, target in redirects.items():
