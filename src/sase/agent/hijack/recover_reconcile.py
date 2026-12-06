@@ -14,8 +14,10 @@ returns to held instead of holding ``RECOVERING…`` forever.
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from sase.agent.hijack import ledger
@@ -26,6 +28,7 @@ from sase.agent.hijack.recover_common import (
     clean_string,
     fail_to_held,
     record_pid,
+    record_workspace_num,
     reload_record,
 )
 from sase.agent.hijack.recover_settle import settle_recovery
@@ -97,7 +100,7 @@ def reconcile_recovery(
     if outcome == "adopt":
         return _adopt_proven_successor(record, decision, deps=deps)
     if outcome == "return_to_held":
-        return _return_to_held(record, decision)
+        return _return_to_held(record, decision, deps=deps)
     return {
         "outcome": outcome,
         "code": decision.get("code"),
@@ -248,10 +251,25 @@ def _adopt_proven_successor(
 
 
 def _return_to_held(
-    record: Mapping[str, Any], decision: Mapping[str, Any]
+    record: Mapping[str, Any],
+    decision: Mapping[str, Any],
+    *,
+    deps: ReconcileDeps | RecoveryDeps | None = None,
 ) -> dict[str, Any]:
     hijack_id = clean_string(record.get("hijack_id")) or ""
     message = clean_string(decision.get("message")) or "No successor owns the work"
+    if clean_string(decision.get("code")) == "successor_vacated":
+        restored, restore_message = _restore_vacated_workspace_custody(
+            record, deps=deps
+        )
+        if not restored:
+            return {
+                "outcome": "retain_with_error",
+                "code": "custody_unrestored",
+                "message": restore_message,
+                "action_taken": "none",
+                "record": reload_record(hijack_id, record),
+            }
     fail_to_held(dict(record), message)
     reloaded = reload_record(hijack_id, record)
     if clean_string(reloaded.get("state")) != "held":
@@ -265,6 +283,21 @@ def _return_to_held(
             "action_taken": "none",
             "record": reloaded,
         }
+    if clean_string(decision.get("code")) == "successor_vacated":
+        request_id = clean_string(record.get("admission_request_id"))
+        if request_id:
+            try:
+                from sase.agent.hijack.recovery_admission import (
+                    remove_prepared_recovery_descriptor,
+                )
+
+                remove_prepared_recovery_descriptor(request_id)
+            except Exception:
+                LOG.warning(
+                    "could not clear prepared recovery descriptor for %s",
+                    hijack_id,
+                    exc_info=True,
+                )
     return {
         "outcome": str(decision.get("outcome") or ""),
         "code": decision.get("code"),
@@ -272,6 +305,87 @@ def _return_to_held(
         "action_taken": "returned_to_held",
         "record": reloaded,
     }
+
+
+def _restore_vacated_workspace_custody(
+    record: Mapping[str, Any],
+    *,
+    deps: ReconcileDeps | RecoveryDeps | None,
+) -> tuple[bool, str]:
+    """Re-pin the predecessor's workspace before a vacated record is held."""
+    project_file = clean_string(record.get("project_file"))
+    workspace_num = record_workspace_num(record)
+    workspace_dir = clean_string(record.get("workspace_dir"))
+    expected_owner = record_pid(
+        record.get("expected_claim_owner_pid")
+        if record.get("expected_claim_owner_pid") is not None
+        else record.get("pid")
+    )
+    if not project_file or workspace_num is None or not workspace_dir:
+        return False, "the held project/workspace identity is incomplete"
+    if expected_owner is None:
+        return False, "the held workspace owner was not recorded"
+
+    artifacts_dir = clean_string(record.get("artifacts_dir"))
+    if artifacts_dir:
+        artifacts_path = Path(artifacts_dir)
+        done = _read_json_mapping(artifacts_path / "done.json")
+        meta = _read_json_mapping(artifacts_path / "agent_meta.json")
+        timestamp = artifacts_path.name
+    else:
+        done = {}
+        meta = {}
+        timestamp = ""
+    workflow = (
+        clean_string(done.get("workflow_name"))
+        or clean_string(done.get("workflow"))
+        or clean_string(meta.get("workflow_name"))
+        or clean_string(meta.get("workflow"))
+        or "run"
+    )
+    cl_name = (
+        clean_string(done.get("cl_name"))
+        or clean_string(done.get("patch_name"))
+        or clean_string(meta.get("cl_name"))
+        or clean_string(meta.get("patch_name"))
+        or clean_string(record.get("agent_name"))
+        or ""
+    )
+
+    successor_pid = record_pid(record.get("successor_pid"))
+    try:
+        successor_dir = successor_artifacts_dir(record, deps=deps)
+    except RecoveryRefusal as exc:
+        return False, exc.message
+    if successor_pid is None and successor_dir:
+        successor_meta = _read_json_mapping(Path(successor_dir) / "agent_meta.json")
+        successor_pid = record_pid(successor_meta.get("pid"))
+
+    try:
+        from sase.agent.hijack._recover_confirm_rollback import (
+            restore_held_workspace_claim,
+        )
+
+        return restore_held_workspace_claim(
+            project_file=project_file,
+            workspace_num=workspace_num,
+            workspace_dir=workspace_dir,
+            expected_owner_pid=expected_owner,
+            successor_pid=successor_pid,
+            workflow=workflow,
+            cl_name=cl_name,
+            artifacts_timestamp=timestamp,
+        )
+    except Exception as exc:  # noqa: BLE001 - failed repair retains custody
+        return False, f"could not restore the held workspace claim: {exc}"
+
+
+def _read_json_mapping(path: Path) -> dict[str, Any]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return dict(payload) if isinstance(payload, Mapping) else {}
 
 
 def _load_target(

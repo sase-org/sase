@@ -36,6 +36,7 @@ class ReconcileDeps:
     process_identity_token: Callable[[int], str | None] | None = None
     observe_admission: Callable[[str], Mapping[str, Any]] | None = None
     load_successor_artifacts: Callable[[Mapping[str, Any]], str | None] | None = None
+    load_workspace_claims: Callable[[str], list[Any]] | None = None
     now_unix: Callable[[], float] | None = None
 
 
@@ -187,6 +188,7 @@ def _observe_successor(
         artifacts_dir=artifacts_dir,
         recorded_launch=recorded_launch,
         recorded_request=recorded_request,
+        seams=seams,
     )
     # ``name_only`` means the observer found a bare name without launch or
     # process identity. An absent or proven-not-dispatched observation means
@@ -292,6 +294,7 @@ def _successor_kind(
     artifacts_dir: str | None,
     recorded_launch: str | None,
     recorded_request: str | None,
+    seams: ReconcileDeps,
 ) -> str:
     if admission is not None:
         state = clean_string(admission.get("state")) or ""
@@ -309,6 +312,28 @@ def _successor_kind(
         if admission_proves_not_dispatched(admission):
             if ack is None and meta is None and not _successor_completed(artifacts_dir):
                 return "not_dispatched"
+        if (
+            state == "launched"
+            and admission.get("in_flight") is False
+            and ack is None
+            and _ack_is_absent(artifacts_dir)
+            and not _successor_completed(artifacts_dir)
+        ):
+            process_state, successor_pid = _successor_process_state(
+                record=record,
+                meta=meta,
+                artifacts_dir=artifacts_dir,
+                seams=seams,
+            )
+            if process_state == "live":
+                return "live"
+            if process_state in {"gone", "unlocated"}:
+                if _workspace_claims_allow_vacated(
+                    record, successor_pid=successor_pid, seams=seams
+                ):
+                    return "vacated"
+                return "uncertain"
+            return "uncertain"
         if state in {"submitted", "reserved", "waiting", "checking", "eligible"}:
             return "queued"
         if state in {"missing", "mismatch"} and not recorded_launch:
@@ -322,6 +347,132 @@ def _successor_kind(
     if _successor_completed(artifacts_dir):
         return "completed"
     return "live"
+
+
+def _ack_is_absent(artifacts_dir: str | None) -> bool:
+    if not artifacts_dir:
+        return True
+    from sase.agent.hijack._recovery_successor_common import RECOVERY_ACK_FILENAME
+
+    try:
+        (Path(artifacts_dir) / RECOVERY_ACK_FILENAME).stat()
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def _successor_process_state(
+    *,
+    record: Mapping[str, Any],
+    meta: Mapping[str, Any] | None,
+    artifacts_dir: str | None,
+    seams: ReconcileDeps,
+) -> tuple[str, int | None]:
+    """Classify whether recorded successor process identities are still live."""
+    candidates = [
+        (
+            record_pid(record.get("successor_pid")),
+            clean_string(record.get("successor_process_identity_token")),
+        ),
+        (
+            record_pid((meta or {}).get("pid")),
+            clean_string((meta or {}).get("process_identity")),
+        ),
+    ]
+    candidates = [(pid, token) for pid, token in candidates if pid is not None]
+    if not candidates:
+        if clean_string(record.get("successor_process_identity_token")):
+            return "uncertain", None
+        return ("unlocated", None) if artifacts_dir is None else ("uncertain", None)
+
+    saw_uncertain = False
+    saw_gone = False
+    first_pid: int | None = None
+    for pid, token in candidates:
+        assert pid is not None
+        if first_pid is None:
+            first_pid = pid
+        if not _pid_live(pid, seams=seams):
+            saw_gone = True
+            continue
+        if not token:
+            saw_uncertain = True
+            continue
+        observed = _observe_process_identity(pid, seams=seams)
+        if observed == token:
+            return "live", pid
+        if observed is None:
+            saw_uncertain = True
+            continue
+        # The pid has been recycled or otherwise no longer identifies the
+        # launched successor. Claim ownership is checked separately below.
+    if saw_uncertain:
+        return "uncertain", first_pid
+    return ("gone", first_pid) if saw_gone or candidates else ("uncertain", None)
+
+
+def _observe_process_identity(pid: int, *, seams: ReconcileDeps) -> str | None:
+    if seams.process_identity_token is not None:
+        try:
+            return seams.process_identity_token(int(pid)) or None
+        except Exception:
+            return None
+    return _process_identity_token(pid)
+
+
+def _workspace_claims_allow_vacated(
+    record: Mapping[str, Any],
+    *,
+    successor_pid: int | None,
+    seams: ReconcileDeps,
+) -> bool:
+    """Require an empty, held-owner, or dead-successor workspace claim."""
+    project_file = clean_string(record.get("project_file"))
+    workspace_num = record_workspace_num(record)
+    held_owner = record_pid(
+        record.get("expected_claim_owner_pid")
+        if record.get("expected_claim_owner_pid") is not None
+        else record.get("pid")
+    )
+    if not project_file or workspace_num is None or held_owner is None:
+        return False
+    try:
+        # get_claimed_workspaces intentionally degrades read errors to an empty
+        # list. Verify the project file itself is readable so those errors do
+        # not turn an unknown claim store into proof that the workspace is free.
+        Path(project_file).read_text(encoding="utf-8")
+        if seams.load_workspace_claims is not None:
+            claims = list(seams.load_workspace_claims(project_file))
+        else:
+            from sase.running_field import get_claimed_workspaces
+
+            claims = list(get_claimed_workspaces(project_file))
+    except Exception:
+        return False
+    matching = []
+    for claim in claims:
+        try:
+            if int(claim.workspace_num) == workspace_num:
+                matching.append(claim)
+        except (AttributeError, TypeError, ValueError):
+            return False
+    if not matching:
+        return True
+    if len(matching) != 1:
+        return False
+    try:
+        owner = int(matching[0].pid)
+    except (AttributeError, TypeError, ValueError):
+        return False
+    if owner == held_owner:
+        return True
+    return bool(
+        successor_pid is not None
+        and owner == successor_pid
+        and not _pid_live(owner, seams=seams)
+    )
 
 
 def _successor_completed(artifacts_dir: str | None) -> bool:

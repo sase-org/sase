@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from sase.agent.hijack import ledger
@@ -362,6 +363,36 @@ def _restore_held_workspace_custody(
     if launched_num != workspace_num or not same_path(launched_dir, workspace_dir):
         return False, "the successor did not report the held workspace pair"
 
+    return restore_held_workspace_claim(
+        project_file=project_file,
+        workspace_num=workspace_num,
+        workspace_dir=workspace_dir,
+        expected_owner_pid=expected_owner,
+        successor_pid=successor_pid,
+        workflow=clean_string(getattr(launched, "workflow_name", None)) or "run",
+        cl_name=clean_string(getattr(launched, "cl_name", None))
+        or str(record.get("agent_name") or ""),
+        artifacts_timestamp=clean_string(getattr(launched, "timestamp", None)) or "",
+    )
+
+
+def restore_held_workspace_claim(
+    *,
+    project_file: str,
+    workspace_num: int,
+    workspace_dir: str,
+    expected_owner_pid: int,
+    successor_pid: int | None,
+    workflow: str,
+    cl_name: str,
+    artifacts_timestamp: str,
+) -> tuple[bool, str]:
+    """Restore one explicit held workspace pair and claim identity."""
+    if not project_file or workspace_num <= 0 or not workspace_dir:
+        return False, "the held project/workspace identity is incomplete"
+    if expected_owner_pid <= 0:
+        return False, "the held workspace owner was not recorded"
+
     from sase.running_field import (
         claim_workspace,
         get_claimed_workspaces,
@@ -370,28 +401,24 @@ def _restore_held_workspace_custody(
     )
 
     try:
+        Path(project_file).read_text(encoding="utf-8")
         claims = [
             claim
             for claim in get_claimed_workspaces(project_file)
-            if int(claim.workspace_num) == workspace_num
+            if int(claim.workspace_num) == int(workspace_num)
         ]
     except Exception as exc:
         return False, f"could not inspect workspace claims: {exc}"
     if len(claims) > 1:
         return False, f"workspace #{workspace_num} has multiple claims"
     if not claims:
-        workflow = clean_string(getattr(launched, "workflow_name", None)) or "run"
-        cl_name = clean_string(getattr(launched, "cl_name", None)) or str(
-            record.get("agent_name") or ""
-        )
-        timestamp = clean_string(getattr(launched, "timestamp", None)) or ""
         claimed = claim_workspace(
             project_file,
             workspace_num,
             workflow,
-            expected_owner,
+            expected_owner_pid,
             cl_name=cl_name,
-            artifacts_timestamp=timestamp,
+            artifacts_timestamp=artifacts_timestamp,
             pinned=True,
             caller_tag="hijack-recovery-rollback",
         )
@@ -400,8 +427,13 @@ def _restore_held_workspace_custody(
     else:
         claim = claims[0]
         owner = int(claim.pid)
-        if owner not in {expected_owner, successor_pid}:
+        if owner not in {expected_owner_pid, successor_pid}:
             return False, f"workspace #{workspace_num} is owned by foreign pid {owner}"
+        if owner == successor_pid and owner != expected_owner_pid:
+            from sase.ace.hooks.processes import is_process_running
+
+            if is_process_running(owner):
+                return False, f"successor pid {owner} still has a live workspace claim"
         if not claim.pinned:
             held = hold_workspace_claim(
                 project_file,
@@ -414,12 +446,12 @@ def _restore_held_workspace_custody(
             )
             if not held.success:
                 return False, held.error or "could not pin the held workspace claim"
-        if owner != expected_owner:
+        if owner != expected_owner_pid:
             moved = transfer_workspace_claim(
                 project_file,
                 workspace_num,
                 from_pid=owner,
-                to_pid=expected_owner,
+                to_pid=expected_owner_pid,
                 new_workflow=claim.workflow,
                 new_artifacts_timestamp=claim.artifacts_timestamp,
                 cl_name=claim.cl_name,
@@ -438,7 +470,7 @@ def _restore_held_workspace_custody(
         return False, f"could not verify restored workspace claim: {exc}"
     if (
         len(restored) != 1
-        or int(restored[0].pid) != expected_owner
+        or int(restored[0].pid) != expected_owner_pid
         or not bool(restored[0].pinned)
     ):
         return False, "the exact held workspace claim was not restored and pinned"

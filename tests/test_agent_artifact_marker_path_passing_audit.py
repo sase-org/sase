@@ -538,6 +538,14 @@ _REVIEWED_PATH_PASSING_CONTEXTS: dict[str, PathPassingReview] = {
             "is written."
         ),
     ),
+    "src/sase/agent/hijack/recover_reconcile.py:_restore_vacated_workspace_custody": PathPassingReview(
+        exemption=(
+            "Read-only predecessor identity lookup: done.json and "
+            "agent_meta.json supply the claim workflow and cl_name before "
+            "the shared custody helper restores a missing held-workspace "
+            "claim; no marker is written."
+        ),
+    ),
     "src/sase/agent/hijack/_release_settle.py:_check_predecessor_outcome": PathPassingReview(
         exemption=(
             "Read-only release settlement guard: done.json is checked before "
