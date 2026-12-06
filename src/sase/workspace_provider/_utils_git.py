@@ -97,13 +97,20 @@ def git_config_get_all_origin_push_urls(
     return result
 
 
-def origin_read_error(cwd: str, result: subprocess.CompletedProcess[str]) -> str:
+def origin_read_error(
+    cwd: str,
+    result: subprocess.CompletedProcess[str],
+    *,
+    is_primary: bool = False,
+) -> str:
     detail = command_output(result)
     suffix = f": {detail}" if detail else ""
-    return (
-        "Could not read primary workspace origin URL; "
-        f"could not read origin URL for git checkout {cwd}{suffix}"
-    )
+    if is_primary:
+        return (
+            "Could not read primary workspace origin URL; "
+            f"could not read origin URL for git checkout {cwd}{suffix}"
+        )
+    return f"Could not read origin URL for git checkout {cwd}{suffix}"
 
 
 def git_command_error(
@@ -120,7 +127,88 @@ def read_required_origin_url(primary_workspace_dir: str) -> str:
     real_url = result.stdout.strip() if result.returncode == 0 else ""
     if real_url:
         return real_url
-    raise RuntimeError(origin_read_error(primary_workspace_dir, result))
+    raise RuntimeError(
+        origin_read_error(primary_workspace_dir, result, is_primary=True)
+    )
+
+
+def _run_git_config_get_origin_url(cwd: str) -> subprocess.CompletedProcess[str]:
+    result, _outcome = run_with_git_lock_retry(
+        lambda: subprocess.run(
+            ["git", "config", "--get", "remote.origin.url"],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            check=False,
+            env=non_interactive_git_env(),
+            stdin=subprocess.DEVNULL,
+        ),
+        cwd=cwd,
+        result_adapter=git_result_adapter,
+    )
+    return result
+
+
+def _run_git_remote_list(cwd: str) -> subprocess.CompletedProcess[str]:
+    result, _outcome = run_with_git_lock_retry(
+        lambda: subprocess.run(
+            ["git", "remote"],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            check=False,
+            env=non_interactive_git_env(),
+            stdin=subprocess.DEVNULL,
+        ),
+        cwd=cwd,
+        result_adapter=git_result_adapter,
+    )
+    return result
+
+
+def is_origin_missing(cwd: str) -> bool:
+    """Return True only when evidence proves the origin remote was removed.
+
+    Missing means ``git config --get remote.origin.url`` exits 1 and
+    ``git remote`` succeeds without listing ``origin``. A git failure for
+    any other reason is not "missing".
+    """
+    try:
+        config_result = _run_git_config_get_origin_url(cwd)
+    except Exception:
+        return False
+    if config_result.returncode != 1:
+        return False
+    try:
+        remote_result = _run_git_remote_list(cwd)
+    except Exception:
+        return False
+    if remote_result.returncode != 0:
+        return False
+    names = [
+        line.strip()
+        for line in (remote_result.stdout or "").splitlines()
+        if line.strip()
+    ]
+    return "origin" not in names
+
+
+def add_origin_remote(cwd: str, origin_url: str) -> subprocess.CompletedProcess[str]:
+    require_worktree_root(cwd)
+    result, _outcome = run_with_git_lock_retry(
+        lambda: subprocess.run(
+            ["git", "remote", "add", "origin", origin_url],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            check=False,
+            env=non_interactive_git_env(),
+            stdin=subprocess.DEVNULL,
+        ),
+        cwd=cwd,
+        result_adapter=git_result_adapter,
+    )
+    return result
 
 
 def _local_remote_path(origin_url: str, cwd: str) -> Path | None:

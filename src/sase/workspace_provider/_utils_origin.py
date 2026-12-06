@@ -8,16 +8,23 @@ from __future__ import annotations
 
 import logging
 import os
+import subprocess
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from sase._git_worktree import is_worktree_root, require_worktree_root
+from sase.git_lock_retry import run_with_git_lock_retry
 from sase.workspace_provider._utils_git import (
+    add_origin_remote as _add_origin_remote,
     command_output as _command_output,
     git_command_error as _git_command_error,
     git_config_get_all_origin_push_urls as _git_config_get_all_origin_push_urls,
     git_remote_get_origin_push_urls as _git_remote_get_origin_push_urls,
+    git_result_adapter as _git_result_adapter,
+    is_origin_missing as _is_origin_missing,
+    non_interactive_git_env as _non_interactive_git_env,
     origin_read_error as _origin_read_error,
     output_lines as _output_lines,
     remote_points_at_path as _remote_points_at_path,
@@ -54,7 +61,9 @@ def heal_clone_origin_if_needed(
         primary_result.stdout.strip() if primary_result.returncode == 0 else ""
     )
     if not primary_url:
-        message = _origin_read_error(primary_workspace_dir, primary_result)
+        message = _origin_read_error(
+            primary_workspace_dir, primary_result, is_primary=True
+        )
         if points_at_primary:
             raise RuntimeError(
                 "Existing workspace clone has stale origin pointing at the "
@@ -72,7 +81,10 @@ def heal_clone_origin_if_needed(
     ):
         return
 
-    set_result = _set_origin_url(target_checkout_dir, primary_url)
+    if not target_url and _is_origin_missing(target_checkout_dir):
+        set_result = _add_origin_remote(target_checkout_dir, primary_url)
+    else:
+        set_result = _set_origin_url(target_checkout_dir, primary_url)
     if set_result.returncode == 0:
         _logger.info(
             "Rewrote reusable workspace clone origin for %s from %r to %r",
@@ -205,7 +217,7 @@ def _build_managed_origin_request(
     primary_error = (
         None
         if primary_url
-        else _origin_read_error(primary_workspace_dir, primary_result)
+        else _origin_read_error(primary_workspace_dir, primary_result, is_primary=True)
     )
 
     target_result = _run_git_remote_get_url(checkout_dir)
@@ -213,6 +225,7 @@ def _build_managed_origin_request(
     target_error = (
         None if target_url else _origin_read_error(checkout_dir, target_result)
     )
+    origin_missing = bool(not target_url and _is_origin_missing(checkout_dir))
 
     push_result = _git_remote_get_origin_push_urls(checkout_dir)
     effective_push_urls = _output_lines(push_result)
@@ -236,6 +249,7 @@ def _build_managed_origin_request(
         ),
         "origin_url": target_url or None,
         "origin_read_error": target_error,
+        "origin_missing": origin_missing,
         "origin_points_at_primary": bool(
             target_url
             and _remote_points_at_path(
@@ -350,6 +364,57 @@ def reconcile_managed_checkout_origin(
         return False
     if action == "fail":
         raise RuntimeError(reason)
+    if action == "restore":
+        rewrite_origin_url = decision.get("rewrite_origin_url")
+        if not isinstance(rewrite_origin_url, str) or not rewrite_origin_url.strip():
+            raise RuntimeError(
+                "managed origin reconciliation returned restore without a "
+                "rewrite origin URL"
+            )
+        canonical_url = rewrite_origin_url.strip()
+        add_result = _add_origin_remote(checkout_dir, canonical_url)
+        if add_result.returncode != 0:
+            raise RuntimeError(
+                _git_command_error(
+                    "could not restore missing managed checkout origin",
+                    checkout_dir,
+                    add_result,
+                )
+            )
+        try:
+            run_with_git_lock_retry(
+                lambda: subprocess.run(
+                    ["git", "fetch", "origin"],
+                    cwd=checkout_dir,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    env=_non_interactive_git_env(),
+                    stdin=subprocess.DEVNULL,
+                ),
+                cwd=checkout_dir,
+                result_adapter=_git_result_adapter,
+            )
+        except Exception as exc:  # noqa: BLE001 - best-effort fetch
+            _logger.debug(
+                "Best-effort fetch after origin restore failed for %s: %s",
+                checkout_dir,
+                exc,
+            )
+        _assert_origin_no_longer_points_at_primary(
+            checkout_dir,
+            resolved_primary_dir,
+        )
+        _logger.warning(
+            "Restored missing origin for managed checkout %s (was removed)",
+            checkout_dir,
+        )
+        print(
+            f"Restored missing origin for managed checkout {checkout_dir} "
+            "(was removed)",
+            file=sys.stderr,
+        )
+        return True
     if action != "rewrite":
         raise RuntimeError(
             f"managed origin reconciliation returned unsupported action: {action}"
