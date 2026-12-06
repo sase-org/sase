@@ -4,6 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from sase.ace.tui.graphics import artifact_file_viewer_preflight_warnings
 from rich.console import Console
 
 from sase.ace.tui.graphics import _viewer_render
@@ -322,6 +323,57 @@ def test_validate_artifact_file_viewer_dependencies_reports_missing_tools(
         "missing_pandoc",
         "missing_pdf_engine",
     ]
+    assert warnings[1].message == (
+        "pdftoppm executable not found (install poppler-utils / brew install poppler)"
+    )
+
+
+def test_artifact_viewer_preflight_fails_markdown_and_pdf_without_pdftoppm(
+    monkeypatch,
+) -> None:
+    def fake_which(tool: str) -> str | None:
+        return None if tool == "pdftoppm" else f"/usr/bin/{tool}"
+
+    monkeypatch.setattr("sase.ace.tui.graphics.viewer.shutil.which", fake_which)
+
+    for kind in ("markdown", "pdf"):
+        warnings = artifact_file_viewer_preflight_warnings(
+            (ArtifactFileViewSpec(f"/tmp/artifact.{kind}", kind),)
+        )
+        assert [warning.code for warning in warnings] == ["missing_pdftoppm"]
+
+
+def test_artifact_viewer_preflight_allows_mixed_image_and_markdown(
+    monkeypatch,
+) -> None:
+    def fake_which(tool: str) -> str | None:
+        return None if tool == "pdftoppm" else f"/usr/bin/{tool}"
+
+    monkeypatch.setattr("sase.ace.tui.graphics.viewer.shutil.which", fake_which)
+
+    warnings = artifact_file_viewer_preflight_warnings(
+        (
+            ArtifactFileViewSpec("/tmp/artifact.png", "image"),
+            ArtifactFileViewSpec("/tmp/artifact.md", "markdown"),
+        )
+    )
+
+    assert warnings == ()
+
+
+def test_artifact_viewer_preflight_does_not_refuse_text_or_video(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr("sase.ace.tui.graphics.viewer.shutil.which", lambda _tool: None)
+
+    warnings = artifact_file_viewer_preflight_warnings(
+        (
+            ArtifactFileViewSpec("/tmp/artifact.txt", "file"),
+            ArtifactFileViewSpec("/tmp/artifact.mp4", "video"),
+        )
+    )
+
+    assert warnings == ()
 
 
 def test_validate_artifact_file_viewer_dependencies_reports_missing_inspect_tools(

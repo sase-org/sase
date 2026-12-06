@@ -97,6 +97,37 @@ def test_tmux_pane_launch_invokes_split_window_with_module_entrypoint(
     ]
 
 
+def test_tmux_pane_preflights_missing_pdftoppm_before_splitting(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    artifact = tmp_path / "artifact.pdf"
+    artifact.write_bytes(b"%PDF")
+    calls: list[list[str]] = []
+    monkeypatch.setenv("TMUX", "/tmp/tmux")
+    monkeypatch.delenv("TMUX_PANE", raising=False)
+
+    def fake_which(tool: str) -> str | None:
+        return None if tool == "pdftoppm" else f"/usr/bin/{tool}"
+
+    _patch_tmux_which(monkeypatch, which=fake_which)
+
+    def fake_run(cmd, **kwargs):
+        calls.append(list(cmd))
+        return subprocess.CompletedProcess(cmd, 0, "%7\n", "")
+
+    _patch_tmux_run(monkeypatch, fake_run)
+
+    result = view_artifact_files_in_tmux_pane((ArtifactFileViewSpec(artifact, "pdf"),))
+
+    assert result.ok is False
+    assert result.warning == (
+        "Cannot open artifact: pdftoppm executable not found "
+        "(install poppler-utils / brew install poppler)"
+    )
+    assert calls == []
+
+
 def test_tmux_pane_launch_with_zoom_resizes_returned_pane(
     tmp_path: Path,
     monkeypatch,

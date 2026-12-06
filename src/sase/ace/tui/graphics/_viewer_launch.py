@@ -49,8 +49,11 @@ __all__ = [
     "artifact_file_viewer_module_command",
     "close_artifact_file_tmux_pane",
     "decorate_artifact_file_tmux_panes",
+    "install_artifact_file_viewer_cleanup_signal_handlers",
     "is_tmux_session",
+    "notify_artifact_file_viewer_parent",
     "restore_artifact_file_tmux_pane_decoration",
+    "restore_artifact_file_viewer_cleanup_signal_handlers",
     "select_tmux_pane",
     "toggle_artifact_file_tmux_pane_zoom",
     "view_registered_artifact_file",
@@ -71,7 +74,7 @@ class _ArtifactViewerSignalExit(SystemExit):
     """Exit raised by pane-close signals so normal cleanup still runs."""
 
 
-def _notify_artifact_file_viewer_parent() -> None:
+def notify_artifact_file_viewer_parent() -> None:
     """Notify the Ace parent process that the viewer pane is exiting."""
     notify_pid = os.environ.get(_ARTIFACT_FILE_NOTIFY_PID_ENV)
     if not notify_pid or not hasattr(signal, "SIGUSR1"):
@@ -88,7 +91,7 @@ def _notify_artifact_file_viewer_parent() -> None:
         return
 
 
-def _install_artifact_file_viewer_cleanup_signal_handlers() -> dict[int, object]:
+def install_artifact_file_viewer_cleanup_signal_handlers() -> dict[int, object]:
     """Route pane shutdown signals through Python cleanup handlers."""
     if not os.environ.get(_ARTIFACT_FILE_NOTIFY_PID_ENV):
         return {}
@@ -112,7 +115,7 @@ def _install_artifact_file_viewer_cleanup_signal_handlers() -> dict[int, object]
     return previous_handlers
 
 
-def _restore_artifact_file_viewer_cleanup_signal_handlers(
+def restore_artifact_file_viewer_cleanup_signal_handlers(
     previous_handlers: dict[int, object],
 ) -> None:
     """Restore signal handlers changed by the artifact viewer process."""
@@ -216,6 +219,8 @@ def view_artifact_file(
 
 def view_artifact_files(
     artifacts: Sequence[ArtifactFileViewSpec],
+    *,
+    notify_parent: bool = True,
 ) -> ArtifactFileViewerResult:
     """Display one or more artifacts in the terminal viewer."""
 
@@ -229,7 +234,7 @@ def view_artifact_files(
             "Artifact content is not available on disk",
         )
         return viewer_result_from_warnings((warning,))
-    previous_handlers = _install_artifact_file_viewer_cleanup_signal_handlers()
+    previous_handlers = install_artifact_file_viewer_cleanup_signal_handlers()
     try:
         return_pane_id = os.environ.get(_ARTIFACT_RETURN_PANE_ID_ENV) or None
         with tempfile.TemporaryDirectory(prefix="sase-artifact-viewer-") as tmp:
@@ -258,8 +263,9 @@ def view_artifact_files(
                 return viewer_result_from_warnings((warning,))
             return ArtifactFileViewerResult(True)
     finally:
-        _restore_artifact_file_viewer_cleanup_signal_handlers(previous_handlers)
-        _notify_artifact_file_viewer_parent()
+        restore_artifact_file_viewer_cleanup_signal_handlers(previous_handlers)
+        if notify_parent:
+            notify_artifact_file_viewer_parent()
 
 
 def view_image_file(path: str) -> ImageViewerResult:

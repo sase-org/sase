@@ -115,7 +115,11 @@ class AgentArtifactFileOpenMixin:
         """Split, optionally zoom, and decorate on a worker thread."""
 
         from ...graphics import (
+            ArtifactFileViewerResult,
+            ArtifactFileViewerWarning,
+            artifact_file_tmux_pane_exists,
             decorate_artifact_file_tmux_panes,
+            restore_artifact_file_tmux_pane_decoration,
             view_registered_artifact_file_in_tmux_pane,
             view_registered_artifact_files_in_tmux_pane,
         )
@@ -146,6 +150,19 @@ class AgentArtifactFileOpenMixin:
                     origin_pane_id=launch.return_pane_id,
                 )
                 extra["ok"] = decoration.ok
+            if not artifact_file_tmux_pane_exists(result.pane_id):
+                if decoration.state is not None:
+                    restore_artifact_file_tmux_pane_decoration(decoration.state)
+                warning = ArtifactFileViewerWarning(
+                    "artifact_viewer_exited",
+                    "Artifact viewer closed before it finished opening",
+                )
+                result = ArtifactFileViewerResult(
+                    False,
+                    warning=warning.message,
+                    warnings=(warning,),
+                )
+                decoration = None
         return result, decoration
 
     def _open_artifact_files_in_tmux(

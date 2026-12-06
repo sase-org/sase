@@ -62,6 +62,7 @@ from ._viewer_loop import (
     video_still_preview_required,
 )
 from ._viewer_render import (
+    artifact_file_viewer_preflight_warnings,
     artifact_markdown_pdf_profile_for_image_area,
     artifact_file_view_mode,
     convert_pdf_to_png_pages,
@@ -105,6 +106,7 @@ __all__ = [
     "UPPER_HALF_BLOCK",
     "CellImageRenderable",
     "artifact_file_view_mode",
+    "artifact_file_viewer_preflight_warnings",
     "close_artifact_file_tmux_pane",
     "clear_cell_image_cache",
     "convert_pdf_to_png_pages",

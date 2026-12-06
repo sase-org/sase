@@ -70,12 +70,15 @@ def test_tmux_open_leaves_os_environ_unchanged(
         ),
     )
 
-    def fail_exists(_pane_id: str) -> bool:
-        raise AssertionError("artifact_file_tmux_pane_exists should be skipped")
+    exists_calls: list[str] = []
+
+    def pane_exists(pane_id: str) -> bool:
+        exists_calls.append(pane_id)
+        return True
 
     monkeypatch.setattr(
         "sase.ace.tui.graphics.artifact_file_tmux_pane_exists",
-        fail_exists,
+        pane_exists,
     )
 
     _select_and_open(app, artifact)
@@ -84,6 +87,54 @@ def test_tmux_open_leaves_os_environ_unchanged(
     assert app._artifact_file_tmux_pane_id == "%7"
     assert app._artifact_file_tmux_decoration_state == _decoration_state()
     assert "-artifact-file-viewer-active" in app.content.classes
+    assert app._artifact_file_tmux_open_in_flight is False
+    assert exists_calls == ["%7"]
+
+
+def test_tmux_open_that_exits_before_tracking_restores_decoration_and_warns_once(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    artifact = _image_artifact(tmp_path)
+    app = _ImageActionApp(artifact.path)
+    monkeypatch.setattr("sase.ace.tui.graphics.is_tmux_session", lambda: True)
+    monkeypatch.setattr(
+        "sase.ace.tui.graphics.view_registered_artifact_file_in_tmux_pane",
+        lambda _artifact, **_kwargs: ArtifactFileViewerResult(True, pane_id="%7"),
+    )
+    monkeypatch.setattr(
+        "sase.ace.tui.graphics.decorate_artifact_file_tmux_panes",
+        lambda _pane_id, **_kwargs: TmuxPaneDecorationResult(
+            False,
+            warning="tmux could not set title for pane %7",
+            state=_decoration_state(),
+        ),
+    )
+    monkeypatch.setattr(
+        "sase.ace.tui.graphics.artifact_file_tmux_pane_exists",
+        lambda _pane_id: False,
+    )
+    restored = []
+    monkeypatch.setattr(
+        "sase.ace.tui.graphics.restore_artifact_file_tmux_pane_decoration",
+        lambda state: restored.append(state),
+    )
+
+    _select_and_open(app, artifact)
+
+    warning_calls = [
+        call
+        for call in app.notify.call_args_list
+        if call.kwargs.get("severity") == "warning"
+    ]
+    assert len(warning_calls) == 1
+    assert warning_calls[0].args == (
+        "Artifact viewer closed before it finished opening",
+    )
+    assert restored == [_decoration_state()]
+    assert app._artifact_file_tmux_pane_id is None
+    assert app._artifact_file_tmux_decoration_state is None
+    assert "-artifact-file-viewer-active" not in app.content.classes
     assert app._artifact_file_tmux_open_in_flight is False
 
 

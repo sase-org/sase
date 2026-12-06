@@ -531,7 +531,9 @@ videos play with `mpv`, Markdown is first rendered to PDF, PDFs are converted to
 pages for paging, and unknown file artifacts fall back to a text viewer. The viewer
 needs `kitten` for image/PDF/Markdown display, `mpv` for videos, `pdftoppm` for
 PDF/Markdown paging, and `pandoc` plus a supported PDF engine for Markdown rendering.
-Missing tools produce a warning instead of failing the TUI.
+Missing image, PDF, or Markdown dependencies trigger a TUI warning before opening. Pane
+failures stay visible until a keypress; outside tmux, warnings appear after the viewer
+returns.
 
 Viewer controls:
 

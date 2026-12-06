@@ -25,7 +25,7 @@ def _test_icat_command(page: Path) -> list[str]:
 
 
 def _tmux_which(tool: str) -> str | None:
-    return f"/usr/bin/{tool}" if tool == "tmux" else None
+    return f"/usr/bin/{tool}"
 
 
 # Public aliases for the split video-inspect test modules, which must not

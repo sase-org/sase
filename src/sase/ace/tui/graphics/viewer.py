@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
+import traceback
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
+
+from rich.console import Console
+from rich.panel import Panel
 
 from . import _viewer_loop, _viewer_render
 from ._viewer_launch import (
@@ -17,8 +22,11 @@ from ._viewer_launch import (
     artifact_file_viewer_module_command,
     close_artifact_file_tmux_pane,
     decorate_artifact_file_tmux_panes,
+    install_artifact_file_viewer_cleanup_signal_handlers,
     is_tmux_session,
+    notify_artifact_file_viewer_parent,
     restore_artifact_file_tmux_pane_decoration,
+    restore_artifact_file_viewer_cleanup_signal_handlers,
     select_tmux_pane,
     TmuxPaneDecorationResult,
     TmuxPaneDecorationState,
@@ -56,10 +64,16 @@ from ._viewer_loop import (
     video_still_preview_required,
 )
 from ._viewer_render import (
+    artifact_file_viewer_preflight_warnings,
     artifact_markdown_pdf_profile_for_image_area,
     artifact_file_view_mode,
     convert_pdf_to_png_pages,
     validate_artifact_file_viewer_dependencies,
+)
+from ._viewer_loop_terminal import read_single_key
+from ._viewer_tmux_common import (
+    _ARTIFACT_FILE_NOTIFY_PID_ENV,
+    _ARTIFACT_RETURN_PANE_ID_ENV,
 )
 from ._viewer_types import (
     ArtifactFileImageArea,
@@ -170,17 +184,57 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     args = _parse_viewer_args(argv)
     kinds = args.kind or [None] * len(args.path)
-    result = view_artifact_files(
-        tuple(
-            ArtifactFileViewSpec(path, kind or None)
-            for path, kind in zip(args.path, kinds, strict=True)
+    specs = tuple(
+        ArtifactFileViewSpec(path, kind or None)
+        for path, kind in zip(args.path, kinds, strict=True)
+    )
+    pane_launch = bool(
+        os.environ.get(_ARTIFACT_RETURN_PANE_ID_ENV)
+        or os.environ.get(_ARTIFACT_FILE_NOTIFY_PID_ENV)
+    )
+    hold_failure = pane_launch and sys.stdin.isatty()
+    previous_handlers = install_artifact_file_viewer_cleanup_signal_handlers()
+    try:
+        try:
+            result = view_artifact_files(specs, notify_parent=False)
+        except Exception:
+            if not hold_failure:
+                raise
+            _hold_failed_viewer_pane(specs, traceback.format_exc())
+            return 1
+        if result.ok:
+            return 0
+        message = result.warning or "; ".join(
+            warning.message for warning in result.warnings
+        )
+        if hold_failure:
+            _hold_failed_viewer_pane(specs, message or "Artifact viewer failed")
+        elif message:
+            print(message, file=sys.stderr)
+        return 1
+    finally:
+        restore_artifact_file_viewer_cleanup_signal_handlers(previous_handlers)
+        if pane_launch:
+            notify_artifact_file_viewer_parent()
+
+
+def _hold_failed_viewer_pane(
+    specs: Sequence[ArtifactFileViewSpec],
+    message: str,
+) -> None:
+    """Show a pane error until a keypress, keeping the pane visible to the user."""
+
+    artifact_names = "\n".join(str(Path(spec.path).expanduser()) for spec in specs)
+    body = f"{artifact_names}\n\n{message}\n\nPress any key to close"
+    Console(stderr=True).print(
+        Panel(
+            body,
+            title="Artifact viewer failed",
+            style="bold #D7AF5F",
+            expand=False,
         )
     )
-    if result.ok:
-        return 0
-    if result.warning is not None:
-        print(result.warning, file=sys.stderr)
-    return 1
+    read_single_key()
 
 
 __all__ = [
@@ -202,6 +256,7 @@ __all__ = [
     "artifact_video_player_command",
     "artifact_file_tmux_pane_exists",
     "artifact_file_view_mode",
+    "artifact_file_viewer_preflight_warnings",
     "close_artifact_file_tmux_pane",
     "convert_pdf_to_png_pages",
     "is_tmux_session",

@@ -38,6 +38,7 @@ from ._viewer_types import (
     ArtifactFileViewSpec,
     viewer_result_from_warnings,
 )
+from ._viewer_render import artifact_file_viewer_preflight_warnings
 
 __all__ = [
     "ArtifactViewerLaunchContext",
@@ -170,6 +171,19 @@ def view_artifact_files_in_tmux_pane(
             tool="tmux",
         )
         return viewer_result_from_warnings((warning,))
+
+    preflight_warnings = artifact_file_viewer_preflight_warnings(specs)
+    if preflight_warnings:
+        return viewer_result_from_warnings(
+            tuple(
+                ArtifactFileViewerWarning(
+                    warning.code,
+                    f"Cannot open artifact: {warning.message}",
+                    tool=warning.tool,
+                )
+                for warning in preflight_warnings
+            )
+        )
 
     viewer_command = artifact_file_viewer_module_command(specs)
     tmux_command = [

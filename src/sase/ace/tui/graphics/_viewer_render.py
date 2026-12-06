@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import termios
+from collections.abc import Sequence
 from pathlib import Path
 from struct import pack, unpack
 from sys import stdout
@@ -20,6 +21,7 @@ from ._viewer_types import (
     ArtifactFileImageArea,
     ArtifactRenderResult,
     ArtifactFileViewerWarning,
+    ArtifactFileViewSpec,
     ArtifactViewMode,
 )
 from .images import is_supported_image_path
@@ -182,7 +184,7 @@ def validate_artifact_file_viewer_dependencies(
         warnings.append(
             ArtifactFileViewerWarning(
                 "missing_pdftoppm",
-                "pdftoppm executable not found",
+                "pdftoppm executable not found (install poppler-utils / brew install poppler)",
                 tool="pdftoppm",
             )
         )
@@ -206,6 +208,23 @@ def validate_artifact_file_viewer_dependencies(
                 )
             )
     return tuple(warnings)
+
+
+def artifact_file_viewer_preflight_warnings(
+    specs: Sequence[ArtifactFileViewSpec],
+) -> tuple[ArtifactFileViewerWarning, ...]:
+    """Return dependency warnings when every artifact needs unavailable tools."""
+
+    failures: list[tuple[ArtifactFileViewerWarning, ...]] = []
+    for spec in specs:
+        mode = artifact_file_view_mode(spec.path, kind=spec.kind)
+        if mode not in {"image", "markdown", "pdf"}:
+            return ()
+        warnings = validate_artifact_file_viewer_dependencies(mode)
+        if not warnings:
+            return ()
+        failures.append(warnings)
+    return failures[0] if failures else ()
 
 
 def convert_pdf_to_png_pages(
