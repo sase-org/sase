@@ -20,7 +20,6 @@ REQUIRED_SENTINELS = (
     "Structured Agentic Software Engineering",
     "Run your first agent",
     "One place to run agents and land their work",
-    "SASE Wraps Agent CLIs, Not Models",
 )
 
 FORBIDDEN_FRONT_MATTER_TOKENS = (
@@ -37,7 +36,6 @@ REQUIRED_METADATA = {
 
 REQUIRED_OUTLINE_TITLES = (
     "Run your first agent",
-    "SASE: Structured Agentic Software Engineering",
 )
 
 

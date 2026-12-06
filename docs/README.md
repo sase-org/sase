@@ -345,8 +345,7 @@
 
 ## Blog
 
-- [SASE Blog](blog/index.md) — Essays on structured agentic software engineering and the SASE launch post.
-- [SASE: Structured Agentic Software Engineering](blog/posts/structured-agentic-software-engineering.md) — From a tmux full of coding agents to an operating layer around them: agent CLIs, Macros, sase's TUI Agents tab, and a practical install path for SASE.
+- [SASE Blog](blog/index.md) — Essays on structured agentic software engineering.
 
 ## Compatibility
 

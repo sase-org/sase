@@ -9,7 +9,6 @@ exclude_docs: |
   !start/**
   !concepts/**
   !guides/**
-  !blog/posts/structured-agentic-software-engineering.md
   blog/index.md
 
 theme:

@@ -12,13 +12,10 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 HANDBOOK_ROOTS = ("start/", "concepts/", "guides/")
-LAUNCH_ESSAY = "blog/posts/structured-agentic-software-engineering.md"
 
 
 def _is_handbook_source(source_path: str) -> bool:
-    return source_path in {"index.md", LAUNCH_ESSAY} or (
-        source_path.startswith(HANDBOOK_ROOTS)
-    )
+    return source_path == "index.md" or source_path.startswith(HANDBOOK_ROOTS)
 
 
 def _filter_nav(items: list[Any]) -> list[Any]:
@@ -51,11 +48,6 @@ def main() -> None:
 
     config = yaml.safe_load((ROOT / "mkdocs.yml").read_text(encoding="utf-8"))
     nav = _filter_nav(config["nav"])
-    if not any(
-        isinstance(item, dict) and item.get("The SASE Launch Essay") == LAUNCH_ESSAY
-        for item in nav
-    ):
-        nav.append({"The SASE Launch Essay": LAUNCH_ESSAY})
 
     generated = {
         "INHERIT": "mkdocs-pdf.yml",

@@ -148,8 +148,6 @@ sase tui
 
 <section class="sase-section sase-footer-row">
   <p>
-    <a href="blog/posts/structured-agentic-software-engineering/">Launch essay</a>
-    &middot;
     <a href="blog/">Blog</a>
     &middot;
     <a href="/downloads/sase-handbook.pdf">Handbook (PDF)</a>

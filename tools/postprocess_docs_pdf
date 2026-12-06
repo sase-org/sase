@@ -116,10 +116,7 @@ def _flatten_nav(items: list[Any]) -> list[tuple[str, str]]:
 
 def _is_handbook_source(source_path: str) -> bool:
     """Return whether a MkDocs source belongs in the curated handbook."""
-    if source_path in {
-        "index.md",
-        "blog/posts/structured-agentic-software-engineering.md",
-    }:
+    if source_path == "index.md":
         return True
     return source_path.startswith(("start/", "concepts/", "guides/"))
 
@@ -146,9 +143,6 @@ def _load_chapters(site_dir: Path) -> list[Chapter]:
         for title, path in _flatten_nav(config["nav"])
         if _is_handbook_source(path)
     ]
-    launch_essay = "blog/posts/structured-agentic-software-engineering.md"
-    if all(path != launch_essay for _, path in nav_pages):
-        nav_pages.append(("The SASE Launch Essay", launch_essay))
     chapters: list[Chapter] = []
 
     for index, (nav_title, source_path) in enumerate(nav_pages, start=1):

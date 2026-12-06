@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""Verify the deployed docs artifact matches the blog post frontmatter."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+
+import yaml  # type: ignore[import-untyped]
+
+
+ROOT = Path(__file__).resolve().parents[1]
+POSTS_DIR = ROOT / "docs" / "blog" / "posts"
+DEFAULT_SITE_DIR = ROOT / "site"
+
+# Slugs of the deleted drafts whose text must never leak into the built site.
+# The July launch essay and the nine May drafts were retired (git history keeps
+# their text); keep this list so a re-added post cannot quietly return.
+DELETED_DRAFT_SLUGS = (
+    "structured-agentic-software-engineering",
+    "axe-background-daemon",
+    "beads-and-sdd",
+    "changespecs-in-practice",
+    "commit-workflows-plugins",
+    "macros-in-depth",
+    "prompt-widget-and-nvim",
+    "telegram-mobile-agents",
+    "whats-next-memory-mobile-web",
+    "why-coding-agents-need-orchestration",
+)
+
+# Built-site paths that belonged to retired posts or series. The hosting
+# redirects in docs/_redirects keep the public URLs working, so the built
+# files themselves must stay absent.
+RETIRED_PATHS = (
+    "blog/posts/hello-sase-your-first-15-minutes",
+    "blog/posts/structured-agentic-software-engineering",
+    "blog/posts/why-coding-agents-need-orchestration",
+    "series/agentic-software-engineering",
+)
+
+REQUIRED_FILES = (
+    "index.html",
+    "_headers",
+    "images/sase_social_card.png",
+    "blog/index.html",
+    "downloads/sase-handbook.pdf",
+)
+
+OG_IMAGE_TAG = 'content="https://sase.sh/images/sase_social_card.png"'
+HOMEPAGE_BLOG_LINK = 'href="blog/"'
+
+
+def read_frontmatter(path: Path) -> dict[str, object]:
+    """Return the YAML frontmatter of a Markdown post."""
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        raise ValueError(f"{path}: missing frontmatter fence")
+    try:
+        end = lines.index("---", 1)
+    except ValueError:
+        raise ValueError(f"{path}: unterminated frontmatter") from None
+    data = yaml.safe_load("\n".join(lines[1:end]))
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: frontmatter is not a mapping")
+    return data
+
+
+def expected_posts(posts_dir: Path) -> dict[str, str]:
+    """Map each live post slug to its source file name.
+
+    Live posts are the non-draft Markdown files; each publishes at its
+    ``slug:`` frontmatter value, falling back to the file stem.
+    """
+    expected: dict[str, str] = {}
+    if not posts_dir.is_dir():
+        return expected
+    for path in sorted(posts_dir.glob("*.md")):
+        frontmatter = read_frontmatter(path)
+        if frontmatter.get("draft", False):
+            continue
+        slug = frontmatter.get("slug", path.stem)
+        if not isinstance(slug, str) or not slug:
+            raise ValueError(f"{path}: invalid slug {slug!r}")
+        expected[slug] = path.name
+    return expected
+
+
+def _site_files(site_dir: Path) -> Iterator[Path]:
+    for path in sorted(site_dir.rglob("*")):
+        if path.is_file():
+            yield path
+
+
+def check_deploy_artifact(site_dir: Path, posts_dir: Path) -> list[str]:
+    """Return human-readable errors; an empty list means the artifact is good."""
+    errors: list[str] = []
+    for relative in REQUIRED_FILES:
+        if not (site_dir / relative).is_file():
+            errors.append(f"missing required file: {relative}")
+    pdf = site_dir / "downloads" / "sase-handbook.pdf"
+    if pdf.is_file() and pdf.read_bytes()[:4] != b"%PDF":
+        errors.append("downloads/sase-handbook.pdf is not a PDF")
+
+    homepage = site_dir / "index.html"
+    if homepage.is_file():
+        body = homepage.read_text(encoding="utf-8")
+        if OG_IMAGE_TAG not in body:
+            errors.append("site/index.html is missing the social card meta tag")
+        if HOMEPAGE_BLOG_LINK not in body:
+            errors.append("site/index.html is missing the footer blog link")
+
+    try:
+        expected = expected_posts(posts_dir)
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        return [f"cannot derive expected posts: {exc}"]
+    posts_root = site_dir / "blog" / "posts"
+    for slug, source in expected.items():
+        if not (posts_root / slug / "index.html").is_file():
+            errors.append(f"missing built page for post {source}: blog/posts/{slug}/")
+    if posts_root.is_dir():
+        for child in sorted(posts_root.iterdir()):
+            if child.is_dir() and child.name not in expected:
+                errors.append(
+                    f"unexpected directory in built blog: blog/posts/{child.name}/"
+                )
+    elif expected:
+        errors.append("missing built blog directory: blog/posts/")
+
+    for relative in RETIRED_PATHS:
+        if (site_dir / relative).exists():
+            errors.append(f"retired path returned to the built site: {relative}/")
+
+    needles = [
+        needle
+        for slug in DELETED_DRAFT_SLUGS
+        for needle in (
+            f"/blog/posts/{slug}/".encode("utf-8"),
+            f"blog/posts/{slug}/".encode("utf-8"),
+        )
+    ]
+    # Hosting config names retired sources on purpose (docs/_redirects keeps
+    # the public URLs working); check_docs_urls validates those entries, so
+    # the leak scan only covers real content.
+    for path in _site_files(site_dir):
+        if path.name in ("_redirects", "_headers"):
+            continue
+        try:
+            content = path.read_bytes()
+        except OSError as exc:
+            errors.append(f"cannot read built file {path}: {exc}")
+            continue
+        for needle in needles:
+            if needle in content:
+                errors.append(
+                    f"deleted draft slug leaks into {path.relative_to(site_dir)}: "
+                    f"{needle.decode('utf-8')}"
+                )
+                break
+    return errors
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("site_dir", nargs="?", type=Path, default=DEFAULT_SITE_DIR)
+    parser.add_argument("--posts-dir", type=Path, default=POSTS_DIR)
+    args = parser.parse_args(argv)
+    if not args.site_dir.is_dir():
+        print(
+            f"error: built docs directory does not exist: {args.site_dir}",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        errors = check_deploy_artifact(args.site_dir, args.posts_dir)
+    except OSError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if errors:
+        print("Deploy artifact check failed:", file=sys.stderr)
+        for error in errors:
+            print(f"  - {error}", file=sys.stderr)
+        return 1
+    print("Deploy artifact check passed.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

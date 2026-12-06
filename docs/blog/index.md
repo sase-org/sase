@@ -1,6 +1,6 @@
 ---
 title: SASE Blog
-description: Essays on structured agentic software engineering and the SASE launch post.
+description: Essays on structured agentic software engineering.
 ---
 
 # SASE Blog
@@ -9,18 +9,8 @@ The SASE Blog is the publishing surface for essays about Structured Agentic Soft
 Engineering (SASE): durable work units, orchestration, provider-independent workflows,
 review state, and the coordination layer around coding agents.
 
-## Start Here
-
-Start with
-[SASE: Structured Agentic Software Engineering](posts/structured-agentic-software-engineering.md),
-the launch post: why SASE wraps agent CLIs, how Macros work, what sase's TUI Agents tab
-changes, and how to install the tool.
-
 If you want the practical path first, follow [Get started](../start/index.md): install
 SASE, run an agent in its demo workspace, and review a small change.
-
-More posts are in the repository as drafts and will be published over time. The
-generated archive below lists only the entries included in the public site.
 
 ## From Reading To Practice
 

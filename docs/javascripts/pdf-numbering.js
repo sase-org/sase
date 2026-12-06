@@ -5,7 +5,6 @@
     "/start/install/": 3,
     "/start/first-run/": 4,
     "/start/first-change/": 5,
-    "/blog/posts/structured-agentic-software-engineering/": 6,
   };
 
   function normalizedPath() {

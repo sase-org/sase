@@ -94,13 +94,13 @@ def render_announce(version: str, floor: str = INSTALL_FLOOR) -> str:
         return (
             "These docs track the development branch"
             f" &middot; Latest release: <strong>v{version}</strong>"
-            ' &middot; <a href="/getting_started/">Install SASE</a>\n'
+            ' &middot; <a href="/start/">Install SASE</a>\n'
         )
     return (
         "These docs track the development branch"
         f" &middot; <strong>v{floor} pending</strong>"
         " &mdash; the documented install is not yet released"
-        ' &middot; <a href="/getting_started/">Install steps</a>\n'
+        ' &middot; <a href="/start/">Install steps</a>\n'
     )
 
 

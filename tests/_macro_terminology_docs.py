@@ -67,10 +67,6 @@ _MACRO_DOCS_ALLOWLIST: set[tuple[str, str]] = {
         "docs/reference/config/feature-flags.md",
         "[macro migration notes](../upgrading/macros.md#renamed-from-xprompts).",
     ),
-    (
-        "docs/blog/posts/structured-agentic-software-engineering.md",
-        "> Note: SASE xprompts have been renamed to macros since this post was published.",
-    ),
     ("docs/reference/upgrading/macros.md", "## Renamed from xprompts"),
     (
         "docs/reference/upgrading/macros.md",
@@ -189,7 +185,6 @@ _MACRO_DOCS_REASONS: dict[str, str] = {
     "docs/_meta/splits/macros.yml": "split metadata preserves the legacy migration section anchor",
     "docs/macros.md": "legacy stub preserves the renamed-from-xprompts anchor",
     "docs/reference/config/feature-flags.md": "feature-flag reference links to the macro migration section",
-    "docs/blog/posts/structured-agentic-software-engineering.md": "published-post rename note required by docs-memory",
     "docs/reference/upgrading/macros.md": "the 'Renamed from xprompts' docs section is the docs allowlist",
     "mkdocs-pdf.yml": "mkdocs redirect keeps the retired page URL working",
     "mkdocs.yml": "mkdocs redirect keeps the retired page URL working",
