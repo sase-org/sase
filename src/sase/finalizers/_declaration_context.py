@@ -38,6 +38,9 @@ from sase.llm_provider.commit_finalizer_raw_commits import (
     AbsorbedRawCommits,
     absorb_raw_local_commits,
 )
+from sase.llm_provider.commit_finalizer_remote_baseline import (
+    restore_in_scope_managed_origins,
+)
 from sase.llm_provider.commit_finalizer_state import (
     DirtyState,
     collect_dirty_state as collect_project_dirty_state,
@@ -82,10 +85,14 @@ def build_live_context(
     run_id, agent_id, turn_nonce = _run_identity(
         root, command, nonce_env=SASE_FINAL_TURN_NONCE_ENV
     )
+    project_dir = resolve_finalizer_project_dir()
+    # Restore a missing managed origin before unpushed and raw-commit
+    # detection so "no remote" is not mistaken for a clean tree.
+    restore_in_scope_managed_origins(project_dir, root)
     # Absorb eligible raw local commits before dirty-state collection so the
     # staged changes enter the ordinary obligation and declaration path.
     # Never absorbs at execution time; there, only the backstop applies.
-    absorbed = absorb_raw_local_commits(resolve_finalizer_project_dir(), root)
+    absorbed = absorb_raw_local_commits(project_dir, root)
     dirty_state = _collect_dirty_state(root)
     # This reader is deliberately lock-free: publication already holds the
     # declaration lock, and taking the handoff lock here would reverse the

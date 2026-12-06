@@ -333,12 +333,47 @@ def test_foreign_linked_form_trailer_is_not_raw(
     assert unrecorded_local_commits(artifacts_dir) == ()
 
 
-def test_sase_type_without_agent_is_not_raw(
+def test_sase_type_without_agent_is_raw_during_agent_run(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("SASE_AGENT_NAME", "current-agent")
     monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(tmp_path / "agent-meta"))
+    repo = init_repo(tmp_path / "main")
+    artifacts_dir = tmp_path / "artifacts"
+    write_baseline(
+        artifacts_dir,
+        [
+            baseline_record(
+                repo_id="main",
+                repo=repo,
+                kind="main",
+                name="main",
+                scope="run_start",
+                head=repo_head(repo),
+            ),
+        ],
+    )
+
+    sha = commit_file(
+        repo,
+        "memory.txt",
+        "memory\n",
+        "chore: initialize sase memory\n\nSASE_TYPE=memory",
+    )
+
+    findings = unrecorded_local_commits(artifacts_dir)
+    assert len(findings) == 1
+    assert [commit.sha for commit in findings[0].commits] == [sha]
+
+
+def test_sase_type_without_agent_is_not_raw_outside_agent_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("SASE_AGENT_NAME", raising=False)
+    monkeypatch.delenv("SASE_AGENT", raising=False)
+    monkeypatch.delenv("SASE_ARTIFACTS_DIR", raising=False)
     repo = init_repo(tmp_path / "main")
     artifacts_dir = tmp_path / "artifacts"
     write_baseline(
@@ -399,9 +434,11 @@ def test_foreign_memory_tool_commits_in_sibling_do_not_fail_backstop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from sase.finalizers.commit_validation import raise_if_unpublished_local_commits
+    from sase.llm_provider.commit_finalizer_raw_commits import absorb_raw_local_commits
     from sase.llm_provider.types import InvokeResult
 
     monkeypatch.setenv("SASE_AGENT_NAME", "sase-1li.3--1")
+    monkeypatch.setenv("SASE_AGENT_TIMESTAMP", "run-1")
     monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(tmp_path / "agent-meta"))
     sibling = init_repo(tmp_path / "chezmoi")
     artifacts_dir = tmp_path / "artifacts"
@@ -427,7 +464,10 @@ def test_foreign_memory_tool_commits_in_sibling_do_not_fail_backstop(
             "chore: initialize sase memory\n\nSASE_TYPE=memory",
         )
 
-    assert unrecorded_local_commits(artifacts_dir) == ()
+    findings = unrecorded_local_commits(artifacts_dir)
+    assert len(findings) == 1
+    assert len(findings[0].commits) == 3
+    assert absorb_raw_local_commits(str(tmp_path), artifacts_dir)
     assert (
         raise_if_unpublished_local_commits(
             artifacts_dir,

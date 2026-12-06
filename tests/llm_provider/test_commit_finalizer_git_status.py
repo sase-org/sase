@@ -10,6 +10,7 @@ import pytest
 from sase.llm_provider.commit_finalizer_git_status import (
     git_changed_files,
     git_status_records,
+    scan_unpushed_commits,
     split_pre_existing_changed_files,
 )
 
@@ -100,3 +101,52 @@ def test_split_pre_existing_matches_untracked_directory_listing(
     )
     assert still == []
     assert pre_existing == [".sase-v2-stage-abc/payload.json"]
+
+
+def _init_repo(path: Path) -> Path:
+    path.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=path, check=True)
+    subprocess.run(
+        ["git", "config", "user.email", "sase-test@example.invalid"],
+        cwd=path,
+        check=True,
+    )
+    subprocess.run(
+        ["git", "config", "user.name", "SASE Test"],
+        cwd=path,
+        check=True,
+    )
+    (path / "README").write_text("init\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README"], cwd=path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "initial"], cwd=path, check=True)
+    return path
+
+
+def test_scan_unpushed_commits_distinguishes_missing_remote(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path / "repo")
+    (repo / "local.txt").write_text("local\n", encoding="utf-8")
+    subprocess.run(["git", "add", "local.txt"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "local only"], cwd=repo, check=True)
+
+    scan = scan_unpushed_commits(str(repo), fetch=False)
+    assert scan.remote_missing
+    assert scan.records == ()
+
+
+def test_scan_unpushed_commits_reports_ahead_when_remote_exists(
+    tmp_path: Path,
+) -> None:
+    repo = _init_repo(tmp_path / "repo")
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "--bare", "-q", str(remote)], check=True)
+    subprocess.run(
+        ["git", "remote", "add", "origin", str(remote)], cwd=repo, check=True
+    )
+    subprocess.run(["git", "push", "-q", "-u", "origin", "HEAD"], cwd=repo, check=True)
+    (repo / "ahead.txt").write_text("ahead\n", encoding="utf-8")
+    subprocess.run(["git", "add", "ahead.txt"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "ahead"], cwd=repo, check=True)
+
+    scan = scan_unpushed_commits(str(repo), fetch=False)
+    assert not scan.remote_missing
+    assert len(scan.records) == 1

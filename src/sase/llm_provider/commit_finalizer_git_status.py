@@ -367,22 +367,45 @@ def _git_remote_tracking_ref(repo_dir: str) -> str | None:
     return None
 
 
-def git_unpushed_commit_records(
-    repo_dir: str, *, fetch: bool = True
-) -> tuple[tuple[str, str, str], ...]:
-    """Return ``(sha, tree, message)`` for commits in ``remote..HEAD``.
+@dataclass(frozen=True)
+class UnpushedCommitScan:
+    """Unpushed commits plus whether a remote tracking ref resolved.
+
+    ``records == ()`` is ambiguous on its own: it can mean HEAD is not
+    ahead, or that no remote baseline exists to compare against. Check
+    :attr:`remote_missing` to tell those apart.
+    """
+
+    records: tuple[tuple[str, str, str], ...]
+    remote_tracking_ref: str | None
+
+    @property
+    def remote_missing(self) -> bool:
+        return self.remote_tracking_ref is None
+
+
+def git_remote_tracking_ref(repo_dir: str) -> str | None:
+    """Public alias for :func:`_git_remote_tracking_ref`."""
+
+    return _git_remote_tracking_ref(repo_dir)
+
+
+def scan_unpushed_commits(repo_dir: str, *, fetch: bool = True) -> UnpushedCommitScan:
+    """Scan commits in ``remote..HEAD``, distinguishing a missing remote.
 
     Fetches ``origin`` first when *fetch* is true (best-effort), then
-    compares against the upstream or remote default branch. Returns ``()``
-    when there is no remote to compare against or HEAD is not ahead.
+    compares against the upstream or remote default branch.
     """
 
     if fetch:
         _git_fetch_origin(repo_dir)
     ref = _git_remote_tracking_ref(repo_dir)
     if ref is None:
-        return ()
-    return git_log_commit_records(repo_dir, f"{ref}..HEAD")
+        return UnpushedCommitScan(records=(), remote_tracking_ref=None)
+    return UnpushedCommitScan(
+        records=git_log_commit_records(repo_dir, f"{ref}..HEAD"),
+        remote_tracking_ref=ref,
+    )
 
 
 def git_log_commit_records(

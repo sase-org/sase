@@ -224,7 +224,7 @@ def test_absorb_rejects_filtered_commit_inside_raw_suffix(
     assert all(sha in diagnostic.message for sha in raw_shas)
 
 
-def test_absorb_rejects_exempted_tool_commit_inside_raw_suffix(
+def test_absorb_includes_type_only_tool_commit_inside_raw_suffix(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -247,20 +247,21 @@ def test_absorb_rejects_exempted_tool_commit_inside_raw_suffix(
         ],
     )
     first = commit_file(repo, "raw-one.txt", "one\n", "first raw commit")
-    commit_file(
+    tool = commit_file(
         repo,
         "memory.txt",
         "memory\n",
         "chore: initialize sase memory\n\nSASE_TYPE=memory",
     )
     second = commit_file(repo, "raw-two.txt", "two\n", "second raw commit")
-    tip_state = repo_state(repo)
 
     findings = unrecorded_local_commits(artifacts_dir)
     assert len(findings) == 1
-    assert [commit.sha for commit in findings[0].commits] == [first, second]
-    assert absorb_raw_local_commits(str(tmp_path), artifacts_dir) == ()
-    assert repo_state(repo) == tip_state
+    assert [commit.sha for commit in findings[0].commits] == [first, tool, second]
+    absorbed = absorb_raw_local_commits(str(tmp_path), artifacts_dir)
+    assert len(absorbed) == 1
+    assert absorbed[0].reset_target == baseline
+    assert repo_head(repo) == baseline
 
 
 @pytest.mark.parametrize("preceding", ["foreign", "host", "remote"])

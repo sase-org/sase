@@ -40,9 +40,13 @@ from sase.llm_provider.commit_finalizer_artifacts import artifact_root
 from sase.llm_provider.commit_finalizer_git import git_changed_files
 from sase.llm_provider.commit_finalizer_git_status import (
     git_head_commit_id,
-    git_unpushed_commit_records,
+    scan_unpushed_commits,
 )
 from sase.llm_provider.commit_finalizer_prompting import append_response, merge_usage
+from sase.llm_provider.commit_finalizer_remote_baseline import (
+    RemoteBaselineMissing,
+    ensure_managed_remote_baseline,
+)
 from sase.llm_provider.commit_finalizer_types import DirtyRepo
 from sase.llm_provider.types import InvokeResult, LLMInvocationOptions, ModelTier
 from sase.workflows.commit.workflow_types import EXIT_CODE_CONFLICT
@@ -58,9 +62,13 @@ _CHECKPOINT_FILENAME = "commit_state.json"
 
 def _default_unpushed_records(repo_path: str) -> tuple[tuple[str, str, str], ...]:
     try:
-        return git_unpushed_commit_records(repo_path, fetch=True)
+        ensure_managed_remote_baseline(repo_path)
+        scan = scan_unpushed_commits(repo_path, fetch=True)
+    except RemoteBaselineMissing:
+        raise
     except Exception:
         return ()
+    return scan.records
 
 
 def _run_owned_checkpoint_path(artifacts_dir: str | None) -> Path | None:
@@ -253,6 +261,8 @@ def _safe_unpushed_records(
 ) -> tuple[tuple[str, str, str], ...]:
     try:
         records = git_unpushed_records_fn(repo_path)
+    except RemoteBaselineMissing:
+        raise
     except Exception:
         return ()
     return records or ()
@@ -303,7 +313,10 @@ def _repo_is_settled_after_repair(
         repo, provider=provider, git_changed_files_fn=git_changed_files_fn
     ):
         return False
-    return not _safe_unpushed_records(repo.path, git_unpushed_records_fn)
+    try:
+        return not _safe_unpushed_records(repo.path, git_unpushed_records_fn)
+    except RemoteBaselineMissing:
+        return False
 
 
 def _verify_settled_or_raise(
@@ -339,7 +352,21 @@ def _verify_settled_or_raise(
             invoke_result=invoke_result,
             resolved_without_commit=True,
         )
-    unpushed = _safe_unpushed_records(repo.path, git_unpushed_records_fn)
+    try:
+        unpushed = _safe_unpushed_records(repo.path, git_unpushed_records_fn)
+    except RemoteBaselineMissing as exc:
+        message_text = f"remote baseline missing for managed checkout {exc.repo_path}"
+        raise BuiltinCommitFinalizerError(
+            message_text,
+            result=failed_result(
+                instance_id,
+                "remote_baseline_missing",
+                message_text,
+                attempts=attempts,
+                evidence=evidence,
+            ),
+            invoke_result=invoke_result,
+        ) from exc
     clean = _repo_is_clean_after_repair(
         repo, provider=provider, git_changed_files_fn=git_changed_files_fn
     )

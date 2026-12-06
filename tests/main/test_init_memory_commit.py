@@ -690,3 +690,69 @@ def test_init_memory_failing_before_hook_aborts_project_deploy(
         "rev-parse",
         "status",
     ]
+
+
+def test_agent_memory_init_defers_project_commit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    project_root, _home_root, _config_dir = _prepare_project(tmp_path, monkeypatch)
+    git_calls = _install_successful_git(monkeypatch, project_root)
+    monkeypatch.setattr(_init_memory_apply, "run_before_commit_hook", lambda cwd: True)
+    monkeypatch.setenv("SASE_AGENT_NAME", "sase-1wq.4")
+
+    assert run_handler(no_commit=False) == 0
+
+    assert (project_root / "sase" / "memory" / "sase.md").is_file()
+    assert not any("commit" in cmd for cmd in git_calls)
+    assert not any("push" in cmd for cmd in git_calls)
+    captured = capsys.readouterr()
+    assert "leaving the project repo uncommitted" in captured.out
+    assert "host commit finalizer will commit the regenerated files" in captured.out
+
+
+def test_agent_memory_init_ignores_message_flag(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    project_root, _home_root, _config_dir = _prepare_project(tmp_path, monkeypatch)
+    git_calls = _install_successful_git(monkeypatch, project_root)
+    monkeypatch.setattr(_init_memory_apply, "run_before_commit_hook", lambda cwd: True)
+    monkeypatch.setenv("SASE_AGENT_NAME", "sase-1wq.4")
+
+    assert run_handler(no_commit=False, message="docs(memory): fold") == 0
+
+    assert not any("commit" in cmd for cmd in git_calls)
+    captured = capsys.readouterr()
+    assert "--message is ignored in an agent run" in captured.out
+
+
+def test_agent_memory_init_non_tty_dirty_does_not_ask_for_message(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    project_root, _home_root, _config_dir = _prepare_project(tmp_path, monkeypatch)
+    write(
+        project_root / "sase" / "memory" / "obsidian.md",
+        short_note("# Obsidian\n\nObsidian vault workflow."),
+    )
+    git_calls = _install_successful_git(
+        monkeypatch,
+        project_root,
+        status_stdout=b" M sase/memory/obsidian.md\0",
+    )
+    monkeypatch.setattr(_init_memory_apply, "run_before_commit_hook", lambda cwd: True)
+    monkeypatch.setattr(_init_memory_apply, "_stdin_is_tty", lambda: False)
+    monkeypatch.setenv("SASE_AGENT_NAME", "sase-1wq.4")
+
+    assert run_handler(no_commit=False) == 0
+
+    assert not any("commit" in cmd for cmd in git_calls)
+    captured = capsys.readouterr()
+    combined = captured.out + captured.err
+    assert "--message" not in combined or "ignored" in combined
+    assert "Re-run with --message" not in combined
+    assert "host commit finalizer will commit the regenerated files" in combined

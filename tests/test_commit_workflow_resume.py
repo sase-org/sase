@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -186,6 +187,54 @@ def test_resume_no_commit_dispatched_dirty_repo_fails_and_deletes_checkpoint(
     provider.finalize_commit.assert_not_called()
     assert "Re-run `sase stitch create` from scratch" in capsys.readouterr().out
     assert not (artifacts_dir / "commit_state.json").exists()
+
+
+def _write_managed_marker(checkout: Path) -> None:
+    primary = checkout / "primary"
+    primary.mkdir(parents=True, exist_ok=True)
+    marker_dir = checkout / ".sase"
+    marker_dir.mkdir(parents=True, exist_ok=True)
+    (marker_dir / "checkout.json").write_text(
+        json.dumps(
+            {
+                "project_name": "demo",
+                "project_key": "demo",
+                "workspace_num": 2,
+                "primary_workspace_dir": str(primary),
+                "registry_path": str(primary / "missing-registry.json"),
+                "schema_version": 1,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+@patch(PROVIDER_TARGET)
+def test_resume_managed_checkout_without_remote_fails_closed(
+    mock_get: MagicMock,
+    artifacts_dir: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    provider = make_resume_provider(head_subject="feat: unrelated")
+    mock_get.return_value = provider
+    _write_managed_marker(tmp_path)
+
+    save_resume_checkpoint(
+        cwd=str(tmp_path),
+        payload={"message": "fix: original"},
+        no_commit_dispatched=True,
+    )
+
+    with patch(
+        "sase.workflows.commit.workflow_resume.git_changed_files",
+        return_value=[],
+    ):
+        assert CommitWorkflow.resume() == RunResult.FAILED
+
+    provider.finalize_commit.assert_not_called()
+    assert "no remote baseline" in capsys.readouterr().out.replace("\n", "")
+    assert (artifacts_dir / "commit_state.json").exists()
 
 
 @patch(PROVIDER_TARGET)

@@ -11,6 +11,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.text import Text
 
+from sase.agent.identity import agent_marker_present
 from sase.git_lock_retry import run_with_git_lock_retry
 from sase.main._init_chezmoi_deploy import skip_pull_push_without_upstream
 from sase.memory.paths import CANONICAL_MEMORY_RELATIVE_ROOT, memory_write_root
@@ -129,13 +130,21 @@ def _resolve_fold_commit_message(
     raw_subject = message
     if raw_subject is None:
         if not stdin_is_tty():
-            print(
-                f"{COMMAND_LABEL}: source or memory files have uncommitted changes "
-                "to fold into the commit, but no commit message was provided and stdin is "
-                'not a TTY. Re-run with --message "<subject>", or --no-commit '
-                "to skip committing.",
-                file=sys.stderr,
-            )
+            if agent_marker_present():
+                print(
+                    f"{COMMAND_LABEL}: source or memory files have uncommitted "
+                    "changes to fold, but this is an agent run; the host "
+                    "commit finalizer will commit the regenerated files.",
+                    file=sys.stderr,
+                )
+            else:
+                print(
+                    f"{COMMAND_LABEL}: source or memory files have uncommitted "
+                    "changes to fold into the commit, but no commit message was "
+                    "provided and stdin is not a TTY. Re-run with --message "
+                    '"<subject>", or --no-commit to skip committing.',
+                    file=sys.stderr,
+                )
             return None
         _print_fold_prompt(fold_dirty)
         try:
@@ -223,6 +232,8 @@ def deploy_to_project_repo(
     """Commit and push generated project memory files."""
     owned_paths = tuple(owned_paths)
     if no_commit:
+        return 0
+    if _defer_project_commit_in_agent_run(message):
         return 0
 
     if git_state is None:
@@ -330,10 +341,10 @@ def deploy_to_project_repo(
         return 1
 
     print(f"Committing in {git_root}...")
-    from sase.workflows.commit.runtime_tags import apply_auto_commit_type_tag
+    from sase.workflows.commit.runtime_tags import apply_auto_commit_tags_with_runtime
 
     commit_message = (
-        apply_auto_commit_type_tag(PROJECT_COMMIT_MESSAGE, "memory")
+        apply_auto_commit_tags_with_runtime(PROJECT_COMMIT_MESSAGE, "memory")
         if fold_commit_message is None
         else fold_commit_message
     )
@@ -368,3 +379,21 @@ def deploy_to_project_repo(
         print(f"  {tail.splitlines()[-1]}")
 
     return 0
+
+
+def _defer_project_commit_in_agent_run(message: str | None) -> bool:
+    """Skip project commit/push inside an agent run (memory_init_in_agent=defer)."""
+
+    if not agent_marker_present():
+        return False
+    if message is not None:
+        print(
+            f"{COMMAND_LABEL}: --message is ignored in an agent run; "
+            "the host commit finalizer will commit the regenerated files."
+        )
+    else:
+        print(
+            f"{COMMAND_LABEL}: leaving the project repo uncommitted; "
+            "the host commit finalizer will commit the regenerated files."
+        )
+    return True

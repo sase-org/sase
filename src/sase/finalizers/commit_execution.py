@@ -54,6 +54,7 @@ from sase.finalizers.commit_types import (
 from sase.finalizers.commit_unpushed_resume import resume_unpushed_already_clean_repos
 from sase.finalizers.commit_validation import (
     protected_baseline_record,
+    raise_if_remote_baseline_missing,
     raise_if_unpublished_local_commits,
     raise_if_unpublished_machine_state,
     reject_discarded_dirty_work,
@@ -115,6 +116,12 @@ def execute_commit_finalizer(
 
     artifacts = artifact_root(context.artifacts_dir)
     project_dir = resolve_finalizer_project_dir()
+    raise_if_remote_baseline_missing(
+        project_dir,
+        artifacts,
+        instance_id=instance.instance_id,
+        invoke_result=invoke_result,
+    )
     # Snapshot the ledger and dirty worktree before machine-owned
     # reconciliation so auto-commits can prove accepted repos without making
     # the declaration look stale. Stitch checks use a later snapshot so they

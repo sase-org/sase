@@ -150,7 +150,7 @@ def _deploy_to_project_repo(
         message=message,
         owned_paths=owned_paths,
     )
-    if exit_code != 0 or no_commit:
+    if exit_code != 0 or no_commit or agent_marker_present():
         return exit_code
     try:
         from sase.main.init_memory.tracking import verify_publish_guard_for_root

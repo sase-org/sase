@@ -208,6 +208,14 @@ def _render_main_details(changed_files: list[str], instruction: str) -> str:
 
 
 def _build_commit_details(project_dir: str) -> tuple[bool, list[str], str, str]:
+    try:
+        from sase.llm_provider.commit_finalizer_remote_baseline import (
+            restore_managed_origin_best_effort,
+        )
+
+        restore_managed_origin_best_effort(project_dir)
+    except Exception:
+        pass
     has_changes, changed_files, instruction, details = build_commit_details(project_dir)
     if not has_changes:
         return (False, [], "", "")

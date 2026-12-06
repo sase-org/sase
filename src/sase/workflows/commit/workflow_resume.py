@@ -7,8 +7,13 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
 from sase.llm_provider.commit_finalizer_git_status import (
+    UnpushedCommitScan,
     git_changed_files,
-    git_unpushed_commit_records,
+    scan_unpushed_commits,
+)
+from sase.llm_provider.commit_finalizer_remote_baseline import (
+    RemoteBaselineMissing,
+    ensure_managed_remote_baseline,
 )
 from sase.output import print_status
 from sase.telemetry.metrics import VCS_OPERATIONS
@@ -82,7 +87,19 @@ def resume_commit_workflow(
     if cp.no_commit_dispatched or subject_mismatch:
         dirty_paths = git_changed_files(cp.cwd)
         if cp.no_commit_dispatched or not dirty_paths:
-            unpushed = _unpushed_records_for_resume(cp.cwd)
+            try:
+                unpushed = _unpushed_records_after_managed_baseline(cp.cwd)
+            except RemoteBaselineMissing:
+                print_status(
+                    f"Cannot resume commit: no remote baseline for {cp.cwd}",
+                    "error",
+                )
+                VCS_OPERATIONS.labels(
+                    provider=provider_name,
+                    operation="commit_resume",
+                    status="failed",
+                ).inc()
+                return RunResult.FAILED
             if unpushed:
                 adopt = _adopt_unpushed_head_if_owned(
                     cp, provider, provider_name, unpushed
@@ -275,15 +292,31 @@ def _normalize_checkpoint_bead_action(
     return True
 
 
-def _unpushed_records_for_resume(
-    cwd: str, *, fetch: bool = True
-) -> tuple[tuple[str, str, str], ...]:
-    """Fetch and list unpushed commits; never raises, ``()`` means not ahead."""
+def _unpushed_scan_for_resume(cwd: str, *, fetch: bool = True) -> UnpushedCommitScan:
+    """Fetch and list unpushed commits; never raises.
+
+    ``remote_missing`` is distinct from an empty ahead-set so a lost origin
+    cannot look like "already upstream".
+    """
 
     try:
-        return git_unpushed_commit_records(cwd, fetch=fetch)
+        return scan_unpushed_commits(cwd, fetch=fetch)
     except Exception:
-        return ()
+        return UnpushedCommitScan(records=(), remote_tracking_ref=None)
+
+
+def _unpushed_records_after_managed_baseline(
+    cwd: str, *, fetch: bool = True
+) -> tuple[tuple[str, str, str], ...]:
+    """Return ahead-of-upstream records after restoring a managed origin.
+
+    A managed checkout that still has no tracking ref raises
+    :class:`RemoteBaselineMissing`. Unmanaged checkouts with no remote are
+    not ahead of anything, so the result is empty.
+    """
+
+    ensure_managed_remote_baseline(cwd)
+    return _unpushed_scan_for_resume(cwd, fetch=fetch).records
 
 
 def _tags_contain(
@@ -381,7 +414,20 @@ def _adopt_unpushed_head_if_owned(
     restamp_failure = _restamp_missing_footer_tags(provider, cp, provider_name)
     if restamp_failure is not None:
         return None
-    refreshed = _unpushed_records_for_resume(cp.cwd, fetch=False)
+    try:
+        refreshed = _unpushed_records_after_managed_baseline(cp.cwd, fetch=False)
+    except RemoteBaselineMissing:
+        print_status(
+            f"HEAD was re-stamped but no remote baseline remains for {cp.cwd}. "
+            "Resolve manually.",
+            "error",
+        )
+        VCS_OPERATIONS.labels(
+            provider=provider_name,
+            operation="commit_resume",
+            status="failed",
+        ).inc()
+        return False
     if not refreshed:
         print_status(
             "HEAD was re-stamped but no unpushed commits remain. Resolve manually "

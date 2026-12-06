@@ -43,6 +43,11 @@ from sase.llm_provider.commit_finalizer_raw_commits import (
     RawCommitRepo,
     unrecorded_local_commits,
 )
+from sase.llm_provider.commit_finalizer_remote_baseline import (
+    RemoteBaselineMissing,
+    ensure_managed_remote_baseline,
+    in_scope_repo_paths,
+)
 from sase.llm_provider.commit_finalizer_types import DirtyRepo, DirtyState
 from sase.llm_provider.types import InvokeResult
 
@@ -84,6 +89,43 @@ def raise_if_unpublished_machine_state(
         result=result,
         invoke_result=invoke_result,
     )
+
+
+def raise_if_remote_baseline_missing(
+    project_dir: str,
+    artifacts: Path | None,
+    *,
+    instance_id: str,
+    invoke_result: InvokeResult,
+    attempts: Sequence[FinalizerAttemptWire] = (),
+    evidence: Sequence[FinalizerOutcomeEvidenceWire] = (),
+) -> None:
+    """Fail when a managed checkout still has no remote tracking ref.
+
+    Restores a missing origin first. If the tracking ref still does not
+    resolve, the commit instance fails with ``remote_baseline_missing``
+    instead of treating "no remote" as "nothing to push".
+    """
+
+    for path in in_scope_repo_paths(project_dir, artifacts):
+        try:
+            ensure_managed_remote_baseline(path)
+        except RemoteBaselineMissing as exc:
+            message_text = (
+                f"remote baseline missing for managed checkout {exc.repo_path}"
+            )
+            result = _failed_result(
+                instance_id,
+                "remote_baseline_missing",
+                message_text,
+                attempts=attempts,
+                evidence=evidence,
+            )
+            raise BuiltinCommitFinalizerError(
+                message_text,
+                result=result,
+                invoke_result=invoke_result,
+            ) from exc
 
 
 def raise_if_unpublished_local_commits(

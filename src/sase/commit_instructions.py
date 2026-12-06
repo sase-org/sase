@@ -8,7 +8,7 @@ from pathlib import Path
 from collections.abc import Callable
 
 from sase.diff_paths import changed_files_from_diff
-from sase.vcs_provider import get_vcs_provider
+from sase.vcs_provider import VCSProvider, get_vcs_provider
 from sase.vcs_provider._registry import detect_vcs
 
 ChangedFilesFn = Callable[[str], tuple[bool, list[str]]]
@@ -180,7 +180,12 @@ def _resolve_commit_skill_name(project_dir: str) -> str:
 
     provider = os.environ.get("SASE_VCS_PROVIDER")
     if not provider or provider == "auto":
-        provider = detect_vcs(project_dir)
+        try:
+            provider = detect_vcs(project_dir)
+        except Exception:
+            # Origin-less checkouts still have dirty files; default to git
+            # so the dirty scan does not abort after porcelain listing.
+            provider = "git"
     provider_token = _normalize_provider_token(provider)
     return f"/sase_{provider_token}_commit"
 
@@ -189,7 +194,10 @@ def _get_changed_files_for_commit(project_dir: str) -> tuple[bool, list[str]]:
     try:
         provider = get_vcs_provider(project_dir)
     except Exception:
-        return (False, [])
+        restored = _provider_after_origin_restore(project_dir)
+        if restored is None:
+            return _porcelain_changed_files(project_dir)
+        provider = restored
 
     diff_text: str | None = None
     try:
@@ -217,3 +225,32 @@ def _get_changed_files_for_commit(project_dir: str) -> tuple[bool, list[str]]:
         pass
 
     return (False, [])
+
+
+def _provider_after_origin_restore(project_dir: str) -> VCSProvider | None:
+    """Retry VCS provider resolution after restoring a managed origin."""
+
+    try:
+        from sase.llm_provider.commit_finalizer_remote_baseline import (
+            restore_managed_origin_best_effort,
+        )
+
+        restore_managed_origin_best_effort(project_dir)
+    except Exception:
+        return None
+    try:
+        return get_vcs_provider(project_dir)
+    except Exception:
+        return None
+
+
+def _porcelain_changed_files(project_dir: str) -> tuple[bool, list[str]]:
+    """List dirty paths without going through VCS provider resolution."""
+
+    try:
+        from sase.llm_provider.commit_finalizer_git_status import git_changed_files
+
+        files = git_changed_files(project_dir)
+    except Exception:
+        return (False, [])
+    return (bool(files), files)

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from sase.core.commit_subject_facade import parse_commit_subject
-from sase.workflows.commit.runtime_tags import apply_auto_commit_type_tag
+from sase.workflows.commit.runtime_tags import apply_auto_commit_tags_with_runtime
 
 from .constants import MEMORY_FOLD_DEFAULT_PREFIX
 
@@ -25,4 +25,4 @@ def _compose_fold_subject(
 
 def build_fold_commit_message(subject: str) -> str:
     """Return the full fold commit message with the memory provenance footer."""
-    return apply_auto_commit_type_tag(_compose_fold_subject(subject), "memory")
+    return apply_auto_commit_tags_with_runtime(_compose_fold_subject(subject), "memory")

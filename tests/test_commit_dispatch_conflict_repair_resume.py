@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+import json
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -143,6 +144,74 @@ def test_conflict_repair_resume_without_marker_fails_when_repo_unsettled(
         )
 
     assert exc_info.value.code == "missing_commit_result"
+
+
+def _write_managed_marker(checkout: Path) -> None:
+    primary = checkout.parent / "primary"
+    primary.mkdir(parents=True, exist_ok=True)
+    marker_dir = checkout / ".sase"
+    marker_dir.mkdir(parents=True, exist_ok=True)
+    (marker_dir / "checkout.json").write_text(
+        json.dumps(
+            {
+                "project_name": "demo",
+                "project_key": "demo",
+                "workspace_num": 2,
+                "primary_workspace_dir": str(primary),
+                "registry_path": str(primary / "missing-registry.json"),
+                "schema_version": 1,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_conflict_repair_resume_without_marker_fails_when_managed_remote_missing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_path = tmp_path / "repo"
+    repo_path.mkdir()
+    _write_managed_marker(repo_path)
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    dirty = _repo(repo_path, changed_files=("src/app.py",))
+    changed_files: list[str] = []
+    provider = MagicMock()
+    provider.invoke.return_value = InvokeResult(content="resolved")
+    provider.is_sync_in_progress.return_value = False
+    provider.get_conflicted_files.return_value = []
+    monkeypatch.setattr(
+        "sase.finalizers.commit_repair.git_changed_files",
+        lambda _path: list(changed_files),
+    )
+
+    def stitch_runner(
+        _repo_arg: DirtyRepo,
+        _message: str,
+        _excludes: Sequence[str],
+        _context_arg: FinalizerExecutionContext,
+    ) -> StitchCommandResult:
+        return StitchCommandResult(returncode=EXIT_CODE_CONFLICT)
+
+    def resume_runner(
+        _repo_arg: DirtyRepo,
+        _context_arg: FinalizerExecutionContext,
+    ) -> StitchCommandResult:
+        return StitchCommandResult(returncode=0, stdout="nothing to finish\n")
+
+    with pytest.raises(BuiltinCommitFinalizerError) as exc_info:
+        _dispatch(
+            repo=dirty,
+            artifacts=artifacts,
+            changed_files=changed_files,
+            stitch_runner=stitch_runner,
+            resume_runner=resume_runner,
+            provider=provider,
+        )
+
+    assert exc_info.value.code == "remote_baseline_missing"
+    assert str(repo_path) in str(exc_info.value)
 
 
 def test_conflict_repair_resume_without_marker_hands_off_new_repo(

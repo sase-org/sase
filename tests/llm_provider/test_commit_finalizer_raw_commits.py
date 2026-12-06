@@ -49,7 +49,8 @@ from ._commit_finalizer_raw_commits_detection_tests import (
     test_plain_raw_commit_still_counts,
     test_raw_commit_kinds_cover_opened_repo_kinds,
     test_remote_reachable_fast_forwards_since_baseline_are_ignored,
-    test_sase_type_without_agent_is_not_raw,
+    test_sase_type_without_agent_is_not_raw_outside_agent_run,
+    test_sase_type_without_agent_is_raw_during_agent_run,
     test_sdd_and_headless_baseline_records_are_skipped,
 )
 from ._commit_finalizer_raw_commits_absorb_tests import (
@@ -63,8 +64,8 @@ from ._commit_finalizer_raw_commits_absorb_tests import (
     test_backstop_raises_for_ineligible_opened_linked_repo,
 )
 from ._commit_finalizer_raw_commits_protected_tests import (
+    test_absorb_includes_type_only_tool_commit_inside_raw_suffix,
     test_absorb_preserves_commit_before_complete_raw_suffix,
-    test_absorb_rejects_exempted_tool_commit_inside_raw_suffix,
     test_absorb_rejects_filtered_commit_inside_raw_suffix,
     test_absorb_rejects_protected_path_restored_to_baseline_head,
     test_absorb_rejects_rename_of_a_protected_path,
@@ -92,8 +93,8 @@ __all__ = [
     "raise_if_unpublished_local_commits",
     "raw_commits",
     "subprocess",
+    "test_absorb_includes_type_only_tool_commit_inside_raw_suffix",
     "test_absorb_preserves_commit_before_complete_raw_suffix",
-    "test_absorb_rejects_exempted_tool_commit_inside_raw_suffix",
     "test_absorb_rejects_filtered_commit_inside_raw_suffix",
     "test_absorb_rejects_protected_path_restored_to_baseline_head",
     "test_absorb_rejects_rename_of_a_protected_path",
@@ -123,7 +124,8 @@ __all__ = [
     "test_plain_raw_commit_still_counts",
     "test_raw_commit_kinds_cover_opened_repo_kinds",
     "test_remote_reachable_fast_forwards_since_baseline_are_ignored",
-    "test_sase_type_without_agent_is_not_raw",
+    "test_sase_type_without_agent_is_not_raw_outside_agent_run",
+    "test_sase_type_without_agent_is_raw_during_agent_run",
     "test_sdd_and_headless_baseline_records_are_skipped",
     "unrecorded_local_commits",
 ]

@@ -19,8 +19,10 @@ concurrent agent's work, not this turn's raw commits: the discarded-work
 guard already exempts foreign-agent races in shared clones, and the detector
 agrees with it. An agent's own trailer in global form
 (``owner.machine.<name>``) or linked form (``[owner.machine.<name>][n]``)
-counts as own. A footer with a SASE ``TYPE`` tag and no ``AGENT`` tag is
-SASE tooling run outside any agent, so it is skipped. Commits with neither
+counts as own. A footer with a SASE ``TYPE`` tag and no ``AGENT`` tag is SASE tooling.
+During an agent run those commits (created after the run-start baseline)
+count as this turn's work so a memory-init fold cannot vanish from the
+push path. Outside an agent run they are skipped. Commits with neither
 tag still count, since that is what raw ``git commit`` produces.
 
 Only ``main``, ``sibling``, opened ``linked``, and opened ``external`` repos
@@ -244,10 +246,12 @@ def _unrecorded_commits_for_repo(
 ) -> tuple[_RawCommit, ...]:
     """List local-only commits newer than *baseline_head*, oldest first.
 
-    Skips commits attributed to a foreign agent and SASE tool commits that
-    carry a ``TYPE`` tag with no ``AGENT`` tag. Only unattributed raw
-    commits and commits trailered with this agent's own name can be this
-    turn's raw work.
+    Skips commits attributed to a foreign agent. SASE tool commits that
+    carry a ``TYPE`` tag with no ``AGENT`` tag count as this turn's work
+    during an agent run (they were created by tooling invoked from this
+    run) and are skipped only when no agent identity is present. Only
+    unattributed raw commits, this-run SASE tooling commits, and commits
+    trailered with this agent's own name can be this turn's raw work.
     """
 
     try:
@@ -312,12 +316,13 @@ def _is_foreign_agent_commit(message: str, current_agent: str | None) -> bool:
     A missing or empty ``AGENT`` trailer is unattributed. Raw ``git commit``
     outside the host path carries no trailer, so unattributed commits with
     no SASE ``TYPE`` tag always count. A footer with a ``TYPE`` tag and no
-    ``AGENT`` tag is SASE tooling run outside any agent and is skipped. A
-    trailer naming this agent, including global
-    (``owner.machine.<name>``) and linked (``[owner.machine.<name>][n]``)
-    forms, counts as own. Anything else names a concurrent agent whose race
-    the discarded-work guard already exempts. Never raises: an unreadable
-    trailer fails closed to "not foreign".
+    ``AGENT`` tag is SASE tooling: during an agent run it counts as this
+    turn's work, and outside an agent run it is skipped. A trailer naming
+    this agent, including global (``owner.machine.<name>``) and linked
+    (``[owner.machine.<name>][n]``) forms, counts as own. Anything else
+    names a concurrent agent whose race the discarded-work guard already
+    exempts. Never raises: an unreadable trailer fails closed to "not
+    foreign".
     """
 
     try:
@@ -328,7 +333,9 @@ def _is_foreign_agent_commit(message: str, current_agent: str | None) -> bool:
         return False
     recorded = tags.get("AGENT")
     if not recorded:
-        return bool(tags.get("TYPE"))
+        if not tags.get("TYPE"):
+            return False
+        return current_agent is None
     if current_agent is None:
         return True
     return not agent_provenance_matches(recorded, current_agent)
