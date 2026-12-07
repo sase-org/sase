@@ -68,7 +68,7 @@ def prepare_from_primary_remote(
                 "operational lease preparation: preserving local commits before "
                 "forced checkout"
             ),
-            head_only=True,
+            require_git_repo=True,
         )
     except Exception as exc:
         raise OperationalLeaseError(

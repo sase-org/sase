@@ -75,6 +75,13 @@ def _recreate_linked_repo_clone(repo: Any, *, expected_remote_url: str | None) -
     untouched. Returns the re-materialized workspace directory.
     """
     from sase._linked_repo_workspaces import move_aside_for_background_delete
+    from sase.workspace_provider.snapshot import (
+        NestedPreservationError,
+        PreservationError,
+        format_preservation_locations,
+        preserve_nested_repositories,
+        snapshot_git_repo,
+    )
     from sase.workspace_provider.rescue import (
         preserve_local_commits,
         quarantine_directory,
@@ -126,6 +133,66 @@ def _recreate_linked_repo_clone(repo: Any, *, expected_remote_url: str | None) -
     if preserved is not None and preserved.bundle_path is not None:
         print(f"Verified local commit preservation: {preserved.bundle_path}")
     if not quarantined_checkout:
+        try:
+            snapshot = snapshot_git_repo(
+                workspace_dir,
+                workspace_dir=workspace_dir,
+                workspace_num=repo.workspace_num,
+                label=f"linked-{repo.name}",
+                reason=(
+                    "last-resort linked-repo re-creation: verified worktree "
+                    f"preservation for {repo.name!r}"
+                ),
+            )
+        except Exception as exc:
+            quarantined = quarantine_directory(
+                workspace_dir,
+                workspace_dir=workspace_dir,
+                workspace_num=repo.workspace_num,
+                label=f"linked-{repo.name}",
+                reason=(
+                    "linked repo worktree could not be snapshotted; preserving "
+                    "the complete clone instead of deleting it"
+                ),
+            )
+            if quarantined is None:
+                raise RuntimeError(
+                    "refusing to re-create linked repo clone without verified "
+                    f"worktree preservation ({workspace_dir}): {exc}"
+                ) from exc
+            location = quarantined.quarantined_path or quarantined.rescue_dir
+            print(
+                f"Preserved complete linked repo clone after snapshot failure: {location}"
+            )
+            quarantined_checkout = True
+        if snapshot is not None:
+            print(
+                f"Verified linked repo worktree preservation: {snapshot.manifest_path}"
+            )
+    if not quarantined_checkout:
+        try:
+            nested = preserve_nested_repositories(
+                workspace_dir,
+                workspace_dir=workspace_dir,
+                workspace_num=repo.workspace_num,
+                reason=(
+                    "last-resort linked-repo re-creation: nested repository "
+                    f"preservation for {repo.name!r}"
+                ),
+            )
+        except NestedPreservationError as exc:
+            locations = format_preservation_locations(exc.locations)
+            raise RuntimeError(
+                "refusing to re-create linked repo clone without complete verified "
+                f"nested preservation ({workspace_dir}): {exc}{locations}"
+            ) from exc
+        except PreservationError as exc:
+            raise RuntimeError(
+                "refusing to re-create linked repo clone without complete verified "
+                f"nested preservation ({workspace_dir}): {exc}"
+            ) from exc
+        if nested.locations:
+            print(f"Verified nested preservation: {', '.join(nested.locations)}")
         try:
             move_aside_for_background_delete(workspace_dir, tag="sase-reclone-trash")
         except OSError as exc:

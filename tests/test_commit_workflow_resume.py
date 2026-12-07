@@ -20,7 +20,7 @@ from tests._commit_workflow_resume_helpers import (
 )
 
 _ORIGIN_PREFLIGHT_TARGET = (
-    "sase.workflows.commit.workflow_resume.reconcile_managed_checkout_origin"
+    "sase.workflows.commit.workflow_resume.restore_managed_origin_best_effort"
 )
 
 

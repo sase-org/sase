@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -383,9 +384,157 @@ class TestWorkspacePreparationLocalCommitPreservation:
             workspace,
             "fetch",
             str(bundle),
-            "HEAD:refs/sase/rescued-preparation/head",
+            "refs/*:refs/sase/rescued-preparation/*",
         )
         _git(workspace, "cat-file", "-e", local_commit)
+
+    def test_detached_head_preserves_local_target_branch_before_provider_reset(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        home, _notified = _redirect_state(tmp_path, monkeypatch)
+        origin = tmp_path / "origin"
+        _init_origin(origin)
+        primary = _clone(origin, tmp_path / "primary")
+        workspace = _clone(primary, tmp_path / "primary_7")
+        (workspace / "local-target.txt").write_text(
+            "target branch work\n", encoding="utf-8"
+        )
+        _git(workspace, "add", "local-target.txt")
+        _git(workspace, "commit", "-q", "-m", "target branch local commit")
+        local_commit = _head(workspace)
+        _git(workspace, "checkout", "--detach", "origin/main")
+
+        class ResettingProvider:
+            def get_default_parent_revision(self, cwd: str) -> str:
+                return "origin/main"
+
+            def checkout(self, revision: str, cwd: str) -> tuple[bool, str | None]:
+                _git(Path(cwd), "checkout", "--force", "-B", "main", revision)
+                return True, None
+
+            def sync_workspace(self, cwd: str) -> tuple[bool, str | None]:
+                return True, None
+
+        monkeypatch.setattr(
+            "sase.workflows.commit_utils.run_sase_hg_clean",
+            lambda *_args, **_kwargs: (True, ""),
+        )
+        monkeypatch.setattr(
+            "sase.axe.runner_workspace_prepare.get_vcs_provider",
+            lambda _cwd: ResettingProvider(),
+        )
+
+        from sase.axe.runner_workspace import prepare_workspace
+
+        prepare_workspace(
+            str(workspace),
+            "detached-target-branch-preservation",
+            VCS_DEFAULT_REVISION,
+            workspace_num=7,
+        )
+
+        assert _head(workspace, "main") == _head(primary)
+        bundle = next(
+            path
+            for path in home.rglob("local-commits.bundle")
+            if local_commit in _bundle_shas(path)
+        )
+        fresh = _clone(origin, tmp_path / "target-branch-recovery")
+        _git(fresh, "fetch", str(bundle), "refs/*:refs/sase/rescued/target/*")
+        _git(fresh, "cat-file", "-e", local_commit)
+
+
+class TestLinkedRepoRecreateWorktreeProtection:
+    def test_dirty_clone_worktree_is_recoverable_after_recreation(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from sase.axe.run_agent_runner_setup_linked_repos import (
+            _recreate_linked_repo_clone,
+        )
+        from sase.workspace_provider.snapshot import restore_git_snapshot
+
+        home, _notified = _redirect_state(tmp_path, monkeypatch)
+        origin = tmp_path / "origin"
+        _init_origin(origin)
+        primary = _clone(origin, tmp_path / "primary")
+        checkout = tmp_path / "host_7" / "sase" / "repos" / "linked" / "core"
+        checkout.parent.mkdir(parents=True)
+        checkout = _clone(primary, checkout)
+        (checkout / "README.md").write_text("staged version\n", encoding="utf-8")
+        _git(checkout, "add", "README.md")
+        (checkout / "README.md").write_text("unstaged version\n", encoding="utf-8")
+        (checkout / "untracked.txt").write_text("untracked work\n", encoding="utf-8")
+
+        result = _recreate_linked_repo_clone(
+            SimpleNamespace(
+                workspace_dir=str(checkout),
+                workspace_num=7,
+                name="core",
+                primary_dir=str(primary),
+            ),
+            expected_remote_url=None,
+        )
+
+        assert result == str(checkout)
+        assert _head(checkout) == _head(primary)
+        manifest = next(home.rglob("manifest.json"))
+        restored = tmp_path / "restored-linked"
+        restored.mkdir()
+        restore_git_snapshot(manifest, restored)
+        assert (restored / "README.md").read_text(encoding="utf-8") == (
+            "unstaged version\n"
+        )
+        assert (restored / "untracked.txt").read_text(encoding="utf-8") == (
+            "untracked work\n"
+        )
+        assert (
+            "README.md"
+            in _git(restored, "diff", "--cached", "--name-only", "HEAD").stdout
+        )
+        assert "README.md" in _git(restored, "diff", "--name-only", "HEAD").stdout
+
+    def test_recreation_refuses_when_dirty_work_cannot_be_protected(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from sase.axe.run_agent_runner_setup_linked_repos import (
+            _recreate_linked_repo_clone,
+        )
+        from sase.workspace_provider._snapshot_model import PreservationError
+
+        _redirect_state(tmp_path, monkeypatch)
+        origin = tmp_path / "origin"
+        _init_origin(origin)
+        primary = _clone(origin, tmp_path / "primary")
+        checkout = tmp_path / "host_7" / "sase" / "repos" / "linked" / "core"
+        checkout.parent.mkdir(parents=True)
+        checkout = _clone(primary, checkout)
+        (checkout / "README.md").write_text("dirty work\n", encoding="utf-8")
+        monkeypatch.setattr(
+            "sase.workspace_provider.snapshot.snapshot_git_repo",
+            lambda *_args, **_kwargs: (_ for _ in ()).throw(
+                PreservationError("injected snapshot failure")
+            ),
+        )
+        monkeypatch.setattr(
+            "sase.workspace_provider.rescue.quarantine_directory",
+            lambda *_args, **_kwargs: None,
+        )
+
+        with pytest.raises(
+            RuntimeError, match="refusing to re-create linked repo clone"
+        ):
+            _recreate_linked_repo_clone(
+                SimpleNamespace(
+                    workspace_dir=str(checkout),
+                    workspace_num=7,
+                    name="core",
+                    primary_dir=str(primary),
+                ),
+                expected_remote_url=None,
+            )
+
+        assert checkout.is_dir()
+        assert (checkout / "README.md").read_text(encoding="utf-8") == "dirty work\n"
 
     def test_operational_lease_force_checkout_bundles_local_head(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -419,7 +568,7 @@ class TestWorkspacePreparationLocalCommitPreservation:
             workspace,
             "fetch",
             str(bundle),
-            "HEAD:refs/sase/rescued-lease/head",
+            "refs/*:refs/sase/rescued-lease/*",
         )
         _git(workspace, "cat-file", "-e", local_commit)
 
@@ -546,7 +695,7 @@ class TestRecreateEndToEnd:
             assert isinstance(fresh_sidecars, frozenset)
 
             entries = _rescue_entries(home)
-            assert len(entries) == 2
+            assert len(entries) >= 2
             assert len(notified) == len(entries)
             assert any(
                 old_branch_sha in _bundle_shas(entry / "local-commits.bundle")

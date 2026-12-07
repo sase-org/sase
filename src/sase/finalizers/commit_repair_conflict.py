@@ -60,9 +60,13 @@ _GitUnpushedRecords = Callable[[str], tuple[tuple[str, str, str], ...]]
 _CHECKPOINT_FILENAME = "commit_state.json"
 
 
-def _default_unpushed_records(repo_path: str) -> tuple[tuple[str, str, str], ...]:
+def _default_unpushed_records(
+    repo_path: str,
+    *,
+    artifacts: Path | None = None,
+) -> tuple[tuple[str, str, str], ...]:
     try:
-        ensure_managed_remote_baseline(repo_path)
+        ensure_managed_remote_baseline(repo_path, artifact_root=artifacts)
         scan = scan_unpushed_commits(repo_path, fetch=True)
     except RemoteBaselineMissing:
         raise
@@ -258,9 +262,14 @@ def resolve_commit_conflict(
 def _safe_unpushed_records(
     repo_path: str,
     git_unpushed_records_fn: _GitUnpushedRecords,
+    *,
+    artifacts: Path | None = None,
 ) -> tuple[tuple[str, str, str], ...]:
     try:
-        records = git_unpushed_records_fn(repo_path)
+        if git_unpushed_records_fn is _default_unpushed_records:
+            records = _default_unpushed_records(repo_path, artifacts=artifacts)
+        else:
+            records = git_unpushed_records_fn(repo_path)
     except RemoteBaselineMissing:
         raise
     except Exception:
@@ -308,13 +317,16 @@ def _repo_is_settled_after_repair(
     provider: Any,
     git_changed_files_fn: _GitChangedFiles = git_changed_files,
     git_unpushed_records_fn: _GitUnpushedRecords = _default_unpushed_records,
+    artifacts: Path | None = None,
 ) -> bool:
     if not _repo_is_clean_after_repair(
         repo, provider=provider, git_changed_files_fn=git_changed_files_fn
     ):
         return False
     try:
-        return not _safe_unpushed_records(repo.path, git_unpushed_records_fn)
+        return not _safe_unpushed_records(
+            repo.path, git_unpushed_records_fn, artifacts=artifacts
+        )
     except RemoteBaselineMissing:
         return False
 
@@ -337,6 +349,7 @@ def _verify_settled_or_raise(
         provider=provider,
         git_changed_files_fn=git_changed_files_fn,
         git_unpushed_records_fn=git_unpushed_records_fn,
+        artifacts=artifact_root(context.artifacts_dir),
     ):
         evidence.append(
             FinalizerOutcomeEvidenceWire(
@@ -353,7 +366,11 @@ def _verify_settled_or_raise(
             resolved_without_commit=True,
         )
     try:
-        unpushed = _safe_unpushed_records(repo.path, git_unpushed_records_fn)
+        unpushed = _safe_unpushed_records(
+            repo.path,
+            git_unpushed_records_fn,
+            artifacts=artifact_root(context.artifacts_dir),
+        )
     except RemoteBaselineMissing as exc:
         message_text = f"remote baseline missing for managed checkout {exc.repo_path}"
         raise BuiltinCommitFinalizerError(

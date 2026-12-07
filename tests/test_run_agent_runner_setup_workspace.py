@@ -38,8 +38,15 @@ def test_prepare_workspace_if_needed_invokes_strict_sdd_clone_after_clear() -> N
     ) -> None:
         calls.append(("clone", (workspace_dir, workspace_num, strict)))
 
-    def clear_workspace_repos(workspace_dir: str, workspace_num: int) -> None:
-        calls.append(("clear", (workspace_dir, workspace_num)))
+    def clear_workspace_repos(
+        workspace_dir: str,
+        workspace_num: int,
+        *,
+        nested_already_preserved: bool = False,
+    ) -> None:
+        calls.append(
+            ("clear", (workspace_dir, workspace_num, nested_already_preserved))
+        )
 
     with (
         patch(
@@ -67,7 +74,7 @@ def test_prepare_workspace_if_needed_invokes_strict_sdd_clone_after_clear() -> N
 
     assert calls == [
         ("prepare", ("/tmp/workspace", "feature", "main")),
-        ("clear", ("/tmp/workspace", 7)),
+        ("clear", ("/tmp/workspace", 7, True)),
         ("clone", ("/tmp/workspace", 7, True)),
     ]
 

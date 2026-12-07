@@ -109,7 +109,11 @@ def raise_if_remote_baseline_missing(
 
     for path in in_scope_repo_paths(project_dir, artifacts):
         try:
-            ensure_managed_remote_baseline(path)
+            ensure_managed_remote_baseline(
+                path,
+                project_dir=project_dir,
+                artifact_root=artifacts,
+            )
         except RemoteBaselineMissing as exc:
             message_text = (
                 f"remote baseline missing for managed checkout {exc.repo_path}"

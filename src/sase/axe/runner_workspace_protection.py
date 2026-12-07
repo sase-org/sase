@@ -280,7 +280,11 @@ def prepare_launch_workspace_repos(
             reason="launch-time eviction of linked or external repo clone",
         )
 
-    clear_workspace_repos(workspace_dir, workspace_num)
+    clear_workspace_repos(
+        workspace_dir,
+        workspace_num,
+        nested_already_preserved=workspace_num > 1,
+    )
 
     from sase.sdd._paths import get_primary_workspace_dir
     from sase.sdd._store_records import is_materialized_record, read_sdd_store_record

@@ -14,10 +14,10 @@ from sase.llm_provider.commit_finalizer_git_status import (
 from sase.llm_provider.commit_finalizer_remote_baseline import (
     RemoteBaselineMissing,
     ensure_managed_remote_baseline,
+    restore_managed_origin_best_effort,
 )
 from sase.output import print_status
 from sase.telemetry.metrics import VCS_OPERATIONS
-from sase.workspace_provider.utils import reconcile_managed_checkout_origin
 from sase.workflows.commit.checkpoint import (
     CommitCheckpoint,
     bind_checkpoint_persistence,
@@ -60,7 +60,7 @@ def resume_commit_workflow(
     wf._cl_name = cp.cl_name
     wf._project_file = cp.project_file
 
-    reconcile_managed_checkout_origin(cp.cwd)
+    restore_managed_origin_best_effort(cp.cwd)
     provider = get_vcs_provider(cp.cwd)
     provider_name = getattr(provider, "_provider_name", "unknown")
 

@@ -14,6 +14,8 @@ from tests._axe_runner_workspace_reclone_git import (
     TestRecreateEndToEnd,
     TestRecreateManagedWorkspaceRealGit,
     TestRecreatePreservationGuard,
+    TestLinkedRepoRecreateWorktreeProtection,
+    TestWorkspacePreparationLocalCommitPreservation,
 )
 from tests._axe_runner_workspace_reclone_setup import (
     TestLinkedRepoPrepareReclone,
@@ -29,6 +31,8 @@ __all__ = [
     "TestRecreateEndToEnd",
     "TestRecreateManagedWorkspaceRealGit",
     "TestRecreatePreservationGuard",
+    "TestLinkedRepoRecreateWorktreeProtection",
+    "TestWorkspacePreparationLocalCommitPreservation",
     "TestRecreateRefusesPrimary",
     "TestRetryPrepareWorkspaceReclone",
 ]

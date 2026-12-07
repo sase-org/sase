@@ -120,37 +120,6 @@ def preserve_local_commits(
         if not require_git_repo:
             return None
         raise RuntimeError(f"cannot bundle local commits from unreadable repo {root}")
-    head = run_git(root, "rev-parse", "--verify", "HEAD")
-    if head_only:
-        if head.returncode != 0:
-            # An unborn current branch has no commit to preserve. Other local
-            # refs are unaffected by the caller's forced checkout of HEAD.
-            return None
-        unpublished_head = run_git(root, "rev-list", "-1", "HEAD", "--not", "--remotes")
-        if unpublished_head.returncode == 0 and not unpublished_head.stdout.strip():
-            return None
-        needs_bundle = unpublished_head.returncode != 0 or bool(
-            unpublished_head.stdout.strip()
-        )
-        if not needs_bundle:
-            return None
-        try:
-            return _rescue_git_repo_body(
-                root,
-                workspace_dir=Path(workspace_dir),
-                workspace_num=workspace_num,
-                label=label,
-                reason=reason,
-                include_worktree=False,
-                strict_bundle=True,
-                head_only=True,
-            )
-        finally:
-            _delete_rescue_tmp_namespace(root)
-    stash_shas = _stash_shas(root)
-    collected = _collect_work_refs(root, head=head, stash_shas=stash_shas)
-    if not _anchors_need_bundle(root, collected.all_anchors()):
-        return None
     try:
         return _rescue_git_repo_body(
             root,
@@ -160,6 +129,7 @@ def preserve_local_commits(
             reason=reason,
             include_worktree=False,
             strict_bundle=True,
+            head_only=head_only,
         )
     finally:
         _delete_rescue_tmp_namespace(root)
@@ -200,17 +170,27 @@ def _rescue_git_repo_body(
     strict_bundle: bool = False,
     head_only: bool = False,
 ) -> RescueRecord | None:
-    head = run_git(repo_root, "rev-parse", "--verify", "HEAD")
-    branch = run_git(repo_root, "symbolic-ref", "-q", "--short", "HEAD")
-    upstream = run_git(repo_root, "rev-parse", "--verify", "@{upstream}")
-    status = run_git(repo_root, "status", "--porcelain")
-    stash_shas = _stash_shas(repo_root)
+    if strict_bundle:
+        head, branch, upstream, status, collected, needs_bundle, bundle_refs = (
+            _inspect_required_preservation_set(repo_root, head_only=head_only)
+        )
+        stash_shas = list(collected.stash_shas)
+    else:
+        head = run_git(repo_root, "rev-parse", "--verify", "HEAD")
+        branch = run_git(repo_root, "symbolic-ref", "-q", "--short", "HEAD")
+        upstream = run_git(repo_root, "rev-parse", "--verify", "@{upstream}")
+        status = run_git(repo_root, "status", "--porcelain")
+        stash_shas = _stash_shas(repo_root)
+        collected = _collect_work_refs(repo_root, head=head, stash_shas=stash_shas)
+        needs_bundle = False
+        bundle_refs = []
     has_worktree_changes = bool((status.stdout or "").strip()) or bool(stash_shas)
     if include_worktree is False:
         has_worktree_changes = False
 
-    collected = _collect_work_refs(repo_root, head=head, stash_shas=stash_shas)
-    if head_only:
+    if strict_bundle:
+        pass
+    elif head_only:
         unpublished_head = run_git(
             repo_root, "rev-list", "-1", "HEAD", "--not", "--remotes"
         )
@@ -236,12 +216,16 @@ def _rescue_git_repo_body(
     bundle_path: Path | None = None
     try:
         if needs_bundle:
-            if head_only:
-                bundle_refs = ["HEAD"]
-            else:
-                bundle_refs, _ = _prepare_bundle_refs(repo_root, collected)
+            if not strict_bundle:
+                if head_only:
+                    bundle_refs = ["HEAD"]
+                else:
+                    bundle_refs, _ = _prepare_bundle_refs(repo_root, collected)
             bundle_path = _write_bundle(
-                repo_root, rescue_dir, bundle_refs, strict=strict_bundle
+                repo_root,
+                rescue_dir,
+                bundle_refs,
+                strict=strict_bundle,
             )
             if strict_bundle and bundle_path is None:
                 raise RuntimeError(
@@ -316,6 +300,131 @@ def _rescue_git_repo_body(
         if strict_bundle:
             shutil.rmtree(rescue_dir, ignore_errors=True)
         raise
+
+
+def _inspect_required_preservation_set(
+    repo_root: Path,
+    *,
+    head_only: bool,
+) -> tuple[
+    subprocess.CompletedProcess[str],
+    subprocess.CompletedProcess[str],
+    subprocess.CompletedProcess[str],
+    subprocess.CompletedProcess[str],
+    _WorkRefs,
+    bool,
+    list[str],
+]:
+    """Read the complete commit set a required-preservation caller may erase.
+
+    Unlike the older best-effort rescue path, no failed Git probe is treated as
+    an empty result. ``head_only`` remains available for callers that truly
+    replace only HEAD; branch resets should use the full ref set.
+    """
+
+    head = run_git(repo_root, "rev-parse", "--verify", "HEAD")
+    all_refs = _required_git(repo_root, "for-each-ref", "--format=%(refname)")
+    refnames = [line.strip() for line in all_refs.stdout.splitlines() if line.strip()]
+    stash_result = _required_git(repo_root, "stash", "list", "--format=%H")
+    stash_shas = [
+        line.strip() for line in stash_result.stdout.splitlines() if line.strip()
+    ]
+    # Worktree readability is handled by the snapshot boundary when a caller
+    # also removes tracked or untracked edits. This helper proves commits only;
+    # a corrupt index must not prevent bundling intact refs.
+    status = run_git(repo_root, "status", "--porcelain")
+    branch = run_git(repo_root, "symbolic-ref", "-q", "--short", "HEAD")
+    if branch.returncode not in (0, 1):
+        _raise_git_probe_error(repo_root, "symbolic-ref HEAD", branch)
+    upstream = run_git(repo_root, "rev-parse", "--verify", "@{upstream}")
+
+    head_sha = (head.stdout or "").strip() if head.returncode == 0 else ""
+    local_refs = [
+        ref
+        for ref in refnames
+        if not ref.startswith("refs/remotes/")
+        and not ref.startswith("refs/sase/rescue-tmp/")
+    ]
+    if not head_sha:
+        if branch.returncode == 0 and not local_refs and not stash_shas:
+            # A symbolic, ref-free HEAD with readable refs and status is the
+            # only failed-HEAD case that can be proven to be an empty unborn
+            # repository. A detached or partially populated checkout is
+            # uncertain and must keep the destructive caller from proceeding.
+            collected = _WorkRefs((), (), None, ())
+            return head, branch, upstream, status, collected, False, []
+        _raise_git_probe_error(repo_root, "rev-parse --verify HEAD", head)
+
+    detached_head_sha = head_sha if branch.returncode == 1 else None
+    required_refs = local_refs
+    if head_only:
+        required_refs = ["HEAD"]
+        stash_shas = []
+        detached_head_sha = None
+    anchors = [*required_refs, *stash_shas]
+    if detached_head_sha is not None and "HEAD" not in required_refs:
+        anchors.append(detached_head_sha)
+    needs_bundle = False
+    if anchors:
+        unpublished = _required_git(
+            repo_root, "rev-list", "-1", *anchors, "--not", "--remotes"
+        )
+        needs_bundle = bool((unpublished.stdout or "").strip())
+
+    collected = _WorkRefs(
+        branch_anchors=tuple(required_refs),
+        tags=(),
+        detached_head_sha=detached_head_sha,
+        stash_shas=tuple(stash_shas),
+    )
+    bundle_refs = list(required_refs)
+    temporary_refs: list[str] = []
+    if needs_bundle:
+        try:
+            if detached_head_sha is not None and "HEAD" not in required_refs:
+                bundle_refs.append(
+                    _create_required_temp_ref(
+                        repo_root,
+                        "detached-head",
+                        detached_head_sha,
+                    )
+                )
+                temporary_refs.append(bundle_refs[-1])
+            for index, sha in enumerate(stash_shas):
+                ref = _create_required_temp_ref(repo_root, f"stash-{index}", sha)
+                bundle_refs.append(ref)
+                temporary_refs.append(ref)
+        except Exception:
+            _delete_temp_refs(repo_root, temporary_refs)
+            raise
+    return head, branch, upstream, status, collected, needs_bundle, bundle_refs
+
+
+def _create_required_temp_ref(repo_root: Path, label: str, sha: str) -> str:
+    ref = f"refs/sase/rescue-tmp/required-{label}"
+    result = run_git(repo_root, "update-ref", ref, sha)
+    if result.returncode != 0:
+        _raise_git_probe_error(repo_root, f"update-ref {ref}", result)
+    return ref
+
+
+def _required_git(repo_root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    result = run_git(repo_root, *args)
+    if result.returncode != 0:
+        _raise_git_probe_error(repo_root, " ".join(args), result)
+    return result
+
+
+def _raise_git_probe_error(
+    repo_root: Path,
+    operation: str,
+    result: subprocess.CompletedProcess[str],
+) -> None:
+    detail = (result.stderr or result.stdout or "unknown Git error").strip()
+    raise RuntimeError(
+        f"could not verify local commit preservation for {repo_root} "
+        f"while running git {operation}: {detail}"
+    )
 
 
 def _is_git_repo(repo_root: Path) -> bool:

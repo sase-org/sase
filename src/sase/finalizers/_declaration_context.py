@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from sase.core.finalizer_facade import validate_finalizer_context
 from sase.core.finalizer_wire import (
@@ -41,6 +41,8 @@ from sase.llm_provider.commit_finalizer_raw_commits import (
 from sase.llm_provider.commit_finalizer_remote_baseline import (
     restore_in_scope_managed_origins,
 )
+from sase.llm_provider.commit_finalizer_git import normalize_path
+from sase.llm_provider.commit_finalizer_types import DirtyRepo
 from sase.llm_provider.commit_finalizer_state import (
     DirtyState,
     collect_dirty_state as collect_project_dirty_state,
@@ -88,12 +90,51 @@ def build_live_context(
     project_dir = resolve_finalizer_project_dir()
     # Restore a missing managed origin before unpushed and raw-commit
     # detection so "no remote" is not mistaken for a clean tree.
-    restore_in_scope_managed_origins(project_dir, root)
+    missing_remote_baselines = restore_in_scope_managed_origins(project_dir, root)
     # Absorb eligible raw local commits before dirty-state collection so the
     # staged changes enter the ordinary obligation and declaration path.
     # Never absorbs at execution time; there, only the backstop applies.
     absorbed = absorb_raw_local_commits(project_dir, root)
     dirty_state = _collect_dirty_state(root)
+    if missing_remote_baselines:
+        from sase.llm_provider.commit_finalizer_state._repository_candidates import (
+            repository_candidates,
+        )
+
+        candidate_identity = {
+            normalize_path(path): (name, kind)
+            for name, path, kind in repository_candidates(project_dir, root)[0]
+        }
+        repos = list(dirty_state.repos)
+        known_paths = {normalize_path(repo.path) for repo in repos}
+        for path in missing_remote_baselines:
+            normalized = normalize_path(path)
+            if normalized in known_paths:
+                continue
+            name, kind = candidate_identity.get(
+                normalized, (Path(normalized).name, "sibling")
+            )
+            if kind not in {"main", "sibling", "external"}:
+                kind = "sibling"
+            repo_kind = cast(Literal["main", "sibling", "external"], kind)
+            repos.append(
+                DirtyRepo(
+                    name=name,
+                    path=normalized,
+                    changed_files=(),
+                    kind=repo_kind,
+                )
+            )
+            known_paths.add(normalized)
+        dirty_state = replace(
+            dirty_state,
+            repos=tuple(repos),
+            details=(
+                dirty_state.details
+                + "\nManaged checkout remote baseline could not be restored: "
+                + ", ".join(missing_remote_baselines)
+            ).strip(),
+        )
     # This reader is deliberately lock-free: publication already holds the
     # declaration lock, and taking the handoff lock here would reverse the
     # staging lock order. Atomic record replacement gives us one validated

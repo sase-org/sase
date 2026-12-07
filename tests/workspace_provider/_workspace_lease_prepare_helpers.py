@@ -97,6 +97,10 @@ def make_fake_git(
 
     monkeypatch.setenv("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
     monkeypatch.setattr("sase.git_credential_retry._EXHAUSTED_HOSTS", {})
+    monkeypatch.setattr(
+        "sase.workspace_provider.rescue.preserve_local_commits",
+        lambda *_args, **_kwargs: None,
+    )
     monkeypatch.setattr("sase.workspace_provider._lease_git._run_git", fake_run_git)
     monkeypatch.setattr("sase.workspace_provider._lease_git._sleep", fake_sleep)
     return {

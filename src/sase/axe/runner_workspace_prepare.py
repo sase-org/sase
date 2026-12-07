@@ -292,7 +292,7 @@ def _prepare_workspace_locked(
             workspace_num=workspace_num,
             label="checkout",
             reason="workspace preparation: preserving local commits before checkout",
-            head_only=True,
+            require_git_repo=True,
         )
     except Exception as exc:
         reason = (

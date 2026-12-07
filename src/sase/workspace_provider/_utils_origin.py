@@ -206,6 +206,7 @@ def _build_managed_origin_request(
     primary_workspace_dir: str,
     *,
     identity_verified: bool,
+    canonical_remote_url: str | None = None,
 ) -> dict[str, Any]:
     checkout_dir = os.path.abspath(checkout_dir)
     primary_workspace_dir = os.path.abspath(primary_workspace_dir)
@@ -214,9 +215,12 @@ def _build_managed_origin_request(
     primary_url = (
         primary_result.stdout.strip() if primary_result.returncode == 0 else ""
     )
+    canonical_url = canonical_remote_url.strip() if canonical_remote_url else ""
+    if not canonical_url:
+        canonical_url = primary_url
     primary_error = (
         None
-        if primary_url
+        if canonical_url
         else _origin_read_error(primary_workspace_dir, primary_result, is_primary=True)
     )
 
@@ -237,12 +241,12 @@ def _build_managed_origin_request(
         "identity_verified": identity_verified,
         "checkout_dir": checkout_dir,
         "primary_checkout_dir": primary_workspace_dir,
-        "canonical_remote_url": primary_url or None,
+        "canonical_remote_url": canonical_url or None,
         "canonical_remote_error": primary_error,
         "canonical_remote_points_at_primary": bool(
-            primary_url
+            canonical_url
             and _remote_points_at_path(
-                primary_url,
+                canonical_url,
                 primary_workspace_dir,
                 cwd=primary_workspace_dir,
             )
@@ -260,8 +264,8 @@ def _build_managed_origin_request(
         ),
         "origin_matches_canonical": bool(
             target_url
-            and primary_url
-            and _remote_urls_match(target_url, primary_url, cwd=checkout_dir)
+            and canonical_url
+            and _remote_urls_match(target_url, canonical_url, cwd=checkout_dir)
         ),
         "effective_push_urls": effective_push_urls,
         "effective_push_urls_pointing_at_primary": [
@@ -324,6 +328,7 @@ def reconcile_managed_checkout_origin(
     *,
     primary_workspace_dir: str | None = None,
     assume_managed_checkout: bool = False,
+    canonical_remote_url: str | None = None,
 ) -> bool:
     """Repair a managed checkout's stale origin before provider selection.
 
@@ -356,6 +361,7 @@ def reconcile_managed_checkout_origin(
         checkout_dir,
         resolved_primary_dir,
         identity_verified=identity_verified,
+        canonical_remote_url=canonical_remote_url,
     )
     decision = _managed_origin_reconciliation_decision(request)
     action = str(decision.get("action", ""))

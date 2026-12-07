@@ -111,6 +111,8 @@ def move_aside_for_background_delete(
 def clear_workspace_repos(
     workspace_dir: str | Path,
     workspace_num: int,
+    *,
+    nested_already_preserved: bool = False,
 ) -> None:
     """Remove launch-scoped repositories from a numbered host workspace."""
 
@@ -134,6 +136,38 @@ def clear_workspace_repos(
         _remove_path(repos_root)
         _delete_paths_in_background(stale_trash)
         return
+
+    if not nested_already_preserved:
+        # The normal launch path captures nested repos before reaching this
+        # boundary. Keep direct callers safe too; a clean parent tree says
+        # nothing about work stored in one of its linked clones.
+        from sase.workspace_provider.snapshot import (
+            NestedPreservationError,
+            PreservationError,
+            format_preservation_locations,
+            preserve_nested_repositories,
+        )
+
+        try:
+            nested = preserve_nested_repositories(
+                workspace,
+                workspace_dir=workspace,
+                workspace_num=workspace_num,
+                reason="linked repository cleanup: nested repository preservation",
+            )
+        except NestedPreservationError as exc:
+            locations = format_preservation_locations(exc.locations)
+            raise RuntimeError(
+                "refusing to remove linked repository clones without complete "
+                f"verified preservation: {exc}{locations}"
+            ) from exc
+        except PreservationError as exc:
+            raise RuntimeError(
+                "refusing to remove linked repository clones without complete "
+                f"verified preservation: {exc}"
+            ) from exc
+        if nested.locations:
+            print(f"Verified nested preservation: {', '.join(nested.locations)}")
 
     trash_root.mkdir(parents=True, exist_ok=True)
     trashed_repos = trash_root / f"repos-{uuid.uuid4().hex}"
@@ -332,6 +366,48 @@ def _materialize_remote_identified_sidecar(
         if origin is not None and git_remotes_match(origin, expected_remote_url):
             _set_clone_origin(target, origin, expected_remote_url)
             return str(target)
+        if origin is None:
+            from sase.workspace_provider._utils_git import (
+                add_origin_remote,
+                is_origin_missing,
+                non_interactive_git_env,
+            )
+
+            if is_origin_missing(str(target)):
+                result = add_origin_remote(str(target), expected_remote_url)
+                if result.returncode != 0:
+                    detail = result.stderr.strip() or result.stdout.strip()
+                    raise RuntimeError(
+                        f"could not restore missing sidecar origin at {target}: "
+                        f"{detail or 'unknown error'}"
+                    )
+                try:
+                    fetched, _outcome = run_with_git_lock_retry(
+                        lambda: subprocess.run(
+                            ["git", "fetch", "origin"],
+                            cwd=target,
+                            capture_output=True,
+                            text=True,
+                            check=False,
+                            env=non_interactive_git_env(),
+                            stdin=subprocess.DEVNULL,
+                        ),
+                        cwd=target,
+                    )
+                except Exception:
+                    fetched = None
+                if fetched is not None and fetched.returncode != 0:
+                    detail = fetched.stderr.strip() or fetched.stdout.strip()
+                    print(
+                        f"[linked-repos] restored sidecar origin at {target}, "
+                        f"but fetch failed: {detail or 'unknown error'}",
+                        file=sys.stderr,
+                    )
+                return str(target)
+            raise RuntimeError(
+                f"could not verify whether sidecar origin is missing at {target}; "
+                "refusing to replace the checkout"
+            )
 
     if os.path.lexists(target):
         if not (target / ".git").is_dir():
@@ -354,7 +430,78 @@ def _materialize_remote_identified_sidecar(
         return str(target)
 
     if os.path.lexists(target):
-        _remove_path(target)
+        from sase.workspace_provider.snapshot import (
+            NestedPreservationError,
+            PreservationError,
+            format_preservation_locations,
+            preserve_nested_repositories,
+        )
+        from sase.workspace_provider.rescue import (
+            preserve_local_commits,
+            quarantine_directory,
+        )
+
+        quarantined = False
+        local_commits = None
+        try:
+            local_commits = preserve_local_commits(
+                target,
+                workspace_dir=target,
+                workspace_num=workspace_num,
+                label=f"sidecar-{target.name}",
+                reason=("sidecar remote replacement: preserving local-only commits"),
+                require_git_repo=True,
+            )
+        except Exception as exc:
+            record = quarantine_directory(
+                target,
+                workspace_dir=target,
+                workspace_num=workspace_num,
+                label=f"sidecar-{target.name}",
+                reason=(
+                    "sidecar clone could not be bundled; preserving the complete "
+                    "clone instead of deleting it"
+                ),
+            )
+            if record is None:
+                raise RuntimeError(
+                    "refusing to replace sidecar without verified local-commit "
+                    f"preservation ({target}): {exc}"
+                ) from exc
+            location = record.quarantined_path or record.rescue_dir
+            print(f"Preserved complete sidecar clone after bundle failure: {location}")
+            quarantined = True
+        if local_commits is not None and local_commits.bundle_path is not None:
+            print(f"Verified local commit preservation: {local_commits.bundle_path}")
+        if not quarantined:
+            try:
+                nested = preserve_nested_repositories(
+                    target,
+                    workspace_dir=target,
+                    workspace_num=workspace_num,
+                    reason="sidecar remote replacement: nested repository preservation",
+                )
+            except NestedPreservationError as exc:
+                locations = format_preservation_locations(exc.locations)
+                raise RuntimeError(
+                    "refusing to replace sidecar without complete verified nested "
+                    f"preservation ({target}): {exc}{locations}"
+                ) from exc
+            except PreservationError as exc:
+                raise RuntimeError(
+                    "refusing to replace sidecar without complete verified nested "
+                    f"preservation ({target}): {exc}"
+                ) from exc
+            if nested.locations:
+                print(f"Verified nested preservation: {', '.join(nested.locations)}")
+            from sase._linked_repo_workspaces import move_aside_for_background_delete
+
+            try:
+                move_aside_for_background_delete(target, tag="sase-sidecar-replaced")
+            except OSError as exc:
+                raise RuntimeError(
+                    f"could not move replaced sidecar aside for materialization: {exc}"
+                ) from exc
 
     from sase.sdd._store_link import ensure_sidecar_sdd_clone
 

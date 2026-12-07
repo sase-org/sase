@@ -45,6 +45,16 @@ def _make_index_lock(workspace: Path, *, age_seconds: float) -> Path:
     return lock
 
 
+@pytest.fixture(autouse=True)
+def _empty_required_commit_preservation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep fake workspace paths independent of real Git metadata."""
+
+    monkeypatch.setattr(
+        "sase.workspace_provider.rescue.preserve_local_commits",
+        lambda *_args, **_kwargs: None,
+    )
+
+
 def test_prepare_workspace_clean_fails() -> None:
     """Test prepare_workspace raises carrying the clean stderr."""
     with (
