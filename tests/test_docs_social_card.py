@@ -98,3 +98,63 @@ def test_pdf_rss_image_flows_through_the_curated_inherit_chain(
     assert proc.returncode == 0, proc.stderr
     generated = yaml.safe_load(out.read_text(encoding="utf-8"))
     assert generated.get("INHERIT") == "mkdocs-pdf.yml"
+
+
+def test_title_card_is_1200_by_630(tmp_path: Path) -> None:
+    renderer = _load_renderer()
+    card = tmp_path / "title.png"
+    assert renderer.main([str(card), "--title", "Why I Built SASE"]) == 0
+    with Image.open(card) as image:
+        assert image.mode == "RGB"
+        assert image.size == (1200, 630)
+
+
+def test_title_card_is_deterministic(tmp_path: Path) -> None:
+    renderer = _load_renderer()
+    first = tmp_path / "first.png"
+    second = tmp_path / "second.png"
+    assert renderer.main([str(first), "--title", "Hello", "--subtitle", "World"]) == 0
+    assert renderer.main([str(second), "--title", "Hello", "--subtitle", "World"]) == 0
+    assert first.read_bytes() == second.read_bytes()
+    third = tmp_path / "third.png"
+    assert renderer.main([str(third), "--title", "Different"]) == 0
+    assert third.read_bytes() != first.read_bytes()
+
+
+def test_title_card_long_title_stays_in_bounds(tmp_path: Path) -> None:
+    renderer = _load_renderer()
+    card = tmp_path / "long.png"
+    title = (
+        "An Extremely Long Title That Goes On And On About Structured "
+        "Agentic Software Engineering Practices Across Many Parallel Agents"
+    )
+    assert (
+        renderer.main(
+            [str(card), "--title", title, "--subtitle", "A subtitle that is also long"]
+        )
+        == 0
+    )
+    with Image.open(card) as image:
+        assert image.size == (1200, 630)
+
+
+def test_title_card_constants_match_blog_import() -> None:
+    blog_tool = TOOL_PATH.parent / "blog_import"
+    loader = SourceFileLoader("blog_import_sizes", str(blog_tool))
+    spec = importlib.util.spec_from_loader("blog_import_sizes", loader)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["blog_import_sizes"] = module
+    spec.loader.exec_module(module)
+    renderer = _load_renderer()
+    assert module.TITLE_CARD_WIDTH == renderer.TITLE_CARD_WIDTH == 1200
+    assert module.TITLE_CARD_HEIGHT == renderer.TITLE_CARD_HEIGHT == 630
+
+
+def test_default_card_unchanged_without_title_flag(tmp_path: Path) -> None:
+    renderer = _load_renderer()
+    card = tmp_path / "card.png"
+    assert renderer.main([str(card)]) == 0
+    with Image.open(card) as image:
+        assert image.size == (1200, 627)

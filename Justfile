@@ -1135,7 +1135,7 @@ docs-check: _venv
 # tree and writes nothing into the repo.
 [positional-arguments]
 blog-preview *args: _venv _setup-prettier
-    uv pip install --python {{ venv_bin }}/python --no-sources "mkdocs-material>=9.7,<10" "mkdocs-redirects>=1.2,<2" "mkdocs-rss-plugin>=1.18,<2" "pyyaml"
+    uv pip install --python {{ venv_bin }}/python --no-sources "mkdocs-material>=9.7,<10" "mkdocs-redirects>=1.2,<2" "mkdocs-rss-plugin>=1.18,<2" "pyyaml" "pillow"
     {{ venv_bin }}/python tools/blog_import preview "$@"
 
 # Fail-closed import into the repo tree. Writes the post and assets, then
@@ -1143,14 +1143,20 @@ blog-preview *args: _venv _setup-prettier
 # build, and the deploy-artifact helper (skipping the PDF handbook).
 [positional-arguments]
 blog-publish *args: _setup _setup-prettier
-    uv pip install --python {{ venv_bin }}/python --no-sources "mkdocs-material>=9.7,<10" "mkdocs-redirects>=1.2,<2" "mkdocs-rss-plugin>=1.18,<2"
+    uv pip install --python {{ venv_bin }}/python --no-sources "mkdocs-material>=9.7,<10" "mkdocs-redirects>=1.2,<2" "mkdocs-rss-plugin>=1.18,<2" "pyyaml" "pillow"
     {{ venv_bin }}/python tools/blog_import publish "$@"
+
+# Live check for a published post slug (stdlib only, hits https://sase.sh).
+# Reports pass, fail, or warn per check; the beacon check warns only.
+[positional-arguments]
+blog-verify-live *args: _venv
+    {{ venv_bin }}/python tools/blog_verify_live "$@"
 
 # Convert the committed fixture note into a temp copy of the site and build
 # it strictly. Exercises footnotes, excerpt, byline, a callout, a collapsible
 # block, an image, and an absolute sase.sh link while zero posts are live.
 blog-fixture-check: _venv _setup-prettier
-    uv pip install --python {{ venv_bin }}/python --no-sources "mkdocs-material>=9.7,<10" "mkdocs-redirects>=1.2,<2" "mkdocs-rss-plugin>=1.18,<2" "pyyaml"
+    uv pip install --python {{ venv_bin }}/python --no-sources "mkdocs-material>=9.7,<10" "mkdocs-redirects>=1.2,<2" "mkdocs-rss-plugin>=1.18,<2" "pyyaml" "pillow"
     {{ venv_bin }}/python tools/blog_import fixture-check
 
 # Render the committed 1200x627 social card. Visual changes need a new

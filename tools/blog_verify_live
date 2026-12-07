@@ -1,0 +1,370 @@
+#!/usr/bin/env python3
+"""Check a published sase.sh blog post is live and correct.
+
+Stdlib only: no third-party imports, so ``just blog-verify-live`` needs no
+venv packages beyond the interpreter. Every check reports ``pass``, ``fail``,
+or ``warn``; the exit status is non-zero when any check fails. Warnings
+(the Cloudflare analytics beacon) never fail the run.
+"""
+
+from __future__ import annotations
+
+import argparse
+import html.parser
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+from email.message import Message
+from typing import IO, Literal
+
+SITE_URL = "https://sase.sh"
+FEED_CANDIDATES = ("/feed_rss_created.xml", "/blog/feed_rss_created.xml")
+
+# The July launch essay plus the two re-pointed legacy paths. All three must
+# 301 to /blog/ (checked without following redirects).
+LEGACY_REDIRECT_PATHS = (
+    "/blog/posts/structured-agentic-software-engineering/",
+    "/blog/posts/why-coding-agents-need-orchestration/",
+    "/series/agentic-software-engineering/",
+)
+REDIRECT_TARGET = "/blog/"
+
+OG_REQUIRED = (
+    "og:title",
+    "og:description",
+    "og:url",
+    "og:image",
+    "og:image:alt",
+)
+
+BEACON_SRC = "static.cloudflareinsights.com/beacon.min.js"
+
+Status = Literal["pass", "fail", "warn"]
+
+
+@dataclass(frozen=True)
+class Check:
+    name: str
+    status: Status
+    detail: str
+
+    def render(self) -> str:
+        return f"{self.status.upper()} {self.name}: {self.detail}"
+
+
+class FetchError(Exception):
+    pass
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse to follow redirects so 301 responses stay observable."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: Message,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        return None
+
+
+def fetch(
+    url: str, *, follow_redirects: bool = True, timeout: float = 15.0
+) -> tuple[int, object, bytes]:
+    """GET ``url``; return ``(status, headers, body)``.
+
+    With ``follow_redirects=False`` a 301/302 surfaces as its own status
+    instead of being followed. Network failures raise :class:`FetchError`.
+    """
+    if follow_redirects:
+        opener = urllib.request.build_opener()
+    else:
+        opener = urllib.request.build_opener(_NoRedirect())
+    request = urllib.request.Request(
+        url, headers={"User-Agent": "sase-blog-verify-live/1.0"}
+    )
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            return response.status, response.headers, response.read()
+    except urllib.error.HTTPError as exc:
+        try:
+            body = exc.read()
+        except Exception:
+            body = b""
+        return exc.code, exc.headers if exc.headers is not None else {}, body
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise FetchError(f"could not fetch {url}: {exc}") from exc
+
+
+class _PostPage(html.parser.HTMLParser):
+    """Collect the canonical link, OG tags, beacon, and anchors of a page."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.canonical: str | None = None
+        self.og: dict[str, str] = {}
+        self.beacon = False
+        self.anchors: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        if tag == "link" and attributes.get("rel") == "canonical":
+            href = attributes.get("href")
+            if href:
+                self.canonical = href
+        if tag == "meta":
+            prop = attributes.get("property") or ""
+            if prop.startswith("og:"):
+                self.og[prop] = attributes.get("content") or ""
+        if tag == "script" and BEACON_SRC in (attributes.get("src") or ""):
+            self.beacon = True
+        if tag == "a":
+            href = attributes.get("href")
+            if href:
+                self.anchors.append(href)
+
+
+def parse_post_page(text: str) -> _PostPage:
+    page = _PostPage()
+    page.feed(text)
+    return page
+
+
+def _content_type(headers: object) -> str:
+    get = getattr(headers, "get", None)
+    value = get("Content-Type", "") if callable(get) else ""
+    return str(value).split(";")[0].strip().lower()
+
+
+def _redirect_path(location: str) -> str:
+    return urllib.parse.urlsplit(location).path
+
+
+def feed_has_post(feed: bytes, post_url: str, slug: str) -> bool:
+    """Return True when the RSS XML names the post URL or slug."""
+    try:
+        root = ET.fromstring(feed)
+    except ET.ParseError:
+        return post_url.encode("utf-8") in feed or slug.encode("utf-8") in feed
+    for element in root.iter():
+        if element.tag.endswith("link") or element.tag.endswith("guid"):
+            text = (element.text or "").strip()
+            if text == post_url or slug in text:
+                return True
+    return False
+
+
+def check_legacy_redirects(
+    base_url: str, timeout: float, paths: tuple[str, ...] = LEGACY_REDIRECT_PATHS
+) -> list[Check]:
+    """Check each retired path 301-redirects to ``/blog/`` unfollowed."""
+    checks: list[Check] = []
+    for path in paths:
+        url = f"{base_url}{path}"
+        try:
+            status, headers, _ = fetch(
+                url, follow_redirects=False, timeout=timeout
+            )
+        except FetchError as exc:
+            checks.append(Check(f"legacy-redirect:{path}", "fail", str(exc)))
+            continue
+        location = ""
+        get = getattr(headers, "get", None)
+        if callable(get):
+            location = str(get("Location", ""))
+        if status in (301, 308) and _redirect_path(location) in ("/blog", "/blog/"):
+            checks.append(
+                Check(
+                    f"legacy-redirect:{path}",
+                    "pass",
+                    f"{url} redirects to {REDIRECT_TARGET}",
+                )
+            )
+        else:
+            checks.append(
+                Check(
+                    f"legacy-redirect:{path}",
+                    "fail",
+                    f"expected 301 to {REDIRECT_TARGET}, got {status} "
+                    f"with Location {location!r}",
+                )
+            )
+    return checks
+
+
+def verify_post(
+    slug: str, *, base_url: str = SITE_URL, timeout: float = 15.0
+) -> list[Check]:
+    """Run every live check for a published post slug."""
+    base = base_url.rstrip("/")
+    post_url = f"{base}/blog/posts/{slug}/"
+    try:
+        status, headers, body = fetch(post_url, timeout=timeout)
+    except FetchError as exc:
+        return [Check("post-200", "fail", str(exc))]
+    checks = [
+        Check(
+            "post-200",
+            "pass" if status == 200 else "fail",
+            f"{post_url} returned {status}",
+        )
+    ]
+    text = body.decode("utf-8", errors="replace")
+    page = parse_post_page(text)
+
+    if page.canonical == post_url:
+        checks.append(
+            Check("canonical", "pass", f"canonical link equals {post_url}")
+        )
+    else:
+        checks.append(
+            Check(
+                "canonical",
+                "fail",
+                f"canonical {page.canonical!r} does not equal {post_url}",
+            )
+        )
+
+    missing = [name for name in OG_REQUIRED if not page.og.get(name)]
+    if not missing:
+        checks.append(Check("og-tags", "pass", "all required og tags present"))
+    else:
+        checks.append(
+            Check("og-tags", "fail", f"missing og tags: {', '.join(missing)}")
+        )
+
+    og_image = page.og.get("og:image", "")
+    if og_image:
+        try:
+            image_status, image_headers, _ = fetch(og_image, timeout=timeout)
+        except FetchError as exc:
+            checks.append(Check("og-image-200", "fail", str(exc)))
+        else:
+            content_type = _content_type(image_headers)
+            if image_status == 200 and content_type.startswith("image/"):
+                checks.append(
+                    Check(
+                        "og-image-200",
+                        "pass",
+                        f"{og_image} returned 200 ({content_type})",
+                    )
+                )
+            else:
+                checks.append(
+                    Check(
+                        "og-image-200",
+                        "fail",
+                        f"{og_image} returned {image_status} ({content_type})",
+                    )
+                )
+    else:
+        checks.append(Check("og-image-200", "fail", "no og:image to check"))
+
+    try:
+        blog_status, _, blog_body = fetch(f"{base}/blog/", timeout=timeout)
+    except FetchError as exc:
+        checks.append(Check("blog-index", "fail", str(exc)))
+    else:
+        blog_text = blog_body.decode("utf-8", errors="replace")
+        if blog_status == 200 and (post_url in blog_text or slug in blog_text):
+            checks.append(
+                Check("blog-index", "pass", f"/blog/ lists {post_url}")
+            )
+        else:
+            checks.append(
+                Check(
+                    "blog-index",
+                    "fail",
+                    f"/blog/ returned {blog_status} without {post_url}",
+                )
+            )
+
+    feed_body: bytes | None = None
+    for candidate in FEED_CANDIDATES:
+        try:
+            feed_status, _, candidate_body = fetch(
+                f"{base}{candidate}", timeout=timeout
+            )
+        except FetchError:
+            continue
+        if feed_status == 200:
+            feed_body = candidate_body
+            break
+    if feed_body is None:
+        checks.append(
+            Check(
+                "rss-feed",
+                "fail",
+                f"no reachable feed at {', '.join(FEED_CANDIDATES)}",
+            )
+        )
+    elif feed_has_post(feed_body, post_url, slug):
+        checks.append(
+            Check("rss-feed", "pass", f"feed has an item for {post_url}")
+        )
+    else:
+        checks.append(
+            Check("rss-feed", "fail", f"feed has no item for {post_url}")
+        )
+
+    checks.extend(check_legacy_redirects(base, timeout))
+
+    if page.beacon:
+        checks.append(
+            Check("analytics-beacon", "pass", "Cloudflare beacon present")
+        )
+    else:
+        checks.append(
+            Check(
+                "analytics-beacon",
+                "warn",
+                "Cloudflare beacon not found in the post page",
+            )
+        )
+    return checks
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Verify a published sase.sh blog post is live and correct."
+    )
+    parser.add_argument("slug", help="post slug, e.g. why-i-built-sase")
+    parser.add_argument(
+        "--base-url",
+        default=SITE_URL,
+        help="site root to check (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=15.0,
+        help="per-request timeout in seconds (default: %(default)s)",
+    )
+    args = parser.parse_args(argv)
+    try:
+        checks = verify_post(
+            args.slug, base_url=args.base_url, timeout=args.timeout
+        )
+    except FetchError as exc:
+        print(f"FAIL post-200: {exc}", file=sys.stderr)
+        return 1
+    failures = 0
+    for check in checks:
+        print(check.render())
+        if check.status == "fail":
+            failures += 1
+    if failures:
+        print(f"{failures} check(s) failed.", file=sys.stderr)
+        return 1
+    print("All live checks passed (warnings are advisory).")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
