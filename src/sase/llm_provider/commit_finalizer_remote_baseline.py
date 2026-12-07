@@ -201,9 +201,12 @@ def ensure_managed_remote_baseline(
 
     Unmanaged checkouts with no tracking ref return ``None``. A managed
     checkout that still has none after restore raises
-    :class:`RemoteBaselineMissing`.
+    :class:`RemoteBaselineMissing`. With no checkout, there are no unpushed
+    commits a missing origin could hide, so return ``None``.
     """
 
+    if not (Path(repo_dir) / ".git").exists():
+        return None
     ref = git_remote_tracking_ref(repo_dir)
     if ref:
         return ref
@@ -281,6 +284,12 @@ def _in_scope_repo_paths(
         return tuple(order)
     for record in records:
         if record.kind in _IN_SCOPE_KINDS and record.path:
+            if not (Path(record.path) / ".git").exists():
+                _logger.debug(
+                    "Skipping remote-baseline check for missing checkout %s",
+                    record.path,
+                )
+                continue
             _add(record.path)
     return tuple(order)
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import subprocess
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -218,6 +219,7 @@ def test_resume_managed_checkout_without_remote_fails_closed(
 ) -> None:
     provider = make_resume_provider(head_subject="feat: unrelated")
     mock_get.return_value = provider
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     _write_managed_marker(tmp_path)
 
     save_resume_checkpoint(

@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from sase.linked_repos import clear_workspace_repos
 
 from sase.llm_provider import commit_finalizer_git as finalizer_git
 from sase.llm_provider.commit_finalizer_baseline import (
@@ -70,6 +71,45 @@ def test_bind_is_noop_when_main_already_matches(
 
     after = (artifacts_dir / FINALIZER_BASELINE_FILENAME).read_text(encoding="utf-8")
     assert after == before
+
+
+@pytest.mark.parametrize("inherited", [False, True])
+def test_bind_drops_launch_evicted_workspace_checkout(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    inherited: bool,
+) -> None:
+    repo = init_repo(tmp_path / "workspace")
+    leftover = init_repo(repo / "sase" / "repos" / "linked" / "foo")
+    artifacts_dir = tmp_path / "artifacts"
+    set_agent_env(monkeypatch, repo)
+    capture_dirty_baseline(str(repo), str(artifacts_dir))
+    before_records = load_finalizer_baseline_records(artifacts_dir)
+    assert before_records is not None
+    assert any(record.name == "linked/foo" for record in before_records)
+
+    monkeypatch.setattr(
+        "sase.linked_repo_workspaces.subprocess.Popen",
+        lambda *_args, **_kwargs: None,
+    )
+    clear_workspace_repos(repo, 2, nested_already_preserved=True)
+    assert not leftover.exists()
+
+    bind_run_start_baseline_to_workspace(
+        str(repo), str(artifacts_dir), inherited=inherited
+    )
+
+    records = load_finalizer_baseline_records(artifacts_dir)
+    assert records is not None
+    assert all(record.name != "linked/foo" for record in records)
+    assert all(
+        record.path != finalizer_git.normalize_path(str(leftover)) for record in records
+    )
+    main = next(record for record in records if record.kind == "main")
+    assert main.path == finalizer_git.normalize_path(str(repo))
+    if not inherited:
+        before_main = next(record for record in before_records if record.kind == "main")
+        assert main == before_main
 
 
 def test_bind_inherited_clears_fingerprints_and_drops_outside_opened_repos(

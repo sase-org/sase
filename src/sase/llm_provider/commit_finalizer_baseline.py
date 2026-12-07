@@ -112,7 +112,8 @@ def bind_run_start_baseline_to_workspace(
     therefore cannot reclassify session work as pre-existing dirt.
 
     Best-effort only: never raises. Fresh baselines already bound to this
-    checkout, and paths that are not git checkouts, are left unchanged.
+    checkout stay unchanged except for records under ``sase/repos`` whose
+    checkouts launch preparation evicted.
     """
     try:
         _bind_run_start_baseline_to_workspace(
@@ -382,6 +383,11 @@ def _bind_run_start_baseline_to_workspace(
         ]
         main_matches = _run_start_main_matches(raw_records, normalized_project)
         if main_matches and not inherited:
+            kept_records, dropped = _drop_evicted_workspace_repo_records(
+                raw_records, normalized_project
+            )
+            if dropped:
+                _write_finalizer_baseline_payload(root, kept_records)
             return
         from .commit_finalizer_state import collect_baseline_repositories
 
@@ -389,6 +395,9 @@ def _bind_run_start_baseline_to_workspace(
         if main_matches:
             # Preserve the predecessor's first observation, including opened
             # scopes and protected dirt, while covering newly materialized repos.
+            raw_records, dropped = _drop_evicted_workspace_repo_records(
+                raw_records, normalized_project
+            )
             known_paths = {
                 normalize_path(str(item.get("path", ""))) for item in raw_records
             }
@@ -408,7 +417,7 @@ def _bind_run_start_baseline_to_workspace(
                     )
                 )
                 known_paths.add(path)
-            if added_records:
+            if added_records or dropped:
                 _write_finalizer_baseline_payload(root, [*raw_records, *added_records])
             return
         fingerprints: dict[str, tuple[str, str | None]] | None
@@ -430,7 +439,31 @@ def _bind_run_start_baseline_to_workspace(
             if item.get("scope") == _BASELINE_SCOPE_OPENED_REPO
             and _path_is_inside(str(item.get("path", "")), normalized_project)
         ]
+        kept_opened, _dropped = _drop_evicted_workspace_repo_records(
+            kept_opened, normalized_project
+        )
         _write_finalizer_baseline_payload(root, [*run_start_records, *kept_opened])
+
+
+def _drop_evicted_workspace_repo_records(
+    records: list[dict[str, Any]], project_path: str
+) -> tuple[list[dict[str, Any]], bool]:
+    """Drop records for launch-evicted checkouts under ``sase/repos``."""
+    repos_root = normalize_path(str(Path(project_path) / "sase" / "repos"))
+    kept: list[dict[str, Any]] = []
+    dropped = False
+    for item in records:
+        path = str(item.get("path", ""))
+        is_evictable_checkout = (
+            item.get("kind") != "main"
+            and _path_is_inside(path, repos_root)
+            and normalize_path(path) != repos_root
+        )
+        if is_evictable_checkout and not (Path(path) / ".git").exists():
+            dropped = True
+            continue
+        kept.append(item)
+    return kept, dropped
 
 
 def _run_start_main_matches(records: list[dict[str, Any]], project_path: str) -> bool:

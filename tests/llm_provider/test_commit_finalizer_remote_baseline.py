@@ -194,6 +194,67 @@ def test_ensure_managed_remote_baseline_retries_after_restore(
     assert ensure_managed_remote_baseline(str(checkout)) == "origin/main"
 
 
+def test_missing_managed_checkout_has_no_remote_baseline_obligation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    prepare_agent_env(monkeypatch, artifacts)
+    primary = _init_repo(tmp_path / "primary")
+    monkeypatch.setenv("SASE_GIT_WORKSPACE_DIR", str(primary))
+    missing = primary / "sase" / "repos" / "linked" / "core"
+    monkeypatch.setenv(
+        "SASE_LINKED_REPOS_JSON",
+        json.dumps(
+            [
+                {
+                    "name": "core",
+                    "kind": "linked",
+                    "workspace_num": 7,
+                    "workspace_dir": str(missing),
+                    "primary_dir": str(primary),
+                    "remote_url": None,
+                    "auto_clone": False,
+                }
+            ]
+        ),
+    )
+    (artifacts / "finalizer_baseline.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "repositories": [
+                    {
+                        "repo_id": "external:linked/core",
+                        "path": str(missing),
+                        "kind": "external",
+                        "name": "linked/core",
+                        "scope": "run_start",
+                        "captured_at": "2026-12-06T00:00:00+00:00",
+                        "head": "deadbeef",
+                        "fingerprints": {},
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    persist_default_plan(artifacts)
+
+    publication = publish_final_context()
+
+    assert not publication.submission_required
+    assert all(Path(item.path) != missing for item in publication.context.obligations)
+    assert ensure_managed_remote_baseline(str(missing)) is None
+    raise_if_remote_baseline_missing(
+        str(primary),
+        artifacts,
+        instance_id="commit",
+        invoke_result=InvokeResult(content="done"),
+    )
+
+
 def test_materialized_opened_linked_clone_restores_and_enters_commit_scans(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

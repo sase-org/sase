@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 import json
 from pathlib import Path
+import subprocess
 from unittest.mock import MagicMock
 
 import pytest
@@ -172,6 +173,7 @@ def test_conflict_repair_resume_without_marker_fails_when_managed_remote_missing
 ) -> None:
     repo_path = tmp_path / "repo"
     repo_path.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo_path)], check=True)
     _write_managed_marker(repo_path)
     artifacts = tmp_path / "artifacts"
     artifacts.mkdir()
