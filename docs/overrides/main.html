@@ -61,9 +61,11 @@
 {% if published_time %}
 <meta property="article:published_time" content="{{ published_time | e }}" />
 {% endif %}
-{% if is_article and page.meta.authors %}
-  {% for author in page.meta.authors %}
+{% if is_article and page.authors %}
+  {% for author in page.authors %}
+    {% if author.url %}
 <meta property="article:author" content="{{ author.url | e }}" />
+    {% endif %}
   {% endfor %}
 {% endif %}
 <meta name="twitter:card" content="summary_large_image" />

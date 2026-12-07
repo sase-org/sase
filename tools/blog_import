@@ -17,6 +17,7 @@ import sys
 import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from pathlib import Path
 from types import ModuleType
 from typing import Literal
@@ -84,9 +85,7 @@ Mode = Literal["draft", "publish"]
 WORD_RE = re.compile(r"\w+")
 FENCE_OPEN_RE = re.compile(r"^(\s*)(`{3,}|~{3,})(.*)$")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
-SECTION_NUMBER_RE = re.compile(
-    r"^(?:(\d+)\.|(\d+\.\d+(?:\.\d+)*))\s+(.*)$"
-)
+SECTION_NUMBER_RE = re.compile(r"^(\d{1,3}\.|\d{1,3}(?:\.\d{1,3})+\.?)(?:[ \t]+|$)")
 ZETTEL_RE = re.compile(r"^\s*→\s*\[\[[^\]\n]+\]\]\s*$")
 BLOCK_ID_RE = re.compile(r"\s+\^[A-Za-z0-9-]+\s*$")
 COMMENT_RE = re.compile(r"%%.*?%%", re.DOTALL)
@@ -254,7 +253,10 @@ def _heading_without_section_number(line: str) -> str:
     numbered = SECTION_NUMBER_RE.match(title)
     if numbered is None:
         return line
-    return f"{hashes} {numbered.group(3)}"
+    stripped_title = title[numbered.end() :]
+    if not stripped_title.strip():
+        return line
+    return f"{hashes} {stripped_title}"
 
 
 def _classify_frontmatter(
@@ -1169,6 +1171,96 @@ def _run_mkdocs(tmp: Path, *, serve: bool) -> int:
     return proc.returncode
 
 
+class _BuiltPageParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.h1_count = 0
+        self.meta_properties: dict[str, list[str]] = {}
+        self.classes: set[str] = set()
+        self.hrefs: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        if tag == "h1":
+            self.h1_count += 1
+        if tag == "meta":
+            prop = attributes.get("property", "")
+            if prop:
+                self.meta_properties.setdefault(prop.lower(), []).append(
+                    attributes.get("content") or ""
+                )
+        self.classes.update((attributes.get("class") or "").split())
+        if tag == "a" and attributes.get("href"):
+            self.hrefs.append(attributes["href"] or "")
+
+
+def verify_built_post(site_dir: Path, slug: str) -> list[str]:
+    """Check the rendered post page and its listing link for required blog markup."""
+    errors: list[str] = []
+    post_page = site_dir / "blog" / "posts" / slug / "index.html"
+    index_page = site_dir / "blog" / "index.html"
+
+    try:
+        post_html = post_page.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        post_html = None
+        errors.append(f"built post page is missing: {post_page}")
+    except OSError as exc:
+        post_html = None
+        errors.append(f"could not read built post page {post_page}: {exc}")
+
+    if post_html is not None:
+        post_parser = _BuiltPageParser()
+        post_parser.feed(post_html)
+        post_parser.close()
+        if post_parser.h1_count != 1:
+            errors.append(
+                "built post page must contain exactly one <h1>; "
+                f"found {post_parser.h1_count}: {post_page}"
+            )
+        image_alts = post_parser.meta_properties.get("og:image:alt", [])
+        if not any(content.strip() for content in image_alts):
+            errors.append(
+                f"built post page is missing non-empty og:image:alt: {post_page}"
+            )
+        author_urls = post_parser.meta_properties.get("article:author", [])
+        if not author_urls:
+            errors.append(f"built post page is missing article:author: {post_page}")
+        elif any(not content.strip() for content in author_urls):
+            errors.append(
+                f"built post page has empty article:author content: {post_page}"
+            )
+        if "md-author" not in post_parser.classes:
+            errors.append(
+                f"built post page is missing the md-author byline: {post_page}"
+            )
+
+    try:
+        index_html = index_page.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        index_html = None
+        errors.append(f"built blog index page is missing: {index_page}")
+    except OSError as exc:
+        index_html = None
+        errors.append(f"could not read built blog index page {index_page}: {exc}")
+
+    if index_html is not None:
+        index_parser = _BuiltPageParser()
+        index_parser.feed(index_html)
+        index_parser.close()
+        post_link = f"posts/{slug}/"
+        if not any(post_link in href for href in index_parser.hrefs):
+            errors.append(
+                f"built blog index does not link to {post_link}: {index_page}"
+            )
+    return errors
+
+
+def _report_built_post_errors(errors: list[str]) -> None:
+    for error in errors:
+        print(f"error: {error}", file=sys.stderr)
+
+
 def cmd_convert(args: argparse.Namespace) -> int:
     note = Path(args.note).expanduser()
     if not note.is_file():
@@ -1226,7 +1318,14 @@ def cmd_preview(args: argparse.Namespace) -> int:
             # Still build when possible so Bryan can see a partial render.
             pass
         if args.build_only:
-            return _run_mkdocs(tmp, serve=False)
+            build_status = _run_mkdocs(tmp, serve=False)
+            if build_status != 0:
+                return build_status
+            errors = verify_built_post(tmp / "site", result.slug)
+            if errors:
+                _report_built_post_errors(errors)
+                return 1
+            return 0
         print("Serving on http://0.0.0.0:8000 (Ctrl-C to stop)")
         return _run_mkdocs(tmp, serve=True)
     finally:
@@ -1252,6 +1351,8 @@ def _run_terminology(repo: Path) -> int:
             "tests/test_macro_terminology.py",
             "tests/test_agent_session_terminology.py",
             "tests/test_sase_turn_terminology.py",
+            "tests/test_gemini_active_surface_guard.py",
+            "tests/test_powerful_variables_landing.py",
             "-k",
             "blog",
             "-q",
@@ -1304,6 +1405,10 @@ def cmd_publish(args: argparse.Namespace) -> int:
         return 1
     if _run_mkdocs(repo, serve=False) != 0:
         return 1
+    errors = verify_built_post(repo / "site", result.slug)
+    if errors:
+        _report_built_post_errors(errors)
+        return 1
     if _run_deploy_artifact(repo) != 0:
         return 1
     diff = subprocess.run(
@@ -1339,7 +1444,38 @@ def cmd_fixture_check(args: argparse.Namespace) -> int:
             return 1
         persist(result)
         print(f"Fixture post: {result.dest_post}")
-        return _run_mkdocs(tmp, serve=False)
+        build_status = _run_mkdocs(tmp, serve=False)
+        if build_status != 0:
+            return build_status
+
+        errors = verify_built_post(tmp / "site", result.slug)
+        post_page = tmp / "site" / "blog" / "posts" / result.slug / "index.html"
+        index_page = tmp / "site" / "blog" / "index.html"
+        try:
+            post_html = post_page.read_text(encoding="utf-8")
+        except OSError:
+            post_html = None
+        if post_html is not None:
+            post_parser = _BuiltPageParser()
+            post_parser.feed(post_html)
+            post_parser.close()
+            if "footnote" not in post_parser.classes:
+                errors.append(
+                    f"fixture post page is missing rendered footnotes: {post_page}"
+                )
+        try:
+            index_html = index_page.read_text(encoding="utf-8")
+        except OSError:
+            index_html = None
+        if index_html is not None:
+            if "Preamble paragraph that becomes the excerpt" not in index_html:
+                errors.append("fixture blog index is missing the post preamble excerpt")
+            if "Admonitions convert." in index_html:
+                errors.append("fixture blog index includes text after the more marker")
+        if errors:
+            _report_built_post_errors(errors)
+            return 1
+        return 0
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

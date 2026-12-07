@@ -3,7 +3,9 @@
 Phase 6 of the agy migration removed the consumer Gemini CLI provider from
 SASE's active surface. This guard keeps it removed: it fails if the Gemini CLI
 *provider* surface (its module, entry point, env var, helpers, or install/auth
-docs) reappears in product code, config, or user-facing reference docs.
+docs) reappears in product code, config, or user-facing reference docs. Published
+blog posts are out of scope because they are dated records and may retain the
+terms they were written with.
 
 It deliberately ALLOWS the narrow Antigravity-owned references that the
 migration plan keeps:
@@ -46,6 +48,13 @@ _SCAN_FILES = (
     "README.md",
 )
 _SCAN_SUFFIXES = {".py", ".toml", ".yml", ".yaml", ".json", ".md"}
+_FROZEN_POSTS_DIR = Path("docs/blog/posts")
+
+
+def _is_frozen_blog_post(relative: Path) -> bool:
+    """Published essays are dated records and keep the terms they were written with."""
+    return relative.parent == _FROZEN_POSTS_DIR and relative.suffix == ".md"
+
 
 # Forbidden Gemini-CLI-provider surface. These are the identifiers, env vars,
 # module paths, CLI names, and install/auth strings of the *removed* provider.
@@ -86,9 +95,18 @@ def _iter_scanned_files() -> list[Path]:
         if not base.is_dir():
             continue
         for path in base.rglob("*"):
-            if path.is_file() and path.suffix in _SCAN_SUFFIXES:
+            if (
+                path.is_file()
+                and path.suffix in _SCAN_SUFFIXES
+                and not _is_frozen_blog_post(path.relative_to(_REPO_ROOT))
+            ):
                 paths.append(path)
     return paths
+
+
+def test_published_blog_posts_are_exempt_from_gemini_guard() -> None:
+    assert _is_frozen_blog_post(Path("docs/blog/posts/essay.md"))
+    assert not _is_frozen_blog_post(Path("docs/blog/index.md"))
 
 
 def test_gemini_cli_provider_is_not_registered() -> None:

@@ -19,6 +19,16 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 TOOL_PATH = ROOT / "tools" / "blog_import"
 FIXTURE_NOTE = ROOT / "tests" / "fixtures" / "blog_import" / "essay.md"
+BUILT_POST_HTML = """<!doctype html>
+<html><head>
+<meta property="og:image:alt" content="A useful image description">
+<meta property="article:author" content="https://github.com/bbugyi200">
+</head><body>
+<h1>Example post</h1>
+<div class="md-author">Bryan Bugyi</div>
+</body></html>
+"""
+BUILT_INDEX_HTML = '<html><body><a href="../posts/example/">Example</a></body></html>'
 
 
 def _load_tool() -> ModuleType:
@@ -67,6 +77,23 @@ def _docs(tmp_path: Path) -> Path:
     (docs / "blog" / "posts").mkdir(parents=True)
     (docs / "images" / "blog").mkdir(parents=True)
     return docs
+
+
+def _built_site(
+    tmp_path: Path,
+    *,
+    post_html: str = BUILT_POST_HTML,
+    index_html: str = BUILT_INDEX_HTML,
+    slug: str = "example",
+) -> Path:
+    site_dir = tmp_path / "site"
+    post_page = site_dir / "blog" / "posts" / slug / "index.html"
+    index_page = site_dir / "blog" / "index.html"
+    post_page.parent.mkdir(parents=True)
+    index_page.parent.mkdir(parents=True, exist_ok=True)
+    post_page.write_text(post_html, encoding="utf-8")
+    index_page.write_text(index_html, encoding="utf-8")
+    return site_dir
 
 
 def _convert(
@@ -179,6 +206,26 @@ def test_section_numbers_stripped(tmp_path: Path) -> None:
     assert "### Prompt language" in result.markdown
     assert "#### Nested" in result.markdown
     assert "## 1." not in result.markdown
+
+
+def test_section_number_grammar_matches_bob_prose(tmp_path: Path) -> None:
+    tool = _load_tool()
+    docs = _docs(tmp_path)
+    note = _vault(
+        tmp_path,
+        "---\ntitle: T\nslug: grammar\nsummary: S\n---\n\n"
+        "### 1.1. Title\n\n"
+        "## 2024. Year in review\n\n"
+        "## 1. 1.5 million users\n\n"
+        "#### 1.1.1 Deep\n",
+    )
+    result = _convert(tool, note, docs)
+    assert result.invariant_diff is None
+    assert "### Title" in result.markdown
+    assert "## 2024. Year in review" in result.markdown
+    assert "2024" in result.markdown
+    assert "## 1.5 million users" in result.markdown
+    assert "#### Deep" in result.markdown
 
 
 def test_zettel_arrows_dropped(tmp_path: Path) -> None:
@@ -660,6 +707,70 @@ def test_preview_build_only_leaves_repo_clean(tmp_path: Path) -> None:
     assert after == before
     assert result.dest_post.is_file()
     assert result.dest_post.is_relative_to(repo)
+
+
+def test_verify_built_post_accepts_good_page_and_index_link(tmp_path: Path) -> None:
+    tool = _load_tool()
+    site_dir = _built_site(tmp_path)
+    assert tool.verify_built_post(site_dir, "example") == []
+
+
+def test_verify_built_post_rejects_two_h1_elements(tmp_path: Path) -> None:
+    tool = _load_tool()
+    site_dir = _built_site(
+        tmp_path,
+        post_html=BUILT_POST_HTML.replace("</h1>", "</h1><h1>Second</h1>"),
+    )
+    errors = tool.verify_built_post(site_dir, "example")
+    assert any("exactly one <h1>" in error for error in errors)
+
+
+def test_verify_built_post_rejects_empty_article_author(tmp_path: Path) -> None:
+    tool = _load_tool()
+    site_dir = _built_site(
+        tmp_path,
+        post_html=BUILT_POST_HTML.replace(
+            'content="https://github.com/bbugyi200"', 'content=" "'
+        ),
+    )
+    errors = tool.verify_built_post(site_dir, "example")
+    assert any("empty article:author content" in error for error in errors)
+
+
+def test_verify_built_post_rejects_missing_article_author(tmp_path: Path) -> None:
+    tool = _load_tool()
+    site_dir = _built_site(
+        tmp_path,
+        post_html=BUILT_POST_HTML.replace(
+            '<meta property="article:author" content="https://github.com/bbugyi200">',
+            "",
+        ),
+    )
+    errors = tool.verify_built_post(site_dir, "example")
+    assert any("missing article:author" in error for error in errors)
+
+
+def test_verify_built_post_rejects_missing_image_alt(tmp_path: Path) -> None:
+    tool = _load_tool()
+    site_dir = _built_site(
+        tmp_path,
+        post_html=BUILT_POST_HTML.replace(
+            '<meta property="og:image:alt" content="A useful image description">',
+            "",
+        ),
+    )
+    errors = tool.verify_built_post(site_dir, "example")
+    assert any("missing non-empty og:image:alt" in error for error in errors)
+
+
+def test_verify_built_post_rejects_missing_index_link(tmp_path: Path) -> None:
+    tool = _load_tool()
+    site_dir = _built_site(
+        tmp_path,
+        index_html="<html><body>No post here</body></html>",
+    )
+    errors = tool.verify_built_post(site_dir, "example")
+    assert any("does not link to posts/example/" in error for error in errors)
 
 
 def test_title_card_fallback_when_note_has_no_image(tmp_path: Path) -> None:

@@ -8,6 +8,13 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+_FROZEN_POSTS_DIR = Path("docs/blog/posts")
+
+
+def _is_frozen_blog_post(relative: Path) -> bool:
+    """Published essays are dated records and keep the terms they were written with."""
+    return relative.parent == _FROZEN_POSTS_DIR and relative.suffix == ".md"
+
 
 # The sase-core release that first published the powerful-variable bindings.
 POWERFUL_VARIABLE_CORE_FLOOR = (0, 27, 9)
@@ -67,5 +74,12 @@ def test_published_docs_do_not_restore_var_show() -> None:
     assert "sase var show" not in skill.read_text(encoding="utf-8")
 
     for path in sorted((ROOT / "docs").rglob("*.md")):
+        if _is_frozen_blog_post(path.relative_to(ROOT)):
+            continue
         text = path.read_text(encoding="utf-8")
         assert "sase var show" not in text, path.relative_to(ROOT)
+
+
+def test_published_blog_posts_are_exempt_from_var_show_guard() -> None:
+    assert _is_frozen_blog_post(Path("docs/blog/posts/essay.md"))
+    assert not _is_frozen_blog_post(Path("docs/blog/index.md"))
