@@ -8,6 +8,7 @@ from typing import Any, cast
 from rich.text import Text
 
 from ...models.agent import Agent, AgentType
+from ...models.agent_wait_targets import agent_wait_target_views
 from ._agent_display_header_renderable import AgentHeader, AgentHeaderRenderable
 
 _RAW_PROMPT_MEMO_LIMIT = 128
@@ -69,7 +70,7 @@ def memoize_raw_prompt(panel: object, agent: Agent, raw_prompt: Text | None) -> 
     if not bool(getattr(panel, "detaches_raw_prompt", False)):
         return
     memo = _raw_prompt_memo(panel)
-    key = agent.identity
+    key = (agent.identity, _raw_prompt_wait_target_signature(agent))
     if key in memo:
         memo.pop(key)
     memo[key] = raw_prompt.copy() if raw_prompt is not None else None
@@ -93,7 +94,7 @@ def attach_memoized_raw_prompt(
     if identity is None:
         return
     memo = _raw_prompt_memo(panel)
-    key = agent.identity
+    key = (agent.identity, _raw_prompt_wait_target_signature(agent))
     if key in memo:
         raw_prompt = memo.pop(key)
         memo[key] = raw_prompt
@@ -102,6 +103,15 @@ def attach_memoized_raw_prompt(
         return
     if _agent_may_show_raw_prompt(agent):
         document.with_identity_header(identity.with_raw_prompt_pending())
+
+
+def _raw_prompt_wait_target_signature(agent: Agent) -> tuple[tuple[str, str], ...]:
+    """Include virtual wait labels in detached-prompt memo identity."""
+    return tuple(
+        (target.origin, target.label)
+        for target in agent_wait_target_views(agent, None)
+        if target.origin in {"bare_previous_prompt", "bare_latest_named"}
+    )
 
 
 __all__ = [

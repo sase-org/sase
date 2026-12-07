@@ -11,6 +11,7 @@ from sase.project_display_names import (
 )
 
 from ...models.agent import Agent
+from ...models.agent_wait_targets import WaitTargetView, agent_wait_target_views
 from ...util.lazy_syntax import (
     LazySyntaxRenderCache,
     exceeds_syntax_highlight_cap,
@@ -26,7 +27,7 @@ from ._agent_macro_highlighting import (
 _HUMANIZED_TEXT_CACHE_LIMIT = 24
 _HumanizedTextCacheKey = tuple[int, int, tuple[tuple[str, str], ...], object]
 _RAW_PROMPT_HIGHLIGHT_CACHE_LIMIT = 24
-_RawPromptHighlightCacheKey = tuple[int, int, tuple[object, ...]]
+_RawPromptHighlightCacheKey = tuple[int, int, tuple[object, ...], tuple[object, ...]]
 _AGENT_PROMPT_HIGHLIGHT_CACHE_LIMIT = 24
 _AgentPromptHighlightCacheKey = tuple[int, int, tuple[object, ...]]
 
@@ -111,10 +112,12 @@ class AgentPromptDisplayMixin:
     ) -> Text:
         if context is None:
             context = self._prompt_highlight_context(agent, raw_prompt)
+        inlay_targets = _raw_prompt_inlay_targets(agent, raw_prompt)
         key = (
             len(humanized_raw_prompt),
             hash(humanized_raw_prompt),
             context.fingerprint,
+            tuple((start, end, target.label) for start, end, target in inlay_targets),
         )
         cache = self._raw_prompt_highlight_cache()
         cached = cache.pop(key, None)
@@ -131,6 +134,8 @@ class AgentPromptDisplayMixin:
             artifact_ref_known_kinds=context.artifact_ref_known_kinds,
             artifact_ref_styles=context.artifact_ref_styles,
         )
+        if inlay_targets:
+            highlighted = _insert_wait_target_inlays(highlighted, inlay_targets)
         cache[key] = highlighted
         if len(cache) > _RAW_PROMPT_HIGHLIGHT_CACHE_LIMIT:
             cache.pop(next(iter(cache)))
@@ -205,3 +210,63 @@ class AgentPromptDisplayMixin:
             "markdown",
             render_cache=self._markdown_render_cache(),
         )
+
+
+def _raw_prompt_inlay_targets(
+    agent: Agent,
+    prompt: str,
+) -> tuple[tuple[int, int, WaitTargetView], ...]:
+    """Pair bare wait token spans with their already-projected target label."""
+    from sase.agent.names._resume import non_explicit_wait_directive_spans
+
+    spans = non_explicit_wait_directive_spans(prompt)
+    if not spans:
+        return ()
+    targets = agent_wait_target_views(agent, None)
+    bare_targets = [
+        target
+        for target in targets
+        if target.origin in {"bare_previous_prompt", "bare_latest_named"}
+    ]
+    if not bare_targets:
+        # Older snapshots predate bare_wait provenance. Keep this conservative:
+        # a single projected agent target is safe only when the prompt has no
+        # explicit agent wait directives.
+        if (
+            getattr(agent, "bare_wait", None) is not None
+            or len(targets) != 1
+            or _prompt_has_explicit_agent_waits(prompt)
+        ):
+            return ()
+        bare_targets = [targets[0]]
+    target = bare_targets[0]
+    return tuple((start, end, target) for start, end in spans)
+
+
+def _prompt_has_explicit_agent_waits(prompt: str) -> bool:
+    try:
+        from sase.macro._exceptions import DirectiveError
+        from sase.macro.directives import extract_prompt_directives
+
+        _, directives = extract_prompt_directives(prompt)
+    except DirectiveError:
+        return True
+    return bool(directives.wait)
+
+
+def _insert_wait_target_inlays(
+    highlighted: Text,
+    targets: tuple[tuple[int, int, WaitTargetView], ...],
+) -> Text:
+    """Insert virtual inlays while retaining the highlighted text's spans."""
+    result = Text()
+    cursor = 0
+    for start, end, target in targets:
+        if start < cursor or end > len(highlighted):
+            continue
+        result.append_text(highlighted[cursor:end])
+        result.append(" → ", style="dim #AF87FF")
+        result.append(target.label, style="italic #FF87D7")
+        cursor = end
+    result.append_text(highlighted[cursor:])
+    return result

@@ -24,6 +24,55 @@ from tests.ace.tui.widgets._agent_display_raw_prompt_helpers import (
 
 
 class TestAgentRawPromptHighlighting:
+    def test_raw_prompt_inlays_bare_wait_target_and_preserves_highlight_spans(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        from sase.core.agent_scan_wire_markers_wait_identity import BareWaitWire
+
+        panel = FakePromptPanel()
+        agent = make_artifact_agent(
+            tmp_path,
+            status="DONE",
+            raw_prompt="%w\nDo work",
+        )
+        agent.waiting_for = ["1ks"]
+        agent.bare_wait = BareWaitWire(rule="latest_named", name="1ks")
+
+        panel.update_display(agent)
+
+        header = _header_text(panel.captured[-1])
+        assert "%w → 1ks\nDo work" in header.plain
+        assert "dim #AF87FF" in _styles_at(header, "→")
+        label_position = header.plain.rindex("1ks")
+        label_styles = {
+            str(span.style)
+            for span in header.spans
+            if span.start <= label_position < span.end and span.style is not None
+        }
+        assert any("italic" in style and "#FF87D7" in style for style in label_styles)
+
+    def test_raw_prompt_inlay_skips_fenced_and_disabled_wait_tokens(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        from sase.core.agent_scan_wire_markers_wait_identity import BareWaitWire
+
+        panel = FakePromptPanel()
+        agent = make_artifact_agent(
+            tmp_path,
+            status="DONE",
+            raw_prompt=(
+                "```text\n%w\n```\n%macros_enabled:false\n%w\n%macros_enabled:true\n"
+            ),
+        )
+        agent.waiting_for = ["1ks"]
+        agent.bare_wait = BareWaitWire(rule="latest_named", name="1ks")
+
+        panel.update_display(agent)
+
+        assert "→ 1ks" not in plain_of(panel.captured[-1])
+
     def test_agent_raw_prompt_body_uses_logical_project_name(
         self,
         tmp_path: Path,

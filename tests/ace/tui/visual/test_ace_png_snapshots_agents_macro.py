@@ -10,6 +10,7 @@ import pytest
 from sase.ace.testing import AcePage
 from sase.ace.tui import AceApp
 from sase.ace.tui.models.agent import Agent, AgentType
+from sase.core.agent_scan_wire_markers_wait_identity import BareWaitWire
 from sase.ace.tui.widgets.macro_arg_assist import MacroAssistEntry
 from sase.legacy_xprompt_names import LEGACY_RAW_XPROMPT_FILENAME
 from tests.ace.tui.visual._ace_agents_png_snapshot_helpers import (
@@ -156,6 +157,56 @@ async def test_agents_macro_panel_highlighting_png_snapshot(
             page,
             snapshot_name,
             title=title,
+        )
+
+
+def _bare_wait_inlay_agent(artifacts_dir: Path) -> Agent:
+    artifacts_dir.mkdir()
+    (artifacts_dir / LEGACY_RAW_XPROMPT_FILENAME).write_text(
+        "%w\nInspect the resolved target.\n",
+        encoding="utf-8",
+    )
+    (artifacts_dir / "01_prompt.md").write_text(
+        "Inspect the resolved target.\n",
+        encoding="utf-8",
+    )
+    return Agent(
+        agent_type=AgentType.RUNNING,
+        cl_name="visual-bare-wait-inlay",
+        project_file="/workspace/sase/visual_project.sase",
+        status="RUNNING",
+        start_time=datetime(2026, 7, 16, 15, 30, 0),
+        raw_suffix="20260716153000",
+        agent_name="visual.bare-wait-inlay",
+        artifacts_dir=str(artifacts_dir),
+        waiting_for=["visual.target"],
+        bare_wait=BareWaitWire(rule="latest_named", name="visual.target"),
+    )
+
+
+async def test_agents_bare_wait_prompt_inlay_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    agent = _bare_wait_inlay_agent(tmp_path / "bare-wait-inlay-artifacts")
+    patch_startup_loaders(monkeypatch, agents=[agent])
+
+    async with AcePage(query='"visual"', patches=patches(), size=(200, 40)) as page:
+        await wait_for_startup(page)
+        await page.press("shift+tab")
+        await page.expect_state("tab", "agents")
+        await page.expect_state("agent_count", 1)
+        await page.press("d")
+        await wait_for_svg_contains(page, "RAW PROMPT")
+        await wait_for_svg_contains(page, "visual.target")
+        await wait_for_visual_idle(page)
+        assert_page_svg_contains(page, "%w")
+        assert_page_svg_contains(page, "visual.target")
+        ace_png_visual.assert_page_png(
+            page,
+            "agents_waiting_bare_prompt_inlay_200x40",
+            title="ACE agents bare wait target prompt inlay",
         )
 
 

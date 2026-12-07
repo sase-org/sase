@@ -258,30 +258,42 @@ def single_wait_agent_name(prompt: str | None) -> str | None:
 
 def _has_non_explicit_wait_directive(prompt: str) -> bool:
     """Return True for bare/plus/empty ``%wait`` directives."""
+    return bool(non_explicit_wait_directive_spans(prompt))
+
+
+def non_explicit_wait_directive_spans(prompt: str) -> tuple[tuple[int, int], ...]:
+    """Return source spans for bare/plus/empty ``%wait`` directives.
+
+    Fenced code blocks and disabled macro regions are protected just as they
+    are for resume-name classification. The spans include the full directive
+    spelling, including ``()`` for an empty argument list.
+    """
     from sase.macro._directive_types import _DIRECTIVE_ALIASES, _DIRECTIVE_PATTERN
-    from sase.macro._disabled_regions import protect_disabled_regions
-    from sase.macro._fenced_blocks import protect_fenced_blocks
+    from sase.macro._literal_zones import literal_zone_ranges
     from sase.macro._parsing import find_matching_paren_for_args
 
-    fenced: list[str] = []
-    protected = protect_fenced_blocks(prompt, fenced)
-    disabled: list[str] = []
-    protected = protect_disabled_regions(protected, disabled)
-
-    for match in re.finditer(_DIRECTIVE_PATTERN, protected, re.MULTILINE):
+    protected_ranges = literal_zone_ranges(prompt)
+    spans: list[tuple[int, int]] = []
+    for match in re.finditer(_DIRECTIVE_PATTERN, prompt, re.MULTILINE):
+        token_start = match.start(1) - 1
+        if any(start <= token_start < end for start, end in protected_ranges):
+            continue
         raw_name = match.group(1)
         if _DIRECTIVE_ALIASES.get(raw_name, raw_name) != "wait":
             continue
         if match.group(2) is not None:
             paren_start = match.end() - 1
-            paren_end = find_matching_paren_for_args(protected, paren_start)
-            if paren_end is not None and protected[paren_start + 1 : paren_end]:
+            paren_end = find_matching_paren_for_args(prompt, paren_start)
+            if paren_end is not None and prompt[paren_start + 1 : paren_end]:
                 continue
-            return True
+            spans.append(
+                (token_start, paren_end + 1 if paren_end is not None else match.end())
+            )
+            continue
         if match.group(3) is not None:
             continue
-        return True
-    return False
+        spans.append((token_start, match.end()))
+    return tuple(spans)
 
 
 def allocate_wait_name(
