@@ -200,7 +200,7 @@ async def test_normal_refresh_removes_missing_wait_marker_when_target_appears() 
 
         row = agent_row_index(widget, 0)
         missing_prompt = widget.get_option_at_index(row).prompt.plain  # type: ignore[union-attr]
-        assert "(WAITING ?1)" in missing_prompt
+        assert "(WAITING ? target-outside-panel)" in missing_prompt
         assert widget._row_render_ctx[0]["wait_dependency_counts"] == (
             WaitDependencyStatusCounts(agents=WaitAgentStatusCounts(unknown=1))
         )
@@ -217,8 +217,8 @@ async def test_normal_refresh_removes_missing_wait_marker_when_target_appears() 
         await pilot.pause()
 
         refreshed_prompt = widget.get_option_at_index(row).prompt.plain  # type: ignore[union-attr]
-        assert "(WAITING ?1)" not in refreshed_prompt
-        assert "(WAITING ▶1)" in refreshed_prompt
+        assert "(WAITING ? target-outside-panel)" not in refreshed_prompt
+        assert "(WAITING ▶ target-outside-panel)" in refreshed_prompt
         assert widget._row_render_ctx[0]["wait_dependency_counts"] == (
             WaitDependencyStatusCounts(agents=WaitAgentStatusCounts(running=1))
         )

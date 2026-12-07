@@ -15,12 +15,32 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True, slots=True)
+class WaitTargetOwner:
+    """One loaded row that owns an artifact or name wait identity."""
+
+    label: str | None
+    bucket: str
+    identity: object
+    artifact_dir: str | None = None
+    project_name: str | None = None
+    timestamp: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class AgentWaitStatusMaps:
     """Wait-display state derived from one already-loaded agent snapshot."""
 
     buckets: dict[str, str]
     clan_member_statuses: dict[str, tuple[tuple[str, str], ...]]
     tribe_bindings: dict[tuple[object, str], TribeWaitBinding]
+    target_owners_by_artifact_dir: dict[str, WaitTargetOwner] = field(
+        default_factory=dict
+    )
+    target_owners_by_project_timestamp: dict[tuple[str, str], WaitTargetOwner] = field(
+        default_factory=dict
+    )
+    target_owners_by_name: dict[str, WaitTargetOwner] = field(default_factory=dict)
+    project_labels: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,6 +183,7 @@ __all__ = [
     "WaitAgentStatusCounts",
     "WaitBeadStatusCounts",
     "WaitDependencyStatusCounts",
+    "WaitTargetOwner",
     "ZERO_WAIT_DEPENDENCY_STATUS_COUNTS",
     "parse_tribe_target",
 ]

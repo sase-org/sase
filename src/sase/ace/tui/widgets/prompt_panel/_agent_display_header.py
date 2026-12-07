@@ -55,6 +55,7 @@ from ._identity_header import identity_kind_for_agent
 from ._identity_header_compact import build_hijack_header_callout
 
 if TYPE_CHECKING:
+    from sase.ace.tui._agent_completion_wait_models import AgentWaitStatusMaps
     from sase.core.agent_models import AgentModelSummary, AgentModelTurnFact
     from sase.core.wait_dependency_resolution import TribeWaitBinding
 
@@ -71,6 +72,7 @@ def build_header_text(
     hint_state: HeaderHintState | None = None,
     summary: DetailHeaderSummary | None = None,
     agent_status_buckets: Mapping[str, str] | None = None,
+    wait_status_maps: AgentWaitStatusMaps | None = None,
     clan_wait_member_statuses: Mapping[str, Sequence[tuple[str, str]]] | None = None,
     tribe_wait_bindings: Mapping[tuple[object, str], TribeWaitBinding] | None = None,
     slow_tool_call_threshold_ms: int = SLOW_TOOL_CALL_THRESHOLD_MS,
@@ -193,6 +195,7 @@ def build_header_text(
             hint_state=hint_state if identity_hints else None,
             summary=summary,
             agent_status_buckets=agent_status_buckets,
+            wait_status_maps=wait_status_maps,
             # Keep this dependency supplied by the public module so existing
             # callers can patch the cache boundary without touching internals.
             cached_bead_display=cached_bead_display,
@@ -236,6 +239,7 @@ def build_header_text(
             hint_state=hint_state,
             summary=summary,
             agent_status_buckets=agent_status_buckets,
+            wait_status_maps=wait_status_maps,
             # Keep this dependency supplied by the public module so existing
             # callers can patch the cache boundary without touching internals.
             cached_bead_display=cached_bead_display,

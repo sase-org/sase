@@ -5,9 +5,9 @@ description: Tabs, keys, lists, and actions on the sase TUI Agents tab.
 
 # Agents tab
 
-This page lists the Agents tab keybindings: tabs, navigation, actions, forking, refresh,
-the wait modal, artifacts, and reproduction bundles. Default configurable actions are
-listed in the generated [TUI keymaps reference](keymaps.md).
+This page covers Agents-tab navigation, actions, forking, refresh, waits, artifacts, and
+reproduction bundles. See the [TUI keymaps reference](keymaps.md) for configurable
+actions.
 
 ## Agent Tabs
 
@@ -61,6 +61,9 @@ replace `%tab`. A launch that lands on another tab toasts its destination
 Tribe & Tab modal, which completes known tabs and applies optimistically with rollback;
 rows owned by a remote machine cannot be moved. Filter the roster with the `tab:` query
 field (exact match, or `main` for the default tab).
+
+`WAITING` rows label a sole agent target when no other waits compete (for example,
+`WAITING ▶ 1ks`).
 
 ## Navigation {#navigation-1}
 

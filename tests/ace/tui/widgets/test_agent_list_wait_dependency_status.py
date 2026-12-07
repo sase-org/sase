@@ -14,6 +14,7 @@ from sase.ace.tui.agent_completion import (
 )
 from sase.ace.tui.wait_status_presentation import WAIT_BEAD_ID_STYLE
 from sase.ace.tui.models.agent import Agent
+from sase.ace.tui.models.agent_wait_targets import WaitTargetView
 from sase.ace.tui.widgets._agent_list_rendering import format_agent_option
 from sase.bead_status_presentation import (
     bead_status_display_order,
@@ -32,6 +33,61 @@ def _styles_covering(text: Text, substring: str) -> set[str]:
 
 
 class TestMissingWaitTargetIndicator:
+    def test_single_agent_wait_renders_status_badge_and_target_label(self) -> None:
+        agent = make_agent(status="WAITING", waiting_for=["1ks"])
+
+        left, _, _ = format_agent_option(
+            agent,
+            0,
+            is_selected=False,
+            wait_dependency_counts=WaitDependencyStatusCounts(
+                agents=WaitAgentStatusCounts(running=1)
+            ),
+            wait_target_views=(
+                WaitTargetView(
+                    label="1ks",
+                    bucket="Running",
+                    identity=("running", "1ks"),
+                    origin="bare_previous_prompt",
+                    turn_name=None,
+                    reference="1ks",
+                ),
+            ),
+        )
+
+        assert left.plain.endswith("test_cl (WAITING ▶ 1ks)")
+        assert _styles_covering(left, "▶") == {"bold #FFD700"}
+        assert _styles_covering(left, "1ks") == {WAIT_BEAD_ID_STYLE}
+
+    def test_single_target_turn_is_attached_to_the_label_once(self) -> None:
+        from sase.core.agent_scan_wire_markers_wait_turn import WaitTurnBindingWire
+
+        agent = make_agent(
+            status="WAITING",
+            waiting_for=["1ks"],
+            wait_turn_bindings=[WaitTurnBindingWire(name="1ks", turn_name="1ks--gate")],
+        )
+
+        left, _, _ = format_agent_option(
+            agent,
+            0,
+            is_selected=False,
+            wait_target_views=(
+                WaitTargetView(
+                    label="1ks",
+                    bucket="Running",
+                    identity=("running", "1ks"),
+                    origin="explicit",
+                    turn_name="1ks--gate",
+                    reference="1ks",
+                ),
+            ),
+        )
+
+        assert left.plain.endswith("test_cl (WAITING ▶ 1ks → turn 1ks--gate)")
+        assert left.plain.count("turn 1ks--gate") == 1
+        assert _styles_covering(left, "1ks") == {WAIT_BEAD_ID_STYLE}
+
     def test_waiting_row_renders_known_status_counts_with_styles(self) -> None:
         agent = make_agent(status="WAITING", waiting_for=["coder", "reviewer"])
 

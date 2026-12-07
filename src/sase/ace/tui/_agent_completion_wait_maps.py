@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+import os
+from pathlib import Path
 from threading import RLock
 from typing import TYPE_CHECKING
 
@@ -12,6 +14,7 @@ from sase.ace.tui._agent_completion_candidates import (
 )
 from sase.ace.tui._agent_completion_wait_models import (
     AgentWaitStatusMaps,
+    WaitTargetOwner,
     parse_tribe_target,
 )
 from sase.agent.status_buckets import (
@@ -67,8 +70,11 @@ def collect_agent_status_buckets(agents: Iterable[Agent]) -> dict[str, str]:
 def collect_agent_wait_status_maps(
     agents: Iterable[Agent],
 ) -> AgentWaitStatusMaps:
-    """Return ordinary and tribe wait state from one in-memory snapshot."""
+    """Return wait status and identity indexes from one in-memory snapshot."""
     from sase.ace.tui.models.agent_time import wait_display_agent
+    from sase.ace.tui.models._agent_session_status import (
+        agent_session_roster_container,
+    )
 
     # Imported lazily to keep the TUI startup closure lean.
     with _WAIT_RESOLUTION_IMPORT_LOCK:
@@ -76,12 +82,52 @@ def collect_agent_wait_status_maps(
 
     all_agents = list(agents)
     buckets: dict[str, str] = {}
+    target_owners_by_artifact_dir: dict[str, WaitTargetOwner] = {}
+    target_owners_by_project_timestamp: dict[tuple[str, str], WaitTargetOwner] = {}
+    target_owners_by_name: dict[str, WaitTargetOwner] = {}
+    project_labels: dict[str, str] = {}
     for agent in all_agents:
         # Synthetic clan rows carry the presented clan name for rendering, but
         # their status must come from the real member aggregate below.
         if agent.is_clan_container:
             continue
         bucket = agent_status_bucket(agent)
+        project_name = _project_name(agent)
+        timestamp = _agent_timestamp(agent)
+        if project_name:
+            display_name = getattr(agent, "project_display_name", None)
+            if display_name:
+                project_labels[project_name] = display_name
+
+        # A persisted artifact can name one turn inside a session even though
+        # the wait barrier belongs to the full session. Keep the concrete
+        # turn's project/timestamp key, but present and bucket it as its owner.
+        session_owner = agent_session_roster_container(agent)
+        identity_row = session_owner or agent
+        identity_owner = WaitTargetOwner(
+            label=agent_prompt_name(identity_row) or identity_row.agent_name,
+            bucket=agent_status_bucket(identity_row),
+            identity=identity_row.identity,
+            artifact_dir=getattr(agent, "artifacts_dir", None),
+            project_name=project_name,
+            timestamp=timestamp,
+        )
+        artifact_key = _normalized_artifact_dir(identity_owner.artifact_dir)
+        if artifact_key is not None:
+            target_owners_by_artifact_dir.setdefault(artifact_key, identity_owner)
+        if project_name and timestamp:
+            target_owners_by_project_timestamp.setdefault(
+                (project_name, timestamp), identity_owner
+            )
+
+        named_owner = WaitTargetOwner(
+            label=agent_prompt_name(agent) or agent.agent_name,
+            bucket=bucket,
+            identity=agent.identity,
+            artifact_dir=getattr(agent, "artifacts_dir", None),
+            project_name=project_name,
+            timestamp=timestamp,
+        )
         for name in (
             agent_prompt_name(agent),
             agent.presented_agent_name,
@@ -89,10 +135,13 @@ def collect_agent_wait_status_maps(
         ):
             if not name or not name.strip():
                 continue
-            buckets[name] = _preferred_wait_dependency_bucket(
-                buckets.get(name),
-                bucket,
-            )
+            current = buckets.get(name)
+            preferred = _preferred_wait_dependency_bucket(current, bucket)
+            if current is None or preferred != current:
+                target_owners_by_name[name] = named_owner
+            elif name not in target_owners_by_name:
+                target_owners_by_name[name] = named_owner
+            buckets[name] = preferred
 
     clan_member_statuses: dict[str, tuple[tuple[str, str], ...]] = {}
     for group in visible_clan_completion_groups(all_agents):
@@ -144,7 +193,42 @@ def collect_agent_wait_status_maps(
         buckets=buckets,
         clan_member_statuses=clan_member_statuses,
         tribe_bindings=tribe_bindings,
+        target_owners_by_artifact_dir=target_owners_by_artifact_dir,
+        target_owners_by_project_timestamp=target_owners_by_project_timestamp,
+        target_owners_by_name=target_owners_by_name,
+        project_labels=project_labels,
     )
+
+
+def _project_name(agent: Agent) -> str | None:
+    project_file = getattr(agent, "project_file", None)
+    if not project_file:
+        return None
+    return Path(str(project_file)).parent.name or None
+
+
+def _agent_timestamp(agent: Agent) -> str | None:
+    """Normalize the loaded identity suffix without resolving files on disk."""
+    raw_suffix = getattr(agent, "raw_suffix", None)
+    if not isinstance(raw_suffix, str) or not raw_suffix:
+        return None
+    timestamp = raw_suffix.rsplit("-", maxsplit=1)[-1]
+    if len(timestamp) == 14 and timestamp.isdigit():
+        return timestamp
+    if (
+        len(timestamp) == 13
+        and timestamp[6] == "_"
+        and timestamp[:6].isdigit()
+        and timestamp[7:].isdigit()
+    ):
+        return f"20{timestamp[:6]}{timestamp[7:]}"
+    return None
+
+
+def _normalized_artifact_dir(value: object) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return os.path.normcase(os.path.normpath(os.path.expanduser(value.strip())))
 
 
 def _collect_tribe_member_rows(agents: list[Agent]) -> tuple[TribeMemberRow, ...]:

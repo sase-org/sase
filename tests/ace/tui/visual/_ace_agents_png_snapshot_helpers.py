@@ -582,7 +582,9 @@ def assert_page_svg_styled_text_contains(page: AcePage, text: str) -> None:
     """Assert text across adjacent SVG elements with different Rich styles."""
     compact_text = text.replace(" ", "")
     svg_plain = _page_svg_compact_styled_text(page)
-    assert compact_text in svg_plain, f"styled SVG text did not contain {text!r}"
+    assert compact_text in svg_plain, (
+        f"styled SVG text did not contain {text!r}; rendered text: {svg_plain!r}"
+    )
 
 
 def assert_page_svg_styled_text_absent(page: AcePage, text: str) -> None:

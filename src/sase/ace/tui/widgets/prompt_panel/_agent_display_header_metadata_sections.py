@@ -40,6 +40,7 @@ from ._helpers import (
 )
 
 if TYPE_CHECKING:
+    from sase.ace.tui._agent_completion_wait_models import AgentWaitStatusMaps
     from sase.core.agent_models import AgentModelSummary
     from sase.core.wait_dependency_resolution import TribeWaitBinding
 
@@ -64,6 +65,7 @@ def append_wait_field(
     runner_queue_ahead_count: int | None,
     wait_bead_statuses: Sequence[tuple[str, str | None]] | None,
     responsive_ranges: MutableMapping[str, tuple[int, int]] | None,
+    wait_status_maps: AgentWaitStatusMaps | None = None,
 ) -> ResponsiveWaitSection | None:
     """Append dependency, time-floor, and runner-slot wait details."""
     from sase.ace.tui.models.agent import wait_display_agent
@@ -107,6 +109,7 @@ def append_wait_field(
         tribe_wait_bindings=tribe_wait_bindings,
         wait_bead_statuses=wait_bead_statuses,
         epic_follow_progress=cached_epic_follow_progress_snapshot(agent),
+        wait_status_maps=wait_status_maps,
     )
     if runners_only:
         lanes = tuple(lane for lane in lanes if lane[0] == "capacity")

@@ -22,6 +22,7 @@ from ..models._agent_clan import (
 )
 from ..models.agent_nodes import is_agents_tab_agent_node
 from ..models.agent import Agent, AgentType
+from ..models.agent_wait_targets import WaitTargetView
 from ..models.agent_bead import agent_has_confirmed_bead
 from ..models.agent_session_members import (
     NO_TURN_LANES,
@@ -316,6 +317,7 @@ def agent_render_key(
     tier_styles: tuple[str, ...] = (),
     wait_deps_satisfied: bool | None = None,
     wait_dependency_counts: WaitDependencyStatusCounts | None = None,
+    wait_target_views: tuple[WaitTargetView, ...] = (),
     has_unresolvable_wait_target: bool = False,
     clan_counts: ClanStatusCounts | None = None,
     clan_unknown_wait_count: int = 0,
@@ -461,6 +463,17 @@ def agent_render_key(
         epic_follow_state_token(wait_agent),
         wait_deps_satisfied,
         wait_dependency_counts,
+        tuple(
+            (
+                target.label,
+                target.bucket,
+                target.identity,
+                target.origin,
+                target.turn_name,
+                target.reference,
+            )
+            for target in wait_target_views
+        ),
         has_unresolvable_wait_target,
         wait_agent.queue_weight,
         wait_agent.queue_weight_explicit,

@@ -53,14 +53,21 @@ def wait_dependencies_satisfied(
     agent: Agent,
     status_buckets: Mapping[str, str] | None,
     tribe_bindings: Mapping[tuple[object, str], TribeWaitBinding] | None = None,
+    status_maps: AgentWaitStatusMaps | None = None,
 ) -> bool:
-    """Return whether every ordinary or tribe wait target is satisfied."""
+    """Return whether every projected ordinary or tribe wait target is satisfied."""
     from sase.ace.tui.models.agent_time import wait_display_agent
+    from sase.ace.tui.models.agent_wait_targets import agent_wait_target_views
 
     wait_agent = wait_display_agent(agent)
     if wait_agent.waiting_for_beads or wait_agent.waiting_for_hoods:
         return False
-    if not wait_agent.waiting_for:
+    targets = agent_wait_target_views(
+        wait_agent,
+        status_maps,
+        status_buckets=status_buckets,
+    )
+    if not wait_agent.waiting_for and not targets:
         return True
     if _has_blocking_follow_stage(wait_agent):
         return False
@@ -74,7 +81,8 @@ def wait_dependencies_satisfied(
             )
             if binding is None or binding.state != "bound":
                 return False
-        elif status_buckets is None or status_buckets.get(name) != "Done":
+    for target in targets:
+        if target.bucket != "Done":
             return False
     return True
 
@@ -101,6 +109,7 @@ def has_unresolvable_wait_target(
 def missing_wait_dependency_names(
     agent: Agent,
     status_buckets: Mapping[str, str] | None,
+    status_maps: AgentWaitStatusMaps | None = None,
 ) -> tuple[str, ...] | None:
     """Return ordered agent wait targets absent from a usable status snapshot.
 
@@ -110,13 +119,19 @@ def missing_wait_dependency_names(
     """
     from sase.ace.tui.models.agent_time import wait_display_agent
 
-    if status_buckets is None:
+    if status_buckets is None and status_maps is None:
         return None
     wait_agent = wait_display_agent(agent)
+    from sase.ace.tui.models.agent_wait_targets import agent_wait_target_views
+
     return tuple(
-        name
-        for name in wait_agent.waiting_for
-        if parse_tribe_target(name) is None and name not in status_buckets
+        target.label
+        for target in agent_wait_target_views(
+            wait_agent,
+            status_maps,
+            status_buckets=status_buckets,
+        )
+        if target.bucket is None
     )
 
 
@@ -135,6 +150,7 @@ def wait_dependency_status_counts(
     ``added_bead_ids`` leave the authored bead counts.
     """
     from sase.ace.tui.models.agent_time import wait_display_agent
+    from sase.ace.tui.models.agent_wait_targets import agent_wait_target_views
 
     # Imported lazily to keep the TUI startup closure lean.
     from sase.core.wait_epic_follow_view import authored_wait_beads, epic_follow_views
@@ -142,6 +158,7 @@ def wait_dependency_status_counts(
     wait_agent = wait_display_agent(agent)
     if (
         not wait_agent.waiting_for
+        and not getattr(wait_agent, "wait_identity_targets", ())
         and not wait_agent.waiting_for_beads
         and not wait_agent.waiting_for_hoods
     ):
@@ -157,17 +174,17 @@ def wait_dependency_status_counts(
         for view in epic_follow_views(wait_agent)
         if view.state == "following" and view.target in waiting_for_set
     }
-    for name in wait_agent.waiting_for:
+    target_views = agent_wait_target_views(wait_agent, status_maps)
+    for target in target_views:
+        name = target.reference or target.label
         if name in following_targets:
-            continue
-        if parse_tribe_target(name) is not None:
             continue
         clan_members = status_maps.clan_member_statuses.get(name)
         if clan_members is not None:
             for _label, bucket in clan_members:
                 _increment_agent_wait_count(agent_tally, bucket)
             continue
-        _increment_agent_wait_count(agent_tally, status_maps.buckets.get(name))
+        _increment_agent_wait_count(agent_tally, target.bucket)
 
     if wait_bead_statuses is not None:
         for bead_id in authored_wait_beads(wait_agent):
@@ -231,25 +248,26 @@ def wait_dependency_unknown_targets(
     members, and ``("bead", bead_id)`` for unknown bead statuses.
     """
     from sase.ace.tui.models.agent_time import wait_display_agent
+    from sase.ace.tui.models.agent_wait_targets import agent_wait_target_views
 
     wait_agent = wait_display_agent(agent)
     if (
         not wait_agent.waiting_for
+        and not getattr(wait_agent, "wait_identity_targets", ())
         and not wait_agent.waiting_for_beads
         and not wait_agent.waiting_for_hoods
     ):
         return frozenset()
     unknowns: set[tuple[str, str]] = set()
-    for name in wait_agent.waiting_for:
-        if parse_tribe_target(name) is not None:
-            continue
+    for target in agent_wait_target_views(wait_agent, status_maps):
+        name = target.reference or target.label
         clan_targets = status_maps.clan_member_statuses.get(name)
         if clan_targets is not None:
             for label, bucket in clan_targets:
                 if _is_unknown_agent_bucket(bucket):
                     unknowns.add(("agent", f"{name}:{label}"))
             continue
-        if _is_unknown_agent_bucket(status_maps.buckets.get(name)):
+        if _is_unknown_agent_bucket(target.bucket):
             unknowns.add(("agent", name))
     if wait_bead_statuses is not None:
         for bead_id in wait_agent.waiting_for_beads:

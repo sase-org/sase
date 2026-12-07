@@ -355,27 +355,32 @@ New prompts reject `capacity=0`, but a persisted legacy record with an explicit 
 capacity still renders `c0` and `Capacity: legacy 0 (exact-weight drain budget)`.
 **Waiting** holds genuinely blocked but self-progressing agents — `WAITING` with a time
 wait (`%wait(time=5m)`, `%wait(time=1430)`), a non-empty `waiting_for` dependency, or a
-bead wait. A compact `WAITING` row summarizes named waits as one sequence of independent
-tokens: agent counts keep the established status glyphs (`✗1 ▶1 ✓1 ?1`), while bead
-counts keep the canonical Beads-tab status glyph (`○` open, `◐` in progress, `●`
-closed). When a bead status matches a present agent bucket, the bead token follows that
-agent token, for example `WAITING ▶1 ◐2` or `WAITING ✓1 ●1`; unmatched bead tokens trail
-in canonical bead order. Zero entries are omitted. When a row waits on exactly one bead
-and has no agent, name, or group wait dependency, sase's TUI shows that bead's ID
-instead of a count. The ID has no prefix until status resolution; afterward it is
-prefixed by the bead's status glyph (or `?` for an unknown status). Multiple or mixed
-waits keep the counts. Unknown agents and unknown beads both render as `?N`; when both
-are present they appear as adjacent independent counts, as in `WAITING ?1 ?2`. These
-tokens sit directly after `WAITING` and before a reserved-tribe `!`, duration, or
-countdown annotation. A `%wait(for_epic=)` follow appends teal `↪` tokens after the
-counts: `WAITING ↪ epic…` while the epic launch is in flight, `WAITING ↪ ◐ sase-7k`
-while following one epic, `WAITING ↪ ◐2` while following several epics, and
-`WAITING ↪ !` when the follow is blocked. An armed target with no recorded follow stage
-adds no row noise. They are not the trailing gold `◆` linked-bead badge that marks an
-agent launched by `sase bead work`. **Stopped** keeps the strict "you need to act"
-semantics for plan approval, questions, workflow input, and pending gates (including
-custom `/sase_gate` gates with their own pending label); `,J` targets exactly the rows
-in the Stopped bucket.
+bead wait. When a row has exactly one agent target, no bead or hood waits, and no
+epic-follow token for that target, its status line names the target after the glyph, as
+in `WAITING ▶ 1ks`. Identity-only targets use the live agent or session label when
+available; an unnamed target falls back to its project display label and launch time.
+Other `WAITING` rows summarize targets as independent tokens: agent counts keep the
+established status glyphs (`✗1 ▶1 ✓1 ?1`), while bead counts keep the canonical Beads-tab
+status glyph (`○` open, `◐` in progress, `●` closed). When a bead status matches a
+present agent bucket, the bead token follows that agent token, for example
+`WAITING ▶1 ◐2` or `WAITING ✓1 ●1`; unmatched bead tokens trail in canonical bead order.
+Zero entries are omitted. When a row waits on exactly one bead and has no agent, name,
+or group wait dependency, sase's TUI shows that bead's ID instead of a count. The ID has
+no prefix until status resolution; afterward it is prefixed by the bead's status glyph
+(or `?` for an unknown status). Multiple or mixed waits keep the counts. Unknown agents
+and unknown beads both render as `?N`; when both are present they appear as adjacent
+independent counts, as in `WAITING ?1 ?2`. These tokens sit directly after `WAITING` and
+before a reserved-tribe `!`, duration, or countdown annotation. A `%wait(for_epic=)`
+follow appends teal `↪` tokens after the counts: `WAITING ↪ epic…` while the epic launch
+is in flight, `WAITING ↪ ◐ sase-7k` while following one epic, `WAITING ↪ ◐2` while
+following several epics, and `WAITING ↪ !` when the follow is blocked. An armed target
+with no recorded follow stage adds no row noise.
+
+The `↪` token is not the trailing gold `◆` linked-bead badge; that badge marks agents
+launched by `sase bead work`. **Stopped** keeps the strict "you need to act" semantics
+for plan approval, questions, workflow input, and pending gates (including custom
+`/sase_gate` gates with their own pending label); `,J` targets exactly the rows in the
+Stopped bucket.
 
 ## Related
 

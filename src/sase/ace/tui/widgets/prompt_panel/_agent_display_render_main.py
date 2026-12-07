@@ -151,7 +151,10 @@ class AgentDisplayRenderMixin(
             publish_opened_workspaces_cache(self, agent, summary.opened_workspaces)
         wait_status_maps = (
             agent_wait_status_maps_for_app(getattr(self, "app", None))
-            if wait_display_agent(agent).waiting_for
+            if (
+                wait_display_agent(agent).waiting_for
+                or getattr(wait_display_agent(agent), "wait_identity_targets", [])
+            )
             else None
         )
         agent_status_buckets = (
@@ -187,6 +190,7 @@ class AgentDisplayRenderMixin(
             detach_identity=getattr(self, "detaches_identity_header", False),
             summary=summary,
             agent_status_buckets=agent_status_buckets,
+            wait_status_maps=wait_status_maps,
             clan_wait_member_statuses=clan_wait_member_statuses,
             tribe_wait_bindings=tribe_wait_bindings,
             unread_agent_ids=getattr(app, "_unread_completed_agent_ids", set()),

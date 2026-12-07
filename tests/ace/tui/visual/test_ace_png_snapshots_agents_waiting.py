@@ -10,6 +10,10 @@ import pytest
 from sase.ace.testing import AcePage
 from sase.ace.tui.models.agent import Agent, AgentType
 from sase.ace.tui.widgets.prompt_panel import AgentPromptPanel
+from sase.core.agent_scan_wire_markers_wait_identity import (
+    BareWaitWire,
+    WaitIdentityTargetWire,
+)
 from sase.core.wait_epic_follow_view import EpicFollowView
 from tests.ace.tui.visual._ace_agents_png_snapshot_helpers import (
     assert_page_svg_contains,
@@ -186,6 +190,51 @@ def _single_bead_wait_agents() -> list[Agent]:
     ]
 
 
+def _bare_previous_prompt_wait_agents() -> list[Agent]:
+    project_file = "/workspace/tailnet/tailnet.sase"
+    target_dir = "/workspace/tailnet/artifacts/ace-run/2026/12/06/20261206205348"
+    return [
+        Agent(
+            agent_type=AgentType.RUNNING,
+            cl_name="waiter",
+            project_file=project_file,
+            status="WAITING",
+            start_time=datetime(2026, 12, 6, 20, 54, 20),
+            raw_suffix="20261206205420",
+            artifacts_dir="/workspace/tailnet/artifacts/ace-run/2026/12/06/20261206205420",
+            agent_name="1kt",
+            wait_identity_targets=[
+                WaitIdentityTargetWire(
+                    artifact_dir=target_dir,
+                    project_name="tailnet",
+                    timestamp="261206_205348",
+                )
+            ],
+            bare_wait=BareWaitWire(
+                rule="previous_prompt",
+                name="1ks",
+                artifact_dir=target_dir,
+                project_name="tailnet",
+                timestamp="261206_205348",
+            ),
+            llm_provider="codex",
+            model="gpt-5",
+        ),
+        Agent(
+            agent_type=AgentType.RUNNING,
+            cl_name="target",
+            project_file=project_file,
+            status="RUNNING",
+            start_time=datetime(2026, 12, 6, 20, 53, 48),
+            raw_suffix="20261206205348",
+            artifacts_dir=target_dir,
+            agent_name="1ks",
+            llm_provider="codex",
+            model="gpt-5",
+        ),
+    ]
+
+
 async def _wait_for_wait_bead_statuses(page: AcePage) -> None:
     def has_status_badges() -> bool:
         try:
@@ -245,6 +294,39 @@ async def test_agents_waiting_single_bead_labels_png_snapshot(
             )
     finally:
         _clear_wait_bead_status_cache()
+
+
+async def test_agents_waiting_bare_previous_prompt_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patch_startup_loaders(
+        monkeypatch,
+        agents=_bare_previous_prompt_wait_agents(),
+    )
+
+    async with AcePage(query='"wait-bare"', patches=patches()) as page:
+        await wait_for_startup(page)
+        await page.press("shift+tab")
+        await page.expect_state("tab", "agents")
+        await page.expect_state("agent_count", 2)
+        await wait_for_svg_contains(page, "1kt")
+        await wait_for_visual_idle(page)
+
+        selected = page.app._get_selected_agent()
+        assert selected is not None and selected.agent_name == "1kt"
+        assert_page_svg_styled_text_contains(page, "WAITING ▶ 1ks")
+        combined = prompt_header_and_body_text(
+            page.app.query_one("#agent-prompt-panel", AgentPromptPanel)
+        )
+        assert (
+            "Wait: [agents] 1ks ▶ · agent only · via %w (previous prompt)" in combined
+        )
+        ace_png_visual.assert_page_png(
+            page,
+            "agents_waiting_bare_previous_prompt_120x40",
+            title="ACE agents bare previous-prompt wait target",
+        )
 
 
 async def test_agents_waiting_single_bead_labels_narrow_png_snapshot(

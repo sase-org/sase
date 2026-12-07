@@ -31,6 +31,7 @@ from ..models.agent import Agent, AgentType
 from ..models.agent_groups import GroupingMode, GroupRow, TreeEntry
 from ..models.agent_nodes import is_agents_tab_agent_node
 from ..models.agent_wait_beads import cached_wait_bead_status_snapshot
+from ..models.agent_wait_targets import agent_wait_target_views
 from ..models.tribe_display import named_tribe_identity_colors
 from ._agent_list_build_analysis import compute_visible_parents
 from ._agent_list_helpers import compute_fold_annotation, folded_member_total
@@ -321,7 +322,9 @@ def agent_row_context(inputs: _RowInputs, agent: Agent, index: int) -> dict[str,
             agent,
             wait_status_maps.buckets,
             wait_status_maps.tribe_bindings,
+            wait_status_maps,
         ),
+        "wait_target_views": agent_wait_target_views(agent, wait_status_maps),
         "wait_dependency_counts": wait_dependency_status_counts(
             agent,
             wait_status_maps,
@@ -373,6 +376,7 @@ def format_agent_row(
         tribe_colors=ctx["tribe_colors"],
         now=inputs.now,
         tier_styles=tier_styles,
+        wait_target_views=ctx["wait_target_views"],
         wait_deps_satisfied=ctx["wait_deps_satisfied"],
         wait_dependency_counts=ctx["wait_dependency_counts"],
         has_unresolvable_wait_target=ctx["has_unresolvable_wait_target"],

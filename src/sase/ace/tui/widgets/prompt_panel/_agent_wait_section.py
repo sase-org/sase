@@ -27,8 +27,9 @@ from sase.core.time import parse_local
 from sase.macro._directive_types import WAIT_FOR_EPIC_DEFAULT
 from sase.plan_chain import PLAN_CHAIN_PLAN_SUFFIX
 
-from ...agent_completion import missing_wait_dependency_names
+from ...agent_completion import AgentWaitStatusMaps, missing_wait_dependency_names
 from ...models.agent import Agent
+from ...models.agent_wait_targets import WaitTargetView, agent_wait_target_views
 from ...models.agent_runner_slots import (
     format_capacity_value,
     format_queue_weight_badge_value,
@@ -229,6 +230,7 @@ def build_wait_lanes(
     tribe_wait_bindings: Mapping[tuple[object, str], TribeWaitBinding] | None,
     wait_bead_statuses: Sequence[tuple[str, str | None]] | None,
     epic_follow_progress: Mapping[str, object] | None = None,
+    wait_status_maps: AgentWaitStatusMaps | None = None,
 ) -> tuple[WaitLane, ...]:
     """Build ordered, styled values for each active wait dimension."""
     from sase.ace.tui.models.agent import (
@@ -255,8 +257,10 @@ def build_wait_lanes(
             identity=wait_agent.identity,
         )
 
-    ordinary_targets = tuple(
-        name for name in wait_agent.waiting_for if _resolved_tribe(name) is None
+    ordinary_targets = agent_wait_target_views(
+        wait_agent,
+        wait_status_maps,
+        status_buckets=agent_status_buckets,
     )
     tribe_targets = tuple(
         (name, tribe)
@@ -266,8 +270,11 @@ def build_wait_lanes(
 
     if ordinary_targets:
         value = Text()
-        missing_names = missing_wait_dependency_names(agent, agent_status_buckets)
-        missing_name_set = set(missing_names or ())
+        missing_names = missing_wait_dependency_names(
+            agent,
+            agent_status_buckets,
+            wait_status_maps,
+        )
         views_by_target: dict[str, EpicFollowView] = {}
         for follow_view in epic_follow_views(wait_agent):
             views_by_target.setdefault(follow_view.target, follow_view)
@@ -275,20 +282,13 @@ def build_wait_lanes(
         statuses_by_id = (
             dict(wait_bead_statuses) if wait_bead_statuses is not None else None
         )
-        for index, name in enumerate(ordinary_targets):
+        for index, target_view in enumerate(ordinary_targets):
             if index:
                 value.append(", ", style=_WAITING_VALUE_STYLE)
-            value.append(name, style=_WAITING_VALUE_STYLE)
-            turn_name = next(
-                (
-                    binding.turn_name
-                    for binding in getattr(wait_agent, "wait_turn_bindings", ()) or ()
-                    if binding.name == name and binding.turn_name
-                ),
-                None,
-            )
-            if turn_name:
-                value.append(f" → turn {turn_name}", style="dim #AF87FF")
+            name = target_view.reference or target_view.label
+            value.append(target_view.label, style=_WAITING_VALUE_STYLE)
+            if target_view.turn_name:
+                value.append(f" → turn {target_view.turn_name}", style="dim #AF87FF")
             clan_members = (
                 clan_wait_member_statuses.get(name)
                 if clan_wait_member_statuses is not None
@@ -297,11 +297,7 @@ def build_wait_lanes(
             if clan_members is not None:
                 _append_clan_wait_members(value, clan_members)
             elif missing_names is not None:
-                assert agent_status_buckets is not None
-                target_bucket = (
-                    None if name in missing_name_set else agent_status_buckets[name]
-                )
-                _append_wait_status_badge(value, target_bucket)
+                _append_wait_status_badge(value, target_view.bucket)
             _append_follow_annotation(
                 value,
                 name,
@@ -310,6 +306,7 @@ def build_wait_lanes(
                 statuses_by_id=statuses_by_id,
                 epic_follow_progress=epic_follow_progress,
             )
+            _append_bare_wait_provenance(value, target_view)
         lanes.append(("agents", value))
 
     if tribe_targets:
@@ -506,6 +503,21 @@ def build_wait_lanes(
         lanes.append(("capacity", value))
 
     return tuple(lanes)
+
+
+def _append_bare_wait_provenance(value: Text, target: WaitTargetView) -> None:
+    if target.origin == "explicit":
+        return
+    from sase.ace.tui.util.macro_syntax import MACRO_TOKEN_STYLES
+
+    rule_label = (
+        "previous prompt"
+        if target.origin == "bare_previous_prompt"
+        else "latest named agent"
+    )
+    value.append(" · via ", style="dim #AF87FF")
+    value.append("%w", style=MACRO_TOKEN_STYLES["directive"])
+    value.append(f" ({rule_label})", style="dim #AF87FF")
 
 
 def _wait_gutter_width(lanes: Sequence[WaitLane]) -> int:

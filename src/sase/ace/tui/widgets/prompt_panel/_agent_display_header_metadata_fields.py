@@ -31,6 +31,7 @@ from ._agent_wait_section import ResponsiveWaitSection
 from ._helpers import extract_meta_fields
 
 if TYPE_CHECKING:
+    from sase.ace.tui._agent_completion_wait_models import AgentWaitStatusMaps
     from sase.core.agent_models import AgentModelSummary
     from sase.core.wait_dependency_resolution import TribeWaitBinding
 
@@ -54,6 +55,7 @@ def append_agent_metadata_fields(
     summary: DetailHeaderSummary | None,
     agent_status_buckets: Mapping[str, str] | None,
     cached_bead_display: Callable[[Agent], object],
+    wait_status_maps: AgentWaitStatusMaps | None = None,
     clan_wait_member_statuses: Mapping[str, Sequence[tuple[str, str]]] | None = None,
     tribe_wait_bindings: Mapping[tuple[object, str], TribeWaitBinding] | None = None,
     runner_queue_ahead_count: int | None = None,
@@ -137,6 +139,7 @@ def append_agent_metadata_fields(
             runner_queue_ahead_count,
             summary.wait_bead_statuses if summary is not None else None,
             responsive_ranges,
+            wait_status_maps,
         )
         append_retry_fields(text, agent)
         append_auto_restart_fields(text, agent)

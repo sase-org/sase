@@ -24,6 +24,7 @@ from sase.monitor_state import (
 from sase.ace.tui.widgets.update_accents import UPDATE_RECOVERY_GLYPH
 
 from ..agent_completion import WaitDependencyStatusCounts
+from .._agent_completion_wait_models import parse_tribe_target
 from ..models.agent import (
     Agent,
     format_compact_duration,
@@ -31,6 +32,7 @@ from ..models.agent import (
     wait_display_agent,
     wait_remaining_seconds,
 )
+from ..models.agent_wait_targets import WaitTargetView
 from ..models.agent_runner_slots import format_capacity_value
 from ..models.agent_status import (
     HIJACKED_COLOR,
@@ -43,7 +45,9 @@ from ..models.agent_status import (
     STOPPED_STATUS,
 )
 from ..wait_status_presentation import (
+    WAIT_BEAD_ID_STYLE,
     append_epic_follow_tokens,
+    append_wait_status_badge,
     format_wait_dependency_summary,
 )
 from ._agent_list_helpers import short_model_name
@@ -192,6 +196,32 @@ def append_queued_status_extras(text: Text, agent: Agent) -> None:
         )
 
 
+def _single_agent_wait_target(
+    wait_agent: Agent,
+    targets: tuple[WaitTargetView, ...],
+) -> WaitTargetView | None:
+    """Return the sole plain agent target when no other wait token competes."""
+    if (
+        len(targets) != 1
+        or wait_agent.waiting_for_beads
+        or wait_agent.waiting_for_hoods
+        or any(parse_tribe_target(name) is not None for name in wait_agent.waiting_for)
+    ):
+        return None
+    target = targets[0]
+    if target.reference is not None:
+        from sase.core.wait_epic_follow_view import epic_follow_views
+
+        for follow in epic_follow_views(wait_agent):
+            if follow.target != target.reference:
+                continue
+            if follow.state in {"launching", "blocked"} or (
+                follow.state == "following" and follow.epic_ids
+            ):
+                return None
+    return target
+
+
 def append_agent_row_status(
     text: Text,
     agent: Agent,
@@ -199,6 +229,7 @@ def append_agent_row_status(
     now: datetime | None = None,
     wait_deps_satisfied: bool | None = None,
     wait_dependency_counts: WaitDependencyStatusCounts | None = None,
+    wait_target_views: tuple[WaitTargetView, ...] = (),
     has_unresolvable_wait_target: bool = False,
     stranded_state: str | None = None,
     waiting_on_stranded: tuple[tuple[str, str], ...] = (),
@@ -307,18 +338,31 @@ def append_agent_row_status(
             and len(wait_agent.waiting_for_beads) == 1
             else None
         )
-        count_text = format_wait_dependency_summary(
-            wait_dependency_counts,
-            single_bead_id=single_bead_id,
-            stranded_bead_states=dict(waiting_on_stranded),
-        )
+        single_target = _single_agent_wait_target(wait_agent, wait_target_views)
+        if single_target is not None:
+            append_wait_status_badge(text, single_target.bucket)
+            text.append(" ")
+            text.append(single_target.label, style=WAIT_BEAD_ID_STYLE)
+            if single_target.turn_name:
+                text.append(f" → turn {single_target.turn_name}", style="dim #AF87FF")
+            count_text = Text()
+        else:
+            count_text = format_wait_dependency_summary(
+                wait_dependency_counts,
+                single_bead_id=single_bead_id,
+                stranded_bead_states=dict(waiting_on_stranded),
+            )
         if count_text.cell_len:
             text.append(" ")
             text.append_text(count_text)
         turn_bindings = [
             binding
             for binding in getattr(wait_agent, "wait_turn_bindings", ()) or ()
-            if getattr(binding, "name", None) and getattr(binding, "turn_name", None)
+            if getattr(binding, "name", None)
+            and getattr(binding, "turn_name", None)
+            and not (
+                single_target is not None and binding.name == single_target.reference
+            )
         ]
         if turn_bindings:
             from sase.core.agent_scan_wire_markers_wait_turn import (

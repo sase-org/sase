@@ -14,9 +14,11 @@ from typing import Any
 from ..agent_completion import (
     WaitDependencyStatusCounts,
     clan_unknown_wait_dependency_count,
+    wait_dependencies_satisfied,
 )
 from ..models.agent import AgentType
 from ..models.agent_nodes import is_agents_tab_agent_node
+from ..models.agent_wait_targets import agent_wait_target_views
 from ._agent_list_build_rows import (
     agent_wait_status_maps_for_build,
     widget_viewport_width,
@@ -94,8 +96,15 @@ def patch_row(
         if wait_dependency_counts is None
         else wait_dependency_counts
     )
+    wait_status_maps = agent_wait_status_maps_for_build(widget, widget._agents)
+    target_views = agent_wait_target_views(agent, wait_status_maps)
+    wait_deps_satisfied = wait_dependencies_satisfied(
+        agent,
+        wait_status_maps.buckets,
+        wait_status_maps.tribe_bindings,
+        wait_status_maps,
+    )
     if agent.is_clan_container:
-        wait_status_maps = agent_wait_status_maps_for_build(widget, widget._agents)
         clan_unknown = clan_unknown_wait_dependency_count(agent, wait_status_maps)
     else:
         clan_unknown = 0
@@ -113,8 +122,9 @@ def patch_row(
         "tribe_colors": ctx.get("tribe_colors"),
         "now": now,
         "tier_styles": tier_styles,
-        "wait_deps_satisfied": ctx.get("wait_deps_satisfied"),
+        "wait_deps_satisfied": wait_deps_satisfied,
         "wait_dependency_counts": counts,
+        "wait_target_views": target_views,
         "has_unresolvable_wait_target": ctx.get("has_unresolvable_wait_target", False),
         "clan_unknown_wait_count": clan_unknown,
         "unread_agent_ids": effective_unread,
@@ -137,6 +147,8 @@ def patch_row(
         ctx["is_unread"] = is_unread
         ctx["is_selected"] = sel
         ctx["wait_dependency_counts"] = counts
+        ctx["wait_deps_satisfied"] = wait_deps_satisfied
+        ctx["wait_target_views"] = target_views
         ctx["clan_unknown_wait_count"] = clan_unknown
         ctx["viewport_width"] = applied_width
         try:
@@ -176,6 +188,8 @@ def patch_row(
     ctx["is_unread"] = is_unread
     ctx["is_selected"] = sel
     ctx["wait_dependency_counts"] = counts
+    ctx["wait_deps_satisfied"] = wait_deps_satisfied
+    ctx["wait_target_views"] = target_views
     ctx["clan_unknown_wait_count"] = clan_unknown
     ctx["render_width"] = widget._target_width
     ctx["viewport_width"] = applied_width

@@ -332,10 +332,12 @@ from that preserved position.
   active dimension: `[agents]`, `[beads]`, `[time]`, then `[capacity]`. Present tags
   occupy a padded gutter, so every value begins in one aligned column and long
   dependency lists wrap with a hanging indent beneath that value column. The `[agents]`
-  lane lists the dependency names recorded on the waiting agent, adds per-name status
+  lane lists named dependencies and artifact-identity targets, adds per-target status
   badges for currently known agents, clan containers, or session containers, and marks
-  unknown names with `?` so typos and stale references are obvious. When a waited-on
-  target is followed into an epic it launched, the `[agents]` lane narrates the hand-off
+  unknown targets with `?` so stale references are obvious. A bare `%w` target adds
+  `· via %w (previous prompt)` or `· via %w (latest named agent)` to the lane; an
+  unnamed target uses its project display label and launch time when available. When a
+  waited-on target is followed into an epic it launched, the `[agents]` lane narrates the hand-off
   in place with a teal `↪`:
   `planner ✓ ↪ sase-7k ◐ in progress · 2/5 phases · since 14:32` while following,
   `↪ epic launching…` while the launch is in flight, or
@@ -344,9 +346,11 @@ from that preserved position.
   epics are never repeated in `[beads]`; that lane lists only authored bead waits. The
   `[beads]` lane uses the same status-bearing token as the compact row, without a count:
   `run-bead ◐`, `done-bead ●`, and `bead-id ?` for an unknown bead. A WAITING list row
-  keeps agent and bead counts independent while placing matching bead statuses after
-  their present agent status (`▶1 ◐2`, `✓1 ●1`); unmatched bead tokens trail in bead
-  order. Unknown targets can render as adjacent independent counts (`?1 ?2`). Timed-only
+  names a sole agent target directly when there are no bead or hood waits and no
+  epic-follow token for it (`WAITING ▶ 1ks`). Other waits keep agent and bead counts
+  independent, placing matching bead statuses after their present agent status
+  (`▶1 ◐2`, `✓1 ●1`); unmatched bead tokens trail in bead order. Unknown targets can
+  render as adjacent independent counts (`?1 ?2`). Timed-only
   and capacity-only waits do not receive those markers. Timed waits add compact
   duration, target time, and countdown text when available. An authored capacity on a
   `QUEUED` row shows as the same `cN` badge used elsewhere, and its detail context

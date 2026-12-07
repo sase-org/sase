@@ -223,6 +223,12 @@ _PATH_LABEL_EXEMPTIONS = (
         "Wait-bead joins key on canonical identity.",
     ),
     _PathLabelExemption(
+        "src/sase/ace/tui/_agent_completion_wait_maps.py",
+        "_project_name",
+        "Path(str(project_file)).parent.name",
+        "Wait-target joins use canonical project identity; display labels come from the display map.",
+    ),
+    _PathLabelExemption(
         "src/sase/ace/tui/thinking/session_resolver.py",
         "_get_workspace_cwd",
         "Path(agent.project_file).parent.name",

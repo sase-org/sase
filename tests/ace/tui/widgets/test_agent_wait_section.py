@@ -8,6 +8,7 @@ import pytest
 from rich.console import Console
 from rich.text import Text
 
+from sase.ace.tui.agent_completion import collect_agent_wait_status_maps
 from sase.ace.tui.widgets.prompt_panel._agent_display_header_metadata import (
     append_agent_metadata_fields,
 )
@@ -18,6 +19,11 @@ from sase.ace.tui.widgets.prompt_panel._agent_wait_section import (
     build_wait_lanes,
 )
 from sase.core.wait_dependency_resolution import TribeWaitBinding
+from sase.core.agent_scan_wire_markers_wait_identity import (
+    BareWaitWire,
+    WaitIdentityTargetWire,
+)
+from sase.ace.tui.util.macro_syntax import MACRO_TOKEN_STYLES
 from tests.ace.tui.widgets._agent_display_helpers import make_agent
 
 
@@ -65,6 +71,41 @@ def test_ordinary_wait_lane_annotates_bound_turns() -> None:
 
     agents = next(value for tag, value in lanes if tag == "agents")
     assert "16h → turn 16h--gate" in agents.plain
+
+
+def test_identity_wait_lane_shows_fallback_label_and_bare_provenance() -> None:
+    artifact_dir = "/tmp/tailnet/artifacts/ace-run/2026/12/06/20261206205348"
+    agent = make_agent(
+        status="WAITING",
+        project_file="/tmp/tailnet/tailnet.sase",
+        project_display_name="Tailnet",
+        wait_identity_targets=[
+            WaitIdentityTargetWire(
+                artifact_dir=artifact_dir,
+                project_name="tailnet",
+                timestamp="261206_205348",
+            )
+        ],
+        bare_wait=BareWaitWire(
+            rule="previous_prompt",
+            artifact_dir=artifact_dir,
+            project_name="tailnet",
+            timestamp="261206_205348",
+        ),
+    )
+    maps = collect_agent_wait_status_maps([agent])
+
+    lanes = _lanes(
+        agent,
+        agent_status_buckets=maps.buckets,
+        clan_wait_member_statuses=maps.clan_member_statuses,
+        tribe_wait_bindings=maps.tribe_bindings,
+        wait_status_maps=maps,
+    )
+    agents = next(value for tag, value in lanes if tag == "agents")
+
+    assert agents.plain == "Tailnet 20:53:48 ? · agent only · via %w (previous prompt)"
+    assert _styles_covering(agents, "%w") == {MACRO_TOKEN_STYLES["directive"]}
 
 
 def test_agents_and_beads_share_one_aligned_value_column() -> None:

@@ -29,6 +29,7 @@ from ..models._agent_clan import (
     clan_project_labels,
 )
 from ..models.agent import Agent, AgentType, format_compact_duration
+from ..models.agent_wait_targets import WaitTargetView
 from ..models.agent_bead import agent_has_confirmed_bead
 from ..models.agent_session_members import (
     NO_TURN_LANES,
@@ -167,6 +168,7 @@ def format_agent_option(
     tier_styles: tuple[str, ...] = (),
     wait_deps_satisfied: bool | None = None,
     wait_dependency_counts: WaitDependencyStatusCounts | None = None,
+    wait_target_views: tuple[WaitTargetView, ...] = (),
     has_unresolvable_wait_target: bool = False,
     clan_counts: ClanStatusCounts | None = None,
     clan_unknown_wait_count: int = 0,
@@ -212,6 +214,7 @@ def format_agent_option(
         now=now,
         wait_deps_satisfied=wait_deps_satisfied,
         wait_dependency_counts=wait_dependency_counts,
+        wait_target_views=wait_target_views,
         has_unresolvable_wait_target=has_unresolvable_wait_target,
         stranded_state=getattr(getattr(stranded_view, "verdict", None), "state", None),
         waiting_on_stranded=getattr(stranded_view, "waiting_on", ()),
@@ -495,6 +498,7 @@ def _agent_option_key_from_derived(
     tier_styles: tuple[str, ...] = (),
     wait_deps_satisfied: bool | None = None,
     wait_dependency_counts: WaitDependencyStatusCounts | None = None,
+    wait_target_views: tuple[WaitTargetView, ...] = (),
     has_unresolvable_wait_target: bool = False,
     clan_unknown_wait_count: int = 0,
     unread_agent_ids: Collection[tuple[AgentType, str, str | None]] = (),
@@ -533,6 +537,7 @@ def _agent_option_key_from_derived(
         tier_styles=tier_styles,
         wait_deps_satisfied=wait_deps_satisfied,
         wait_dependency_counts=wait_dependency_counts,
+        wait_target_views=wait_target_views,
         has_unresolvable_wait_target=has_unresolvable_wait_target,
         clan_counts=visible_clan_counts,
         clan_unknown_wait_count=clan_unknown_wait_count,
@@ -586,6 +591,7 @@ def cached_format_agent_option(
     tier_styles: tuple[str, ...] = (),
     wait_deps_satisfied: bool | None = None,
     wait_dependency_counts: WaitDependencyStatusCounts | None = None,
+    wait_target_views: tuple[WaitTargetView, ...] = (),
     has_unresolvable_wait_target: bool = False,
     clan_unknown_wait_count: int = 0,
     unread_agent_ids: Collection[tuple[AgentType, str, str | None]] = (),
@@ -620,6 +626,7 @@ def cached_format_agent_option(
         tier_styles=tier_styles,
         wait_deps_satisfied=wait_deps_satisfied,
         wait_dependency_counts=wait_dependency_counts,
+        wait_target_views=wait_target_views,
         has_unresolvable_wait_target=has_unresolvable_wait_target,
         clan_unknown_wait_count=clan_unknown_wait_count,
         unread_agent_ids=unread_agent_ids,
@@ -655,6 +662,7 @@ def cached_format_agent_option(
         tier_styles=tier_styles,
         wait_deps_satisfied=wait_deps_satisfied,
         wait_dependency_counts=wait_dependency_counts,
+        wait_target_views=wait_target_views,
         has_unresolvable_wait_target=has_unresolvable_wait_target,
         clan_counts=visible_clan_counts,
         clan_unknown_wait_count=clan_unknown_wait_count,
