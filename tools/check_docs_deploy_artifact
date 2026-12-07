@@ -95,10 +95,19 @@ def _site_files(site_dir: Path) -> Iterator[Path]:
             yield path
 
 
-def check_deploy_artifact(site_dir: Path, posts_dir: Path) -> list[str]:
+def check_deploy_artifact(
+    site_dir: Path, posts_dir: Path, *, skip_pdf: bool = False
+) -> list[str]:
     """Return human-readable errors; an empty list means the artifact is good."""
     errors: list[str] = []
-    for relative in REQUIRED_FILES:
+    required: tuple[str, ...] = REQUIRED_FILES
+    if skip_pdf:
+        required = tuple(
+            relative
+            for relative in REQUIRED_FILES
+            if relative != "downloads/sase-handbook.pdf"
+        )
+    for relative in required:
         if not (site_dir / relative).is_file():
             errors.append(f"missing required file: {relative}")
     pdf = site_dir / "downloads" / "sase-handbook.pdf"
@@ -167,6 +176,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("site_dir", nargs="?", type=Path, default=DEFAULT_SITE_DIR)
     parser.add_argument("--posts-dir", type=Path, default=POSTS_DIR)
+    parser.add_argument(
+        "--skip-pdf",
+        action="store_true",
+        help="skip the handbook PDF required-file check (blog-publish)",
+    )
     args = parser.parse_args(argv)
     if not args.site_dir.is_dir():
         print(
@@ -175,7 +189,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
     try:
-        errors = check_deploy_artifact(args.site_dir, args.posts_dir)
+        errors = check_deploy_artifact(
+            args.site_dir, args.posts_dir, skip_pdf=args.skip_pdf
+        )
     except OSError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

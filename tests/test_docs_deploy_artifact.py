@@ -176,3 +176,15 @@ def test_non_pdf_handbook_fails(tmp_path: Path) -> None:
     errors = tool.check_deploy_artifact(site_dir, posts_dir)
 
     assert any("not a PDF" in error for error in errors)
+
+
+def test_skip_pdf_allows_missing_handbook(tmp_path: Path) -> None:
+    tool = _load_checker()
+    posts_dir = tmp_path / "posts"
+    posts_dir.mkdir()
+    site_dir = _write_site(tmp_path / "site")
+    (site_dir / "downloads" / "sase-handbook.pdf").unlink()
+
+    assert tool.check_deploy_artifact(site_dir, posts_dir, skip_pdf=True) == []
+    errors = tool.check_deploy_artifact(site_dir, posts_dir)
+    assert any("sase-handbook.pdf" in error for error in errors)

@@ -1127,6 +1127,31 @@ docs-check: _venv
     uv pip install --python {{ venv_bin }}/python --no-sources "mkdocs-material>=9.7,<10" "mkdocs-redirects>=1.2,<2" "mkdocs-rss-plugin>=1.18,<2"
     {{ venv_bin }}/mkdocs build --strict
     tools/check_docs_urls site
+    {{ venv_bin }}/python tools/blog_import fixture-check
+
+# Convert a vault note in draft mode into a temp copy of the site. Prints the
+# publish-blockers report, then serves on 0.0.0.0:8000 so the post can be read
+# on a phone over the tailnet. --build-only runs a strict build in the temp
+# tree and writes nothing into the repo.
+[positional-arguments]
+blog-preview *args: _venv _setup-prettier
+    uv pip install --python {{ venv_bin }}/python --no-sources "mkdocs-material>=9.7,<10" "mkdocs-redirects>=1.2,<2" "mkdocs-rss-plugin>=1.18,<2" "pyyaml"
+    {{ venv_bin }}/python tools/blog_import preview "$@"
+
+# Fail-closed import into the repo tree. Writes the post and assets, then
+# prettier, tools/check_docs, the terminology tests' blog scope, a strict
+# build, and the deploy-artifact helper (skipping the PDF handbook).
+[positional-arguments]
+blog-publish *args: _setup _setup-prettier
+    uv pip install --python {{ venv_bin }}/python --no-sources "mkdocs-material>=9.7,<10" "mkdocs-redirects>=1.2,<2" "mkdocs-rss-plugin>=1.18,<2"
+    {{ venv_bin }}/python tools/blog_import publish "$@"
+
+# Convert the committed fixture note into a temp copy of the site and build
+# it strictly. Exercises footnotes, excerpt, byline, a callout, a collapsible
+# block, an image, and an absolute sase.sh link while zero posts are live.
+blog-fixture-check: _venv _setup-prettier
+    uv pip install --python {{ venv_bin }}/python --no-sources "mkdocs-material>=9.7,<10" "mkdocs-redirects>=1.2,<2" "mkdocs-rss-plugin>=1.18,<2" "pyyaml"
+    {{ venv_bin }}/python tools/blog_import fixture-check
 
 # Render the committed 1200x627 social card. Visual changes need a new
 # filename (update docs/overrides/main.html, both rss `image:` entries,

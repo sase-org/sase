@@ -72,6 +72,8 @@ def docs_are_affected(paths: set[str]) -> bool:
             return True
         if path.startswith("src/") and _contains_sase_url(path):
             return True
+        if path == "tools/blog_import" or path.startswith("tests/fixtures/blog_import/"):
+            return True
     return False
 
 
