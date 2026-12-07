@@ -293,6 +293,18 @@ was admitted but may still be waiting for capacity. The ledger remains resolving
 the successor has verified ownership and inherited its context, or reconciliation has
 established another outcome.
 
+After spawning a successor, recovery waits up to 180 seconds for its durable startup
+acknowledgement, checking process identity while it waits. If the successor is still
+alive at that limit, the result is queued with `detail.code: ack_pending`: the successor
+keeps booting and the record stays resolving. Reconciliation settles it when the
+acknowledgement arrives. If a successor exits before acknowledging and has vacated the
+workspace, recovery restores the predecessor's pinned claim before returning to held. A
+conflicting claim or unreadable ownership evidence leaves recovery unresolved with an
+error instead of offering another launch.
+
+A concrete recovery target may use a soft-disabled provider; hard-disabled or
+unavailable targets are refused.
+
 Continue, Escalate, and Instruct preserve the goal, any bead claim, repository
 responsibilities, commit-finalizer baseline (the recorded starting repository contents),
 and maximum permitted autonomy. Missing inheritance evidence prevents provider

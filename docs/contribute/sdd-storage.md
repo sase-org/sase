@@ -355,6 +355,14 @@ busy-but-healthy outcome, so it cannot authorize destructive recovery.
 `SASE_SDD_STORE_WRITE_LOCK_TIMEOUT` sets one non-negative override for both wait bounds,
 and `SASE_SDD_GIT_LOCK_RETRY_DELAYS` supplies comma-separated per-command retry delays.
 
+Commit and sync operations take this same repository write lock across their Git
+mutations. Machine-managed recovery can reattach a clean detached HEAD when it finds one
+eligible local branch and proves that the detached commit is reachable from that branch
+or its upstream. It switches to the branch, verifies the resulting clean checkout, and
+retries integration under the lock. Dirty or conflicted worktrees, in-progress
+operations, ambiguous branch choices, and uncontained commits do not qualify for this
+reattachment path.
+
 Epic approvals for one project additionally serialize on a primary-workspace-keyed lock
 under `~/.sase/locks/epic-plan-launches/`. The lock covers sidecar materialization as
 well as plan archiving and bead writes. If a host approval preflight cannot acquire a

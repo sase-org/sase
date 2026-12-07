@@ -153,6 +153,11 @@ follow-up from an absent record. Duplicate clicks, retries, and crashes around l
 create at most one successor. The original monitor's automatic delivery stays suppressed
 after explicit recovery.
 
+Successor startup uses the same acknowledgement and workspace-ownership checks as
+[agent hijack recovery](../agents/agent-sessions.md#hijack-recovery). A queued
+`ack_pending` result means the successor is still booting; it does not authorize a
+second recovery launch.
+
 ```bash
 sase agent hijack -e acme           # occupant and decision, no stop
 sase agent hijack acme              # stop or latch the occupying monitor

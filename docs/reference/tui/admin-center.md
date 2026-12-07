@@ -198,6 +198,15 @@ and marks the project chip **not applied**. Footprint is the local usage census 
 which sase surfaces you actually use; see the
 [Footprint reference](../footprint.md) for its lenses, evidence states, and review flow.
 
+For ranges longer than 25 hours, Projects also shows commit **Pace** in project and
+portfolio cards and **/DAY** in the project table. Per day divides commits by elapsed
+24-hour days, starting no earlier than the first commit's local day, with a one-day
+minimum. The sparkline includes quiet days in the SASE timezone and combines long ranges
+into weekly, monthly, quarterly, yearly, or `N-year averages` to fit the display. Each
+cell averages the days it represents. **Peak** remains the busiest individual local day;
+ties use the most recent day. Shorter ranges omit these pace surfaces. The same report
+is available through [`sase stats project`](../cli/stats.md#sase-stats-project).
+
 The pane loads only while visible, refreshes every 30 seconds, and performs its queries
 off the UI thread. Use `[` / `]` to change views or press `0` followed by `1`–`9` to
 select the view displayed as `01` through `09`. Use `t`/`T` or `c` to choose a preset or

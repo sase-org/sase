@@ -206,6 +206,12 @@ fresh monitored rerun command. A rerun starts a separate execution; it does not 
 the original. A starter-scoped run with neither an active monitor join nor a staged join
 reservation is stopped when its starter's turn ends.
 
+Join reservation and activation allow up to two seconds for a busy ToolRun store. If
+contention still prevents the operation, the error begins with or includes
+`tool run store is busy` and says to retry the same monitor-start command. No join was
+committed by that failed operation. Other refusals keep their state-specific guidance;
+inspect the existing run before choosing a fresh execution.
+
 A successful start reserves the join and reports `Staged`. The reservation keeps the
 original run alive while the starter finishes through `/sase_final`; the host activates
 the join after finalizers settle. The reservation records atomically after the monitor

@@ -544,6 +544,12 @@ a warning. The effort args are appended alongside the existing
 [`SASE_LLM_*_ARGS` / `SASE_<P>_LARGE_ARGS`](../environment-variables.md#environment-variable-reference)
 escape hatches, which remain available.
 
+Model labels in agent detail panels and `sase agent show` display a recorded
+`@ <effort>` only when the provider supports that level. For example, a stored default
+effort does not appear beside an `agy` or `qwen` model. Plugins that do not declare
+their supported levels retain the recorded effort label. This is display filtering; the
+stored launch metadata and the explicit-effort validation above are unchanged.
+
 Source: `src/sase/macro/effort.py` (vocabulary + `split_model_effort`),
 `src/sase/llm_provider/config.py` (`resolve_effective_effort`, the temporary-effort
 facade, and the public `default_reasoning_effort` config reader),

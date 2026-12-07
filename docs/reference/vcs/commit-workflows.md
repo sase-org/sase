@@ -47,6 +47,21 @@ remove its commit obligation. See the
 [commit orchestrator contract](../../contribute/commit-workflow-orchestrator.md) for
 baseline and dispatch details.
 
+### Remote baseline validation
+
+The commit finalizer checks managed repositories in its scope for a remote-tracking
+baseline before committing. If one is missing, it first attempts to restore the managed
+checkout's origin from its recorded identity. A baseline that remains unavailable fails
+the finalizer with `remote_baseline_missing` and the affected checkout path, even when
+the working tree is clean. Missing tracking history cannot establish that every commit
+has been pushed.
+
+Conflict repair and commit resume repeat this check. Repair the reported repository's
+origin and tracking history before retrying. This requirement applies to managed
+checkouts; it does not require an ordinary unregistered local repository to have a
+remote. See
+[Checkout and publication identity](../agents/workspaces.md#checkout-and-publication-identity).
+
 ## Workflow Details
 
 ### Commit (`#commit`)
