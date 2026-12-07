@@ -22,13 +22,14 @@ instead of redefined: :class:`AgentArtifactScanOptionsWire`,
 :class:`AgentArtifactIndexCompletenessWire`,
 :class:`AgentClanContextWire`, :class:`CreatedEpicWire`,
 :class:`WaitEpicFollowEntryWire`, :class:`WaitTurnBindingWire`,
+:class:`WaitIdentityTargetWire`, :class:`BareWaitWire`,
 :class:`AgentSessionTurnWire`, and :class:`FinalizerStatusSummaryWire`.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from sase.core.agent_scan_wire_agent_session_turn import AgentSessionTurnWire
 from sase.core.agent_scan_wire_markers_epic import (
@@ -44,6 +45,12 @@ from sase.core.agent_scan_wire_records import (
     AgentArtifactScanStatsWire,
     AgentClanContextWire,
 )
+
+if TYPE_CHECKING:
+    from sase.core.agent_scan_wire_markers_wait_identity import (
+        BareWaitWire,
+        WaitIdentityTargetWire,
+    )
 
 #: Schema version for the additive compact list snapshot. Bumped only on
 #: incompatible changes to the compact shape; checked by the list decoder.
@@ -119,6 +126,8 @@ class AgentArtifactListMetaWire:
     wait_for_epics_of: list[str] = field(default_factory=list)
     wait_epic_follows: list[WaitEpicFollowEntryWire] = field(default_factory=list)
     wait_turn_bindings: list[WaitTurnBindingWire] = field(default_factory=list)
+    wait_identity_targets: list[WaitIdentityTargetWire] = field(default_factory=list)
+    bare_wait: BareWaitWire | None = None
     wait_duration: float | None = None
     wait_until: str | None = None
     queue_capacity: int | None = None
@@ -224,6 +233,7 @@ class AgentArtifactListWaitingWire:
     wait_for_epics_of: list[str] = field(default_factory=list)
     wait_epic_follows: list[WaitEpicFollowEntryWire] = field(default_factory=list)
     wait_turn_bindings: list[WaitTurnBindingWire] = field(default_factory=list)
+    wait_identity_targets: list[WaitIdentityTargetWire] = field(default_factory=list)
     wait_duration: float | None = None
     wait_until: str | None = None
     queue_capacity: int | None = None

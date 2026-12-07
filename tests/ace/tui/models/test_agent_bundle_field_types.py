@@ -34,6 +34,8 @@ _ENCODED_BUNDLE_FIELDS = frozenset(
         "linked_repos",
         "wait_epic_follows",
         "wait_turn_bindings",
+        "wait_identity_targets",
+        "bare_wait",
         "imported_source_owner",
     }
 )

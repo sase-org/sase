@@ -142,6 +142,10 @@ def agent_state_to_bundle_dict(agent: Agent) -> dict[str, Any]:
             value = [_encode_wait_epic_follow(entry) for entry in value]
         elif item.name == "wait_turn_bindings" and isinstance(value, (list, tuple)):
             value = [_encode_wait_epic_follow(entry) for entry in value]
+        elif item.name == "wait_identity_targets" and isinstance(value, (list, tuple)):
+            value = [_encode_wait_epic_follow(entry) for entry in value]
+        elif item.name == "bare_wait" and value is not None:
+            value = _encode_wait_epic_follow(value)
         elif isinstance(value, list) and value and isinstance(value[0], datetime):
             value = [entry.isoformat() for entry in value]
         elif isinstance(value, dict) and value:
@@ -289,6 +293,18 @@ def from_bundle_dict(
             )
 
             value = wait_turn_bindings_from_value(value)
+        elif f.name == "wait_identity_targets":
+            from sase.core.agent_scan_wire_markers_wait_identity import (
+                wait_identity_targets_from_value,
+            )
+
+            value = wait_identity_targets_from_value(value)
+        elif f.name == "bare_wait":
+            from sase.core.agent_scan_wire_markers_wait_identity import (
+                bare_wait_from_value,
+            )
+
+            value = bare_wait_from_value(value)
         elif f.name == "feedback_plan_paths" and isinstance(value, dict):
             parsed_paths: dict[datetime, str] = {}
             for k, v in value.items():

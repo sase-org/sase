@@ -87,6 +87,20 @@ def _finalizer_summary_token(agent: Agent) -> tuple[Any, ...] | None:
     return finalizer_summary_token(agent)
 
 
+def _bare_wait_token(wait_agent: Agent) -> tuple[str | None, ...] | None:
+    """Cache token for the immutable bare-wait provenance record."""
+    record = getattr(wait_agent, "bare_wait", None)
+    if record is None:
+        return None
+    return (
+        record.rule,
+        record.name,
+        record.artifact_dir,
+        record.project_name,
+        record.timestamp,
+    )
+
+
 def _failure_focus_token(agent: Agent) -> tuple[Any, ...] | None:
     """Compact FailureFocus token so cause-chip and failed-time renders cache."""
     focus = getattr(agent, "failure_focus", None)
@@ -262,6 +276,18 @@ def _runtime_signature(
             (binding.name, binding.turn_name)
             for binding in getattr(wait_agent, "wait_turn_bindings", ()) or ()
         ),
+        tuple(
+            (
+                target.artifact_dir,
+                target.name,
+                target.requested,
+                target.target,
+                target.project_name,
+                target.timestamp,
+            )
+            for target in getattr(wait_agent, "wait_identity_targets", ()) or ()
+        ),
+        _bare_wait_token(wait_agent),
         getattr(agent, "retry_next_at_epoch", None),
         agent.retry_count,
         agent.using_fallback,
@@ -419,6 +445,18 @@ def agent_render_key(
             (binding.name, binding.turn_name)
             for binding in getattr(wait_agent, "wait_turn_bindings", ()) or ()
         ),
+        tuple(
+            (
+                target.artifact_dir,
+                target.name,
+                target.requested,
+                target.target,
+                target.project_name,
+                target.timestamp,
+            )
+            for target in getattr(wait_agent, "wait_identity_targets", ()) or ()
+        ),
+        _bare_wait_token(wait_agent),
         tuple(wait_agent.wait_for_epics_of),
         epic_follow_state_token(wait_agent),
         wait_deps_satisfied,

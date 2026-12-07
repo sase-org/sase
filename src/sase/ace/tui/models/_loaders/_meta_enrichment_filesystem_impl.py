@@ -171,8 +171,14 @@ def enrich_agent_from_meta(
     from sase.core.agent_scan_wire_markers_wait_turn import (
         wait_turn_bindings_from_payload,
     )
+    from sase.core.agent_scan_wire_markers_wait_identity import (
+        bare_wait_from_payload,
+        wait_identity_targets_from_payload,
+    )
 
     agent.wait_turn_bindings = wait_turn_bindings_from_payload(data)
+    agent.wait_identity_targets = wait_identity_targets_from_payload(data)
+    agent.bare_wait = bare_wait_from_payload(data)
     apply_queue_weight_fields(agent, data)
     # Record-only launches persist no legacy ``%auto`` keys: project them
     # from the stored record into a loader-local view (never written back)

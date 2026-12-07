@@ -106,6 +106,9 @@ def apply_filesystem_waiting_meta(
                 from sase.core.agent_scan_wire_markers_wait_turn import (
                     wait_turn_bindings_from_payload,
                 )
+                from sase.core.agent_scan_wire_markers_wait_identity import (
+                    wait_identity_targets_from_payload,
+                )
 
                 waiting_bindings = wait_turn_bindings_from_payload(waiting_data)
                 if (
@@ -115,6 +118,9 @@ def apply_filesystem_waiting_meta(
                     or waiting_data.get("wait_for_fork_sources")
                 ):
                     agent.wait_turn_bindings = waiting_bindings
+                waiting_targets = wait_identity_targets_from_payload(waiting_data)
+                if waiting_targets:
+                    agent.wait_identity_targets = waiting_targets
                 # Read wait_duration from waiting.json (preferred source)
                 raw_dur = waiting_data.get("wait_duration")
                 if raw_dur is not None:

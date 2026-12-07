@@ -8,6 +8,10 @@ from typing import Any, TYPE_CHECKING
 from .agent_types import LinkedRepoMetadata
 
 if TYPE_CHECKING:
+    from sase.core.agent_scan_wire_markers_wait_identity import (
+        BareWaitWire,
+        WaitIdentityTargetWire,
+    )
     from sase.core.agent_scan_wire_markers_wait_turn import WaitTurnBindingWire
     from sase.core.wait_epic_follow_view import EpicFollowView
 
@@ -88,6 +92,14 @@ class AgentStateQueueFields:
     # Compact bound-turn projection (`name` → pinned `turn_name`), with
     # `waiting.json` overriding `agent_meta.json` at load.
     wait_turn_bindings: list[WaitTurnBindingWire] = field(default_factory=list)
+
+    # Identity-only wait targets (name-less `wait_for_artifacts` records),
+    # with `waiting.json` overriding `agent_meta.json` at load.
+    wait_identity_targets: list[WaitIdentityTargetWire] = field(default_factory=list)
+
+    # Immutable provenance for a bare `%wait`. Meta-only; never taken
+    # from `waiting.json`.
+    bare_wait: BareWaitWire | None = None
 
     # Duration wait in seconds (from %wait(time=5m) directive)
     wait_duration: float | None = None

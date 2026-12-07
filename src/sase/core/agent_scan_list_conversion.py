@@ -136,6 +136,15 @@ def _meta_from_dict(data: Mapping[str, Any]) -> AgentArtifactListMetaWire:
     kwargs["wait_turn_bindings"] = wait_turn_bindings_from_value(
         payload.get("wait_turn_bindings")
     )
+    from sase.core.agent_scan_wire_markers_wait_identity import (
+        bare_wait_from_value,
+        wait_identity_targets_from_value,
+    )
+
+    kwargs["wait_identity_targets"] = wait_identity_targets_from_value(
+        payload.get("wait_identity_targets")
+    )
+    kwargs["bare_wait"] = bare_wait_from_value(payload.get("bare_wait"))
     kwargs["created_epics"] = created_epics_from_value(payload.get("created_epics"))
     plan_committed = payload.get("plan_committed")
     kwargs["plan_committed"] = plan_committed if type(plan_committed) is bool else None
@@ -186,6 +195,13 @@ def _waiting_from_dict(data: Mapping[str, Any]) -> AgentArtifactListWaitingWire:
     )
     kwargs["wait_turn_bindings"] = wait_turn_bindings_from_value(
         payload.get("wait_turn_bindings")
+    )
+    from sase.core.agent_scan_wire_markers_wait_identity import (
+        wait_identity_targets_from_value,
+    )
+
+    kwargs["wait_identity_targets"] = wait_identity_targets_from_value(
+        payload.get("wait_identity_targets")
     )
     return AgentArtifactListWaitingWire(**kwargs)
 

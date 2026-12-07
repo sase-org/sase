@@ -498,8 +498,14 @@ def _agent_meta_from_dict(data: dict[str, Any]) -> AgentMetaWire:
     from sase.core.agent_scan_wire_markers_wait_turn import (
         wait_turn_bindings_from_payload,
     )
+    from sase.core.agent_scan_wire_markers_wait_identity import (
+        bare_wait_from_payload,
+        wait_identity_targets_from_payload,
+    )
 
     kwargs["wait_turn_bindings"] = wait_turn_bindings_from_payload(payload)
+    kwargs["wait_identity_targets"] = wait_identity_targets_from_payload(payload)
+    kwargs["bare_wait"] = bare_wait_from_payload(payload)
     return AgentMetaWire(**kwargs)
 
 
@@ -539,8 +545,12 @@ def _waiting_marker_from_dict(data: dict[str, Any]) -> WaitingMarkerWire:
     from sase.core.agent_scan_wire_markers_wait_turn import (
         wait_turn_bindings_from_payload,
     )
+    from sase.core.agent_scan_wire_markers_wait_identity import (
+        wait_identity_targets_from_payload,
+    )
 
     kwargs["wait_turn_bindings"] = wait_turn_bindings_from_payload(payload)
+    kwargs["wait_identity_targets"] = wait_identity_targets_from_payload(payload)
     return WaitingMarkerWire(**kwargs)
 
 

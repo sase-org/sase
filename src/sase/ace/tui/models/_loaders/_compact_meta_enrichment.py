@@ -230,6 +230,10 @@ def enrich_agent_from_compact_meta(
         agent.wait_epic_follows = list(epic_follow_views(meta.wait_epic_follows))
     if meta.wait_turn_bindings:
         agent.wait_turn_bindings = list(meta.wait_turn_bindings)
+    if meta.wait_identity_targets:
+        agent.wait_identity_targets = list(meta.wait_identity_targets)
+    if meta.bare_wait is not None:
+        agent.bare_wait = meta.bare_wait
     agent.queue_weight = meta.queue_weight
     agent.queue_weight_explicit = meta.queue_weight_explicit
     agent.queue_weight_invalid = meta.queue_weight_invalid
@@ -371,6 +375,8 @@ def enrich_agent_from_compact_meta(
             agent.wait_epic_follows = list(epic_follow_views(waiting.wait_epic_follows))
         if waiting.wait_turn_bindings:
             agent.wait_turn_bindings = list(waiting.wait_turn_bindings)
+        if waiting.wait_identity_targets:
+            agent.wait_identity_targets = list(waiting.wait_identity_targets)
         if waiting.wait_duration is not None:
             agent.wait_duration = waiting.wait_duration
         if waiting.wait_until:

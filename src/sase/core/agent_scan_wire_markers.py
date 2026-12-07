@@ -11,8 +11,10 @@ finalizer-status summary lives in
 :mod:`sase.core.agent_scan_wire_markers_finalizer` and the created-epic /
 epic-follow wires live in :mod:`sase.core.agent_scan_wire_markers_epic`;
 both are re-exported here. Bound-turn wait wires live in
-:mod:`sase.core.agent_scan_wire_markers_wait_turn` and are re-exported
-lazily so that module stays off the TUI first-paint import path.
+:mod:`sase.core.agent_scan_wire_markers_wait_turn` and identity-wait
+wires live in :mod:`sase.core.agent_scan_wire_markers_wait_identity`;
+both are re-exported lazily so those modules stay off the TUI
+first-paint import path.
 
 See :mod:`sase.core.agent_scan_wire` for the schema-version contract and the
 overall scope of the snapshot scan boundary.
@@ -42,6 +44,14 @@ from sase.core.agent_scan_wire_markers_finalizer import (
 
 if TYPE_CHECKING:
     from sase.core.agent_auto_restart_wire import AgentRecoveryWire
+    from sase.core.agent_scan_wire_markers_wait_identity import (
+        BareWaitWire,
+        WaitIdentityTargetWire,
+        bare_wait_from_payload,
+        bare_wait_from_value,
+        wait_identity_targets_from_payload,
+        wait_identity_targets_from_value,
+    )
     from sase.core.agent_scan_wire_markers_wait_turn import (
         WaitTurnBindingWire,
         wait_turn_bindings_from_payload,
@@ -308,6 +318,13 @@ class AgentMetaWire:
     # Compact projection of bound turn waits (`wait_tui`). Trailing additive
     # field; empty by default so existing payloads keep their key order.
     wait_turn_bindings: list[WaitTurnBindingWire] = field(default_factory=list)
+    # Identity-only wait targets (`wire` phase). Trailing additive field;
+    # empty by default so existing payloads keep their key order.
+    wait_identity_targets: list[WaitIdentityTargetWire] = field(default_factory=list)
+    # Immutable provenance for a bare `%wait`. Trailing additive; omitted
+    # when absent. Synthesized from `batch_predecessor_context` when the
+    # explicit record is missing.
+    bare_wait: BareWaitWire | None = None
 
     @property
     def agent_session_shell(self) -> AgentSessionTurnWire | None:
@@ -378,6 +395,8 @@ class WaitingMarkerWire:
     wait_epic_follows: list[WaitEpicFollowEntryWire] = field(default_factory=list)
     # Compact projection of bound turn waits (`wait_tui`). Trailing additive.
     wait_turn_bindings: list[WaitTurnBindingWire] = field(default_factory=list)
+    # Identity-only wait targets (`wire` phase). Trailing additive.
+    wait_identity_targets: list[WaitIdentityTargetWire] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -498,10 +517,20 @@ _WAIT_TURN_LAZY_EXPORTS = frozenset(
         "wait_turn_bindings_from_value",
     }
 )
+_WAIT_IDENTITY_LAZY_EXPORTS = frozenset(
+    {
+        "BareWaitWire",
+        "WaitIdentityTargetWire",
+        "bare_wait_from_payload",
+        "bare_wait_from_value",
+        "wait_identity_targets_from_payload",
+        "wait_identity_targets_from_value",
+    }
+)
 
 
 def __getattr__(name: str) -> Any:
-    """Load bound-turn wait wires only when a caller names them."""
+    """Load bound-turn and identity wait wires only when a caller names them."""
     if name in _WAIT_TURN_LAZY_EXPORTS:
         from sase.core.agent_scan_wire_markers_wait_turn import (
             WaitTurnBindingWire,
@@ -513,6 +542,26 @@ def __getattr__(name: str) -> Any:
             "WaitTurnBindingWire": WaitTurnBindingWire,
             "wait_turn_bindings_from_payload": wait_turn_bindings_from_payload,
             "wait_turn_bindings_from_value": wait_turn_bindings_from_value,
+        }
+        globals().update(exports)
+        return exports[name]
+    if name in _WAIT_IDENTITY_LAZY_EXPORTS:
+        from sase.core.agent_scan_wire_markers_wait_identity import (
+            BareWaitWire,
+            WaitIdentityTargetWire,
+            bare_wait_from_payload,
+            bare_wait_from_value,
+            wait_identity_targets_from_payload,
+            wait_identity_targets_from_value,
+        )
+
+        exports = {
+            "BareWaitWire": BareWaitWire,
+            "WaitIdentityTargetWire": WaitIdentityTargetWire,
+            "bare_wait_from_payload": bare_wait_from_payload,
+            "bare_wait_from_value": bare_wait_from_value,
+            "wait_identity_targets_from_payload": wait_identity_targets_from_payload,
+            "wait_identity_targets_from_value": wait_identity_targets_from_value,
         }
         globals().update(exports)
         return exports[name]
@@ -536,8 +585,10 @@ __all__ = [
     "RunningMarkerWire",
     "UsedMacroWire",
     "WaitEpicFollowEntryWire",
+    "WaitIdentityTargetWire",
     "WaitTurnBindingWire",
     "WaitingMarkerWire",
+    "BareWaitWire",
     "WorkflowStateWire",
     "WorkflowStepStateWire",
     "created_epics_from_value",
@@ -546,4 +597,8 @@ __all__ = [
     "wait_for_epics_of_from_value",
     "wait_turn_bindings_from_payload",
     "wait_turn_bindings_from_value",
+    "wait_identity_targets_from_payload",
+    "wait_identity_targets_from_value",
+    "bare_wait_from_payload",
+    "bare_wait_from_value",
 ]
