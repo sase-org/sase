@@ -10,6 +10,7 @@ from sase.project_display_names import (
     project_display_name_map_signature,
 )
 
+from ...agent_completion import agent_wait_status_maps_for_app
 from ...models.agent import Agent
 from ...models.agent_wait_targets import WaitTargetView, agent_wait_target_views
 from ...util.lazy_syntax import (
@@ -112,7 +113,12 @@ class AgentPromptDisplayMixin:
     ) -> Text:
         if context is None:
             context = self._prompt_highlight_context(agent, raw_prompt)
-        inlay_targets = _raw_prompt_inlay_targets(agent, raw_prompt)
+        inlay_targets = _raw_prompt_inlay_targets(
+            agent,
+            raw_prompt,
+            humanized_raw_prompt,
+            agent_wait_status_maps_for_app(getattr(self, "app", None)),
+        )
         key = (
             len(humanized_raw_prompt),
             hash(humanized_raw_prompt),
@@ -214,15 +220,23 @@ class AgentPromptDisplayMixin:
 
 def _raw_prompt_inlay_targets(
     agent: Agent,
-    prompt: str,
+    raw_prompt: str,
+    humanized_raw_prompt: str,
+    maps: object = None,
 ) -> tuple[tuple[int, int, WaitTargetView], ...]:
     """Pair bare wait token spans with their already-projected target label."""
+    from typing import cast
+
+    from sase.ace.tui._agent_completion_wait_models import AgentWaitStatusMaps
     from sase.agent.names._resume import non_explicit_wait_directive_spans
 
-    spans = non_explicit_wait_directive_spans(prompt)
+    # Humanization rewrites only project refs and never touches `%`
+    # directive tokens, so classifying spans on the humanized text is safe —
+    # and it is exactly the text the spans index into.
+    spans = non_explicit_wait_directive_spans(humanized_raw_prompt)
     if not spans:
         return ()
-    targets = agent_wait_target_views(agent, None)
+    targets = agent_wait_target_views(agent, cast(AgentWaitStatusMaps | None, maps))
     bare_targets = [
         target
         for target in targets
@@ -235,7 +249,7 @@ def _raw_prompt_inlay_targets(
         if (
             getattr(agent, "bare_wait", None) is not None
             or len(targets) != 1
-            or _prompt_has_explicit_agent_waits(prompt)
+            or _prompt_has_explicit_agent_waits(raw_prompt)
         ):
             return ()
         bare_targets = [targets[0]]

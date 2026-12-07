@@ -73,6 +73,110 @@ class TestAgentRawPromptHighlighting:
 
         assert "→ 1ks" not in plain_of(panel.captured[-1])
 
+    def test_raw_prompt_inlay_lands_after_bare_wait_when_refs_humanized(
+        self,
+        tmp_path: Path,
+        monkeypatch,
+    ) -> None:
+        from sase.core.agent_scan_wire_markers_wait_identity import BareWaitWire
+
+        monkeypatch.setattr("sase.project_aliases._vcs_workflow_names", lambda: {"gh"})
+        monkeypatch.setattr(
+            pdn,
+            "cached_project_display_snapshot",
+            lambda *_args, **_kwargs: {"gh_acme__widgets": "widgets"},
+        )
+        panel = FakePromptPanel()
+        agent = make_artifact_agent(
+            tmp_path,
+            status="DONE",
+            raw_prompt="#gh:gh_acme__widgets %w Can you help me",
+        )
+        agent.waiting_for = ["1ks"]
+        agent.bare_wait = BareWaitWire(rule="latest_named", name="1ks")
+
+        panel.update_display(agent)
+
+        assert "%w → 1ks Can you help me" in plain_of(panel.captured[-1])
+
+    def test_raw_prompt_inlay_uses_live_label_for_identity_only_wait(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        from datetime import datetime
+
+        from sase.ace.tui.widgets.prompt_panel._agent_display_header import (
+            build_header_text,
+        )
+        from sase.ace.tui.widgets.prompt_panel._agent_display_macro import (
+            attach_memoized_raw_prompt,
+        )
+        from sase.ace.tui.widgets.prompt_panel._identity_header import (
+            find_identity_header,
+        )
+        from sase.core.agent_scan_wire_markers_wait_identity import (
+            BareWaitWire,
+            WaitIdentityTargetWire,
+        )
+        from tests.ace.tui.widgets._agent_display_helpers import make_agent
+
+        target_dir = "/tmp/tailnet/artifacts/ace-run/2026/12/06/20261206205348"
+        now = datetime(2026, 12, 6, 20, 54, 20)
+        waiter = make_agent(
+            agent_name="1kt",
+            cl_name="waiter",
+            status="WAITING",
+            project_file="/tmp/tailnet/tailnet.sase",
+            raw_suffix="20261206205420",
+            artifacts_dir="/tmp/tailnet/artifacts/ace-run/2026/12/06/20261206205420",
+            wait_identity_targets=[
+                WaitIdentityTargetWire(
+                    artifact_dir=target_dir,
+                    project_name="tailnet",
+                    timestamp="261206_205348",
+                )
+            ],
+            bare_wait=BareWaitWire(
+                rule="previous_prompt",
+                artifact_dir=target_dir,
+            ),
+            start_time=now,
+        )
+        target = make_agent(
+            agent_name="1ks",
+            cl_name="target",
+            status="RUNNING",
+            project_file="/tmp/tailnet/tailnet.sase",
+            raw_suffix="20261206205348",
+            artifacts_dir=target_dir,
+            start_time=datetime(2026, 12, 6, 20, 53, 48),
+        )
+        waiter_artifacts = tmp_path / "waiter-artifacts"
+        waiter_artifacts.mkdir()
+        (waiter_artifacts / "raw_prompt.md").write_text("%w help me", encoding="utf-8")
+        (waiter_artifacts / "01_prompt.md").write_text(
+            "Expanded prompt body\n", encoding="utf-8"
+        )
+        (waiter_artifacts / "response.md").write_text(
+            "Final response body\n", encoding="utf-8"
+        )
+        waiter.artifacts_dir = str(waiter_artifacts)
+
+        panel = FakePromptPanel()
+        panel.app = SimpleNamespace(_agents=[waiter, target])
+        panel.detaches_raw_prompt = True  # type: ignore[attr-defined]
+
+        panel.update_display(waiter)
+
+        assert "%w → 1ks" in plain_of(panel.captured[-1])
+
+        document, _ = build_header_text(waiter, detach_identity=True)
+        attach_memoized_raw_prompt(panel, waiter, document, attempt_pinned=False)
+        identity = find_identity_header(document)
+        assert identity is not None
+        assert identity.raw_prompt is not None
+        assert "%w → 1ks" in identity.raw_prompt.plain
+
     def test_agent_raw_prompt_body_uses_logical_project_name(
         self,
         tmp_path: Path,

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
+import os
 
 from sase.agent.status_buckets import AGENT_STATUS_BUCKETS
 from sase.bead_status_presentation import BEAD_STATUS_VALUES
@@ -165,6 +166,59 @@ WAIT_COUNT_FIELDS: dict[str, str] = {
 BEAD_COUNT_FIELDS: frozenset[str] = frozenset(BEAD_STATUS_VALUES)
 
 
+def normalized_wait_artifact_dir(value: object) -> str | None:
+    """Normalize an artifact directory for identity-target joins."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return os.path.normcase(os.path.normpath(os.path.expanduser(value.strip())))
+
+
+def normalized_wait_identity_timestamp(value: object) -> str | None:
+    """Normalize an identity timestamp for identity-target joins."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    timestamp = value.strip()
+    if len(timestamp) == 14 and timestamp.isdigit():
+        return timestamp
+    if (
+        len(timestamp) == 13
+        and timestamp[6] == "_"
+        and timestamp[:6].isdigit()
+        and timestamp[7:].isdigit()
+    ):
+        return f"20{timestamp[:6]}{timestamp[7:]}"
+    return timestamp
+
+
+def owner_for_identity_target(
+    target: object,
+    *,
+    by_artifact_dir: Mapping[str, WaitTargetOwner],
+    by_project_timestamp: Mapping[tuple[str, str], WaitTargetOwner],
+    by_name: Mapping[str, WaitTargetOwner],
+) -> WaitTargetOwner | None:
+    """Resolve one identity-only wait target to its live owner.
+
+    Lookup order is artifact directory, then ``(project_name, timestamp)``,
+    then ``name`` / ``requested``.
+    """
+    artifact_key = normalized_wait_artifact_dir(getattr(target, "artifact_dir", None))
+    if artifact_key is not None:
+        owner = by_artifact_dir.get(artifact_key)
+        if owner is not None:
+            return owner
+    project_name = getattr(target, "project_name", None)
+    timestamp = normalized_wait_identity_timestamp(getattr(target, "timestamp", None))
+    if project_name and timestamp:
+        owner = by_project_timestamp.get((project_name, timestamp))
+        if owner is not None:
+            return owner
+    for name in (getattr(target, "name", None), getattr(target, "requested", None)):
+        if isinstance(name, str) and name.strip() and name in by_name:
+            return by_name[name]
+    return None
+
+
 def parse_tribe_target(
     reference: str, *, stored_tribes: tuple[str, ...] = ()
 ) -> str | None:
@@ -190,5 +244,8 @@ __all__ = [
     "WaitDependencyStatusCounts",
     "WaitTargetOwner",
     "ZERO_WAIT_DEPENDENCY_STATUS_COUNTS",
+    "normalized_wait_artifact_dir",
+    "normalized_wait_identity_timestamp",
+    "owner_for_identity_target",
     "parse_tribe_target",
 ]

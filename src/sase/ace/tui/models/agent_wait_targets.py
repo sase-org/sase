@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-import os
 from typing import TYPE_CHECKING, Literal
 
 from sase.ace.tui._agent_completion_wait_models import (
     AgentWaitStatusMaps,
     WaitTargetOwner,
+    normalized_wait_artifact_dir,
+    normalized_wait_identity_timestamp,
+    owner_for_identity_target,
     parse_tribe_target,
 )
 from sase.ace.tui.models.agent_time import wait_display_agent
@@ -77,9 +79,17 @@ def agent_wait_target_views(
             parse_tribe_target(name) is not None for name in target_names
         ):
             continue
-        owner = _identity_owner(target, maps)
-        name_owner = _named_owner(target_names, maps)
-        resolved_owner = owner or name_owner
+        owner = (
+            owner_for_identity_target(
+                target,
+                by_artifact_dir=maps.target_owners_by_artifact_dir,
+                by_project_timestamp=maps.target_owners_by_project_timestamp,
+                by_name=maps.target_owners_by_name,
+            )
+            if maps is not None
+            else None
+        )
+        resolved_owner = owner
         reference = next((name for name in target_names if name in by_reference), None)
         label = (
             resolved_owner.label
@@ -141,42 +151,6 @@ def _target_names(target: WaitIdentityTargetWire) -> tuple[str, ...]:
     return tuple(names)
 
 
-def _identity_owner(
-    target: WaitIdentityTargetWire,
-    maps: AgentWaitStatusMaps | None,
-) -> WaitTargetOwner | None:
-    if maps is None:
-        return None
-    artifact_key = _normalized_artifact_dir(target.artifact_dir)
-    if artifact_key is not None:
-        owner = maps.target_owners_by_artifact_dir.get(artifact_key)
-        if owner is not None:
-            return owner
-    project_name = target.project_name
-    timestamp = _normalized_timestamp(target.timestamp)
-    if project_name and timestamp:
-        owner = maps.target_owners_by_project_timestamp.get((project_name, timestamp))
-        if owner is not None:
-            return owner
-    return _named_owner(_target_names(target), maps)
-
-
-def _named_owner(
-    names: tuple[str, ...],
-    maps: AgentWaitStatusMaps | None,
-) -> WaitTargetOwner | None:
-    if maps is None:
-        return None
-    return next(
-        (
-            maps.target_owners_by_name[name]
-            for name in names
-            if name in maps.target_owners_by_name
-        ),
-        None,
-    )
-
-
 def _bucket_for_names(
     names: tuple[str, ...],
     maps: AgentWaitStatusMaps | None,
@@ -229,12 +203,12 @@ def _origin_for(
         return "explicit"
     bare_artifact_dir = getattr(bare_wait, "artifact_dir", None)
     if bare_artifact_dir:
-        if _normalized_artifact_dir(artifact_dir) == _normalized_artifact_dir(
+        if normalized_wait_artifact_dir(artifact_dir) == normalized_wait_artifact_dir(
             bare_artifact_dir
         ):
             return _origin_for_rule(rule)
         if owner is not None and maps is not None:
-            bare_key = _normalized_artifact_dir(bare_artifact_dir)
+            bare_key = normalized_wait_artifact_dir(bare_artifact_dir)
             bare_owner = (
                 maps.target_owners_by_artifact_dir.get(bare_key)
                 if bare_key is not None
@@ -287,30 +261,8 @@ def _safe_name(value: object) -> str | None:
     return cleaned
 
 
-def _normalized_artifact_dir(value: object) -> str | None:
-    if not isinstance(value, str) or not value.strip():
-        return None
-    return os.path.normcase(os.path.normpath(os.path.expanduser(value.strip())))
-
-
-def _normalized_timestamp(value: object) -> str | None:
-    if not isinstance(value, str) or not value.strip():
-        return None
-    timestamp = value.strip()
-    if len(timestamp) == 14 and timestamp.isdigit():
-        return timestamp
-    if (
-        len(timestamp) == 13
-        and timestamp[6] == "_"
-        and timestamp[:6].isdigit()
-        and timestamp[7:].isdigit()
-    ):
-        return f"20{timestamp[:6]}{timestamp[7:]}"
-    return timestamp
-
-
 def _timestamp_time(value: object) -> str | None:
-    normalized = _normalized_timestamp(value)
+    normalized = normalized_wait_identity_timestamp(value)
     if normalized is None or len(normalized) != 14 or not normalized.isdigit():
         return None
     return f"{normalized[8:10]}:{normalized[10:12]}:{normalized[12:14]}"

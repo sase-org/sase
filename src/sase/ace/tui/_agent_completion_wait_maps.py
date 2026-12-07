@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-import os
 from pathlib import Path
 from threading import RLock
 from typing import TYPE_CHECKING
@@ -15,6 +14,8 @@ from sase.ace.tui._agent_completion_candidates import (
 from sase.ace.tui._agent_completion_wait_models import (
     AgentWaitStatusMaps,
     WaitTargetOwner,
+    normalized_wait_artifact_dir,
+    owner_for_identity_target,
     parse_tribe_target,
 )
 from sase.agent.status_buckets import (
@@ -115,7 +116,7 @@ def collect_agent_wait_status_maps(
         )
         agents_by_identity.setdefault(identity_row.identity, identity_row)
         agents_by_identity.setdefault(agent.identity, agent)
-        artifact_key = _normalized_artifact_dir(identity_owner.artifact_dir)
+        artifact_key = normalized_wait_artifact_dir(identity_owner.artifact_dir)
         if artifact_key is not None:
             target_owners_by_artifact_dir.setdefault(artifact_key, identity_owner)
         if project_name and timestamp:
@@ -246,11 +247,11 @@ def _collect_waited_on_by(
             owner = target_owners_by_name.get(name)
             _record_waiter(waiters_by_target, seen, owner, waiter_owner)
         for target in getattr(wait_agent, "wait_identity_targets", ()) or ():
-            owner = _owner_for_identity_target(
+            owner = owner_for_identity_target(
                 target,
-                target_owners_by_artifact_dir=target_owners_by_artifact_dir,
-                target_owners_by_project_timestamp=target_owners_by_project_timestamp,
-                target_owners_by_name=target_owners_by_name,
+                by_artifact_dir=target_owners_by_artifact_dir,
+                by_project_timestamp=target_owners_by_project_timestamp,
+                by_name=target_owners_by_name,
             )
             _record_waiter(waiters_by_target, seen, owner, waiter_owner)
     return {identity: tuple(waiters) for identity, waiters in waiters_by_target.items()}
@@ -270,46 +271,6 @@ def _record_waiter(
         return
     seen.add(owner.identity)
     waiters_by_target.setdefault(owner.identity, []).append(waiter_owner)
-
-
-def _owner_for_identity_target(
-    target: object,
-    *,
-    target_owners_by_artifact_dir: dict[str, WaitTargetOwner],
-    target_owners_by_project_timestamp: dict[tuple[str, str], WaitTargetOwner],
-    target_owners_by_name: dict[str, WaitTargetOwner],
-) -> WaitTargetOwner | None:
-    artifact_key = _normalized_artifact_dir(getattr(target, "artifact_dir", None))
-    if artifact_key is not None:
-        owner = target_owners_by_artifact_dir.get(artifact_key)
-        if owner is not None:
-            return owner
-    project_name = getattr(target, "project_name", None)
-    timestamp = _normalized_identity_timestamp(getattr(target, "timestamp", None))
-    if project_name and timestamp:
-        owner = target_owners_by_project_timestamp.get((project_name, timestamp))
-        if owner is not None:
-            return owner
-    for name in (getattr(target, "name", None), getattr(target, "requested", None)):
-        if isinstance(name, str) and name.strip() and name in target_owners_by_name:
-            return target_owners_by_name[name]
-    return None
-
-
-def _normalized_identity_timestamp(value: object) -> str | None:
-    if not isinstance(value, str) or not value.strip():
-        return None
-    timestamp = value.strip()
-    if len(timestamp) == 14 and timestamp.isdigit():
-        return timestamp
-    if (
-        len(timestamp) == 13
-        and timestamp[6] == "_"
-        and timestamp[:6].isdigit()
-        and timestamp[7:].isdigit()
-    ):
-        return f"20{timestamp[:6]}{timestamp[7:]}"
-    return timestamp
 
 
 def _project_name(agent: Agent) -> str | None:
@@ -335,12 +296,6 @@ def _agent_timestamp(agent: Agent) -> str | None:
     ):
         return f"20{timestamp[:6]}{timestamp[7:]}"
     return None
-
-
-def _normalized_artifact_dir(value: object) -> str | None:
-    if not isinstance(value, str) or not value.strip():
-        return None
-    return os.path.normcase(os.path.normpath(os.path.expanduser(value.strip())))
 
 
 def _collect_tribe_member_rows(agents: list[Agent]) -> tuple[TribeMemberRow, ...]:
