@@ -52,3 +52,4 @@ class AgentMetadataInputs:
     cl_name: str | None
     vcs_ref: tuple[str, str] | None = None
     wait_for_epics_of: list[str] | None = None
+    bare_wait: dict[str, Any] | None = None

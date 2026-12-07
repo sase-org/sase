@@ -189,6 +189,8 @@ def build_agent_meta(
 
     agent_meta.update(agent_meta_from_chop_env())
     agent_meta.update(inputs.preserved)
+    if inputs.bare_wait is not None:
+        agent_meta["bare_wait"] = dict(inputs.bare_wait)
     _apply_agent_tab_directive(agent_meta, directives)
     if authored_queue_weight_explicit:
         agent_meta["queue_weight"] = authored_queue_weight

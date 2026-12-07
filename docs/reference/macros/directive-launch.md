@@ -15,8 +15,13 @@ the full `<clan>.<id>` name and requests membership in that clan. Dotted ids are
 allowed, and a leading `!` forces reuse of the derived name. `%id(<id>, tribe=<tribe>)`
 tags an explicit id, while `%id(tribe=<tribe>)` and `#tribe:<tribe>` tag an auto-named
 agent. The `clan=`, `session=`, and `tribe=` keywords are mutually exclusive, and none
-can be combined with a `%clan` declaration in the same prompt. Bare `%wait` resolves to
-the most recently named agent (raises an error if no previous agent exists).
+can be combined with a `%clan` declaration in the same prompt. Bare `%wait` has two
+rules: inside one multi-prompt batch it binds to the batch predecessor
+(`previous_prompt`); otherwise it resolves to the most recently named agent
+(`latest_named`, raises an error if no previous agent exists). The resolution
+is pinned once in `agent_meta.json["bare_wait"]` with how it was resolved and
+is never re-resolved on refresh re-execs; the Agents tab shows the pinned
+target in the row, the Wait lane, the prompt inlay, and the WAITING ON roster.
 
 Agent-name templates contain exactly one marker: either the bare `@` marker or a keyed
 marker written `{@<id>}` or `{@<id>!}`. The marker is not a wildcard; SASE replaces it

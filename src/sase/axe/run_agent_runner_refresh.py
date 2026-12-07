@@ -5,7 +5,9 @@ refresh re-exec in one of two ways.
 
 - **Durable identity:** the refreshed pass recovers it from
   ``preserved_agent_metadata()`` (clan membership, batch predecessor context,
-  epic work, model selection).
+  bare-wait pin, epic work, model selection). A preserved ``latest_named``
+  bare-wait record supplies the pinned name instead of a fresh lookup, so the
+  refresh re-exec never re-resolves a bare ``%wait``.
 - **One-shot file or env resource:** this module re-materializes it before
   exec (the prompt file, local macros, the planned name).
 

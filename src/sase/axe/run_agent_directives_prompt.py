@@ -22,6 +22,7 @@ class PreparedPrompt:
     agent_session_attach_plan: Any | None
     clan_membership_plan: Any | None
     batch_predecessor_binding: Any | None
+    bare_wait: dict[str, Any] | None = None
 
 
 def prepare_prompt(
@@ -30,6 +31,7 @@ def prepare_prompt(
     *,
     raw_resolved_prompt: str | None,
     preserved_metadata: dict[str, Any],
+    waiter_artifact_dir: str | None = None,
 ) -> PreparedPrompt:
     """Expand macros and extract directives with clan membership checks."""
     from sase.macro import (
@@ -70,9 +72,59 @@ def prepare_prompt(
         )
         expanded_for_directives = batch_predecessor_binding.prompt
 
+    from sase.agent.bare_wait import (
+        bare_wait_from_predecessor,
+        coerce_preserved_bare_wait,
+        read_predecessor_name,
+        resolve_latest_named_bare_wait,
+    )
+
+    preserved_bare_wait = coerce_preserved_bare_wait(
+        preserved_metadata.get("bare_wait")
+    )
+    bare_wait: dict[str, Any] | None = preserved_bare_wait
+    pinned_override_name: str | None = None
+    if bare_wait is not None:
+        if bare_wait.get("rule") == "latest_named":
+            name = bare_wait.get("name")
+            pinned_override_name = name if isinstance(name, str) and name else None
+    elif batch_predecessor_binding is not None and (
+        batch_predecessor_binding.bound_wait_count
+    ):
+        artifacts = batch_predecessor_binding.wait_for_artifacts
+        context_payload = dict(artifacts[0]) if artifacts else {}
+        if not context_payload.get("name"):
+            artifact_dir = context_payload.get("artifact_dir")
+            if isinstance(artifact_dir, str) and artifact_dir:
+                resolved = read_predecessor_name(artifact_dir)
+                if resolved:
+                    context_payload = {**context_payload, "name": resolved}
+        bare_wait = bare_wait_from_predecessor(
+            context_payload,
+            resolved_name=(
+                context_payload.get("name")
+                if isinstance(context_payload.get("name"), str)
+                else None
+            ),
+        )
+    else:
+        from sase.agent.multi_prompt_reference_directives import (
+            has_bare_wait_directive,
+        )
+
+        if has_bare_wait_directive(expanded_for_directives):
+            resolved_bare_wait = resolve_latest_named_bare_wait(
+                exclude_artifacts_dir=waiter_artifact_dir,
+            )
+            if resolved_bare_wait is not None:
+                bare_wait = resolved_bare_wait
+                pinned_override_name = resolved_bare_wait.get("name")
+
+    from sase.macro._directive_values import scoped_bare_wait_name
     from sase.macro.directives import extract_prompt_directives
 
-    _, directives = extract_prompt_directives(expanded_for_directives)
+    with scoped_bare_wait_name(pinned_override_name):
+        _, directives = extract_prompt_directives(expanded_for_directives)
     bead_id = directives.bead_id
     if bead_id is not None:
         from sase.bead.work import SASE_BEAD_ID_ENV
@@ -142,6 +194,7 @@ def prepare_prompt(
         agent_session_attach_plan=agent_session_attach_plan,
         clan_membership_plan=clan_membership_plan,
         batch_predecessor_binding=batch_predecessor_binding,
+        bare_wait=bare_wait,
     )
 
 

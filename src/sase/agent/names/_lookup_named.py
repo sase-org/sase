@@ -254,22 +254,24 @@ def _find_named_dismissed_bundle(name: str) -> NamedAgent | None:
     )
 
 
-def get_most_recent_agent_name(
+def get_most_recent_agent_ref(
     *, exclude_artifacts_dir: str | Path | None = None
-) -> str | None:
-    """Return the name of the most recently created named agent.
+) -> tuple[str, str] | None:
+    """Return ``(name, artifact_dir)`` for the most recently created agent.
 
-    Scans ``~/.sase/projects/*/artifacts/ace-run/*/agent_meta.json``
-    for agents with a name, ordered by artifact directory timestamp
-    (directory names are timestamps).
+    Uses the same candidate rules as :func:`get_most_recent_agent_name`:
+    scans ``~/.sase/projects/*/artifacts/ace-run/*/agent_meta.json`` for
+    agents with a name, ordered by artifact directory timestamp. Dismissed
+    (``YYmmdd.``-prefixed) names are skipped so the bare-wait path stays
+    anchored on visible/active agents.
 
     Args:
         exclude_artifacts_dir: Optional artifact directory to ignore. Used by
-            bare ``#fork`` resolution so a workflow does not select its own
+            bare ``%wait`` resolution so a waiter never selects its own
             just-written metadata as the most recent agent.
 
-    Returns the name of the most recently created one, or ``None`` if no named
-    agents exist.
+    Returns the newest ``(name, artifact_dir)`` pair, or ``None`` when no
+    named agent exists.
     """
     projects_dir = projects_root()
     if not projects_dir.exists():
@@ -279,7 +281,7 @@ def get_most_recent_agent_name(
     if exclude_artifacts_dir:
         excluded = Path(exclude_artifacts_dir).expanduser().resolve(strict=False)
 
-    candidates: list[tuple[str, str]] = []  # (dir_name, agent_name)
+    candidates: list[tuple[str, str, str]] = []  # (dir_name, agent_name, dir)
     for artifact_dir in iter_ace_run_artifact_dirs():
         if excluded is not None:
             candidate_dir = artifact_dir.expanduser().resolve(strict=False)
@@ -310,11 +312,32 @@ def get_most_recent_agent_name(
         if isinstance(name, str) and is_dismissed_prefixed(name):
             continue
 
-        candidates.append((artifact_dir.name, name))
+        candidates.append((artifact_dir.name, name, str(artifact_dir)))
 
     if not candidates:
         return None
 
     # Sort by directory name descending — most recent first
     candidates.sort(key=lambda x: x[0], reverse=True)
-    return candidates[0][1]
+    return candidates[0][1], candidates[0][2]
+
+
+def get_most_recent_agent_name(
+    *, exclude_artifacts_dir: str | Path | None = None
+) -> str | None:
+    """Return the name of the most recently created named agent.
+
+    Scans ``~/.sase/projects/*/artifacts/ace-run/*/agent_meta.json``
+    for agents with a name, ordered by artifact directory timestamp
+    (directory names are timestamps).
+
+    Args:
+        exclude_artifacts_dir: Optional artifact directory to ignore. Used by
+            bare ``#fork`` resolution so a workflow does not select its own
+            just-written metadata as the most recent agent.
+
+    Returns the name of the most recently created one, or ``None`` if no named
+    agents exist.
+    """
+    ref = get_most_recent_agent_ref(exclude_artifacts_dir=exclude_artifacts_dir)
+    return ref[0] if ref is not None else None

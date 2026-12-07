@@ -97,6 +97,11 @@ def preserved_agent_metadata(artifacts_dir: str) -> dict[str, Any]:
     batch_predecessor_context = existing_meta.get("batch_predecessor_context")
     if isinstance(batch_predecessor_context, dict):
         preserved["batch_predecessor_context"] = dict(batch_predecessor_context)
+    from sase.agent.bare_wait import coerce_preserved_bare_wait
+
+    bare_wait = coerce_preserved_bare_wait(existing_meta.get("bare_wait"))
+    if bare_wait is not None:
+        preserved["bare_wait"] = bare_wait
     # Bound wait records are pinned at first launch. Re-execs must reuse
     # them so a current-turn pin cannot move after the waiter is queued.
     for wait_record_key in ("wait_for_artifacts", "wait_for_fork_sources"):

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import NoReturn
 
@@ -12,6 +14,20 @@ from ._exceptions import DirectiveError
 from .effort import EFFORT_LEVELS_ORDERED, is_valid_effort, split_model_effort
 
 ProcessReferences = Callable[[str], str]
+
+_bare_wait_name_override: ContextVar[str | None] = ContextVar(
+    "sase_bare_wait_name_override", default=None
+)
+
+
+@contextmanager
+def scoped_bare_wait_name(name: str | None) -> Iterator[None]:
+    """Override the next bare ``%wait`` resolution with a pinned name."""
+    token = _bare_wait_name_override.set(name)
+    try:
+        yield
+    finally:
+        _bare_wait_name_override.reset(token)
 
 
 @dataclass(frozen=True)
@@ -29,14 +45,18 @@ def resolve_wait_agent_args(seen_multi: dict[str, list[str]]) -> None:
     if "wait" not in seen_multi:
         return
 
+    pinned = _bare_wait_name_override.get()
     resolved_wait: list[str] = []
     prev_name: str | None = None
     for raw_arg in seen_multi["wait"]:
         if not raw_arg:
             if prev_name is None:
-                from sase.agent.names import get_most_recent_agent_name
+                if pinned is not None:
+                    prev_name = pinned
+                else:
+                    from sase.agent.names import get_most_recent_agent_name
 
-                prev_name = get_most_recent_agent_name() or ""
+                    prev_name = get_most_recent_agent_name() or ""
             if not prev_name:
                 raise DirectiveError(
                     "Bare '%wait' directive found but no previously named agent exists"

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+from typing import Any
 
 from sase.axe.run_agent_directive_clans import record_clan_attributes_at_launch
 from sase.axe.run_agent_directive_identity import (
@@ -100,6 +101,7 @@ def extract_directives_and_write_meta(
         dict(multi.local_macros or {}),
         raw_resolved_prompt=raw_resolved_prompt,
         preserved_metadata=preserved_metadata,
+        waiter_artifact_dir=artifacts_dir,
     )
     directives = prepared.directives
     expanded_for_directives = prepared.expanded_for_directives
@@ -189,6 +191,14 @@ def extract_directives_and_write_meta(
 
     vcs_ref = extract_vcs_ref(prompt) or extract_vcs_ref(expanded_for_directives)
 
+    from sase.agent.bare_wait import coerce_preserved_bare_wait as _coerce_bare_wait
+
+    preserved_bare_wait = _coerce_bare_wait(preserved_metadata.get("bare_wait"))
+    fresh_bare_wait = prepared.bare_wait
+    if preserved_bare_wait is not None:
+        bare_wait_for_meta: dict[str, Any] | None = None
+    else:
+        bare_wait_for_meta = fresh_bare_wait
     metadata_inputs = AgentMetadataInputs(
         workspace_dir=workspace_dir,
         workspace_num=workspace_num,
@@ -214,6 +224,7 @@ def extract_directives_and_write_meta(
         cl_name=cl_name,
         vcs_ref=vcs_ref,
         wait_for_epics_of=wait_for_epics_of,
+        bare_wait=bare_wait_for_meta,
     )
     identity = resolve_agent_identity(
         name_request,
