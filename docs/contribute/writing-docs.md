@@ -206,19 +206,22 @@ source note owns the prose: conversion verifies that the output preserves its wo
 tokens after removing supported vault scaffolding. Fix reported blockers in that note,
 then import again. Generated post bodies must not be edited directly.
 
-| Command                                           | Result                                                                                                               |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `just blog-preview /path/to/note.md`              | Copy the site to a temporary tree, import a draft, report blockers, and serve on `0.0.0.0:8000`. Stop with `Ctrl+C`. |
-| `just blog-preview /path/to/note.md --build-only` | Strictly build and verify the temporary post, then remove the temporary tree.                                        |
-| `just blog-publish /path/to/note.md`              | Refuse conversion blockers; otherwise write the post, assets, and portable copy, then run local checks.              |
-| `just blog-verify-live SLUG`                      | Check the deployed post, metadata, feeds, and compatibility redirects on sase.sh.                                    |
+| Command                                           | Result                                                                                                                                           |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `just blog-preview /path/to/note.md`              | Copy the site to a temporary tree, import a draft, report blockers, and serve on `0.0.0.0:8000`. Stop with `Ctrl+C`; the temporary tree remains. |
+| `just blog-preview /path/to/note.md --build-only` | Strictly build and verify the temporary post, then remove the temporary tree.                                                                    |
+| `just blog-publish /path/to/note.md`              | Refuse conversion blockers; otherwise write the post, assets, and portable copy, then run local checks.                                          |
+| `just blog-verify-live SLUG`                      | After deployment, check the post, metadata, feeds, and compatibility redirects on sase.sh. Replace `SLUG` with the post's slug.                  |
 
-Publish runs the docs contract, blog terminology checks, strict site build,
-rendered-post verification, and deployment-artifact checks. It leaves the local diff for
-review and does not deploy the site. A later check failure leaves the written files
-available for inspection. With no source image, import generates a title card for social
-previews. `just docs-check` also builds the committed import fixture, so conversion
-remains covered even when the public blog has no posts.
+Preview reports conversion blockers but still attempts to render the draft; a successful
+preview is not publish approval. Publish rejects blockers before writing, then runs the
+docs contract, blog terminology checks, strict site build, rendered-post verification,
+and deployment-artifact checks. It leaves the local diff for review and does not deploy
+the site. The portable Markdown copy is `dist/blog/<slug>.portable.md`. A later check
+failure leaves the written files available for inspection. When the source note has no
+`image:` frontmatter value, import generates a title card for social previews, even if
+the body contains images. `just docs-check` also builds the committed import fixture, so
+conversion remains covered even when the public blog has no posts.
 
 ## Related
 

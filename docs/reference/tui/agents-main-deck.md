@@ -338,15 +338,14 @@ from that preserved position.
   unknown targets with `?` so stale references are obvious. A bare `%w` target adds
   `· via %w (previous prompt)` or `· via %w (latest named agent)` to the lane; an
   unnamed target uses its project display label and launch time when available. The
-  read-only `RAW PROMPT` view annotates a resolved bare `%wait` or `%w` with
-  `→ <target>` immediately after the directive. The target label follows the current
-  agent identity, including a name assigned after launch. This annotation is display
+  read-only `RAW PROMPT` view annotates a resolved bare `%wait` or `%w` (no agent
+  argument) with `→ <target>` immediately after the directive. The target label follows
+  the waited-on agent's current identity, including a name assigned after launch. This annotation is display
   only: copied, edited, and relaunched prompt text keeps the authored directive. Explicit
   agent waits and literal code do not receive bare-wait annotations. The
   [WAITING ON roster](agents-tab-panels.md#wait-jump-rosters) provides numbered target
   navigation. When a waited-on target is followed into an epic it launched, the
-  `[agents]` lane narrates the hand-off
-  in place with a teal `↪`:
+  `[agents]` lane narrates the hand-off in place with a teal `↪`:
   `planner ✓ ↪ sase-7k ◐ in progress · 2/5 phases · since 14:32` while following,
   `↪ epic launching…` while the launch is in flight, or
   `↪ ! epic launch ended without an epic · resume: …` when blocked. A canceled or

@@ -141,11 +141,11 @@ the push. This check does not rewrite the remote; repair the checkout's origin b
 retrying. An unregistered user checkout has no independent SASE remote pin.
 
 Managed-checkout preparation separately restores a missing `origin` from the verified
-primary checkout or configured repository remote. It also repairs origin and explicit
-push URLs that point back to the primary checkout. Restoration keeps local history and
-worktree changes; an unreadable origin is not enough evidence that it is missing. If a
-commit finalizer still cannot resolve a remote-tracking baseline after restoration, it
-fails with `remote_baseline_missing`; see
+primary checkout or configured repository remote, then attempts a fetch. It also repairs
+origin and explicit push URLs that point back to the primary checkout. Restoration keeps
+local history and worktree changes; an unreadable origin is not enough evidence that it
+is missing. If a commit finalizer still cannot resolve a remote-tracking baseline after
+restoration, it fails with `remote_baseline_missing`; see
 [Commit workflows](../vcs/commit-workflows.md#remote-baseline-validation).
 
 Linked-repository and ordinary sidecar clone targets must resolve beneath the host
@@ -393,17 +393,19 @@ visible failed run, since the agent never started and anything valuable was resc
 
 Before a destructive reset or replacement, required commit preservation checks HEAD,
 local refs (including tags), and stashes against remote-tracking history. It verifies a
-bundle of unpublished commits, including a detached HEAD or a branch about to be
-overwritten. This required check differs from the best-effort rescue above: unreadable
-refs or a failed bundle stop the operation. Linked-repository replacement also snapshots
-the worktree and nested repositories; if snapshotting fails, it can retain the complete
-clone in quarantine. If preservation cannot be verified, the clone stays in place.
+Git bundle, a recoverable archive of unpublished commits, including a detached HEAD or a
+branch about to be overwritten. Unreadable refs or a failed bundle stop a reset.
+Replacement can instead preserve the complete checkout in quarantine before creating a
+fresh clone. Linked-repository replacement also snapshots the worktree and nested
+repositories; a worktree snapshot failure can likewise trigger whole-clone quarantine.
+Destructive replacement is refused without verified preservation.
 
 During deferred agent allocation and operational workspace leases, a slot that fails to
 materialize is released and excluded from that allocation attempt. SASE tries another
 slot within its retry bound and posts a `workspace-materialization` notification naming
 the project, slot, and error. Repeated failures with the same project, slot, and error
-class share one notification per hour. An exhausted attempt reports the failed slots.
+class share one notification per UTC clock hour. An exhausted attempt reports the failed
+slots.
 
 `migrate --to xdg-state` is opt-in. Existing adjacent checkouts are left in place until
 the command is invoked. With `--symlink-transition` it leaves a `<primary>_<num>`

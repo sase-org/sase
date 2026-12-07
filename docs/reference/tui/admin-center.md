@@ -199,12 +199,14 @@ which sase surfaces you actually use; see the
 [Footprint reference](../footprint.md) for its lenses, evidence states, and review flow.
 
 For ranges longer than 25 hours, Projects also shows commit **Pace** in project and
-portfolio cards and **/DAY** in the project table. Per day divides commits by elapsed
-24-hour days, starting no earlier than the first commit's local day, with a one-day
-minimum. The sparkline includes quiet days in the SASE timezone and combines long ranges
-into weekly, monthly, quarterly, yearly, or `N-year averages` to fit the display. Each
-cell averages the days it represents. **Peak** remains the busiest individual local day;
-ties use the most recent day. Shorter ranges omit these pace surfaces. The same report
+portfolio cards and **/DAY** in the project table. The rate divides commits in the
+selected range by elapsed 24-hour days, with a one-day minimum. Counting starts at the
+later of the range start and midnight on the first commit's day in the project's or
+portfolio's history, using the SASE timezone. The sparkline includes quiet days and
+combines long ranges into ISO weeks, months, quarters, years, or `N-year averages` to fit
+the display. Each cell averages the days it represents. **Peak** is the busiest
+individual day in that window; ties use the most recent day. Ranges of 25 hours or less
+omit these pace surfaces. The same report
 is available through [`sase stats project`](../cli/stats.md#sase-stats-project).
 
 The pane loads only while visible, refreshes every 30 seconds, and performs its queries

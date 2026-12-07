@@ -293,17 +293,19 @@ was admitted but may still be waiting for capacity. The ledger remains resolving
 the successor has verified ownership and inherited its context, or reconciliation has
 established another outcome.
 
-After spawning a successor, recovery waits up to 180 seconds for its durable startup
-acknowledgement, checking process identity while it waits. If the successor is still
-alive at that limit, the result is queued with `detail.code: ack_pending`: the successor
-keeps booting and the record stays resolving. Reconciliation settles it when the
-acknowledgement arrives. If a successor exits before acknowledging and has vacated the
-workspace, recovery restores the predecessor's pinned claim before returning to held. A
-conflicting claim or unreadable ownership evidence leaves recovery unresolved with an
-error instead of offering another launch.
+For Continue, Escalate, and Instruct, recovery waits up to 180 seconds after spawning
+the successor for a saved startup acknowledgement confirming workspace ownership and
+inherited context. It checks process identity while waiting. If the successor is still
+booting at the limit, the result is queued with `detail.code: ack_pending`; the recovery
+record stays `resolving` and a second launch is refused. Reconciliation settles the
+record after validating the acknowledgement. If a successor exits before acknowledging
+and has vacated the workspace, recovery restores the predecessor's reserved workspace
+claim before returning the record to `held`. A conflicting claim or unreadable ownership
+evidence leaves recovery unresolved with an error.
 
-A concrete recovery target may use a soft-disabled provider; hard-disabled or
-unavailable targets are refused.
+A concrete recovery target (provider, model, and effort) may use a soft-disabled
+provider; hard-disabled or unavailable targets are refused. See
+[provider disable policy](../providers/agent-clis.md).
 
 Continue, Escalate, and Instruct preserve the goal, any bead claim, repository
 responsibilities, commit-finalizer baseline (the recorded starting repository contents),
