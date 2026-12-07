@@ -11,6 +11,7 @@ from sase.bead_status_presentation import BEAD_STATUS_VALUES
 from sase.core.agent_tribe import InvalidTribeError, parse_tribe_reference
 
 if TYPE_CHECKING:
+    from sase.ace.tui.models.agent import Agent
     from sase.core.wait_dependency_resolution import TribeWaitBinding
 
 
@@ -41,6 +42,10 @@ class AgentWaitStatusMaps:
     )
     target_owners_by_name: dict[str, WaitTargetOwner] = field(default_factory=dict)
     project_labels: dict[str, str] = field(default_factory=dict)
+    agents_by_identity: dict[object, Agent] = field(default_factory=dict)
+    waited_on_by: dict[object, tuple[WaitTargetOwner, ...]] = field(
+        default_factory=dict
+    )
 
 
 @dataclass(frozen=True, slots=True)

@@ -80,8 +80,9 @@ mean the deck is paged — other cards live on other pages. With no tabs the who
 one scrollable document, and `▴`/`▾` name the cards above and below. The chosen card is
 the panel's preferred card: on a new selection the panel shows the preferred card when
 the node has it, otherwise the default card (`Context`, or `Summary` for clan and tribe
-documents), while the preference itself is kept. Numbered roster rows (`SESSION TURNS`,
-`CLAN MEMBERS`, `TRIBE MEMBERS`, `NEIGHBORS`) live in the jump panel and are not cards;
+documents), while the preference itself is kept. Numbered roster rows (`WAITING ON`,
+`WAITED ON BY`, `SESSION TURNS`, `CLAN MEMBERS`, `TRIBE MEMBERS`, `NEIGHBORS`) live in
+the jump panel and are not cards;
 within a session container's `SASE CONTEXT` region, its lane sub-headings (`BEAD`,
 `PLAN`, `ARTIFACTS`, `MEMORY`, `GLOSSARY`, `SKILLS`, `WORKSPACES`) are fold anchors, not
 cards — `za`/`zA` still reach them when they own the viewport's top row. Roster rows are

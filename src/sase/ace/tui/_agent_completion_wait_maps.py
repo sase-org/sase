@@ -86,6 +86,7 @@ def collect_agent_wait_status_maps(
     target_owners_by_project_timestamp: dict[tuple[str, str], WaitTargetOwner] = {}
     target_owners_by_name: dict[str, WaitTargetOwner] = {}
     project_labels: dict[str, str] = {}
+    agents_by_identity: dict[object, Agent] = {}
     for agent in all_agents:
         # Synthetic clan rows carry the presented clan name for rendering, but
         # their status must come from the real member aggregate below.
@@ -112,6 +113,8 @@ def collect_agent_wait_status_maps(
             project_name=project_name,
             timestamp=timestamp,
         )
+        agents_by_identity.setdefault(identity_row.identity, identity_row)
+        agents_by_identity.setdefault(agent.identity, agent)
         artifact_key = _normalized_artifact_dir(identity_owner.artifact_dir)
         if artifact_key is not None:
             target_owners_by_artifact_dir.setdefault(artifact_key, identity_owner)
@@ -189,6 +192,14 @@ def collect_agent_wait_status_maps(
                 exclude_identity=wait_agent.raw_suffix,
             )
 
+    waited_on_by = _collect_waited_on_by(
+        all_agents,
+        target_owners_by_artifact_dir=target_owners_by_artifact_dir,
+        target_owners_by_project_timestamp=target_owners_by_project_timestamp,
+        target_owners_by_name=target_owners_by_name,
+        stored_tribes=stored_tribes,
+    )
+
     return AgentWaitStatusMaps(
         buckets=buckets,
         clan_member_statuses=clan_member_statuses,
@@ -197,7 +208,108 @@ def collect_agent_wait_status_maps(
         target_owners_by_project_timestamp=target_owners_by_project_timestamp,
         target_owners_by_name=target_owners_by_name,
         project_labels=project_labels,
+        agents_by_identity=agents_by_identity,
+        waited_on_by=waited_on_by,
     )
+
+
+def _collect_waited_on_by(
+    all_agents: list[Agent],
+    *,
+    target_owners_by_artifact_dir: dict[str, WaitTargetOwner],
+    target_owners_by_project_timestamp: dict[tuple[str, str], WaitTargetOwner],
+    target_owners_by_name: dict[str, WaitTargetOwner],
+    stored_tribes: tuple[str, ...],
+) -> dict[object, tuple[WaitTargetOwner, ...]]:
+    """Index WAITING waiters by the identity of each resolved agent target."""
+    from sase.ace.tui.models.agent_time import wait_display_agent
+
+    waiters_by_target: dict[object, list[WaitTargetOwner]] = {}
+    for agent in all_agents:
+        if agent.is_clan_container:
+            continue
+        if agent_status_bucket(agent) != "Waiting":
+            continue
+        wait_agent = wait_display_agent(agent)
+        waiter_owner = WaitTargetOwner(
+            label=agent_prompt_name(wait_agent) or wait_agent.agent_name,
+            bucket="Waiting",
+            identity=wait_agent.identity,
+            artifact_dir=getattr(wait_agent, "artifacts_dir", None),
+            project_name=_project_name(wait_agent),
+            timestamp=_agent_timestamp(wait_agent),
+        )
+        seen: set[object] = set()
+        for name in wait_agent.waiting_for:
+            if parse_tribe_target(name, stored_tribes=stored_tribes) is not None:
+                continue
+            owner = target_owners_by_name.get(name)
+            _record_waiter(waiters_by_target, seen, owner, waiter_owner)
+        for target in getattr(wait_agent, "wait_identity_targets", ()) or ():
+            owner = _owner_for_identity_target(
+                target,
+                target_owners_by_artifact_dir=target_owners_by_artifact_dir,
+                target_owners_by_project_timestamp=target_owners_by_project_timestamp,
+                target_owners_by_name=target_owners_by_name,
+            )
+            _record_waiter(waiters_by_target, seen, owner, waiter_owner)
+    return {identity: tuple(waiters) for identity, waiters in waiters_by_target.items()}
+
+
+def _record_waiter(
+    waiters_by_target: dict[object, list[WaitTargetOwner]],
+    seen: set[object],
+    owner: WaitTargetOwner | None,
+    waiter_owner: WaitTargetOwner,
+) -> None:
+    if owner is None:
+        return
+    if owner.identity is None or owner.identity == waiter_owner.identity:
+        return
+    if owner.identity in seen:
+        return
+    seen.add(owner.identity)
+    waiters_by_target.setdefault(owner.identity, []).append(waiter_owner)
+
+
+def _owner_for_identity_target(
+    target: object,
+    *,
+    target_owners_by_artifact_dir: dict[str, WaitTargetOwner],
+    target_owners_by_project_timestamp: dict[tuple[str, str], WaitTargetOwner],
+    target_owners_by_name: dict[str, WaitTargetOwner],
+) -> WaitTargetOwner | None:
+    artifact_key = _normalized_artifact_dir(getattr(target, "artifact_dir", None))
+    if artifact_key is not None:
+        owner = target_owners_by_artifact_dir.get(artifact_key)
+        if owner is not None:
+            return owner
+    project_name = getattr(target, "project_name", None)
+    timestamp = _normalized_identity_timestamp(getattr(target, "timestamp", None))
+    if project_name and timestamp:
+        owner = target_owners_by_project_timestamp.get((project_name, timestamp))
+        if owner is not None:
+            return owner
+    for name in (getattr(target, "name", None), getattr(target, "requested", None)):
+        if isinstance(name, str) and name.strip() and name in target_owners_by_name:
+            return target_owners_by_name[name]
+    return None
+
+
+def _normalized_identity_timestamp(value: object) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    timestamp = value.strip()
+    if len(timestamp) == 14 and timestamp.isdigit():
+        return timestamp
+    if (
+        len(timestamp) == 13
+        and timestamp[6] == "_"
+        and timestamp[:6].isdigit()
+        and timestamp[7:].isdigit()
+    ):
+        return f"20{timestamp[:6]}{timestamp[7:]}"
+    return timestamp
 
 
 def _project_name(agent: Agent) -> str | None:

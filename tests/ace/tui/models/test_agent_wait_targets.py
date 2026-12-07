@@ -175,3 +175,32 @@ def test_identity_only_done_target_satisfies_the_wait() -> None:
         )
         is True
     )
+
+
+def test_waited_on_by_indexes_waiting_waiters_by_target_identity() -> None:
+    artifact_dir = "/tmp/tailnet/artifacts/ace-run/2026/12/06/20261206205348"
+    waiter = make_agent(
+        agent_name="1kt",
+        status="WAITING",
+        wait_identity_targets=[
+            WaitIdentityTargetWire(
+                artifact_dir=artifact_dir,
+                project_name="tailnet",
+                timestamp="261206_205348",
+            )
+        ],
+    )
+    target = make_agent(
+        agent_name="1ks",
+        artifacts_dir=artifact_dir,
+        project_file="/tmp/tailnet/tailnet.sase",
+        raw_suffix="20261206205348",
+        status="RUNNING",
+    )
+    maps = collect_agent_wait_status_maps([waiter, target])
+
+    waiters = maps.waited_on_by[target.identity]
+    assert len(waiters) == 1
+    assert waiters[0].identity == waiter.identity
+    assert waiters[0].label == "1kt"
+    assert waiter.identity not in maps.waited_on_by

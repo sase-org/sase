@@ -8,7 +8,7 @@ from typing import Any
 from rich.text import Text
 
 from ...agent_completion import agent_wait_status_maps_for_app
-from ...models.agent import Agent, AgentType, wait_display_agent
+from ...models.agent import Agent, AgentType
 from ...models._projected_record import resolve_step_output
 from ...models.agent_session_members import agent_session_roster_container
 from ...models.agent_hoods import agent_owns_sase_agent
@@ -149,14 +149,7 @@ class AgentDisplayRenderMixin(
         summary = get_cached_detail_header_summary(self, agent)
         if summary is not None:
             publish_opened_workspaces_cache(self, agent, summary.opened_workspaces)
-        wait_status_maps = (
-            agent_wait_status_maps_for_app(getattr(self, "app", None))
-            if (
-                wait_display_agent(agent).waiting_for
-                or getattr(wait_display_agent(agent), "wait_identity_targets", [])
-            )
-            else None
-        )
+        wait_status_maps = agent_wait_status_maps_for_app(getattr(self, "app", None))
         agent_status_buckets = (
             wait_status_maps.buckets if wait_status_maps is not None else None
         )

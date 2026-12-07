@@ -165,15 +165,33 @@ def build_header_text(
         )
     else:
         agent_session_entries = ()
+    from ._agent_display_wait_roster import (
+        numbered_wait_roster_count,
+        wait_roster_entries,
+    )
+
+    waiting_on_entries, waited_on_by_entries = wait_roster_entries(
+        agent,
+        wait_status_maps,
+        unread_agent_ids=unread_agent_ids,
+        marked_identities=marked_agent_ids,
+    )
     document_numbering = None
-    if agent_session_entries or shown_neighbor_count:
+    numbered_wait_count = numbered_wait_roster_count(
+        waiting_on_entries
+    ) + numbered_wait_roster_count(waited_on_by_entries)
+    if agent_session_entries or shown_neighbor_count or numbered_wait_count:
         from ._member_roster import MemberJumpNumbering
 
         document_numbering = MemberJumpNumbering(
-            total=len(agent_session_entries) + shown_neighbor_count
+            total=len(agent_session_entries)
+            + shown_neighbor_count
+            + numbered_wait_count
         )
     roster_text: Text | None = Text() if detach_identity else None
     agent_session_map = None
+    waiting_on_map = None
+    waited_on_by_map = None
     from ._agent_queue_section import (
         append_runner_queue_section,
         runner_queue_selection,
@@ -284,10 +302,34 @@ def build_header_text(
             level=resolved_lane_fold_level,
             scale=AGENT_SESSION_FOLD_SCALE,
         )
+    roster_dest = roster_text if roster_text is not None else header_text
+    if waiting_on_entries or waited_on_by_entries:
+        from ._agent_display_wait_roster import (
+            append_waited_on_by_section,
+            append_waiting_on_section,
+        )
+
+        waiting_on_map = append_waiting_on_section(
+            roster_dest,
+            agent=agent,
+            entries=waiting_on_entries,
+            panel_level=resolved_lane_fold_level,
+            scale=lane_scale,
+            section_fold_overrides=lane_overrides,
+            numbering=document_numbering,
+        )
+        waited_on_by_map = append_waited_on_by_section(
+            roster_dest,
+            agent=agent,
+            entries=waited_on_by_entries,
+            panel_level=resolved_lane_fold_level,
+            scale=lane_scale,
+            section_fold_overrides=lane_overrides,
+            numbering=document_numbering,
+        )
     if agent_session_entries:
-        agent_session_dest = roster_text if roster_text is not None else header_text
         agent_session_map = append_agent_session_member_roster(
-            agent_session_dest,
+            roster_dest,
             agent,
             panel_level=resolved_lane_fold_level,
             section_fold_overrides=lane_overrides,
@@ -374,11 +416,20 @@ def build_header_text(
         )
 
     jump_map = None
-    if agent_session_map is not None or neighbors_map is not None:
+    if (
+        waiting_on_map is not None
+        or waited_on_by_map is not None
+        or agent_session_map is not None
+        or neighbors_map is not None
+    ):
         from ._member_roster import merged_member_jump_map
 
         jump_map = merged_member_jump_map(
-            agent.identity, agent_session_map, neighbors_map
+            agent.identity,
+            waiting_on_map,
+            waited_on_by_map,
+            agent_session_map,
+            neighbors_map,
         )
         if member_jump_map_publisher is not None:
             member_jump_map_publisher(jump_map)

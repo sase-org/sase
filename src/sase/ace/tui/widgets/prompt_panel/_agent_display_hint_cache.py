@@ -16,7 +16,7 @@ from sase.project_display_names import project_display_name_map_signature
 
 from ...agent_completion import agent_wait_status_maps_for_app
 from ...models._agent_clan_sections import clan_section_member_rows
-from ...models.agent import Agent, wait_display_agent
+from ...models.agent import Agent
 from ...models.agent_session_members import (
     concrete_agent_session_turn_rows,
     agent_session_roster_container,
@@ -244,11 +244,7 @@ def _hint_context_digest(
         app = widget.app  # type: ignore[attr-defined]
     except Exception:
         app = None
-    wait_status_maps = (
-        agent_wait_status_maps_for_app(app)
-        if wait_display_agent(agent).waiting_for
-        else None
-    )
+    wait_status_maps = agent_wait_status_maps_for_app(app)
     lane_owner = agent_owns_sase_agent(agent)
     projection_resolver = getattr(app, "lane_neighbor_projection_for", None)
     lane_neighbors = (

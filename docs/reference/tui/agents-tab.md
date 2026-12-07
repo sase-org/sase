@@ -99,8 +99,8 @@ or grouping folds before focus moves.
 
 When a clan or a sase agent is selected, its jump panel assigns a fixed number to each
 numbered row, up to 100 targets. A sase agent is a multi-member session container or a
-single agent; sase-agent panels number their `SESSION TURNS` roster (when present) and
-then their `NEIGHBORS` section from one continuous ladder. Clan panels number their
+single agent; sase-agent panels number `WAITING ON` and `WAITED ON BY` first, then
+`SESSION TURNS` and `NEIGHBORS` from one continuous ladder. Clan panels number their
 `CLAN MEMBERS` roster and then their `CLAN NEIGHBORS` section from one continuous
 ladder. A selected session **turn** row numbers its enclosing session's `SESSION TURNS`
 roster the same way, listing every sibling except itself from the same ladder; a turn
@@ -113,7 +113,7 @@ contain these roster sections. After the first digit of a two-key jump, the pane
 narrows to the matching candidates; press `Esc` to cancel or any non-digit key to cancel
 and continue with that key's normal action. A successful jump expands only the target's
 ancestor chain, switches tribe panels when needed, and participates in the normal
-`Ctrl+O` jump-back history. A digit on a dismissed neighbor opens that agent read-only
+`Ctrl+O` jump-back history. A digit on a dismissed target opens that agent read-only
 in the Archive instead of jumping. If the roster or the neighbor relationship changed
 since the panel was drawn, the jump is cancelled with a warning rather than landing
 somewhere stale.

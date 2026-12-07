@@ -39,7 +39,9 @@ from ._helpers import append_fold_anchor, append_section_heading
 
 type MemberIdentity = tuple[AgentType, str, str | None]
 type MemberJumpContainerIdentity = MemberIdentity | tuple[Literal["panel"], PanelKey]
-type MemberJumpRole = Literal["member", "neighbor", "dismissed", "clan_neighbor"]
+type MemberJumpRole = Literal[
+    "member", "neighbor", "dismissed", "clan_neighbor", "wait_target"
+]
 
 MEMBER_ROSTER_SECTION_ID = "members"
 MEMBER_ROSTER_LIMIT = 100
@@ -133,6 +135,7 @@ class MemberRosterEntry:
     owner_badge: str | None = None
     tab_chip: tuple[str, str] | None = None
     wave_pips: Text | None = None
+    is_numbered: bool = True
 
 
 @dataclass(slots=True)
@@ -240,9 +243,13 @@ def append_member_roster(
     rendered_count = 0
     previous_group_label: str | None = None
     for entry in limited_entries:
-        number = numbering.take()
-        if number is None:
-            break
+        number: str | None
+        if entry.is_numbered:
+            number = numbering.take()
+            if number is None:
+                break
+        else:
+            number = None
         if entry.group_label is not None and entry.group_label != previous_group_label:
             text.append(f"  {entry.group_label}\n", style="dim italic #8787AF")
         previous_group_label = entry.group_label
@@ -262,19 +269,20 @@ def append_member_roster(
             full_annotations_from_level=full_annotations_from_level,
             entry_cursor=entry_cursor,
         )
-        targets.append(
-            _MemberJumpTarget(
-                number=number,
-                member_identity=entry.identity,
-                kind=entry.kind,
-                role=entry.target_role or target_role,
-                label=entry.label,
-                status_bucket=entry.effective_bucket
-                or status_bucket_for_values(entry.status),
-                status=entry.status,
-                legend_group=entry.legend_group,
+        if number is not None:
+            targets.append(
+                _MemberJumpTarget(
+                    number=number,
+                    member_identity=entry.identity,
+                    kind=entry.kind,
+                    role=entry.target_role or target_role,
+                    label=entry.label,
+                    status_bucket=entry.effective_bucket
+                    or status_bucket_for_values(entry.status),
+                    status=entry.status,
+                    legend_group=entry.legend_group,
+                )
             )
-        )
         rendered_count += 1
 
     hidden_count = len(ordered_entries) - rendered_count
@@ -289,7 +297,7 @@ def append_member_roster(
     section = _MemberJumpSection(
         title=title,
         accent=accent,
-        numbered_count=rendered_count,
+        numbered_count=len(targets),
         title_suffix=title_suffix,
     )
     return MemberJumpMap(
@@ -409,7 +417,7 @@ def _append_roster_heading(
 def _append_numbered_entry(
     text: Text,
     *,
-    number: str,
+    number: str | None,
     entry: MemberRosterEntry,
     anchor_id: str,
     level: FoldLevel,
@@ -430,7 +438,10 @@ def _append_numbered_entry(
     entry_bucket = entry.effective_bucket or status_bucket_for_values(entry.status)
     lit = is_in_flight_jump_bucket(entry_bucket, dismissed=entry.is_dismissed)
     pill_tint = in_flight_tint(entry_bucket) if lit else None
-    line.append(f" {number} ", style=f"bold black on {accent}")
+    if number is None:
+        line.append(" ? ", style="dim")
+    else:
+        line.append(f" {number} ", style=f"bold black on {accent}")
     line.append(" ", style=f"on {pill_tint}" if pill_tint is not None else None)
     _append_member_fields(
         line,

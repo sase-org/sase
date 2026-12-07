@@ -192,6 +192,19 @@ space; `sase agent index vacuum` reports freelist pages and dismissed row counts
 `-a`/`--apply` compacts the index file with `VACUUM` (dry run by default; this never
 removes or alters a row).
 
+## Wait Jump Rosters
+
+A WAITING agent's jump panel opens with a numbered `WAITING ON` roster of its agent wait
+targets, so the first live target is `0`. Rows come from the same wait-target projection
+as the row label and Wait lane. A target missing from the snapshot renders as an
+unnumbered dim `?` row and is not a jump target. A dismissed target uses the existing
+`dismissed` role and opens read-only in the Archive. Digit `0` on a live target reveals
+that agent through any folds.
+
+Any agent that WAITING agents target also shows a `WAITED ON BY` roster of those WAITING
+waiters, numbered immediately after `WAITING ON` when both exist. Both sections share
+the panel's continuous jump ladder with `SESSION TURNS` and `NEIGHBORS`.
+
 ## Sase Agent Neighbors Section
 
 Every sase agent panel carries a numbered `NEIGHBORS` roster in the jump panel. The

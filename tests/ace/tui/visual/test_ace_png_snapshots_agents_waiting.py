@@ -329,6 +329,39 @@ async def test_agents_waiting_bare_previous_prompt_png_snapshot(
         )
 
 
+async def test_agents_waiting_on_roster_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patch_startup_loaders(
+        monkeypatch,
+        agents=_bare_previous_prompt_wait_agents(),
+    )
+
+    async with AcePage(query='"wait-bare"', patches=patches()) as page:
+        await wait_for_startup(page)
+        await page.press("shift+tab")
+        await page.expect_state("tab", "agents")
+        await page.expect_state("agent_count", 2)
+        await wait_for_svg_contains(page, "1kt")
+        await wait_for_visual_idle(page)
+
+        selected = page.app._get_selected_agent()
+        assert selected is not None and selected.agent_name == "1kt"
+        jump_map = page.app._member_jump_maps[selected.identity]
+        assert [section.title for section in jump_map.sections] == ["WAITING ON"]
+        assert [target.label for target in jump_map.targets] == ["1ks"]
+        assert jump_map.targets[0].number == "0"
+        await page.press(".")
+        await wait_for_svg_contains(page, "WAITING ON")
+        await wait_for_visual_idle(page)
+        ace_png_visual.assert_page_png(
+            page,
+            "agents_waiting_on_roster_120x40",
+            title="ACE agents WAITING ON jump roster",
+        )
+
+
 async def test_agents_waiting_single_bead_labels_narrow_png_snapshot(
     ace_png_visual: AcePngSnapshotFixture,
     monkeypatch: pytest.MonkeyPatch,

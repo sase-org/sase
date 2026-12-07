@@ -8,7 +8,7 @@ from ..decks.card_part import card_document, context_card, reply_card, summary_c
 from ._traceback_section import build_traceback_block
 
 from ...agent_completion import agent_wait_status_maps_for_app
-from ...models.agent import Agent, wait_display_agent
+from ...models.agent import Agent
 from ...models.agent_session_members import agent_session_roster_container
 from ...models.agent_hoods import agent_owns_sase_agent
 from ...models.agent_tribe_summary import AgentTribeSummarySnapshot
@@ -332,10 +332,8 @@ class AgentDisplayMixin(AgentDisplayRenderMixin, AgentDisplayWorkerMixin):
             self._cancel_agent_bead_display_worker_for_selection_change(agent)
             self._cancel_agent_linked_delta_worker_for_selection_change(agent)
             self._cancel_agent_detail_header_worker_for_selection_change(agent)
-            wait_status_maps = (
-                agent_wait_status_maps_for_app(getattr(self, "app", None))
-                if wait_display_agent(agent).waiting_for
-                else None
+            wait_status_maps = agent_wait_status_maps_for_app(
+                getattr(self, "app", None)
             )
             agent_status_buckets = (
                 wait_status_maps.buckets if wait_status_maps is not None else None
@@ -396,6 +394,7 @@ class AgentDisplayMixin(AgentDisplayRenderMixin, AgentDisplayWorkerMixin):
                 detach_identity=getattr(self, "detaches_identity_header", False),
                 summary=immediate_detail_header_summary(self, agent),
                 agent_status_buckets=agent_status_buckets,
+                wait_status_maps=wait_status_maps,
                 clan_wait_member_statuses=clan_wait_member_statuses,
                 tribe_wait_bindings=tribe_wait_bindings,
                 unread_agent_ids=getattr(app, "_unread_completed_agent_ids", set()),

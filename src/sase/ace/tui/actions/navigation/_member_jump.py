@@ -42,7 +42,7 @@ class _MemberJumpTargetLike(Protocol):
     @property
     def role(
         self,
-    ) -> Literal["member", "neighbor", "dismissed", "clan_neighbor"]: ...
+    ) -> Literal["member", "neighbor", "dismissed", "clan_neighbor", "wait_target"]: ...
 
 
 class MemberJumpNavigationMixin(NavigationMixinBase):
@@ -199,12 +199,17 @@ class MemberJumpNavigationMixin(NavigationMixinBase):
             if not isinstance(container, Agent):
                 return False
             dismissed_resolver = getattr(self, "_dismissed_descendant_agents", None)
-            if not callable(dismissed_resolver):
-                return False
-            return any(
+            if callable(dismissed_resolver) and any(
                 agent.identity == target_identity
                 for agent in dismissed_resolver(container)
-            )
+            ):
+                return True
+            dismissed_all = getattr(self, "_active_dismissed_agent_objects", None)
+            if not callable(dismissed_all):
+                return False
+            return any(agent.identity == target_identity for agent in dismissed_all())
+        if target.role == "wait_target":
+            return self._wait_jump_target_is_valid(container, target_identity)
         if target.role != "member":
             return False
         if not isinstance(container, Agent):
@@ -238,6 +243,30 @@ class MemberJumpNavigationMixin(NavigationMixinBase):
             for member in concrete_agent_session_turn_rows(roster_container)
         )
 
+    def _wait_jump_target_is_valid(
+        self,
+        container: SelectedMemberJumpContainer,
+        target_identity: MemberIdentity,
+    ) -> bool:
+        """Return whether *target_identity* is still a wait relation of *container*."""
+        if not isinstance(container, Agent):
+            return False
+        from sase.agent.status_buckets import agent_status_bucket
+
+        from ..._agent_completion_wait_maps import agent_wait_status_maps_for_app
+        from ...models.agent_wait_targets import agent_wait_target_views
+
+        maps = agent_wait_status_maps_for_app(self)
+        if maps is None:
+            return False
+        if agent_status_bucket(container) == "Waiting" and any(
+            view.identity == target_identity
+            for view in agent_wait_target_views(container, maps)
+        ):
+            return True
+        waiters = maps.waited_on_by.get(container.identity, ())
+        return any(waiter.identity == target_identity for waiter in waiters)
+
     def _member_jump_target(
         self,
         container: SelectedMemberJumpContainer,
@@ -257,6 +286,8 @@ class MemberJumpNavigationMixin(NavigationMixinBase):
                 subject = "Neighbor list"
             elif target.role == "clan_neighbor":
                 subject = "Clan neighbor list"
+            elif target.role == "wait_target":
+                subject = "Wait list"
             else:
                 subject = self._roster_jump_label(container)
             self._notify_member_jump(f"{subject} changed; jump cancelled")
@@ -275,6 +306,8 @@ class MemberJumpNavigationMixin(NavigationMixinBase):
                 subject = "Neighbor"
             elif target.role == "clan_neighbor":
                 subject = "Clan neighbor"
+            elif target.role == "wait_target":
+                subject = "Wait target"
             self._reveal_agent_row(target.member_identity, subject=subject)
             return
 

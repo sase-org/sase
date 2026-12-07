@@ -402,6 +402,43 @@ def test_dismissed_entry_is_always_annotated_and_overrides_target_role() -> None
     assert jump_map.targets[0].role == "dismissed"
 
 
+def test_unnumbered_entries_render_dim_question_and_skip_the_jump_map() -> None:
+    numbered = MemberRosterEntry(
+        identity=(AgentType.RUNNING, "live", "live"),
+        presented_name="live",
+        label="live",
+        kind="agent",
+        status="RUNNING",
+        model="gpt-5",
+        duration="1m",
+    )
+    missing = MemberRosterEntry(
+        identity=(AgentType.RUNNING, "missing", None),
+        presented_name="missing",
+        label="missing",
+        kind="agent",
+        status="?",
+        model="—",
+        duration="—",
+        is_numbered=False,
+    )
+    text = Text()
+    jump_map = append_member_roster(
+        text,
+        container_identity=(AgentType.RUNNING, "waiter", None),
+        entries=(numbered, missing),
+        title="WAITING ON",
+        accent="#AF87FF",
+        panel_level=FoldLevel.COLLAPSED,
+        numbering=MemberJumpNumbering(total=1),
+    )
+    assert [target.number for target in jump_map.targets] == ["0"]
+    assert jump_map.targets[0].label == "live"
+    assert " ? " in text.plain
+    assert "missing" in text.plain
+    assert jump_map.sections[0].numbered_count == 1
+
+
 def test_merged_member_jump_map_preserves_order_and_ignores_none() -> None:
     container_identity = (AgentType.RUNNING, "agent:research", "generation")
     first = append_member_roster(
