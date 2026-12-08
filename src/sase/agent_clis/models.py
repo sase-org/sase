@@ -27,6 +27,7 @@ class VersionCompare(StrEnum):
 
     PEP440 = "pep440"
     EXACT = "exact"
+    NATURAL = "natural"
 
 
 class AgentCliOperation(StrEnum):
@@ -110,6 +111,7 @@ class AgentCliStatus:
     install_dir_env: str | None = None
     install_env: EnvOverlay = ()
     self_update_env: EnvOverlay = ()
+    version_env: EnvOverlay = ()
     latest_version_url: str | None = None
     latest_version_json_field: str | None = None
     version_compare: VersionCompare = VersionCompare.PEP440

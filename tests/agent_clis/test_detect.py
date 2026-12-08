@@ -296,6 +296,92 @@ def test_npm_hint_points_at_the_install_subcommand() -> None:
     )
 
 
+def test_natural_version_compare_parses(tmp_path: Path) -> None:
+    executable = tmp_path / "muse"
+    executable.write_text("", encoding="utf-8")
+    executable.chmod(0o755)
+    providers = {
+        "muse": {
+            "autodetect_cli_name": "muse",
+            "install": {
+                "manager": "script",
+                "version_compare": "natural",
+                "self_update_argv": ["--version"],
+            },
+        }
+    }
+
+    status = detect_agent_cli_statuses(
+        providers,
+        env={"PATH": str(tmp_path)},
+        run_fn=lambda argv, **_kwargs: _result(argv, "muse 1.4.28"),
+    )[0]
+
+    assert status.version_compare is VersionCompare.NATURAL
+
+
+def test_version_env_reaches_main_and_shadow_probes(tmp_path: Path) -> None:
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    exe1 = _write_executable(first, "muse")
+    exe2 = _write_executable(second, "muse")
+    overlays: list[object] = []
+
+    def run(argv: tuple[str, ...], **kwargs: object) -> CommandResult:
+        overlays.append(kwargs.get("env_overlay"))
+        if argv[0] == str(exe1):
+            return _result(argv, "muse 1.0.0")
+        if argv[0] == str(exe2):
+            return _result(argv, "muse 2.0.0")
+        raise AssertionError(argv)
+
+    status = detect_agent_cli_statuses(
+        {
+            "muse": {
+                "autodetect_cli_name": "muse",
+                "install": {
+                    "manager": "native",
+                    "self_update_argv": ["update"],
+                    "version_env": {"MUSE_NO_AUTO_UPDATE": "1"},
+                },
+            }
+        },
+        env={"PATH": os.pathsep.join((str(first), str(second)))},
+        run_fn=run,
+    )[0]
+
+    assert status.version_env == (("MUSE_NO_AUTO_UPDATE", "1"),)
+    assert overlays == [
+        {"MUSE_NO_AUTO_UPDATE": "1"},
+        {"MUSE_NO_AUTO_UPDATE": "1"},
+    ]
+    assert status.other_installs[0].executable == str(exe2)
+
+
+def test_missing_version_env_omits_env_overlay_kwarg(tmp_path: Path) -> None:
+    executable = tmp_path / "tool"
+    executable.write_text("", encoding="utf-8")
+    executable.chmod(0o755)
+
+    def run(argv: tuple[str, ...], *, timeout: float | None = None) -> CommandResult:
+        del timeout
+        return _result(argv, "tool 1.0.0")
+
+    status = detect_agent_cli_statuses(
+        {
+            "tool": {
+                "autodetect_cli_name": "tool",
+                "install": {"manager": "native", "self_update_argv": ["update"]},
+            }
+        },
+        env={"PATH": str(tmp_path)},
+        run_fn=run,
+    )[0]
+
+    assert status.version_env == ()
+    assert status.installed_version == "1.0.0"
+
+
 def test_unknown_version_compare_and_malformed_env_fall_back_to_defaults(
     tmp_path: Path,
 ) -> None:

@@ -92,14 +92,18 @@ def test_muse_install_metadata_declares_channel_and_script_install() -> None:
     assert metadata["manager"] == "script"
     assert metadata["display_name"] == "Muse Code"
     assert metadata["version_argv"] == ["--version"]
-    assert metadata["version_compare"] == "exact"
+    assert metadata["version_compare"] == "natural"
     assert (
         metadata["latest_version_url"]
         == "https://api.meta.ai/muse-code/channels/muse-stable"
     )
     assert metadata["latest_version_json_field"] == "version"
     assert metadata["self_update_argv"] == ["--version"]
-    assert metadata["self_update_env"] == {"MUSE_SYNC_UPDATE": "1"}
+    assert metadata["self_update_env"] == {
+        "MUSE_SYNC_UPDATE": "1",
+        "MUSE_NO_AUTO_UPDATE": "0",
+    }
+    assert metadata["version_env"] == {"MUSE_NO_AUTO_UPDATE": "1"}
     assert metadata["install_script_url"] == "https://dev.meta.ai/install.sh"
     assert metadata["install_env"] == {"MUSE_UPGRADE_MODE": "1"}
 

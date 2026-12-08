@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import importlib.metadata as importlib_metadata
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from sase.agent_clis.models import AgentCliStatus, InstallMethod
+from sase.agent_clis.models import AgentCliStatus, InstallMethod, VersionCompare
 from sase.updates import (
     OutdatedComponent,
     ProviderUpdateCandidate,
@@ -84,6 +85,45 @@ def test_revalidate_provider_candidates_is_named_drop_only_and_conservative() ->
 
     assert calls == [("claude", "codex", "qwen")]
     assert result == (candidates[0],)
+
+
+def _muse_live_status(installed_version: str) -> AgentCliStatus:
+    return replace(
+        agent_cli_status(
+            "muse",
+            installed_version=installed_version,
+            install_method=InstallMethod.SELF_MANAGED,
+        ),
+        version_compare=VersionCompare.NATURAL,
+        self_update_argv=("--version",),
+    )
+
+
+def test_revalidate_provider_candidates_honors_natural_compare() -> None:
+    candidate = ProviderUpdateCandidate(
+        "muse", "Muse Code", "1.4.25-R9361.1", "1.4.28-R10562.1"
+    )
+
+    kept = revalidate_provider_candidates(
+        (candidate,),
+        status_fn=lambda _names: (_muse_live_status("1.4.25-R9361.1"),),
+    )
+    dropped_current = revalidate_provider_candidates(
+        (candidate,),
+        status_fn=lambda _names: (_muse_live_status("1.4.28-R10562.1"),),
+    )
+    dropped_newer = revalidate_provider_candidates(
+        (candidate,),
+        status_fn=lambda _names: (_muse_live_status("1.4.28-R10562.2"),),
+    )
+
+    assert kept == (
+        ProviderUpdateCandidate(
+            "muse", "Muse Code", "1.4.25-R9361.1", "1.4.28-R10562.1"
+        ),
+    )
+    assert dropped_current == ()
+    assert dropped_newer == ()
 
 
 def test_revalidate_provider_candidates_refreshes_manual_projection() -> None:

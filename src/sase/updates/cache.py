@@ -20,6 +20,7 @@ from sase.agent_clis.operations import (
     detect_agent_cli_statuses_for_names,
     plan_agent_cli_status,
 )
+from sase.agent_clis.version_compare import is_update_available
 from sase.core.paths import ensure_sase_directory, sase_subdir
 from sase.plugins.latest import is_newer
 from sase.version._git import GitUpstreamStatus, classify_git_upstream
@@ -290,7 +291,12 @@ def revalidate_provider_candidates(
         if live.version_error or live.installed_version is None:
             kept.append(candidate)
             continue
-        if is_newer_fn(candidate.latest_version, live.installed_version):
+        if is_update_available(
+            candidate.latest_version,
+            live.installed_version,
+            live.version_compare,
+            pep440_newer=is_newer_fn,
+        ):
             kept.append(
                 replace(
                     candidate,

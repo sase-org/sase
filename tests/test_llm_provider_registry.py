@@ -263,6 +263,7 @@ def test_provider_metadata_carries_channel_install_and_env_fields() -> None:
                 "install_dir_env": "FAKE_INSTALL_DIR",
                 "install_env": {"UPGRADE_MODE": 1, "": "dropped"},
                 "self_update_env": {" SYNC_UPDATE ": "1"},
+                "version_env": {" NO_AUTO_UPDATE ": "1"},
             }
 
     install = provider_metadata("fake", FakeProvider())["install"]
@@ -279,6 +280,7 @@ def test_provider_metadata_carries_channel_install_and_env_fields() -> None:
         "install_dir_env": "FAKE_INSTALL_DIR",
         "install_env": {"UPGRADE_MODE": "1"},
         "self_update_env": {"SYNC_UPDATE": "1"},
+        "version_env": {"NO_AUTO_UPDATE": "1"},
     }
 
 

@@ -136,10 +136,18 @@ def probe_version(
     version_argv: Sequence[str] = ("--version",),
     version_regex: str | None = None,
     run_fn: RunnerFn = run_command,
+    env_overlay: Mapping[str, str] | EnvOverlay = (),
 ) -> _VersionProbe:
     argv = (executable, *version_argv)
     try:
-        result = run_fn(argv, timeout=PROBE_TIMEOUT_SECONDS)
+        if env_overlay:
+            result = run_fn(
+                argv,
+                timeout=PROBE_TIMEOUT_SECONDS,
+                env_overlay=dict(env_overlay),
+            )
+        else:
+            result = run_fn(argv, timeout=PROBE_TIMEOUT_SECONDS)
     except AgentCliRunnerError as exc:
         return _VersionProbe(None, str(exc))
     if result.returncode != 0:
@@ -265,6 +273,7 @@ def detect_agent_cli_statuses(
         self_update_argv = _string_tuple(install.get("self_update_argv"))
         version_argv = _string_tuple(install.get("version_argv")) or ("--version",)
         version_regex = _optional_str(install.get("version_regex"))
+        version_env = _string_map(install.get("version_env"))
         method = _detect_install_method(
             executable,
             manager=manager,
@@ -278,6 +287,7 @@ def detect_agent_cli_statuses(
                 version_argv=version_argv,
                 version_regex=version_regex,
                 run_fn=run_fn,
+                env_overlay=version_env,
             )
         else:
             version = _VersionProbe(None)
@@ -291,6 +301,7 @@ def detect_agent_cli_statuses(
                 version_argv=version_argv,
                 version_regex=version_regex,
                 run_fn=run_fn,
+                version_env=version_env,
             )
         )
         statuses.append(
@@ -329,6 +340,7 @@ def detect_agent_cli_statuses(
                 install_dir_env=_optional_str(install.get("install_dir_env")),
                 install_env=_string_map(install.get("install_env")),
                 self_update_env=_string_map(install.get("self_update_env")),
+                version_env=version_env,
                 latest_version_url=_optional_str(install.get("latest_version_url")),
                 latest_version_json_field=_optional_str(
                     install.get("latest_version_json_field")
@@ -348,6 +360,7 @@ def _probe_shadow_installs(
     version_argv: Sequence[str],
     version_regex: str | None,
     run_fn: RunnerFn,
+    version_env: EnvOverlay = (),
 ) -> tuple[ShadowInstall, ...]:
     """Probe every other executable for ``binary`` on PATH and ``$NVM_BIN``."""
     return tuple(
@@ -356,6 +369,7 @@ def _probe_shadow_installs(
             version_argv=version_argv,
             version_regex=version_regex,
             run_fn=run_fn,
+            version_env=version_env,
         )
         for candidate in _iter_shadow_candidates(binary, resolved, env)
     )
@@ -367,12 +381,14 @@ def _shadow_install(
     version_argv: Sequence[str],
     version_regex: str | None,
     run_fn: RunnerFn,
+    version_env: EnvOverlay = (),
 ) -> ShadowInstall:
     probe = probe_version(
         executable,
         version_argv=version_argv,
         version_regex=version_regex,
         run_fn=run_fn,
+        env_overlay=version_env,
     )
     return ShadowInstall(
         executable=executable,
@@ -519,8 +535,11 @@ def _string_map(value: Any) -> EnvOverlay:
 
 def _version_compare(value: Any) -> VersionCompare:
     """Select a declared comparator, defaulting to today's PEP 440 rules."""
-    if isinstance(value, str) and value.strip() == VersionCompare.EXACT:
-        return VersionCompare.EXACT
+    if isinstance(value, str):
+        try:
+            return VersionCompare(value.strip())
+        except ValueError:
+            return VersionCompare.PEP440
     return VersionCompare.PEP440
 
 

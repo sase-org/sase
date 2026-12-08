@@ -230,8 +230,9 @@ provider separately as `exec_llm_provider`.
 | `SASE_MUSE_MAX_WAIT_CONTINUATIONS` | [Stranded-wait guard](providers/muse.md#single-turn-normalization) continuation cap (default: `2`) |
 
 SASE always launches Muse with `MUSE_NO_AUTO_UPDATE=1` so the launcher cannot swap the
-binary mid-run; `sase agent-cli update muse` sets `MUSE_SYNC_UPDATE=1` instead. The two
-must never be set together.
+binary mid-run, and SASE's version probes use the same overlay.
+`sase agent-cli update muse` sets `MUSE_SYNC_UPDATE=1` and `MUSE_NO_AUTO_UPDATE=0`, so
+the two are never both `1`.
 
 ### Grok-Specific
 

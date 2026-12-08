@@ -141,9 +141,11 @@ class LLMHookSpec:
         CLIs distributed by a version channel rather than a package registry
         may declare ``latest_version_url`` (an HTTPS JSON endpoint) with
         ``latest_version_json_field`` (default ``version``), and
-        ``version_compare: "exact"`` when their release ids are not valid
-        PEP 440 versions. ``self_update_env`` and ``install_env`` are env
-        overlays applied to the update and install commands, and
+        ``version_compare`` as ``"pep440"`` (default), ``"natural"`` for
+        orderable non-PEP 440 release ids, or ``"exact"`` for unorderable
+        ids. ``self_update_env``, ``install_env``, and ``version_env`` are
+        env overlays applied to the update command, the install command, and
+        version probes, and
         ``manager: "script"`` with ``install_script_url`` marks a CLI that
         ``sase agent-cli install`` can fetch and run; ``install_dir`` and
         ``install_dir_env`` name where that installer writes the binary so

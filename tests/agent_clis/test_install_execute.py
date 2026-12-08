@@ -73,6 +73,44 @@ def test_execute_runs_the_script_with_its_env_and_reports_path(
     assert result.reason is None
 
 
+def test_execute_passes_version_env_to_the_post_install_probe(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    binary = bin_dir / "muse"
+    binary.write_text("#!/bin/sh\n")
+    binary.chmod(0o755)
+    calls: list[tuple[tuple[str, ...], dict[str, Any]]] = []
+
+    def runner(argv: Any, **kwargs: Any) -> CommandResult:
+        args = tuple(argv)
+        calls.append((args, kwargs))
+        if args[0] == "bash":
+            return CommandResult(argv=args, returncode=0, stdout="installed\n")
+        return CommandResult(
+            argv=args, returncode=0, stdout="Muse Code 0.1.0 (0.1.0-R708.1)\n"
+        )
+
+    entry = plan_agent_cli_install_status(
+        replace(
+            _status(),
+            version_regex=r"\((?P<version>[^)]+)\)",
+            version_env=(("MUSE_NO_AUTO_UPDATE", "1"),),
+        ),
+        env={"PATH": str(bin_dir)},
+        fetch_fn=_fetch(tmp_path),
+    )
+    execute_agent_cli_installs(
+        AgentCliInstallsPlanned(entries=(entry,)),
+        env={"PATH": str(bin_dir)},
+        run_fn=runner,
+        record_fn=None,
+    )
+
+    assert calls[0][1]["env_overlay"] == {"MUSE_UPGRADE_MODE": "1"}
+    assert "env_overlay" in calls[1][1]
+    assert calls[1][1]["env_overlay"] == {"MUSE_NO_AUTO_UPDATE": "1"}
+
+
 def test_execute_reports_the_export_line_when_the_target_is_not_on_path(
     tmp_path: Path,
 ) -> None:

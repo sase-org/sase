@@ -163,14 +163,23 @@ class MuseProvider(LLMProvider):
             "version_regex": r"\((?P<version>[^)]+)\)",
             "latest_version_url": "https://api.meta.ai/muse-code/channels/muse-stable",
             "latest_version_json_field": "version",
-            # ``0.1.0-R708.1`` is not a valid PEP 440 version, so the default
-            # comparator silently reports "no known updates" forever.
-            "version_compare": "exact",
+            # The launcher can advance past SASE's cached channel latest, so
+            # the comparator must order releases. ``exact`` reported installs
+            # that were newer than the cache as updates.
+            "version_compare": "natural",
             # With MUSE_SYNC_UPDATE=1 the launcher updates itself and the
             # binary and then execs the binary, so the update command and the
-            # version probe are literally the same command.
+            # version probe are literally the same command. Force
+            # MUSE_NO_AUTO_UPDATE=0 so an inherited 1 (from a SASE-launched
+            # Muse agent) cannot silently cancel the update; the launcher
+            # only skips on the literal 1.
             "self_update_argv": ["--version"],
-            "self_update_env": {"MUSE_SYNC_UPDATE": "1"},
+            "self_update_env": {
+                "MUSE_SYNC_UPDATE": "1",
+                MUSE_NO_AUTO_UPDATE_ENV: "0",
+            },
+            # A status probe must not fork the launcher's background update.
+            "version_env": {MUSE_NO_AUTO_UPDATE_ENV: "1"},
             "install_script_url": "https://dev.meta.ai/install.sh",
             # The installer writes the launcher to
             # ``${MUSE_INSTALL_DIR:-~/.local/bin}/muse``; declaring both lets

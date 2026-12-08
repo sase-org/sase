@@ -368,11 +368,14 @@ SASE doctor hint: run `muse login`, or set `META_API_KEY`.
 ### Update
 
 Muse is self-updating through its own launcher, so `sase agent-cli update muse` runs
-`MUSE_SYNC_UPDATE=1 muse --version`, which updates the launcher and the binary and then
-reports the resulting version. Latest versions come from Muse's channel endpoint rather
-than npm, and versions compare exactly rather than by PEP 440 — Muse's release ids
-(`0.1.0-R708.1`) are not PEP 440 versions, and a semver comparison would report "no
-known updates" forever.
+`MUSE_SYNC_UPDATE=1 MUSE_NO_AUTO_UPDATE=0 muse --version`, which updates the launcher
+and the binary and then reports the resulting version. Latest versions come from Muse's
+channel endpoint rather than npm, and versions compare with natural release ordering
+(`1.4.28-R10562.1` > `1.4.25-R9361.1`) rather than PEP 440 or exact equality — a stale
+cached latest must never be offered as a downgrade. SASE's version probes run with
+`MUSE_NO_AUTO_UPDATE=1` so a status check cannot start the launcher's background update.
+A run that leaves the installed version unchanged while the channel is newer is reported
+as failed.
 
 SASE always launches agent runs with `MUSE_NO_AUTO_UPDATE=1` so Muse cannot swap its own
 binary mid-run; update it through `sase agent-cli` instead.

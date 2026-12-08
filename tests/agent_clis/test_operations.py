@@ -20,9 +20,11 @@ from sase.agent_clis.models import (
 from sase.agent_clis.operations import (
     detect_agent_cli_statuses_for_names,
     execute_agent_cli_updates,
+    plan_agent_cli_status,
     plan_agent_cli_updates,
 )
 from sase.agent_clis.runner import CommandResult
+from sase.agent_clis.version_compare import is_update_available
 from sase.plugins.latest import is_newer
 
 
@@ -73,6 +75,119 @@ def test_channel_versions_compare_exactly_where_pep_440_gives_up() -> None:
     assert operations._update_available(channel, "0.1.0-R709") is True
     assert operations._update_available(channel, "0.1.0-R708.1") is False
     assert operations._update_available(channel, None) is False
+
+
+def test_natural_ordering_compares_mixed_release_ids() -> None:
+    newer = "1.4.28-R10562.1"
+    older = "1.4.25-R9361.1"
+    compare = VersionCompare.NATURAL
+
+    assert is_update_available(newer, older, compare) is True
+    assert is_update_available(older, newer, compare) is False
+    assert is_update_available(newer, newer, compare) is False
+    assert is_update_available("1.4.28-R10562.2", "1.4.28-R10562.1", compare) is True
+    assert is_update_available(None, older, compare) is False
+    assert is_update_available(newer, None, compare) is False
+    assert is_update_available("???", "!!!", compare) is True
+    assert is_update_available("---", "---", compare) is False
+
+
+def test_muse_shaped_newer_install_is_not_offered_as_an_update() -> None:
+    """A SELF_MANAGED Muse install ahead of a stale cache is already current."""
+    base = replace(
+        _status(
+            "muse",
+            method=InstallMethod.SELF_MANAGED,
+            executable="/bin/muse",
+            installed="1.4.28-R10562.1",
+            latest="1.4.25-R9361.1",
+            self_update=("--version",),
+        ),
+        version_compare=VersionCompare.NATURAL,
+        self_update_env=(("MUSE_SYNC_UPDATE", "1"),),
+    )
+    status = replace(
+        base, update_available=operations._update_available(base, base.latest_version)
+    )
+
+    assert operations._update_available(status, status.latest_version) is False
+    entry = plan_agent_cli_status(status)
+    assert entry.strategy is UpdateStrategy.NONE
+    assert "already up to date" in (entry.skip_reason or "")
+    plan = plan_agent_cli_updates(["muse"], status_fn=_planner(status))
+    assert isinstance(plan, AgentCliNothingToUpdate)
+    result = execute_agent_cli_updates(
+        plan,
+        run_fn=lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("must not execute")
+        ),
+        record_fn=None,
+    )[0]
+    assert result.status is UpdateResultStatus.ALREADY_CURRENT
+
+
+def test_unchanged_reprobe_fails_when_latest_is_still_newer() -> None:
+    status = replace(
+        _status(
+            "muse",
+            method=InstallMethod.SELF_MANAGED,
+            executable="/bin/muse",
+            installed="1.4.25-R9361.1",
+            latest="1.4.28-R10562.1",
+            self_update=("--version",),
+        ),
+        version_compare=VersionCompare.NATURAL,
+        version_regex=r"\((?P<version>[^)]+)\)",
+        version_env=(("MUSE_NO_AUTO_UPDATE", "1"),),
+        self_update_env=(("MUSE_SYNC_UPDATE", "1"), ("MUSE_NO_AUTO_UPDATE", "0")),
+        update_available=True,
+    )
+    plan = plan_agent_cli_updates(["muse"], status_fn=_planner(status))
+    assert isinstance(plan, AgentCliUpdatesReady)
+    calls: list[object] = []
+
+    def run(argv: tuple[str, ...], **kwargs: object) -> CommandResult:
+        calls.append(kwargs.get("env_overlay"))
+        return CommandResult(argv, 0, stdout="Muse Code 1.4.25 (1.4.25-R9361.1)")
+
+    result = execute_agent_cli_updates(plan, run_fn=run, record_fn=None)[0]
+
+    assert result.status is UpdateResultStatus.FAILED
+    assert result.reason is not None
+    assert "exited 0" in result.reason
+    assert "still 1.4.25-R9361.1" in result.reason
+    assert "latest 1.4.28-R10562.1" in result.reason
+    assert calls[0] == {"MUSE_SYNC_UPDATE": "1", "MUSE_NO_AUTO_UPDATE": "0"}
+    assert calls[1] == {"MUSE_NO_AUTO_UPDATE": "1"}
+
+
+def test_unchanged_reprobe_stays_current_when_latest_is_equal_or_unknown() -> None:
+    equal = replace(
+        _status(
+            "agy",
+            method=InstallMethod.SELF_MANAGED,
+            self_update=("update",),
+            installed="1.0.0",
+            latest="1.0.0",
+        ),
+        update_available=True,
+    )
+    unknown = _status(
+        "agy",
+        method=InstallMethod.SELF_MANAGED,
+        self_update=("update",),
+        latest=None,
+    )
+
+    def run(argv: tuple[str, ...], **_kwargs: object) -> CommandResult:
+        stdout = "agy 1.0.0" if argv[-1] == "--version" else "already current"
+        return CommandResult(argv, 0, stdout=stdout)
+
+    for status in (equal, unknown):
+        plan = plan_agent_cli_updates(["agy"], status_fn=_planner(status))
+        assert isinstance(plan, AgentCliUpdatesReady)
+        result = execute_agent_cli_updates(plan, run_fn=run, record_fn=None)[0]
+        assert result.status is UpdateResultStatus.ALREADY_CURRENT
 
 
 def test_pep_440_comparator_remains_the_default() -> None:

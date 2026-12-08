@@ -543,6 +543,7 @@ def _execute_entry(
         version_argv=status.version_argv,
         version_regex=status.version_regex,
         run_fn=run_fn,
+        env_overlay=status.version_env,
     )
     location = str(Path(executable).parent)
     on_path = _directory_on_path(location, env=env)

@@ -332,8 +332,21 @@ def probe_provider_cli_version(provider: Any) -> str | None:
         )
         version_regex = install_map.get("version_regex")
         regex = version_regex if isinstance(version_regex, str) else None
+        raw_env = install_map.get("version_env")
+        version_env = (
+            {
+                key: value
+                for key, value in raw_env.items()
+                if isinstance(key, str) and isinstance(value, str)
+            }
+            if isinstance(raw_env, Mapping)
+            else {}
+        )
         probe = probe_version(
-            executable, version_argv=version_argv, version_regex=regex
+            executable,
+            version_argv=version_argv,
+            version_regex=regex,
+            env_overlay=version_env,
         )
         _VERSION_CACHE[key] = probe.version
         return probe.version

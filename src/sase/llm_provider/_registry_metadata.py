@@ -212,7 +212,7 @@ def _install_metadata(value: Any) -> dict[str, Any]:
     ):
         if (normalized := _optional_str(value.get(key))) is not None:
             metadata[key] = normalized
-    for key in ("self_update_env", "install_env"):
+    for key in ("self_update_env", "install_env", "version_env"):
         if env := _env_metadata(value.get(key)):
             metadata[key] = env
     if argv := _argv_metadata(value.get("self_update_argv")):

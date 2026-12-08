@@ -110,24 +110,25 @@ updated, and drives
 key is optional and every one defaults to today's behavior, so an existing plugin needs
 no changes.
 
-| Key                         | Purpose                                                                                                               |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `manager`                   | `npm`, `homebrew`, `bundled`, or `script` (installed by a remote install script).                                     |
-| `package` / `brew_package`  | Package identity for the npm and Homebrew managers. An npm `package` also drives `sase agent-cli install`.            |
-| `display_name` / `docs_url` | Human-facing name and canonical vendor docs link.                                                                     |
-| `vendor`                    | Secondary label shown by tmux Agent (`"Anthropic"`, `"OpenAI"`, `"Google"`, `"Alibaba"`, `"SST"`, `"xAI"`, `"Meta"`). |
-| `version_argv`              | Argv used to probe the installed version (default `["--version"]`).                                                   |
-| `version_regex`             | Regex with a `version` group, when the CLI's version output is not plain semver.                                      |
-| `latest_version_package`    | npm package whose `latest` dist-tag is the newest known version.                                                      |
-| `latest_version_url`        | HTTPS JSON endpoint serving the newest version, for channel-versioned CLIs distributed outside npm.                   |
-| `latest_version_json_field` | Field to read from that endpoint's JSON body (default `version`).                                                     |
-| `version_compare`           | `pep440` (default) or `exact`. Use `exact` when release ids are not valid PEP 440 versions.                           |
-| `self_update_argv`          | The CLI's own update command; declaring one classifies the CLI as self-managed.                                       |
-| `self_update_env`           | Environment overlay applied to that update command, for CLIs whose update is env-driven rather than a subcommand.     |
-| `install_script_url`        | HTTPS install script `sase agent-cli install` fetches, digests, and runs without a shell.                             |
-| `install_env`               | Environment overlay applied to that install script.                                                                   |
-| `install_dir`               | Where the installer writes the binary, so SASE can name the target and find it afterwards.                            |
-| `install_dir_env`           | Environment variable that overrides `install_dir`.                                                                    |
+| Key                         | Purpose                                                                                                                                   |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `manager`                   | `npm`, `homebrew`, `bundled`, or `script` (installed by a remote install script).                                                         |
+| `package` / `brew_package`  | Package identity for the npm and Homebrew managers. An npm `package` also drives `sase agent-cli install`.                                |
+| `display_name` / `docs_url` | Human-facing name and canonical vendor docs link.                                                                                         |
+| `vendor`                    | Secondary label shown by tmux Agent (`"Anthropic"`, `"OpenAI"`, `"Google"`, `"Alibaba"`, `"SST"`, `"xAI"`, `"Meta"`).                     |
+| `version_argv`              | Argv used to probe the installed version (default `["--version"]`).                                                                       |
+| `version_regex`             | Regex with a `version` group, when the CLI's version output is not plain semver.                                                          |
+| `latest_version_package`    | npm package whose `latest` dist-tag is the newest known version.                                                                          |
+| `latest_version_url`        | HTTPS JSON endpoint serving the newest version, for channel-versioned CLIs distributed outside npm.                                       |
+| `latest_version_json_field` | Field to read from that endpoint's JSON body (default `version`).                                                                         |
+| `version_compare`           | `pep440` (default), `natural`, or `exact`. Prefer `natural` for orderable non-PEP 440 release ids; keep `exact` only for unorderable ids. |
+| `self_update_argv`          | The CLI's own update command; declaring one classifies the CLI as self-managed.                                                           |
+| `self_update_env`           | Environment overlay applied to that update command, for CLIs whose update is env-driven rather than a subcommand.                         |
+| `version_env`               | Environment overlay applied to version probes, so a status check cannot start a CLI's background self-update.                             |
+| `install_script_url`        | HTTPS install script `sase agent-cli install` fetches, digests, and runs without a shell.                                                 |
+| `install_env`               | Environment overlay applied to that install script.                                                                                       |
+| `install_dir`               | Where the installer writes the binary, so SASE can name the target and find it afterwards.                                                |
+| `install_dir_env`           | Environment variable that overrides `install_dir`.                                                                                        |
 
 `llm_interactive_cli()` describes how the provider's CLI is launched in a terminal by
 [tmux Agent](../reference/tui/launch-control.md#tmux-agent). All keys are optional so

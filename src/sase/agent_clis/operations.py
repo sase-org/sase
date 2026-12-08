@@ -9,7 +9,6 @@ from dataclasses import replace
 from typing import Any
 
 from sase.llm_provider import registry as llm_registry
-from sase.plugins.latest import is_newer
 
 from .detect import detect_agent_cli_statuses, probe_version
 from .history import RecordFn, record_agent_cli_update_run
@@ -26,9 +25,9 @@ from .models import (
     UpdateResultStatus,
     UpdateStrategy,
     UpdateTrigger,
-    VersionCompare,
 )
 from .runner import AgentCliRunnerError, CommandResult, run_command
+from .version_compare import is_update_available
 
 RunnerFn = Callable[..., CommandResult]
 LatestFn = Callable[..., dict[str, LatestVersion]]
@@ -94,17 +93,12 @@ def _latest_query(status: AgentCliStatus) -> LatestQuery | None:
 def _update_available(status: AgentCliStatus, latest_version: str | None) -> bool:
     """Compare versions with the comparator the provider declared.
 
-    ``exact`` exists for channel-pinned distributions whose release ids are not
-    valid PEP 440 versions — ``is_newer`` silently answers ``False`` for those,
-    which would report "no known updates" forever.
+    ``natural`` orders mixed digit/letter release ids so a stale cached latest
+    cannot be offered as a downgrade. ``exact`` remains for unorderable ids.
     """
-    if status.version_compare is VersionCompare.EXACT:
-        return (
-            latest_version is not None
-            and status.installed_version is not None
-            and latest_version != status.installed_version
-        )
-    return is_newer(latest_version, status.installed_version)
+    return is_update_available(
+        latest_version, status.installed_version, status.version_compare
+    )
 
 
 def detect_agent_cli_statuses_for_names(
@@ -263,6 +257,7 @@ def execute_agent_cli_updates(
                 version_argv=status.version_argv,
                 version_regex=status.version_regex,
                 run_fn=run_fn,
+                env_overlay=status.version_env,
             )
             if status.executable
             else None
@@ -272,19 +267,36 @@ def execute_agent_cli_updates(
             status.installed_version is not None
             and new_version == status.installed_version
         )
-        result_status = (
-            UpdateResultStatus.ALREADY_CURRENT
-            if unchanged
-            else UpdateResultStatus.UPDATED
-        )
-        reason = (
-            reason_with_docs(
-                f"post-update version probe failed: {reprobe.error}",
+        reason: str | None
+        if (
+            unchanged
+            and status.latest_version
+            and is_update_available(
+                status.latest_version, new_version, status.version_compare
+            )
+        ):
+            result_status = UpdateResultStatus.FAILED
+            reason = reason_with_docs(
+                f"update command exited 0 but {status.display_name} is still "
+                f"{new_version} (latest {status.latest_version}); another "
+                "update may still be running, or PATH resolves to a different "
+                "install",
                 status.docs_url,
             )
-            if reprobe is not None and reprobe.error
-            else None
-        )
+        else:
+            result_status = (
+                UpdateResultStatus.ALREADY_CURRENT
+                if unchanged
+                else UpdateResultStatus.UPDATED
+            )
+            reason = (
+                reason_with_docs(
+                    f"post-update version probe failed: {reprobe.error}",
+                    status.docs_url,
+                )
+                if reprobe is not None and reprobe.error
+                else None
+            )
         results.append(
             AgentCliUpdateResult(
                 name=status.name,
