@@ -37,7 +37,7 @@ def _post_html(
     *,
     canonical: str | None = None,
     missing_og: tuple[str, ...] = (),
-    beacon: bool = True,
+    beacons: int = 1,
 ) -> bytes:
     canonical = canonical if canonical is not None else f"{base}/blog/posts/{slug}/"
     tags = {
@@ -55,7 +55,7 @@ def _post_html(
         if name in missing_og:
             continue
         lines.append(f'<meta property="{name}" content="{content}" />')
-    if beacon:
+    for _ in range(beacons):
         lines.append(
             '<script defer src="https://static.cloudflareinsights.com/beacon.min.js" '
             '\'data-cf-beacon=\'{"token": ""}\'></script>'
@@ -92,6 +92,9 @@ _PNG = (
 class _StubHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         routes = self.server.routes  # type: ignore[attr-defined]
+        recorded_headers = self.server.request_headers  # type: ignore[attr-defined]
+        if recorded_headers is not None:
+            recorded_headers[self.path] = dict(self.headers.items())
         route = routes.get(self.path)
         if route is None:
             self.send_response(404)
@@ -112,9 +115,13 @@ class _StubHandler(BaseHTTPRequestHandler):
 
 
 @contextlib.contextmanager
-def _serve(routes: dict[str, tuple[int, dict[str, str], bytes]]):
+def _serve(
+    routes: dict[str, tuple[int, dict[str, str], bytes]],
+    request_headers: dict[str, dict[str, str]] | None = None,
+):
     server = ThreadingHTTPServer(("127.0.0.1", 0), _StubHandler)
     server.routes = routes  # type: ignore[attr-defined]
+    server.request_headers = request_headers  # type: ignore[attr-defined]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -131,7 +138,7 @@ def _live_routes(
     *,
     missing_og: tuple[str, ...] = (),
     canonical: str | None = None,
-    beacon: bool = True,
+    beacons: int = 1,
     listed: bool = True,
     with_post: bool = True,
     feed_path: str = "/feed_rss_created.xml",
@@ -148,7 +155,7 @@ def _live_routes(
                     slug,
                     canonical=canonical,
                     missing_og=missing_og,
-                    beacon=beacon,
+                    beacons=beacons,
                 ),
             ),
             f"/images/blog/{slug}/card.png": (
@@ -228,7 +235,7 @@ def test_missing_og_tag_fails_but_beacon_warns_only() -> None:
     slug = "fixture-essay"
     holder: dict[str, str] = {}
     with _serve(
-        _live_routes(holder, slug, missing_og=("og:image:alt",), beacon=False)
+        _live_routes(holder, slug, missing_og=("og:image:alt",), beacons=0)
     ) as base:
         holder["base"] = base
         checks = tool.verify_post(slug, base_url=base)
@@ -247,6 +254,36 @@ def test_clean_stub_exits_zero() -> None:
     with _serve(_live_routes(holder, slug)) as base:
         holder["base"] = base
         assert tool.main(["--base-url", base, slug]) == 0
+
+
+def test_duplicate_beacon_warns_only() -> None:
+    tool = _load_tool()
+    slug = "fixture-essay"
+    holder: dict[str, str] = {}
+    with _serve(_live_routes(holder, slug, beacons=2)) as base:
+        holder["base"] = base
+        checks = tool.verify_post(slug, base_url=base)
+        analytics = next(c for c in checks if c.name == "analytics-beacon")
+        assert analytics.status == "warn"
+        assert "2" in analytics.detail
+        assert all(
+            check.status == "pass"
+            for check in checks
+            if check.name != "analytics-beacon"
+        )
+        assert tool.main(["--base-url", base, slug]) == 0
+
+
+def test_post_page_request_accepts_html() -> None:
+    tool = _load_tool()
+    slug = "fixture-essay"
+    holder: dict[str, str] = {}
+    headers: dict[str, dict[str, str]] = {}
+    with _serve(_live_routes(holder, slug), headers) as base:
+        holder["base"] = base
+        tool.verify_post(slug, base_url=base)
+    post_headers = headers[f"/blog/posts/{slug}/"]
+    assert "text/html" in post_headers["Accept"]
 
 
 def test_wrong_canonical_fails() -> None:
@@ -316,7 +353,7 @@ def test_parse_helpers_read_saved_fixtures() -> None:
     )
     assert page.canonical == "https://sase.sh/blog/posts/why-i-built-sase/"
     assert page.og["og:image:alt"] == "Fixture Essay"
-    assert page.beacon is True
+    assert page.beacons == 1
     assert tool.feed_has_post(
         _feed("https://sase.sh", "why-i-built-sase"),
         "https://sase.sh/blog/posts/why-i-built-sase/",
@@ -333,6 +370,17 @@ def test_parse_helpers_read_saved_fixtures() -> None:
         "https://sase.sh/blog/posts/why-i-built-sase/",
         "why-i-built-sase",
     )
+
+
+def test_parse_edge_injected_beacon_counts_once() -> None:
+    tool = _load_tool()
+    page = tool.parse_post_page(
+        '<script type="module" '
+        'src="https://static.cloudflareinsights.com/beacon.min.js/vce70…" '
+        'integrity="sha512-…" data-cf-beacon=\'{"token":"x"}\' '
+        'crossorigin="anonymous"></script>'
+    )
+    assert page.beacons == 1
 
 
 def test_tool_script_is_executable_and_stdlib_only() -> None:

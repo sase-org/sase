@@ -1,3 +1,4 @@
+{# Renders only when extra.analytics.token is set; see mkdocs.yml for why it is empty. #}
 {% set token = config.extra.analytics.token | default("", true) %}
 {% if token %}
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "{{ token | e }}"}'></script>

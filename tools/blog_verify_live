@@ -4,7 +4,7 @@
 Stdlib only: no third-party imports, so ``just blog-verify-live`` needs no
 venv packages beyond the interpreter. Every check reports ``pass``, ``fail``,
 or ``warn``; the exit status is non-zero when any check fails. Warnings
-(the Cloudflare analytics beacon) never fail the run.
+(the Cloudflare analytics beacon, including duplicate beacons) never fail the run.
 """
 
 from __future__ import annotations
@@ -75,7 +75,11 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def fetch(
-    url: str, *, follow_redirects: bool = True, timeout: float = 15.0
+    url: str,
+    *,
+    follow_redirects: bool = True,
+    timeout: float = 15.0,
+    accept: str | None = None,
 ) -> tuple[int, object, bytes]:
     """GET ``url``; return ``(status, headers, body)``.
 
@@ -86,9 +90,10 @@ def fetch(
         opener = urllib.request.build_opener()
     else:
         opener = urllib.request.build_opener(_NoRedirect())
-    request = urllib.request.Request(
-        url, headers={"User-Agent": "sase-blog-verify-live/1.0"}
-    )
+    request_headers = {"User-Agent": "sase-blog-verify-live/1.0"}
+    if accept is not None:
+        request_headers["Accept"] = accept
+    request = urllib.request.Request(url, headers=request_headers)
     try:
         with opener.open(request, timeout=timeout) as response:
             return response.status, response.headers, response.read()
@@ -103,13 +108,13 @@ def fetch(
 
 
 class _PostPage(html.parser.HTMLParser):
-    """Collect the canonical link, OG tags, beacon, and anchors of a page."""
+    """Collect the canonical link, OG tags, beacon count, and page anchors."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.canonical: str | None = None
         self.og: dict[str, str] = {}
-        self.beacon = False
+        self.beacons = 0
         self.anchors: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -123,7 +128,7 @@ class _PostPage(html.parser.HTMLParser):
             if prop.startswith("og:"):
                 self.og[prop] = attributes.get("content") or ""
         if tag == "script" and BEACON_SRC in (attributes.get("src") or ""):
-            self.beacon = True
+            self.beacons += 1
         if tag == "a":
             href = attributes.get("href")
             if href:
@@ -205,7 +210,11 @@ def verify_post(
     base = base_url.rstrip("/")
     post_url = f"{base}/blog/posts/{slug}/"
     try:
-        status, headers, body = fetch(post_url, timeout=timeout)
+        status, headers, body = fetch(
+            post_url,
+            timeout=timeout,
+            accept="text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+        )
     except FetchError as exc:
         return [Check("post-200", "fail", str(exc))]
     checks = [
@@ -315,16 +324,24 @@ def verify_post(
 
     checks.extend(check_legacy_redirects(base, timeout))
 
-    if page.beacon:
+    if page.beacons == 1:
         checks.append(
             Check("analytics-beacon", "pass", "Cloudflare beacon present")
+        )
+    elif page.beacons == 0:
+        checks.append(
+            Check(
+                "analytics-beacon",
+                "warn",
+                "Cloudflare beacon not found in the post page",
+            )
         )
     else:
         checks.append(
             Check(
                 "analytics-beacon",
                 "warn",
-                "Cloudflare beacon not found in the post page",
+                f"{page.beacons} Cloudflare beacons in the post page: the mkdocs.yml token and Cloudflare's automatic injection are both active, so visits are double-counted",
             )
         )
     return checks

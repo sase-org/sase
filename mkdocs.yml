@@ -465,6 +465,10 @@ theme:
     - search.highlight
 
 extra:
+  # Cloudflare injects Web Analytics at the edge, so this token stays empty on purpose.
+  # A dashboard token in automatic mode loads two beacons per page.
+  # Set a token only after switching sase.sh to "Enable with JS Snippet installation"
+  # in Web Analytics → Manage site.
   analytics:
     provider: cloudflare
     token: ""
