@@ -9,12 +9,12 @@ from sase.ace.tui.models._agent_clan import (
     ClanStatusCounts,
     aggregate_clan_status,
     apply_clan_container_status,
-    clan_lone_failed_member,
-    clan_lone_running_member,
+    clan_failed_members,
     clan_lone_stopped_member,
     clan_member_counts,
     clan_members,
     clan_running_lane_rows,
+    clan_running_members,
 )
 from sase.ace.tui.models.agent import Agent, AgentType
 
@@ -307,46 +307,46 @@ def test_clan_lone_stopped_member_deduplicates_identity() -> None:
     assert clan_lone_stopped_member(container) is member
 
 
-def test_clan_lone_running_member_returns_none_for_non_clan_row() -> None:
+def test_clan_running_members_returns_empty_for_non_clan_row() -> None:
     leaf = _agent("solo", "RUNNING", suffix="solo")
 
-    assert clan_lone_running_member(leaf) is None
+    assert clan_running_members(leaf) == ()
 
 
-def test_clan_lone_running_member_returns_lone_running() -> None:
+def test_clan_running_members_returns_lone_running() -> None:
     container = _agent("research", "RUNNING", suffix=None)
     container.is_clan_container = True
     running = _agent("research.one", "RUNNING", suffix="one")
     done = _agent("research.two", "DONE", suffix="two")
     container.runtime_children = [running, done]
 
-    assert clan_lone_running_member(container) is running
+    assert clan_running_members(container) == (running,)
     assert clan_member_counts(container).running == 1
 
 
-def test_clan_lone_running_member_treats_starting_as_running() -> None:
+def test_clan_running_members_treats_starting_as_running() -> None:
     container = _agent("research", "RUNNING", suffix=None)
     container.is_clan_container = True
     starting = _agent("research.one", "STARTING", suffix="one")
     done = _agent("research.two", "DONE", suffix="two")
     container.runtime_children = [starting, done]
 
-    assert clan_lone_running_member(container) is starting
+    assert clan_running_members(container) == (starting,)
     assert clan_member_counts(container).running == 1
 
 
-def test_clan_lone_running_member_returns_none_for_two_running() -> None:
+def test_clan_running_members_returns_both_in_clan_members_order() -> None:
     container = _agent("research", "RUNNING", suffix=None)
     container.is_clan_container = True
     first = _agent("research.one", "RUNNING", suffix="one")
     second = _agent("research.two", "STARTING", suffix="two")
     container.runtime_children = [first, second]
 
-    assert clan_lone_running_member(container) is None
+    assert clan_running_members(container) == (first, second)
     assert clan_member_counts(container).running == 2
 
 
-def test_clan_lone_running_member_returns_none_for_zero_running() -> None:
+def test_clan_running_members_returns_empty_for_zero_running() -> None:
     container = _agent("research", "RUNNING", suffix=None)
     container.is_clan_container = True
     done = _agent("research.one", "DONE", suffix="one")
@@ -354,11 +354,11 @@ def test_clan_lone_running_member_returns_none_for_zero_running() -> None:
     failed = _agent("research.three", "FAILED", suffix="three")
     container.runtime_children = [done, waiting, failed]
 
-    assert clan_lone_running_member(container) is None
+    assert clan_running_members(container) == ()
     assert clan_member_counts(container).running == 0
 
 
-def test_clan_lone_running_member_ignores_non_running_alongside_lone_runner() -> None:
+def test_clan_running_members_ignores_non_running_alongside_lone_runner() -> None:
     container = _agent("research", "RUNNING", suffix=None)
     container.is_clan_container = True
     running = _agent("research.one", "RUNNING", suffix="one")
@@ -367,28 +367,28 @@ def test_clan_lone_running_member_ignores_non_running_alongside_lone_runner() ->
     failed = _agent("research.four", "FAILED", suffix="four")
     container.runtime_children = [running, done, waiting, failed]
 
-    assert clan_lone_running_member(container) is running
+    assert clan_running_members(container) == (running,)
     assert clan_member_counts(container).running == 1
 
 
-def test_clan_lone_running_member_deduplicates_identity() -> None:
+def test_clan_running_members_deduplicates_identity() -> None:
     container = _agent("research", "RUNNING", suffix=None)
     container.is_clan_container = True
     member = _agent("research.one", "RUNNING", suffix="one")
     container.runtime_children = [member, member]
 
-    assert clan_lone_running_member(container) is member
+    assert clan_running_members(container) == (member,)
     assert clan_member_counts(container).running == 1
 
 
-def test_clan_lone_running_member_respects_bucket_override() -> None:
+def test_clan_running_members_respects_bucket_override() -> None:
     container = _agent("research", "RUNNING", suffix=None)
     container.is_clan_container = True
     member = _agent("research.one", "RUNNING", suffix="one")
     member.status_bucket = "Done"
     container.runtime_children = [member]
 
-    assert clan_lone_running_member(container) is None
+    assert clan_running_members(container) == ()
     assert clan_member_counts(container).running == 0
 
 
@@ -403,19 +403,19 @@ def _failed_clan(statuses: list[str]) -> tuple[Agent, list[Agent]]:
     return container, members
 
 
-def test_clan_lone_failed_member_returns_member() -> None:
+def test_clan_failed_members_returns_member() -> None:
     container, members = _failed_clan(["FAILED", "DONE", "WAITING"])
 
-    assert clan_lone_failed_member(container) is members[0]
+    assert clan_failed_members(container) == (members[0],)
 
 
-def test_clan_lone_failed_member_allows_question_alongside() -> None:
+def test_clan_failed_members_allows_question_alongside() -> None:
     container, members = _failed_clan(["FAILED", "QUESTION"])
 
-    assert clan_lone_failed_member(container) is members[0]
+    assert clan_failed_members(container) == (members[0],)
 
 
-def test_clan_lone_failed_member_respects_bucket_override() -> None:
+def test_clan_failed_members_respects_bucket_override() -> None:
     container = _agent("research", "FAILED", suffix=None)
     container.is_clan_container = True
     member = _agent("research.one", "DONE", suffix="one")
@@ -423,23 +423,23 @@ def test_clan_lone_failed_member_respects_bucket_override() -> None:
     done = _agent("research.two", "DONE", suffix="two")
     container.runtime_children = [member, done]
 
-    assert clan_lone_failed_member(container) is member
+    assert clan_failed_members(container) == (member,)
 
 
-def test_clan_lone_failed_member_returns_none_for_two_failed() -> None:
-    container, _ = _failed_clan(["FAILED", "FAILED", "DONE"])
+def test_clan_failed_members_returns_both_in_clan_members_order() -> None:
+    container, members = _failed_clan(["FAILED", "FAILED", "DONE"])
 
-    assert clan_lone_failed_member(container) is None
+    assert clan_failed_members(container) == (members[0], members[1])
 
 
-def test_clan_lone_failed_member_returns_none_next_to_running() -> None:
+def test_clan_failed_members_returns_empty_next_to_running() -> None:
     for running_status in ("RUNNING", "STARTING"):
         container, _ = _failed_clan(["FAILED", running_status, "DONE"])
 
-        assert clan_lone_failed_member(container) is None
+        assert clan_failed_members(container) == ()
 
 
-def test_clan_lone_failed_member_returns_none_next_to_in_flight_done() -> None:
+def test_clan_failed_members_returns_empty_next_to_in_flight_done() -> None:
     container = _agent("research", "FAILED", suffix=None)
     container.is_clan_container = True
     failed = _agent("research.one", "FAILED", suffix="one")
@@ -447,26 +447,26 @@ def test_clan_lone_failed_member_returns_none_next_to_in_flight_done() -> None:
     masked.status_bucket = "Done"
     container.runtime_children = [failed, masked]
 
-    assert clan_lone_failed_member(container) is None
+    assert clan_failed_members(container) == ()
 
 
-def test_clan_lone_failed_member_returns_none_for_non_clan_and_zero_failed() -> None:
+def test_clan_failed_members_returns_empty_for_non_clan_and_zero_failed() -> None:
     leaf = _agent("solo", "FAILED", suffix="solo")
 
-    assert clan_lone_failed_member(leaf) is None
+    assert clan_failed_members(leaf) == ()
 
     container, _ = _failed_clan(["DONE", "WAITING"])
 
-    assert clan_lone_failed_member(container) is None
+    assert clan_failed_members(container) == ()
 
 
-def test_clan_lone_failed_member_deduplicates_identity() -> None:
+def test_clan_failed_members_deduplicates_identity() -> None:
     container = _agent("research", "FAILED", suffix=None)
     container.is_clan_container = True
     member = _agent("research.one", "FAILED", suffix="one")
     container.runtime_children = [member, member]
 
-    assert clan_lone_failed_member(container) is member
+    assert clan_failed_members(container) == (member,)
 
 
 def test_cleanup_cascades_from_container_but_not_from_member() -> None:

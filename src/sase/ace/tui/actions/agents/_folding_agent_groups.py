@@ -174,9 +174,9 @@ class AgentGroupFoldingMixin(AgentPanelClanFoldingMixin):
         * Agent focus → run the existing per-workflow expansion (the
           agent must already be inside an expanded group, since
           collapsed groups hide agents). On a selected clan-container
-          row with exactly one running member, ``l`` instead jumps to
-          that member; with no running member and exactly one failed member,
-          ``l`` jumps to that member. On a sequential-session row, ``l`` jumps to its
+          row, ``l`` jumps to the first running member in list order, or
+          with no running member to the first failed member. On a
+          sequential-session row, ``l`` jumps to its
           lone running monitor, or to its failed turn when the session
           failed with nothing in flight.
         * Other tabs preserve the original per-workflow behavior.

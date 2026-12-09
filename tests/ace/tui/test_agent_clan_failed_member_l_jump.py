@@ -1,4 +1,4 @@
-"""Agents-tab `l` jumps to a clan's lone failed member."""
+"""Agents-tab `l` jumps to a clan's first failed member."""
 
 from __future__ import annotations
 
@@ -136,20 +136,34 @@ def test_running_member_wins_over_failed_member() -> None:
     assert app.notifications == []
 
 
-def test_two_failed_keeps_today_behavior() -> None:
+def test_two_failed_jumps_to_first_failed_member() -> None:
     app, container, _ = _make_clan(["FAILED", "FAILED", "DONE"])
     key = _clan_key(container)
     anchors_before = len(app._entry_jump_agents_anchor_stack)
 
     app.action_expand_or_layout()
-    assert app._fold_manager.get(key) is not FoldLevel.COLLAPSED
-    assert _selected(app).identity == container.identity
-    assert len(app._entry_jump_agents_anchor_stack) == anchors_before
 
-    before = dict(app._fold_manager._states)
-    app.action_expand_or_layout()
-    assert dict(app._fold_manager._states) == before
-    assert _selected(app).identity == container.identity
+    assert app._fold_manager.get(key) is not FoldLevel.COLLAPSED
+    failed = next(
+        agent
+        for agent in app._agents_with_children
+        if not agent.is_clan_container and agent.status == "FAILED"
+    )
+    assert _selected(app).identity == failed.identity
+    assert len(app._entry_jump_agents_anchor_stack) == anchors_before + 1
+    assert app.notifications == []
+
+
+def test_resolver_label_for_failed_members() -> None:
+    app, _, _ = _make_clan(["FAILED", "DONE"])
+    lone = app._resolve_member_jump_target()
+    assert lone is not None
+    assert lone.label == "failed member"
+
+    app, _, _ = _make_clan(["FAILED", "FAILED", "DONE"])
+    many = app._resolve_member_jump_target()
+    assert many is not None
+    assert many.label == "first failed member"
 
 
 def test_clan_with_failed_session_jumps_to_session_then_failed_turn() -> None:

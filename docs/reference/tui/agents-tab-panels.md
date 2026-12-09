@@ -348,9 +348,9 @@ Lowercase `l` only advances a real fold owned by the selected row or its immedia
 workflow/session owner, so a visible hidden leaf under an already fully expanded
 workflow is a no-op. The running-member/monitor jump is the exception: `l` on a session
 whose only in-flight turn is a running monitor selects that monitor, and `l` on a failed
-session with nothing running selects its failed turn. On a clan with one running member,
-or with no running member and one failed member, `l` selects that member and never opens
-its session. Uppercase `H` is the structural mutation key. When the selected row
+session with nothing running selects its failed turn. On a clan with one running member, `l` selects it; with several running members, `l`
+selects the topmost running member in list order. With no running member, `l` selects
+the first failed member. The jump never opens the member's session. Uppercase `H` is the structural mutation key. When the selected row
 owns an open workflow or sequential-session agent node, the first press retreats that
 agent node one fold level. From a visible hidden step that hides the selected row,
 selection re-anchors to the agent-node owner. After the selected agent node is

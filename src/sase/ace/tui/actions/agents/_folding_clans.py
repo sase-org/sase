@@ -220,14 +220,34 @@ class AgentPanelClanFoldingMixin(AgentStructuralFoldingMixin):
 
     _fold_manager: FoldStateManager
 
+    def _first_member_in_display_order(self, candidates: tuple[Agent, ...]) -> Agent:
+        """Return the first *candidates* member in Agents-list projection order.
+
+        Walks ``_agents_with_children`` (falling back to ``_agents``) only when
+        two or more candidates exist. A lone candidate is returned as-is. If
+        no candidate appears in the projection, returns ``candidates[0]``.
+        """
+        if len(candidates) <= 1:
+            return candidates[0]
+        by_identity = {candidate.identity: candidate for candidate in candidates}
+        roster = getattr(self, "_agents_with_children", None)
+        if not roster:
+            roster = getattr(self, "_agents", [])
+        for row in roster:
+            match = by_identity.get(row.identity)
+            if match is not None:
+                return match
+        return candidates[0]
+
     def _resolve_member_jump_target(self) -> _MemberJumpTarget | None:
-        """Return the ``l`` jump target for a lone running/failed node.
+        """Return the ``l`` jump target for a running/failed node.
 
         Applies on the Agents tab with no whole-panel focus and no grouping-
-        banner focus. A clan with exactly one running member targets that
-        member, even when it is a session whose only in-flight turn is a
-        monitor. With no running member, a clan with exactly one failed
-        member targets that member. A clan jump never opens a member session;
+        banner focus. A clan with running members targets the first running
+        member in list order (the lone member when there is only one), even
+        when that member is a session whose only in-flight turn is a monitor.
+        With no running member, a clan with failed members targets the first
+        failed member in list order. A clan jump never opens a member session;
         ``l`` on the session row then reaches its monitor or failed turn. Any
         other selected row jumps to its lone running monitor, or to its failed
         turn when the session itself failed with nothing in flight. The footer
@@ -258,19 +278,29 @@ class AgentPanelClanFoldingMixin(AgentStructuralFoldingMixin):
         try:
             if selected.is_clan_container:
                 from ...models._agent_clan import (
-                    clan_lone_failed_member,
-                    clan_lone_running_member,
+                    clan_failed_members,
+                    clan_running_members,
                 )
 
-                member = clan_lone_running_member(selected)
-                if member is not None:
+                running = clan_running_members(selected)
+                if running:
+                    member = self._first_member_in_display_order(running)
                     if member.identity != selected.identity:
-                        return _MemberJumpTarget(row=member, label="running member")
+                        label = (
+                            "running member"
+                            if len(running) == 1
+                            else "first running member"
+                        )
+                        return _MemberJumpTarget(row=member, label=label)
                     return None
-                failed = clan_lone_failed_member(selected)
-                if failed is None or failed.identity == selected.identity:
+                failed = clan_failed_members(selected)
+                if not failed:
                     return None
-                return _MemberJumpTarget(row=failed, label="failed member")
+                member = self._first_member_in_display_order(failed)
+                if member.identity == selected.identity:
+                    return None
+                label = "failed member" if len(failed) == 1 else "first failed member"
+                return _MemberJumpTarget(row=member, label=label)
             monitor = agent_session_lone_running_monitor_row(selected)
             if monitor is not None and monitor.identity != selected.identity:
                 return _MemberJumpTarget(row=monitor, label="running monitor")
@@ -282,7 +312,7 @@ class AgentPanelClanFoldingMixin(AgentStructuralFoldingMixin):
             return None
 
     def _jump_to_member_row(self, member: Agent) -> bool:
-        """Reveal a lone running/failed member or turn row without a toast."""
+        """Reveal a running/failed member or turn row without a toast."""
         reveal = getattr(self, "_try_reveal_agent_row", None)
         if not callable(reveal):
             return False

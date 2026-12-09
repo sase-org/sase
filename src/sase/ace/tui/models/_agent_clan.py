@@ -287,19 +287,17 @@ def clan_lone_stopped_member(agent: Agent) -> Agent | None:
     return stopped[0]
 
 
-def clan_lone_running_member(agent: Agent) -> Agent | None:
-    """Return the clan's single running member, if exactly one is running.
+def clan_running_members(agent: Agent) -> tuple[Agent, ...]:
+    """Return the clan's unique running members in ``clan_members()`` order.
 
     Matches the clan row's ``R`` count chip: a unique direct clan member
     counts when ``agent_status_bucket(member)`` is in
     ``_CLAN_RUNNING_BUCKETS`` (``"Running"`` or ``"Starting"``), so a
     ``FINALIZING`` or ``RETRYING`` overlay still counts while its bucket
-    stays Running. Returns ``None`` for a non-clan row and when zero or
-    two-or-more unique direct members are running, short-circuiting on the
-    second match.
+    stays Running. Returns ``()`` for a non-clan row.
     """
     if not agent.is_clan_container:
-        return None
+        return ()
     running: list[Agent] = []
     seen: set[tuple[AgentType, str, str | None]] = set()
     for member in clan_members(agent):
@@ -308,27 +306,23 @@ def clan_lone_running_member(agent: Agent) -> Agent | None:
         seen.add(member.identity)
         if agent_status_bucket(member) in _CLAN_RUNNING_BUCKETS:
             running.append(member)
-            if len(running) > 1:
-                return None
-    if len(running) != 1:
-        return None
-    return running[0]
+    return tuple(running)
 
 
-def clan_lone_failed_member(agent: Agent) -> Agent | None:
-    """Return the clan's single failed member when nothing is running, if any.
+def clan_failed_members(agent: Agent) -> tuple[Agent, ...]:
+    """Return the clan's unique failed members when nothing is running.
 
     Matches the clan row's ``F`` chip: a unique direct clan member counts
-    when ``agent_status_bucket(member) == "Failed"``. Returns ``None`` for a
-    non-clan row, when zero or two-or-more unique members failed, and when
-    any member is still running: its bucket is in ``_CLAN_RUNNING_BUCKETS``
+    when ``agent_status_bucket(member) == "Failed"``. Returns ``()`` for a
+    non-clan row, when no unique members failed, and when any member is
+    still running: its bucket is in ``_CLAN_RUNNING_BUCKETS``
     (``"Running"`` or ``"Starting"``), its own row is in flight, or it owns
     an in-flight session turn (the same test ``clan_running_lane_rows``
     uses). Waiting, queued, asking/plan-review, and done members do not
-    block the jump. Returns the single failed member otherwise.
+    block the jump.
     """
     if not agent.is_clan_container:
-        return None
+        return ()
     failed: list[Agent] = []
     seen: set[tuple[AgentType, str, str | None]] = set()
     for member in clan_members(agent):
@@ -340,14 +334,10 @@ def clan_lone_failed_member(agent: Agent) -> Agent | None:
             or agent_row_is_in_flight(member)
             or current_agent_session_turn_row(member) is not None
         ):
-            return None
+            return ()
         if agent_status_bucket(member) == "Failed":
             failed.append(member)
-            if len(failed) > 1:
-                return None
-    if len(failed) != 1:
-        return None
-    return failed[0]
+    return tuple(failed)
 
 
 def clan_running_lane_rows(agent: Agent) -> tuple[Agent, ...]:
@@ -657,10 +647,10 @@ __all__ = [
     "agent_summary_status_counts",
     "aggregate_clan_status",
     "apply_clan_container_status",
-    "clan_lone_failed_member",
-    "clan_lone_running_member",
+    "clan_failed_members",
     "clan_lone_stopped_member",
     "clan_running_lane_rows",
+    "clan_running_members",
     "clan_member_status_priority",
     "clan_member_counts",
     "clan_members",
