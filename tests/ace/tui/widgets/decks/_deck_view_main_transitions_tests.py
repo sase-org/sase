@@ -124,6 +124,13 @@ async def test_view_change_keeps_nonzero_offset() -> None:
         _scroll(panel).scroll_to(y=header + 4, animate=False)
         await wait_for(pilot, lambda: int(_scroll(panel).scroll_y) == header + 4)
         assert view.active_block_id("reply") == "b1"
+        # The Reply bottom landing pins; a parked reader leaves the bottom,
+        # which releases the pin (key/mouse scrolls own this in the app).
+        try:
+            view.release_bottom_pin()
+        except Exception:
+            pass
+        await pilot.pause()
 
         panel.set_view_policy(DeckId.MAIN, DeckView.SPREAD)
         await settle_view(pilot, panel, DeckView.SPREAD)

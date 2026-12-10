@@ -222,6 +222,13 @@ class AgentDetailDeckShowMixin:
                 self._remember_deck_preferred_card(index, shown, DeckId.TOOLS)
             else:
                 self.set_deck_preferred_card(index, shown)
+            # The preferred-card update re-shows the Main document; arm the
+            # Reply bottom landing after that re-show covers both cycle_card
+            # and the ready-deck fallback.
+            try:
+                panel.land_main_reply_bottom()  # type: ignore[attr-defined]
+            except Exception:
+                pass
         return shown
 
     def _apply_ready_deck_card(self, panel: Any, direction: int) -> str | None:

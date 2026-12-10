@@ -411,7 +411,9 @@ async def test_block_spread_to_paged_keeps_scrollbar_in_sync() -> None:
         for panel in (left, right):
             scroller = _scroller(panel)
             assert panel.block_mode_for_active_card() is RenderMode.PAGED
-            assert scroller.scroll_y == 0
+            assert int(scroller.scroll_y) == int(
+                panel.main_view.bottom_scroll_target(scroller)
+            )
             assert scroller.vertical_scrollbar.position == scroller.scroll_y
         # The reading anchor and ( / ) navigation survive the flip, and the
         # split keeps independent cursors.

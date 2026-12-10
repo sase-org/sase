@@ -17,6 +17,7 @@ from textual.containers import VerticalScroll
 from textual.widgets import Static
 
 from ..prompt_panel._section_view import SectionViewMixin
+from .bottom_landing import CardDocumentBottomLandingMixin
 from .delivery_hold import CardDocumentDeliveryHoldMixin
 from .main_document import CardDocument
 from .main_view_blocks import CardDocumentViewBlocksMixin, sync_scrollbar_position
@@ -25,6 +26,7 @@ from .separators import card_separator_for
 
 
 class CardDocumentView(
+    CardDocumentBottomLandingMixin,
     CardDocumentDeliveryHoldMixin,
     CardDocumentViewBlocksMixin,
     SectionViewMixin,
@@ -202,7 +204,11 @@ class CardDocumentView(
         return anchor + 1
 
     def show_card(
-        self, card_id: str, *, block_mode: RenderMode | None = None
+        self,
+        card_id: str,
+        *,
+        block_mode: RenderMode | None = None,
+        land_bottom: bool = False,
     ) -> str | None:
         """Activate ``card_id`` from the stored document; return it or None."""
         document = self._document
@@ -238,7 +244,22 @@ class CardDocumentView(
             token = projection[3] if projection[3] is not None else "spread"
             render_key = (document.digest, card_id, document.partial, "paged", token)
         self.prepare_section_document(identity)
-        self._scroll_document_to_top()
+        if land_bottom:
+            # Fresh bottom landing: never top-align. Land the block cursor
+            # on the newest block and keep the block-spread reserve so the
+            # real-bottom math is valid, then pin after content applies.
+            try:
+                if blocks_enabled:
+                    self.land_block_cursor(card)  # type: ignore[attr-defined]
+            except Exception:
+                pass
+            try:
+                if projection is not None and projection[3] is None:
+                    self.enable_section_layout_reserve(include_blocks=True)  # type: ignore[attr-defined]
+            except Exception:
+                pass
+        else:
+            self._scroll_document_to_top()
         if projection is None:
             renderable: Any = Group(*card.renderables)
             digest = None if document.digest is None else f"{document.digest}:{card_id}"
@@ -251,6 +272,11 @@ class CardDocumentView(
         if projection is not None:
             try:
                 self._block_projected = (card_id, projection[3])
+            except Exception:
+                pass
+        if land_bottom:
+            try:
+                self.land_at_bottom()  # type: ignore[attr-defined]
             except Exception:
                 pass
         return card_id
@@ -363,6 +389,7 @@ class CardDocumentView(
         preferred_card: str | None,
         mode: RenderMode = RenderMode.PAGED,
         block_mode: RenderMode | None = None,
+        land_bottom: bool = False,
     ) -> str | None:
         """Show ``document`` with ``preferred_card`` and ``mode``."""
         if mode is RenderMode.SPREAD:
@@ -419,19 +446,42 @@ class CardDocumentView(
         if render_key == self._last_render_key and self._document is not None:
             self._active_card = active
             self._render_mode = RenderMode.PAGED
+            if land_bottom:
+                try:
+                    self.land_at_bottom()  # type: ignore[attr-defined]
+                except Exception:
+                    pass
             return active
         # Block-spread new subjects land via the chat-log clamp after
-        # render; every other paged subject starts at the top.
+        # render; every other paged subject starts at the top. A fresh
+        # bottom landing skips every competing top reset instead.
         _block_spread_new_subject = bool(
             blocks_enabled
             and block_mode is RenderMode.SPREAD
             and active is not None
             and is_new_subject
+            and not land_bottom
         )
         if is_new_subject:
             self._previous_subject = document.subject
             self._subject_seen = True
-            if not _block_spread_new_subject:
+            if land_bottom:
+                # Fresh landing owns the scroll: no deferred top reset.
+                # Land the block cursor newest and keep the block-spread
+                # reserve so the real-bottom math is valid.
+                try:
+                    if blocks_enabled and active is not None:
+                        card_for_cursor = document.card(active)
+                        if card_for_cursor is not None:
+                            self.land_block_cursor(card_for_cursor)  # type: ignore[attr-defined]
+                except Exception:
+                    pass
+                try:
+                    if projection is not None and projection[3] is None:
+                        self.enable_section_layout_reserve(include_blocks=True)  # type: ignore[attr-defined]
+                except Exception:
+                    pass
+            elif not _block_spread_new_subject:
                 try:
                     parent = self.parent
                     if isinstance(parent, VerticalScroll):
@@ -457,6 +507,17 @@ class CardDocumentView(
         self._active_card = active
         self._render_mode = RenderMode.PAGED
         self._last_render_key = render_key
+        if land_bottom and active is not None:
+            if projection is not None:
+                try:
+                    self._block_projected = (active, projection[3])
+                except Exception:
+                    pass
+            try:
+                self.land_at_bottom()  # type: ignore[attr-defined]
+            except Exception:
+                pass
+            return active
         if projection is not None and active is not None:
             projected = (active, projection[3])
             try:

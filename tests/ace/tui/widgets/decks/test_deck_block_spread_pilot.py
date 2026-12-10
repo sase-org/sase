@@ -107,7 +107,7 @@ def _scroll(panel: Any) -> VerticalScroll:
     )
 
 
-async def test_block_spread_lands_on_newest_clamp() -> None:
+async def test_block_spread_lands_at_bottom() -> None:
     app = _DetailApp()
     async with app.run_test(size=(100, 30)) as pilot:
         await pilot.pause()
@@ -115,7 +115,13 @@ async def test_block_spread_lands_on_newest_clamp() -> None:
         _pin(app, deck=0, blocks=1000)
         panel = await _panel(app)
         panel.show_main_document(
-            _document("s1", _reply_card(3), digest="spread-1"), "reply"
+            _document(
+                "s1",
+                _reply_card(3, lines_per_block=30),
+                digest="spread-1",
+                context_lines=12,
+            ),
+            "reply",
         )
         await wait_for(
             pilot, lambda: panel.block_mode_for_active_card() is RenderMode.SPREAD
@@ -124,10 +130,14 @@ async def test_block_spread_lands_on_newest_clamp() -> None:
         assert view.active_block_id("reply") == "b2"
         card = panel._main_document.card("reply")
         assert card is not None
+        clamp = view.spread_landing_target(card)
+        bottom = int(view.bottom_scroll_target(_scroll(panel)))
+        assert clamp is not None and bottom > clamp
+        await wait_for(pilot, lambda: bool(view.is_pinned_to_bottom) is True)
         await wait_for_anchor_scroll(
             pilot,
             lambda: int(_scroll(panel).scroll_y),
-            lambda: view.spread_landing_target(card),
+            lambda: int(view.bottom_scroll_target(_scroll(panel))),
         )
 
 
@@ -148,10 +158,11 @@ async def test_block_spread_bracket_top_aligns() -> None:
         await wait_for(pilot, lambda: view.block_header_row("b2") is not None)
         card = panel._main_document.card("reply")
         assert card is not None
+        await wait_for(pilot, lambda: bool(view.is_pinned_to_bottom) is True)
         await wait_for_anchor_scroll(
             pilot,
             lambda: int(_scroll(panel).scroll_y),
-            lambda: view.spread_landing_target(card),
+            lambda: int(view.bottom_scroll_target(_scroll(panel))),
         )
         assert panel.cycle_block(-1) is True
         assert view.active_block_id("reply") == "b1"
@@ -239,15 +250,21 @@ async def test_scroll_derived_cursor_and_streaming_stays() -> None:
         await wait_for(pilot, lambda: view.block_header_row("b0") is not None)
         card = panel._main_document.card("reply")
         assert card is not None
+        await wait_for(pilot, lambda: bool(view.is_pinned_to_bottom) is True)
         await wait_for_anchor_scroll(
             pilot,
             lambda: int(_scroll(panel).scroll_y),
-            lambda: view.spread_landing_target(card),
+            lambda: int(view.bottom_scroll_target(_scroll(panel))),
         )
         header0 = view.block_header_row("b0")
         assert header0 is not None
         _scroll(panel).scroll_to(y=header0, animate=False)
         await wait_for(pilot, lambda: view.active_block_id("reply") == "b0")
+        try:
+            view.release_bottom_pin()
+        except Exception:
+            pass
+        await pilot.pause()
         cursor = view._block_cursors["reply"]
         assert cursor.following is False
         # Streaming growth does not move scroll_y, so a parked reader
@@ -280,10 +297,11 @@ async def test_block_spread_to_paged_keeps_reader_block() -> None:
         await wait_for(pilot, lambda: view.block_header_row("b2") is not None)
         card = panel._main_document.card("reply")
         assert card is not None
+        await wait_for(pilot, lambda: bool(view.is_pinned_to_bottom) is True)
         await wait_for_anchor_scroll(
             pilot,
             lambda: int(_scroll(panel).scroll_y),
-            lambda: view.spread_landing_target(card),
+            lambda: int(view.bottom_scroll_target(_scroll(panel))),
         )
         assert panel.cycle_block(-1) is True
         assert panel.main_view.active_block_id("reply") == "b1"

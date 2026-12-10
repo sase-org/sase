@@ -241,7 +241,17 @@ class DeckPanelNavigationMixin:
                 )
             try:
                 if new_mode is RenderMode.PAGED:
-                    active = self._show_main_paged(document, preferred_card, new_mode)
+                    try:
+                        active = self._show_main_paged(  # type: ignore[attr-defined]
+                            document,
+                            preferred_card,
+                            new_mode,
+                            new_subject=is_new_subject,
+                        )
+                    except TypeError:
+                        active = self._show_main_paged(
+                            document, preferred_card, new_mode
+                        )  # type: ignore[attr-defined]
                 else:
                     active = self.main_view.show_document(
                         document, preferred_card=preferred_card, mode=new_mode

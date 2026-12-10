@@ -17,7 +17,13 @@ from ...agent_decks_settings import agent_decks_settings_for
 from .block_model import decide_block_mode
 from .card_documents import spread_block_card
 from .document_rail import DeckPanelDocumentRailMixin
-from .model import DeckId, DeckView, RenderMode, resolve_active_card
+from .model import (
+    DeckId,
+    DeckView,
+    RenderMode,
+    card_lands_at_bottom,
+    resolve_active_card,
+)
 from .render_mode import measure_card_rows, spread_budget_rows
 from .view_policy import forced_block_mode
 
@@ -132,7 +138,13 @@ class DeckPanelDocumentBlocksMixin(DeckPanelDocumentRailMixin):
             return None
 
     def show_document_paged(
-        self, deck: DeckId, document: Any, preferred_card: str | None, mode: RenderMode
+        self,
+        deck: DeckId,
+        document: Any,
+        preferred_card: str | None,
+        mode: RenderMode,
+        *,
+        new_subject: bool = False,
     ) -> str | None:
         """Show a paged document with block projection when navigable."""
         host = self.card_document_host(deck)  # type: ignore[attr-defined]
@@ -140,6 +152,7 @@ class DeckPanelDocumentBlocksMixin(DeckPanelDocumentRailMixin):
             return None
         view, _document, _deck = host
         block_mode = None
+        active: str | None = None
         if mode is RenderMode.PAGED and not document.partial:
             try:
                 active = resolve_active_card(
@@ -150,11 +163,25 @@ class DeckPanelDocumentBlocksMixin(DeckPanelDocumentRailMixin):
             if active is not None:
                 block_mode = self.document_block_mode_for_card(deck, document, active)
         try:
+            partial = bool(getattr(document, "partial", False))
+        except Exception:
+            partial = False
+        try:
+            land_bottom = bool(
+                new_subject
+                and mode is RenderMode.PAGED
+                and not partial
+                and card_lands_at_bottom(deck, active)
+            )
+        except Exception:
+            land_bottom = False
+        try:
             return view.show_document(
                 document,
                 preferred_card=preferred_card,
                 mode=mode,
                 block_mode=block_mode,
+                land_bottom=land_bottom,
             )
         except TypeError:
             return view.show_document(

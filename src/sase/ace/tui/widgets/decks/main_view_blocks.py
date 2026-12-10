@@ -421,6 +421,15 @@ class CardDocumentViewBlocksMixin:
     def land_block_spread(self, card: Any) -> bool:
         """Chat-log landing for a block-spread card; True when applied/scheduled."""
         try:
+            if bool(getattr(self, "is_pinned_to_bottom", False)):
+                try:
+                    self._block_spread_pending = None
+                except Exception:
+                    pass
+                return False
+        except Exception:
+            pass
+        try:
             ids = tuple(card.block_ids)
         except Exception:
             return False
@@ -469,6 +478,15 @@ class CardDocumentViewBlocksMixin:
         return True
 
     def _apply_block_spread_landing(self, card_id: str, attempt: int) -> None:
+        try:
+            if bool(getattr(self, "is_pinned_to_bottom", False)):
+                try:
+                    self._block_spread_pending = None
+                except Exception:
+                    pass
+                return
+        except Exception:
+            pass
         if attempt >= 3:
             try:
                 self._block_spread_pending = None

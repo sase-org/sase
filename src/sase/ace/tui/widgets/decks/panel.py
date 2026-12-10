@@ -38,6 +38,7 @@ from .panel_chrome import DeckPanelChromeMixin
 from .panel_files import DeckPanelFilesMixin
 from .panel_interaction import DeckPanelInteractionMixin
 from .panel_navigation import DeckPanelNavigationMixin
+from .panel_reply_landing import DeckPanelReplyLandingMixin
 from .record.view import RecordDeckLoaded, RecordDeckView
 from .panel_spread import DeckPanelSpreadMixin
 from .panel_transitions import DeckPanelTransitionsMixin
@@ -66,6 +67,7 @@ class DeckPanel(  # type: ignore[misc]
     DeckPanelFilesMixin,
     DeckPanelTransitionsMixin,
     DeckPanelNavigationMixin,
+    DeckPanelReplyLandingMixin,
     DeckPanelRecordMixin,
     DeckPanelInteractionMixin,
     Vertical,

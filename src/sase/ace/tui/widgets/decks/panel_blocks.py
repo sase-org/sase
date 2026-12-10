@@ -56,10 +56,22 @@ class DeckPanelBlocksMixin(DeckPanelDocumentBlocksMixin):
         return self.document_block_mode_for_card(DeckId.MAIN, document, card_id)
 
     def _show_main_paged(
-        self, document: Any, preferred_card: str | None, mode: RenderMode
+        self,
+        document: Any,
+        preferred_card: str | None,
+        mode: RenderMode,
+        *,
+        new_subject: bool = False,
     ) -> str | None:
         """Show a paged Main document with block projection when navigable."""
-        return self.show_document_paged(DeckId.MAIN, document, preferred_card, mode)
+        try:
+            return self.show_document_paged(  # type: ignore[attr-defined]
+                DeckId.MAIN, document, preferred_card, mode, new_subject=new_subject
+            )
+        except TypeError:
+            return self.show_document_paged(  # type: ignore[attr-defined]
+                DeckId.MAIN, document, preferred_card, mode
+            )
 
     def _spread_block_card(
         self, document: Any, preferred: str | None = None

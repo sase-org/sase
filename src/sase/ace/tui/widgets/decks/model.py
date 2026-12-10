@@ -290,3 +290,22 @@ def resolve_active_card(
     if partial and preferred is not None:
         return None
     return _default_card_id(card_ids)
+
+
+def card_lands_at_bottom(deck: DeckId, card_id: str | None) -> bool:
+    """Return whether arriving at ``card_id`` lands at its bottom.
+
+    Only the Main deck's Reply card (also titled Output for named procs,
+    monitors, gates, and workflow steps) tails its bottom like ``G``.
+    Every other card and deck keeps today's top landing.
+    """
+    try:
+        from .card_part import REPLY_CARD_ID
+    except Exception:
+        REPLY_CARD_ID = "reply"
+    if card_id != REPLY_CARD_ID:
+        return False
+    try:
+        return deck is DeckId.MAIN
+    except Exception:
+        return False

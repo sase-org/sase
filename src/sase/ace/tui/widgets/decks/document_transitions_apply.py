@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from textual.containers import VerticalScroll
 
 from ._document_transitions import ReadingAnchor, document_view
-from .model import DeckId, RenderMode
+from .model import DeckId, RenderMode, card_lands_at_bottom
 
 __all__ = ["DeckPanelDocumentApplyMixin"]
 
@@ -230,15 +230,48 @@ class DeckPanelDocumentApplyMixin:
                 # can still point at the previous card while layout settles
                 # under load. The anchor still owns the scroll offset restore
                 # below. Without a recorded choice the anchor rules as before.
-                active = self.show_document_paged(  # type: ignore[attr-defined]
-                    deck,
-                    document,
-                    preferred_card or anchor_card,
-                    new_mode,
-                )
+                try:
+                    active = self.show_document_paged(  # type: ignore[attr-defined]
+                        deck,
+                        document,
+                        preferred_card or anchor_card,
+                        new_mode,
+                        new_subject=is_new_subject,
+                    )
+                except TypeError:
+                    active = self.show_document_paged(  # type: ignore[attr-defined]
+                        deck,
+                        document,
+                        preferred_card or anchor_card,
+                        new_mode,
+                    )
         except Exception:
             active = None
         self._store_document_active(deck, active)  # type: ignore[attr-defined]
+        if deck is DeckId.MAIN and is_new_subject and new_mode is RenderMode.PAGED:
+            try:
+                landing = bool(card_lands_at_bottom(deck, active))
+            except Exception:
+                landing = False
+            if landing:
+                # The view already armed the fresh bottom landing; the old
+                # subject's pin and every reading-offset restore must not run.
+                try:
+                    return self._stored_document_active(deck)  # type: ignore[attr-defined]
+                except Exception:
+                    return None
+            # A non-Reply new subject must not inherit the old pin.
+            pinned = False
+            try:
+                if anchor is not None and bool(getattr(anchor, "pinned", False)):
+                    anchor = ReadingAnchor(
+                        card_id=anchor.card_id,
+                        block_id=anchor.block_id,
+                        offset_rows=anchor.offset_rows,
+                        pinned=False,
+                    )
+            except Exception:
+                pass
         if new_mode is RenderMode.SPREAD:
             if (
                 preferred_card is not None

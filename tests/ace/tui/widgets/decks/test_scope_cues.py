@@ -526,6 +526,14 @@ async def test_pilot_paged_bottom_flip_refreshes_once_per_flip() -> None:
         assert "+1 card" in sub
         scroll = _main_scroll(panel)
         assert int(scroll.max_scroll_y) > 0
+        # Reply now lands at its bottom, so the deck starts at the bottom.
+        await wait_for(pilot, lambda: bool(panel._paged_at_bottom(DeckId.MAIN)) is True)
+        scroll.scroll_to(y=0, animate=False)
+        await wait_for(
+            pilot, lambda: bool(panel._paged_at_bottom(DeckId.MAIN)) is False
+        )
+        await pilot.pause()
+        await pilot.pause()
         calls = 0
         original = panel.refresh_chrome
 

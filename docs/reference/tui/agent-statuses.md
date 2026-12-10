@@ -296,7 +296,8 @@ history); `Ctrl+J` / `Ctrl+K` move to the next / previous card in the focused pa
   `TRACEBACK` section at the top of Reply when the agent failed. Clan rows and
   whole-panel tribe focus show a single `Summary` card instead. A paged deck keeps the
   card last chosen with `Ctrl+J` / `Ctrl+K` (for example Reply) as the selection moves
-  between nodes.
+  between nodes; arriving at Reply lands bottom-pinned (see
+  [Main Deck](agents-main-deck.md#agents-tab-main-deck-1)).
 - **Files deck.** One card per file page (commit diffs, the live diff, linked-repo
   diffs, then extra files), titled by file. The default card is the same default page
   the file view always chose.
@@ -416,14 +417,14 @@ agent session's Reply card holds one block per concrete session turn (`AGENT (ro
 still-reachable legacy non-session `followup_agents` Reply path gets one block per
 followup the same way. Every other card renders exactly as before.
 
-**Newest-block landing and the triage loop.** Selecting a node lands on its newest
-block, so the first thing you see is the latest turn's output. The working loop is: read
-the newest block, press `(` to step one turn older, repeat, and press `)` to walk back
-toward the newest. Block state is ephemeral and panel-local (kept per deck panel for the
-current selection); changing nodes, toggling attempts, or losing a vanished block id
-re-lands on the newest. While you sit on an older block and a new turn starts, the view
-stays put and the newcomer only gains an arrival dot — a following view (sitting on the
-newest block) advances to it automatically.
+**Newest-block landing and the triage loop.** In a paged deck, a selection lands at
+the bottom of the newest block (block-spread Reply: the real bottom); spread decks keep
+the newest-turn landing. The working loop is: read the newest block, press `(` to
+step one turn older, repeat, and press `)` to walk back toward the newest. Block state
+is ephemeral and panel-local; a new node, attempt toggle, or vanished block id re-lands
+on the newest. While you sit on an older block and a new turn starts, the view stays put
+and the newcomer only gains an arrival dot — a following view advances to it
+automatically.
 
 **Block-spread vs block-paged.** Only a card shown alone pages its blocks; a spread deck
 always shows every block inline. A lone card renders **block-spread** (all blocks on one

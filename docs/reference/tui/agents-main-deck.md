@@ -75,7 +75,11 @@ no agent is selected; other tabs keep `V` bound to the Agent Run Log modal.
 
 `Ctrl+J` and `Ctrl+K` move to the next / previous card in the focused deck panel
 (wrapping). In a paged Main deck this swaps the visible card; in a spread Main deck it
-jumps by scrolling the next / previous card's header to the top. Tabs in the deck title
+jumps by scrolling the next / previous card's header to the top. In a paged Main deck,
+arriving at Reply (`Output` for named procs, monitors, gates, and workflow steps),
+whether by `Ctrl+J` / `Ctrl+K` or by a new selection while Reply is the preferred card,
+lands at its bottom with the bottom pin on (as with `G`), so a live reply keeps tailing
+until you scroll; spread decks still top-align the card. Tabs in the deck title
 mean the deck is paged — other cards live on other pages. With no tabs the whole deck is
 one scrollable document, and `▴`/`▾` name the cards above and below. The chosen card is
 the panel's preferred card: on a new selection the panel shows the preferred card when
