@@ -46,6 +46,32 @@ _PROVENANCE_NEW = "new_since_run_start"
 _PROVENANCE_UNKNOWN = "provenance_unknown"
 
 
+def omitted_submission_guidance(context: FinalizerContextWire) -> str:
+    """Return the one-sentence guidance for a context that needs no submission."""
+
+    handoff = context.handoff
+    if handoff is not None and handoff.prepared_intent_ref:
+        return (
+            "the staged verification monitor commits these repositories with "
+            "the sealed intent's messages and bead_action when it passes; "
+            "a failure launches a recovery successor that inherits the work"
+        )
+    if handoff is not None:
+        from sase.finalizers.commit_carry import carry_action_allowed_for_handoff
+
+        if carry_action_allowed_for_handoff(handoff):
+            return (
+                "omission carries these dirty repositories into the inheriting "
+                "successor uncommitted"
+            )
+    has_repositories = any(
+        obligation.kind == "repository" for obligation in context.obligations
+    )
+    if not has_repositories:
+        return "there is nothing to declare"
+    return "no declaration is required"
+
+
 def build_commit_declaration_context(
     *,
     root: Path,
@@ -141,6 +167,24 @@ def build_commit_declaration_context(
             "covered_repository_ids": list(prepared_coverage.covered_repository_ids),
             "reason": prepared_coverage.reason,
         }
+    if (
+        prepared_coverage is not None
+        and prepared_coverage.eligible
+        and context.handoff is not None
+        and context.handoff.prepared_intent_ref is not None
+        and commit_submission_omitted
+        and list(prepared_coverage.covered_repository_ids)
+    ):
+        payload.update(
+            {
+                "omitted_submission_default": "prepared_completion",
+                "covered_repo_ids": list(prepared_coverage.covered_repository_ids),
+                "omitted_submission_rule": (
+                    "Do not run `sase final submit`; "
+                    f"{omitted_submission_guidance(context)}; end the turn now."
+                ),
+            }
+        )
     if context.assigned_bead is not None:
         payload["assigned_bead"] = {
             "bead_id": context.assigned_bead.bead_id,
@@ -309,4 +353,5 @@ def _add_omitted(payload: dict[str, Any], key: str, count: int) -> None:
 __all__ = [
     "COMMIT_DECLARATION_RULE",
     "build_commit_declaration_context",
+    "omitted_submission_guidance",
 ]

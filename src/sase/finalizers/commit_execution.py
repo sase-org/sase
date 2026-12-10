@@ -144,50 +144,27 @@ def execute_commit_finalizer(
             accepted_deferrals_raw,
         ) = load_accepted_commit_declaration(context.artifacts_dir)
     except Exception as exc:
-        if state.dirty_state.is_clean and is_missing_declaration(exc):
-            raise_if_unpublished_machine_state(
-                state,
-                instance_id=instance.instance_id,
-                invoke_result=invoke_result,
-            )
-            raise_if_unpublished_local_commits(
-                artifacts,
-                instance_id=instance.instance_id,
-                invoke_result=invoke_result,
-            )
-            return BuiltinCommitExecution(
-                invoke_result=invoke_result,
-                result=success_result(
-                    instance.instance_id,
-                    attempts=(),
-                    evidence=(),
-                ),
-            )
-        prepared = _prepared_starter_satisfaction(
+        return _handle_missing_or_omitted_commit_declaration(
             context.artifacts_dir,
-            instance.instance_id,
+            state,
+            artifacts,
+            instance_id=instance.instance_id,
             invoke_result=invoke_result,
-            state=state,
+            ledger=ledger,
+            detail=f"commit finalizer requires a current accepted declaration: {exc}",
+            exc=exc,
         )
-        if prepared is not None:
-            return prepared
-        result = failed_result(
-            instance.instance_id,
-            "missing_commit_declaration",
-            f"commit finalizer requires a current accepted declaration: {exc}",
-            attempts=[
-                FinalizerAttemptWire(
-                    attempt=preflight_attempt(ledger),
-                    status="failed",
-                    diagnostic_code="missing_commit_declaration",
-                )
-            ],
-        )
-        raise BuiltinCommitFinalizerError(
-            result.diagnostics[0].message,
-            result=result,
+    if _commit_payload_omitted(envelope, accepted_context, instance.instance_id):
+        return _handle_missing_or_omitted_commit_declaration(
+            context.artifacts_dir,
+            state,
+            artifacts,
+            instance_id=instance.instance_id,
             invoke_result=invoke_result,
-        ) from exc
+            ledger=ledger,
+            detail=("commit payload omitted and no prepared coverage or carry applies"),
+            exc=None,
+        )
     stitch_context = context_for_accepted_assigned_bead(context, accepted_context)
 
     obligation_by_id = {
@@ -627,6 +604,89 @@ def _prepared_starter_satisfaction(
             evidence=evidence,
         ),
     )
+
+
+def _commit_payload_omitted(
+    envelope: Mapping[str, Any],
+    accepted_context: Any,
+    instance_id: str,
+) -> bool:
+    """Return whether the accepted envelope omits this instance's payload."""
+
+    payloads = envelope.get("payloads") if isinstance(envelope, Mapping) else None
+    if isinstance(payloads, list):
+        for item in payloads:
+            if isinstance(item, Mapping) and item.get("instance_id") == instance_id:
+                return False
+    for requirement in getattr(accepted_context, "requirements", ()):
+        if getattr(requirement, "instance_id", None) == instance_id:
+            return not bool(getattr(requirement, "submission_required", False))
+    return False
+
+
+def _handle_missing_or_omitted_commit_declaration(
+    artifacts_dir: str | None,
+    state: Any,
+    artifacts: Any,
+    *,
+    instance_id: str,
+    invoke_result: InvokeResult,
+    ledger: InstanceLedger | None,
+    detail: str,
+    exc: Exception | None,
+) -> BuiltinCommitExecution:
+    """Share the missing-declaration branch between absent and omitted payloads."""
+
+    if state.dirty_state.is_clean and (exc is None or is_missing_declaration(exc)):
+        raise_if_unpublished_machine_state(
+            state,
+            instance_id=instance_id,
+            invoke_result=invoke_result,
+        )
+        raise_if_unpublished_local_commits(
+            artifacts,
+            instance_id=instance_id,
+            invoke_result=invoke_result,
+        )
+        return BuiltinCommitExecution(
+            invoke_result=invoke_result,
+            result=success_result(
+                instance_id,
+                attempts=(),
+                evidence=(),
+            ),
+        )
+    prepared = _prepared_starter_satisfaction(
+        artifacts_dir,
+        instance_id,
+        invoke_result=invoke_result,
+        state=state,
+    )
+    if prepared is not None:
+        return prepared
+    result = failed_result(
+        instance_id,
+        "missing_commit_declaration",
+        detail,
+        attempts=[
+            FinalizerAttemptWire(
+                attempt=preflight_attempt(ledger),
+                status="failed",
+                diagnostic_code="missing_commit_declaration",
+            )
+        ],
+    )
+    if exc is None:
+        raise BuiltinCommitFinalizerError(
+            result.diagnostics[0].message,
+            result=result,
+            invoke_result=invoke_result,
+        )
+    raise BuiltinCommitFinalizerError(
+        result.diagnostics[0].message,
+        result=result,
+        invoke_result=invoke_result,
+    ) from exc
 
 
 __all__ = ["execute_commit_finalizer"]

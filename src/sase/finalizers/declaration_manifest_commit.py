@@ -41,6 +41,8 @@ class CommitDeferralDecision:
 
 
 def manifest_template(context: FinalizerContextWire) -> dict[str, Any]:
+    from sase.finalizers.commit_carry import carry_action_allowed_for_handoff
+
     payloads: list[dict[str, Any]] = []
     repo_ids = [
         obligation.obligation_id
@@ -48,11 +50,11 @@ def manifest_template(context: FinalizerContextWire) -> dict[str, Any]:
         if obligation.kind == "repository"
     ]
     for requirement in context.requirements:
-        if (
-            not requirement.submission_required
-            and requirement.trigger != "dirty_repository"
-        ):
-            continue
+        if not requirement.submission_required:
+            if requirement.trigger != "dirty_repository":
+                continue
+            if not carry_action_allowed_for_handoff(context.handoff):
+                continue
         payload: Any
         if requirement.trigger == "dirty_repository":
             payload = {

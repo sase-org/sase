@@ -597,14 +597,15 @@ context, observes every relevant repository, seals those facts with the selected
 finalizer capabilities, and returns an immutable intent reference. Preparation does not
 write `final_submission.json`, run finalizers, commit, or end the turn.
 
-Bind that reference exactly once with `sase monitor start -f <ref>`. The monitor command
-must match the sealed verification argv. On a clean matching result with unchanged
-context, plan, repositories, and workspace, the host installs the prepared declaration
-and executes the finalizers in no-model mode. It records a durable host-completion
-receipt, so reconciliation does not repeat an already completed commit. A failed or
-timed-out command, stale observation, degraded workspace, or other eligibility failure
-invalidates the shortcut and launches one recovery agent instead. If the receipt shows a
-commit whose outcome cannot be determined, the monitor stops at `needs_attention`
+Bind that reference exactly once with `sase monitor start -f <ref>`. The starter turn
+submits no declaration after staging. The monitor command must match the sealed
+verification argv. On a clean matching result with unchanged context, plan,
+repositories, and workspace, the host installs the prepared declaration and executes the
+finalizers in no-model mode. It records a durable host-completion receipt, so
+reconciliation does not repeat an already completed commit. A failed or timed-out
+command, stale observation, degraded workspace, or other eligibility failure invalidates
+the shortcut and launches one recovery agent instead. If the receipt shows a commit
+whose outcome cannot be determined, the monitor stops at `needs_attention`
 (`ambiguous_commit_receipt`) instead of retrying or launching a recovery agent; an
 interrupted host completion whose receipt already proves some commits resumes only the
 outstanding actions. This does not let a plain `--profile verify` commit: host

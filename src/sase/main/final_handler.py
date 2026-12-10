@@ -77,6 +77,12 @@ def _handle_submit(args: argparse.Namespace) -> int:
     manifest = read_final_manifest_from_path(str(args.manifest))
     manifest = _unwrap_prepare_wrapper(manifest)
     payload = submit_final_manifest(manifest)
+    if payload.get("omitted") is True:
+        guidance = payload.get("guidance")
+        if not isinstance(guidance, str) or not guidance:
+            guidance = "no declaration is required"
+        print(f"No declaration recorded: {guidance}. End the turn now.")
+        return 0
     validation = payload.get("validation")
     accepted = []
     if isinstance(validation, dict):

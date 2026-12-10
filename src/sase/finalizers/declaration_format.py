@@ -91,9 +91,18 @@ def format_context_pretty(payload: Mapping[str, Any]) -> str:
                     "  Carried repository obligations: "
                     + ", ".join(str(repo_id) for repo_id in carried_repo_ids)
                 )
+            covered_repo_ids = commit_declaration.get("covered_repo_ids")
+            if isinstance(covered_repo_ids, list) and covered_repo_ids:
+                lines.append(
+                    "  Covered repository obligations: "
+                    + ", ".join(str(repo_id) for repo_id in covered_repo_ids)
+                )
             omitted_rule = commit_declaration.get("omitted_submission_rule")
             if isinstance(omitted_rule, str) and omitted_rule:
-                lines.append(f"  Carry rule: {omitted_rule}")
+                if omitted_default == "carry":
+                    lines.append(f"  Carry rule: {omitted_rule}")
+                else:
+                    lines.append(f"  Omitted rule: {omitted_rule}")
         prepared_coverage = commit_declaration.get("prepared_coverage")
         if isinstance(prepared_coverage, Mapping) and prepared_coverage.get("eligible"):
             lines.append(

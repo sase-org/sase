@@ -154,6 +154,40 @@ def _verdict_provenance(envelope: Mapping[str, Any]) -> Any:
     return "unverified"
 
 
+def _with_no_submission_guidance(
+    exc: FinalizerDeclarationError,
+    context: Any,
+    envelope: Mapping[str, Any],
+) -> FinalizerDeclarationError:
+    """Append omission guidance when the context needs no submission.
+
+    Decided from context and envelope structure, never by matching the
+    Rust error text: when the context requires no submission and the
+    envelope carried payloads, the agent tried to declare where omission
+    was correct.
+    """
+
+    try:
+        if context is None or not isinstance(envelope, Mapping):
+            return exc
+        payloads = envelope.get("payloads")
+        if not isinstance(payloads, list) or not payloads:
+            return exc
+        if context_requires_submission(context):
+            return exc
+        from sase.finalizers.declaration_context_evidence import (
+            omitted_submission_guidance,
+        )
+
+        guidance = omitted_submission_guidance(context)
+        message = str(exc).rstrip()
+        if "End the turn now" not in message:
+            message = f"{message.rstrip('.')}. {guidance}. End the turn now."
+        return FinalizerDeclarationError(message, code=exc.code)
+    except Exception:
+        return exc
+
+
 @contextmanager
 def hold_finalizer_declaration_lock(root: Path) -> Iterator[None]:
     """Hold the documented declaration lock order for *root*."""
@@ -222,6 +256,8 @@ def submit_final_manifest(
                 code="submission_already_exists",
             )
         host_records = read_host_repository_file(root / FINAL_CONTEXT_HOST_FILENAME)
+        context = None  # type: ignore[assignment]
+        envelope: dict[str, Any] = {}
         try:
             plan = load_finalizer_plan(root)
             context = load_latest_finalizer_context(root)
@@ -238,6 +274,7 @@ def submit_final_manifest(
                 plan, context, envelope, host_records=host_records
             )
         except FinalizerDeclarationError as exc:
+            exc = _with_no_submission_guidance(exc, context, envelope)
             append_attempt_record_locked(
                 root,
                 accepted=False,
@@ -248,6 +285,7 @@ def submit_final_manifest(
             raise
         except Exception as exc:
             wrapped = FinalizerDeclarationError(str(exc), code="core_validation_failed")
+            wrapped = _with_no_submission_guidance(wrapped, context, envelope)
             append_attempt_record_locked(
                 root,
                 accepted=False,
@@ -329,6 +367,43 @@ def submit_final_manifest(
             raise
 
         _declaration_sync_hook("before_submit_accept")
+        if not validation.accepted_instances and not context_requires_submission(
+            current
+        ):
+            from sase.finalizers.declaration_context_evidence import (
+                omitted_submission_guidance,
+            )
+
+            guidance = omitted_submission_guidance(current)
+            for stale_path in (
+                root / FINAL_SUBMISSION_FILENAME,
+                root / FINAL_SUBMISSION_HOST_FILENAME,
+            ):
+                try:
+                    stale_path.unlink()
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    pass
+            append_attempt_record_locked(
+                root,
+                accepted=True,
+                code="omitted_not_required",
+                message="omitted finalizer declaration; no submission required",
+                content_digest=content_digest,
+                submission_digest=validation.submission_digest,
+                accepted_instances=(),
+            )
+            return {
+                "omitted": True,
+                "accepted_at": now_iso(),
+                "accepted_context": finalizer_wire_to_json_dict(current),
+                "submission": envelope,
+                "validation": finalizer_wire_to_json_dict(validation),
+                "accepted_deferrals": [item.to_json() for item in accepted_deferrals],
+                "verdict_provenance": _verdict_provenance(envelope),
+                "guidance": guidance,
+            }
         submission_payload = {
             "schema_version": 1,
             "accepted_at": now_iso(),
