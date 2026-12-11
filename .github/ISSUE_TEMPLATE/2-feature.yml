@@ -1,0 +1,16 @@
+name: Feature request
+description: Suggest a new feature or idea for SASE.
+type: Feature
+labels: [feature]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The problem or workflow, not just the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like SASE to do?

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: SASE documentation
+    url: https://sase.sh
+    about: Guides and reference docs; a good first stop before asking a question.
+  - name: Report a security vulnerability
+    url: https://github.com/sase-org/sase/security/advisories/new
+    about: Please report security issues privately, not as public issues.

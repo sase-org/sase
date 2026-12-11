@@ -1,0 +1,16 @@
+name: Question
+description: Ask how SASE works, or why it was designed the way it was.
+labels: [question]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description:
+        This is also the right card for "I think you got a design decision wrong."
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: What have you already tried or read?

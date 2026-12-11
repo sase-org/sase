@@ -1,0 +1,30 @@
+name: Bug report
+description: Something in SASE isn't working the way you expected.
+type: Bug
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying SASE! Only the first field is required, so share what you know;
+        a complete diagnosis isn't needed. SASE is maintained by one person, so replies
+        can be slow, but I read every issue.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How can I reproduce it?
+      description:
+        Commands you ran, the prompt or macro you used, and the agent provider (Claude,
+        Codex, ...).
+  - type: textarea
+    id: version
+    attributes:
+      label: Output of `sase version` and/or `sase doctor`
+      description: Feel free to redact home-directory paths.
+      render: text

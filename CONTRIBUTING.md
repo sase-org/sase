@@ -69,8 +69,12 @@ just test-py 312    # Specific version
 ## Submitting Issues
 
 External bug reports and questions belong in
-[GitHub Issues](https://github.com/sase-org/sase/issues). You do not need a SASE
-checkout to file those.
+[GitHub Issues](https://github.com/sase-org/sase/issues/new/choose). New issues go
+through the template chooser (pick **Bug**, **Feature**, or **Question**). You do not
+need a SASE checkout to file those. Please report security vulnerabilities privately
+through
+[private vulnerability reporting](https://github.com/sase-org/sase/security/advisories/new),
+not as public issues.
 
 If you are already working in this repository through SASE, discovered follow-up is a
 typed [task bead](https://sase.sh/reference/work-units/beads/), not something you file

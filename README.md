@@ -150,8 +150,8 @@ A few guides worth bookmarking:
 - [Blog](https://sase.sh/blog/) — announcements and deep dives
 - [The SASE Handbook (PDF)](https://sase.sh/downloads/sase-handbook.pdf) — the
   Guide-tier handbook in one document
-- [Support](https://github.com/sase-org/sase/issues) — report bugs and ask questions in
-  GitHub Issues
+- [Support](https://github.com/sase-org/sase/issues/new/choose) — report bugs, request
+  features, or ask questions in GitHub Issues
 
 ## Development
 
