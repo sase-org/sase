@@ -74,42 +74,73 @@ def gen_views() -> list[Entry]:
     return out
 
 
-def _iter_modal_classes(tui_root: Path) -> list[tuple[str, str]]:
-    """Scan for ``ModalScreen``/``Screen`` subclasses; return (name, src)."""
-    found: dict[str, str] = {}
-    for path in sorted(tui_root.rglob("*.py")):
-        try:
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-        except (OSError, SyntaxError):
+def _name_of(node: ast.expr) -> str | None:
+    """Return the bare name behind ``Name``, ``mod.Name``, or ``Name[T]``."""
+    if isinstance(node, ast.Subscript):
+        node = node.value
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return None
+
+
+def _constructed_names(texts: list[str], names: set[str]) -> set[str]:
+    """Return the subset of *names* that some source in *texts* calls."""
+    constructed: set[str] = set()
+    for text in texts:
+        if not any(name in text for name in names):
             continue
-        rel = path.relative_to(tui_root.parent.parent).as_posix()
-        for node in tree.body:
-            if not isinstance(node, ast.ClassDef):
+        for node in ast.walk(ast.parse(text)):
+            called = _name_of(node.func) if isinstance(node, ast.Call) else None
+            if called is not None and called in names:
+                constructed.add(called)
+    return constructed
+
+
+def _iter_modal_classes(package_root: Path, roots: list[Path]) -> list[tuple[str, str]]:
+    """Scan *roots* for ``ModalScreen``/``Screen`` subclasses; return (name, src).
+
+    A dialog's base class may live in a file that sorts after the dialog, so
+    inheritance resolves over every class at once. A base class that nothing
+    constructs is left out: it can never open, so it would always look unused.
+    """
+    texts: list[str] = []
+    sources: dict[str, str] = {}
+    bases: dict[str, set[str]] = {}
+    for root in roots:
+        for path in sorted(root.rglob("*.py")):
+            try:
+                text = path.read_text(encoding="utf-8")
+                tree = ast.parse(text)
+            except (OSError, SyntaxError):
                 continue
-            bases = []
-            for base in node.bases:
-                if isinstance(base, ast.Name):
-                    bases.append(base.id)
-                elif isinstance(base, ast.Attribute):
-                    bases.append(base.attr)
-                elif isinstance(base, ast.Subscript) and isinstance(
-                    base.value, ast.Name
-                ):
-                    bases.append(base.value.id)
-            if (
-                "ModalScreen" in bases
-                or "Screen" in bases
-                or any(b in found for b in bases)
-            ):
-                found[node.name] = f"{rel}:{node.name}"
-    return sorted(found.items())
+            texts.append(text)
+            rel = path.relative_to(package_root.parent).as_posix()
+            for node in tree.body:
+                if isinstance(node, ast.ClassDef):
+                    sources[node.name] = f"{rel}:{node.name}"
+                    bases[node.name] = {
+                        name for base in node.bases if (name := _name_of(base))
+                    }
+    screens = {"ModalScreen", "Screen"}
+    while (
+        found := {name for name, parents in bases.items() if parents & screens}
+        - screens
+    ):
+        screens |= found
+    dialogs = screens & bases.keys()
+    extended = dialogs & {parent for name in dialogs for parent in bases[name]}
+    never_opened = extended - _constructed_names(texts, extended)
+    return sorted((name, sources[name]) for name in dialogs - never_opened)
 
 
 def gen_modals() -> list[Entry]:
-    """Generate entries for every TUI modal (AST scan, transitive)."""
-    tui_root = package_resource("ace", "tui")
+    """Generate entries for every TUI and pager modal (AST scan, transitive)."""
+    package_root = package_resource()
+    roots = [package_resource("ace", "tui"), package_resource("pager")]
     out: list[Entry] = []
-    for class_name, src in _iter_modal_classes(tui_root):
+    for class_name, src in _iter_modal_classes(package_root, roots):
         feature_id = modal_id(class_name)
         label_base = feature_id.split("view:modal.", 1)[1]
         out.append(

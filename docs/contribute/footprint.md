@@ -47,6 +47,9 @@ Rules:
   overrides, saved queries, or custom modes, and it keeps only built-in TUI IDs
   (provider-discovered artifact tabs are resolved at record time against their
   `view:tab.*` entries instead).
+- **Dialogs come from a source scan** of `src/sase/ace/tui/` and `src/sase/pager/` for
+  every class that inherits from a Textual screen, directly or not. A base class that
+  nothing constructs is left out, because it can never open.
 
 ## How to regenerate
 
@@ -140,13 +143,17 @@ The hourly fold job also upserts usage that already exists elsewhere, as identit
 daily rows through `footprint_upsert_derived`. Each source owns one `origin` and is
 recomputed idempotently; a failure logs and leaves that origin's previous rows intact.
 
-| Origin            | Source                                                 | Actor / via                   |
-| ----------------- | ------------------------------------------------------ | ----------------------------- |
-| `derived.macros`  | Launch-prompt macros (`agent_stats_query_macro_usage`) | `human` or `agent` / `prompt` |
-| `derived.skills`  | `skill_uses.jsonl` (`skill_name` + day only)           | `agent` / `prompt`            |
-| `derived.config`  | User + overlay config leaf paths (never values)        | `human` / `config`            |
-| `derived.auto`    | `sase_axe_cycles_total` by `cycle_type`                | `automation` / `auto`         |
-| `derived.history` | Opt-in `sase footprint backfill` of zsh history        | `human` / `cli`               |
+| Origin            | Source                                                 | Actor / via                                  |
+| ----------------- | ------------------------------------------------------ | -------------------------------------------- |
+| `derived.macros`  | Launch-prompt macros (`agent_stats_query_macro_usage`) | `human`, `agent`, or `automation` / `prompt` |
+| `derived.skills`  | `skill_uses.jsonl` (`skill_name` + day only)           | `agent` / `prompt`                           |
+| `derived.config`  | User + overlay config leaf paths (never values)        | `human` / `config`                           |
+| `derived.auto`    | `sase_axe_cycles_total` by `cycle_type`                | `automation` / `auto`                        |
+| `derived.history` | Opt-in `sase footprint backfill` of zsh history        | `human` / `cli`                              |
+
+A macro row's actor is who launched the agent: `agent` when the launch has a parent,
+`automation` when it has none and its `prompt_origin` is `generated`, and `human`
+otherwise. Rows indexed before the core recorded `prompt_origin` stay `human`.
 
 Non-catalog macro and skill names collapse to `~custom`. AXE jobs without a matching
 telemetry series are left unmeasured. History backfill is never part of the hourly job.
@@ -160,21 +167,30 @@ surfaces with a `why`, `keep` reasons (`rare_by_design`, `safety`, `agent_facing
 key is an exact ID or a trailing-`*` glob, and every key must match at least one catalog
 ID. The generator test fails otherwise.
 
+**After fixing broken recording, set `measured_from`.** Zero use before the fix proves
+nothing, so the feature must not become a candidate on old evidence. Add an entry for
+each repaired ID with `measured_from: YYYY-MM-DD` and a `why`, using the day after the
+fix lands so that every machine has time to update. The feature's catalog age then
+counts from the later of that day and its first day in the catalog. An entry older than
+the gate has no effect and can be removed. A newly catalogued feature needs no entry.
+
 ## Queries, evidence, and reviews
 
 Report and card queries live in sase-core. Python calls them through
 `sase.core.footprint_facade.footprint_report`, `footprint_card`, and `footprint_decide`.
-The request carries the store path, the overlay as JSON (Python parses YAML), `today`,
-an optional window (`60` days by default, `null` for all), actor scope (`you` / `agents`
-/ `automation` / `everyone`), lens, optional area or feature ID, and the gate
-thresholds.
+The request carries the store path, the overlay as JSON (Python parses YAML), the
+overlay's `measured_from` days as a separate field, `today`, an optional window (`60`
+days by default, `null` for all), actor scope (`you` / `agents` / `automation` /
+`everyone`), lens, optional area or feature ID, and the gate thresholds.
 
 Each feature has exactly one evidence state: `not_measured`, `too_new`, `used`,
-`rare_by_design`, `no_recorded_use`, or `retired`. A local review decision (`keep` /
-`later` / `cut`) is metadata on top of that state. Overlay `keep` counts as decided.
-`later` re-enters Cold after `snooze_until`. The candidate gate is 60 catalog days and
-30 observed active days, excluding a 3-day live calibration window. Missing stores
-return an empty report and do not create the file.
+`rare_by_design`, `no_recorded_use`, or `retired`. A feature with no recorded use is
+`not_measured` when its source cannot show non-use: a scheduler job (kind `auto` with a
+parent) has no run counter, and a config leaf records only overrides. A local review
+decision (`keep` / `later` / `cut`) is metadata on top of that state. Overlay `keep`
+counts as decided. `later` re-enters Cold after `snooze_until`. The candidate gate is 60
+catalog days and 30 observed active days, excluding a 3-day live calibration window.
+Missing stores return an empty report and do not create the file.
 
 Lenses: `map`, `cold`, `fading`, `agent-only`, `dead-paths`, `friction`, `hot`,
 `coverage`, `decisions`. Map with no area returns area rows only. Multi-machine merge

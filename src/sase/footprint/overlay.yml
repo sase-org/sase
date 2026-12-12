@@ -2,6 +2,12 @@ schema: sase.footprint.overlay/1
 # Curated human knowledge, reviewed in PRs. Keys are exact feature IDs or
 # trailing-* globs; every key must match at least one catalog ID
 # (`sase footprint catalog` plus the drift guard keep them in sync).
+#
+# `measured_from: YYYY-MM-DD` restarts a feature's review clock. Use it when
+# recording for the feature was broken and then fixed: zero use before that day
+# proves nothing. Set it to the day after the fix lands, so every machine has
+# time to update. An entry whose day has aged past the gate has no effect and
+# can be removed.
 features:
   cli:doctor*:
     protected: recovery
@@ -24,4 +30,167 @@ features:
   cli:gate*:
     protected: safety
     why: Human approval decisions; rare by design and must stay reachable.
+  # Keys and clicks the TUI recorder missed or misfiled until sase-1xa.2.
+  tui:copy.*:
+    measured_from: 2026-12-13
+    why: Copy as picks were never recorded.
+  tui:gate.*:
+    measured_from: 2026-12-13
+    why: Plan-approval keys were filed under tui:app.
+  tui:command_line.block_*:
+    measured_from: 2026-12-13
+    why: The panel handled these keys before the recorder saw them.
+  tui:command_line.history_*:
+    measured_from: 2026-12-13
+    why: The input handled these keys before the recorder saw them.
+  tui:command_line.hop_to_palette:
+    measured_from: 2026-12-13
+    why: The input handled this key before the recorder saw it.
+  tui:command_line.hide_panel:
+    measured_from: 2026-12-13
+    why: The input handled this key before the recorder saw it.
+  tui:command_line.scroll_transcript_*:
+    measured_from: 2026-12-13
+    why: The input handled these keys before the recorder saw them.
+  tui:fold.cycle_all:
+    measured_from: 2026-12-13
+    why: Filed as fold.agents.cycle_level, which shares its key.
+  tui:fold.toggle_all:
+    measured_from: 2026-12-13
+    why: Filed as fold.agents.toggle_all, which shares its key.
+  tui:fold.set_level_1:
+    measured_from: 2026-12-13
+    why: Filed as fold.agents.set_level_1, which shares its key.
+  tui:fold.set_level_2:
+    measured_from: 2026-12-13
+    why: Filed as fold.agents.set_level_2, which shares its key.
+  tui:fold.set_level_3:
+    measured_from: 2026-12-13
+    why: Filed as fold.agents.set_level_3, which shares its key.
+  tui:agents.back_to_inbox:
+    measured_from: 2026-12-13
+    why: The key was filed under its action name.
+  tui:agents.open_archive:
+    measured_from: 2026-12-13
+    why: The key was filed under its action name.
+  tui:agents.show_deck*:
+    measured_from: 2026-12-13
+    why: Deck picker picks were never recorded.
+  tui:agents.show_last_deck*:
+    measured_from: 2026-12-13
+    why: Deck picker picks were never recorded.
+  tui:agents.toggle_panel_grouping:
+    measured_from: 2026-12-13
+    why: Panel-layout picks were never recorded.
+  tui:app.beads_view_selected:
+    measured_from: 2026-12-13
+    why: The focused list handled Enter before the recorder saw it.
+  tui:app.files_view_selected:
+    measured_from: 2026-12-13
+    why: The focused list handled Enter before the recorder saw it.
+  tui:app.plans_view_selected:
+    measured_from: 2026-12-13
+    why: The focused list handled Enter before the recorder saw it.
+  tui:app.stitches_view_selected:
+    measured_from: 2026-12-13
+    why: The focused list handled Enter before the recorder saw it.
+  tui:app.copy_tab_content:
+    measured_from: 2026-12-13
+    why: The key was not recorded while a list dialog was open.
+  tui:app.cycle_artifacts_description:
+    measured_from: 2026-12-13
+    why: Clicks were never recorded.
+  tui:app.toggle_relation_panel:
+    measured_from: 2026-12-13
+    why: Clicks were never recorded.
+  tui:artifacts.*:
+    measured_from: 2026-12-13
+    why: Numbered jumps were filed as tui:app.show_artifacts_digit.
+  tui:logs:
+    measured_from: 2026-12-13
+    why: The key was filed under its action name.
+  tui:machines:
+    measured_from: 2026-12-13
+    why: The key was filed under its action name.
+  tui:projects:
+    measured_from: 2026-12-13
+    why: The key was filed under its action name.
+  tui:provider_usage:
+    measured_from: 2026-12-13
+    why: The key was filed under its action name; clicks were never recorded.
+  tui:statistics:
+    measured_from: 2026-12-13
+    why: The key was filed under its action name.
+  tui:tasks:
+    measured_from: 2026-12-13
+    why: The key was filed under its action name.
+  tui:machines.copy_command:
+    measured_from: 2026-12-13
+    why: The key was filed under its action name.
+  tui:machines.focus_filter:
+    measured_from: 2026-12-13
+    why: The pane handled this key before the recorder saw it.
+  tui:machines.reload:
+    measured_from: 2026-12-13
+    why: The key was filed under its action name.
+  tui:memory.history_toggle_hidden:
+    measured_from: 2026-12-13
+    why: The pane handled this key before the recorder saw it.
+  tui:projects.clear_project_filter:
+    measured_from: 2026-12-13
+    why: Repos and Workspaces pane keys were filed under tui:app.
+  tui:projects.cycle_subtab*:
+    measured_from: 2026-12-13
+    why: The filter handled these keys before the recorder saw them.
+  tui:projects.default_project_action:
+    measured_from: 2026-12-13
+    why: The focused list handled Enter before the recorder saw it.
+  tui:projects.focus_filter:
+    measured_from: 2026-12-13
+    why: Repos and Workspaces pane keys were filed under tui:app.
+  tui:projects.help:
+    measured_from: 2026-12-13
+    why: Repos and Workspaces pane keys were filed under tui:app.
+  tui:projects.jump_to_entry:
+    measured_from: 2026-12-13
+    why: The panes handled this key before the recorder saw it.
+  tui:projects.new:
+    measured_from: 2026-12-13
+    why: The key was filed under its action name.
+  tui:projects.next_option:
+    measured_from: 2026-12-13
+    why: Repos and Workspaces pane keys were filed under tui:app.
+  tui:projects.pick_project:
+    measured_from: 2026-12-13
+    why: Repos and Workspaces pane keys were filed under tui:app.
+  tui:projects.prev_option:
+    measured_from: 2026-12-13
+    why: Repos and Workspaces pane keys were filed under tui:app.
+  tui:projects.reload:
+    measured_from: 2026-12-13
+    why: The key was filed under its action name.
+  tui:tool_runs.cycle_subtab*:
+    measured_from: 2026-12-13
+    why: The pane handled these keys before the recorder saw them.
+  tui:tool_runs.focus_detail:
+    measured_from: 2026-12-13
+    why: The focused list handled Enter before the recorder saw it.
+  tui:tool_runs.open_pane:
+    measured_from: 2026-12-13
+    why: The key was filed under its action name.
+  tui:tool_runs.reload:
+    measured_from: 2026-12-13
+    why: The pane handled this key before the recorder saw it.
+  tui:tool_runs.run_tool:
+    measured_from: 2026-12-13
+    why: The key was filed under its action name.
+  tui:tool_runs.show:
+    measured_from: 2026-12-13
+    why: The key was filed under its action name.
+  tui:tool_runs.stop:
+    measured_from: 2026-12-13
+    why: The key was filed under its action name.
+  tui:tool_runs.toggle_scope:
+    measured_from: 2026-12-13
+    why: The pane handled this key before the recorder saw it.
 retire_with: []

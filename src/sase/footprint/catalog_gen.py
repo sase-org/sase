@@ -6,7 +6,8 @@ Walks every sase registry into a deterministic ``catalog.jsonl``:
 - ``build_command_catalog`` over the bundled keymap registry
 - every ``KeymapRegistry`` scope field and every built-in mode keymap class
 - top-level tabs, artifacts subtabs, config-center tabs, statistics views
-- ``ModalScreen`` subclasses under ``src/sase/ace/tui/`` (AST scan)
+- ``ModalScreen`` subclasses under ``src/sase/ace/tui/`` and ``src/sase/pager/``
+  (AST scan), except base classes that nothing constructs
 - bundled macros, generated skill sources, config leaves, AXE jobs
 - first-party plugin command words
 

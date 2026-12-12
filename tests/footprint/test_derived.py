@@ -52,6 +52,40 @@ def test_macro_extractor_splits_parent_actor_and_collapses_custom_names() -> Non
     assert coverage[0]["surface"] == "macro"
 
 
+def test_macro_extractor_files_unparented_generated_launches_as_automation() -> None:
+    launches: list[tuple[bool, dict[str, str]]] = [
+        (True, {"prompt_origin": "generated"}),
+        (True, {}),
+        (False, {"prompt_origin": "generated"}),
+        (False, {"prompt_origin": "typed"}),
+        (False, {"prompt_origin": "unknown"}),
+        (False, {}),  # Indexed before the core recorded an origin.
+    ]
+    rows = [
+        {"ts": 1_783_645_200, "name": "research", "has_parent": has_parent, "n": 1}
+        | origin
+        for has_parent, origin in launches
+    ]
+
+    def extract(payload_rows: list[dict[str, object]]):
+        return extract_macro_rows(
+            catalog_ids={"macro:research"},
+            today="2026-07-10",
+            query=lambda **_kwargs: {"schema_version": 1, "rows": payload_rows},
+        )
+
+    _days, daily, _coverage = extract(rows)
+    _assert_private(daily)
+    assert {row["actor"]: row["n"] for row in daily} == {
+        "agent": 2,
+        "automation": 1,
+        "human": 3,
+    }
+
+    _days, _daily, coverage = extract(rows[2:3])
+    assert [row["human_active"] for row in coverage] == [0] * len(coverage)
+
+
 def test_skill_extractor_reads_only_name_and_day(tmp_path: Path) -> None:
     project = tmp_path / "proj"
     project.mkdir()

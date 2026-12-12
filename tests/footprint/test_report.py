@@ -200,6 +200,75 @@ def test_cold_lens_finds_candidate_and_skips_decided(tmp_path: Path) -> None:
     assert "cli:demo.beta" in [row["id"] for row in decisions["rows"]]
 
 
+def test_request_moves_measured_from_out_of_the_overlay() -> None:
+    overlay = {
+        "schema": "sase.footprint.overlay/1",
+        "features": {
+            "cli:demo*": {"protected": "safety", "why": "seed"},
+            "cli:demo.alpha": {"measured_from": "2026-10-20", "why": "fixed"},
+            "cli:demo.beta": {
+                "keep": "other",
+                "measured_from": "2026-10-21",
+                "why": "both",
+            },
+        },
+        "retire_with": [["cli:demo.alpha", "cli:demo.beta"]],
+    }
+    before = json.dumps(overlay)
+    for request in (
+        build_report_request(overlay=overlay, today=TODAY),
+        build_card_request(target="cli:demo.alpha", overlay=overlay, today=TODAY),
+    ):
+        assert request["measured_from"] == {
+            "cli:demo.alpha": "2026-10-20",
+            "cli:demo.beta": "2026-10-21",
+        }
+        # An entry with only a day must not hide the wider glob's class.
+        assert request["overlay"]["features"] == {
+            "cli:demo*": {"protected": "safety", "why": "seed"},
+            "cli:demo.beta": {"keep": "other", "why": "both"},
+        }
+        assert request["overlay"]["retire_with"] == overlay["retire_with"]
+    assert json.dumps(overlay) == before
+
+    curated = build_report_request(today=TODAY)
+    assert {"tui:copy.*", "tui:gate.*"} <= curated["measured_from"].keys()
+    assert "measured_from" not in json.dumps(curated["overlay"])
+
+
+def test_measured_from_restarts_the_review_clock(tmp_path: Path) -> None:
+    store = _ledger(tmp_path)
+
+    def query(day: str) -> tuple[list[str], dict[str, Any], dict[str, Any]]:
+        overlay = {
+            **_OVERLAY,
+            "features": {"cli:demo.b*": {"measured_from": day, "why": "fixed"}},
+        }
+        cold = fetch_report(
+            build_report_request(
+                lens="cold", store_path=store, today=TODAY, overlay=overlay
+            )
+        )
+        card = fetch_card(
+            build_card_request(
+                target="cli:demo.beta", store_path=store, today=TODAY, overlay=overlay
+            )
+        )
+        return [row["id"] for row in cold["rows"]], card, cold["header"]
+
+    candidates, card, header = query("2026-10-20")
+    assert "cli:demo.beta" not in candidates
+    assert card["row"]["state"] == "too_new"
+    assert "counts from 2026-10-20, when its recording was fixed" in evidence_sentence(
+        card, header
+    )
+
+    # Once the fix has aged past the gate, the entry has no effect.
+    candidates, card, _header = query(OLD_DAY)
+    assert "cli:demo.beta" in candidates
+    assert card["row"]["state"] == "no_recorded_use"
+
+
 def test_evidence_states_cover_fixture(tmp_path: Path) -> None:
     report = _report(tmp_path, "hot")
     by_id = {row["id"]: row for row in report["rows"]}
@@ -310,6 +379,74 @@ def test_evidence_sentence_states_its_denominator() -> None:
         header,
     )
     assert "incomplete" in qualified and "Decision: keep (agent_facing)" in qualified
+
+
+def test_evidence_sentence_explains_why_non_use_is_not_evidence() -> None:
+    header = {
+        "actor": "agents",
+        "window_start": "2026-10-28",
+        "gate_active_days": 46,
+        "gate_required_days": 30,
+        "observed_active_days": {"cli": 46, "tui": 46, "skill": 7, "config": 46},
+    }
+    tui = {"id": "tui:tasks", "ns": "tui"}
+    fixed = {**tui, "measured_from": "2026-12-13"}
+    setting = {"id": "config:ace.x", "ns": "config", "kind": "config"}
+    cases: list[tuple[dict[str, Any], str]] = [
+        (
+            {
+                "id": "auto:axe.hourly.fold",
+                "ns": "auto",
+                "kind": "auto",
+                "parent": "auto:axe.hourly",
+                "state": "not_measured",
+            },
+            "Not measured: scheduler jobs have no run counter, so auto:axe.hourly.fold"
+            " cannot be a candidate. Its routine auto:axe.hourly is measured.",
+        ),
+        (
+            {**setting, "state": "not_measured", "uses": {"human": 0, "agent": 0}},
+            "Not measured: config:ace.x has no recorded override, but its default may"
+            " still be in use, so it cannot be a candidate.",
+        ),
+        (
+            {**setting, "state": "not_measured", "uses": {"human": 3, "agent": 0}},
+            "Not measured: config:ace.x has an override, but overrides never count as"
+            " use by agents.",
+        ),
+        (
+            {**fixed, "state": "too_new"},
+            "Too new for review: tui:tasks counts from 2026-12-13, when its recording"
+            " was fixed. Earlier use may be missing.",
+        ),
+        (
+            {**fixed, "state": "no_recorded_use"},
+            "No recorded use by agents across 46 observed active days. Recording was"
+            " fixed on 2026-12-13, so earlier use may be missing.",
+        ),
+        (
+            {**tui, "measured_from": "2026-10-28", "state": "no_recorded_use"},
+            "No recorded use by agents across 46 observed active days.",
+        ),
+        # The reason names the gate that is unmet, on the feature's own surface.
+        (
+            {**tui, "state": "too_new"},
+            "Too new for review (tui:tasks): needs more days in the catalog.",
+        ),
+        (
+            {"id": "skill:x", "ns": "skill", "state": "too_new"},
+            "Too new for review (skill:x): needs 30 active days (7 so far).",
+        ),
+    ]
+    for row, sentence in cases:
+        assert evidence_sentence(row, header) == sentence
+
+    # A feature catalogued after the fix waits on the catalog, not the fix.
+    card = {"row": {**fixed, "state": "too_new"}, "first_in_catalog": "2026-12-20"}
+    assert evidence_sentence(card, header) == (
+        "Too new for review (tui:tasks in catalog since 2026-12-20):"
+        " needs more days in the catalog."
+    )
 
 
 def test_decide_round_trips_through_facade(tmp_path: Path) -> None:

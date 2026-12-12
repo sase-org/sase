@@ -100,6 +100,31 @@ def _overlay_payload(path: Path | None = None) -> dict[str, Any]:
     }
 
 
+def _overlay_fields(overlay: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Return the request's ``overlay`` and ``measured_from`` fields.
+
+    The overlay file records ``measured_from`` next to its ``why``, but the
+    core takes the days as a request field and rejects them in the overlay. An
+    entry that held nothing else is dropped, so it cannot hide the
+    ``protected`` or ``keep`` class of a wider glob.
+    """
+    payload = dict(overlay) if overlay is not None else _overlay_payload()
+    features: dict[str, Any] = {}
+    measured_from: dict[str, str] = {}
+    for key, entry in (payload.get("features") or {}).items():
+        if "measured_from" not in entry:
+            features[key] = entry
+            continue
+        rest = dict(entry)
+        measured_from[key] = rest.pop("measured_from")
+        if rest.keys() - {"why"}:
+            features[key] = rest
+    return {
+        "overlay": {**payload, "features": features},
+        "measured_from": measured_from,
+    }
+
+
 def build_report_request(
     *,
     lens: str = "map",
@@ -119,7 +144,7 @@ def build_report_request(
         "today": today or date.today().isoformat(),
         "lens": lens,
         "actor": actor,
-        "overlay": dict(overlay) if overlay is not None else _overlay_payload(),
+        **_overlay_fields(overlay),
         "min_catalog_days": settings["min_catalog_days"],
         "min_active_days": settings["min_active_days"],
         "calibration_days": settings["calibration_days"],
@@ -152,7 +177,7 @@ def build_card_request(
         "today": today or date.today().isoformat(),
         "actor": actor,
         "lens": "map",
-        "overlay": dict(overlay) if overlay is not None else _overlay_payload(),
+        **_overlay_fields(overlay),
         "min_catalog_days": settings["min_catalog_days"],
         "min_active_days": settings["min_active_days"],
         "calibration_days": settings["calibration_days"],

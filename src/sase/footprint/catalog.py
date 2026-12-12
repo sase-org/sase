@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.resources
 import json
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -92,13 +93,19 @@ def load_catalog(path: Path | None = None) -> tuple[_CatalogHeader, list[Catalog
 
 
 def load_overlay(path: Path | None = None) -> Overlay:
-    """Load the curated overlay."""
+    """Load the curated overlay, with YAML dates as ``YYYY-MM-DD`` text."""
     target = path if path is not None else _overlay_path()
     raw = yaml.safe_load(target.read_text(encoding="utf-8")) or {}
     schema = str(raw.get("schema", ""))
     if schema != OVERLAY_SCHEMA:
         raise ValueError(f"unexpected overlay schema {schema!r}")
-    features = {str(k): dict(v) for k, v in (raw.get("features") or {}).items()}
+    features = {
+        str(key): {
+            str(field): value.isoformat() if isinstance(value, date) else value
+            for field, value in entry.items()
+        }
+        for key, entry in (raw.get("features") or {}).items()
+    }
     retire_with = tuple(
         tuple(str(item) for item in group) for group in (raw.get("retire_with") or [])
     )

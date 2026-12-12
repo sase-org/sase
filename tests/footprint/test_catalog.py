@@ -8,6 +8,7 @@ import json
 import subprocess
 import sys
 from dataclasses import fields as dataclass_fields
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +17,9 @@ import yaml
 
 from sase.footprint import catalog_gen, ids
 from sase.footprint._catalog_gen_commands import _flatten_mode_keys, gen_tui
+from sase.footprint._catalog_gen_content import _iter_modal_classes
 from sase.footprint._catalog_gen_shared import load_bundled_config, package_resource
+from sase.footprint.carrying_cost import carrying_cost_enrichment
 from sase.footprint.catalog import load_catalog, load_overlay
 
 
@@ -187,6 +190,55 @@ def test_every_view_and_modal_has_an_id(
     modals = [fid for fid in by_id if fid.startswith("view:modal.")]
     assert len(modals) >= 100
     assert "view:modal.add_macro" in by_id
+    # Its base class sorts after it, and the pager lives outside ``ace/tui``.
+    assert "view:modal.confirm_action" in by_id
+    assert "view:modal.pager" in by_id
+    # Base classes that nothing opens.
+    for base in (
+        "ConfigEditModalBase",
+        "DurationChoiceModal",
+        "PropertyPickerModal",
+        "WaitModalCompletionScreen",
+    ):
+        assert ids.modal_id(base) not in by_id
+
+
+def test_modal_scan_resolves_late_bases_and_skips_unopened_ones(
+    tmp_path: Path,
+) -> None:
+    package = tmp_path / "sase"
+    tui, pager = package / "ace" / "tui", package / "pager"
+    tui.mkdir(parents=True)
+    pager.mkdir()
+    (tui / "a_leaf.py").write_text(
+        "class LeafModal(MiddleModal):\n    pass\n"
+        "class OpenedChildModal(OpenedBaseModal[str]):\n    pass\n"
+        "class NotADialog(Widget):\n    pass\n"
+    )
+    (tui / "m_middle.py").write_text("class MiddleModal(base.RootModal):\n    pass\n")
+    (tui / "z_root.py").write_text(
+        '"""A mention of MiddleModal() in prose opens nothing."""\n'
+        "class RootModal(ModalScreen[str | None]):\n    pass\n"
+        "class OpenedBaseModal(ModalScreen[str]):\n    pass\n"
+        "class UnopenedLeafModal(ModalScreen[str]):\n    pass\n"
+        "def show(app):\n    app.push_screen(OpenedBaseModal[str]())\n"
+    )
+    (pager / "screen.py").write_text("class PagerScreen(Screen[None]):\n    pass\n")
+
+    assert _iter_modal_classes(package, [tui, pager]) == [
+        ("LeafModal", "sase/ace/tui/a_leaf.py:LeafModal"),
+        ("OpenedBaseModal", "sase/ace/tui/z_root.py:OpenedBaseModal"),
+        ("OpenedChildModal", "sase/ace/tui/a_leaf.py:OpenedChildModal"),
+        ("PagerScreen", "sase/pager/screen.py:PagerScreen"),
+        # Dead code, but a real candidate rather than a base class.
+        ("UnopenedLeafModal", "sase/ace/tui/z_root.py:UnopenedLeafModal"),
+    ]
+
+
+def test_modal_sources_have_a_carrying_cost() -> None:
+    """Cold sorts by handler LOC, so every dialog's ``src`` must resolve."""
+    modals = [entry for entry in load_catalog()[1] if entry.kind == "modal"]
+    assert carrying_cost_enrichment(modals).keys() == {entry.id for entry in modals}
 
 
 def test_every_macro_and_skill_has_an_id(
@@ -324,6 +376,32 @@ def test_every_overlay_key_matches_the_catalog(
     for group in overlay.retire_with:
         for fid in group:
             assert fid in by_id, fid
+
+
+def test_every_measured_from_entry_has_a_day_and_a_reason() -> None:
+    marked = {
+        key: entry
+        for key, entry in load_overlay().features.items()
+        if "measured_from" in entry
+    }
+    for key, entry in marked.items():
+        day = entry["measured_from"]
+        assert date.fromisoformat(day).isoformat() == day, key
+        assert entry.get("why"), key
+
+
+def test_overlay_dates_load_as_text(tmp_path: Path) -> None:
+    path = tmp_path / "overlay.yml"
+    path.write_text(
+        f"schema: {ids.OVERLAY_SCHEMA}\n"
+        "features:\n"
+        "  tui:gate.*:\n"
+        "    measured_from: 2026-12-13\n"
+        "    why: fixed\n"
+    )
+    assert load_overlay(path).features == {
+        "tui:gate.*": {"measured_from": "2026-12-13", "why": "fixed"}
+    }
 
 
 def test_overlay_seed_protects_rare_surfaces() -> None:

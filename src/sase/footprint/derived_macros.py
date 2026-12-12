@@ -35,7 +35,7 @@ def extract_macro_rows(
         if day is None:
             continue
         feature_id = _macro_id(name, catalog_ids)
-        actor = "agent" if bool(raw.get("has_parent")) else "human"
+        actor = _launch_actor(raw)
         n = raw.get("n", 1)
         counts[(day, feature_id, actor)] += int(n) if isinstance(n, int) else 1
 
@@ -65,6 +65,17 @@ def _load_payload(
     from sase.stats.query import query_macro_usage
 
     return query_macro_usage(index_path=index_path)
+
+
+def _launch_actor(raw: Mapping[str, Any]) -> str:
+    """Classify who launched the agent behind one macro row.
+
+    A host-built prompt that no agent launched is automation. Rows indexed
+    before the core recorded ``prompt_origin`` have none and stay ``human``.
+    """
+    if raw.get("has_parent"):
+        return "agent"
+    return "automation" if raw.get("prompt_origin") == "generated" else "human"
 
 
 def _macro_id(name: str, catalog_ids: set[str]) -> str:

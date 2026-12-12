@@ -404,6 +404,8 @@ def evidence_sentence(card_or_row: dict[str, Any], header: dict[str, Any]) -> st
         if bool(row.get("coverage_incomplete", False))
         else ""
     )
+    if state != "too_new":
+        qualifier = _recording_fixed_note(row, header) + qualifier
     decision_suffix = _decision_suffix(row)
     if state == "used":
         days = int(row.get("days_used", 0) or 0)
@@ -426,20 +428,11 @@ def evidence_sentence(card_or_row: dict[str, Any], header: dict[str, Any]) -> st
             f"{qualifier}{decision_suffix}"
         )
     if state == "too_new":
-        since = _catalog_since(card_or_row, row)
-        required = int(header.get("gate_required_days", 30) or 0)
-        active = int(header.get("gate_active_days", 0) or 0)
-        return (
-            f"Too new for review ({feature_id} in catalog since {since}):"
-            f" needs {required} active days ({active} so far)."
-            f"{qualifier}{decision_suffix}"
-        )
+        sentence = _too_new_sentence(card_or_row, row, header, observed)
+        return f"{sentence}{qualifier}{decision_suffix}"
     if state == "not_measured":
-        return (
-            f"Not measured: the {surface} surface has no measured day"
-            f" in the window, so {feature_id} cannot be a candidate."
-            f"{decision_suffix}"
-        )
+        sentence = _not_measured_sentence(row, surface, actor_phrase)
+        return f"{sentence}{decision_suffix}"
     if state == "retired":
         return (
             f"Retired: {feature_id} is not in the latest catalog revision."
@@ -449,6 +442,69 @@ def evidence_sentence(card_or_row: dict[str, Any], header: dict[str, Any]) -> st
         f"No evidence for {feature_id} across {denominator}."
         f"{qualifier}{decision_suffix}"
     )
+
+
+def _too_new_sentence(
+    card_or_row: dict[str, Any],
+    row: dict[str, Any],
+    header: dict[str, Any],
+    observed: int,
+) -> str:
+    """Return why a feature cannot be judged yet, naming the unmet gate."""
+    feature_id = str(row.get("id", ""))
+    since = card_or_row.get("first_in_catalog", row.get("first_in_catalog"))
+    fixed = row.get("measured_from")
+    required = int(header.get("gate_required_days", 30) or 0)
+    # The header gate is the best of the live surfaces, but a feature is gated on
+    # its own surface.
+    active = min(int(header.get("gate_active_days", 0) or 0), observed)
+    needs_active = active < required
+    needs = f"needs {required} active days ({active} so far)"
+    if fixed and (not since or str(fixed) > str(since)):
+        sentence = (
+            f"Too new for review: {feature_id} counts from {fixed}, when its"
+            " recording was fixed. Earlier use may be missing."
+        )
+        return f"{sentence} It also {needs}." if needs_active else sentence
+    subject = f"{feature_id} in catalog since {since}" if since else feature_id
+    reason = needs if needs_active else "needs more days in the catalog"
+    return f"Too new for review ({subject}): {reason}."
+
+
+def _not_measured_sentence(row: dict[str, Any], surface: str, actor_phrase: str) -> str:
+    """Return why a feature's lack of recorded use is not evidence."""
+    feature_id = str(row.get("id", ""))
+    kind = row.get("kind")
+    parent = row.get("parent")
+    if kind == "auto" and parent:
+        return (
+            f"Not measured: scheduler jobs have no run counter, so {feature_id}"
+            f" cannot be a candidate. Its routine {parent} is measured."
+        )
+    if kind == "config":
+        uses = row.get("uses")
+        if isinstance(uses, dict) and any(uses.values()):
+            return (
+                f"Not measured: {feature_id} has an override, but overrides"
+                f" never count as use {actor_phrase}."
+            )
+        return (
+            f"Not measured: {feature_id} has no recorded override, but its"
+            " default may still be in use, so it cannot be a candidate."
+        )
+    return (
+        f"Not measured: the {surface} surface has no measured day"
+        f" in the window, so {feature_id} cannot be a candidate."
+    )
+
+
+def _recording_fixed_note(row: dict[str, Any], header: dict[str, Any]) -> str:
+    """Return a caveat when part of the window predates a recording fix."""
+    fixed = row.get("measured_from")
+    start = header.get("window_start")
+    if not fixed or not start or str(fixed) <= str(start):
+        return ""
+    return f" Recording was fixed on {fixed}, so earlier use may be missing."
 
 
 def _actor_phrase(actor: str) -> str:
@@ -472,14 +528,6 @@ def _observed_days(header: dict[str, Any], surface: str) -> int:
         except (TypeError, ValueError):
             return 0
     return 0
-
-
-def _catalog_since(card_or_row: dict[str, Any], row: dict[str, Any]) -> str:
-    for key in ("first_in_catalog",):
-        value = card_or_row.get(key, row.get(key))
-        if isinstance(value, str) and value:
-            return value
-    return "recently"
 
 
 def _decision_suffix(row: dict[str, Any]) -> str:

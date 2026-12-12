@@ -120,8 +120,9 @@ The lenses are:
   (or snooze expired), hottest carrying cost first.
 - `fading`: used before the last `fading_days`, nothing since.
 - `agent-only`: used by agents, never by you.
-- `dead-paths`: bound TUI keys never reached via `key`, and zero-use options whose
-  command was used.
+- `dead-paths`: bound TUI keys never pressed, though the feature was used another way
+  such as the palette, and zero-use options whose command was used. Pressing a key
+  inside a prefix mode counts as pressing it.
 - `friction`: `(usage_error + help) / total ≥ 0.25` with at least 3 hits.
 - `hot`: top 50 by days used, with CLI time spent.
 - `coverage`: measured and active days per surface family, plus torn, dropped, and
@@ -135,8 +136,13 @@ Each feature is in exactly one evidence state:
 - `rare_by_design`: zero use but overlay-protected (recovery, safety, bootstrap, or
   infra): shown with a lock-like glyph, never a candidate.
 - `too_new`: the gate is not met (under 60 days in the catalog or under 30 observed
-  active days, excluding a 3-day calibration window).
-- `not_measured`: the feature's surface family has no measured day in the window.
+  active days, excluding a 3-day calibration window). When recording for a feature was
+  broken and then fixed, its 60 days restart on the day of the fix, because earlier use
+  may be missing.
+- `not_measured`: a lack of recorded use says nothing about this feature, so it is never
+  a candidate. Either its surface family has no measured day in the window, or its use
+  cannot be seen: a scheduler job has no run counter (its routine does), and a setting
+  you never override may still be in use through its default.
 - `retired`: no longer in the latest catalog revision.
 
 The candidate gate needs at least 60 days in the catalog and 30 observed active days on
@@ -146,10 +152,28 @@ torn days in the window). A zero is neutral grey, never red; red is reserved for
 collector faults. Every evidence sentence states its denominator, for example "No
 recorded use by you across 41 observed active days."
 
+The sentence also says why a feature cannot be judged yet, for example "Too new for
+review: tui:tasks counts from 2026-12-13, when its recording was fixed."
+
 Record review decisions with
 `sase footprint decide <id> {keep,later,cut,clear} [-r/--reason]` (reasons:
 `rare_by_design`, `safety`, `agent_facing`, `api_contract`, `other`). A decision is
 metadata on top of the evidence state; `later` snoozes 30 days and then re-enters Cold.
+
+## What counts as you
+
+`-a you` counts `human` records: anything you start from a terminal, in the TUI, or from
+an editor or chat client. A few cases are less obvious:
+
+- **Commands the TUI runs for you in your terminal count as yours**, such as a `sudo`
+  prompt or `sase bead work`. So does a TUI restart. You started them.
+- **Macros count for whoever launched the agent.** Macros in a prompt that an agent
+  launched count as `agent`. Macros in a prompt that SASE generated, with no agent
+  behind it, count as `automation`. All others count as yours, including launches
+  recorded before SASE tracked where a prompt came from.
+- **Setting overrides always count as yours.**
+
+Who used a feature never affects the Cold lens: use by anyone keeps a feature off it.
 
 ## Reviewing in the TUI
 
