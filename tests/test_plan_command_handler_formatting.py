@@ -181,7 +181,7 @@ def test_link_inlet_publication_that_breaks_the_archive_restores_the_scratch(
         _corrupting_publish,
     )
     monkeypatch.setattr(
-        "sase.main.plan_propose_handler._derive_links_for_archived_plan",
+        "sase.main._plan_propose_archive._derive_links_for_archived_plan",
         lambda *_args, **_kwargs: None,
     )
 
@@ -221,7 +221,7 @@ def test_link_inlet_publication_failure_restores_the_scratch(
         _failing_publish,
     )
     monkeypatch.setattr(
-        "sase.main.plan_propose_handler._derive_links_for_archived_plan",
+        "sase.main._plan_propose_archive._derive_links_for_archived_plan",
         lambda *_args, **_kwargs: None,
     )
 
@@ -257,7 +257,7 @@ def test_link_inlet_store_error_restores_the_scratch(
         _broken_store_publish,
     )
     monkeypatch.setattr(
-        "sase.main.plan_propose_handler._derive_links_for_archived_plan",
+        "sase.main._plan_propose_archive._derive_links_for_archived_plan",
         lambda *_args, **_kwargs: None,
     )
 

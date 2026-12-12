@@ -67,7 +67,7 @@ def test_proposal_stages_after_reserving_before_archive(
             side_effect=lambda raw: raw,
         ),
         patch(
-            "sase.main.plan_propose_handler._derive_links_for_archived_plan"
+            "sase.main._plan_propose_archive._derive_links_for_archived_plan"
         ) as derive_links,
     ):
         with pytest.raises(SystemExit) as staged_exit:
@@ -125,7 +125,7 @@ def test_accepted_declaration_refuses_before_plan_mutations(
             "sase.agent._staged_handoff_admission._has_accepted_current_final_submission",
             return_value=True,
         ),
-        patch("sase.main.plan_propose_handler._validate_plan_text") as validate,
+        patch("sase.main.plan_propose_handler.validate_plan_text") as validate,
         pytest.raises(SystemExit) as exc_info,
     ):
         plan_command_handler.handle_plan_propose_command(str(plan_file))
@@ -149,7 +149,7 @@ def test_existing_handoff_refuses_before_plan_mutations(
     )
 
     with (
-        patch("sase.main.plan_propose_handler._validate_plan_text") as validate,
+        patch("sase.main.plan_propose_handler.validate_plan_text") as validate,
         pytest.raises(SystemExit) as exc_info,
     ):
         plan_command_handler.handle_plan_propose_command(str(plan_file))
