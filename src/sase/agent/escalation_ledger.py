@@ -429,24 +429,6 @@ def apply_incident_event(
         return dict(result)
 
 
-def launched_incident_for_session(session_id: str) -> dict[str, Any] | None:
-    """Return the launched session-boundary incident for *session_id*, if any."""
-    wanted = session_id.strip()
-    if not wanted:
-        return None
-    with file_lock(_lock_path()):
-        for item in _read_ledger_unlocked()["incidents"]:
-            key = item.get("episode_key")
-            if (
-                isinstance(key, dict)
-                and key.get("kind") == "session_boundary"
-                and str(key.get("session_id") or "").strip() == wanted
-                and item.get("state") == "launched"
-            ):
-                return dict(item)
-    return None
-
-
 def stamp_event(event: dict[str, Any]) -> dict[str, Any]:
     """Return *event* with ``at`` filled when missing."""
     if not event.get("at"):
@@ -564,7 +546,6 @@ __all__ = [
     "list_incidents",
     "list_duplicate_launch_replays",
     "launch_incident",
-    "launched_incident_for_session",
     "list_active_boundary_incidents",
     "mark_boundary_published",
     "publishing_claim_for",

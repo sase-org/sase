@@ -353,6 +353,44 @@ def _adopt_pipe(
 
     staged_id = str(staged_record.get("staged_id") or "")
     origin = continuation.state.current_artifacts_dir
+
+    def _launched_successor_after_error() -> StagedAdoptionOutcome | None:
+        successor_record = read_staged_successor(origin, staged_id=staged_id)
+        if successor_record is None:
+            return None
+        child = successor_record.get("successor")
+        if not isinstance(child, Mapping):
+            return None
+        child_dir = str(child.get("artifacts_dir") or "")
+        delivered = successor_record.get("delivery_state") in {
+            "created",
+            "submitted",
+            "started",
+            "terminal",
+        }
+        in_successor = bool(
+            child_dir and str(continuation.state.current_artifacts_dir) == child_dir
+        )
+        if not delivered and not in_successor:
+            return None
+        from sase.agent.escalation_adopt import persist_pipe_escalation_launch
+
+        persist_pipe_escalation_launch(
+            payload,
+            successor_dir=child_dir,
+            successor_name=str(child.get("agent_name") or ""),
+            launch_identity=str(child.get("launch_identity") or ""),
+            staged_id=staged_id,
+        )
+        return StagedAdoptionOutcome(
+            outcome=None,
+            custodian=child_dir or continuation.state.current_artifacts_dir,
+            refs={
+                "successor_launch_identity": child.get("launch_identity"),
+                "successor_prompt_ref": child.get("prompt_ref"),
+            },
+        )
+
     if read_escalation_fallback(origin, staged_id) or escalation_incident_failed(
         payload
     ):
@@ -386,6 +424,9 @@ def _adopt_pipe(
     except Exception as exc:  # noqa: BLE001 - escalation pipes fail-open.
         if not isinstance(payload.get("escalation"), Mapping):
             raise
+        launched = _launched_successor_after_error()
+        if launched is not None:
+            return launched
         return _escalation_fallback(staged_record, str(exc))
 
 

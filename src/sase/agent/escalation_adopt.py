@@ -276,7 +276,7 @@ def _publish_staged_fallback(
         "escalation_failed": reason,
     }
     if isinstance(gate, str) and gate.strip():
-        refs["successor_artifacts_dir"] = gate
+        refs["gate_artifacts_dir"] = gate
     return StagedAdoptionOutcome(
         outcome=result.outcome,
         custodian=gate or origin,

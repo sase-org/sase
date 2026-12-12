@@ -91,6 +91,31 @@ def _successor_destination_observation(
     return "dead", pid, None
 
 
+def _persist_escalation_delivery(
+    origin: Path,
+    staged_id: str,
+    successor: dict[str, Any],
+) -> None:
+    """Persist escalation lineage whenever detached delivery owns a child."""
+    from sase.agent.staged_handoff import read_staged_handoff
+
+    staged = read_staged_handoff(str(origin))
+    if not isinstance(staged, dict) or staged.get("staged_id") != staged_id:
+        return
+    payload = staged.get("payload")
+    if not isinstance(payload, dict) or not isinstance(payload.get("escalation"), dict):
+        return
+    from sase.agent.escalation_adopt import persist_pipe_escalation_launch
+
+    persist_pipe_escalation_launch(
+        payload,
+        successor_dir=str(successor["artifacts_dir"]),
+        successor_name=str(successor["agent_name"]),
+        launch_identity=str(successor["launch_identity"]),
+        staged_id=staged_id,
+    )
+
+
 def _successor_workspace_transfer_from_pid(
     origin: Path,
     source_meta: dict[str, Any],
@@ -200,18 +225,21 @@ def deliver_staged_successor_detached(
         artifacts_dir = successor["artifacts_dir"]
         observed, pid, reason = _successor_destination_observation(record)
         if observed == "terminal":
+            _persist_escalation_delivery(origin, staged_id, successor)
             if record["delivery_state"] != "terminal":
                 update_staged_successor_locked(
                     str(origin), staged_id, delivery_state="terminal"
                 )
             return SuccessorDeliveryResult("terminal", agent_name, artifacts_dir)
         if observed == "live":
+            _persist_escalation_delivery(origin, staged_id, successor)
             return SuccessorDeliveryResult("owned", agent_name, artifacts_dir, pid=pid)
         if observed == "unknown":
             return SuccessorDeliveryResult(
                 "held", agent_name, artifacts_dir, reason=reason
             )
         if record["delivery_state"] in {"submitted", "started"}:
+            _persist_escalation_delivery(origin, staged_id, successor)
             return SuccessorDeliveryResult(
                 "held",
                 agent_name,
@@ -519,6 +547,7 @@ def deliver_staged_successor_detached(
             delivery_state="submitted",
             updates={"launch_pid": int(spawn_result.pid)},
         )
+        _persist_escalation_delivery(origin, staged_id, successor)
         return SuccessorDeliveryResult(
             "submitted",
             agent_name,

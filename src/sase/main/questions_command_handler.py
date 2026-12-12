@@ -129,5 +129,12 @@ def _handle_questions_after_guard(
     except StagedHandoffError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         sys.exit(1)
+    if boundary.forward_incident_id:
+        from sase.agent.escalation_stage import forward_escalation_incident
+
+        forward_escalation_incident(
+            boundary.forward_incident_id,
+            category=boundary.forward_category,
+        )
     print(boundary.message)
     sys.exit(0)

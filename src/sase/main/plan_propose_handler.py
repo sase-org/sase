@@ -705,6 +705,17 @@ def _handle_plan_propose_after_guard(
         print(f"Error: {exc}", file=sys.stderr)
         sys.exit(1)
 
+    # Forwarding is recorded only after the plan's human-facing handoff is
+    # durable. An auto-approved plan stays in the lineage chain and resolves
+    # when that chain finishes instead.
+    if not auto_applies and plan_decision.forward_incident_id:
+        from sase.agent.escalation_stage import forward_escalation_incident
+
+        forward_escalation_incident(
+            plan_decision.forward_incident_id,
+            category=plan_decision.forward_category,
+        )
+
     # Pulse a file at a path the TUI inotify watcher and surface-token probe
     # both see. The marker write deeper in the artifact tree does not reliably
     # wake Agents-tab refreshes, especially for sharded ace-run layouts.

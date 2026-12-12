@@ -74,7 +74,7 @@ def _patch_voluntary(
     )
     monkeypatch.setattr(
         "sase.agent.escalation_voluntary.asker_rank_fields",
-        lambda _artifacts_dir: {
+        lambda _artifacts_dir, *_args, **_kwargs: {
             "rung": "@medium",
             "resolved_concrete": "claude/sonnet@high",
             "requested_alias": "@medium",
@@ -305,7 +305,7 @@ def test_voluntary_bypasses_pinned_exemption(tmp_path: Any, monkeypatch: Any) ->
     )
     monkeypatch.setattr(
         "sase.agent.escalation_voluntary.asker_rank_fields",
-        lambda _artifacts_dir: {"rung": "@medium"},
+        lambda _artifacts_dir, *_args, **_kwargs: {"rung": "@medium"},
     )
     monkeypatch.setattr(
         "sase.agent.escalation_voluntary.gather_escalation_facts",

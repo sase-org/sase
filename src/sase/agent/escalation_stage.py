@@ -15,7 +15,6 @@ from sase.agent.escalation_ledger import (
     episode_key_for,
     incident_by_id,
     incident_for_episode,
-    launched_incident_for_session,
     session_incident_count,
     stamp_event,
 )
@@ -61,6 +60,8 @@ class StagedBoundary:
 
     record: dict[str, Any]
     message: str
+    forward_incident_id: str | None = None
+    forward_category: str | None = None
 
 
 def _read_meta(artifacts_dir: str) -> dict[str, Any]:
@@ -96,18 +97,47 @@ def _optional_text(value: object) -> str | None:
     return None
 
 
-def asker_rank_fields(artifacts_dir: str) -> dict[str, Any]:
-    """Return rank facts and the policy digest for the asking agent."""
-    empty: dict[str, Any] = {
+def asker_rank_fields(
+    artifacts_dir: str,
+    trigger: str = "question",
+    *,
+    facts: EscalationFacts | None = None,
+    decision: Mapping[str, Any] | None = None,
+    incidents_used: int | None = None,
+) -> dict[str, Any]:
+    """Return the exact policy inputs and decision recorded for a human gate."""
+    fallback: dict[str, Any] = {
         "rung": None,
         "resolved_concrete": None,
         "requested_alias": None,
         "alias_trail": [],
         "policy_digest": None,
         "pinned_exempt": False,
+        "trigger": trigger,
+        "budget_used": max(0, incidents_used or 0),
+        "pipe_depth": 0,
     }
     try:
-        facts: EscalationFacts = gather_escalation_facts(artifacts_dir)
+        facts = facts or gather_escalation_facts(
+            artifacts_dir, incidents_used=incidents_used or 0
+        )
+    except Exception:  # noqa: BLE001 - rank is additive; staging still proceeds.
+        return fallback
+    policy_budget = facts.policy.get("incidents_used", 0)
+    policy_depth = facts.policy.get("pipe_depth", 0)
+    fallback["budget_used"] = policy_budget if type(policy_budget) is int else 0
+    fallback["pipe_depth"] = policy_depth if type(policy_depth) is int else 0
+    try:
+        decision = (
+            dict(decision)
+            if decision is not None
+            else escalation_decision(
+                facts.decision_request(trigger)  # type: ignore[arg-type]
+            )
+        )
+    except Exception:  # noqa: BLE001 - caller still stages the human boundary.
+        decision = {}
+    try:
         request: CapabilityRankRequest = {
             "schema_version": capability_rung_wire_schema_version(),
             "ladder": list(facts.policy.get("ladder") or []),
@@ -119,9 +149,10 @@ def asker_rank_fields(artifacts_dir: str) -> dict[str, Any]:
             "top_models": list(facts.policy.get("top_models") or []),
         }
         rank = capability_rank(request)
-        decision = escalation_decision(facts.decision_request("question"))
     except Exception:  # noqa: BLE001 - rank is additive; staging still proceeds.
-        return empty
+        rank = {}
+    budget_used = facts.policy.get("incidents_used", 0)
+    pipe_depth = facts.policy.get("pipe_depth", 0)
     return {
         "rung": rank.get("rung"),
         "resolved_concrete": rank.get("resolved_concrete")
@@ -130,16 +161,29 @@ def asker_rank_fields(artifacts_dir: str) -> dict[str, Any]:
         "alias_trail": list(decision.get("alias_trail") or []),
         "policy_digest": decision.get("policy_digest"),
         "pinned_exempt": bool(decision.get("pinned_exempt")),
+        "trigger": trigger,
+        "budget_used": budget_used if type(budget_used) is int else 0,
+        "pipe_depth": pipe_depth if type(pipe_depth) is int else 0,
+        "decision": decision.get("verdict"),
+        "decision_reason": decision.get("reason"),
+        "decision_from_rung": decision.get("from_rung"),
+        "decision_to_rung": decision.get("to_rung"),
+        "provider_switched": bool(decision.get("provider_switched")),
     }
 
 
 def _questions_extra_payload(
     *,
     artifacts_dir: str,
+    asker_rank: Mapping[str, Any] | None = None,
     escalation_unavailable: str | None = None,
     forward_category: str | None = None,
 ) -> dict[str, Any]:
-    extra: dict[str, Any] = {"asker_rank": asker_rank_fields(artifacts_dir)}
+    extra: dict[str, Any] = {
+        "asker_rank": dict(asker_rank)
+        if asker_rank is not None
+        else asker_rank_fields(artifacts_dir)
+    }
     if escalation_unavailable:
         extra["escalation_unavailable"] = escalation_unavailable
     if forward_category:
@@ -151,6 +195,7 @@ def _questions_record(
     questions: Sequence[Mapping[str, Any]],
     *,
     artifacts_dir: str,
+    asker_rank: Mapping[str, Any] | None = None,
     staged_id: str | None = None,
     escalation_unavailable: str | None = None,
     forward_category: str | None = None,
@@ -159,6 +204,7 @@ def _questions_record(
         questions=list(questions),
         extra_payload=_questions_extra_payload(
             artifacts_dir=artifacts_dir,
+            asker_rank=asker_rank,
             escalation_unavailable=escalation_unavailable,
             forward_category=forward_category,
         ),
@@ -206,6 +252,16 @@ def _reuse_reserved_pipe(
         raw = payload.get("questions_json")
         if isinstance(raw, list):
             stored_questions = [item for item in raw if isinstance(item, dict)]
+    stored_rank = (
+        payload.get("asker_rank")
+        if isinstance(payload, Mapping)
+        and isinstance(payload.get("asker_rank"), Mapping)
+        else None
+    )
+    raw_pipe_depth = payload.get("pipe_depth") if isinstance(payload, Mapping) else None
+    pipe_depth = (
+        raw_pipe_depth if type(raw_pipe_depth) is int and raw_pipe_depth >= 0 else 0
+    )
     prompt = build_escalation_successor_prompt(
         trigger=str(incident.get("trigger") or "question"),
         to_rung=to_rung,
@@ -215,7 +271,7 @@ def _reuse_reserved_pipe(
     record = _pipe_record(
         prompt=prompt,
         model=concrete,
-        pipe_depth=0,
+        pipe_depth=pipe_depth,
         escalation={
             "incident_id": incident.get("incident_id"),
             "trigger": incident.get("trigger") or "question",
@@ -225,7 +281,9 @@ def _reuse_reserved_pipe(
             "predecessor": incident.get("predecessor"),
             "payload": {
                 "questions": list(stored_questions),
-                "asker_rank": asker_rank_fields(artifacts_dir),
+                "asker_rank": dict(stored_rank)
+                if stored_rank is not None
+                else asker_rank_fields(artifacts_dir),
             },
         },
         staged_id=staged_id,
@@ -241,28 +299,20 @@ def _forward_lineage_questions(
     artifacts_dir: str,
     questions: Sequence[Mapping[str, Any]],
     lineage: EscalationLineage,
+    asker_rank: Mapping[str, Any],
     forward_category: str | None,
 ) -> StagedBoundary:
     category = forward_category or FORWARD_CATEGORY_DEFAULT
-    incident = incident_by_id(lineage.incident_id)
-    if incident is not None and incident.get("state") in {"reserved", "launched"}:
-        apply_incident_event(
-            stamp_event(
-                {
-                    "event": "forward",
-                    "incident_id": lineage.incident_id,
-                    "category": category,
-                }
-            ),
-            current=incident,
-        )
     return StagedBoundary(
         record=_questions_record(
             questions,
             artifacts_dir=artifacts_dir,
+            asker_rank=asker_rank,
             forward_category=category,
         ),
         message=_QUESTIONS_STAGED_MESSAGE,
+        forward_incident_id=lineage.incident_id,
+        forward_category=category,
     )
 
 
@@ -271,6 +321,7 @@ def _fail_open_questions(
     *,
     artifacts_dir: str,
     reason: str,
+    asker_rank: Mapping[str, Any] | None = None,
     forward_category: str | None = None,
 ) -> StagedBoundary:
     unavailable = (
@@ -282,6 +333,7 @@ def _fail_open_questions(
         record=_questions_record(
             questions,
             artifacts_dir=artifacts_dir,
+            asker_rank=asker_rank,
             escalation_unavailable=unavailable,
             forward_category=forward_category,
         ),
@@ -295,29 +347,36 @@ def _stage_question_with_session(
     questions: Sequence[Mapping[str, Any]],
     meta: Mapping[str, Any],
     session_id: str,
+    facts: EscalationFacts,
+    decision: Mapping[str, Any],
+    asker_rank: Mapping[str, Any],
     forward_category: str | None,
 ) -> StagedBoundary:
     episode_key = episode_key_for(trigger="question", session_id=session_id)
     existing = incident_for_episode(episode_key)
     reused = (
-        _reuse_reserved_pipe(existing, questions, artifacts_dir) if existing else None
+        _reuse_reserved_pipe(existing, questions, artifacts_dir)
+        if existing and decision.get("verdict") != "proceed"
+        else None
     )
     if reused is not None:
         return reused
 
-    facts: EscalationFacts = gather_escalation_facts(
-        artifacts_dir, incidents_used=session_incident_count(session_id)
-    )
-    decision = escalation_decision(facts.decision_request("question"))
     verdict = decision.get("verdict")
     if verdict == "proceed":
+        forward_incident_id = None
+        if existing is not None and existing.get("state") == "reserved":
+            forward_incident_id = _optional_text(existing.get("incident_id"))
         return StagedBoundary(
             record=_questions_record(
                 questions,
                 artifacts_dir=artifacts_dir,
+                asker_rank=asker_rank,
                 forward_category=forward_category,
             ),
             message=_QUESTIONS_STAGED_MESSAGE,
+            forward_incident_id=forward_incident_id,
+            forward_category=forward_category or FORWARD_CATEGORY_DEFAULT,
         )
     if verdict != "escalate":
         reason = _optional_text(decision.get("reason")) or "escalation unavailable"
@@ -335,7 +394,11 @@ def _stage_question_with_session(
                         "provider_switched": bool(decision.get("provider_switched")),
                         "policy_digest": decision.get("policy_digest"),
                         "predecessor": _predecessor(meta),
-                        "payload": {"questions_json": list(questions)},
+                        "payload": {
+                            "questions_json": list(questions),
+                            "asker_rank": dict(asker_rank),
+                            "pipe_depth": facts.policy.get("pipe_depth", 0),
+                        },
                         "reason": reason
                         if reason.startswith("escalation unavailable:")
                         else f"escalation unavailable: {reason}",
@@ -346,6 +409,7 @@ def _stage_question_with_session(
             questions,
             artifacts_dir=artifacts_dir,
             reason=reason,
+            asker_rank=asker_rank,
             forward_category=forward_category,
         )
 
@@ -356,6 +420,7 @@ def _stage_question_with_session(
             questions,
             artifacts_dir=artifacts_dir,
             reason="no floor candidate",
+            asker_rank=asker_rank,
             forward_category=forward_category,
         )
 
@@ -378,6 +443,8 @@ def _stage_question_with_session(
                 "payload": {
                     "questions_json": list(questions),
                     "predecessor_artifacts_dir": artifacts_dir,
+                    "asker_rank": dict(asker_rank),
+                    "pipe_depth": facts.policy.get("pipe_depth", 0),
                 },
                 "staged_identity": staged_id,
             }
@@ -403,7 +470,7 @@ def _stage_question_with_session(
             "predecessor": predecessor,
             "payload": {
                 "questions": list(questions),
-                "asker_rank": asker_rank_fields(artifacts_dir),
+                "asker_rank": dict(asker_rank),
             },
         },
         staged_id=staged_id,
@@ -433,15 +500,22 @@ class PlanStagedDecision:
     record: dict[str, Any] | None
     message: str | None
     extras: dict[str, Any]
+    forward_incident_id: str | None = None
+    forward_category: str | None = None
 
 
 def _plan_extra_payload(
     *,
     artifacts_dir: str,
+    asker_rank: Mapping[str, Any] | None = None,
     escalation_unavailable: str | None = None,
     forward_category: str | None = None,
 ) -> dict[str, Any]:
-    extra: dict[str, Any] = {"asker_rank": asker_rank_fields(artifacts_dir)}
+    extra: dict[str, Any] = {
+        "asker_rank": dict(asker_rank)
+        if asker_rank is not None
+        else asker_rank_fields(artifacts_dir, "tale_plan")
+    }
     if escalation_unavailable:
         extra["escalation_unavailable"] = escalation_unavailable
     if forward_category:
@@ -513,6 +587,16 @@ def _reuse_reserved_plan_pipe(
             draft = raw
     if draft is None:
         return None
+    stored_rank = (
+        payload.get("asker_rank")
+        if isinstance(payload, Mapping)
+        and isinstance(payload.get("asker_rank"), Mapping)
+        else None
+    )
+    raw_pipe_depth = payload.get("pipe_depth") if isinstance(payload, Mapping) else None
+    pipe_depth = (
+        raw_pipe_depth if type(raw_pipe_depth) is int and raw_pipe_depth >= 0 else 0
+    )
     prompt = build_escalation_successor_prompt(
         trigger=str(incident.get("trigger") or trigger),
         to_rung=to_rung,
@@ -523,7 +607,7 @@ def _reuse_reserved_plan_pipe(
     record = _plan_pipe_record(
         prompt=prompt,
         model=concrete,
-        pipe_depth=0,
+        pipe_depth=pipe_depth,
         escalation={
             "incident_id": incident.get("incident_id"),
             "trigger": incident.get("trigger") or trigger,
@@ -533,7 +617,9 @@ def _reuse_reserved_plan_pipe(
             "predecessor": incident.get("predecessor"),
             "payload": {
                 "plan_draft": dict(draft),
-                "asker_rank": asker_rank_fields(artifacts_dir),
+                "asker_rank": dict(stored_rank)
+                if stored_rank is not None
+                else asker_rank_fields(artifacts_dir, trigger),
             },
         },
         staged_id=staged_id,
@@ -550,28 +636,20 @@ def _forward_lineage_plan(
     *,
     artifacts_dir: str,
     lineage: EscalationLineage,
+    asker_rank: Mapping[str, Any],
     forward_category: str | None,
 ) -> PlanStagedDecision:
     category = forward_category or FORWARD_CATEGORY_DEFAULT
-    incident = incident_by_id(lineage.incident_id)
-    if incident is not None and incident.get("state") in {"reserved", "launched"}:
-        apply_incident_event(
-            stamp_event(
-                {
-                    "event": "forward",
-                    "incident_id": lineage.incident_id,
-                    "category": category,
-                }
-            ),
-            current=incident,
-        )
     return PlanStagedDecision(
         record=None,
         message=None,
         extras=_plan_extra_payload(
             artifacts_dir=artifacts_dir,
+            asker_rank=asker_rank,
             forward_category=category,
         ),
+        forward_incident_id=lineage.incident_id,
+        forward_category=category,
     )
 
 
@@ -579,6 +657,7 @@ def _fail_open_plan(
     *,
     artifacts_dir: str,
     reason: str,
+    asker_rank: Mapping[str, Any] | None = None,
     forward_category: str | None = None,
 ) -> PlanStagedDecision:
     unavailable = (
@@ -591,6 +670,7 @@ def _fail_open_plan(
         message=None,
         extras=_plan_extra_payload(
             artifacts_dir=artifacts_dir,
+            asker_rank=asker_rank,
             escalation_unavailable=unavailable,
             forward_category=forward_category,
         ),
@@ -600,6 +680,7 @@ def _fail_open_plan(
 def _proceed_plan(
     *,
     artifacts_dir: str,
+    asker_rank: Mapping[str, Any] | None = None,
     forward_category: str | None = None,
 ) -> PlanStagedDecision:
     return PlanStagedDecision(
@@ -607,6 +688,7 @@ def _proceed_plan(
         message=None,
         extras=_plan_extra_payload(
             artifacts_dir=artifacts_dir,
+            asker_rank=asker_rank,
             forward_category=forward_category,
         ),
     )
@@ -621,6 +703,9 @@ def _stage_plan_with_session(
     bead_association: Mapping[str, Any],
     meta: Mapping[str, Any],
     session_id: str,
+    facts: EscalationFacts,
+    decision: Mapping[str, Any],
+    asker_rank: Mapping[str, Any],
     forward_category: str | None,
 ) -> PlanStagedDecision:
     episode_key = episode_key_for(trigger=trigger, session_id=session_id)
@@ -632,22 +717,28 @@ def _stage_plan_with_session(
             tier=tier,
             trigger=trigger,
         )
-        if existing
+        if existing and decision.get("verdict") != "proceed"
         else None
     )
     if reused is not None:
         return reused
 
-    facts: EscalationFacts = gather_escalation_facts(
-        artifacts_dir, incidents_used=session_incident_count(session_id)
-    )
-    decision = escalation_decision(facts.decision_request(trigger))  # type: ignore[arg-type]
     verdict = decision.get("verdict")
     if verdict == "proceed":
-        return _proceed_plan(
+        result = _proceed_plan(
             artifacts_dir=artifacts_dir,
+            asker_rank=asker_rank,
             forward_category=forward_category,
         )
+        if existing is not None and existing.get("state") == "reserved":
+            return PlanStagedDecision(
+                record=result.record,
+                message=result.message,
+                extras=result.extras,
+                forward_incident_id=_optional_text(existing.get("incident_id")),
+                forward_category=forward_category or FORWARD_CATEGORY_DEFAULT,
+            )
+        return result
     if verdict != "escalate":
         reason = _optional_text(decision.get("reason")) or "escalation unavailable"
         if existing is None:
@@ -669,7 +760,9 @@ def _stage_plan_with_session(
                                 draft_path=draft_path,
                                 tier=tier,
                                 bead_association=bead_association,
-                            )
+                            ),
+                            "asker_rank": dict(asker_rank),
+                            "pipe_depth": facts.policy.get("pipe_depth", 0),
                         },
                         "reason": reason
                         if reason.startswith("escalation unavailable:")
@@ -680,6 +773,7 @@ def _stage_plan_with_session(
         return _fail_open_plan(
             artifacts_dir=artifacts_dir,
             reason=reason,
+            asker_rank=asker_rank,
             forward_category=forward_category,
         )
 
@@ -689,6 +783,7 @@ def _stage_plan_with_session(
         return _fail_open_plan(
             artifacts_dir=artifacts_dir,
             reason="no floor candidate",
+            asker_rank=asker_rank,
             forward_category=forward_category,
         )
 
@@ -716,6 +811,8 @@ def _stage_plan_with_session(
                 "payload": {
                     "plan_draft": draft,
                     "predecessor_artifacts_dir": artifacts_dir,
+                    "asker_rank": dict(asker_rank),
+                    "pipe_depth": facts.policy.get("pipe_depth", 0),
                 },
                 "staged_identity": staged_id,
             }
@@ -741,7 +838,7 @@ def _stage_plan_with_session(
             "predecessor": predecessor,
             "payload": {
                 "plan_draft": draft,
-                "asker_rank": asker_rank_fields(artifacts_dir),
+                "asker_rank": dict(asker_rank),
             },
         },
         staged_id=staged_id,
@@ -769,22 +866,40 @@ def stage_plan_handoff(
         return _fail_open_plan(
             artifacts_dir=artifacts_dir,
             reason=f"unknown plan trigger: {trigger}",
+            asker_rank=asker_rank_fields(artifacts_dir, trigger),
             forward_category=forward_category,
         )
     meta = _read_meta(artifacts_dir)
     lineage = read_escalation_lineage(artifacts_dir)
+    session_id = _session_id(artifacts_dir, meta)
+    used = session_incident_count(session_id) if session_id is not None else 0
+    try:
+        facts = gather_escalation_facts(artifacts_dir, incidents_used=used)
+        decision = escalation_decision(facts.decision_request(trigger))  # type: ignore[arg-type]
+        asker_rank = asker_rank_fields(
+            artifacts_dir, trigger, facts=facts, decision=decision
+        )
+    except Exception as exc:  # noqa: BLE001 - plan proposals fail open.
+        asker_rank = asker_rank_fields(artifacts_dir, trigger, incidents_used=used)
+        return _fail_open_plan(
+            artifacts_dir=artifacts_dir,
+            reason=str(exc),
+            asker_rank=asker_rank,
+            forward_category=forward_category,
+        )
     if lineage is not None:
         return _forward_lineage_plan(
             artifacts_dir=artifacts_dir,
             lineage=lineage,
+            asker_rank=asker_rank,
             forward_category=forward_category,
         )
 
-    session_id = _session_id(artifacts_dir, meta)
     if session_id is None:
         return _fail_open_plan(
             artifacts_dir=artifacts_dir,
             reason="no session identity",
+            asker_rank=asker_rank,
         )
 
     try:
@@ -796,12 +911,16 @@ def stage_plan_handoff(
             bead_association=bead_association or {},
             meta=meta,
             session_id=session_id,
+            facts=facts,
+            decision=decision,
+            asker_rank=asker_rank,
             forward_category=forward_category,
         )
     except Exception as exc:  # noqa: BLE001 - fail-open rather than block the gate.
         return _fail_open_plan(
             artifacts_dir=artifacts_dir,
             reason=str(exc),
+            asker_rank=asker_rank,
             forward_category=forward_category,
         )
 
@@ -815,20 +934,38 @@ def stage_question_handoff(
     """Stage a questions or pipe record; reserve before writing an escalation pipe."""
     meta = _read_meta(artifacts_dir)
     lineage = read_escalation_lineage(artifacts_dir)
+    session_id = _session_id(artifacts_dir, meta)
+    used = session_incident_count(session_id) if session_id is not None else 0
+    try:
+        facts = gather_escalation_facts(artifacts_dir, incidents_used=used)
+        decision = escalation_decision(facts.decision_request("question"))
+        asker_rank = asker_rank_fields(
+            artifacts_dir, "question", facts=facts, decision=decision
+        )
+    except Exception as exc:  # noqa: BLE001 - questions remain fail-open.
+        asker_rank = asker_rank_fields(artifacts_dir, "question", incidents_used=used)
+        return _fail_open_questions(
+            questions,
+            artifacts_dir=artifacts_dir,
+            reason=str(exc),
+            asker_rank=asker_rank,
+            forward_category=forward_category,
+        )
     if lineage is not None:
         return _forward_lineage_questions(
             artifacts_dir=artifacts_dir,
             questions=questions,
             lineage=lineage,
+            asker_rank=asker_rank,
             forward_category=forward_category,
         )
 
-    session_id = _session_id(artifacts_dir, meta)
     if session_id is None:
         return _fail_open_questions(
             questions,
             artifacts_dir=artifacts_dir,
             reason="no session identity",
+            asker_rank=asker_rank,
         )
 
     try:
@@ -837,6 +974,9 @@ def stage_question_handoff(
             questions=questions,
             meta=meta,
             session_id=session_id,
+            facts=facts,
+            decision=decision,
+            asker_rank=asker_rank,
             forward_category=forward_category,
         )
     except Exception as exc:  # noqa: BLE001 - fail-open rather than block the gate.
@@ -844,8 +984,32 @@ def stage_question_handoff(
             questions,
             artifacts_dir=artifacts_dir,
             reason=str(exc),
+            asker_rank=asker_rank,
             forward_category=forward_category,
         )
+
+
+def forward_escalation_incident(
+    incident_id: str | None,
+    *,
+    category: str | None = None,
+) -> None:
+    """Record forwarding after the corresponding human-facing handoff is durable."""
+    if not incident_id:
+        return
+    incident = incident_by_id(incident_id)
+    if incident is None or incident.get("state") not in {"reserved", "launched"}:
+        return
+    apply_incident_event(
+        stamp_event(
+            {
+                "event": "forward",
+                "incident_id": incident_id,
+                "category": category or FORWARD_CATEGORY_DEFAULT,
+            }
+        ),
+        current=incident,
+    )
 
 
 def maybe_resolve_escalation_incident(artifacts_dir: str) -> None:
@@ -860,14 +1024,14 @@ def maybe_resolve_escalation_incident(artifacts_dir: str) -> None:
     }:
         return
     lineage = read_escalation_lineage(artifacts_dir)
-    incident: dict[str, Any] | None = None
-    if lineage is not None:
-        incident = incident_by_id(lineage.incident_id)
-    if incident is None:
-        session_id = _session_id(artifacts_dir, _read_meta(artifacts_dir))
-        if session_id is not None:
-            incident = launched_incident_for_session(session_id)
-    if incident is None or incident.get("state") != "launched":
+    if lineage is None:
+        return
+    incident = incident_by_id(lineage.incident_id)
+    if (
+        incident is None
+        or incident.get("state") != "launched"
+        or incident.get("trigger") == "strand"
+    ):
         return
     apply_incident_event(
         stamp_event(
@@ -888,6 +1052,7 @@ __all__ = [
     "PlanStagedDecision",
     "StagedBoundary",
     "maybe_resolve_escalation_incident",
+    "forward_escalation_incident",
     "stage_plan_handoff",
     "stage_question_handoff",
 ]

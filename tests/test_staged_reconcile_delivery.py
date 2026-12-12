@@ -46,6 +46,40 @@ def test_sweep_delivers_the_same_recorded_child_once(
         if kind == "questions"
         else _record(tmp_path, kind)
     )
+    if kind == "pipe":
+        stage_payload = stage.get("payload")
+        assert isinstance(stage_payload, dict)
+        stage_payload["escalation"] = {
+            "incident_id": "incident-detached-recovery",
+            "trigger": "question",
+            "from_rung": "@medium",
+            "to_rung": "@xlarge",
+            "predecessor": "agent",
+            "payload": {"questions": [{"question": "Continue?"}]},
+        }
+        from sase.agent.escalation_ledger import apply_incident_event, stamp_event
+
+        apply_incident_event(
+            stamp_event(
+                {
+                    "event": "reserve",
+                    "incident_id": "incident-detached-recovery",
+                    "trigger": "question",
+                    "episode_key": {
+                        "kind": "session_boundary",
+                        "session_id": "detached-recovery",
+                    },
+                    "from_rung": "@medium",
+                    "to_rung": "@xlarge",
+                    "concrete": "claude/opus@xhigh",
+                    "provider_switched": False,
+                    "policy_digest": "detached-test",
+                    "predecessor": "agent",
+                    "payload": {"questions_json": [{"question": "Continue?"}]},
+                    "staged_identity": STAGED_ID,
+                }
+            )
+        )
     write_staged_handoff(stage, artifacts_dir=str(origin))
     write_staged_handoff_response(
         STAGED_ID, "original response", artifacts_dir=str(origin)
@@ -165,3 +199,12 @@ def test_sweep_delivers_the_same_recorded_child_once(
         read_staged_successor(str(origin), staged_id=STAGED_ID)["delivery_state"]
         == "terminal"
     )
+    if kind == "pipe":
+        from sase.agent.escalation_ledger import incident_by_id
+        from sase.agent.escalation_lineage import read_escalation_lineage
+
+        incident = incident_by_id("incident-detached-recovery")
+        assert incident is not None and incident["state"] == "launched"
+        lineage = read_escalation_lineage(str(child))
+        assert lineage is not None
+        assert lineage.incident_id == "incident-detached-recovery"

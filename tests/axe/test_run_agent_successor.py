@@ -21,7 +21,9 @@ from sase.axe.run_agent_successor import (
 )
 from sase.agent.launch_types import AgentLaunchResult
 from sase.agent.staged_handoff import (
+    STAGED_HANDOFF_FILENAME,
     acquire_adoption_lock,
+    build_pipe_staged_record,
     read_staged_successor,
     successor_prompt_digest,
     write_staged_successor_locked,
@@ -428,8 +430,8 @@ def test_detached_successor_launch_is_reserved_once_with_saved_prompt(
         json.dumps({"name": "agent"}), encoding="utf-8"
     )
     destination = tmp_path / "successor"
-    staged_id = "stage-1"
-    launch_identity = "stage-1:20261031010101"
+    staged_id = "11111111-1111-4111-8111-111111111111"
+    launch_identity = f"{staged_id}:20261031010101"
     prompt = "#fork:agent\nfinish this work"
     launch_prompt = "%model:fakey/model-x\n" + prompt
     project_file = tmp_path / "project.sase"
@@ -437,6 +439,27 @@ def test_detached_successor_launch_is_reserved_once_with_saved_prompt(
         "RUNNING:\n\nNAME: project\nSTATUS: Ready\n", encoding="utf-8"
     )
     prompt_ref = write_successor_prompt(origin, prompt)
+    escalation_lineage = {
+        "incident_id": "incident-detached",
+        "trigger": "question",
+        "from_rung": "@medium",
+        "to_rung": "@xlarge",
+        "predecessor": "agent",
+    }
+    staged_handoff = build_pipe_staged_record(
+        payload={
+            "prompt": prompt,
+            "reason": "question floor escalation",
+            "escalation": {
+                **escalation_lineage,
+                "payload": {"questions": [{"question": "Continue?"}]},
+            },
+        },
+        staged_id=staged_id,
+    )
+    (origin / STAGED_HANDOFF_FILENAME).write_text(
+        json.dumps(staged_handoff), encoding="utf-8"
+    )
     launch_prompt_ref = write_successor_prompt(
         origin, launch_prompt, filename="staged_successor_launch_prompt.md"
     )
@@ -519,6 +542,11 @@ def test_detached_successor_launch_is_reserved_once_with_saved_prompt(
         store_prompt,
     )
     monkeypatch.setattr("sase.agent.detached_child.spawn_detached_child", spawn)
+    launch_events: list[dict[str, str]] = []
+    monkeypatch.setattr(
+        "sase.agent.escalation_adopt.launch_incident",
+        lambda **kwargs: launch_events.append(dict(kwargs)),
+    )
 
     launched = deliver_staged_successor_detached(str(origin), staged_id)
     replay = deliver_staged_successor_detached(str(origin), staged_id)
@@ -554,6 +582,22 @@ def test_detached_successor_launch_is_reserved_once_with_saved_prompt(
     saved = read_staged_successor(str(origin), staged_id=staged_id)
     assert saved is not None and saved["delivery_state"] == "started"
     assert saved["successor"]["launch_pid"] == 123
+    child_meta = json.loads((destination / "agent_meta.json").read_text())
+    assert child_meta["escalation_lineage"] == escalation_lineage
+    assert launch_events == [
+        {
+            "incident_id": "incident-detached",
+            "staged_identity": staged_id,
+            "launch_identity": launch_identity,
+            "successor": "agent--1",
+        },
+        {
+            "incident_id": "incident-detached",
+            "staged_identity": staged_id,
+            "launch_identity": launch_identity,
+            "successor": "agent--1",
+        },
+    ]
 
 
 @pytest.mark.parametrize(

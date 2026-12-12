@@ -16,6 +16,7 @@ from sase.agent.staged_handoff import (
     write_staged_handoff_response,
 )
 from sase.axe._run_agent_exec_staged_shared import StagedInlineContinuation
+from sase.axe._run_agent_exec_staged_recovery_shared import adopted_stage_needs_delivery
 from sase.axe.run_agent_exec_staged import (
     STAGED_HANDOFF_ADOPTERS,
     recover_staged_handoff,
@@ -25,6 +26,20 @@ from sase.axe.run_agent_exec import LoopState
 
 STAGED_ID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
 OTHER_ID = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
+
+
+def test_escalation_fallback_receipt_never_requests_successor_delivery() -> None:
+    receipt = {
+        "refs": {
+            "escalation_fallback": True,
+            "gate_artifacts_dir": "/artifacts/gate",
+            # A prepared identity may exist after a launch error. The fallback
+            # receipt still owns the human gate, not detached delivery.
+            "successor_artifacts_dir": "/artifacts/prepared-successor",
+        }
+    }
+
+    assert not adopted_stage_needs_delivery(receipt, "pipe")
 
 
 def _record(tmp_path: Path, kind: str = "plan") -> dict[str, object]:

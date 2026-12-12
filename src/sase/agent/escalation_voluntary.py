@@ -136,10 +136,13 @@ def _voluntary_payload(
     questions: Sequence[Mapping[str, Any]] | None,
     plan_draft: Mapping[str, Any] | None,
     artifacts_dir: str,
+    asker_rank: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "reason": reason,
-        "asker_rank": asker_rank_fields(artifacts_dir),
+        "asker_rank": dict(asker_rank)
+        if asker_rank is not None
+        else asker_rank_fields(artifacts_dir, "voluntary"),
     }
     if questions:
         payload["questions"] = list(questions)
@@ -164,6 +167,8 @@ def _reuse_reserved_voluntary_pipe(
     stored_reason = reason
     stored_questions: list[Mapping[str, Any]] | None = None
     stored_plan: dict[str, Any] | None = None
+    stored_rank: Mapping[str, Any] | None = None
+    stored_pipe_depth = 0
     payload = incident.get("payload")
     if isinstance(payload, Mapping):
         raw_reason = payload.get("reason")
@@ -177,6 +182,12 @@ def _reuse_reserved_voluntary_pipe(
         raw_plan = payload.get("plan_draft")
         if isinstance(raw_plan, Mapping) and raw_plan:
             stored_plan = dict(raw_plan)
+        raw_rank = payload.get("asker_rank")
+        if isinstance(raw_rank, Mapping):
+            stored_rank = raw_rank
+        raw_pipe_depth = payload.get("pipe_depth")
+        if type(raw_pipe_depth) is int and raw_pipe_depth >= 0:
+            stored_pipe_depth = raw_pipe_depth
     prompt = _voluntary_prompt(
         reason=stored_reason,
         to_rung=to_rung,
@@ -188,7 +199,7 @@ def _reuse_reserved_voluntary_pipe(
         prompt=prompt,
         model=concrete,
         reason=stored_reason,
-        pipe_depth=0,
+        pipe_depth=stored_pipe_depth,
         escalation={
             "incident_id": incident.get("incident_id"),
             "trigger": "voluntary",
@@ -201,6 +212,7 @@ def _reuse_reserved_voluntary_pipe(
                 questions=stored_questions,
                 plan_draft=stored_plan,
                 artifacts_dir=artifacts_dir,
+                asker_rank=stored_rank,
             ),
         },
         staged_id=staged_id,
@@ -243,6 +255,12 @@ def _stage_voluntary_with_session(
         artifacts_dir, incidents_used=session_incident_count(session_id)
     )
     decision = escalation_decision(_voluntary_request(facts))
+    asker_rank = asker_rank_fields(
+        artifacts_dir,
+        "voluntary",
+        facts=facts,
+        decision=decision,
+    )
     verdict = decision.get("verdict")
     if verdict == "escalate":
         to_rung = _optional_text(decision.get("to_rung"))
@@ -273,6 +291,8 @@ def _stage_voluntary_with_session(
                             "predecessor": _predecessor(meta),
                             "payload": {
                                 "reason": reason,
+                                "asker_rank": asker_rank,
+                                "pipe_depth": facts.policy.get("pipe_depth", 0),
                                 **({"questions": list(questions)} if questions else {}),
                                 **(
                                     {"plan_draft": dict(plan_draft)}
@@ -293,7 +313,11 @@ def _stage_voluntary_with_session(
         staged_id = str(uuid.uuid4())
         incident_id = str(uuid.uuid4())
         predecessor = _predecessor(meta)
-        stored_payload: dict[str, Any] = {"reason": reason}
+        stored_payload: dict[str, Any] = {
+            "reason": reason,
+            "asker_rank": asker_rank,
+            "pipe_depth": facts.policy.get("pipe_depth", 0),
+        }
         if questions:
             stored_payload["questions"] = list(questions)
         if plan_draft is not None:
@@ -341,6 +365,7 @@ def _stage_voluntary_with_session(
                     questions=questions,
                     plan_draft=plan_draft,
                     artifacts_dir=artifacts_dir,
+                    asker_rank=asker_rank,
                 ),
             },
             staged_id=staged_id,
@@ -378,6 +403,8 @@ def _stage_voluntary_with_session(
                     "predecessor": _predecessor(meta),
                     "payload": {
                         "reason": reason,
+                        "asker_rank": asker_rank,
+                        "pipe_depth": facts.policy.get("pipe_depth", 0),
                         **({"questions": list(questions)} if questions else {}),
                         **(
                             {"plan_draft": dict(plan_draft)}

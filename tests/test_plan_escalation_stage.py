@@ -61,7 +61,12 @@ def _patch_core(
     events: list[dict[str, object]] = []
 
     class _Facts:
-        policy = {"pipe_depth": 0, "ladder": [], "top_models": []}
+        policy = {
+            "pipe_depth": 0,
+            "incidents_used": 0,
+            "ladder": [],
+            "top_models": [],
+        }
         model_facts: dict[str, object] = {}
         alias_candidates: dict[str, tuple[str, ...]] = {}
 
@@ -226,7 +231,10 @@ def test_stage_plan_proceed_carries_asker_rank(
     artifacts = tmp_path / "artifacts"
     artifacts.mkdir()
     _write_meta(artifacts)
-    _patch_core(monkeypatch, decision={"verdict": "proceed"})
+    _patch_core(
+        monkeypatch,
+        decision={"verdict": "proceed", "policy_digest": "applied-plan-digest"},
+    )
     decision = stage_plan_handoff(
         artifacts_dir=str(artifacts),
         trigger="tale_plan",
@@ -235,7 +243,91 @@ def test_stage_plan_proceed_carries_asker_rank(
     )
     assert decision.record is None
     assert decision.extras["asker_rank"]["rung"] == "@medium"
-    assert "escalation_unavailable" not in decision.extras
+
+
+def test_plan_reserved_replay_keeps_pipe_depth_and_policy_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    _write_meta(artifacts)
+    asker_rank = {
+        "trigger": "tale_plan",
+        "budget_used": 1,
+        "pipe_depth": 2,
+        "policy_digest": "original-plan-digest",
+    }
+    reserved = {
+        "incident_id": "inc-plan",
+        "state": "reserved",
+        "staged_identity": "stage-plan",
+        "trigger": "tale_plan",
+        "from_rung": "@medium",
+        "to_rung": "@large",
+        "concrete": "claude/opus@xhigh",
+        "predecessor": "sess--code",
+        "payload": {
+            "plan_draft": {
+                "draft_path": "/tmp/original-plan.md",
+                "tier": "tale",
+                "bead_association": {},
+            },
+            "pipe_depth": 2,
+            "asker_rank": asker_rank,
+        },
+    }
+    _patch_core(
+        monkeypatch,
+        decision={"verdict": "fail_open", "reason": "budget spent"},
+        reserved=reserved,
+    )
+
+    result = stage_plan_handoff(
+        artifacts_dir=str(artifacts),
+        trigger="tale_plan",
+        draft_path="/tmp/new-plan.md",
+        tier="tale",
+    )
+
+    assert result.record is not None
+    assert result.record["payload"]["pipe_depth"] == 2
+    assert result.record["staged_id"] == "stage-plan"
+    assert result.record["payload"]["escalation"]["payload"]["asker_rank"] == asker_rank
+
+
+def test_plan_reserved_replay_at_floor_uses_human_handoff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    _write_meta(artifacts)
+    reserved = {
+        "incident_id": "inc-plan",
+        "state": "reserved",
+        "staged_identity": "stage-plan",
+        "trigger": "tale_plan",
+        "to_rung": "@large",
+        "concrete": "claude/opus@xhigh",
+        "payload": {
+            "plan_draft": {
+                "draft_path": "/tmp/original-plan.md",
+                "tier": "tale",
+                "bead_association": {},
+            }
+        },
+    }
+    _patch_core(monkeypatch, decision={"verdict": "proceed"}, reserved=reserved)
+
+    result = stage_plan_handoff(
+        artifacts_dir=str(artifacts),
+        trigger="tale_plan",
+        draft_path="/tmp/new-plan.md",
+        tier="tale",
+    )
+
+    assert result.record is None
+    assert result.forward_incident_id == "inc-plan"
+    assert "escalation_unavailable" not in result.extras
 
 
 def test_lineage_bearing_plan_forwards_with_category(
@@ -274,6 +366,11 @@ def test_lineage_bearing_plan_forwards_with_category(
     )
     assert decision.record is None
     assert decision.extras["forward_category"] == "authority"
+    assert decision.forward_incident_id == "inc-1"
+    assert events == []
+    from sase.agent.escalation_stage import forward_escalation_incident
+
+    forward_escalation_incident("inc-1", category=decision.forward_category)
     assert events[0]["event"] == "forward"
     assert events[0]["category"] == "authority"
 
@@ -392,7 +489,10 @@ def test_at_floor_stages_plan_with_asker_rank(
     artifacts_dir, plan_file, sase_home = _prepare_propose(
         tmp_path, monkeypatch, VALID_TALE
     )
-    _patch_core(monkeypatch, decision={"verdict": "proceed"})
+    _patch_core(
+        monkeypatch,
+        decision={"verdict": "proceed", "policy_digest": "applied-plan-digest"},
+    )
     with (
         patch(
             "sase.file_references.format_with_prettier",
@@ -408,6 +508,8 @@ def test_at_floor_stages_plan_with_asker_rank(
     )
     assert record["kind"] == "plan"
     assert record["payload"]["asker_rank"]["rung"] == "@medium"
+    assert record["payload"]["asker_rank"]["trigger"] == "tale_plan"
+    assert record["payload"]["asker_rank"]["policy_digest"] == "applied-plan-digest"
     assert Path(record["payload"]["plan_file"]).is_file()
     assert not plan_file.exists()
 
@@ -464,6 +566,121 @@ def test_auto_at_floor_stages_plan_as_today(
     assert "Staged plan proposal" in output
 
 
+def test_lineage_plan_forwards_after_handoff_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    artifacts_dir, plan_file, _sase_home = _prepare_propose(
+        tmp_path, monkeypatch, VALID_TALE
+    )
+    _write_meta(
+        artifacts_dir,
+        escalation_lineage={
+            "incident_id": "inc-plan-forward",
+            "trigger": "question",
+            "from_rung": "@medium",
+            "to_rung": "@xlarge",
+            "predecessor": "sess--code",
+        },
+    )
+    _patch_core(
+        monkeypatch,
+        decision={"verdict": "proceed", "policy_digest": "forward-plan-digest"},
+    )
+    order: list[str] = []
+    monkeypatch.setattr(
+        "sase.agent.staged_handoff.write_staged_handoff",
+        lambda *_args, **_kwargs: order.append("write"),
+    )
+    monkeypatch.setattr(
+        "sase.agent.escalation_stage.forward_escalation_incident",
+        lambda *_args, **_kwargs: order.append("forward"),
+    )
+
+    with (
+        patch("sase.file_references.format_with_prettier", side_effect=lambda raw: raw),
+        pytest.raises(SystemExit) as staged_exit,
+    ):
+        plan_command_handler.handle_plan_propose_command(str(plan_file))
+
+    assert staged_exit.value.code == 0
+    assert order == ["write", "forward"]
+
+
+def test_auto_approved_lineage_plan_is_not_forwarded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    artifacts_dir, plan_file, _sase_home = _prepare_propose(
+        tmp_path, monkeypatch, VALID_TALE
+    )
+    _write_meta(
+        artifacts_dir,
+        approve=True,
+        escalation_lineage={
+            "incident_id": "inc-plan-auto",
+            "trigger": "question",
+            "from_rung": "@medium",
+            "to_rung": "@xlarge",
+            "predecessor": "sess--code",
+        },
+    )
+    _patch_core(monkeypatch, decision={"verdict": "proceed"})
+    forwarded: list[str] = []
+    monkeypatch.setattr(
+        "sase.agent.escalation_stage.forward_escalation_incident",
+        lambda incident_id, **_kwargs: forwarded.append(incident_id),
+    )
+
+    with (
+        patch("sase.file_references.format_with_prettier", side_effect=lambda raw: raw),
+        pytest.raises(SystemExit) as staged_exit,
+    ):
+        plan_command_handler.handle_plan_propose_command(str(plan_file))
+
+    assert staged_exit.value.code == 0
+    assert forwarded == []
+
+
+def test_failed_plan_handoff_write_does_not_forward(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sase.agent.staged_handoff import StagedHandoffError
+
+    artifacts_dir, plan_file, _sase_home = _prepare_propose(
+        tmp_path, monkeypatch, VALID_TALE
+    )
+    _write_meta(
+        artifacts_dir,
+        escalation_lineage={
+            "incident_id": "inc-plan-failed-write",
+            "trigger": "question",
+            "from_rung": "@medium",
+            "to_rung": "@xlarge",
+            "predecessor": "sess--code",
+        },
+    )
+    _patch_core(monkeypatch, decision={"verdict": "proceed"})
+    monkeypatch.setattr(
+        "sase.agent.staged_handoff.write_staged_handoff",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            StagedHandoffError("stage write failed")
+        ),
+    )
+    forwarded: list[str] = []
+    monkeypatch.setattr(
+        "sase.agent.escalation_stage.forward_escalation_incident",
+        lambda incident_id, **_kwargs: forwarded.append(incident_id),
+    )
+
+    with (
+        patch("sase.file_references.format_with_prettier", side_effect=lambda raw: raw),
+        pytest.raises(SystemExit) as staged_exit,
+    ):
+        plan_command_handler.handle_plan_propose_command(str(plan_file))
+
+    assert staged_exit.value.code == 1
+    assert forwarded == []
+
+
 def test_fail_open_stages_plan_with_reason(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -471,7 +688,12 @@ def test_fail_open_stages_plan_with_reason(
         tmp_path, monkeypatch, VALID_TALE
     )
     _patch_core(
-        monkeypatch, decision={"verdict": "fail_open", "reason": "no candidate"}
+        monkeypatch,
+        decision={
+            "verdict": "fail_open",
+            "reason": "no candidate",
+            "policy_digest": "fail-open-plan-digest",
+        },
     )
     with (
         patch(
@@ -491,6 +713,7 @@ def test_fail_open_stages_plan_with_reason(
         record["payload"]["escalation_unavailable"]
         == "escalation unavailable: no candidate"
     )
+    assert record["payload"]["asker_rank"]["policy_digest"] == "fail-open-plan-digest"
 
 
 def _escalated_pipe_record(
@@ -583,6 +806,7 @@ def test_plan_pipe_falls_back_to_original_plan_on_launch_error(
     assert marker["kind"] == "plan"
     assert marker["plan_file"] == plan_data["plan_file"]
     assert outcome.refs["escalation_fallback"] is True
+    assert "successor_artifacts_dir" not in outcome.refs
     assert outcome.custodian == str(tmp_path / "gate")
 
 

@@ -30,6 +30,33 @@ from sase.axe.run_agent_successor import (
 )
 
 
+def _persist_escalation_delivery(origin: str, staged_id: str) -> None:
+    """Repair escalation lineage from the durable detached-successor record."""
+    staged = read_staged_handoff(origin)
+    if not isinstance(staged, Mapping) or staged.get("staged_id") != staged_id:
+        return
+    payload = staged.get("payload")
+    if not isinstance(payload, Mapping) or not isinstance(
+        payload.get("escalation"), Mapping
+    ):
+        return
+    successor_record = read_staged_successor(origin, staged_id=staged_id)
+    if successor_record is None:
+        return
+    child = successor_record.get("successor")
+    if not isinstance(child, Mapping):
+        return
+    from sase.agent.escalation_adopt import persist_pipe_escalation_launch
+
+    persist_pipe_escalation_launch(
+        payload,
+        successor_dir=str(child["artifacts_dir"]),
+        successor_name=str(child["agent_name"]),
+        launch_identity=str(child["launch_identity"]),
+        staged_id=staged_id,
+    )
+
+
 def _delivery_to_held(
     delivery: SuccessorDeliveryResult,
     *,
@@ -88,6 +115,7 @@ def complete_already_adopted_delivery(
         origin, snapshot_id, recovery_mode=mode
     )
     if delivery.state in {"submitted", "owned", "terminal"}:
+        _persist_escalation_delivery(origin, snapshot_id)
         already_destination = adopted_destination_refs(receipt_snapshot) or {}
         already_destination.setdefault(
             "successor_artifacts_dir", delivery.artifacts_dir
@@ -136,6 +164,7 @@ def complete_pending_delivery(
             origin_agent=pending_agent,
             destination=hold_destination,
         )
+    _persist_escalation_delivery(pending_origin, pending_staged_id)
     with acquire_adoption_lock(
         Path(pending_origin), blocking=mode != "automatic"
     ) as acquired:

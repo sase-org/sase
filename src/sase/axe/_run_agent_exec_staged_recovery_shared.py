@@ -98,6 +98,8 @@ def adopted_stage_needs_delivery(
     if kind not in SUCCESSOR_KINDS:
         return False
     refs = adopted_destination_refs(receipt)
+    if refs is not None and refs.get("escalation_fallback") is True:
+        return False
     successor_dir = (refs or {}).get("successor_artifacts_dir")
     return isinstance(successor_dir, str) and bool(successor_dir)
 
