@@ -107,6 +107,11 @@ window with `-r/--range` (`Nd`, `Nw`, or `all`; the default is `60d`). Use
 `-f/--format json` for the report wire or `-f/--format markdown` for a compact,
 agent-ready table with the evidence sentence and IDs in backticks.
 
+An area card (`sase footprint show cli.bead`) has no evidence state of its own. It
+reports how many of the area's features were used, by which actor, over which window,
+and across how many observed active days, then the recency buckets and the largest
+unused features.
+
 The lenses are:
 
 - `map`: one row per area with a proportional hot-to-cold heat strip, used/total, and

@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from sase.footprint.render._report import evidence_sentence, imported_pack_note
+from sase.footprint.render._report import (
+    area_evidence_lines,
+    area_unused_lines,
+    card_area_summary,
+    evidence_sentence,
+    imported_pack_note,
+)
 
 
 def report_markdown(report: dict[str, Any], lens: str) -> str:
@@ -109,6 +115,9 @@ def _row_table(rows: Any, header: dict[str, Any]) -> list[str]:
 
 def card_markdown(card: dict[str, Any], header: dict[str, Any]) -> str:
     """Return the evidence card as agent-ready Markdown."""
+    summary = card_area_summary(card)
+    if summary is not None:
+        return _area_card_markdown(summary, header)
     row = dict(card.get("row", {}))
     lines = [f"# `{row.get('id', '')}`", ""]
     lines.append(
@@ -148,6 +157,30 @@ def card_markdown(card: dict[str, Any], header: dict[str, Any]) -> str:
         lines.append("Children: " + ", ".join(f"`{item}`" for item in children))
     lines.append("")
     return "\n".join(lines).rstrip() + "\n"
+
+
+def _area_card_markdown(summary: dict[str, Any], header: dict[str, Any]) -> str:
+    """Return the area summary card, matching ``area_card_panel``."""
+    totals, scope, recency = area_evidence_lines(summary, header)
+    lines = [
+        f"# `{summary.get('area', '')}`",
+        "",
+        f"{summary.get('ns', '')} · area summary",
+        "",
+        f"**{totals}** {scope}",
+        "",
+        recency,
+    ]
+    note = imported_pack_note(header)
+    if note is not None:
+        lines.extend(["", note])
+    unused = area_unused_lines(summary)
+    if unused:
+        lines.extend(["", "## Largest unused by LOC", ""])
+        lines.extend(f"- {line}" for line in unused)
+    else:
+        lines.extend(["", "No unused features in this area."])
+    return "\n".join(lines) + "\n"
 
 
 def review_markdown(report: dict[str, Any]) -> str:

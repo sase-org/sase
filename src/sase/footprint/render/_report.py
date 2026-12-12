@@ -263,43 +263,78 @@ def card_panel(card: dict[str, Any], header: dict[str, Any]) -> Panel:
     )
 
 
+def card_area_summary(card: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Return the summary behind an area card, or None for a feature card.
+
+    An area card's ``row`` is a placeholder with no state and zero uses, so it
+    must never reach the per-feature evidence sentence.
+    """
+    row = card.get("row")
+    summary = card.get("area_summary")
+    if not isinstance(row, Mapping) or row.get("kind") != "area":
+        return None
+    return dict(summary) if isinstance(summary, Mapping) else None
+
+
+def area_evidence_lines(
+    summary: Mapping[str, Any], header: dict[str, Any]
+) -> tuple[str, str, str]:
+    """Return an area's totals, their denominator, and the recency buckets."""
+    total = max(0, int(summary.get("total", 0) or 0))
+    used = max(0, int(summary.get("used", 0) or 0))
+    pct = int(summary.get("used_pct", 0) or 0)
+    window_days = header.get("window_days")
+    window = "all recorded days" if window_days is None else f"last {window_days}d"
+    observed = _observed_days(header, surface_for_ns(str(summary.get("ns", ""))))
+    buckets = " · ".join(
+        f"{label} {int(summary.get(key, 0) or 0)}"
+        for label, key in (
+            ("≤7d", "recency_7d"),
+            ("≤30d", "recency_30d"),
+            ("in window", "recency_window"),
+            ("no recorded use", "recency_none"),
+            ("not measured", "recency_not_measured"),
+        )
+    )
+    return (
+        f"{used}/{total} used · {pct}%",
+        f"{_actor_phrase(str(header.get('actor', 'you')))} · {window}"
+        f" · {_active_days_text(observed)}",
+        f"recency {buckets}",
+    )
+
+
+def area_unused_lines(summary: Mapping[str, Any]) -> list[str]:
+    """Return the area's largest unused features, at most five."""
+    unused = summary.get("unused_by_loc", [])
+    lines: list[str] = []
+    for row in unused[:5] if isinstance(unused, list) else []:
+        if not isinstance(row, Mapping):
+            continue
+        feature_id = str(row.get("id", ""))
+        loc = row.get("loc")
+        loc_text = f" · {format_count(loc)} LOC" if isinstance(loc, int) else ""
+        lines.append(f"{row.get('label', feature_id)} `{feature_id}`{loc_text}")
+    return lines
+
+
 def area_card_panel(summary: dict[str, Any], header: dict[str, Any]) -> Panel:
     """Return the area summary card for the map lens: totals, buckets, LOC."""
     area = str(summary.get("area", ""))
     ns = str(summary.get("ns", ""))
-    total = max(0, int(summary.get("total", 0) or 0))
-    used = max(0, int(summary.get("used", 0) or 0))
-    pct = int(summary.get("used_pct", 0) or 0)
+    totals, scope, recency = area_evidence_lines(summary, header)
     lines: list[RenderableType] = [
-        Text(f"{used}/{total} used · {pct}%", style="bold"),
-        Text(
-            "recency ≤7d "
-            f"{int(summary.get('recency_7d', 0) or 0)}"
-            " · ≤30d "
-            f"{int(summary.get('recency_30d', 0) or 0)}"
-            " · in window "
-            f"{int(summary.get('recency_window', 0) or 0)}"
-            " · no recorded use "
-            f"{int(summary.get('recency_none', 0) or 0)}"
-            " · not measured "
-            f"{int(summary.get('recency_not_measured', 0) or 0)}",
-            style=MUTED_STYLE,
-        ),
+        Text(totals, style="bold"),
+        Text(scope, style=MUTED_STYLE),
+        Text(recency, style=MUTED_STYLE),
     ]
     note = imported_pack_note(header)
     if note is not None:
         lines.append(Text(note, style=MUTED_STYLE))
-    unused = summary.get("unused_by_loc", [])
-    if isinstance(unused, list) and unused:
+    unused = area_unused_lines(summary)
+    if unused:
         lines.append(Text("Largest unused by LOC", style="bold"))
-        for row in unused[:5]:
-            if not isinstance(row, Mapping):
-                continue
-            label = str(row.get("label", row.get("id", "")))
-            feature_id = str(row.get("id", ""))
-            loc = row.get("loc")
-            loc_text = f" · {format_count(loc)} LOC" if isinstance(loc, int) else ""
-            lines.append(Text(f"{label} `{feature_id}`{loc_text}", style=MUTED_STYLE))
+        lines.extend(Text(line, style=MUTED_STYLE) for line in unused)
     else:
         lines.append(Text("No unused features in this area.", style=MUTED_STYLE))
     return Panel(
@@ -363,7 +398,7 @@ def evidence_sentence(card_or_row: dict[str, Any], header: dict[str, Any]) -> st
     observed = _observed_days(header, surface)
     actor = str(header.get("actor", "you"))
     actor_phrase = _actor_phrase(actor)
-    denominator = f"{observed} observed active day{'s' if observed != 1 else ''}"
+    denominator = _active_days_text(observed)
     qualifier = (
         " Evidence is incomplete (gaps in coverage)."
         if bool(row.get("coverage_incomplete", False))
@@ -425,6 +460,10 @@ def _actor_phrase(actor: str) -> str:
     }.get(actor, f"by {actor}")
 
 
+def _active_days_text(observed: int) -> str:
+    return f"{observed} observed active day{'s' if observed != 1 else ''}"
+
+
 def _observed_days(header: dict[str, Any], surface: str) -> int:
     observed = header.get("observed_active_days", {})
     if isinstance(observed, dict):
@@ -476,7 +515,10 @@ def legend_text() -> Text:
 __all__ = [
     "activity_strip",
     "area_card_panel",
+    "area_evidence_lines",
     "area_row_text",
+    "area_unused_lines",
+    "card_area_summary",
     "card_panel",
     "decision_badge_text",
     "evidence_sentence",

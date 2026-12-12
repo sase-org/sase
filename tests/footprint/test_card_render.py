@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from rich.console import Console
 
-from sase.footprint.render import area_card_panel, card_panel
+from sase.footprint.render import area_card_panel, card_markdown, card_panel
 
 
 def _plain(renderable: object) -> str:
@@ -83,6 +83,31 @@ def test_area_card_panel_empty_area_has_honest_copy() -> None:
     summary["unused_by_loc"] = []
     rendered = _plain(area_card_panel(summary, {}))
     assert "No unused features in this area." in rendered
+
+
+def test_area_cards_state_actor_window_and_observed_days() -> None:
+    summary = _area_summary()
+    card = {"row": {"id": "cli.bead", "kind": "area"}, "area_summary": summary}
+    header = {
+        "actor": "everyone",
+        "window_days": 60,
+        "observed_active_days": {"cli": 1, "tui": 9},
+    }
+    scope = "by anyone · last 60d · 1 observed active day"
+    assert f"{scope} " in _plain(area_card_panel(summary, header))
+    assert f"**6/10 used · 60%** {scope}\n" in card_markdown(card, header)
+
+    whole = {**header, "window_days": None}
+    assert "by anyone · all recorded days ·" in card_markdown(card, whole)
+
+
+def test_area_card_markdown_without_unused_features() -> None:
+    summary = _area_summary()
+    summary["unused_by_loc"] = []
+    card = {"row": {"id": "cli.bead", "kind": "area"}, "area_summary": summary}
+    markdown = card_markdown(card, {"imported_pack_count": 2})
+    assert "No unused features in this area.\n" in markdown
+    assert "+2 imported packs" in markdown
 
 
 def test_feature_card_panel_renders_evidence_and_carries() -> None:

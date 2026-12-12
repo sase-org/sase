@@ -12,6 +12,10 @@ The `sase bead` command group reads and manages bead records.
 With no subcommand, `sase bead` defaults to `sase bead list` with default options. Use
 the explicit `sase bead list` form when passing list filters.
 
+A few verbs that do not exist but have an obvious meaning, such as `sase bead notes` or
+`sase bead children`, exit `2` with the command to run instead. They are hints, not
+aliases.
+
 <a id="sase-bead-apply-status-id-status"></a> Moved to
 [Bead CLI records](bead-cli-records.md#sase-bead-apply-status-id-status).
 <a id="sase-bead-attach-id-file"></a> Moved to

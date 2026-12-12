@@ -535,7 +535,13 @@ def _handle_show(args: argparse.Namespace) -> int:
             build_report_request(lens="map", actor=actor, window_days=window_days)
         )
     except (OSError, RuntimeError, TimeoutError, ValueError):
-        header_report = {"header": {"actor": actor, "observed_active_days": {}}}
+        header_report = {
+            "header": {
+                "actor": actor,
+                "observed_active_days": {},
+                "window_days": window_days,
+            }
+        }
     header = dict(header_report.get("header", {}))
     if fmt == "json":
         print(json.dumps(card, indent=2, sort_keys=True))
@@ -651,10 +657,19 @@ def _print_report_rich(report: dict[str, Any], lens: str) -> None:
 
 
 def _print_card_rich(card: dict[str, Any], header: dict[str, Any]) -> None:
-    from sase.footprint.render import card_panel, legend_text
+    from sase.footprint.render import (
+        area_card_panel,
+        card_area_summary,
+        card_panel,
+        legend_text,
+    )
 
     console = Console()
-    console.print(card_panel(card, header))
+    summary = card_area_summary(card)
+    if summary is not None:
+        console.print(area_card_panel(summary, header))
+    else:
+        console.print(card_panel(card, header))
     console.print(legend_text())
 
 

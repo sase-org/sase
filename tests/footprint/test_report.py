@@ -426,11 +426,26 @@ def test_show_area_card_and_unknown_feature(
             store_path=store, today=TODAY, overlay=_OVERLAY, **kwargs
         ),
     )
-    area_args = argparse.Namespace(
-        format="json", actor="you", range="60d", feature_id="cli.demo"
-    )
-    assert _handle_show(area_args) == 0
-    assert json.loads(capsys.readouterr().out)["area_summary"]["area"] == "cli.demo"
+    outputs = {}
+    for fmt in ("json", "markdown", "rich"):
+        area_args = argparse.Namespace(
+            format=fmt, actor="you", range="60d", feature_id="cli.demo"
+        )
+        assert _handle_show(area_args) == 0
+        outputs[fmt] = capsys.readouterr().out
+    card = json.loads(outputs["json"])
+    assert card["area_summary"]["area"] == "cli.demo"
+    assert card["row"]["kind"] == "area"
+    assert outputs["markdown"].startswith("# `cli.demo`\n")
+    for fmt in ("markdown", "rich"):
+        output = outputs[fmt]
+        assert "1/4 used · 25%" in output
+        assert "by you · last 60d · 35 observed active days" in output
+        assert "recency ≤7d 1" in output
+        assert "Largest unused by LOC" in output
+        assert "`cli:demo.beta`" in output
+        assert "No evidence" not in output
+        assert "Uses" not in output
     missing = argparse.Namespace(
         format="rich", actor="you", range="60d", feature_id="cli:nope.missing"
     )

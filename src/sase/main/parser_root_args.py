@@ -7,6 +7,7 @@ import sys
 from collections.abc import Iterable, Sequence
 from typing import Any, TypeVar, overload
 
+from .bead_verb_hints import bead_verb_hint
 from .global_options import (
     DISABLE_FEATURE_OPTION_STRINGS,
     ENABLE_FEATURE_OPTION_STRINGS,
@@ -93,6 +94,9 @@ class SaseArgumentParser(argparse.ArgumentParser):
         raw_args = normalize_bead_note_args(raw_args)
         if uses_obsolete_detached_proc_option(raw_args):
             self.exit(2, f"{_OBSOLETE_DETACHED_PROC_MESSAGE}\n")
+        verb_hint = bead_verb_hint(raw_args, root_command_index(raw_args))
+        if verb_hint is not None:
+            self.exit(2, verb_hint)
         parsed, unknown = super().parse_known_args(raw_args, namespace)
         if unknown:
             if is_bead_note_args(parsed):
