@@ -1,4 +1,4 @@
-{"count": 3751, "rev": "888a20155d21", "schema": "sase.footprint.catalog/1"}
+{"count": 3755, "rev": "31d6d08a6108", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -132,6 +132,10 @@
 {"area": "cli.agent", "id": "cli:agent.escalate#plan", "kind": "option", "label": "Option --plan of cli:agent.escalate", "ns": "cli", "parent": "cli:agent.escalate", "src": "sase/main/parser_agent.py:register_agent_parser"}
 {"area": "cli.agent", "id": "cli:agent.escalate#questions", "kind": "option", "label": "Option --questions of cli:agent.escalate", "ns": "cli", "parent": "cli:agent.escalate", "src": "sase/main/parser_agent.py:register_agent_parser"}
 {"area": "cli.agent", "id": "cli:agent.escalate#reason", "kind": "option", "label": "Option --reason of cli:agent.escalate", "ns": "cli", "parent": "cli:agent.escalate", "src": "sase/main/parser_agent.py:register_agent_parser"}
+{"area": "cli.agent", "id": "cli:agent.escalation", "kind": "command", "label": "Report escalation outcomes from the incident ledger", "ns": "cli", "parent": null, "src": "sase/main/parser_agent.py:register_agent_parser"}
+{"area": "cli.agent", "id": "cli:agent.escalation.list", "kind": "command", "label": "List escalation outcomes by trigger (the default)", "ns": "cli", "parent": null, "src": "sase/main/parser_agent.py:register_agent_parser"}
+{"area": "cli.agent", "id": "cli:agent.escalation.list#json", "kind": "option", "label": "Option --json of cli:agent.escalation.list", "ns": "cli", "parent": "cli:agent.escalation.list", "src": "sase/main/parser_agent.py:register_agent_parser"}
+{"area": "cli.agent", "id": "cli:agent.escalation.list#since", "kind": "option", "label": "Option --since of cli:agent.escalation.list", "ns": "cli", "parent": "cli:agent.escalation.list", "src": "sase/main/parser_agent.py:register_agent_parser"}
 {"area": "cli.agent", "id": "cli:agent.hijack", "kind": "command", "label": "Stop a stalled agent but keep its workspace", "ns": "cli", "parent": null, "src": "sase/main/parser_agent.py:register_agent_parser"}
 {"area": "cli.agent", "id": "cli:agent.hijack#cancel", "kind": "option", "label": "Option --cancel of cli:agent.hijack", "ns": "cli", "parent": "cli:agent.hijack", "src": "sase/main/parser_agent.py:register_agent_parser"}
 {"area": "cli.agent", "id": "cli:agent.hijack#explain", "kind": "option", "label": "Option --explain of cli:agent.hijack", "ns": "cli", "parent": "cli:agent.hijack", "src": "sase/main/parser_agent.py:register_agent_parser"}

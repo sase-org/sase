@@ -6,6 +6,7 @@ from contextlib import nullcontext
 from typing import Any
 
 from sase.agent.escalation_ledger import (
+    apply_incident_event,
     cancel_incident,
     list_active_boundary_incidents,
 )
@@ -80,3 +81,48 @@ def test_cancel_incident_returns_terminal_without_rewriting(monkeypatch: Any) ->
 
     monkeypatch.setattr("sase.agent.escalation_ledger.apply_incident_event", _boom)
     assert cancel_incident("inc-1", "ask now") == terminal
+
+
+def test_replayed_launch_is_recorded_as_duplicate_prevention(monkeypatch: Any) -> None:
+    ledger: dict[str, Any] = {"incidents": [], "duplicate_launch_replays": []}
+    monkeypatch.setattr(
+        "sase.agent.escalation_ledger.file_lock", lambda _path: nullcontext()
+    )
+    monkeypatch.setattr(
+        "sase.agent.escalation_ledger._read_ledger_unlocked", lambda: ledger
+    )
+    monkeypatch.setattr(
+        "sase.agent.escalation_ledger._write_ledger_unlocked",
+        lambda value: ledger.update(value),
+    )
+    monkeypatch.setattr(
+        "sase.agent.escalation_ledger.escalation_incident_wire_schema_version",
+        lambda: 1,
+    )
+    monkeypatch.setattr(
+        "sase.agent.escalation_ledger.apply_escalation_incident_transition",
+        lambda _request: {
+            "incident": {
+                "incident_id": "inc-1",
+                "trigger": "question",
+                "state": "launched",
+            },
+            "replayed": True,
+        },
+    )
+
+    apply_incident_event(
+        {
+            "event": "launch",
+            "incident_id": "inc-1",
+            "at": "2026-12-12T12:00:00Z",
+        }
+    )
+
+    assert ledger["duplicate_launch_replays"] == [
+        {
+            "incident_id": "inc-1",
+            "trigger": "question",
+            "at": "2026-12-12T12:00:00Z",
+        }
+    ]

@@ -13,7 +13,7 @@ Reference for `sase agent`. Run `sase agent --help` for the exact output on this
 
 ```text
 usage: sase agent [-h]
-                  {archive,artifacts,auto-restart,drain,escalate,hijack,hold,index,kill,list,load,names,persist-cleanup,persist-directive,persist-hijack,persist-recover,prompts,readopt,recover,restart,revert,search,show,sync,tab,tribe,wait} ...
+                  {archive,artifacts,auto-restart,drain,escalate,escalation,hijack,hold,index,kill,list,load,names,persist-cleanup,persist-directive,persist-hijack,persist-recover,prompts,readopt,recover,restart,revert,search,show,sync,tab,tribe,wait} ...
 ```
 
 Inspect and manage agents across projects. Running bare `sase agent` delegates to `sase agent list`.
@@ -35,6 +35,7 @@ Subcommands:
 | `sase agent auto-restart`      | Relaunch agents broken by a live sase update (at most once each)                                         |
 | `sase agent drain`             | Relaunch agents stranded by one hard-disabled provider                                                   |
 | `sase agent escalate`          | Voluntarily escalate this turn to the top rung                                                           |
+| `sase agent escalation`        | Report escalation outcomes from the incident ledger                                                      |
 | `sase agent hijack`            | Stop a stalled agent but keep its workspace                                                              |
 | `sase agent hold`              | Arm and manage reverse-wait admission holds (blocks WAITING/QUEUED/future agents and undispatched procs) |
 | `sase agent index`             | Manage the persistent agent artifact index                                                               |
@@ -379,6 +380,44 @@ Options:
 | `-p FILE`, `--plan FILE`      | Carry this plan draft to the escalation successor                        | —       |
 | `-q JSON`, `--questions JSON` | Carry this questions JSON to the escalation successor                    | —       |
 | `-r TEXT`, `--reason TEXT`    | One-line reason for the escalation, recorded on the successor (required) | —       |
+
+## `sase agent escalation`
+
+```text
+usage: sase agent escalation [-h] {list} ...
+```
+
+Read escalation incident outcomes grouped by trigger. Running `sase agent escalation` with no subcommand lists outcomes. The report never changes the incident ledger.
+
+Bare `sase agent escalation` defaults to `sase agent escalation list`.
+
+Options:
+
+| Option         | Description                     | Default |
+| -------------- | ------------------------------- | ------- |
+| `-h`, `--help` | show this help message and exit | —       |
+
+Subcommands:
+
+| Subcommand                   | Summary                                           |
+| ---------------------------- | ------------------------------------------------- |
+| `sase agent escalation list` | List escalation outcomes by trigger (the default) |
+
+### `sase agent escalation list`
+
+```text
+usage: sase agent escalation list [-h] [-j] [-s DURATION]
+```
+
+Summarize eligible incident records by trigger within the selected time window. A bare `sase agent escalation` delegates here.
+
+Options:
+
+| Option                            | Description                                                                                   | Default |
+| --------------------------------- | --------------------------------------------------------------------------------------------- | ------- |
+| `-h`, `--help`                    | show this help message and exit                                                               | —       |
+| `-j`, `--json`                    | Emit a stable JSON report                                                                     | `false` |
+| `-s DURATION`, `--since DURATION` | Include incidents created within DURATION: seconds or 90s / 45m / 2h / 7d / 2w (default: 30d) | `30d`   |
 
 ## `sase agent hijack`
 

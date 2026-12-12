@@ -90,6 +90,23 @@ that reports what is still left.
 
 [Read the full record on GitHub.](https://github.com/sase-org/sase/blob/master/sase/memory/decisions/agents-sync-publish-only.md)
 
+## Below-Floor Human Boundaries Escalate Before a Human {#escalation-floors}
+
+_Also known as: escalation floors, below-floor escalation._
+
+Host-enforced capability floors route below-floor human boundaries through one durable,
+same-session successor before a human sees them.
+
+**Claim.** A question or plan boundary from an agent below its configured capability
+floor goes to one bounded, durable successor at the floor before it reaches a human. An
+eligible kept or unclosed strand may receive one recovery attempt under the same rule.
+The successor takes over the work and preserves the original boundary. If no floor
+target exists, the chain is full, or the budget is spent, the original human boundary
+proceeds with a stated fail-open reason. Every attempt records its outcome so the policy
+can be reviewed against observed data.
+
+[Read the full record on GitHub.](https://github.com/sase-org/sase/blob/master/sase/memory/decisions/escalation-floors.md)
+
 ## Check-Full Is Explicit-Only {#check-full-is-explicit}
 
 _Status: accepted · Decided: 2026-09-19._

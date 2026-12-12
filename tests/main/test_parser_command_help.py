@@ -22,6 +22,7 @@ def test_agents_help_renders_sorted_subcommands() -> None:
         "auto-restart",
         "drain",
         "escalate",
+        "escalation",
         "hijack",
         "hold",
         "index",
@@ -50,7 +51,7 @@ def test_agents_help_renders_sorted_subcommands() -> None:
 
     assert help_commands == sorted(expected_commands)
     assert (
-        "{archive,artifacts,auto-restart,drain,escalate,hijack,hold,index,kill,list,load,names,persist-cleanup,"
+        "{archive,artifacts,auto-restart,drain,escalate,escalation,hijack,hold,index,kill,list,load,names,persist-cleanup,"
         "persist-directive,persist-hijack,persist-recover,prompts,readopt,recover,restart,"
         "revert,search,show,sync,tab,tribe,wait}" in agents_parser.format_help()
     )
@@ -67,6 +68,17 @@ def test_agent_prompts_help_documents_group_and_validation_flags() -> None:
     _assert_metavar_option_documented(validate_help, "-m", "--month", "YYYYMM")
     _assert_metavar_option_documented(validate_help, "-p", "--project", "PROJECT")
     assert "-s, --show-warnings" in validate_help
+
+
+def test_agent_escalation_help_documents_read_only_report_options() -> None:
+    group = parser_for(("sase", "agent", "escalation"))
+    list_help = flat_help(
+        parser_for(("sase", "agent", "escalation", "list")).format_help()
+    )
+
+    assert "{list}" in group.format_help()
+    assert "-j, --json" in list_help
+    _assert_metavar_option_documented(list_help, "-s", "--since", "DURATION")
 
 
 def test_axe_parser_has_no_ensure_watchdog() -> None:

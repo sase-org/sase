@@ -52,6 +52,7 @@
 - [Agent-initiated launches](reference/agents/agent-launches.md) — Look up how an agent starts another session or workflow.
 - [Agent sessions](reference/agents/agent-sessions.md) — Look up sequential agent sessions and their shared history.
 - [Agent tribes](reference/agents/agent-tribes.md) — Look up how agents are grouped into persistent tribes.
+- [Escalation outcomes](reference/agents/escalation-outcomes.md) — Read per-trigger escalation outcomes from the durable incident ledger.
 - [Agent hood synchronization](reference/agents/hood-sync.md) — Look up shared hood privacy, layouts, publication, browsing, and recovery.
 - [Agents and workspaces](reference/agents/index.md) — Look up agent sessions, initialization, synchronization, and workspace behavior.
 - [Initialization](reference/agents/initialization.md) — Look up project initialization commands and the files they manage.

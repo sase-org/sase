@@ -298,6 +298,7 @@ nav:
           - Agents and workspaces: reference/agents/index.md
           - Sessions and groups:
               - Agent clans: reference/agents/agent-clans.md
+              - Escalation outcomes: reference/agents/escalation-outcomes.md
               - Agent sessions: reference/agents/agent-sessions.md
               - Agent tribes: reference/agents/agent-tribes.md
               - Agent-initiated launches: reference/agents/agent-launches.md

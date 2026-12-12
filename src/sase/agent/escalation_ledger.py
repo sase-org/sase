@@ -45,6 +45,7 @@ def _empty_ledger() -> dict[str, Any]:
         "incidents": [],
         "strand_rollout_cutoffs": {},
         "published_boundaries": [],
+        "duplicate_launch_replays": [],
     }
 
 
@@ -90,6 +91,13 @@ def _read_ledger_unlocked() -> dict[str, Any]:
         "incidents": [item for item in incidents if isinstance(item, dict)],
         "strand_rollout_cutoffs": cutoffs,
         "published_boundaries": published,
+        "duplicate_launch_replays": [
+            dict(item)
+            for item in raw.get("duplicate_launch_replays", [])
+            if isinstance(item, dict)
+        ]
+        if isinstance(raw.get("duplicate_launch_replays", []), list)
+        else [],
     }
 
 
@@ -103,6 +111,9 @@ def _write_ledger_unlocked(ledger: Mapping[str, Any]) -> None:
             "published_boundaries": sorted(
                 set(ledger.get("published_boundaries") or ())
             ),
+            "duplicate_launch_replays": list(
+                ledger.get("duplicate_launch_replays") or []
+            ),
         },
     )
 
@@ -111,6 +122,15 @@ def list_incidents() -> list[dict[str, Any]]:
     """Return a snapshot of the escalation incident ledger."""
     with file_lock(_lock_path()):
         return [dict(item) for item in _read_ledger_unlocked()["incidents"]]
+
+
+def list_duplicate_launch_replays() -> list[dict[str, Any]]:
+    """Return timestamps for duplicate launch deliveries rejected as replays."""
+    with file_lock(_lock_path()):
+        return [
+            dict(item)
+            for item in _read_ledger_unlocked().get("duplicate_launch_replays", [])
+        ]
 
 
 def eligibility_ledger_view() -> dict[str, list[dict[str, Any]]]:
@@ -301,6 +321,14 @@ def apply_incident_event(
         if not isinstance(incident, dict):
             raise RuntimeError("sase_core_rs incident transition returned no incident")
         _replace_incident(ledger, incident)
+        if event.get("event") == "launch" and result.get("replayed") is True:
+            ledger.setdefault("duplicate_launch_replays", []).append(
+                {
+                    "incident_id": incident_id,
+                    "trigger": incident.get("trigger"),
+                    "at": event.get("at") or now_rfc3339(),
+                }
+            )
         _write_ledger_unlocked(ledger)
         return dict(result)
 
@@ -436,6 +464,7 @@ __all__ = [
     "incident_by_id",
     "incident_for_episode",
     "list_incidents",
+    "list_duplicate_launch_replays",
     "launch_incident",
     "launched_incident_for_session",
     "list_active_boundary_incidents",

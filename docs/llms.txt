@@ -54,6 +54,7 @@
 - [Agent-initiated launches](https://sase.sh/reference/agents/agent-launches/) — Look up how an agent starts another session or workflow.
 - [Agent sessions](https://sase.sh/reference/agents/agent-sessions/) — Look up sequential agent sessions and their shared history.
 - [Agent tribes](https://sase.sh/reference/agents/agent-tribes/) — Look up how agents are grouped into persistent tribes.
+- [Escalation outcomes](https://sase.sh/reference/agents/escalation-outcomes/) — Read per-trigger escalation outcomes from the durable incident ledger.
 - [Agent hood synchronization](https://sase.sh/reference/agents/hood-sync/) — Look up shared hood privacy, layouts, publication, browsing, and recovery.
 - [Agents and workspaces](https://sase.sh/reference/agents/) — Look up agent sessions, initialization, synchronization, and workspace behavior.
 - [Initialization](https://sase.sh/reference/agents/initialization/) — Look up project initialization commands and the files they manage.

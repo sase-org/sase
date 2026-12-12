@@ -1454,6 +1454,110 @@
           },
           {
             "aliases": [],
+            "default_child": "list",
+            "description_digest": "2536fa0b01432465",
+            "hidden": false,
+            "mutex_groups": [],
+            "name": "escalation",
+            "options": [
+              {
+                "choices": null,
+                "default": null,
+                "dest": "help",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-h",
+                  "--help"
+                ],
+                "takes_value": false,
+                "value_hint": null
+              }
+            ],
+            "path": [
+              "agent",
+              "escalation"
+            ],
+            "positionals": [],
+            "run_policy": [],
+            "stdin": false,
+            "subcommands": [
+              {
+                "aliases": [],
+                "default_child": null,
+                "description_digest": "794835b31ae20e22",
+                "hidden": false,
+                "mutex_groups": [],
+                "name": "list",
+                "options": [
+                  {
+                    "choices": null,
+                    "default": null,
+                    "dest": "help",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": null,
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-h",
+                      "--help"
+                    ],
+                    "takes_value": false,
+                    "value_hint": null
+                  },
+                  {
+                    "choices": null,
+                    "default": "False",
+                    "dest": "json",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": null,
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-j",
+                      "--json"
+                    ],
+                    "takes_value": false,
+                    "value_hint": null
+                  },
+                  {
+                    "choices": null,
+                    "default": "30d",
+                    "dest": "since",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": "DURATION",
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-s",
+                      "--since"
+                    ],
+                    "takes_value": true,
+                    "value_hint": "text"
+                  }
+                ],
+                "path": [
+                  "agent",
+                  "escalation",
+                  "list"
+                ],
+                "positionals": [],
+                "run_policy": [],
+                "stdin": false,
+                "subcommands": [],
+                "writes": false
+              }
+            ],
+            "writes": false
+          },
+          {
+            "aliases": [],
             "default_child": null,
             "description_digest": "61099439e1096817",
             "hidden": false,

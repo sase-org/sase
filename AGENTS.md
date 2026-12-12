@@ -171,7 +171,7 @@ changes course, a new record is written and the old one is marked superseded wit
 place. Each record states the claim, why it was chosen over the credible alternatives,
 what it costs, and the condition that would reopen it.
 
-**Roster on demand.** This web's 32 decisions are not listed here. You MUST read the
+**Roster on demand.** This web's 33 decisions are not listed here. You MUST read the
 DECISIONS roster with `sase memory read roster:decisions -r "<why>"`:
 
 - before writing or revising a SASE plan; cite each governing decision as
