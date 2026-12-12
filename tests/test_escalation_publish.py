@@ -10,7 +10,6 @@ from typing import Any
 
 import pytest
 
-import sase.scripts.sase_chop_escalation_chop as chop
 from sase.ace.tui.actions.agents._escalation_actions import _publish_withheld_gate
 from sase.ace.tui.models.agent import Agent, AgentType
 from sase.agent.escalation_adopt import (
@@ -31,6 +30,7 @@ from sase.core.paths import sase_projects_dir
 from sase.gate_turn.store import find_gate_turn_by_gate_id, list_gate_turns
 from sase.notification_gates.executor import execute_gate_selection
 from sase.notifications.store import load_notifications
+from sase.scripts._escalation_chop_transitions import publish_boundary
 from tests._axe_run_agent_exec_helpers import make_exec_ctx
 from tests.monitor._fixtures import make_starter_agent, write_project_file
 from tests.plan_command_handler_helpers import VALID_TALE
@@ -222,7 +222,7 @@ def _answer_question_gate(gate_id: str) -> None:
 
 def test_chop_failed_question_produces_answerable_gate(origin: str) -> None:
     incident = _question_incident("inc-chop-q", origin_dir=origin)
-    published = chop._publish_boundary(incident, now=NOW)
+    published = publish_boundary(incident, now=NOW)
 
     assert published is True
     gate_id = boundary_gate_id("inc-chop-q")
@@ -254,7 +254,7 @@ def test_fallback_then_chop_publishes_exactly_one_question_gate(
         reason="provider gone",
     )
     assert len(_gates()) == 1
-    replayed = chop._publish_boundary(
+    replayed = publish_boundary(
         {**incident, "state": "failed", "reason": "provider gone"},
         now=NOW,
     )
@@ -272,7 +272,7 @@ def test_ask_now_then_chop_publishes_exactly_one_question_gate(origin: str) -> N
     incident = _question_incident("inc-ask-q", origin_dir=origin, staged_id=None)
     _publish_withheld_gate(incident, predecessor=_predecessor(origin))
     assert len(_gates()) == 1
-    replayed = chop._publish_boundary(
+    replayed = publish_boundary(
         {**incident, "state": "cancelled", "reason": "ask now"},
         now=NOW,
     )
@@ -373,7 +373,7 @@ def test_voluntary_plan_fallback_publishes_plan_gate(
     gates = _gates()
     assert len(gates) == 1
     assert gates[0].kind == "plan"
-    replayed = chop._publish_boundary(
+    replayed = publish_boundary(
         {**incident, "state": "failed", "reason": "provider gone"},
         now=NOW,
     )
@@ -412,7 +412,7 @@ def test_voluntary_empty_fallback_publishes_notification(
     joined = " ".join(matching[0].notes)
     assert "inc-vol-empty" in joined
     assert "escalation failed: provider gone" in joined
-    replayed = chop._publish_boundary(
+    replayed = publish_boundary(
         {**incident, "state": "failed", "reason": "provider gone"},
         now=NOW,
     )
