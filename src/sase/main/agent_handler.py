@@ -78,6 +78,11 @@ def handle_agent_command(args: argparse.Namespace) -> None:
 
         sys.exit(handle_agent_operation(args))
 
+    if sub == "escalate":
+        from sase.agents.cli_escalate import handle_agents_escalate
+
+        sys.exit(handle_agents_escalate(args))
+
     if sub == "hijack":
         from sase.agents.cli_hijack import handle_agents_hijack
 
@@ -157,7 +162,7 @@ def handle_agent_command(args: argparse.Namespace) -> None:
 
     print(
         "Usage: sase agent "
-        "{archive,artifacts,auto-restart,drain,hijack,hold,index,kill,list,load,names,"
+        "{archive,artifacts,auto-restart,drain,escalate,hijack,hold,index,kill,list,load,names,"
         "persist-cleanup,persist-directive,persist-hijack,persist-recover,prompts,"
         "readopt,recover,restart,revert,search,show,sync,tab,tribe,wait}"
     )

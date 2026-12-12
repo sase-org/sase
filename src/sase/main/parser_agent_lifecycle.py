@@ -140,6 +140,58 @@ def register_agent_load_parser(agents_sub: argparse._SubParsersAction) -> None:
     )
 
 
+def register_agent_escalate_parser(agents_sub: argparse._SubParsersAction) -> None:
+    """Register the 'sase agent escalate' subcommand."""
+    escalate_parser = agents_sub.add_parser(
+        "escalate",
+        help="Voluntarily escalate this turn to the top rung",
+        description=(
+            "Request a voluntary escalation to the top rung through the shared "
+            "escalation conversion module. At or above the top rung the command "
+            "refuses with nothing staged: ask with `/sase_questions` instead. "
+            "Otherwise it reserves the single handoff slot and stages one "
+            "escalation pipe for host completion. Exit 0 means staged, 2 means "
+            "refused at the top rung with nothing changed, and 1 means the "
+            "escalation is unavailable or an error occurred."
+        ),
+        epilog=(
+            "examples:\n"
+            '  sase agent escalate -r "need a stronger model"\n'
+            '  sase agent escalate -r "need review" -q \'[{"question": "Ship it?"}]\'\n'
+            '  sase agent escalate -r "carry this draft up" -p sase_plan_fix.md\n'
+            '  sase agent escalate -r "need a stronger model" -j'
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    escalate_parser.add_argument(
+        "-j",
+        "--json",
+        action="store_true",
+        help="Emit one stable JSON envelope on stdout and nothing else",
+    )
+    escalate_parser.add_argument(
+        "-p",
+        "--plan",
+        default=None,
+        metavar="FILE",
+        help="Carry this plan draft to the escalation successor",
+    )
+    escalate_parser.add_argument(
+        "-q",
+        "--questions",
+        default=None,
+        metavar="JSON",
+        help="Carry this questions JSON to the escalation successor",
+    )
+    escalate_parser.add_argument(
+        "-r",
+        "--reason",
+        required=True,
+        metavar="TEXT",
+        help="One-line reason for the escalation, recorded on the successor",
+    )
+
+
 def register_agent_hijack_parser(agents_sub: argparse._SubParsersAction) -> None:
     """Register the 'sase agent hijack' subcommand."""
     hijack_parser = agents_sub.add_parser(

@@ -95,6 +95,7 @@ def test_helper_final_mutations_are_denied(command: str) -> None:
     "command",
     [
         "sase plan propose sase_plan_x.md",
+        "sase agent escalate -r 'need a stronger model'",
         "sase monitor start -p verify -f run-1 -- just check",
         "sase launch request -f launch_request.json -o json",
         "sase pipe 'keep going' --reason 'handoff'",
@@ -124,6 +125,7 @@ def test_helper_turn_ending_forms_are_denied(command: str) -> None:
         "sase plan validate sase_plan_x.md",
         "sase monitor show run-1 --all-lines",
         "sase bead list",
+        "sase agent show brisk-otter",
         "sase memory read sase.md -r 'why'",
         "ls -la",
         "echo 'sase final submit'",

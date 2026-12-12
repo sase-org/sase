@@ -31,6 +31,7 @@ FINAL_ATTEMPT_RE = re.compile(r"\bsase\s+final\s+(context|defer|prepare|submit)\
 
 # Root-only skills denied to native helpers (owned by claude-helpers).
 ROOT_ONLY_SKILLS: tuple[str, ...] = (
+    "sase_escalate",
     "sase_final",
     "sase_gate",
     "sase_git_commit",

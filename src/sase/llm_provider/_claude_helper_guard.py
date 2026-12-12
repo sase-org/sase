@@ -31,6 +31,7 @@ GUARD_DENY_REASON_PREFIX = "SASE helper guard:"
 # through the Skill tool would act for the turn it does not own.
 ROOT_ONLY_SKILLS = frozenset(
     {
+        "sase_escalate",
         "sase_final",
         "sase_gate",
         "sase_git_commit",
@@ -50,6 +51,7 @@ ROOT_ONLY_FINAL_SUBCOMMANDS = frozenset({"context", "defer", "prepare", "submit"
 # Turn-ending CLI forms the root-only skills run, derived from the skill
 # sources in ``src/sase/macros/skills/``. Each entry maps a ``sase <sub>``
 # command to the denied sub-subcommands, or ``None`` when any use is denied:
+# - sase_escalate -> sase agent escalate
 # - sase_final -> sase final context|defer|prepare|submit
 # - sase_gate -> sase gate create / sase gate wait
 # - sase_git_commit -> sase stitch create
@@ -60,6 +62,7 @@ ROOT_ONLY_FINAL_SUBCOMMANDS = frozenset({"context", "defer", "prepare", "submit"
 # - sase_run -> sase run / sase launch request
 # - sase_sudo -> sase sudo request
 ROOT_ONLY_ARGV_RULES: tuple[tuple[str, frozenset[str] | None], ...] = (
+    ("agent", frozenset({"escalate"})),
     ("final", ROOT_ONLY_FINAL_SUBCOMMANDS),
     ("gate", frozenset({"create", "wait"})),
     ("launch", frozenset({"request"})),

@@ -379,6 +379,7 @@ _VALUE_HINT_TABLE: Final[dict[str, str]] = dict.fromkeys(
         "profile",
         "prompt",
         "query",
+        "questions",
         "questions_json",
         "range",
         "raw_range",

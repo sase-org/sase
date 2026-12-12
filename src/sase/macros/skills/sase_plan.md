@@ -89,6 +89,9 @@ SASE derives your plan's links from the artifacts you read this turn; use
    sase plan propose sase_plan_<name>.md
    ```
 
+   To escalate without proposing a plan now — handing the turn to a stronger model with
+   an optional carried draft — use `/sase_escalate` instead.
+
    If the command reports **Staged**, it archived the proposal and staged approval for
    host completion. Nothing starts until your turn ends: finish through `/sase_final`,
    submitting only when its context says a declaration is required. Stage before you

@@ -23,6 +23,9 @@ it to record `unspecified`.
 sase questions -F secret '<json>'
 ```
 
+To escalate without asking a question now — handing the turn to a stronger model with an
+optional carried boundary — use `/sase_escalate` instead.
+
 ### JSON Schema
 
 ```json

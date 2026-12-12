@@ -96,7 +96,7 @@ def _optional_text(value: object) -> str | None:
     return None
 
 
-def _asker_rank_fields(artifacts_dir: str) -> dict[str, Any]:
+def asker_rank_fields(artifacts_dir: str) -> dict[str, Any]:
     """Return rank facts and the policy digest for the asking agent."""
     empty: dict[str, Any] = {
         "rung": None,
@@ -139,7 +139,7 @@ def _questions_extra_payload(
     escalation_unavailable: str | None = None,
     forward_category: str | None = None,
 ) -> dict[str, Any]:
-    extra: dict[str, Any] = {"asker_rank": _asker_rank_fields(artifacts_dir)}
+    extra: dict[str, Any] = {"asker_rank": asker_rank_fields(artifacts_dir)}
     if escalation_unavailable:
         extra["escalation_unavailable"] = escalation_unavailable
     if forward_category:
@@ -225,7 +225,7 @@ def _reuse_reserved_pipe(
             "predecessor": incident.get("predecessor"),
             "payload": {
                 "questions": list(stored_questions),
-                "asker_rank": _asker_rank_fields(artifacts_dir),
+                "asker_rank": asker_rank_fields(artifacts_dir),
             },
         },
         staged_id=staged_id,
@@ -400,7 +400,7 @@ def _stage_question_with_session(
             "predecessor": predecessor,
             "payload": {
                 "questions": list(questions),
-                "asker_rank": _asker_rank_fields(artifacts_dir),
+                "asker_rank": asker_rank_fields(artifacts_dir),
             },
         },
         staged_id=staged_id,
@@ -438,7 +438,7 @@ def _plan_extra_payload(
     escalation_unavailable: str | None = None,
     forward_category: str | None = None,
 ) -> dict[str, Any]:
-    extra: dict[str, Any] = {"asker_rank": _asker_rank_fields(artifacts_dir)}
+    extra: dict[str, Any] = {"asker_rank": asker_rank_fields(artifacts_dir)}
     if escalation_unavailable:
         extra["escalation_unavailable"] = escalation_unavailable
     if forward_category:
@@ -530,7 +530,7 @@ def _reuse_reserved_plan_pipe(
             "predecessor": incident.get("predecessor"),
             "payload": {
                 "plan_draft": dict(draft),
-                "asker_rank": _asker_rank_fields(artifacts_dir),
+                "asker_rank": asker_rank_fields(artifacts_dir),
             },
         },
         staged_id=staged_id,
@@ -735,7 +735,7 @@ def _stage_plan_with_session(
             "predecessor": predecessor,
             "payload": {
                 "plan_draft": draft,
-                "asker_rank": _asker_rank_fields(artifacts_dir),
+                "asker_rank": asker_rank_fields(artifacts_dir),
             },
         },
         staged_id=staged_id,

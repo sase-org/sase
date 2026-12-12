@@ -122,15 +122,17 @@ def gather_escalation_facts(
     used = incidents_used if type(incidents_used) is int and incidents_used >= 0 else 0
     candidates = build_alias_candidates(ladder)
     floors = config.floors
+    ladder_list = list(ladder)
+    voluntary_floor = ladder_list[-1] if ladder_list else None
     policy: dict[str, Any] = {
         "floors": {
             "question": floors.question,
             "tale_plan": floors.tale_plan,
             "epic_plan": floors.epic_plan,
             "strand": floors.strand,
-            "voluntary": None,
+            "voluntary": voluntary_floor,
         },
-        "ladder": list(ladder),
+        "ladder": list(ladder_list),
         "top_models": list(config.top_models),
         "respect_pinned_models": config.respect_pinned_models,
         "pinned": pinned,

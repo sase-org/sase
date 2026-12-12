@@ -48,6 +48,20 @@ def _disable_prettier_for_skill_generation(
             ),
         ),
         (
+            "sase_escalate",
+            (
+                "sase agent escalate -r 'need a stronger model'",
+                "-q, --questions JSON",
+                "-p, --plan FILE",
+                "-r, --reason TEXT",
+                "reports **Staged**",
+                "finish through `/sase_final`",
+                "ask with `/sase_questions` instead of escalating",
+                "mutually exclusive",
+                "already_escalated",
+            ),
+        ),
+        (
             "sase_gate",
             (
                 "beautiful, robust, and powerful custom notification gates",
@@ -121,6 +135,8 @@ def _disable_prettier_for_skill_generation(
                 "After a successful handoff, do not keep working, poll, or wait",
                 "reports **Staged**",
                 "finish through `/sase_final`",
+                "host-configured escalation",
+                "/sase_escalate",
             ),
         ),
         (
@@ -240,6 +256,7 @@ def _disable_prettier_for_skill_generation(
                 "finish through `/sase_final`",
                 "the proposal was not handed off",
                 "Do not poll response files yourself.",
+                "/sase_escalate",
             ),
         ),
         (
@@ -256,6 +273,7 @@ def _disable_prettier_for_skill_generation(
                 "launches a follow-up agent",
                 "reports **Staged**",
                 "finish through `/sase_final`",
+                "/sase_escalate",
             ),
         ),
         (

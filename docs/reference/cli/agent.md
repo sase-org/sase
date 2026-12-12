@@ -13,7 +13,7 @@ Reference for `sase agent`. Run `sase agent --help` for the exact output on this
 
 ```text
 usage: sase agent [-h]
-                  {archive,artifacts,auto-restart,drain,hijack,hold,index,kill,list,load,names,persist-cleanup,persist-directive,persist-hijack,persist-recover,prompts,readopt,recover,restart,revert,search,show,sync,tab,tribe,wait} ...
+                  {archive,artifacts,auto-restart,drain,escalate,hijack,hold,index,kill,list,load,names,persist-cleanup,persist-directive,persist-hijack,persist-recover,prompts,readopt,recover,restart,revert,search,show,sync,tab,tribe,wait} ...
 ```
 
 Inspect and manage agents across projects. Running bare `sase agent` delegates to `sase agent list`.
@@ -34,6 +34,7 @@ Subcommands:
 | `sase agent artifacts`         | Inspect and migrate agent artifact storage                                                               |
 | `sase agent auto-restart`      | Relaunch agents broken by a live sase update (at most once each)                                         |
 | `sase agent drain`             | Relaunch agents stranded by one hard-disabled provider                                                   |
+| `sase agent escalate`          | Voluntarily escalate this turn to the top rung                                                           |
 | `sase agent hijack`            | Stop a stalled agent but keep its workspace                                                              |
 | `sase agent hold`              | Arm and manage reverse-wait admission holds (blocks WAITING/QUEUED/future agents and undispatched procs) |
 | `sase agent index`             | Manage the persistent agent artifact index                                                               |
@@ -360,6 +361,24 @@ Arguments:
 | Argument   | Description                     |
 | ---------- | ------------------------------- |
 | `provider` | Hard-disabled provider to drain |
+
+## `sase agent escalate`
+
+```text
+usage: sase agent escalate [-h] [-j] [-p FILE] [-q JSON] -r TEXT
+```
+
+Request a voluntary escalation to the top rung through the shared escalation conversion module. At or above the top rung the command refuses with nothing staged: ask with `/sase_questions` instead. Otherwise it reserves the single handoff slot and stages one escalation pipe for host completion. Exit 0 means staged, 2 means refused at the top rung with nothing changed, and 1 means the escalation is unavailable or an error occurred.
+
+Options:
+
+| Option                        | Description                                                              | Default |
+| ----------------------------- | ------------------------------------------------------------------------ | ------- |
+| `-h`, `--help`                | show this help message and exit                                          | —       |
+| `-j`, `--json`                | Emit one stable JSON envelope on stdout and nothing else                 | `false` |
+| `-p FILE`, `--plan FILE`      | Carry this plan draft to the escalation successor                        | —       |
+| `-q JSON`, `--questions JSON` | Carry this questions JSON to the escalation successor                    | —       |
+| `-r TEXT`, `--reason TEXT`    | One-line reason for the escalation, recorded on the successor (required) | —       |
 
 ## `sase agent hijack`
 
