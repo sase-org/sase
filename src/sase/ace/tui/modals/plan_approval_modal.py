@@ -98,6 +98,7 @@ class PlanApprovalModal(
         review_revision: int | None = None,
         request_id: str | None = None,
         settled_text: str | None = None,
+        escalation_unavailable: str | None = None,
     ) -> None:
         """Initialize the plan approval modal.
 
@@ -141,6 +142,12 @@ class PlanApprovalModal(
             review_revision=int(review_revision or 0),
         )
         self._settled_text: str | None = settled_text
+        self._escalation_unavailable: str | None = (
+            escalation_unavailable.strip()
+            if isinstance(escalation_unavailable, str)
+            and escalation_unavailable.strip()
+            else None
+        )
         self._fold_map: dict[int, int] = {}
         self._folded_line: int | None = None
         self._callout_spans: list[dict[str, Any]] = []

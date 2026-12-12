@@ -74,6 +74,12 @@ class AgentStateSessionFields:
     # Role suffix annotation (e.g., ".plan", ".code", ".q") for follow-up agents
     role_suffix: str | None = None
 
+    # Escalation ancestry copied from already-loaded ``agent_meta.json``.
+    # Presentation only; the loader must not open extra files for this.
+    escalation_lineage: dict[str, str] | None = field(
+        default=None, compare=False, repr=False
+    )
+
     # Agent-session metadata for plan/question/feedback/coder handoff flows.
     agent_session: str | None = None
     agent_session_role: str | None = None

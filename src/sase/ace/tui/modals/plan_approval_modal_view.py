@@ -68,6 +68,7 @@ class PlanApprovalViewMixin:
     _plan_file: str
     _plan_content: str | None
     _settled_text: str | None
+    _escalation_unavailable: str | None
     _gate_keymaps: GateModalKeymaps
     _decision_definitions: list[dict[str, Any]]
     _decision_draft: PlanDecisionDraft
@@ -84,7 +85,11 @@ class PlanApprovalViewMixin:
             if getattr(self, "_default_choice", "approve") == "epic"
             else "Plan Review"
         )
-        return f"[bold cyan]{title}[/bold cyan]{badge_segment}"
+        markup = f"[bold cyan]{title}[/bold cyan]{badge_segment}"
+        banner = getattr(self, "_escalation_unavailable", None)
+        if isinstance(banner, str) and banner:
+            markup += f"\n[bold #FFAF00]{banner}[/bold #FFAF00]"
+        return markup
 
     def _decisions_header(self, sheet: dict[str, Any] | None = None) -> str:
         total = len(self._decision_definitions)

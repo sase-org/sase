@@ -9,7 +9,7 @@ if TYPE_CHECKING:
     from ...models import Agent
     from sase.notifications import Notification
 
-EnterTargetKind = Literal["gate", "patch", "stranded", "hijack"]
+EnterTargetKind = Literal["gate", "patch", "stranded", "hijack", "escalation"]
 EnterTargetSource = Literal[
     "gate_row",
     "notification",
@@ -19,6 +19,7 @@ EnterTargetSource = Literal[
     "patch",
     "stranded",
     "hijack",
+    "escalation",
 ]
 
 #: Message when Enter lands on a clan container row.

@@ -223,6 +223,9 @@ def enrich_agent_from_meta(
         agent.hidden = True
     if not workflow_child and data.get("role_suffix"):
         agent.role_suffix = data["role_suffix"]
+    from ..agent_escalation_presentation import apply_lineage_from_meta
+
+    apply_lineage_from_meta(agent, data)
     session_name = agent_session_value(data)
     if not workflow_child and session_name:
         agent.agent_session = session_name

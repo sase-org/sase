@@ -221,6 +221,8 @@ def _runtime_signature(
         _runtime_signature(child, now, seen)
         for child in getattr(agent, "followup_agents", ())
     )
+    lineage = agent.escalation_lineage
+    incident = agent.escalation_incident
     return (
         agent.identity,
         agent.status,
@@ -258,6 +260,20 @@ def _runtime_signature(
         (
             (agent.hijack_record or {}).get("boundary")
             if agent.hijack_overlay == "pending"
+            else None
+        ),
+        (
+            (lineage.get("incident_id"), lineage.get("to_rung"))
+            if isinstance(lineage, dict)
+            else None
+        ),
+        (
+            (
+                incident.get("incident_id"),
+                incident.get("state"),
+                incident.get("to_rung"),
+            )
+            if isinstance(incident, dict)
             else None
         ),
         tuple(agent.plan_times),

@@ -134,6 +134,13 @@ class AgentStateOperationsFields:
     )
     hijack_expired: bool = field(default=False, compare=False, repr=False)
 
+    # Agents-tab-only projection of a reserved or launched question/plan
+    # incident. The ledger remains authoritative; this copy is filled by
+    # the artifact-loader worker the same way hijack overlays are.
+    escalation_incident: dict[str, Any] | None = field(
+        default=None, compare=False, repr=False
+    )
+
     # Tolerant finalizer-execution row summary from
     # ``agent_meta.json["finalizer_status"]`` (plan §3.3 C5). A per-turn hint
     # for glance surfaces; session containers never carry it (they aggregate

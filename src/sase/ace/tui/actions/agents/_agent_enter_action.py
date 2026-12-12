@@ -127,6 +127,16 @@ class AgentEnterActionMixin:
             open_hijack_recovery_panel(self, agent)
             return
 
+        if target.kind == "escalation":
+            agent = self._agent_enter_agent(agent_identity)
+            if agent is None:
+                self.notify("Agent is no longer visible", severity="warning")  # type: ignore[attr-defined]
+                return
+            from ._escalation_panel import open_escalation_panel
+
+            open_escalation_panel(self, agent)
+            return
+
         if target.kind == "patch":
             from ._notification_navigation import navigate_to_patch_tab
 

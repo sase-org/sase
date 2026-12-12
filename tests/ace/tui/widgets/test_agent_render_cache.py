@@ -59,6 +59,33 @@ def test_cached_format_agent_option_reuses_result_on_repeat_call() -> None:
     assert parts1[2] == parts2[2]
 
 
+def test_cached_format_agent_option_invalidates_on_escalation_chip_change() -> None:
+    cache = AgentRenderCache()
+    a = _agent(status="RUNNING")
+    before = cached_format_agent_option(cache, a, 0, is_selected=False, now=None)
+    a.escalation_lineage = {
+        "incident_id": "inc-1",
+        "trigger": "question",
+        "from_rung": "@medium",
+        "to_rung": "@xlarge",
+        "predecessor": "demo",
+    }
+    after_lineage = cached_format_agent_option(cache, a, 0, is_selected=False, now=None)
+    a.escalation_incident = {
+        "incident_id": "inc-1",
+        "state": "launched",
+        "to_rung": "@xlarge",
+    }
+    after_incident = cached_format_agent_option(
+        cache, a, 0, is_selected=False, now=None
+    )
+
+    assert before[0] is not after_lineage[0]
+    assert "ESCALATED" not in before[0].plain
+    assert "⇧ ESCALATED → @xlarge" in after_lineage[0].plain
+    assert after_lineage[0] is not after_incident[0]
+
+
 def test_cached_format_agent_option_invalidates_on_field_change() -> None:
     cache = AgentRenderCache()
     a = _agent(approve=False)

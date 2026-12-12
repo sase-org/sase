@@ -159,6 +159,7 @@ class UserQuestionModal(
         *,
         debug_context: GateDebugContext | None = None,
         copy_bundle_key: str | None = None,
+        escalation_unavailable: str | None = None,
     ) -> None:
         """Initialize the user question modal.
 
@@ -167,6 +168,8 @@ class UserQuestionModal(
             copy_bundle_key: Stable progress-map key for copy checkmarks
                 (the question bundle's response path). Modals opened
                 without one keep instance-local copy progress.
+            escalation_unavailable: Fail-open banner copied from gate
+                ``action_data``. Shown as-is when present.
         """
         super().__init__()
         self._questions = questions
@@ -178,6 +181,12 @@ class UserQuestionModal(
         self._debug_context = debug_context
         self._copy_bundle_key = copy_bundle_key
         self._local_copied_texts: set[str] = set()
+        self._escalation_unavailable = (
+            escalation_unavailable.strip()
+            if isinstance(escalation_unavailable, str)
+            and escalation_unavailable.strip()
+            else None
+        )
 
     def compose(self) -> ComposeResult:
         """Compose the two-pane modal layout."""
@@ -186,7 +195,7 @@ class UserQuestionModal(
 
         with Container(id="user-question-container"):
             yield Static(
-                "[bold cyan]User Questions[/bold cyan]",
+                self._title_markup(),
                 id="user-question-title",
             )
             with Horizontal(id="user-question-panels"):
@@ -248,6 +257,14 @@ class UserQuestionModal(
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
+
+    def _title_markup(self) -> str:
+        """Return the modal title, plus a fail-open banner when present."""
+        title = "[bold cyan]User Questions[/bold cyan]"
+        banner = getattr(self, "_escalation_unavailable", None)
+        if isinstance(banner, str) and banner:
+            title += f"\n[bold #FFAF00]{banner}[/bold #FFAF00]"
+        return title
 
     def _build_question_list_options(self) -> list[Option]:
         """Build OptionList items for the left-pane question list."""

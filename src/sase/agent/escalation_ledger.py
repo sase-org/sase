@@ -228,6 +228,50 @@ def stamp_event(event: dict[str, Any]) -> dict[str, Any]:
 _TERMINAL_STATES = frozenset(
     {"failed", "resolved", "forwarded", "cancelled", "fail_open"}
 )
+_LIVE_STATES = frozenset({"reserved", "launched"})
+_BOUNDARY_TRIGGERS = frozenset({"question", "tale_plan", "epic_plan"})
+
+
+def list_active_boundary_incidents() -> list[dict[str, Any]]:
+    """Return reserved or launched question/plan incidents.
+
+    Call from a loader worker. A stale or unreadable ledger must not
+    block the agent list.
+    """
+    try:
+        with file_lock(_lock_path()):
+            incidents = _read_ledger_unlocked()["incidents"]
+    except Exception:
+        return []
+    active: list[dict[str, Any]] = []
+    for item in incidents:
+        if not isinstance(item, dict):
+            continue
+        if item.get("state") not in _LIVE_STATES:
+            continue
+        if str(item.get("trigger") or "") not in _BOUNDARY_TRIGGERS:
+            continue
+        active.append(dict(item))
+    return active
+
+
+def cancel_incident(incident_id: str, reason: str) -> dict[str, Any] | None:
+    """Move *incident_id* to ``cancelled`` when it is still live."""
+    incident = incident_by_id(incident_id)
+    if incident is None:
+        return None
+    if incident.get("state") in _TERMINAL_STATES:
+        return dict(incident)
+    return apply_incident_event(
+        stamp_event(
+            {
+                "event": "cancel",
+                "incident_id": incident_id,
+                "reason": reason,
+            }
+        ),
+        current=incident,
+    )
 
 
 def fail_incident(incident_id: str, reason: str) -> dict[str, Any] | None:
@@ -277,12 +321,14 @@ def launch_incident(
 __all__ = [
     "LEDGER_DIRNAME",
     "apply_incident_event",
+    "cancel_incident",
     "episode_key_for",
     "fail_incident",
     "incident_by_id",
     "incident_for_episode",
     "launch_incident",
     "launched_incident_for_session",
+    "list_active_boundary_incidents",
     "session_incident_count",
     "stamp_event",
 ]

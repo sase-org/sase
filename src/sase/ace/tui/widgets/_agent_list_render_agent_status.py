@@ -44,6 +44,10 @@ from ..models.agent_status import (
     STOPPED_GLYPH,
     STOPPED_STATUS,
 )
+from ..models.agent_escalation_presentation import (
+    ESCALATION_CHIP_STYLE,
+    escalation_chip_text,
+)
 from ..wait_status_presentation import (
     WAIT_BEAD_ID_STYLE,
     append_epic_follow_tokens,
@@ -478,6 +482,12 @@ def append_agent_row_status(
     elif not waiting_on_stranded and stranded_leaf:
         text.append(f" {STRANDED_GLYPH}", style=STRANDED_LEAF_STYLE)
     text.append(")", style="dim")
+    chip = escalation_chip_text(
+        getattr(agent, "escalation_lineage", None),
+        getattr(agent, "escalation_incident", None),
+    )
+    if chip:
+        text.append(f" {chip}", style=ESCALATION_CHIP_STYLE)
     if getattr(agent, "hijack_stop_failed", False):
         text.append(" ⏏ stop failed", style="bold #FF5F5F")
     cause_span = _append_clan_cause_chip(text, agent)

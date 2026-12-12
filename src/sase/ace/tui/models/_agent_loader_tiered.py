@@ -160,8 +160,10 @@ def _normalize_loaded_agents(
         keep_orphaned_followups=keep_orphaned_followups,
     )
     from .agent_hijack_presentation import apply_hijack_ledger_presentation
+    from .agent_escalation_presentation import apply_escalation_ledger_presentation
 
     apply_hijack_ledger_presentation(normalized)
+    apply_escalation_ledger_presentation(normalized)
     return normalized
 
 

@@ -188,6 +188,7 @@ def _open_user_question_modal(
             questions,
             debug_context=debug_context,
             copy_bundle_key=str(response_path),
+            escalation_unavailable=action_data.get("escalation_unavailable"),
         ),
         on_dismiss,
     )

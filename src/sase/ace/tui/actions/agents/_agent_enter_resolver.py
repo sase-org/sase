@@ -164,6 +164,28 @@ def resolve_agent_enter_targets(
         )
         return AgentEnterResolution(targets=(target,), scope_title=title)
 
+    from ...models.agent_escalation_presentation import live_boundary_incident
+
+    incident = live_boundary_incident(getattr(agent, "escalation_incident", None))
+    if incident is not None:
+        incident_id = str(incident.get("incident_id") or "")
+        trigger = str(incident.get("trigger") or "question")
+        if trigger == "question":
+            label = "View withheld questions"
+        else:
+            label = "View withheld plan"
+        target = AgentEnterTarget(
+            kind="escalation",
+            source="escalation",
+            key=f"escalation:{incident_id or title}",
+            label=label,
+            detail=str(incident.get("to_rung") or None),
+            badge="ESCALATED",
+            badge_style="bold #FFAF00",
+            row_identity=identity_of(agent),
+        )
+        return AgentEnterResolution(targets=(target,), scope_title=title)
+
     if scope == "clan":
         member = clan_lone_stopped_member(agent)
         targets: list[AgentEnterTarget] = []

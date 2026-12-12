@@ -60,6 +60,50 @@ def test_enter_on_local_hijacked_agent_opens_recovery_panel(
     assert opened == [agent]
 
 
+def test_enter_on_escalated_agent_opens_withheld_panel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agent = make_agent(name="esc-agent", raw_suffix="20260918010101")
+    agent.escalation_incident = {
+        "incident_id": "inc-1",
+        "state": "launched",
+        "trigger": "question",
+        "to_rung": "@xlarge",
+        "payload": {"questions_json": [{"question": "Ship it?"}]},
+    }
+    app = _EnterApp(agents=[agent])
+    opened: list[Agent] = []
+    monkeypatch.setattr(
+        "sase.ace.tui.actions.agents._escalation_panel.open_escalation_panel",
+        lambda _app, row: opened.append(row),
+    )
+
+    resolution = app._agent_enter_resolution(agent)
+    [target] = resolution.targets
+    assert target.kind == "escalation"
+    assert target.label == "View withheld questions"
+    assert target.badge == "ESCALATED"
+    app._run_agent_enter_target(target, agent_identity=agent.identity)
+
+    assert opened == [agent]
+
+
+def test_enter_on_hijacked_agent_wins_over_escalation() -> None:
+    agent = make_agent(
+        name="held-agent", status="HIJACKED", raw_suffix="20260918010101"
+    )
+    agent.hijack_id = "h-123"
+    agent.escalation_incident = {
+        "incident_id": "inc-1",
+        "state": "launched",
+        "trigger": "question",
+        "to_rung": "@xlarge",
+    }
+    app = _EnterApp(agents=[agent])
+    [target] = app._agent_enter_resolution(agent).targets
+    assert target.kind == "hijack"
+
+
 def test_enter_on_collapsed_session_opens_occupying_monitor_recovery(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

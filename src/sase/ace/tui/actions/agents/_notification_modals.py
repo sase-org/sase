@@ -443,6 +443,9 @@ def handle_plan_approval(
             if _loaded is not None and _loaded.request_id
             else notification.id,
             settled_text=_loaded.settled_text if _loaded is not None else None,
+            escalation_unavailable=notification.action_data.get(
+                "escalation_unavailable"
+            ),
         ),
         on_dismiss,
     )

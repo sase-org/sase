@@ -23,6 +23,7 @@ AgentActionSection = Literal[
     "archive",
     "read",
     "stranded",
+    "escalation",
     "hijack_keep",
     "hijack_fresh",
     "hijack_other",
@@ -218,6 +219,11 @@ class AgentActionChooserModal(ModalScreen[str | None]):
                     for index, choice in enumerate(self._choices)
                     if choice.section == "stranded"
                 ]
+                escalation_indexes = [
+                    index
+                    for index, choice in enumerate(self._choices)
+                    if choice.section == "escalation"
+                ]
                 hijack_keep_indexes = [
                     index
                     for index, choice in enumerate(self._choices)
@@ -270,6 +276,19 @@ class AgentActionChooserModal(ModalScreen[str | None]):
                         classes="agent-action-section",
                     )
                     for index in stranded_indexes:
+                        yield Static(
+                            self._row_renderable(
+                                index, focused=index == self._selected
+                            ),
+                            id=f"agent-action-row-{index}",
+                            classes=self._row_classes(index),
+                        )
+                if escalation_indexes:
+                    yield Static(
+                        self._section_heading("escalation", "ESCALATION"),
+                        classes="agent-action-section hijack-section",
+                    )
+                    for index in escalation_indexes:
                         yield Static(
                             self._row_renderable(
                                 index, focused=index == self._selected

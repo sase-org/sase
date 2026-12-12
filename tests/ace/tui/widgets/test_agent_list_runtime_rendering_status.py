@@ -56,6 +56,42 @@ def test_hijack_row_status_and_overlays(
         assert "athena" in left.plain
 
 
+def test_escalation_chip_keeps_running_status() -> None:
+    row = agent(status="RUNNING")
+    row.escalation_lineage = {
+        "incident_id": "inc-1",
+        "trigger": "question",
+        "from_rung": "@medium",
+        "to_rung": "@xlarge",
+        "predecessor": "demo",
+    }
+
+    left, _, _ = format_agent_option(row, 0, is_selected=False)
+
+    assert "RUNNING" in left.plain
+    assert "⇧ ESCALATED → @xlarge" in left.plain
+    assert any(
+        span.style == "bold #FFAF00"
+        for span in left.spans
+        if "ESCALATED" in left.plain[span.start : span.end]
+    )
+
+
+def test_reserved_incident_without_lineage_does_not_chip() -> None:
+    row = agent(status="RUNNING")
+    row.escalation_incident = {
+        "incident_id": "inc-1",
+        "state": "reserved",
+        "trigger": "question",
+        "to_rung": "@xlarge",
+    }
+
+    left, _, _ = format_agent_option(row, 0, is_selected=False)
+
+    assert "RUNNING" in left.plain
+    assert "ESCALATED" not in left.plain
+
+
 def test_hijack_stop_failed_badge_is_red_and_keeps_running_status() -> None:
     row = agent(status="RUNNING")
     row.hijack_stop_failed = True
