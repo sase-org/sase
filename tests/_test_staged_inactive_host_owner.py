@@ -81,7 +81,7 @@ def test_later_turn_questions_use_fresh_artifacts_after_settlement(
     )
     monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(later))
     monkeypatch.setattr(
-        "sase.agent.escalation_stage.escalation_decision",
+        "sase.agent._escalation_stage_questions.escalation_decision",
         lambda _req: {"verdict": "proceed", "from_rung": "@xlarge"},
     )
     questions = json.dumps([{"question": "ship it?"}])

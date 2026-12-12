@@ -90,31 +90,34 @@ def _patch_core(
         return {"incident": incident, "replayed": False}
 
     monkeypatch.setattr(
-        "sase.agent.escalation_stage.episode_key_for",
+        "sase.agent._escalation_stage_plans.episode_key_for",
         lambda **kwargs: {
             "kind": "session_boundary",
             "session_id": kwargs["session_id"],
         },
     )
     monkeypatch.setattr(
-        "sase.agent.escalation_stage.incident_for_episode", lambda _key: reserved
+        "sase.agent._escalation_stage_plans.incident_for_episode", lambda _key: reserved
     )
     monkeypatch.setattr(
-        "sase.agent.escalation_stage.session_incident_count", lambda _sid: 0
-    )
-    monkeypatch.setattr("sase.agent.escalation_stage.apply_incident_event", fake_apply)
-    monkeypatch.setattr(
-        "sase.agent.escalation_stage.escalation_decision", lambda _req: decision
+        "sase.agent._escalation_stage_plans.session_incident_count", lambda _sid: 0
     )
     monkeypatch.setattr(
-        "sase.agent.escalation_stage.capability_rank",
+        "sase.agent._escalation_stage_plans.apply_incident_event", fake_apply
+    )
+    monkeypatch.setattr(
+        "sase.agent._escalation_stage_plans.escalation_decision", lambda _req: decision
+    )
+    monkeypatch.setattr(
+        "sase.agent._escalation_stage_shared.capability_rank",
         lambda _req: {"rung": "@medium", "resolved_concrete": "claude/sonnet@high"},
     )
     monkeypatch.setattr(
-        "sase.agent.escalation_stage.capability_rung_wire_schema_version", lambda: 1
+        "sase.agent._escalation_stage_shared.capability_rung_wire_schema_version",
+        lambda: 1,
     )
     monkeypatch.setattr(
-        "sase.agent.escalation_stage.gather_escalation_facts",
+        "sase.agent._escalation_stage_plans.gather_escalation_facts",
         lambda *_args, **_kwargs: _Facts(),
     )
     return events
@@ -348,11 +351,11 @@ def test_lineage_bearing_plan_forwards_with_category(
     _patch_core(monkeypatch, decision={"verdict": "proceed"})
     events: list[dict[str, object]] = []
     monkeypatch.setattr(
-        "sase.agent.escalation_stage.incident_by_id",
+        "sase.agent._escalation_stage_lifecycle.incident_by_id",
         lambda _iid: {"incident_id": "inc-1", "state": "launched"},
     )
     monkeypatch.setattr(
-        "sase.agent.escalation_stage.apply_incident_event",
+        "sase.agent._escalation_stage_lifecycle.apply_incident_event",
         lambda event, current=None: (
             events.append(dict(event)) or {"incident": {"state": "forwarded"}}
         ),
