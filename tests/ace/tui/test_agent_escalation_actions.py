@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime
-from types import SimpleNamespace
 from typing import Any
 
 from sase.ace.tui.actions.agents._escalation_actions import (
@@ -16,8 +15,9 @@ from sase.ace.tui.actions.agents._escalation_panel import (
     _choices,
     open_escalation_panel,
 )
-from sase.ace.tui.models.agent import Agent, AgentType
 from sase.ace.tui.modals.agent_action_chooser_modal import AgentActionChooserModal
+from sase.ace.tui.models.agent import Agent, AgentType
+from sase.agent.escalation_publish import PublishedBoundary
 
 
 def _agent(*, name: str = "esc-agent") -> Agent:
@@ -156,38 +156,35 @@ def test_ask_now_cancels_publishes_and_stops_successor(monkeypatch: Any) -> None
 
 
 def test_ask_now_publishes_questions_and_plan(monkeypatch: Any) -> None:
-    questions_calls: list[Any] = []
-    plan_calls: list[Any] = []
+    published: list[Any] = []
     monkeypatch.setattr(
-        "sase.question_gate_turn.create.create_question_gate_turn",
-        lambda questions, **kwargs: questions_calls.append((questions, kwargs)),
-    )
-    monkeypatch.setattr(
-        "sase.plan_gate.build_plan_approval_gate_spec",
-        lambda plan_file, session_id, agent_name=None: {
-            "kind": "tale_plan",
-            "plan_file": plan_file,
-            "session_id": session_id,
-            "agent_name": agent_name,
-        },
-    )
-    monkeypatch.setattr(
-        "sase.plan_gate_turn.create.plan_gate_turn_block",
-        lambda tier: {"tier": tier},
-    )
-    monkeypatch.setattr(
-        "sase.gate_turn.transaction.create_gate_turn",
-        lambda spec: plan_calls.append(spec),
+        "sase.agent.escalation_publish.publish_withheld_boundary",
+        lambda incident, *, headline, now, origin_artifacts_dir=None, **kwargs: (
+            published.append(
+                {
+                    "incident": incident,
+                    "headline": headline,
+                    "origin": origin_artifacts_dir,
+                }
+            )
+            or PublishedBoundary(kind="question", gate_id="gate-1")
+        ),
     )
     from sase.ace.tui.actions.agents._escalation_actions import (
         _publish_withheld_gate,
     )
 
     predecessor = _agent(name="demo")
+    monkeypatch.setattr(
+        "sase.ace.tui.actions.agents._escalation_actions._artifacts_dir",
+        lambda agent: f"/tmp/artifacts/{agent.agent_name}",
+    )
     _publish_withheld_gate(_incident(), predecessor=predecessor)
-    assert questions_calls[0][0][0]["question"] == "Ship it?"
-    assert "escalation_unavailable" not in questions_calls[0][1]["action_data"]
+    assert published[0]["headline"] == "escalation stopped"
+    assert published[0]["incident"]["incident_id"] == "inc-1"
+    assert published[0]["origin"] == "/tmp/artifacts/demo"
 
+    published.clear()
     _publish_withheld_gate(
         _incident(
             trigger="tale_plan",
@@ -195,8 +192,8 @@ def test_ask_now_publishes_questions_and_plan(monkeypatch: Any) -> None:
         ),
         predecessor=predecessor,
     )
-    assert plan_calls[0]["plan_file"] == "/tmp/plan.md"
-    assert plan_calls[0]["turn"]["tier"] == "tale"
+    assert published[0]["incident"]["trigger"] == "tale_plan"
+    assert published[0]["incident"]["payload"]["plan_path"] == "/tmp/plan.md"
 
 
 def test_viewing_the_panel_does_not_mutate(monkeypatch: Any) -> None:

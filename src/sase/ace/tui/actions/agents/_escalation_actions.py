@@ -6,11 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from ...models.agent import Agent
-from ...models.agent_escalation_presentation import (
-    live_boundary_incident,
-    plan_from_payload,
-    questions_from_payload,
-)
+from ...models.agent_escalation_presentation import live_boundary_incident
 
 RESULT_STOP = "escalation:stop"
 RESULT_ASK_NOW = "escalation:ask_now"
@@ -144,7 +140,7 @@ def _ask_now_body(
                 from sase.agent.staged_handoff import discard_staged_handoff
 
                 discard_staged_handoff(artifacts_dir)
-        _publish_withheld_gate(incident, predecessor=predecessor)
+        _publish_withheld_gate(dict(incident), predecessor=predecessor)
     except Exception as exc:
         return f"Ask now failed: {exc}", "error"
     return "Published the withheld gate", "information"
@@ -174,79 +170,22 @@ def _publish_withheld_gate(
     predecessor: Agent,
 ) -> None:
     """Publish the original withheld questions or plan as a human gate."""
-    payload = incident.get("payload")
-    questions = questions_from_payload(payload)
-    if questions:
-        _publish_questions(questions, incident=incident, predecessor=predecessor)
-        return
-    plan = plan_from_payload(payload)
-    if plan is not None:
-        _publish_plan(plan, incident=incident, predecessor=predecessor)
-        return
-    raise RuntimeError("withheld boundary is missing from the incident")
+    import time
 
-
-def _publish_questions(
-    questions: list[dict[str, Any]],
-    *,
-    incident: Mapping[str, Any],
-    predecessor: Agent,
-) -> None:
-    from sase.question_gate_turn.create import create_question_gate_turn
-
-    session_id = _session_id(incident)
-    artifacts_dir = _artifacts_dir(predecessor)
-    producer = {
-        "agent": _name_of(predecessor) or "",
-        "artifacts_dir": artifacts_dir or "",
-        "session_id": session_id,
-    }
-    create_question_gate_turn(
-        questions,
-        session_id=session_id,
-        producer=producer,
-        action_data={"session_id": session_id},
-        base_prompt="",
-        prior_rounds=[],
-        parent_artifacts_dir=artifacts_dir,
-        sdd_spec_path=None,
+    from sase.agent.escalation_publish import (
+        PublishedBoundary,
+        publish_withheld_boundary,
     )
 
-
-def _publish_plan(
-    plan: Mapping[str, str],
-    *,
-    incident: Mapping[str, Any],
-    predecessor: Agent,
-) -> None:
-    from sase.gate_turn.transaction import create_gate_turn
-    from sase.plan_gate import build_plan_approval_gate_spec
-    from sase.plan_gate_turn.create import plan_gate_turn_block
-
-    plan_file = plan["path"]
-    session_id = _session_id(incident)
-    spec = build_plan_approval_gate_spec(
-        plan_file,
-        session_id,
-        agent_name=_name_of(predecessor),
+    origin = _artifacts_dir(predecessor)
+    result = publish_withheld_boundary(
+        dict(incident),
+        headline="escalation stopped",
+        now=time.time(),
+        origin_artifacts_dir=origin,
     )
-    tier = spec.get("kind")
-    spec["turn"] = plan_gate_turn_block("epic" if tier == "epic_plan" else "tale")
-    create_gate_turn(spec)
-
-
-def _session_id(incident: Mapping[str, Any]) -> str:
-    episode = incident.get("episode_key")
-    if isinstance(episode, Mapping):
-        session_id = episode.get("session_id")
-        if isinstance(session_id, str) and session_id.strip():
-            return session_id.strip()
-    incident_id = incident.get("incident_id")
-    if isinstance(incident_id, str) and incident_id.strip():
-        return incident_id.strip()
-    import uuid
-
-    return str(uuid.uuid4())
+    if not isinstance(result, PublishedBoundary):
+        raise RuntimeError("withheld boundary could not be published")
 
 
 def _artifacts_dir(agent: Agent) -> str | None:
@@ -255,14 +194,6 @@ def _artifacts_dir(agent: Agent) -> str | None:
     except Exception:
         return None
     return value if isinstance(value, str) and value else None
-
-
-def _name_of(agent: Agent) -> str | None:
-    for attr in ("agent_name", "presented_agent_name", "cl_name"):
-        value = getattr(agent, attr, None)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return None
 
 
 __all__ = [

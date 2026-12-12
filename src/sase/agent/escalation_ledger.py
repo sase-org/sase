@@ -6,6 +6,7 @@ from collections.abc import Mapping
 import math
 from pathlib import Path
 from typing import Any
+from uuid import NAMESPACE_URL, uuid5
 
 from sase.agent._staged_handoff_store import now_rfc3339
 from sase.core.escalation_facade import (
@@ -45,6 +46,7 @@ def _empty_ledger() -> dict[str, Any]:
         "incidents": [],
         "strand_rollout_cutoffs": {},
         "published_boundaries": [],
+        "publishing_claims": {},
         "duplicate_launch_replays": [],
     }
 
@@ -91,6 +93,7 @@ def _read_ledger_unlocked() -> dict[str, Any]:
         "incidents": [item for item in incidents if isinstance(item, dict)],
         "strand_rollout_cutoffs": cutoffs,
         "published_boundaries": published,
+        "publishing_claims": _normalize_publishing_claims(raw.get("publishing_claims")),
         "duplicate_launch_replays": [
             dict(item)
             for item in raw.get("duplicate_launch_replays", [])
@@ -110,6 +113,9 @@ def _write_ledger_unlocked(ledger: Mapping[str, Any]) -> None:
             "strand_rollout_cutoffs": dict(ledger.get("strand_rollout_cutoffs") or {}),
             "published_boundaries": sorted(
                 set(ledger.get("published_boundaries") or ())
+            ),
+            "publishing_claims": _normalize_publishing_claims(
+                ledger.get("publishing_claims")
             ),
             "duplicate_launch_replays": list(
                 ledger.get("duplicate_launch_replays") or []
@@ -168,6 +174,96 @@ def arm_strand_rollout_cutoff(project: str, *, now: float) -> tuple[float, bool]
         ledger["strand_rollout_cutoffs"] = cutoffs
         _write_ledger_unlocked(ledger)
         return cutoff_now, True
+
+
+def _normalize_publishing_claims(raw: object) -> dict[str, dict[str, Any]]:
+    if not isinstance(raw, dict):
+        return {}
+    claims: dict[str, dict[str, Any]] = {}
+    for key, value in raw.items():
+        if isinstance(key, str) and key.strip() and isinstance(value, dict):
+            claims[key.strip()] = dict(value)
+    return claims
+
+
+def boundary_gate_id(incident_id: str) -> str:
+    """Return the deterministic gate identity for *incident_id*."""
+    return str(uuid5(NAMESPACE_URL, f"sase:escalation:boundary:{incident_id.strip()}"))
+
+
+def publishing_claim_for(incident_id: str) -> dict[str, Any] | None:
+    """Return the durable publishing claim for *incident_id*, if any."""
+    wanted = incident_id.strip()
+    if not wanted:
+        return None
+    with file_lock(_lock_path()):
+        claims = _normalize_publishing_claims(
+            _read_ledger_unlocked().get("publishing_claims")
+        )
+        claim = claims.get(wanted)
+        return dict(claim) if isinstance(claim, dict) else None
+
+
+def claim_boundary_publishing(
+    incident_id: str,
+    *,
+    kind: str,
+    archived_plan_path: str | None = None,
+) -> dict[str, Any] | None:
+    """Record a publishing claim under the ledger lock.
+
+    An existing claim keeps its ``gate_id``. Missing optional fields are
+    filled in; already-set fields are left alone.
+    """
+    wanted = incident_id.strip()
+    if not wanted:
+        return None
+    with file_lock(_lock_path()):
+        ledger = _read_ledger_unlocked()
+        claims = _normalize_publishing_claims(ledger.get("publishing_claims"))
+        existing = claims.get(wanted)
+        if isinstance(existing, dict):
+            claim = dict(existing)
+            if archived_plan_path and not claim.get("archived_plan_path"):
+                claim["archived_plan_path"] = archived_plan_path
+            if kind and not claim.get("kind"):
+                claim["kind"] = kind
+        else:
+            claim = {
+                "gate_id": boundary_gate_id(wanted),
+                "kind": kind,
+                "claimed_at": now_rfc3339(),
+            }
+            if archived_plan_path:
+                claim["archived_plan_path"] = archived_plan_path
+        claims[wanted] = claim
+        ledger["publishing_claims"] = claims
+        _write_ledger_unlocked(ledger)
+        return dict(claim)
+
+
+def update_publishing_claim(
+    incident_id: str,
+    **fields: Any,
+) -> dict[str, Any] | None:
+    """Merge *fields* into an existing publishing claim."""
+    wanted = incident_id.strip()
+    if not wanted:
+        return None
+    with file_lock(_lock_path()):
+        ledger = _read_ledger_unlocked()
+        claims = _normalize_publishing_claims(ledger.get("publishing_claims"))
+        existing = claims.get(wanted)
+        if not isinstance(existing, dict):
+            return None
+        claim = dict(existing)
+        for key, value in fields.items():
+            if value is not None:
+                claim[key] = value
+        claims[wanted] = claim
+        ledger["publishing_claims"] = claims
+        _write_ledger_unlocked(ledger)
+        return dict(claim)
 
 
 def mark_boundary_published(incident_id: str) -> bool:
@@ -456,8 +552,10 @@ __all__ = [
     "LEDGER_DIRNAME",
     "apply_incident_event",
     "arm_strand_rollout_cutoff",
+    "boundary_gate_id",
     "boundary_was_published",
     "cancel_incident",
+    "claim_boundary_publishing",
     "eligibility_ledger_view",
     "episode_key_for",
     "fail_incident",
@@ -469,6 +567,8 @@ __all__ = [
     "launched_incident_for_session",
     "list_active_boundary_incidents",
     "mark_boundary_published",
+    "publishing_claim_for",
     "session_incident_count",
     "stamp_event",
+    "update_publishing_claim",
 ]

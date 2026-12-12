@@ -12,8 +12,10 @@ from dataclasses import replace
 
 from sase.agent.escalation_adopt import (
     _questions_payload_for_fallback,
-    _write_escalation_fallback,
     read_escalation_fallback,
+)
+from sase.agent.escalation_publish import (
+    _write_escalation_fallback,
 )
 from sase.agent.escalation_prompt import build_escalation_successor_prompt
 from sase.agent.escalation_stage import (

@@ -4,17 +4,20 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import json
-from pathlib import Path
+import time
 from typing import Any
 
 from sase.agent.escalation_ledger import fail_incident, incident_by_id, launch_incident
 from sase.agent.escalation_lineage import EscalationLineage, write_escalation_lineage
+from sase.agent.escalation_publish import (
+    PublishedBoundary,
+    publish_withheld_boundary,
+    read_escalation_fallback,
+)
 from sase.agent.staged_handoff import StagedHandoffError
 from sase.axe._run_agent_exec_staged_shared import StagedAdoptionOutcome
 
 PLAN_ESCALATION_TRIGGERS = frozenset({"tale_plan", "epic_plan"})
-
-_FALLBACK_FILENAME = "escalation_fallback.json"
 
 
 def _optional_text(value: object) -> str | None:
@@ -102,20 +105,14 @@ def escalation_incident_failed(payload: Mapping[str, Any]) -> bool:
     return bool(incident and incident.get("state") == "failed")
 
 
-def read_escalation_fallback(
-    artifacts_dir: str, staged_id: str
-) -> dict[str, Any] | None:
-    """Return a previously persisted fallback marker for *staged_id*."""
-    path = Path(artifacts_dir) / _FALLBACK_FILENAME
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError, OSError, UnicodeError):
-        return None
-    if not isinstance(raw, dict):
-        return None
-    if str(raw.get("staged_id") or "") != staged_id:
-        return None
-    return raw
+def escalation_has_plan_draft(payload: Mapping[str, Any]) -> bool:
+    """Return True when the staged pipe carries a withheld plan draft."""
+    return _plan_draft_from_escalation_payload(payload) is not None
+
+
+def escalation_has_questions(payload: Mapping[str, Any]) -> bool:
+    """Return True when the staged pipe carries withheld questions."""
+    return bool(_questions_from_escalation_payload(payload))
 
 
 def escalation_trigger(payload: Mapping[str, Any]) -> str | None:
@@ -125,31 +122,6 @@ def escalation_trigger(payload: Mapping[str, Any]) -> str | None:
         return None
     trigger = escalation.get("trigger")
     return trigger if isinstance(trigger, str) and trigger else None
-
-
-def _write_escalation_fallback(
-    artifacts_dir: str,
-    *,
-    staged_id: str,
-    reason: str,
-    questions: list[dict[str, Any]] | None = None,
-    kind: str = "questions",
-    plan_file: str | None = None,
-    gate_artifacts_dir: str | None = None,
-) -> None:
-    """Record that an escalation pipe fell back to the original boundary."""
-    payload: dict[str, Any] = {
-        "staged_id": staged_id,
-        "reason": reason,
-        "kind": kind,
-        "gate_artifacts_dir": gate_artifacts_dir,
-    }
-    if questions is not None:
-        payload["questions"] = questions
-    if plan_file is not None:
-        payload["plan_file"] = plan_file
-    path = Path(artifacts_dir) / _FALLBACK_FILENAME
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
 
 def _fail_escalation_pipe(
@@ -227,41 +199,89 @@ def _plan_draft_from_escalation_payload(
     return result
 
 
-def _archive_fallback_plan_draft(
+def _incident_from_staged_payload(
+    payload: Mapping[str, Any],
     *,
     origin: str,
-    draft_path: str,
-    tier: str,
-    bead_association: Mapping[str, Any],
-    reason: str,
-) -> Path:
-    """Archive the carried draft at fallback time and return the archived path.
-
-    The archive step runs in the adopter — not at stage time — because the
-    escalated draft was never formatted, stamped, or moved when it converted
-    to a pipe.
-    """
-    from sase.main.plan_propose_handler import (
-        PlanArchiveError,
-        archive_fallback_plan_draft,
-    )
-
-    association = {
-        key: value
-        for key, value in dict(bead_association).items()
-        if isinstance(value, str)
+    staged_id: str,
+) -> dict[str, Any]:
+    """Build a publisher incident from a staged pipe payload."""
+    lineage = _lineage_from_escalation_payload(payload)
+    nested: dict[str, Any] = {"predecessor_artifacts_dir": origin}
+    escalation = payload.get("escalation")
+    if isinstance(escalation, Mapping):
+        raw = escalation.get("payload")
+        if isinstance(raw, Mapping):
+            nested.update(dict(raw))
+    incident: dict[str, Any] = {
+        "incident_id": lineage.incident_id if lineage is not None else "",
+        "trigger": lineage.trigger if lineage is not None else "question",
+        "predecessor": lineage.predecessor if lineage is not None else None,
+        "payload": nested,
+        "state": "failed",
+        "staged_identity": staged_id,
     }
-    try:
-        return archive_fallback_plan_draft(
-            origin=origin,
-            draft_path=draft_path,
-            tier=tier,
-            bead_association=association,
-        )
-    except PlanArchiveError as exc:
-        raise StagedHandoffError(
-            f"escalation failed: {reason}; fallback archive failed: {exc}"
-        ) from exc
+    if lineage is None:
+        return incident
+    stored = incident_by_id(lineage.incident_id)
+    if stored is None:
+        return incident
+    stored_payload = stored.get("payload")
+    if isinstance(stored_payload, Mapping):
+        merged = dict(stored_payload)
+        merged.update(nested)
+        incident["payload"] = merged
+    for key in ("state", "reason", "episode_key", "to_rung", "staged_identity"):
+        value = stored.get(key)
+        if value:
+            incident[key] = value
+    if staged_id:
+        incident["staged_identity"] = staged_id
+    return incident
+
+
+def _publish_staged_fallback(
+    staged_record: Mapping[str, Any],
+    ctx: Any,
+    continuation: Any,
+    response: str,
+    *,
+    reason: str,
+) -> StagedAdoptionOutcome:
+    payload = staged_record.get("payload")
+    if not isinstance(payload, Mapping):
+        raise StagedHandoffError("staged pipe payload is malformed")
+    staged_id = str(staged_record.get("staged_id") or "")
+    origin = continuation.state.current_artifacts_dir
+    incident = _incident_from_staged_payload(
+        payload, origin=origin, staged_id=staged_id
+    )
+    if not incident.get("incident_id"):
+        raise StagedHandoffError(f"escalation failed: {reason}")
+    result = publish_withheld_boundary(
+        incident,
+        headline=f"escalation failed: {reason}",
+        now=time.time(),
+        ctx=ctx,
+        state=continuation.state,
+        response=response,
+        staged_id=staged_id,
+        origin_artifacts_dir=origin,
+    )
+    if not isinstance(result, PublishedBoundary):
+        raise StagedHandoffError(f"escalation failed: {reason}")
+    gate = result.gate_artifacts_dir
+    refs: dict[str, Any] = {
+        "escalation_fallback": True,
+        "escalation_failed": reason,
+    }
+    if isinstance(gate, str) and gate.strip():
+        refs["successor_artifacts_dir"] = gate
+    return StagedAdoptionOutcome(
+        outcome=result.outcome,
+        custodian=gate or origin,
+        refs=refs,
+    )
 
 
 def adopt_escalation_plan_fallback(
@@ -280,16 +300,6 @@ def adopt_escalation_plan_fallback(
     payload = staged_record.get("payload")
     if not isinstance(payload, Mapping):
         raise StagedHandoffError("staged pipe payload is malformed")
-    staged_id = str(staged_record.get("staged_id") or "")
-    origin = continuation.state.current_artifacts_dir
-    existing = read_escalation_fallback(origin, staged_id)
-    if existing is not None:
-        gate = existing.get("gate_artifacts_dir")
-        return StagedAdoptionOutcome(
-            outcome=None,
-            custodian=gate if isinstance(gate, str) and gate else origin,
-            refs={"escalation_fallback": True, "escalation_failed": reason},
-        )
     draft = _plan_draft_from_escalation_payload(payload)
     if draft is None:
         raise StagedHandoffError(f"escalation failed: {reason}")
@@ -299,47 +309,13 @@ def adopt_escalation_plan_fallback(
             fail_incident(lineage.incident_id, reason)
         except Exception:  # noqa: BLE001 - still publish the original plan.
             pass
-    archived = _archive_fallback_plan_draft(
-        origin=origin,
-        draft_path=str(draft["draft_path"]),
-        tier=str(draft["tier"]),
-        bead_association=draft["bead_association"]
-        if isinstance(draft.get("bead_association"), Mapping)
-        else {},
-        reason=reason,
-    )
-    from sase.axe.run_agent_exec_plan import handle_staged_plan_marker
-
-    plan_payload: dict[str, Any] = {
-        "plan_file": str(archived),
-        "original_file": str(draft["draft_path"]),
-        "escalation_unavailable": f"escalation failed: {reason}",
-    }
-    if isinstance(draft.get("asker_rank"), dict):
-        plan_payload["asker_rank"] = draft["asker_rank"]
-    outcome = handle_staged_plan_marker(
-        plan_payload,
+    return _publish_staged_fallback(
+        staged_record,
         ctx,
-        continuation.state,
-        planner_response=response,
-        staged_id=staged_id,
-    )
-    gate = continuation.state.plan_gate_artifacts_dir
-    _write_escalation_fallback(
-        origin,
-        staged_id=staged_id,
+        continuation,
+        response,
         reason=reason,
-        kind="plan",
-        plan_file=str(archived),
-        gate_artifacts_dir=gate if isinstance(gate, str) else None,
     )
-    refs: dict[str, Any] = {
-        "escalation_fallback": True,
-        "escalation_failed": reason,
-    }
-    if isinstance(gate, str) and gate.strip():
-        refs["successor_artifacts_dir"] = gate
-    return StagedAdoptionOutcome(outcome=outcome, custodian=gate or origin, refs=refs)
 
 
 def adopt_escalation_questions_fallback(
@@ -354,49 +330,53 @@ def adopt_escalation_questions_fallback(
     payload = staged_record.get("payload")
     if not isinstance(payload, Mapping):
         raise StagedHandoffError("staged pipe payload is malformed")
-    staged_id = str(staged_record.get("staged_id") or "")
-    origin = continuation.state.current_artifacts_dir
-    existing = read_escalation_fallback(origin, staged_id)
-    if existing is not None:
-        gate = existing.get("gate_artifacts_dir")
-        return StagedAdoptionOutcome(
-            outcome=None,
-            custodian=gate if isinstance(gate, str) and gate else origin,
-            refs={"escalation_fallback": True, "escalation_failed": reason},
-        )
     questions_payload = _questions_payload_for_fallback(payload, reason)
     if questions_payload is None:
         raise StagedHandoffError(f"escalation failed: {reason}")
-    from sase.axe.run_agent_exec_questions import handle_staged_questions_marker
-
-    outcome = handle_staged_questions_marker(
-        questions_payload,
+    return _publish_staged_fallback(
+        staged_record,
         ctx,
-        continuation.state,
-        provider_response=response,
-        staged_id=staged_id,
-    )
-    gate = continuation.state.question_gate_artifacts_dir
-    _write_escalation_fallback(
-        origin,
-        staged_id=staged_id,
-        questions=list(questions_payload.get("questions") or []),
+        continuation,
+        response,
         reason=reason,
-        gate_artifacts_dir=gate if isinstance(gate, str) else None,
     )
-    refs: dict[str, Any] = {
-        "escalation_fallback": True,
-        "escalation_failed": reason,
-    }
-    if isinstance(gate, str) and gate.strip():
-        refs["successor_artifacts_dir"] = gate
-    return StagedAdoptionOutcome(outcome=outcome, custodian=gate or origin, refs=refs)
+
+
+def adopt_escalation_empty_fallback(
+    staged_record: Mapping[str, Any],
+    ctx: Any,
+    continuation: Any,
+    response: str,
+    *,
+    reason: str,
+) -> StagedAdoptionOutcome:
+    """Fail an empty-payload escalation and publish an inbox notification."""
+    payload = staged_record.get("payload")
+    if not isinstance(payload, Mapping):
+        raise StagedHandoffError("staged pipe payload is malformed")
+    lineage = _lineage_from_escalation_payload(payload)
+    if lineage is None:
+        raise StagedHandoffError(f"escalation failed: {reason}")
+    try:
+        fail_incident(lineage.incident_id, reason)
+    except Exception:  # noqa: BLE001 - still publish the notification.
+        pass
+    return _publish_staged_fallback(
+        staged_record,
+        ctx,
+        continuation,
+        response,
+        reason=reason,
+    )
 
 
 __all__ = [
     "PLAN_ESCALATION_TRIGGERS",
+    "adopt_escalation_empty_fallback",
     "adopt_escalation_plan_fallback",
     "adopt_escalation_questions_fallback",
+    "escalation_has_plan_draft",
+    "escalation_has_questions",
     "escalation_incident_failed",
     "escalation_trigger",
     "persist_pipe_escalation_launch",

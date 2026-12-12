@@ -58,7 +58,7 @@ def escalation_chip_text(
     return f"{ESCALATION_CHIP_GLYPH} ESCALATED → {rung}"
 
 
-def questions_from_payload(payload: object) -> list[dict[str, Any]]:
+def _questions_from_payload(payload: object) -> list[dict[str, Any]]:
     """Return withheld questions from an incident payload of either shape."""
     if not isinstance(payload, Mapping):
         return []
@@ -70,7 +70,7 @@ def questions_from_payload(payload: object) -> list[dict[str, Any]]:
     return [item for item in raw if isinstance(item, dict)]
 
 
-def plan_from_payload(payload: object) -> dict[str, str] | None:
+def _plan_from_payload(payload: object) -> dict[str, str] | None:
     """Return a withheld plan path/tier from either wire or draft shape."""
     if not isinstance(payload, Mapping):
         return None
@@ -105,7 +105,7 @@ def withheld_boundary_header(incident: Mapping[str, Any]) -> Text:
     header = Text()
     header.append(f"{state} · {trigger} → {to_rung}", style="dim")
     payload = incident.get("payload")
-    questions = questions_from_payload(payload)
+    questions = _questions_from_payload(payload)
     if questions:
         header.append("\n")
         for index, question in enumerate(questions[:5], start=1):
@@ -116,7 +116,7 @@ def withheld_boundary_header(incident: Mapping[str, Any]) -> Text:
         if extra > 0:
             header.append(f"… {extra} more", style="dim")
         return header
-    plan = plan_from_payload(payload)
+    plan = _plan_from_payload(payload)
     if plan is not None:
         header.append("\n")
         header.append(f"Plan ({plan['tier']}): {plan['path']}")
@@ -239,7 +239,5 @@ __all__ = [
     "apply_lineage_from_meta",
     "escalation_chip_text",
     "live_boundary_incident",
-    "plan_from_payload",
-    "questions_from_payload",
     "withheld_boundary_header",
 ]

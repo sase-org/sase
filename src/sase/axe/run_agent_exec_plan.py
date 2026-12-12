@@ -87,6 +87,7 @@ def handle_staged_plan_marker(
     planner_response: str,
     staged_id: str | None = None,
     approval_context: Mapping[str, Any] | None = None,
+    session_id: str | None = None,
 ) -> str | None:
     """Adopt a settled staged plan."""
     return _handle_plan_handoff(
@@ -96,6 +97,7 @@ def handle_staged_plan_marker(
         planner_response=planner_response,
         staged_id=staged_id,
         approval_context=approval_context,
+        session_id=session_id,
     )
 
 
@@ -107,6 +109,7 @@ def _handle_plan_handoff(
     planner_response: str,
     staged_id: str | None = None,
     approval_context: Mapping[str, Any] | None = None,
+    session_id: str | None = None,
 ) -> str | None:
     if approval_context is not None:
         from sase.agent._staged_handoff_approval import (
@@ -155,6 +158,7 @@ def _handle_plan_handoff(
         planner_response=planner_response,
         staged_id=staged_id,
         approval_context=approval_context,
+        session_id=session_id,
     )
 
 
@@ -167,6 +171,7 @@ def _handle_plan_via_gate_turn(
     planner_response: str,
     staged_id: str | None = None,
     approval_context: Mapping[str, Any] | None = None,
+    session_id: str | None = None,
 ) -> str | None:
     plan_file = plan_data.get("plan_file")
     if not isinstance(plan_file, str) or not plan_file:
@@ -177,13 +182,16 @@ def _handle_plan_via_gate_turn(
         plan_result_from_gate_creation,
     )
 
-    session_id = str(uuid.uuid4())
-    if isinstance(approval_context, Mapping):
+    resolved_session_id: str | None = None
+    if isinstance(session_id, str) and session_id.strip():
+        resolved_session_id = session_id.strip()
+    elif isinstance(approval_context, Mapping):
         frozen_session_id = approval_context.get("session_id")
         if isinstance(frozen_session_id, str) and frozen_session_id:
-            session_id = frozen_session_id
+            resolved_session_id = frozen_session_id
         elif staged_id:
-            session_id = staged_id
+            resolved_session_id = staged_id
+    session_id = resolved_session_id or str(uuid.uuid4())
     asker_rank = plan_data.get("asker_rank")
     escalation_unavailable = plan_data.get("escalation_unavailable")
     forward_category = plan_data.get("forward_category")

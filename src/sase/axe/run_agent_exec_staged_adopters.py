@@ -310,8 +310,11 @@ def _adopt_pipe(
 
     from sase.agent.escalation_adopt import (
         PLAN_ESCALATION_TRIGGERS,
+        adopt_escalation_empty_fallback,
         adopt_escalation_plan_fallback,
         adopt_escalation_questions_fallback,
+        escalation_has_plan_draft,
+        escalation_has_questions,
         escalation_incident_failed,
         escalation_trigger,
         read_escalation_fallback,
@@ -322,7 +325,9 @@ def _adopt_pipe(
         staged_record: Mapping[str, Any], reason: str
     ) -> StagedAdoptionOutcome:
         ctx = _runner_ctx_from_metadata(continuation, run_metadata)
-        if escalation_trigger(payload) in PLAN_ESCALATION_TRIGGERS:
+        if escalation_trigger(
+            payload
+        ) in PLAN_ESCALATION_TRIGGERS or escalation_has_plan_draft(payload):
             return adopt_escalation_plan_fallback(
                 staged_record,
                 ctx,
@@ -330,7 +335,15 @@ def _adopt_pipe(
                 response,
                 reason=reason,
             )
-        return adopt_escalation_questions_fallback(
+        if escalation_has_questions(payload):
+            return adopt_escalation_questions_fallback(
+                staged_record,
+                ctx,
+                continuation,
+                response,
+                reason=reason,
+            )
+        return adopt_escalation_empty_fallback(
             staged_record,
             ctx,
             continuation,

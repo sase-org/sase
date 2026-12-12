@@ -8,20 +8,17 @@ from datetime import UTC, datetime
 from pathlib import Path
 import time
 from typing import Any
-from uuid import NAMESPACE_URL, uuid5
 
 from sase.agent.escalation_facts import EscalationFacts
 from sase.agent.escalation_ledger import (
     apply_incident_event,
     arm_strand_rollout_cutoff,
-    boundary_was_published,
     cancel_incident,
     eligibility_ledger_view,
     fail_incident,
     incident_by_id,
     launch_incident,
     list_incidents,
-    mark_boundary_published,
     stamp_event,
 )
 from sase.agent.escalation_strand_facts import strand_eligibility
@@ -35,8 +32,6 @@ from sase.config import get_escalation_config
 from sase.core.escalation_facade import escalation_decision
 from sase.notification_gates.durability import file_lock
 from sase.core.stranded_work_facade import StrandedWorkVerdict, reduce_stranded_work
-from sase.notifications.models import Notification, normalize_notification_tags
-from sase.notifications.store import reconcile_notification_rows
 from sase.procs.models import ACTIVE_PROC_STATUSES, Proc
 from sase.procs.store import get_proc
 from sase.scripts._escalation_chop_state import (
@@ -121,57 +116,21 @@ def _proc_for_incident(incident: dict[str, Any]) -> Proc | None:
 
 def _publish_boundary(incident: dict[str, Any], *, now: float) -> bool:
     """Publish a stable human boundary for a failed or stopped incident."""
+    from sase.agent.escalation_publish import (
+        PublishedBoundary,
+        publish_withheld_boundary,
+    )
+
     incident_id = str(incident.get("incident_id") or "").strip()
     if not incident_id:
         return False
-    if boundary_was_published(incident_id):
-        return False
     state = str(incident.get("state") or "")
     reason = str(incident.get("reason") or "successor failed").strip()
-    if state == "cancelled":
-        headline = "escalation stopped"
-    else:
-        headline = f"escalation failed: {reason}"
-    payload = incident.get("payload")
-    payload = payload if isinstance(payload, dict) else {}
-    notes = [
-        f"Escalation boundary for incident {incident_id}",
-        headline,
-    ]
-    project = payload.get("project")
-    bead_id = payload.get("bead_id")
-    if isinstance(project, str) and isinstance(bead_id, str):
-        notes.append(f"Stranded work: {project}:{bead_id}")
-    if incident.get("to_rung"):
-        notes.append(f"Requested floor: {incident['to_rung']}")
-    questions = payload.get("questions_json")
-    if isinstance(questions, list):
-        for question in questions:
-            if not isinstance(question, dict):
-                continue
-            text = question.get("question") or question.get("text")
-            if isinstance(text, str) and text.strip():
-                notes.append(f"Boundary question: {text.strip()}")
-    files: list[str] = []
-    artifact_dir = payload.get("last_turn_artifact_dir")
-    if isinstance(artifact_dir, str) and artifact_dir:
-        files.append(artifact_dir)
-    key = f"escalation:boundary:{incident_id}"
-    notification = Notification(
-        id=str(uuid5(NAMESPACE_URL, f"sase:{key}")),
-        timestamp=datetime.fromtimestamp(now, tz=UTC).isoformat(timespec="seconds"),
-        sender="escalation_chop",
-        icon="!",
-        color="#D14343",
-        notes=notes,
-        files=files,
-        tags=normalize_notification_tags(["escalation", "boundary", state]),
-        action_data={"incident_id": incident_id},
-        dedup_key=key,
+    headline = (
+        "escalation stopped" if state == "cancelled" else f"escalation failed: {reason}"
     )
-    reconcile_notification_rows([notification], refresh_files=True)
-    mark_boundary_published(incident_id)
-    return True
+    result = publish_withheld_boundary(incident, headline=headline, now=now)
+    return isinstance(result, PublishedBoundary) and result.created
 
 
 def _finish_failure(

@@ -136,6 +136,7 @@ def handle_staged_questions_marker(
     provider_response: str,
     staged_id: str | None = None,
     approval_context: Mapping[str, Any] | None = None,
+    session_id: str | None = None,
 ) -> str | None:
     """Adopt a settled staged questions handoff."""
     return _handle_questions_handoff(
@@ -145,6 +146,7 @@ def handle_staged_questions_marker(
         provider_response=provider_response,
         staged_id=staged_id,
         approval_context=approval_context,
+        session_id=session_id,
     )
 
 
@@ -156,6 +158,7 @@ def _handle_questions_handoff(
     provider_response: str,
     staged_id: str | None = None,
     approval_context: Mapping[str, Any] | None = None,
+    session_id: str | None = None,
 ) -> str | None:
     if approval_context is not None:
         from sase.agent._staged_handoff_approval import (
@@ -237,16 +240,16 @@ def _handle_questions_handoff(
         if isinstance(approval_context, Mapping)
         else None
     )
-    if isinstance(approval_context, Mapping):
+    resolved_session_id: str | None = None
+    if isinstance(session_id, str) and session_id.strip():
+        resolved_session_id = session_id.strip()
+    elif isinstance(approval_context, Mapping):
         frozen_session_id = approval_context.get("session_id")
-        session_id = (
-            frozen_session_id
-            if isinstance(frozen_session_id, str) and frozen_session_id
-            else staged_id
-        )
-    else:
-        session_id = None
-    session_id = session_id or str(uuid.uuid4())
+        if isinstance(frozen_session_id, str) and frozen_session_id:
+            resolved_session_id = frozen_session_id
+        elif staged_id:
+            resolved_session_id = staged_id
+    session_id = resolved_session_id or str(uuid.uuid4())
     if isinstance(creator_context, Mapping):
         action_keys = {
             "agent_cl_name": "agent_cl_name",

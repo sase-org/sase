@@ -9,6 +9,7 @@ import pytest
 
 import sase.scripts.sase_chop_escalation_chop as job
 from sase.agent.escalation_facts import EscalationFacts
+from sase.agent.escalation_publish import PublishedBoundary
 from sase.agent.escalation_strand_facts import strand_eligibility
 from sase.config.escalation import EscalationConfig
 from sase.core.stranded_work_facade import StrandedWorkVerdict
@@ -36,7 +37,7 @@ def test_reconcile_terminal_successor_publishes_boundary(
         "updated_at": "2026-01-01T00:00:00+00:00",
         "payload": {"questions_json": [{"question": "May I proceed?"}]},
     }
-    captured: list[object] = []
+    captured: list[dict[str, object]] = []
     transitions: list[tuple[str, str]] = []
     monkeypatch.setattr(
         job,
@@ -48,7 +49,6 @@ def test_reconcile_terminal_successor_publishes_boundary(
             artifacts_dir="/tmp/answerer",
         ),
     )
-    monkeypatch.setattr(job, "boundary_was_published", lambda _incident_id: False)
     monkeypatch.setattr(
         job,
         "fail_incident",
@@ -65,12 +65,21 @@ def test_reconcile_terminal_successor_publishes_boundary(
             or {"incident": {**incident, "state": "cancelled", "reason": reason}}
         ),
     )
+
+    def fake_publish(published_incident, *, headline, now):
+        captured.append(
+            {
+                "incident": published_incident,
+                "headline": headline,
+                "now": now,
+            }
+        )
+        return PublishedBoundary(kind="question", gate_id="gate-1")
+
     monkeypatch.setattr(
-        job,
-        "reconcile_notification_rows",
-        lambda notifications, **_kwargs: captured.extend(notifications),
+        "sase.agent.escalation_publish.publish_withheld_boundary",
+        fake_publish,
     )
-    monkeypatch.setattr(job, "mark_boundary_published", lambda _incident_id: True)
 
     counts = job._Counts()
     job._reconcile_one(incident, now=1_800_000_000.0, counts=counts)
@@ -80,8 +89,8 @@ def test_reconcile_terminal_successor_publishes_boundary(
     assert counts.cancelled == (1 if outcome == "stopped" else 0)
     assert counts.failed == (0 if outcome == "stopped" else 1)
     assert len(captured) == 1
-    assert note in captured[0].notes
-    assert "Boundary question: May I proceed?" in captured[0].notes
+    assert captured[0]["headline"] == note
+    assert captured[0]["incident"]["incident_id"] == "inc-123"
 
 
 def test_reconcile_missing_successor_waits_for_settlement_grace(
@@ -101,7 +110,6 @@ def test_reconcile_missing_successor_waits_for_settlement_grace(
         "fail_incident",
         lambda incident_id, reason: failed.append((incident_id, reason)),
     )
-    monkeypatch.setattr(job, "boundary_was_published", lambda _incident_id: True)
 
     counts = job._Counts()
     job._reconcile_one(incident, now=1_800_000_000.0, counts=counts)

@@ -7,12 +7,12 @@ from typing import Any
 
 from sase.ace.tui.models.agent import Agent, AgentType
 from sase.ace.tui.models.agent_escalation_presentation import (
+    _plan_from_payload,
+    _questions_from_payload,
     apply_escalation_ledger_presentation,
     apply_lineage_from_meta,
     escalation_chip_text,
     live_boundary_incident,
-    plan_from_payload,
-    questions_from_payload,
     withheld_boundary_header,
 )
 
@@ -79,17 +79,17 @@ def test_chip_text_ignores_terminal_incidents() -> None:
 
 
 def test_questions_payload_accepts_either_shape() -> None:
-    wire = questions_from_payload(
+    wire = _questions_from_payload(
         {"questions_json": [{"question": "A"}, "skip", {"question": "B"}]}
     )
-    legacy = questions_from_payload({"questions": [{"question": "A"}]})
+    legacy = _questions_from_payload({"questions": [{"question": "A"}]})
     assert [item["question"] for item in wire] == ["A", "B"]
     assert [item["question"] for item in legacy] == ["A"]
 
 
 def test_plan_payload_accepts_wire_and_draft_shapes() -> None:
-    wire = plan_from_payload({"plan_path": "/tmp/plan.md", "plan_tier": "tale"})
-    draft = plan_from_payload(
+    wire = _plan_from_payload({"plan_path": "/tmp/plan.md", "plan_tier": "tale"})
+    draft = _plan_from_payload(
         {"plan_draft": {"draft_path": "/tmp/draft.md", "tier": "epic"}}
     )
     assert wire == {"path": "/tmp/plan.md", "tier": "tale"}
