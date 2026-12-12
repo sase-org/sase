@@ -12,6 +12,7 @@ from typing import Any
 
 from sase.agent.escalation_facts import EscalationFacts
 from sase.agent.escalation_ledger import (
+    EpisodeAlreadyReserved,
     apply_incident_event,
     arm_strand_rollout_cutoff,
     boundary_was_published,
@@ -466,6 +467,99 @@ def _resolve_chain_head(incident: dict[str, Any], successor: Any) -> Any:
     return current
 
 
+def _reconcile_strand_outcome(
+    incident: dict[str, Any], *, now: float, counts: _Counts
+) -> None:
+    """Resolve or forward a finished strand attempt from the current bead state."""
+    incident_id = str(incident.get("incident_id") or "")
+    payload = incident.get("payload")
+    if not isinstance(payload, dict):
+        counts.deferred += 1
+        counts.warnings.append(f"{incident_id}: strand incident has no bead payload")
+        return
+    project = payload.get("project")
+    bead_id = payload.get("bead_id")
+    if (
+        not isinstance(project, str)
+        or not project.strip()
+        or not isinstance(bead_id, str)
+        or not bead_id.strip()
+    ):
+        counts.deferred += 1
+        counts.warnings.append(
+            f"{incident_id}: strand incident has incomplete bead identity"
+        )
+        return
+    try:
+        from sase.bead.store_locator import canonical_beads_dir_for_project
+
+        if canonical_beads_dir_for_project(project.strip()) is None:
+            counts.deferred += 1
+            counts.warnings.append(f"{incident_id}: bead store unavailable for outcome")
+            return
+        facts = collect_stranded_work_input(
+            project.strip(), now=now, bead_ids=(bead_id.strip(),)
+        )
+        report = reduce_stranded_work(facts)
+    except Exception as exc:  # noqa: BLE001 - retain launched state for a later pass.
+        counts.deferred += 1
+        counts.warnings.append(f"{incident_id}: strand outcome lookup failed: {exc}")
+        return
+
+    verdict = next(
+        (item for item in report.verdicts if item.bead_id == bead_id.strip()), None
+    )
+    if verdict is not None and (
+        verdict.state == "unknown" or verdict.reason == "records_unavailable"
+    ):
+        counts.deferred += 1
+        return
+
+    if verdict is not None and verdict.state == "stranded":
+        if not verdict.last_turn_artifact_dir:
+            counts.deferred += 1
+            return
+        from sase.agent.escalation_lineage import read_escalation_lineage
+
+        lineage = read_escalation_lineage(verdict.last_turn_artifact_dir)
+        if (
+            lineage is None
+            or lineage.trigger != "strand"
+            or lineage.incident_id != incident_id
+        ):
+            counts.deferred += 1
+            return
+        from sase.agent.strand_escalation_launch import already_escalated_reason
+
+        rung = str(incident.get("to_rung") or "unknown")
+        event = {
+            "event": "forward",
+            "incident_id": incident_id,
+            "category": "stranded",
+            "reason": already_escalated_reason(rung),
+        }
+        expected_state = "forwarded"
+    else:
+        event = {"event": "resolve", "incident_id": incident_id}
+        expected_state = "resolved"
+
+    try:
+        result = apply_incident_event(stamp_event(event))
+    except Exception as exc:  # noqa: BLE001 - the next chop pass retries transition.
+        counts.deferred += 1
+        counts.warnings.append(
+            f"{incident_id}: strand outcome transition failed: {exc}"
+        )
+        return
+    updated = result.get("incident")
+    if not isinstance(updated, dict) or updated.get("state") != expected_state:
+        return
+    if expected_state == "forwarded":
+        counts.forwarded += 1
+    else:
+        counts.reconciled += 1
+
+
 def _reconcile_one(incident: dict[str, Any], *, now: float, counts: _Counts) -> bool:
     """Reconcile one stored incident; return whether it submitted a proc."""
     state = str(incident.get("state") or "")
@@ -567,6 +661,15 @@ def _reconcile_one(incident: dict[str, Any], *, now: float, counts: _Counts) -> 
                 now=now,
             )
             return False
+        if not get_escalation_config().strand_chop_enabled:
+            _finish_failure(
+                incident_id,
+                "strand recovery disabled",
+                stopped=False,
+                counts=counts,
+                now=now,
+            )
+            return False
         try:
             _launch_reserved(incident, counts=counts)
         except Exception as exc:  # noqa: BLE001 - surface failure, then release waiters.
@@ -630,6 +733,9 @@ def _reconcile_one(incident: dict[str, Any], *, now: float, counts: _Counts) -> 
         )
         return False
     if outcome == "hijacked":
+        return False
+    if trigger == "strand":
+        _reconcile_strand_outcome(incident, now=now, counts=counts)
         return False
     try:
         from sase.agent.escalation_stage import maybe_resolve_escalation_incident
@@ -739,17 +845,21 @@ def _reserve_and_launch(
     decision_for_reserve = dict(decision)
     if not decision_for_reserve.get("to_rung"):
         decision_for_reserve["to_rung"] = facts.policy.get("floors", {}).get("strand")
-    incident = reserve_strand_escalation_incident(
-        project,
-        bead_id=verdict.bead_id,
-        stranded_since=verdict.since,
-        last_turn=verdict.last_turn or "unknown",
-        last_turn_artifact_dir=verdict.last_turn_artifact_dir,
-        cause=verdict.reason or "kept",
-        episode_key=episode_key,
-        decision=decision_for_reserve,
-        predecessor=verdict.last_turn or "unknown",
-    )
+    try:
+        incident = reserve_strand_escalation_incident(
+            project,
+            bead_id=verdict.bead_id,
+            stranded_since=verdict.since,
+            last_turn=verdict.last_turn or "unknown",
+            last_turn_artifact_dir=verdict.last_turn_artifact_dir,
+            cause=verdict.reason or "kept",
+            episode_key=episode_key,
+            decision=decision_for_reserve,
+            predecessor=verdict.last_turn or "unknown",
+        )
+    except EpisodeAlreadyReserved:
+        counts.skipped += 1
+        return False
     counts.reserved += 1
     try:
         _launch_reserved(incident, counts=counts)

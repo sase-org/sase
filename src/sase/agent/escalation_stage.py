@@ -11,6 +11,7 @@ import uuid
 
 from sase.agent.escalation_facts import EscalationFacts, gather_escalation_facts
 from sase.agent.escalation_ledger import (
+    EpisodeAlreadyReserved,
     apply_incident_event,
     episode_key_for,
     incident_by_id,
@@ -427,29 +428,40 @@ def _stage_question_with_session(
     staged_id = str(uuid.uuid4())
     incident_id = str(uuid.uuid4())
     predecessor = _predecessor(meta)
-    apply_incident_event(
-        stamp_event(
-            {
-                "event": "reserve",
-                "incident_id": incident_id,
-                "trigger": "question",
-                "episode_key": episode_key,
-                "from_rung": decision.get("from_rung"),
-                "to_rung": to_rung,
-                "concrete": concrete,
-                "provider_switched": bool(decision.get("provider_switched")),
-                "policy_digest": decision.get("policy_digest"),
-                "predecessor": predecessor,
-                "payload": {
-                    "questions_json": list(questions),
-                    "predecessor_artifacts_dir": artifacts_dir,
-                    "asker_rank": dict(asker_rank),
-                    "pipe_depth": facts.policy.get("pipe_depth", 0),
-                },
-                "staged_identity": staged_id,
-            }
+    try:
+        apply_incident_event(
+            stamp_event(
+                {
+                    "event": "reserve",
+                    "incident_id": incident_id,
+                    "trigger": "question",
+                    "episode_key": episode_key,
+                    "from_rung": decision.get("from_rung"),
+                    "to_rung": to_rung,
+                    "concrete": concrete,
+                    "provider_switched": bool(decision.get("provider_switched")),
+                    "policy_digest": decision.get("policy_digest"),
+                    "predecessor": predecessor,
+                    "payload": {
+                        "questions_json": list(questions),
+                        "predecessor_artifacts_dir": artifacts_dir,
+                        "asker_rank": dict(asker_rank),
+                        "pipe_depth": facts.policy.get("pipe_depth", 0),
+                    },
+                    "staged_identity": staged_id,
+                }
+            )
         )
-    )
+    except EpisodeAlreadyReserved as exc:
+        reused = _reuse_reserved_pipe(exc.incident, questions, artifacts_dir)
+        if reused is not None:
+            return reused
+        return _fail_open_questions(
+            questions,
+            artifacts_dir=artifacts_dir,
+            reason="an escalation is already reserved for this session",
+            forward_category=forward_category,
+        )
     prompt = build_escalation_successor_prompt(
         trigger="question",
         to_rung=to_rung,
@@ -795,29 +807,44 @@ def _stage_plan_with_session(
         tier=tier,
         bead_association=bead_association,
     )
-    apply_incident_event(
-        stamp_event(
-            {
-                "event": "reserve",
-                "incident_id": incident_id,
-                "trigger": trigger,
-                "episode_key": episode_key,
-                "from_rung": decision.get("from_rung"),
-                "to_rung": to_rung,
-                "concrete": concrete,
-                "provider_switched": bool(decision.get("provider_switched")),
-                "policy_digest": decision.get("policy_digest"),
-                "predecessor": predecessor,
-                "payload": {
-                    "plan_draft": draft,
-                    "predecessor_artifacts_dir": artifacts_dir,
-                    "asker_rank": dict(asker_rank),
-                    "pipe_depth": facts.policy.get("pipe_depth", 0),
-                },
-                "staged_identity": staged_id,
-            }
+    try:
+        apply_incident_event(
+            stamp_event(
+                {
+                    "event": "reserve",
+                    "incident_id": incident_id,
+                    "trigger": trigger,
+                    "episode_key": episode_key,
+                    "from_rung": decision.get("from_rung"),
+                    "to_rung": to_rung,
+                    "concrete": concrete,
+                    "provider_switched": bool(decision.get("provider_switched")),
+                    "policy_digest": decision.get("policy_digest"),
+                    "predecessor": predecessor,
+                    "payload": {
+                        "plan_draft": draft,
+                        "predecessor_artifacts_dir": artifacts_dir,
+                        "asker_rank": dict(asker_rank),
+                        "pipe_depth": facts.policy.get("pipe_depth", 0),
+                    },
+                    "staged_identity": staged_id,
+                }
+            )
         )
-    )
+    except EpisodeAlreadyReserved as exc:
+        reused = _reuse_reserved_plan_pipe(
+            exc.incident,
+            artifacts_dir=artifacts_dir,
+            tier=tier,
+            trigger=trigger,
+        )
+        if reused is not None:
+            return reused
+        return _fail_open_plan(
+            artifacts_dir=artifacts_dir,
+            reason="an escalation is already reserved for this session",
+            forward_category=forward_category,
+        )
     prompt = build_escalation_successor_prompt(
         trigger=trigger,
         to_rung=to_rung,

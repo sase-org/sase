@@ -22,6 +22,7 @@ def test_already_escalated_reason_is_stable() -> None:
 
 def test_prompt_pins_the_concrete_floor_model() -> None:
     prompt = _build_strand_escalation_prompt(
+        incident_id="inc-42",
         leaf_id="sase-1x4.6",
         last_turn="agent-a",
         cause="kept",
@@ -29,8 +30,63 @@ def test_prompt_pins_the_concrete_floor_model() -> None:
     )
 
     assert prompt.startswith("%model:claude/opus@xhigh ")
-    assert "%id(bead=sase-1x4.6)" in prompt
+    assert "%id(escalation-inc-42, bead=sase-1x4.6)" in prompt
     assert "#fork:agent-a" in prompt
+    assert "Continue stranded phase `sase-1x4.6`" in prompt
+
+
+def test_prompt_identity_is_parsed_and_found_by_real_agent_lookup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sase.agent.launch_validation import (
+        iter_explicit_launch_name_directives,
+        preflight_launch_name_requests,
+    )
+    from sase.agent.names import find_named_agent
+    from sase.core.agent_identity_facade import AgentIdentitySnapshot
+    from sase.core.agent_scan_facade import (
+        default_agent_artifact_index_path,
+        rebuild_agent_artifact_index,
+    )
+    from sase.core.paths import sase_projects_dir
+
+    prompt = _build_strand_escalation_prompt(
+        incident_id="inc-42",
+        leaf_id="sase-1x4.6",
+        last_turn="agent-a",
+        cause="kept",
+        concrete_model="claude/opus@xhigh",
+    )
+    preflight_launch_name_requests([prompt])
+    parsed = iter_explicit_launch_name_directives(prompt)
+    assert len(parsed) == 1
+    assert parsed[0].name == "escalation-inc-42"
+    assert parsed[0].bead_id == "sase-1x4.6"
+
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
+    monkeypatch.setattr(
+        AgentIdentitySnapshot,
+        "current",
+        classmethod(lambda _cls: AgentIdentitySnapshot.unconfigured()),
+    )
+    artifact_dir = (
+        sase_projects_dir() / "demo" / "artifacts" / "ace-run" / "20261212000000"
+    )
+    artifact_dir.mkdir(parents=True)
+    (artifact_dir / "agent_meta.json").write_text(
+        json.dumps({"name": parsed[0].name}), encoding="utf-8"
+    )
+    (artifact_dir / "done.json").write_text(
+        json.dumps({"outcome": "completed"}), encoding="utf-8"
+    )
+    rebuild_agent_artifact_index(
+        default_agent_artifact_index_path(), sase_projects_dir()
+    )
+
+    successor = find_named_agent(parsed[0].name)
+    assert successor is not None
+    assert successor.name == "escalation-inc-42"
+    assert successor.artifacts_dir == str(artifact_dir)
 
 
 def test_launcher_submits_stable_custodied_proc_with_lineage(
@@ -89,7 +145,8 @@ def test_launcher_submits_stable_custodied_proc_with_lineage(
     assert request.request_fingerprint == "escalation-strand:inc-42"
     assert request.cwd == "/workspace/project"
     assert request.argv[0] == "guarded"
-    assert request.env["SASE_AGENT_PLANNED_NAME"] == "escalation-inc-42"
+    assert request.env.get("SASE_AGENT_PLANNED_NAME") is None
+    assert "%id(escalation-inc-42, bead=sase-1x4.6)" in request.command[2]
     assert json.loads(request.env[ESCALATION_LINEAGE_ENV]) == {
         "incident_id": "inc-42",
         "trigger": "strand",
@@ -97,3 +154,49 @@ def test_launcher_submits_stable_custodied_proc_with_lineage(
         "to_rung": "@xlarge",
         "predecessor": "agent-a",
     }
+
+
+def test_reserved_replay_uses_same_launch_and_successor_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase.agent.strand_escalation_launch import submit_reserved_strand_escalation
+
+    launches: list[tuple[str, str, str]] = []
+    transitions: list[dict[str, str]] = []
+    monkeypatch.setattr(
+        "sase.agent.strand_escalation_launch.launch_strand_escalation",
+        lambda _project, _bead, *, incident, last_turn, cause: (
+            launches.append((str(incident["incident_id"]), last_turn, cause))
+            or SimpleNamespace(proc_id="escalation-strand-inc-42")
+        ),
+    )
+    monkeypatch.setattr(
+        "sase.agent.escalation_ledger.launch_incident",
+        lambda **fields: (
+            transitions.append(fields) or {"incident": {"state": "launched"}}
+        ),
+    )
+    incident = {
+        "incident_id": "inc-42",
+        "trigger": "strand",
+        "staged_identity": "strand:inc-42",
+        "payload": {
+            "project": "demo",
+            "bead_id": "sase-demo.1",
+            "last_turn": "agent-a",
+            "cause": "kept",
+        },
+    }
+
+    submit_reserved_strand_escalation(incident)
+    submit_reserved_strand_escalation(incident)
+
+    assert launches == [("inc-42", "agent-a", "kept")] * 2
+    assert [item["launch_identity"] for item in transitions] == [
+        "escalation-strand-inc-42",
+        "escalation-strand-inc-42",
+    ]
+    assert [item["successor"] for item in transitions] == [
+        "escalation-inc-42",
+        "escalation-inc-42",
+    ]

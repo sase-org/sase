@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from typing import Any
 
+import pytest
+
 from sase.agent.escalation_ledger import (
+    EpisodeAlreadyReserved,
     apply_incident_event,
     cancel_incident,
+    list_incidents,
     list_active_boundary_incidents,
 )
 
@@ -126,3 +131,95 @@ def test_replayed_launch_is_recorded_as_duplicate_prevention(monkeypatch: Any) -
             "at": "2026-12-12T12:00:00Z",
         }
     ]
+
+
+def test_reservation_rechecks_session_episode_under_ledger_lock(
+    tmp_path: Any, monkeypatch: Any
+) -> None:
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / "sase-home"))
+    episode_key = {"kind": "session_boundary", "session_id": "session-1"}
+
+    def reserve(incident_id: str, trigger: str) -> dict[str, Any]:
+        return apply_incident_event(
+            {
+                "event": "reserve",
+                "incident_id": incident_id,
+                "trigger": trigger,
+                "episode_key": episode_key,
+                "from_rung": "@medium",
+                "to_rung": "@xlarge",
+                "concrete": "claude/opus@xhigh",
+                "policy_digest": "v1",
+                "staged_identity": f"staged:{incident_id}",
+            }
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [
+            pool.submit(reserve, "question-1", "question"),
+            pool.submit(reserve, "plan-1", "tale_plan"),
+        ]
+    successes = 0
+    blocked = 0
+    for future in futures:
+        try:
+            future.result()
+        except EpisodeAlreadyReserved:
+            blocked += 1
+        else:
+            successes += 1
+
+    assert (successes, blocked) == (1, 1)
+    incidents = list_incidents()
+    assert len(incidents) == 1
+    assert incidents[0]["episode_key"] == episode_key
+
+
+def test_concurrent_modal_and_chop_strand_reservations_claim_one_episode(
+    tmp_path: Any, monkeypatch: Any
+) -> None:
+    from sase.agent.strand_escalation_launch import reserve_strand_escalation_incident
+
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / "sase-home"))
+    episode_key = {
+        "kind": "strand",
+        "project": "demo",
+        "bead_id": "sase-demo.1",
+        "stranded_since": 1_800_000_000.0,
+    }
+
+    def reserve() -> dict[str, Any]:
+        return reserve_strand_escalation_incident(
+            "demo",
+            bead_id="sase-demo.1",
+            stranded_since=1_800_000_000.0,
+            last_turn="agent-a",
+            last_turn_artifact_dir="/tmp/agent-a",
+            cause="kept",
+            episode_key=episode_key,
+            decision={
+                "from_rung": "@medium",
+                "to_rung": "@xlarge",
+                "concrete": "claude/opus@xhigh",
+                "policy_digest": "v1",
+            },
+            predecessor="agent-a",
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(reserve), pool.submit(reserve)]
+    successes = 0
+    blocked = 0
+    for future in futures:
+        try:
+            future.result()
+        except EpisodeAlreadyReserved:
+            blocked += 1
+        else:
+            successes += 1
+
+    assert (successes, blocked) == (1, 1)
+    incidents = list_incidents()
+    assert len(incidents) == 1
+    assert incidents[0]["trigger"] == "strand"
+    assert incidents[0]["episode_key"] == episode_key

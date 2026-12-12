@@ -13,7 +13,12 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from sase.agent.escalation_facts import EscalationFacts, gather_escalation_facts
-from sase.agent.escalation_ledger import episode_key_for, incident_for_episode
+from sase.agent.escalation_ledger import (
+    EpisodeAlreadyReserved,
+    episode_key_for,
+    fail_incident,
+    incident_for_episode,
+)
 from sase.agent.escalation_lineage import read_escalation_lineage
 from sase.agent.strand_escalation_launch import (
     already_escalated_reason,
@@ -196,18 +201,33 @@ def execute_manual_strand_escalation(
     if plan.decision is None or plan.episode_key is None:
         raise ManualStrandEscalateDisabled(NO_FLOOR_TARGET_REASON)
     last_turn = verdict.last_turn.strip() if isinstance(verdict.last_turn, str) else ""
-    incident = reserve_strand_escalation_incident(
-        project,
-        bead_id=verdict.bead_id,
-        stranded_since=verdict.since,
-        last_turn=last_turn or "unknown",
-        last_turn_artifact_dir=verdict.last_turn_artifact_dir,
-        cause=verdict.reason or "kept",
-        episode_key=plan.episode_key,
-        decision=plan.decision,
-        predecessor=last_turn or "unknown",
-    )
-    return submit_reserved_strand_escalation(incident)
+    try:
+        incident = reserve_strand_escalation_incident(
+            project,
+            bead_id=verdict.bead_id,
+            stranded_since=verdict.since,
+            last_turn=last_turn or "unknown",
+            last_turn_artifact_dir=verdict.last_turn_artifact_dir,
+            cause=verdict.reason or "kept",
+            episode_key=plan.episode_key,
+            decision=plan.decision,
+            predecessor=last_turn or "unknown",
+        )
+    except EpisodeAlreadyReserved as exc:
+        rung = exc.incident.get("to_rung")
+        reason = (
+            already_escalated_reason(rung)
+            if isinstance(rung, str) and rung.strip()
+            else ALREADY_HAS_INCIDENT_REASON
+        )
+        raise ManualStrandEscalateDisabled(reason) from None
+    try:
+        return submit_reserved_strand_escalation(incident)
+    except Exception as exc:
+        incident_id = str(incident.get("incident_id") or "").strip()
+        if incident_id:
+            fail_incident(incident_id, f"launch submission failed: {exc}")
+        raise
 
 
 __all__ = [

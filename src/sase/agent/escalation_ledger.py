@@ -28,6 +28,15 @@ LOCK_FILENAME = "ledger.lock"
 _LEDGER_SCHEMA_VERSION = 1
 
 
+class EpisodeAlreadyReserved(RuntimeError):
+    """A different incident already owns the requested escalation episode."""
+
+    def __init__(self, incident: Mapping[str, Any]) -> None:
+        self.incident = dict(incident)
+        incident_id = str(self.incident.get("incident_id") or "<unknown>")
+        super().__init__(f"escalation episode is already reserved by {incident_id}")
+
+
 def _ledger_root() -> Path:
     return sase_subdir(LEDGER_DIRNAME)
 
@@ -307,6 +316,43 @@ def _replace_incident(ledger: dict[str, Any], incident: Mapping[str, Any]) -> No
     ledger["incidents"] = next_incidents
 
 
+def _episode_budget_unlocked(
+    episode_key: Mapping[str, Any], ledger: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Ask core whether *episode_key* is present in the current ledger snapshot."""
+    return escalation_episode_budget(
+        {
+            "schema_version": escalation_incident_wire_schema_version(),
+            "episode_key": dict(episode_key),
+            "ledger": {
+                "incidents": [
+                    {
+                        "incident_id": str(item.get("incident_id") or ""),
+                        "episode_key": dict(item.get("episode_key") or {}),
+                        "state": item.get("state"),
+                    }
+                    for item in ledger.get("incidents", [])
+                    if isinstance(item, Mapping)
+                    and isinstance(item.get("episode_key"), Mapping)
+                    and item.get("incident_id")
+                ]
+            },
+        }
+    )
+
+
+def _incident_from_ledger(
+    ledger: Mapping[str, Any], incident_id: str
+) -> dict[str, Any] | None:
+    for item in ledger.get("incidents", []):
+        if (
+            isinstance(item, Mapping)
+            and str(item.get("incident_id") or "") == incident_id
+        ):
+            return dict(item)
+    return None
+
+
 def incident_by_id(incident_id: str) -> dict[str, Any] | None:
     """Return the ledgered incident with *incident_id*, if any."""
     wanted = incident_id.strip()
@@ -347,31 +393,11 @@ def incident_for_episode(episode_key: Mapping[str, Any]) -> dict[str, Any] | Non
     """Return the ledgered incident for *episode_key*, if any."""
     with file_lock(_lock_path()):
         ledger = _read_ledger_unlocked()
-        budget = escalation_episode_budget(
-            {
-                "schema_version": escalation_incident_wire_schema_version(),
-                "episode_key": dict(episode_key),
-                "ledger": {
-                    "incidents": [
-                        {
-                            "incident_id": str(item.get("incident_id") or ""),
-                            "episode_key": dict(item.get("episode_key") or {}),
-                            "state": item.get("state"),
-                        }
-                        for item in ledger["incidents"]
-                        if isinstance(item.get("episode_key"), dict)
-                        and item.get("incident_id")
-                    ]
-                },
-            }
-        )
+        budget = _episode_budget_unlocked(episode_key, ledger)
         existing = budget.get("existing_incident_id")
         if not isinstance(existing, str) or not existing:
             return None
-        for item in ledger["incidents"]:
-            if str(item.get("incident_id") or "") == existing:
-                return dict(item)
-    return None
+        return _incident_from_ledger(ledger, existing)
 
 
 def session_incident_count(session_id: str) -> int:
@@ -401,6 +427,19 @@ def apply_incident_event(
     with file_lock(_lock_path()):
         ledger = _read_ledger_unlocked()
         incident_id = str(event.get("incident_id") or "")
+        if event.get("event") == "reserve" and isinstance(
+            event.get("episode_key"), Mapping
+        ):
+            budget = _episode_budget_unlocked(event["episode_key"], ledger)
+            existing_id = budget.get("existing_incident_id")
+            if (
+                isinstance(existing_id, str)
+                and existing_id
+                and existing_id != incident_id
+            ):
+                existing = _incident_from_ledger(ledger, existing_id)
+                if existing is not None:
+                    raise EpisodeAlreadyReserved(existing)
         if current is None and incident_id:
             for item in ledger["incidents"]:
                 if str(item.get("incident_id") or "") == incident_id:
@@ -531,6 +570,7 @@ def launch_incident(
 
 
 __all__ = [
+    "EpisodeAlreadyReserved",
     "LEDGER_DIRNAME",
     "apply_incident_event",
     "arm_strand_rollout_cutoff",

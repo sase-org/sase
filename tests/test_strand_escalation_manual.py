@@ -201,3 +201,51 @@ def test_execute_raises_when_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
     _patch_plan(monkeypatch, rank={"rung": "@xlarge"})
     with pytest.raises(ManualStrandEscalateDisabled, match=AT_OR_ABOVE_FLOOR_REASON):
         execute_manual_strand_escalation("demo", _verdict())
+
+
+def test_manual_submission_failure_marks_reserved_incident_failed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_plan(monkeypatch)
+    failed: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        "sase.agent.strand_escalation_manual.reserve_strand_escalation_incident",
+        lambda *_args, **_kwargs: {
+            "incident_id": "inc-manual",
+            "staged_identity": "strand:inc-manual",
+        },
+    )
+    monkeypatch.setattr(
+        "sase.agent.strand_escalation_manual.submit_reserved_strand_escalation",
+        lambda _incident: (_ for _ in ()).throw(RuntimeError("lease unavailable")),
+    )
+    monkeypatch.setattr(
+        "sase.agent.strand_escalation_manual.fail_incident",
+        lambda incident_id, reason: failed.append((incident_id, reason)),
+    )
+
+    with pytest.raises(RuntimeError, match="lease unavailable"):
+        execute_manual_strand_escalation("demo", _verdict())
+
+    assert failed == [("inc-manual", "launch submission failed: lease unavailable")]
+
+
+def test_manual_reservation_race_reports_existing_episode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase.agent.escalation_ledger import EpisodeAlreadyReserved
+
+    _patch_plan(monkeypatch)
+    monkeypatch.setattr(
+        "sase.agent.strand_escalation_manual.reserve_strand_escalation_incident",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            EpisodeAlreadyReserved(
+                {"incident_id": "inc-existing", "to_rung": "@xlarge"}
+            )
+        ),
+    )
+
+    with pytest.raises(
+        ManualStrandEscalateDisabled, match="already escalated to @xlarge"
+    ):
+        execute_manual_strand_escalation("demo", _verdict())

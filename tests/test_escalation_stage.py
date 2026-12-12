@@ -459,6 +459,10 @@ def test_maybe_resolve_does_not_guess_from_session(
     _write_meta(artifacts)
     events: list[dict[str, object]] = []
     monkeypatch.setattr(
+        "sase.agent.escalation_stage.incident_by_id",
+        lambda _iid: pytest.fail("resolution must use explicit escalation lineage"),
+    )
+    monkeypatch.setattr(
         "sase.agent.escalation_stage.apply_incident_event",
         lambda event, current=None: events.append(dict(event)),
     )

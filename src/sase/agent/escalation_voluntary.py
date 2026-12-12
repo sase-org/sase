@@ -11,6 +11,7 @@ import uuid
 
 from sase.agent.escalation_facts import EscalationFacts, gather_escalation_facts
 from sase.agent.escalation_ledger import (
+    EpisodeAlreadyReserved,
     apply_incident_event,
     episode_key_for,
     incident_for_episode,
@@ -322,24 +323,37 @@ def _stage_voluntary_with_session(
             stored_payload["questions"] = list(questions)
         if plan_draft is not None:
             stored_payload["plan_draft"] = dict(plan_draft)
-        apply_incident_event(
-            stamp_event(
-                {
-                    "event": "reserve",
-                    "incident_id": incident_id,
-                    "trigger": "voluntary",
-                    "episode_key": episode_key,
-                    "from_rung": decision.get("from_rung"),
-                    "to_rung": to_rung,
-                    "concrete": concrete,
-                    "provider_switched": bool(decision.get("provider_switched")),
-                    "policy_digest": decision.get("policy_digest"),
-                    "predecessor": predecessor,
-                    "payload": stored_payload,
-                    "staged_identity": staged_id,
-                }
+        try:
+            apply_incident_event(
+                stamp_event(
+                    {
+                        "event": "reserve",
+                        "incident_id": incident_id,
+                        "trigger": "voluntary",
+                        "episode_key": episode_key,
+                        "from_rung": decision.get("from_rung"),
+                        "to_rung": to_rung,
+                        "concrete": concrete,
+                        "provider_switched": bool(decision.get("provider_switched")),
+                        "policy_digest": decision.get("policy_digest"),
+                        "predecessor": predecessor,
+                        "payload": stored_payload,
+                        "staged_identity": staged_id,
+                    }
+                )
             )
-        )
+        except EpisodeAlreadyReserved as exc:
+            reused = _reuse_reserved_voluntary_pipe(
+                exc.incident, artifacts_dir=artifacts_dir, reason=reason
+            )
+            if reused is not None:
+                return reused
+            return VoluntaryStagedDecision(
+                record=None,
+                message="escalation episode is already in progress",
+                outcome="refuse",
+                reason="already reserved",
+            )
         prompt = _voluntary_prompt(
             reason=reason,
             to_rung=to_rung,

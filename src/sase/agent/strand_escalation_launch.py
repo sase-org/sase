@@ -29,18 +29,20 @@ def _strand_launch_proc_fingerprint(incident_id: str) -> str:
 
 def _build_strand_escalation_prompt(
     *,
+    incident_id: str,
     leaf_id: str,
     last_turn: str,
     cause: str,
     concrete_model: str,
 ) -> str:
-    """Build a one-bead fork prompt pinned to the chosen concrete model."""
-    body = (
-        f"%id(bead={leaf_id}) #fork:{last_turn} "
-        f"Continue stranded work on `{leaf_id}` after `{last_turn}` ended "
-        f"with cause `{cause}`. Re-read `sase bead read {leaf_id}` (notes "
-        "included), finish the work, and close it with `sase bead close`. "
-        "If it must stay open, arm a monitor or gate before ending."
+    """Build the TUI Continue prompt with a stable successor identity and model."""
+    from sase.ace.tui.models.stranded_resolve import stranded_continue_prompt
+
+    body = stranded_continue_prompt(
+        leaf_id=leaf_id,
+        last_turn=last_turn,
+        cause=f"ended with cause `{cause}`",
+        agent_name=strand_successor_name(incident_id),
     )
     return f"%model:{concrete_model.strip()} {body}"
 
@@ -174,6 +176,7 @@ def launch_strand_escalation(
     if _text(incident.get("trigger")) != "strand":
         raise ValueError("launch_strand_escalation requires a strand incident")
     prompt = _build_strand_escalation_prompt(
+        incident_id=incident_id,
         leaf_id=leaf_id,
         last_turn=last_turn,
         cause=cause,
@@ -181,7 +184,6 @@ def launch_strand_escalation(
     )
     lineage = _strand_escalation_lineage(incident)
     lineage_json = json.dumps(lineage, sort_keys=True, separators=(",", ":"))
-    successor_name = strand_successor_name(incident_id)
     logical_argv = ["sase", "run", prompt]
 
     from sase.agent.launch_provenance import (
@@ -213,7 +215,6 @@ def launch_strand_escalation(
         tags=list(STRAND_ESCALATION_PROC_TAGS),
         env={
             ESCALATION_LINEAGE_ENV: lineage_json,
-            "SASE_AGENT_PLANNED_NAME": successor_name,
             PROMPT_ORIGIN_ENV: "generated",
             PROMPT_SOURCE_SURFACE_ENV: "axe",
         },

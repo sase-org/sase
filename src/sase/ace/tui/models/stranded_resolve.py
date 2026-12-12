@@ -113,12 +113,18 @@ def stranded_continue_prompt(
     leaf_id: str,
     last_turn: str,
     cause: str,
+    agent_name: str | None = None,
     vcs_tag: str | None = None,
     tab_name: str | None = None,
 ) -> str:
     """Prefill ``%id(bead=…) #fork:<last turn>`` plus the Continue stub."""
     stub = _continue_stub(leaf_id=leaf_id, last_turn=last_turn, cause=cause)
-    prefix = f"%id(bead={leaf_id}) #fork:{last_turn} {stub}"
+    identity = (
+        f"%id({agent_name}, bead={leaf_id})"
+        if isinstance(agent_name, str) and agent_name.strip()
+        else f"%id(bead={leaf_id})"
+    )
+    prefix = f"{identity} #fork:{last_turn} {stub}"
     if tab_name:
         prefix = f"%tab:{tab_name} {prefix}"
     if vcs_tag:
