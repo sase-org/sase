@@ -13,6 +13,8 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
+from sase._interruptions import PublicationDrainTimedOut
+
 
 def is_owner_only(path: Path) -> bool:
     """Return whether *path* has no group/other read bits (``st_mode``)."""
@@ -25,21 +27,12 @@ def is_owner_only(path: Path) -> bool:
 
 def git_toplevel(start: Path) -> Path | None:
     """Return the checkout root containing *start*, or None."""
-    try:
-        result = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"],
-            cwd=str(start if start.is_dir() else start.parent),
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-        )
-    except Exception:
+    result = _run_git(
+        start if start.is_dir() else start.parent, ["rev-parse", "--show-toplevel"]
+    )
+    if result is None or result[0] != 0 or not result[1]:
         return None
-    if result.returncode != 0:
-        return None
-    root = result.stdout.strip()
-    return Path(root) if root else None
+    return Path(result[1])
 
 
 def workspace_root(cwd: Path | None = None) -> str | None:
@@ -153,8 +146,15 @@ def bead_store_visibility() -> str:
         return "private"
 
 
-def checkout_facts(path: Path) -> dict[str, object] | None:
-    """Return git facts for *path*, or None when outside a checkout."""
+def checkout_facts(
+    path: Path, *, content: bytes | None = None
+) -> dict[str, object] | None:
+    """Return git facts for *path*, or None when outside a checkout.
+
+    *content* compares bytes captured earlier instead of rereading *path*.
+    ``relpath`` and ``remote_revision`` name the compared blob: the path
+    inside the checkout and the remote-tracking default-branch commit.
+    """
     try:
         resolved = path.resolve()
     except OSError:
@@ -162,125 +162,107 @@ def checkout_facts(path: Path) -> dict[str, object] | None:
     root = git_toplevel(resolved)
     if root is None:
         return None
-    ignored = _is_ignored(root, resolved)
-    origin_url = _origin_url(root)
-    tracked_identical = _tracked_identical_to_remote(root, resolved)
+    try:
+        relpath = resolved.relative_to(root).as_posix()
+    except ValueError:
+        relpath = None
+    revision = remote_tracking_default_commit(root)
     return {
         "root": str(root),
-        "ignored": ignored,
-        "tracked_identical_to_remote": tracked_identical,
-        "origin_url": origin_url,
+        "ignored": _is_ignored(root, resolved),
+        "tracked_identical_to_remote": (
+            relpath is not None
+            and revision is not None
+            and _identical_to_blob(root, f"{revision}:{relpath}", resolved, content)
+        ),
+        "origin_url": checkout_origin_url(root),
+        "relpath": relpath,
+        "remote_revision": revision,
     }
 
 
+def _run_git(
+    root: Path, args: list[str], *, stdin: bytes | None = None
+) -> tuple[int, str] | None:
+    """Run one bounded git query, or return None when it could not run."""
+    try:
+        result = subprocess.run(
+            ["git", *args],
+            cwd=str(root),
+            capture_output=True,
+            input=stdin,
+            check=False,
+            timeout=5,
+        )
+        return result.returncode, result.stdout.decode("utf-8").strip()
+    except PublicationDrainTimedOut:
+        raise
+    except Exception:
+        return None
+
+
 def _is_ignored(root: Path, path: Path) -> bool:
-    try:
-        result = subprocess.run(
-            ["git", "check-ignore", "-q", str(path)],
-            cwd=str(root),
-            capture_output=True,
-            check=False,
-            timeout=5,
+    result = _run_git(root, ["check-ignore", "-q", str(path)])
+    return result is not None and result[0] == 0
+
+
+def checkout_origin_url(root: Path) -> str | None:
+    """Return the checkout's origin URL as Git resolves it, or None."""
+    result = _run_git(root, ["remote", "get-url", "origin"])
+    return result[1] or None if result is not None and result[0] == 0 else None
+
+
+def remote_tracking_default_commit(root: Path) -> str | None:
+    """Return the last fetched commit of the remote default branch, or None."""
+    for candidate in ("origin/HEAD", "origin/main", "origin/master"):
+        result = _run_git(
+            root,
+            [
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                f"refs/remotes/{candidate}^{{commit}}",
+            ],
         )
-        return result.returncode == 0
-    except Exception:
-        return False
-
-
-def _origin_url(root: Path) -> str | None:
-    try:
-        result = subprocess.run(
-            ["git", "remote", "get-url", "origin"],
-            cwd=str(root),
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-        )
-    except Exception:
-        return None
-    if result.returncode != 0:
-        return None
-    url = result.stdout.strip()
-    return url or None
-
-
-def _remote_tracking_default_branch(root: Path) -> str | None:
-    """Return e.g. ``origin/main`` or None when it cannot be determined."""
-    try:
-        result = subprocess.run(
-            ["git", "rev-parse", "--abbrev-ref", "origin/HEAD"],
-            cwd=str(root),
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-        )
-        branch = result.stdout.strip()
-        if result.returncode == 0 and branch and branch != "origin/HEAD":
-            return branch
-    except Exception:
-        pass
-    for candidate in ("origin/main", "origin/master"):
-        try:
-            result = subprocess.run(
-                ["git", "rev-parse", "--verify", candidate],
-                cwd=str(root),
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=5,
-            )
-            if result.returncode == 0:
-                return candidate
-        except Exception:
-            continue
+        if result is not None and result[0] == 0 and result[1]:
+            return result[1]
     return None
 
 
-def _tracked_identical_to_remote(root: Path, path: Path) -> bool:
-    """Return True only when bytes equal the remote-tracking default blob."""
-    try:
-        rel = path.relative_to(root).as_posix()
-    except ValueError:
-        return False
-    branch = _remote_tracking_default_branch(root)
-    if branch is None:
-        return False
-    try:
-        hashed = subprocess.run(
-            ["git", "hash-object", str(path)],
-            cwd=str(root),
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-        )
-        if hashed.returncode != 0:
-            return False
-        local_hash = hashed.stdout.strip()
-        remote = subprocess.run(
-            ["git", "rev-parse", f"{branch}:{rel}"],
-            cwd=str(root),
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-        )
-        if remote.returncode != 0:
-            return False
-        return bool(local_hash) and local_hash == remote.stdout.strip()
-    except Exception:
-        return False
+def _identical_to_blob(
+    root: Path, blob: str, path: Path, content: bytes | None
+) -> bool:
+    """Return True only when the raw bytes equal *blob*.
+
+    Clean filters must not run: a git-crypt style filter maps plaintext on
+    disk to the ciphertext that is public, which would make private plaintext
+    look identical to the remote.
+    """
+    local = (
+        _run_git(root, ["hash-object", "--no-filters", "--", str(path)])
+        if content is None
+        else _run_git(root, ["hash-object", "--stdin"], stdin=content)
+    )
+    remote = _run_git(root, ["rev-parse", "--verify", "--quiet", blob])
+    return (
+        local is not None
+        and remote is not None
+        and local[0] == 0
+        and remote[0] == 0
+        and bool(local[1])
+        and local[1] == remote[1]
+    )
 
 
 __all__ = [
     "bead_store_visibility",
     "checkout_facts",
+    "checkout_origin_url",
     "current_actor",
     "git_toplevel",
     "is_owner_only",
     "produced_during_run",
+    "remote_tracking_default_commit",
     "scratch_roots",
     "workspace_root",
 ]

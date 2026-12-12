@@ -91,6 +91,8 @@ def test_duplicate_prompt_refs_write_multiple_rows_while_consumption_dedupes(
 
     monkeypatch.setattr(agent_identity, "resolve_local_agent_name", lambda: "a.b.c")
     monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(tmp_path))
+    # Staging writes into the current workspace's pool, so keep it out of the repo.
+    monkeypatch.chdir(tmp_path)
 
     consumption_events: list[object] = []
     import sase.artifact_ref_prompt as artifact_ref_prompt

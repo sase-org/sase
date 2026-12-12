@@ -24,6 +24,18 @@ PROMPT_ARTIFACT_MANIFEST_LOCK_NAME = "prompt-artifacts.lock"
 PROMPT_ARTIFACT_POOL_DIR = "pool"
 
 
+class PromptArtifactSourceProvenance(TypedDict):
+    """Where pooled bytes already sit on a source repository's remote.
+
+    This is evidence about a row that *has* pooled bytes. The ``vcs_*`` fields
+    mean the opposite: that the row has none and links to a hosted file.
+    """
+
+    origin_url: str
+    relpath: str
+    revision: str
+
+
 class PromptArtifactRecord(TypedDict):
     """Python projection of the Rust-owned prompt-artifact manifest wire."""
 
@@ -50,6 +62,7 @@ class PromptArtifactRecord(TypedDict):
     origin: str | None
     object_relpath: str | None
     sidecar_visibility: str | None
+    source_provenance: PromptArtifactSourceProvenance | None
 
 
 def base_record(
@@ -90,6 +103,7 @@ def base_record(
         origin=None,
         object_relpath=None,
         sidecar_visibility=None,
+        source_provenance=None,
     )
 
 
@@ -136,6 +150,7 @@ __all__ = [
     "PROMPT_ARTIFACT_MANIFEST_NAME",
     "PROMPT_ARTIFACT_POOL_DIR",
     "PromptArtifactRecord",
+    "PromptArtifactSourceProvenance",
     "agents_sidecar_metadata",
     "base_record",
     "resolve_agent_artifacts_dir",

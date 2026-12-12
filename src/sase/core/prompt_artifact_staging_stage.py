@@ -28,6 +28,7 @@ from sase.core.artifact_capture_policy import (
     capture_file_exceeds_size_limit,
 )
 from sase.core.artifact_file_helpers import artifact_file_mime_type, hash_file
+from sase.core.prompt_capture_provenance import capture_source_provenance
 from sase.core.prompt_artifact_staging_pool import (
     append_manifest_record,
     pool_exceeds_budget,
@@ -119,6 +120,7 @@ def stage_prompt_artifact(
             return record
 
         record["origin"] = _origin_for_prompt_artifact(record)
+        record["source_provenance"] = capture_source_provenance(source, source, sha256)
         pool_filename = str(
             require_rust_binding("prompt_artifact_pool_filename")(
                 sha256,

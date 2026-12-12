@@ -166,7 +166,9 @@ def _next_steps(
     steps: list[str] = []
     for project in dict.fromkeys(entry.project for entry in pending):
         steps.append(
-            f"Run `sase agent sync -p {project}` to publish hash-valid pending archive objects."
+            f"Run `sase agent sync -p {project}` to publish the pending archive "
+            "objects that pass the privacy gate. The rest stay in the clone "
+            "uncommitted, with a private copy kept."
         )
     if unexpected:
         steps.append(

@@ -75,6 +75,19 @@ for the complete results and
 [provider size limits](memory/instruction-bundles.md#provider-size-limits) for the
 compaction policy.
 
+`project.published_captures` is a deep check: run
+`sase doctor -D -C project.published_captures` to count files that an older SASE may
+have published to an agents sidecar against the current
+[publication rule](artifact-references.md#what-may-be-published). It covers every
+enabled project whose sidecar is not verified private, and compares published objects
+with the history of the project's verified-public repositories. The count is an upper
+bound, because a public repository this machine does not know cannot vouch for a file;
+repositories it could not scan are listed. Output shows only project names, counts, and
+the path of an owner-only report under `~/.sase/private/agents-capture-audit/`, which
+lists each file with its size, the prompts that link it, and any local source path. The
+check fetches nothing and changes nothing in a sidecar. Removing a published file needs
+a sidecar history rewrite, which is your decision.
+
 Default exit behavior is `0` for `OK`, `WARN`, and `SKIP`, and `1` for `ERROR`. Attach
 `sase doctor -v` or `sase doctor -j` when asking for help.
 

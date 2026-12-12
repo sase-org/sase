@@ -4,7 +4,10 @@ A remote is public iff an unauthenticated smart-HTTP
 ``GET <https-url>/info/refs?service=git-upload-pack`` succeeds. The probe
 runs with no credentials, no netrc, and a three-second timeout. Results
 cache under the SASE home: public for 24 h, private for 1 h, unknown not
-at all. Any uncertainty resolves to ``unknown`` (which means private).
+at all. Any uncertainty resolves to ``unknown``, which callers must read as
+"not verified" for both answers: an unverified source is not public, and an
+unverified destination is not private. HTTP 403 is uncertain, because a rate
+limit or a proxy returns it for public repositories too.
 """
 
 from __future__ import annotations
@@ -16,8 +19,12 @@ import urllib.request
 from pathlib import Path
 from collections.abc import Callable
 
+from sase._interruptions import PublicationDrainTimedOut
+
 _PUBLIC_TTL_SECONDS = 24 * 3600
 _PRIVATE_TTL_SECONDS = 3600
+# Statuses a hosted server gives for a repository anonymous readers cannot see.
+_PRIVATE_STATUSES = (401, 404)
 
 _PROBER: Callable[[str], str] | None = None
 
@@ -37,6 +44,8 @@ def resolve_remote_visibility(origin_url: str | None) -> str:
     if _PROBER is not None:
         try:
             result = _PROBER(origin_url)
+        except PublicationDrainTimedOut:
+            raise
         except Exception:
             return "unknown"
         return result if result in ("public", "private", "unknown") else "unknown"
@@ -77,12 +86,16 @@ def _probe_https(url: str) -> str:
                 "application/x-git-upload-pack-advertisement" in content_type
             ):
                 return "public"
-            if status in (401, 403, 404):
-                return "private"
-            return "unknown"
+            return "private" if status in _PRIVATE_STATUSES else "unknown"
     except urllib.error.HTTPError as exc:
-        if exc.code in (401, 403, 404):
-            return "private"
+        return "private" if exc.code in _PRIVATE_STATUSES else "unknown"
+    except PublicationDrainTimedOut:
+        raise
+    except urllib.error.URLError as exc:
+        # urllib wraps every OSError, including a drain deadline that expired
+        # during the probe.
+        if isinstance(exc.reason, PublicationDrainTimedOut):
+            raise exc.reason from exc
         return "unknown"
     except Exception:
         return "unknown"
@@ -98,6 +111,8 @@ def _read_cache(url: str) -> str | None:
     try:
         raw = _cache_path().read_text(encoding="utf-8")
         data = json.loads(raw)
+    except PublicationDrainTimedOut:
+        raise
     except Exception:
         return None
     if not isinstance(data, dict):
@@ -124,6 +139,8 @@ def _write_cache(url: str, visibility: str) -> None:
         path = _cache_path()
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
+        except PublicationDrainTimedOut:
+            raise
         except Exception:
             data = {}
         if not isinstance(data, dict):
@@ -131,6 +148,8 @@ def _write_cache(url: str, visibility: str) -> None:
         data[url] = {"visibility": visibility, "expires_at": time.time() + ttl}
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(data), encoding="utf-8")
+    except PublicationDrainTimedOut:
+        raise
     except Exception:
         pass
 

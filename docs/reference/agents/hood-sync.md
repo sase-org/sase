@@ -133,12 +133,14 @@ possible.
 
 Launch-time staging records prompt references in the workspace-local
 `.sase/artifacts/prompt-artifacts.jsonl` manifest. When a prompt archive is published,
-external file bytes are copied from `.sase/artifacts/pool/` into the agents sidecar
-under `files/objects/sha256/<hex-prefix>/<sha256>`. The path is derived from the file's
-SHA-256 digest, so identical bytes publish once and differing bytes do not overwrite
-each other. Clean tracked files inside known repositories are not duplicated; their
-prompt links point to hosted source blobs at the recorded revision. Non-file references
-such as `@agent:`, `@patch:`, and `@stitch:` remain links without copied bytes.
+external files that [may be published](../artifact-references.md#what-may-be-published)
+are copied from `.sase/artifacts/pool/` into the agents sidecar under
+`files/objects/sha256/<hex-prefix>/<sha256>`. Other files stay local and unlinked. The
+path is derived from the file's SHA-256 digest, so identical bytes publish once and
+differing bytes do not overwrite each other. Clean tracked files inside known
+repositories are not duplicated; their prompt links point to hosted source blobs at the
+recorded revision. Non-file references such as `@agent:`, `@patch:`, and `@stitch:`
+remain links without copied bytes.
 
 Objects are committed in the same commit as the prompt that links them. `files/objects`
 is append-only: a pool copy lives in an ephemeral workspace, so a discarded object
@@ -146,12 +148,15 @@ cannot be regenerated, and the cleanup that resets `prompts/` before each public
 never resets, restores, or deletes under it. Before every `git pull --rebase`,
 publication also sweeps untracked paths under `files/objects` while holding the sidecar
 lock. Each one whose path is canonical (`files/objects/sha256/<xx>/<sha256>`, a regular
-file, prefix matching, and bytes hashing to its name) is committed as
+file, prefix matching, and bytes hashing to its name) must pass the same rule again.
+Passing objects are committed as
 `chore(agents): publish pending prompt-archive objects`, which also publishes objects
-left behind by an interrupted publication or an older SASE. Committing first lets an
-identical object that another machine already published rebase cleanly. Any other file
-is moved, never deleted, to `<git-dir>/sase-quarantine/objects/<utc-timestamp>/` and
-logged, so it can never wedge the worktree.
+left behind by an interrupted publication or an older SASE. The rest are copied to
+`~/.sase/private/agents-publication-recovery/` and stay uncommitted. An object the
+sidecar's upstream branch already tracks passes that rule: it exposes nothing new, and
+committing it first lets it rebase cleanly. Any invalid file is moved, never deleted, to
+`<git-dir>/sase-quarantine/objects/<utc-timestamp>/` and logged, so it can never wedge
+the worktree.
 
 Prompt-archive publication is not a separate durable queue. The outbox request enqueued
 for a commit's hood also owns its prompt. The inline commit path publishes the archive

@@ -87,11 +87,11 @@ as public. Before its first private upload to each clone, a process checks the c
 that private or unknown result for later uploads to the same clone. Store labels are
 resolved separately:
 
-| Visibility result | Store label               | Meaning                                                                                               |
-| ----------------- | ------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Private           | `(private)`               | The anonymous Git probe received HTTP 401, 403, or 404.                                               |
-| Unknown           | `(private, unverified)`   | The check was inconclusive, for example offline or an unrecognized remote URL. Uploads are permitted. |
-| Public            | `(PUBLIC — not private!)` | Anonymous Git access succeeded. Private uploads are refused.                                          |
+| Visibility result | Store label               | Meaning                                                                                              |
+| ----------------- | ------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Private           | `(private)`               | The anonymous Git probe received HTTP 401 or 404.                                                    |
+| Unknown           | `(private, unverified)`   | The check was inconclusive: offline, HTTP 403, or an unrecognized remote URL. Uploads are permitted. |
+| Public            | `(PUBLIC — not private!)` | Anonymous Git access succeeded. Private uploads are refused.                                         |
 
 Both checks and labels use a disk cache: public results last 24 hours, private results
 one hour; unknown results are not cached there. These are probe results, not an

@@ -26,6 +26,7 @@ from sase.core._prompt_artifact_staging_shared import (
 )
 from sase.core.artifact_capture_policy import capture_file_exceeds_size_limit
 from sase.core.artifact_file_helpers import artifact_file_mime_type
+from sase.core.prompt_capture_provenance import capture_source_provenance
 from sase.core.prompt_artifact_staging_pool import (
     append_manifest_record,
     pool_exceeds_budget,
@@ -112,6 +113,10 @@ def capture_prompt_file_ref(
                 record["skipped_reason"] = "too-large"
                 append_manifest_record(manifest_path, lock_path, record)
                 return record
+
+            record["source_provenance"] = capture_source_provenance(
+                source, tmp_path, sha256
+            )
 
             # Keep the user's basename out of the pool path, but preserve the
             # suffix so downstream readers can infer the captured file type.

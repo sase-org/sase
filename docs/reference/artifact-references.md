@@ -137,6 +137,17 @@ At launch, SASE reads the bytes once, hashes them with SHA-256, stores the captu
 object, and expands the prompt to `the <captured-path> file`. Later source edits do not
 change what the agent received.
 
+Allow-listing a root lets an agent read a file. It does not let SASE publish it. The
+launch prints where each captured file can end up:
+
+```text
+Captured @file references:
+  @file:README.md -> sase:README.md sha256=ab12... size=512  publishable: already public in sase-org/sase
+  @file:~/bob/gtd.md -> bob:gtd.md sha256=cd34... size=2048  stays on this machine: no public evidence
+```
+
+See [What may be published](#what-may-be-published) for the rule behind each outcome.
+
 ## Provider Specs
 
 Document artifact providers are declarative. A project can start from an installed
@@ -238,18 +249,42 @@ pointer.
 Published prompts rewrite live references as stable Markdown reference links:
 
 ```markdown
-Read [@research:202608/report.md][1] and [@file:~/bob/gtd.md][2].
+Read [@research:202608/report.md][1] and [@file:README.md][2].
 
 [1]: https://github.com/sase-org/sase--research/blob/<revision>/202608/report.md
 [2]: ../../../files/objects/sha256/ab/<sha256>
 ```
 
 Clean repository-backed documents link to the captured revision. Dirty or untracked
-documents and local files link to the captured object. Tracking does not depend on
-linkability: an unlinkable reference still records a use row and remains visible in the
-published prompt metadata. A pointer document reference that never resolved to a local
-file — no clone of its sidecar was ever made — publishes the same way: unlinked, but
-with its use row intact.
+documents and local files link to the captured object when it may be published, and stay
+unlinked text when it may not. Tracking does not depend on linkability: an unlinkable
+reference still records a use row and remains visible in the published prompt metadata.
+A pointer document reference that never resolved to a local file — no clone of its
+sidecar was ever made — publishes the same way: unlinked, but with its use row intact.
+
+### What may be published
+
+The agents sidecar is often a public repository, so captured bytes enter it only when
+one of these holds:
+
+- **The sidecar is verified private.** An anonymous probe of its remote was refused. The
+  configured visibility is not enough, and a sidecar that cannot be verified is treated
+  as public.
+- **The bytes are already public.** They equal the file on the remote default branch of
+  a repository that is verified public, and the source path is not
+  [sensitive](work-units/bead-attachments.md#attachment-visibility).
+
+Every other capture stays on this machine: a file outside any repository, an untracked,
+ignored, or modified file, a file tracked only in a private repository, or one whose
+origin cannot be proven. This applies to text and binary files alike. Text must also
+pass the secret scan. The prompt still publishes with that reference unlinked, and the
+agent keeps its local copy. The path you typed remains part of the prompt text.
+
+SASE checks this before copying a file into the sidecar and again before each commit, so
+it also covers files captured by an older SASE. To look for files an older SASE already
+published, run the [published-captures check](diagnostics.md#command-behavior-19).
+
+### Referenced By
 
 Artifact repos that opt into `referenced_by: markdown_table` get a managed
 `Referenced By` section at the bottom of cited Markdown documents. That section is a

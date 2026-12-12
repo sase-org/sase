@@ -124,9 +124,9 @@ The directory has three responsibilities:
   SHA-256 digest, and the basename is sanitized for a single path component. Captured
   `@file:<path>` references use the fixed pool stem `file-ref` and mirror the source
   suffix as `pool/<sha12>-file-ref<.ext>`, while staged `@path` and artifact references
-  keep `pool/<sha12>-<basename>`. Published prompt archives copy these pooled bytes to
-  the agents sidecar's digest-addressed `files/objects/sha256/<hex-prefix>/<sha256>`
-  object store, which remains extensionless.
+  keep `pool/<sha12>-<basename>`. Pooled files that
+  [may be published](artifact-references.md#what-may-be-published) are copied to the
+  agents sidecar's extensionless `files/objects/sha256/<hex-prefix>/<sha256>` store.
 - `prompt-artifacts.jsonl` records one manifest row per staged reference;
   `prompt-artifacts.lock` serializes concurrent writers.
 
@@ -137,12 +137,12 @@ with a skip reason, but their bytes are not copied. Locator-only references such
 `@agent:`, `@patch:`, and `@stitch:` get manifest rows without file bytes.
 
 When `sase stitch create` publishes the canonical prompt archive, it reads the manifest
-rows for that run, copies pooled files to the agents sidecar's content-addressed object
-store, and writes the prompt to `prompts/<YYYYMM>/<name>.md`. The body is the prompt
-text selected for publication. The prompt's `ARTIFACTS` header section lists exactly the
-`@...` references made clickable in the body. VCS-backed rows link to hosted source
-blobs at the recorded revision, while copied external files link to
-`../../files/objects/sha256/<hex-prefix>/<sha256>`.
+rows for that run, copies publishable pooled files to that object store, and writes the
+prompt to `prompts/<YYYYMM>/<name>.md`. References to withheld files stay unlinked. The
+body is the prompt text selected for publication. The prompt's `ARTIFACTS` header
+section lists exactly the `@...` references made clickable in the body. VCS-backed rows
+link to hosted source blobs at the recorded revision, while copied external files link
+to `../../files/objects/sha256/<hex-prefix>/<sha256>`.
 
 The local pool is a cache for publication, not the permanent archive.
 `artifacts.capture.pool_max_bytes` controls when SASE opportunistically garbage-collects

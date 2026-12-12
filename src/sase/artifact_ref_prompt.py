@@ -644,22 +644,26 @@ def _capture_file_path_ref(
 def _print_captured_file_ref_notice(
     consumptions: list[_ExpandedArtifactRef],
 ) -> None:
-    rows: list[str] = []
-    for item in consumptions:
-        record = item.captured_record
-        if not isinstance(record, dict):
-            continue
+    captured = [
+        (item, item.captured_record)
+        for item in consumptions
+        if isinstance(item.captured_record, dict)
+    ]
+    if not captured:
+        return
+    from sase.artifact_ref_prompt_capture_outcome import capture_outcomes
+
+    workspace = Path.cwd().expanduser().resolve(strict=False)
+    outcomes = capture_outcomes([record for _item, record in captured], workspace)
+    print("Captured @file references:", file=sys.stderr)
+    for (item, record), outcome in zip(captured, outcomes, strict=True):
         sha256 = str(record.get("sha256") or "")
-        size = record.get("size_bytes")
-        rows.append(
-            "  "
-            f"{item.raw_ref} -> {record.get('logical_path') or item.resolution.locator} "
-            f"sha256={sha256[:12]} size={size} "
-            f"sidecar=agents visibility={record.get('sidecar_visibility') or 'public'}"
+        print(
+            f"  {item.raw_ref} -> "
+            f"{record.get('logical_path') or item.resolution.locator} "
+            f"sha256={sha256[:12]} size={record.get('size_bytes')}  {outcome}",
+            file=sys.stderr,
         )
-    if rows:
-        print("Captured @file references:", file=sys.stderr)
-        print("\n".join(rows), file=sys.stderr)
 
 
 def _artifact_ref_label(

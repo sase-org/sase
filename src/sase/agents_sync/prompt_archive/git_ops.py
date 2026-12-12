@@ -99,16 +99,16 @@ def publish_pending_archive_objects(
     after writing it, or an older sase that never committed objects). Committing
     it before ``git pull --rebase`` keeps the pull from refusing to overwrite an
     identical object the remote already tracks: the identical add/add rebases
-    cleanly. Hash validity is independent of the text-scan contract: a
-    hash-valid object still has to pass a content scan, or be explicit nontext,
-    before this commit. The caller holds the agents sync lock.
+    cleanly. Hash validity says nothing about privacy: a hash-valid object still
+    has to pass the capture gate, and text also a content scan, before this
+    commit. The caller holds the agents sync lock.
     """
 
     valid = quarantine_invalid_pending_objects(repo, git_runner)
     if isinstance(valid, str):
         return valid
     publishable = _publishable_pending_objects(
-        repo, valid, protection_scope=protection_scope
+        repo, valid, git_runner, protection_scope=protection_scope
     )
     if isinstance(publishable, str):
         return publishable
@@ -239,43 +239,46 @@ def _commit_as_sase(
 def _publishable_pending_objects(
     repo: Path,
     valid: tuple[str, ...],
+    git_runner: GitRunner,
     *,
     protection_scope: PublicationProtectionScope | None,
 ) -> tuple[str, ...] | str:
-    """Keep hash-valid pending objects that are binary or clean text."""
+    """Keep hash-valid pending objects that pass the gate, and scan if text."""
 
     if protection_scope is None:
         return valid
     from sase.agents_sync.prompt_archive.protection import (
+        PendingObjectGate,
         preserve_private_publication_object,
         publication_text_bytes,
         scan_archive_text_file,
     )
 
+    gate = PendingObjectGate(repo, git_runner, protection_scope)
     publishable: list[str] = []
     for relative in valid:
         if not is_valid_archive_object(repo, relative):
             continue
         path = repo / relative
+        digest = path.name
         try:
             data = path.read_bytes()
         except OSError as exc:
             return f"could not read pending prompt archive object {relative}: {exc}"
-        if not publication_text_bytes(data):
-            publishable.append(relative)
-            continue
-        verdict = scan_archive_text_file(
-            path,
-            scope=protection_scope,
-            relative_destination=relative,
-        )
-        if verdict.publishable:
+        if gate.allows(relative, digest) and (
+            not publication_text_bytes(data)
+            or scan_archive_text_file(
+                path,
+                scope=protection_scope,
+                relative_destination=relative,
+            ).publishable
+        ):
             publishable.append(relative)
             continue
         try:
             preserve_private_publication_object(
                 project_key=protection_scope.project_key,
-                sha256=verdict.sha256 or path.name,
+                sha256=digest,
                 source=path,
             )
         except (OSError, ValueError) as exc:

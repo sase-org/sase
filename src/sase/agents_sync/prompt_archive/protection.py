@@ -1,8 +1,11 @@
-"""Scan and withhold unsafe prompt-archive text through the shared adapter.
+"""Withhold prompt-archive content that must not enter the agents sidecar.
 
-The attachment scanner cannot inspect binary content. Hash-named objects are
-classified from their bytes (NUL or non-UTF-8 means nontext), never from a
-suffix. Nontext objects keep the existing hash-checked copy path.
+Two independent requirements apply to every captured object. The capture gate
+(:mod:`sase.agents_sync.prompt_archive.capture_gate`) asks whether these bytes
+may go to this destination at all, for text and binary alike. Text must then
+also pass the attachment scanner, which cannot inspect binary content. Objects
+are classified from their bytes (NUL or non-UTF-8 means nontext), never from a
+suffix. Generated prompt and index text is only scanned.
 """
 
 from __future__ import annotations
@@ -19,6 +22,15 @@ from sase.agents_sync.models import ProjectTarget
 from sase.agents_sync.prompt_archive.archive_objects import (
     canonical_archive_object_digest,
 )
+from sase.agents_sync.prompt_archive.capture_gate import (
+    CaptureGate,
+    record_capture_evidence,
+    upstream_archive_objects,
+)
+from sase.agents_sync.prompt_archive.private_store import (
+    private_project_directory,
+    validated_object_digest,
+)
 from sase.agents_sync.publication_protection import (
     PublicationBytesVerdict,
     PublicationProtectionScope,
@@ -31,7 +43,6 @@ from sase.agents_sync.publication_protection import (
     scan_publication_candidate,
 )
 from sase.core.artifact_file_helpers import hash_file
-from sase.core.paths import sase_home, validate_sase_project_name
 from sase.core.prompt_artifact_staging import PromptArtifactRecord
 from sase.core.rust import require_rust_binding
 
@@ -80,26 +91,11 @@ def publication_text_bytes(data: bytes) -> bool:
     return True
 
 
-def _validated_recovery_digest(sha256: str) -> str:
-    digest = sha256.lower()
-    if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
-        raise ValueError("private recovery object digest is invalid")
-    return digest
-
-
 def _private_recovery_object_path(project_key: str, digest: str) -> Path:
-    validate_sase_project_name(project_key)
-    private = sase_home() / "private"
-    private.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if private.is_symlink():
-        raise OSError("private recovery parent must not be a symlink")
-    os.chmod(private, 0o700)
-    root = private / PRIVATE_RECOVERY_DIRECTORY / project_key / digest[:2]
-    root.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if root.is_symlink():
-        raise OSError("private recovery directory must not be a symlink")
-    os.chmod(root, 0o700)
-    return root / digest
+    return (
+        private_project_directory(PRIVATE_RECOVERY_DIRECTORY, project_key, digest[:2])
+        / digest
+    )
 
 
 def _copy_regular_file_atomically(origin: Path, destination: Path, digest: str) -> Path:
@@ -139,7 +135,7 @@ def preserve_private_publication_object(
     authorizes publication; it only keeps the bytes recoverable.
     """
 
-    digest = _validated_recovery_digest(sha256)
+    digest = validated_object_digest(sha256)
     origin = Path(source)
     if origin.is_symlink() or not origin.is_file():
         raise OSError("private recovery source must be a regular file")
@@ -166,7 +162,7 @@ def restore_private_publication_object(
     digest is never overwritten. Success never authorizes a commit.
     """
 
-    digest = _validated_recovery_digest(sha256)
+    digest = validated_object_digest(sha256)
     target = Path(destination)
     if target.is_symlink():
         raise OSError("private recovery destination must not be a symlink")
@@ -272,6 +268,33 @@ def _copy_publishable_text_object(
         return verdict
 
 
+class PendingObjectGate:
+    """Apply the capture gate to archive objects known only by digest.
+
+    An object that the sidecar's own upstream branch already tracks at the same
+    path is let through: it exposes nothing new, and refusing it would make
+    every later ``git pull --rebase`` fail on the untracked copy.
+    """
+
+    def __init__(
+        self, repo: Path, git_runner: GitRunner, scope: PublicationProtectionScope
+    ) -> None:
+        self._repo = repo
+        self._git_runner = git_runner
+        self._project_key = scope.project_key
+        self._gate = CaptureGate(scope.repository_identity)
+        self._upstream: frozenset[str] | None = None
+
+    def allows(self, relative: str, digest: str) -> bool:
+        """Return whether the object at *relative* may be committed."""
+
+        if self._gate.decide_object(self._project_key, digest).publishable:
+            return True
+        if self._upstream is None:
+            self._upstream = upstream_archive_objects(self._repo, self._git_runner)
+        return relative in self._upstream
+
+
 def unstage_unpublishable_archive_paths(
     repo: Path,
     git_runner: GitRunner,
@@ -279,7 +302,7 @@ def unstage_unpublishable_archive_paths(
     scope: PublicationProtectionScope,
     archive_paths: tuple[str, ...],
 ) -> str | None:
-    """Leave blocked or unverified archive blobs out of the index.
+    """Leave withheld, blocked, or unverified archive blobs out of the index.
 
     Private preservation runs before any unstage of a ``files/objects`` path.
     A preserve failure stops that mutation and keeps the worktree copy.
@@ -288,6 +311,7 @@ def unstage_unpublishable_archive_paths(
     candidates = _dirty_archive_paths(repo, git_runner, archive_paths)
     if isinstance(candidates, str):
         return candidates
+    gate = PendingObjectGate(repo, git_runner, scope)
     blocked: list[str] = []
     for relative in candidates:
         path = repo / relative
@@ -322,18 +346,19 @@ def unstage_unpublishable_archive_paths(
                 # Hash validity is an independent invariant; invalid pending
                 # objects are quarantined elsewhere. A tracked mismatch stays.
                 continue
-            if not publication_text_bytes(data):
-                continue
-        elif not publication_text_bytes(data):
-            # Generated prompt/index text must be UTF-8; binary here is unverified.
-            blocked.append(relative)
-            continue
-        verdict = scan_archive_text_bytes(
-            data,
-            scope=scope,
-            relative_destination=relative,
+        # Generated prompt/index text must be UTF-8; binary there is unverified.
+        is_text = publication_text_bytes(data)
+        allowed = (
+            is_text if object_digest is None else gate.allows(relative, object_digest)
         )
-        if verdict.publishable:
+        if allowed and (
+            not is_text
+            or scan_archive_text_bytes(
+                data,
+                scope=scope,
+                relative_destination=relative,
+            ).publishable
+        ):
             continue
         if object_digest is not None:
             try:
@@ -371,8 +396,13 @@ def filter_publishable_pool_records(
     scope: PublicationProtectionScope,
     affected_requests: tuple[str, ...] = (),
 ) -> tuple[tuple[PromptArtifactRecord, ...], tuple[Path, ...]]:
-    """Copy clean textual and binary pool objects; drop withheld text objects."""
+    """Copy publishable pool objects into the sidecar; drop withheld records.
 
+    The capture gate decides before any byte is copied. A dropped record leaves
+    its reference unlinked in the published prompt and its pool copy in place.
+    """
+
+    gate = CaptureGate(scope.repository_identity)
     accepted: list[PromptArtifactRecord] = []
     copied: list[Path] = []
     for record in records:
@@ -383,6 +413,15 @@ def filter_publishable_pool_records(
         expected = record.get("sha256")
         if not isinstance(expected, str) or hash_file(source) != expected:
             raise RuntimeError(f"prompt artifact digest mismatch: {source}")
+        capture = gate.decide_record(record, source)
+        if not capture.publishable:
+            continue
+        # Without this record the commit barrier would drop the object, leaving
+        # the published prompt with a dead link.
+        if capture.evidence is not None and not record_capture_evidence(
+            scope.project_key, expected, capture.evidence
+        ):
+            continue
         destination = repo / str(
             require_rust_binding("artifact_object_relpath")(expected)
         )
@@ -409,7 +448,7 @@ def filter_publishable_pool_records(
 
 
 def _copy_binary_object(source: Path, target: Path, digest: str) -> None:
-    """Keep existing nontext media handling, separate from a text scan."""
+    """Copy one gated nontext object, which the text scanner cannot inspect."""
 
     if target.exists():
         if hash_file(target) != digest:
@@ -609,6 +648,7 @@ __all__ = [
     "PRIVATE_RECOVERY_DIRECTORY",
     "PROMPT_PROTECTION_BLOCKED",
     "PROMPT_PROTECTION_UNVERIFIED",
+    "PendingObjectGate",
     "filter_publishable_pool_records",
     "preserve_private_publication_object",
     "restore_private_publication_object",
