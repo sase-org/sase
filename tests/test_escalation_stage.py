@@ -14,7 +14,7 @@ from sase.agent.escalation_adopt import (
     _questions_payload_for_fallback,
     read_escalation_fallback,
 )
-from sase.agent.escalation_publish import (
+from sase.agent._escalation_publish_fallback import (
     _write_escalation_fallback,
 )
 from sase.agent.escalation_prompt import build_escalation_successor_prompt
