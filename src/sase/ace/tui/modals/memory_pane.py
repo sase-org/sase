@@ -30,6 +30,7 @@ from textual.containers import Container, Horizontal, Vertical, VerticalScroll
 from textual.widgets import Markdown, OptionList, Static
 from textual.worker import Worker
 
+from sase.ace.tui._app_watchers_footprint import note_scoped_key
 from sase.ace.tui.actions.clipboard import schedule_copy_delivery
 from sase.ace.tui.keymaps import (
     MemoryPanelKeymaps,
@@ -163,6 +164,7 @@ class MemoryPane(
 ):
     """Browse one scope's memory notes, tree-ordered, with a filter."""
 
+    FOOTPRINT_SCOPE = "memory"
     BINDINGS = [
         ("escape", "close", "Close"),
         ("q", "close_direct", "Close"),
@@ -315,6 +317,7 @@ class MemoryPane(
                 self.action_history_toggle_hidden()
             except Exception:
                 pass
+            note_scoped_key(self, "history_toggle_hidden")
             return
         if handle_numbered_link_key(self, event, follow=self.action_follow_link_number):
             return

@@ -27,6 +27,7 @@ from rich.style import Style
 from textual.events import Key
 from textual.widgets._text_area import TextAreaTheme
 
+from sase.ace.tui._app_watchers_footprint import note_scoped_key
 from sase.ace.tui.command_line.session import strip_implicit_prefix
 from sase.ace.tui.keymaps.app_keymaps import CommandLineKeymaps
 from sase.ace.tui.keymaps.defaults import load_builtin_command_line_defaults
@@ -365,6 +366,7 @@ class CommandLineInput(SingleLineVimTextArea):
                         handler(direction)
                     except Exception:  # noqa: BLE001 - scroll is best effort.
                         pass
+                    note_scoped_key(self.screen, scroll_action)
                     event.stop()
                     event.prevent_default()
                     return
@@ -414,20 +416,24 @@ class CommandLineInput(SingleLineVimTextArea):
             keymaps.hide_panel, event.key or ""
         ):
             if not self.text.strip():
-                hide_panel = getattr(self.screen, "action_hide_panel", None)
+                panel = self.screen
+                hide_panel = getattr(panel, "action_hide_panel", None)
                 if callable(hide_panel):
                     event.stop()
                     event.prevent_default()
                     hide_panel()
+                    note_scoped_key(panel, "hide_panel")
                     return
         if self._vim_mode == "insert" and binding_matches_key(
             keymaps.hop_to_palette, event.key or ""
         ):
             if not self.text.strip():
-                hop = getattr(self.screen, "hop_to_palette", None)
+                panel = self.screen
+                hop = getattr(panel, "hop_to_palette", None)
                 if callable(hop):
                     event.stop()
                     event.prevent_default()
                     hop()
+                    note_scoped_key(panel, "hop_to_palette")
                     return
         await super()._on_key(event)

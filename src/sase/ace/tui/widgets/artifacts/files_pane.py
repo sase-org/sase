@@ -13,6 +13,7 @@ from textual.widgets import OptionList, Static
 from textual.worker import Worker
 
 from sase.ace.query_profile import compiled_profile_for_builtin_pane
+from sase.ace.tui._app_watchers_footprint import note_scoped_key
 from sase.ace.tui.keymaps import (
     KeymapRegistry,
     load_keymap_registry,
@@ -314,6 +315,7 @@ class ArtifactsFilesPane(
     def _on_option_selected(self, event: OptionList.OptionSelected) -> None:
         event.stop()
         cast(Any, self.app).action_files_view_selected()
+        note_scoped_key(self.app, "files_view_selected")
 
     def _schedule_full_extension(self, generation: int) -> None:
         """Yield first paint, then request the unbounded index extension."""

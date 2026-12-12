@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from sase.ace.tui._app_watchers_footprint import note_scoped_key
 from sase.ace.tui.command_line.chrome import CommandLineFrame
 from sase.ace.tui.command_line.input import (
     CommandLineInput,
@@ -71,6 +72,7 @@ class CommandLineScreenKeysMixin:
             if state.menu_active:
                 return False
             self.history_step(1 if prev_match else -1)
+            note_scoped_key(self, "history_prev" if prev_match else "history_next")
             return True
         elif key == "ctrl+f":
             if not state.menu_active:
@@ -92,6 +94,7 @@ class CommandLineScreenKeysMixin:
             decision = state.on_escape()
         elif binding_matches_key(keymaps.history_search, key):
             self.toggle_history_search()
+            note_scoped_key(self, "history_search")
             return True
         else:
             return False

@@ -12,6 +12,7 @@ from textual.widgets import Markdown, OptionList, Static
 from textual.worker import Worker, WorkerState
 
 from sase.ace.query_profile import compiled_profile_for_builtin_pane
+from sase.ace.tui._app_watchers_footprint import note_scoped_key
 from sase.ace.tui.keymaps import KeymapRegistry, load_keymap_registry
 from sase.ace.tui.util.debounce import DetailPanelDebouncer
 from sase.core.query_profile_corpus_facade import (
@@ -362,6 +363,7 @@ class ArtifactsDocumentsPane(
         from ...modals.preview_panel_modal import PreviewPanelModal
 
         self.app.push_screen(PreviewPanelModal(payload))
+        note_scoped_key(self.app, "plans_view_selected")
 
 
 class ArtifactsPlansPane(ArtifactsDocumentsPane):

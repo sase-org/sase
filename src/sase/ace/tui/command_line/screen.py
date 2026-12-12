@@ -153,6 +153,8 @@ class CommandLineScreen(
 ):
     """Centered ``:`` Command Line panel."""
 
+    FOOTPRINT_SCOPE = "command_line"
+
     #: Instance bindings replace this: they are built from the live
     #: ``ace.keymaps.command_line`` scope (see :meth:`__init__` and
     #: :meth:`on_mount`), so user overrides take effect on open.

@@ -8,6 +8,8 @@ from textual import events
 from textual.widgets import Input, OptionList
 from textual.containers import VerticalScroll
 
+from sase.ace.tui._app_watchers_footprint import note_scoped_key
+
 from ._tool_runs_pane_shared import VIEWS
 
 if TYPE_CHECKING:
@@ -63,6 +65,7 @@ class ToolRunsPaneEventsMixin(_MixinBase):
             self.query_one("#tools-detail-scroll", VerticalScroll).focus()
         except Exception:
             pass
+        note_scoped_key(self, "focus_detail")
 
     def on_input_changed(self, event: Input.Changed) -> None:
         """Refilter runs as the ``/`` query changes."""
@@ -86,18 +89,22 @@ class ToolRunsPaneEventsMixin(_MixinBase):
             event.prevent_default()
             event.stop()
             self.action_cycle_subtab()
+            note_scoped_key(self, "cycle_subtab")
         elif key in split_key_alternatives(keys.cycle_subtab_reverse):
             event.prevent_default()
             event.stop()
             self.action_cycle_subtab_reverse()
+            note_scoped_key(self, "cycle_subtab_reverse")
         elif key in split_key_alternatives(keys.toggle_scope):
             event.prevent_default()
             event.stop()
             self.action_toggle_scope()
+            note_scoped_key(self, "toggle_scope")
         elif key in split_key_alternatives(keys.reload):
             event.prevent_default()
             event.stop()
             self.action_reload_tool_runs()
+            note_scoped_key(self, "reload")
 
     def action_next_option(self) -> None:
         """Move the list cursor down."""

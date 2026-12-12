@@ -31,6 +31,7 @@ class ToolRunsPane(
 ):
     """Three read-only ToolRun views with a shared detail region."""
 
+    FOOTPRINT_SCOPE = "tool_runs"
     can_focus = False
     BINDINGS = []
 

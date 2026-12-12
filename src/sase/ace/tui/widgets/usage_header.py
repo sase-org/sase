@@ -13,6 +13,7 @@ from textual.events import Click, Resize
 from textual.widgets import Header
 from textual.widgets._header import HeaderIcon, HeaderTitle
 
+from .._app_watchers_footprint import note_scoped_key
 from .provider_usage_indicator import ProviderUsageIndicator
 
 
@@ -86,6 +87,7 @@ class UsageHeader(Header):
         event.stop()
         event.prevent_default()
         cast(_ProviderUsageApp, self.app).action_open_provider_usage()
+        note_scoped_key(self.app, "open_provider_usage")
 
     def _schedule_usage_budget(self) -> None:
         """Coalesce geometry and title-driven usage budget updates."""

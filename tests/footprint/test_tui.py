@@ -350,10 +350,10 @@ def test_builtin_mode_keys_are_catalogued() -> None:
     catalogued = {entry.id for entry in entries}
     for mode_name, cls in sorted(_BUILTIN_MODE_CLASSES.items()):
         short = mode_name[: -len("_mode")] if mode_name.endswith("_mode") else mode_name
-        flat: dict[str, str] = {}
-        _flatten(dict(cls().keys), short, flat)
-        assert flat, f"{mode_name} has no keys"
-        for dotted in sorted(set(flat.values())):
+        fields_by_key: dict[str, list[str]] = {}
+        _flatten(dict(cls().keys), short, fields_by_key)
+        assert fields_by_key, f"{mode_name} has no keys"
+        for dotted in sorted(sum(fields_by_key.values(), [])):
             assert f"tui:{dotted}" in catalogued, f"tui:{dotted} missing"
 
 
@@ -432,10 +432,6 @@ async def test_tui_contract_pilot_records_each_seam_once(
 
 
 def test_builtin_modes_covered_by_seam() -> None:
-    assert set(_BUILTIN_MODES) == {
-        "fold",
-        "copy",
-        "leader",
-        "bang",
-        "bead_issue",
-    }
+    # Copy mode is absent on purpose: the Copy as palette records the picked
+    # row, because copy keys repeat across groups.
+    assert set(_BUILTIN_MODES) == {"fold", "leader", "bang", "bead_issue"}

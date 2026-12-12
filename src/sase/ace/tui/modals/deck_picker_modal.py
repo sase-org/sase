@@ -252,7 +252,7 @@ class DeckPickerModal(ModalScreen[DeckPick | None]):
 
     def _select_item(self, index: int, *, other_panel: bool = False) -> None:
         if index == 0:
-            self._dismiss_once(DeckPick(self._back.deck, other_panel))
+            self._dismiss_once(DeckPick(self._back.deck, other_panel, back=True))
             return
         self._dismiss_once(DeckPick(self._rows[index - 1].deck, other_panel))
 

@@ -37,8 +37,9 @@ Rules:
   User-defined names (custom macros, custom modes, saved-query contents) become
   `~custom`. `tui:saved_query.<n>` slot numbers are fine.
 - **Aliases share one ID.** Legacy CLI words (`changespec`, `task`, `vcs`,
-  `artifact-file`) resolve to their canonical command through `ids.CLI_ALIASES`. The key
-  binding and the palette entry for one action are one feature reached two ways (`via`).
+  `artifact-file`) resolve to their canonical command through `ids.CLI_ALIASES`, and TUI
+  actions with another catalog name through `ids.TUI_ACTION_ALIASES`. The key binding
+  and the palette entry for one action are one feature reached two ways (`via`).
 - **Navigation chrome is neither counted nor catalogued.** Cursor movement, scroll, and
   focus/tab cycling live in `ids.NAVIGATION_ACTIONS`. A catalogued action that is never
   recorded would look like a false deletion candidate.
@@ -61,23 +62,43 @@ paths import only `ids` and `paths`.
 
 ## Recording seams
 
-The TUI records at five seams, all funnelled through one mixin
-(`src/sase/footprint/_tui_seams.py:FootprintTuiMixin`, first in the `AceApp` bases) so
-every hit goes through the same counter (`src/sase/footprint/_tui.py:bump`):
+Every TUI hit goes through one mixin, `FootprintTuiMixin` in
+`src/sase/ace/tui/_app_watchers_footprint.py` (first in the `AceApp` bases), and one
+counter, `bump` in `src/sase/footprint/_tui.py`:
 
-- **`AceApp.run_action` override.** Counts only when `super()` returns `True`. The count
-  is keyed by the `default_namespace` class scope plus the action name with parameters
-  stripped, via a lazily built and cached class→scope map. `ids.NAVIGATION_ACTIONS` are
-  skipped. `via` is `mouse` when `on_mouse_down` set a one-shot flag, otherwise `key`.
+- **`AceApp.run_action` override.** Counts only when `super()` returns `True`. The ID is
+  `tui:<scope>.<action>`, with parameters stripped. `via` is `mouse` when
+  `on_mouse_down` set a one-shot flag, otherwise `key`.
+  - **Scope is declared, never guessed.** A class that owns a scoped keymap sets
+    `FOOTPRINT_SCOPE` to its `KeymapRegistry` field name, such as `"gate"` on
+    `PlanApprovalModal`. Every other class records under `app`.
+  - **Aliases.** `ids.TUI_ACTION_ALIASES` maps an action to its catalog ID when the two
+    differ: `reload_projects` is the `projects.reload` key, and `open_tasks_panel` is
+    the `tasks` command. A numbered Artifacts jump records the pane's own command, such
+    as `tui:artifacts.beads`.
+  - **Textual's own actions are skipped.** Backspace, cursor movement, focus, and button
+    presses are not sase features. An action whose name Textual also defines counts only
+    when the declared scope's keymap binds it, as `app.quit` does. What is left in
+    `tui:~other` is a sase action missing from the catalog.
+- **Keys that never reach `run_action`.** Textual offers a key to `on_key` handlers and
+  focused lists before it checks bindings, so a handler that consumes a configured key
+  hides it. Such a handler calls `note_scoped_key(node, field)` after it acts. The
+  command-line input, the Tools, Machines, Projects, and Memory panes, and `Enter` on an
+  Artifacts list all do this.
+- **Pickers.** `note_copy_pick` records `tui:copy.<group>.<target>` with `via=mode` from
+  the row chosen in the Copy as palette. The key is not used, because copy keys repeat
+  across groups. `note_picker_command` records the palette command that a deck or
+  panel-layout pick runs.
 - **Palette.** `commands/execute.py:execute_command` records one hit for `tui:<spec.id>`
   with `via=palette` (`custom.*` collapses to `tui:~custom`).
 - **Prefix modes.** `actions/_event_keyboard.py:on_key` records `tui:<mode>.<field>`
   with `via=mode` when a `_handle_<mode>_key` returns `True`, through a reverse
-  key→field map per mode that is rebuilt when the keymap registry object changes.
-  Covered modes are `fold`, `copy`, `leader`, `bang`, `bead_issue`, and `saved_query`
-  (slot digits); custom modes record `tui:custom.~custom`. `escape` cancels are never
-  counted. Checkout, ancestry, and entry-jump keys are navigation chrome and are not
-  recorded.
+  key→fields map per mode that is rebuilt when the keymap registry object changes.
+  Covered modes are `fold`, `leader`, `bang`, `bead_issue`, and `saved_query` (slot
+  digits); custom modes record `tui:custom.~custom`. Fold keys that two fields share
+  resolve by tab: `fold.agents.*` on Agents, the top-level fields elsewhere. `escape`
+  cancels are never counted. Checkout, ancestry, and entry-jump keys are navigation
+  chrome and are not recorded.
 - **View entry.** `watch_current_tab` records `view:tab.<name>`, the artifacts/files
   subtab watchers record `view:tab.<subtab>`, the admin center callback records
   `view:admin.<tab>`, and the Statistics `_set_view` records `view:stats.<view>`. Tab
@@ -85,6 +106,15 @@ every hit goes through the same counter (`src/sase/footprint/_tui.py:bump`):
   All view entries use `via=key`.
 - **Modals.** The `AceApp.push_screen` override records `view:modal.<snake>` for every
   `ModalScreen`.
+
+`ids.NAVIGATION_ACTIONS` are skipped at every seam.
+
+`tests/footprint/test_tui_parity.py` drives the recorder with every binding, mode key,
+and picker command. It fails when a catalogued `tui:` ID cannot be recorded, when a
+scoped binding records an ID the catalog lacks, or when a class installs scoped bindings
+without declaring a scope. It cannot see a new `on_key` handler that consumes a
+configured key, so add a case to `tests/footprint/test_tui_key_seams.py` with the
+`note_scoped_key` call.
 
 The counter is a `dict[(feature_id, via), int]` with one actor classified once at the
 first flush. A daemon thread (`sase-footprint-flusher`) wakes every 60 s; when dirty it

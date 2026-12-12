@@ -52,6 +52,39 @@ CLI_ALIASES: dict[str, str] = {
     "vcs": "stitch",
 }
 
+#: TUI actions whose recorded name differs from their catalog ID, keyed by the
+#: ID the action would otherwise record. Three cases need one: a scoped keymap
+#: field that drives an action with another name, two actions that share one
+#: field, and an app action catalogued under its command-palette ID. The
+#: recorder normalizes through this map, and the parity test pins it to the
+#: keymap metadata and the palette catalog.
+TUI_ACTION_ALIASES: dict[str, str] = {
+    # Scoped keymap fields.
+    "tui:gate.submit": "tui:gate.submit_branch",
+    "tui:machines.copy_machine_command": "tui:machines.copy_command",
+    "tui:machines.reload_machines": "tui:machines.reload",
+    "tui:projects.reload_inventory": "tui:projects.reload",
+    "tui:projects.reload_projects": "tui:projects.reload",
+    "tui:tool_runs.reload_tool_runs": "tui:tool_runs.reload",
+    # App actions with a palette ID.
+    "tui:app.back_to_agents_inbox": "tui:agents.back_to_inbox",
+    "tui:app.open_agents_archive": "tui:agents.open_archive",
+    "tui:app.open_log_panel": "tui:logs",
+    "tui:app.open_machines_panel": "tui:machines",
+    "tui:app.open_new_project": "tui:projects.new",
+    "tui:app.open_projects_panel": "tui:projects",
+    "tui:app.open_provider_usage": "tui:provider_usage",
+    "tui:app.open_statistics_panel": "tui:statistics",
+    "tui:app.open_tasks_panel": "tui:tasks",
+    "tui:app.open_tool_runs_catalog": "tui:tool_runs.run_tool",
+    "tui:app.open_tool_runs_panel": "tui:tool_runs.open_pane",
+    "tui:app.show_last_deck": "tui:agents.show_last_deck",
+    "tui:app.show_last_deck_other": "tui:agents.show_last_deck_other",
+    "tui:app.show_tool_runs_card": "tui:tool_runs.show",
+    "tui:app.stop_live_tool_run": "tui:tool_runs.stop",
+    "tui:app.toggle_agent_panel_grouping": "tui:agents.toggle_panel_grouping",
+}
+
 #: Navigation chrome: app-scope cursor movement, scroll, and focus/tab
 #: cycling. These actions move attention rather than do things, so they are
 #: neither catalogued nor counted: a catalogued action that is never recorded
@@ -209,6 +242,7 @@ __all__ = [
     "is_valid_feature_id",
     "modal_id",
     "CLI_ALIASES",
+    "TUI_ACTION_ALIASES",
     "other_id",
     "sanitize",
     "stats_view_id",

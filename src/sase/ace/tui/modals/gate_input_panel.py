@@ -48,6 +48,7 @@ _BODY_MIN_ROWS = 6
 class GateInputPanel(ModalScreen[GateInputPanelResult | None]):
     """Collect the typed inputs for one gate selection and submit or cancel."""
 
+    FOOTPRINT_SCOPE = "gate"
     BINDINGS = [
         *build_gate_input_panel_bindings(GateModalKeymaps()),
         Binding("ctrl+s", "submit", "Submit", priority=True),

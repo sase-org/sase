@@ -17,6 +17,7 @@ import logging
 from collections.abc import Callable, Coroutine
 from typing import TYPE_CHECKING, Any, Literal
 
+from ..._app_watchers_footprint import note_picker_command
 from ...util.pump_tasks import spawn_pump_free_task
 from ...models.agent_panel_layout import AgentPanelLayout, available_panel_layouts
 from ._panel_layout import (
@@ -364,9 +365,11 @@ class AgentGroupingMixin:
             if chosen is None or self.current_tab != "agents":
                 return
             if isinstance(chosen, AgentPanelLayout):
+                note_picker_command(self, "agents.toggle_panel_grouping")
                 self._set_agent_panel_layout(chosen)  # type: ignore[attr-defined]
                 return
             if chosen is AgentGroupingAction.TOGGLE_PANELS:
+                note_picker_command(self, "agents.toggle_panel_grouping")
                 self.action_toggle_agent_panel_grouping()  # type: ignore[attr-defined]
                 return
             self._set_agents_grouping_mode(chosen)

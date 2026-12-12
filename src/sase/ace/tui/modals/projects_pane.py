@@ -12,6 +12,7 @@ from textual.containers import Vertical, VerticalScroll
 from textual.worker import Worker, WorkerState
 from textual.widgets import Button, ContentSwitcher, OptionList, Static
 
+from sase.ace.tui._app_watchers_footprint import note_scoped_key
 from sase.ace.tui.keymaps import (
     ProjectsPaneKeymaps,
     build_projects_bindings,
@@ -96,6 +97,7 @@ class ProjectsPane(
 ):
     """Manage true SASE projects and host related inventory sub-tabs."""
 
+    FOOTPRINT_SCOPE = "projects"
     _option_list_id = "projects-list"
     BINDINGS = []
 
@@ -267,6 +269,7 @@ class ProjectsPane(
             event.prevent_default()
             event.stop()
             self.action_jump_to_entry()
+            note_scoped_key(self, "jump_to_entry")
 
     def _filter_has_focus(self) -> bool:
         try:

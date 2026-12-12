@@ -13,6 +13,7 @@ from textual.containers import Vertical, VerticalScroll
 from textual.worker import Worker, WorkerState
 from textual.widgets import Input, OptionList, Static
 
+from sase.ace.tui._app_watchers_footprint import note_scoped_key
 from sase.ace.tui.actions.clipboard import schedule_copy_delivery
 from sase.ace.tui.keymaps import (
     MachinesPaneKeymaps,
@@ -52,6 +53,7 @@ from .machines_pane_types import (
 class MachinesPane(OptionListNavigationMixin, Vertical):
     """Machine administration home for local and enrolled origins."""
 
+    FOOTPRINT_SCOPE = "machines"
     _option_list_id = "machines-list"
     BINDINGS = []
 
@@ -337,6 +339,7 @@ class MachinesPane(OptionListNavigationMixin, Vertical):
             event.stop()
             event.prevent_default()
             self.action_focus_filter()
+            note_scoped_key(self, "focus_filter")
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if event.input.id != "machines-filter":

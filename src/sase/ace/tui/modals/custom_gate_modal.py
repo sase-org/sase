@@ -90,6 +90,8 @@ class CustomGateModal(
 ):
     """Review and answer a custom notification gate from its branch model."""
 
+    FOOTPRINT_SCOPE = "gate"
+
     HORIZONTAL_BREAKPOINTS = [
         (0, "-gate-review-narrow"),
         (100, "-gate-review-wide"),

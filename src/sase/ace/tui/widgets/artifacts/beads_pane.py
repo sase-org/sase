@@ -13,6 +13,7 @@ from textual.widgets import Markdown, OptionList, Static
 from textual.worker import Worker
 
 from sase.ace.query_profile import compiled_profile_for_builtin_pane
+from sase.ace.tui._app_watchers_footprint import note_scoped_key
 from sase.ace.tui.keymaps import KeymapRegistry, load_keymap_registry
 from sase.ace.tui.util.debounce import DetailPanelDebouncer
 from sase.ace.tui.util.pump_tasks import (
@@ -344,6 +345,7 @@ class ArtifactsBeadsPane(
     def _on_option_selected(self, event: OptionList.OptionSelected) -> None:
         event.stop()
         cast("AceApp", self.app).action_beads_view_selected()
+        note_scoped_key(self.app, "beads_view_selected")
 
 
 __all__ = ["ArtifactsBeadsPane", "BeadRow"]

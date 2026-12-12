@@ -3,6 +3,8 @@
 from textual import events
 from textual.widgets import Input, OptionList
 
+from .._app_watchers_footprint import note_scoped_key
+
 
 class CopyModeForwardingMixin:
     """Mixin that forwards copy-mode keys (%) to the app.
@@ -22,6 +24,7 @@ class CopyModeForwardingMixin:
         # If copy-mode prefix is pressed, start copy mode
         if event.key == app._keymap_registry.copy_mode.prefix:
             app.action_start_copy_mode()
+            note_scoped_key(app, "copy_tab_content")
             event.prevent_default()
             event.stop()
             return

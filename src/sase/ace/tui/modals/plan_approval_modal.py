@@ -68,6 +68,8 @@ class PlanApprovalModal(
 ):
     """Modal for reviewing and approving/rejecting a Claude Code plan."""
 
+    FOOTPRINT_SCOPE = "gate"
+
     HORIZONTAL_BREAKPOINTS = [
         (0, "-gate-review-narrow"),
         (100, "-gate-review-wide"),

@@ -134,6 +134,7 @@ class SnippetsPane(
 ):
     """Reusable Snippets content pane, alphabetically browsed with a filter."""
 
+    FOOTPRINT_SCOPE = "snippets"
     BINDINGS = [
         ("escape", "close", "Close"),
         ("q", "close", "Close"),

@@ -143,6 +143,7 @@ class _ConfigHubDescription(Static):
 class ConfigHubPane(Vertical):
     """Lazy, cached host for the Config catalog children."""
 
+    FOOTPRINT_SCOPE = "config"
     can_focus = False
     BINDINGS = []
 

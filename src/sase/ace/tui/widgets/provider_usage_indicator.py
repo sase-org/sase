@@ -10,6 +10,7 @@ from textual.events import Click
 from textual.widgets import Static
 from textual.worker import Worker, WorkerState
 
+from sase.ace.tui._app_watchers_footprint import note_scoped_key
 from sase.llm_provider.usage.peek import (
     cached_usage_indicator_projection,
     refresh_usage_peek_cache,
@@ -136,6 +137,7 @@ class ProviderUsageIndicator(Static):
         event.stop()
         event.prevent_default()
         cast(_ProviderUsageApp, self.app).action_open_provider_usage()
+        note_scoped_key(self.app, "open_provider_usage")
 
     def _apply_content(self, *, now: float | None = None) -> None:
         """Update content and tooltip from one current peek snapshot."""

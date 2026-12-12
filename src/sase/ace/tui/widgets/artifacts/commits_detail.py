@@ -10,6 +10,7 @@ from textual.css.query import NoMatches
 from textual.widgets import Static
 from textual.worker import Worker, WorkerState
 
+from sase.ace.tui._app_watchers_footprint import note_scoped_key
 from sase.ace.tui.util.debounce import DetailPanelDebouncer
 from sase.ace.tui.util.lazy_syntax import LazySyntaxRenderCache
 from sase.ace.tui.widgets.prompt_panel._agent_display_state import CommitViewSpec
@@ -432,6 +433,7 @@ class CommitsDetailMixin(_MixinBase):
     ) -> None:
         event.stop()
         self.open_commit(event.commit_index)
+        note_scoped_key(self.app, "stitches_view_selected")
 
     def copy_selected_sha(self) -> None:
         from sase.ace.tui.actions.clipboard import schedule_copy_delivery

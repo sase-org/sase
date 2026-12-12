@@ -15,6 +15,7 @@ from textual.message import Message
 from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
 
+from sase.ace.tui._app_watchers_footprint import note_scoped_key
 from sase.ace.tui.keymaps import (
     ProjectsPaneKeymaps,
     build_projects_inventory_bindings,
@@ -58,6 +59,7 @@ class InventoryPaneBase[RecordT, IssueT: InventoryIssue](
 ):
     """Shared cached-list mechanics for the two read-only inventory panes."""
 
+    FOOTPRINT_SCOPE = "projects"
     _prefix: str
     _option_list_id: str
     BINDINGS = []
@@ -381,6 +383,7 @@ class InventoryPaneBase[RecordT, IssueT: InventoryIssue](
             event.stop()
             event.prevent_default()
             self.action_jump_to_entry()
+            note_scoped_key(self, "jump_to_entry")
         elif (
             event.key in split_key_alternatives(self._keymaps.clear_project_filter)
             and self._project_filter is not None
@@ -388,6 +391,7 @@ class InventoryPaneBase[RecordT, IssueT: InventoryIssue](
             event.stop()
             event.prevent_default()
             self.action_clear_project_filter()
+            note_scoped_key(self, "clear_project_filter")
 
     def _filter_has_focus(self) -> bool:
         try:

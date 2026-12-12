@@ -65,6 +65,7 @@ def _load_project_code_stats(
 class StatisticsPane(StatisticsPaneWorkersMixin):
     """Nine Statistics views backed by durable local activity reports."""
 
+    FOOTPRINT_SCOPE = "statistics"
     can_focus = True
     BINDINGS = []
 

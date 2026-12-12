@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
@@ -103,6 +103,16 @@ class DeckPick:
 
     deck: DeckId
     other_panel: bool
+    back: bool = field(default=False, compare=False)
+    """Whether the return row chose the deck. Usage recording only."""
+
+    @property
+    def command_id(self) -> str:
+        """The command-palette ID of the direct command this pick equals."""
+        panel = "_other" if self.other_panel else ""
+        if self.back:
+            return f"agents.show_last_deck{panel}"
+        return f"agents.show_deck{panel}.{self.deck.value}"
 
 
 class BackOrigin(StrEnum):

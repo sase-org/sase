@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from textual import events
 
+from sase.ace.tui._app_watchers_footprint import note_scoped_key
 from sase.ace.tui.keymaps import split_key_alternatives
 from sase.current_project import CurrentProject
 
@@ -51,10 +52,12 @@ class ProjectsFilterInput(FilterInput):
             event.stop()
             event.prevent_default()
             pane.action_cycle_subtab_reverse()
+            note_scoped_key(pane, "cycle_subtab_reverse")
         elif event.key in split_key_alternatives(pane._keymaps.cycle_subtab):
             event.stop()
             event.prevent_default()
             pane.action_cycle_subtab()
+            note_scoped_key(pane, "cycle_subtab")
 
     def _pane(self) -> ProjectsPane | None:
         from .projects_pane import ProjectsPane

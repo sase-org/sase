@@ -6,6 +6,7 @@ import os
 import subprocess
 from typing import TYPE_CHECKING
 
+from ..._app_watchers_footprint import note_picker_command
 from ...models.agent_status import is_resumable_done_status
 from ._panel_types import TabName
 
@@ -378,6 +379,7 @@ class AgentPanelDetailMixin:
         def _on_choice(chosen: DeckPick | None) -> None:
             if chosen is None or self.current_tab != "agents":
                 return
+            note_picker_command(self, chosen.command_id)
             try:
                 detail = self.query_one("#agent-detail-panel", AgentDetail)  # type: ignore[attr-defined]
                 if chosen.other_panel:

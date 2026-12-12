@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ..._app_watchers_footprint import note_copy_pick
 from ...keymaps import key_display_name
 
 from ._base import ClipboardBase
@@ -37,6 +38,7 @@ class ClipboardCoreMixin(ClipboardBase):
             if row is None:
                 self._handle_copy_key("escape")
                 return
+            note_copy_pick(self, context.group, row.target)
 
             def dispatch() -> None:
                 self._handle_copy_key(row.key)

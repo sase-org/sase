@@ -77,8 +77,8 @@ class EventKeyboardMixin(EventHandlersBase):
                 event.prevent_default()
                 event.stop()
         elif self._copy_mode_active:
+            # No Footprint note: the Copy as palette already recorded the pick.
             if self._handle_copy_key(event.key):  # type: ignore[attr-defined]
-                _footprint_note(self, "copy", event.key)
                 event.prevent_default()
                 event.stop()
         elif (

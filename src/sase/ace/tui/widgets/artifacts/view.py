@@ -10,6 +10,7 @@ from textual.app import ComposeResult
 from textual.containers import Vertical, VerticalScroll
 from textual.widgets import ContentSwitcher, Static
 
+from ..._app_watchers_footprint import note_scoped_key
 from ...artifact_tabs import artifacts_provider_diagnostics
 from ...artifacts_description import (
     ArtifactsDescriptionMode,
@@ -522,11 +523,13 @@ class ArtifactsView(Vertical):
     def _on_pane_brief_clicked(self, event: ArtifactsPaneBrief.Clicked) -> None:
         event.stop()
         cast("AceApp", self.app).action_cycle_artifacts_description()
+        note_scoped_key(self.app, "cycle_artifacts_description")
 
     @on(RelationPanel.Clicked)
     def _on_relation_panel_clicked(self, event: RelationPanel.Clicked) -> None:
         event.stop()
         cast("AceApp", self.app).action_toggle_relation_panel()
+        note_scoped_key(self.app, "toggle_relation_panel")
 
 
 __all__ = ["ArtifactsView"]

@@ -13,6 +13,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Static
 
+from sase.ace.tui._app_watchers_footprint import note_scoped_key
 from sase.ace.tui.command_line.builtins import (
     BuiltinOutcome,
     builtin_name_for,
@@ -245,6 +246,7 @@ class CommandLineScreenNavigationMixin:
             "block_focus_input": self.focus_input,
         }[action]
         handler()
+        note_scoped_key(self, action)
         return True
 
     def _select_next(self) -> None:

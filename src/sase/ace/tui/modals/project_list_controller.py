@@ -9,6 +9,7 @@ from rich.text import Text
 from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
 
+from sase.ace.tui._app_watchers_footprint import note_scoped_key
 from sase.ace.tui.keymaps import key_display_name
 from sase.ace.tui.util.debounce import DetailPanelDebouncer
 from sase.ace.tui.util.selection import (
@@ -343,6 +344,7 @@ class ProjectListControllerMixin(PaneEntryJumpMixin, _MixinBase):
     def on_input_submitted(self, _event: Input.Submitted) -> None:
         self.query_one(f"#{self._option_list_id}", OptionList).focus()
         self.action_default_project_action()
+        note_scoped_key(self, "default_project_action")
 
     def on_option_list_option_highlighted(
         self, event: OptionList.OptionHighlighted
@@ -370,6 +372,7 @@ class ProjectListControllerMixin(PaneEntryJumpMixin, _MixinBase):
 
     def on_option_list_option_selected(self, _event: OptionList.OptionSelected) -> None:
         self.action_default_project_action()
+        note_scoped_key(self, "default_project_action")
 
     def action_toggle_project_mark(self) -> None:
         record = self._selected_record()

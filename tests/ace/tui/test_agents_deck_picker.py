@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from textual.widgets import Static
 
 from sase.ace.testing import AcePage, set_agent_prompt_document
@@ -496,3 +497,28 @@ async def test_agents_palette_show_last_deck_other_matches_picker() -> None:
         assert state.panels[0].deck is DeckId.MAIN
         assert state.panels[1].deck is DeckId.RECORD
         assert state.focused == 0
+
+
+async def test_agents_deck_picks_record_the_matching_palette_command(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Footprint counts a picked deck as the command the palette lists."""
+    recorded: list[tuple[str, str]] = []
+    async with AcePage(initial_tab="agents") as page:
+        await _seed_agents(page)
+        monkeypatch.setattr(
+            page.app,
+            "_footprint_bump",
+            lambda feature_id, via: recorded.append((feature_id, via)),
+        )
+        for key in ("f", "p"):
+            await page.press("p")
+            await page.expect_modal("DeckPickerModal")
+            await page.press(key)
+            await page.expect_no_modal()
+
+    picks = [hit for hit in recorded if hit[0].startswith("tui:agents.")]
+    assert picks == [
+        ("tui:agents.show_deck.files", "key"),
+        ("tui:agents.show_last_deck", "key"),
+    ]
