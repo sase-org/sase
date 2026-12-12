@@ -19,7 +19,7 @@ from sase.core.stranded_work_facade import StrandedWorkVerdict
     ("outcome", "expected_state", "note"),
     [
         ("failed", "failed", "escalation failed: failed"),
-        ("lost", "failed", "escalation failed: lost"),
+        ("timeout", "failed", "escalation failed: timeout"),
         ("stopped", "cancelled", "escalation stopped"),
     ],
 )
@@ -115,6 +115,256 @@ def test_reconcile_missing_successor_waits_for_settlement_grace(
     job._reconcile_one(incident, now=1_800_000_000.0, counts=counts)
 
     assert failed == [("inc-missing", "successor disappeared")]
+
+
+def _reserved_incident() -> dict[str, object]:
+    return {
+        "incident_id": "inc-reserved",
+        "trigger": "question",
+        "state": "reserved",
+        "successor": "",
+        "predecessor": "demo",
+        "staged_identity": "staged-1",
+        "updated_at": "2026-01-01T00:00:00+00:00",
+        "payload": {
+            "questions_json": [{"question": "Ship it?"}],
+            "predecessor_artifacts_dir": "/tmp/predecessor",
+        },
+    }
+
+
+def test_reconcile_reserved_never_adopted_fail_variant(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    incident = _reserved_incident()
+    monkeypatch.setattr(job, "find_named_agent", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(job, "_predecessor_turn_ended", lambda _dir: True)
+    monkeypatch.setattr(job, "_staged_still_carries", lambda _dir, _inc: False)
+    monkeypatch.setattr(
+        job, "_reserved_settle_reason", lambda _dir: ("escalation never adopted", False)
+    )
+    transitions: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        job,
+        "fail_incident",
+        lambda incident_id, reason: (
+            transitions.append((incident_id, reason))
+            or {"incident": {**incident, "state": "failed"}}
+        ),
+    )
+    monkeypatch.setattr(job, "boundary_was_published", lambda _incident_id: False)
+    monkeypatch.setattr(job, "_publish_boundary", lambda _incident, *, now: True)
+
+    counts = job._Counts()
+    assert job._reconcile_one(incident, now=1_800_000_000.0, counts=counts) is False
+    assert transitions == [("inc-reserved", "escalation never adopted")]
+    assert counts.failed == 1
+    assert counts.cancelled == 0
+    assert counts.errors == 0
+    assert counts.boundaries == 1
+
+
+def test_reconcile_reserved_never_adopted_cancel_variant(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    incident = _reserved_incident()
+    monkeypatch.setattr(job, "find_named_agent", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(job, "_predecessor_turn_ended", lambda _dir: True)
+    monkeypatch.setattr(job, "_staged_still_carries", lambda _dir, _inc: False)
+    monkeypatch.setattr(
+        job, "_reserved_settle_reason", lambda _dir: ("escalation stopped", True)
+    )
+    cancelled: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        job,
+        "cancel_incident",
+        lambda incident_id, reason: (
+            cancelled.append((incident_id, reason))
+            or {"incident": {**incident, "state": "cancelled"}}
+        ),
+    )
+    monkeypatch.setattr(job, "boundary_was_published", lambda _incident_id: False)
+    monkeypatch.setattr(job, "_publish_boundary", lambda _incident, *, now: True)
+
+    counts = job._Counts()
+    assert job._reconcile_one(incident, now=1_800_000_000.0, counts=counts) is False
+    assert cancelled == [("inc-reserved", "escalation stopped")]
+    assert counts.cancelled == 1
+    assert counts.failed == 0
+    assert counts.errors == 0
+
+
+def test_reconcile_reserved_defers_while_staged_carries_incident(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    incident = _reserved_incident()
+    monkeypatch.setattr(job, "find_named_agent", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(job, "_predecessor_turn_ended", lambda _dir: True)
+    monkeypatch.setattr(job, "_staged_still_carries", lambda _dir, _inc: True)
+
+    counts = job._Counts()
+    assert job._reconcile_one(incident, now=1_800_000_000.0, counts=counts) is False
+    assert counts.deferred == 1
+    assert counts.failed == 0
+    assert counts.cancelled == 0
+
+
+def test_reconcile_lost_successor_fails_and_publishes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    artifacts = tmp_path / "dead-agent"
+    artifacts.mkdir()
+    (artifacts / "agent_meta.json").write_text('{"name": "dead-agent"}\n')
+    incident = {
+        "incident_id": "inc-lost",
+        "trigger": "question",
+        "state": "launched",
+        "successor": "dead-agent",
+        "updated_at": "2026-01-01T00:00:00+00:00",
+    }
+    monkeypatch.setattr(
+        job,
+        "find_named_agent",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            is_done=False,
+            outcome=None,
+            name="dead-agent",
+            artifacts_dir=str(artifacts),
+        ),
+    )
+    monkeypatch.setattr(
+        "sase.agent.names._common.is_process_alive", lambda _meta, _dir: False
+    )
+    monkeypatch.setattr(
+        "sase.agent.escalation_lineage.read_escalation_lineage", lambda _path: None
+    )
+    transitions: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        job,
+        "fail_incident",
+        lambda incident_id, reason: (
+            transitions.append((incident_id, reason))
+            or {"incident": {**incident, "state": "failed"}}
+        ),
+    )
+    monkeypatch.setattr(job, "_publish_boundary", lambda _incident, *, now: True)
+
+    counts = job._Counts()
+    assert job._reconcile_one(incident, now=1_800_000_000.0, counts=counts) is False
+    assert transitions == [("inc-lost", "successor lost")]
+    assert counts.failed == 1
+    assert counts.errors == 0
+
+
+def test_reconcile_crash_further_down_chain_uses_newest_member(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    incident = {
+        "incident_id": "inc-chain",
+        "trigger": "question",
+        "state": "launched",
+        "successor": "first-esc",
+        "updated_at": "2026-01-01T00:00:00+00:00",
+    }
+    first = SimpleNamespace(
+        is_done=True, outcome=None, name="first-esc", artifacts_dir="/tmp/first"
+    )
+    newest = SimpleNamespace(
+        is_done=True, outcome="failed", name="second-esc", artifacts_dir="/tmp/second"
+    )
+    monkeypatch.setattr(job, "find_named_agent", lambda *_args, **_kwargs: first)
+    monkeypatch.setattr(job, "_resolve_chain_head", lambda _incident, _s: newest)
+    transitions: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        job,
+        "fail_incident",
+        lambda incident_id, reason: (
+            transitions.append((incident_id, reason))
+            or {"incident": {**incident, "state": "failed"}}
+        ),
+    )
+    monkeypatch.setattr(job, "_publish_boundary", lambda _incident, *, now: True)
+
+    counts = job._Counts()
+    assert job._reconcile_one(incident, now=1_800_000_000.0, counts=counts) is False
+    assert transitions == [("inc-chain", "failed")]
+    assert counts.failed == 1
+    assert counts.errors == 0
+
+
+def test_reconcile_outcome_is_not_a_chop_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sase.scripts._escalation_chop_state import EscalationChopCursor
+
+    incidents = [
+        {
+            "incident_id": "inc-ok",
+            "trigger": "question",
+            "state": "failed",
+            "updated_at": "2026-01-01T00:00:00+00:00",
+        },
+    ]
+    monkeypatch.setattr(job, "list_incidents", lambda: incidents)
+    monkeypatch.setattr(job, "boundary_was_published", lambda _id: True)
+    counts = job._Counts()
+    job._reconcile_incidents(
+        now=1_800_000_000.0,
+        deadline=__import__("time").monotonic() + 5,
+        counts=counts,
+        cursor=EscalationChopCursor(),
+    )
+    assert counts.errors == 0
+
+    def _boom(_incident, *, now, counts):
+        raise RuntimeError("bad incident")
+
+    monkeypatch.setattr(job, "_reconcile_one", _boom)
+    counts = job._Counts()
+    job._reconcile_incidents(
+        now=1_800_000_000.0,
+        deadline=__import__("time").monotonic() + 5,
+        counts=counts,
+        cursor=EscalationChopCursor(),
+    )
+    assert counts.errors == 1
+    assert counts.failed == 0
+
+
+def test_reconcile_cursor_makes_progress(monkeypatch: pytest.MonkeyPatch) -> None:
+    import time as _time
+
+    from sase.scripts._escalation_chop_state import EscalationChopCursor
+
+    incidents = [
+        {"incident_id": f"inc-{index}", "state": "resolved"} for index in range(5)
+    ]
+    monkeypatch.setattr(job, "list_incidents", lambda: incidents)
+    cursor = EscalationChopCursor()
+    counts = job._Counts()
+    job._reconcile_incidents(
+        now=1_800_000_000.0,
+        deadline=_time.monotonic() + 5,
+        counts=counts,
+        cursor=cursor,
+    )
+    assert cursor.incident_after == "inc-4"
+
+    cursor.incident_after = "inc-1"
+    seen: list[str] = []
+    real_reconcile = job._reconcile_one
+
+    def _record(incident, *, now, counts):
+        seen.append(str(incident.get("incident_id")))
+        return real_reconcile(incident, now=now, counts=counts)
+
+    monkeypatch.setattr(job, "_reconcile_one", _record)
+    counts = job._Counts()
+    job._reconcile_incidents(
+        now=1_800_000_000.0,
+        deadline=_time.monotonic() + 5,
+        counts=counts,
+        cursor=cursor,
+    )
+    assert seen[0] == "inc-2"
 
 
 def test_restranded_strand_successor_forwards_instead_of_escalating_again(

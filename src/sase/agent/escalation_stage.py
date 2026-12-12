@@ -375,7 +375,10 @@ def _stage_question_with_session(
                 "provider_switched": bool(decision.get("provider_switched")),
                 "policy_digest": decision.get("policy_digest"),
                 "predecessor": predecessor,
-                "payload": {"questions_json": list(questions)},
+                "payload": {
+                    "questions_json": list(questions),
+                    "predecessor_artifacts_dir": artifacts_dir,
+                },
                 "staged_identity": staged_id,
             }
         )
@@ -710,7 +713,10 @@ def _stage_plan_with_session(
                 "provider_switched": bool(decision.get("provider_switched")),
                 "policy_digest": decision.get("policy_digest"),
                 "predecessor": predecessor,
-                "payload": {"plan_draft": draft},
+                "payload": {
+                    "plan_draft": draft,
+                    "predecessor_artifacts_dir": artifacts_dir,
+                },
                 "staged_identity": staged_id,
             }
         )

@@ -103,7 +103,7 @@ def test_stop_kills_successor_and_leaves_incident_live(monkeypatch: Any) -> None
     assert app.notifies == [("Stopped the escalation successor", "information")]
 
 
-def test_stop_reserved_aborts_staged_handoff_without_cancelling(
+def test_stop_reserved_aborts_staged_handoff_and_cancels(
     monkeypatch: Any,
 ) -> None:
     discarded: list[str] = []
@@ -129,7 +129,7 @@ def test_stop_reserved_aborts_staged_handoff_without_cancelling(
     )
     assert app.killed == []
     assert discarded == ["/tmp/artifacts/demo"]
-    assert cancelled == []
+    assert cancelled == ["inc-1:escalation stopped"]
     assert app.notifies == [("Aborted the reserved escalation", "information")]
 
 

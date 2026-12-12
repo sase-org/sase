@@ -19,6 +19,7 @@ class EscalationChopCursor:
 
     next_project: str | None = None
     candidate_after: dict[str, str] = field(default_factory=dict)
+    incident_after: str | None = None
 
 
 def read_cursor(path: Path) -> EscalationChopCursor:
@@ -33,6 +34,7 @@ def read_cursor(path: Path) -> EscalationChopCursor:
     ):
         return EscalationChopCursor()
     next_project = payload.get("next_project")
+    raw_incident_after = payload.get("incident_after")
     raw_candidates = payload.get("candidate_after")
     candidates = (
         {
@@ -46,6 +48,9 @@ def read_cursor(path: Path) -> EscalationChopCursor:
     return EscalationChopCursor(
         next_project=next_project if isinstance(next_project, str) else None,
         candidate_after=candidates,
+        incident_after=raw_incident_after
+        if isinstance(raw_incident_after, str) and raw_incident_after
+        else None,
     )
 
 
@@ -56,6 +61,7 @@ def write_cursor(path: Path, cursor: EscalationChopCursor) -> None:
         "schema_version": _SCHEMA_VERSION,
         "next_project": cursor.next_project,
         "candidate_after": dict(sorted(cursor.candidate_after.items())),
+        "incident_after": cursor.incident_after,
     }
     fd, temp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:

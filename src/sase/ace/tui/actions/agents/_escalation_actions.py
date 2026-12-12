@@ -53,9 +53,9 @@ def _predecessor_agent(app: Any, incident: Mapping[str, Any]) -> Agent | None:
 
 
 def stop_escalation(app: Any, agent: Agent, incident: Mapping[str, Any]) -> None:
-    """Stop the successor (or abort a reserved pipe). Leave the incident live.
+    """Stop the successor (or abort a reserved pipe and cancel).
 
-    Chop later publishes the withheld boundary as ``escalation stopped``.
+    Chop publishes the withheld boundary as ``escalation stopped``.
     """
     live = live_boundary_incident(incident)
     if live is None:
@@ -74,7 +74,16 @@ def stop_escalation(app: Any, agent: Agent, incident: Mapping[str, Any]) -> None
         app.notify("Stopped the escalation successor", severity="information")
         return
     if live.get("state") == "reserved":
-        _abort_reserved(app, live)
+        aborted = _abort_reserved(app, live)
+        if aborted:
+            incident_id = str(live.get("incident_id") or "")
+            if incident_id:
+                try:
+                    from sase.agent.escalation_ledger import cancel_incident
+
+                    cancel_incident(incident_id, "escalation stopped")
+                except Exception:
+                    pass
         app.notify("Aborted the reserved escalation", severity="information")
         return
     app.notify("No escalation successor to stop", severity="warning")
@@ -110,7 +119,7 @@ def ask_now_escalation(app: Any, agent: Agent, incident: Mapping[str, Any]) -> N
         _finish_ask_now(app, successor, message, severity)
 
 
-def _abort_reserved(app: Any, incident: Mapping[str, Any]) -> None:
+def _abort_reserved(app: Any, incident: Mapping[str, Any]) -> bool:
     predecessor = _predecessor_agent(app, incident)
     artifacts_dir = _artifacts_dir(predecessor) if predecessor is not None else None
     if not isinstance(artifacts_dir, str) or not artifacts_dir:
@@ -118,10 +127,11 @@ def _abort_reserved(app: Any, incident: Mapping[str, Any]) -> None:
             "Could not abort the reserved handoff; predecessor artifacts are missing",
             severity="warning",
         )
-        return
+        return False
     from sase.agent.staged_handoff import discard_staged_handoff
 
     discard_staged_handoff(artifacts_dir)
+    return True
 
 
 def _ask_now_body(

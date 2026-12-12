@@ -81,7 +81,7 @@ def _choices(incident: Mapping[str, Any]) -> tuple[AgentActionChoice, ...]:
     stop_detail = (
         "stop the successor; chop publishes escalation stopped"
         if launched
-        else "abort the reserved pipe; chop publishes escalation stopped"
+        else "abort the reserved pipe and cancel; chop publishes escalation stopped"
     )
     return (
         AgentActionChoice(

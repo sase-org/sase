@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+import json
 from pathlib import Path
 import time
 from typing import Any
@@ -13,6 +14,7 @@ from sase.agent.escalation_facts import EscalationFacts
 from sase.agent.escalation_ledger import (
     apply_incident_event,
     arm_strand_rollout_cutoff,
+    boundary_was_published,
     cancel_incident,
     eligibility_ledger_view,
     fail_incident,
@@ -43,6 +45,13 @@ from sase.scripts._escalation_chop_state import (
     write_cursor,
 )
 
+_TERMINAL_STATES = frozenset(
+    {"failed", "resolved", "forwarded", "cancelled", "fail_open"}
+)
+_NON_STRAND_RESERVED_TRIGGERS = frozenset(
+    {"question", "tale_plan", "epic_plan", "voluntary"}
+)
+
 CHOP_NAME = "escalation_chop"
 _PASS_WORK_BUDGET_SECONDS = 30.0
 _SETTLEMENT_GRACE_SECONDS = 120.0
@@ -65,6 +74,7 @@ class _Counts:
     forwarded: int = 0
     boundaries: int = 0
     deferred: int = 0
+    errors: int = 0
     warnings: list[str] = field(default_factory=list)
 
     def fields(self) -> dict[str, int]:
@@ -83,6 +93,7 @@ class _Counts:
             "forwarded": self.forwarded,
             "boundaries": self.boundaries,
             "deferred": self.deferred,
+            "errors": self.errors,
         }
 
 
@@ -209,6 +220,252 @@ def _launch_reserved(incident: dict[str, Any], *, counts: _Counts) -> bool:
     return True
 
 
+def _incident_anchor(incident: dict[str, Any]) -> float | None:
+    return _epoch(incident.get("updated_at") or incident.get("created_at"))
+
+
+def _predecessor_artifacts_dir(incident: dict[str, Any]) -> str | None:
+    payload = incident.get("payload")
+    if isinstance(payload, dict):
+        for key in ("predecessor_artifacts_dir", "last_turn_artifact_dir"):
+            value = payload.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    predecessor = incident.get("predecessor")
+    if isinstance(predecessor, str) and predecessor.strip():
+        try:
+            found = find_named_agent(predecessor.strip(), include_dead=True)
+        except Exception:  # noqa: BLE001 - predecessor lookup is best-effort.
+            found = None
+        path = getattr(found, "artifacts_dir", None) if found is not None else None
+        if isinstance(path, str) and path.strip():
+            return path.strip()
+    return None
+
+
+def _predecessor_turn_ended(artifacts_dir: str | None) -> bool:
+    if not artifacts_dir:
+        return True
+    root = Path(artifacts_dir)
+    if not root.is_dir():
+        return True
+    try:
+        meta_raw = json.loads((root / "agent_meta.json").read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError, OSError, UnicodeError):
+        return True
+    if not isinstance(meta_raw, dict):
+        return True
+    try:
+        from sase.agent.names._common import is_process_alive
+    except Exception:  # noqa: BLE001 - fail open to settling past the grace.
+        return True
+    try:
+        return not bool(is_process_alive(meta_raw, root))
+    except Exception:  # noqa: BLE001 - fail open to settling past the grace.
+        return True
+
+
+def _staged_still_carries(artifacts_dir: str | None, incident: dict[str, Any]) -> bool:
+    if not artifacts_dir:
+        return False
+    try:
+        from sase.agent._staged_handoff_store import read_staged_handoff
+    except Exception:  # noqa: BLE001 - without the store, do not settle.
+        return True
+    try:
+        staged = read_staged_handoff(artifacts_dir)
+    except Exception:  # noqa: BLE001 - malformed staged state must not settle.
+        return True
+    if not isinstance(staged, dict):
+        return False
+    staged_id = str(incident.get("staged_identity") or "")
+    if staged_id and str(staged.get("staged_id") or "") == staged_id:
+        return True
+    escalation = staged.get("escalation")
+    if isinstance(escalation, dict) and str(escalation.get("incident_id") or "") == str(
+        incident.get("incident_id") or ""
+    ):
+        return True
+    return False
+
+
+def _reserved_settle_reason(artifacts_dir: str | None) -> tuple[str, bool]:
+    """Return (reason, stopped) for a never-adopted reserved incident."""
+    if artifacts_dir:
+        try:
+            from sase.agent._user_kill_intent import has_user_kill_intent
+        except Exception:  # noqa: BLE001 - fall through to the fail variant.
+            has_user_kill_intent = None  # type: ignore[assignment]
+        if has_user_kill_intent is not None:
+            try:
+                if bool(has_user_kill_intent(artifacts_dir)):
+                    return "escalation stopped", True
+            except Exception:  # noqa: BLE001 - fall through to the fail variant.
+                pass
+    return "escalation never adopted", False
+
+
+def _reconcile_reserved_non_strand(
+    incident: dict[str, Any], *, now: float, counts: _Counts
+) -> bool:
+    incident_id = str(incident.get("incident_id") or "")
+    anchor = _incident_anchor(incident)
+    if anchor is None or now - anchor < _SETTLEMENT_GRACE_SECONDS:
+        counts.deferred += 1
+        return False
+    successor_name = str(incident.get("successor") or "").strip()
+    if successor_name:
+        try:
+            successor = find_named_agent(successor_name, include_dead=True)
+        except AgentNamedLookupUnavailable as exc:
+            counts.deferred += 1
+            counts.warnings.append(f"{incident_id}: successor lookup incomplete: {exc}")
+            return False
+        except Exception as exc:  # noqa: BLE001 - keep the incident for a later pass.
+            counts.deferred += 1
+            counts.warnings.append(f"{incident_id}: successor lookup failed: {exc}")
+            return False
+        if successor is not None:
+            return False
+    artifacts_dir = _predecessor_artifacts_dir(incident)
+    if not _predecessor_turn_ended(artifacts_dir):
+        counts.deferred += 1
+        return False
+    if _staged_still_carries(artifacts_dir, incident):
+        counts.deferred += 1
+        return False
+    reason, stopped = _reserved_settle_reason(artifacts_dir)
+    _finish_failure(incident_id, reason, stopped=stopped, counts=counts, now=now)
+    return False
+
+
+def _successor_is_lost(successor: Any, incident: dict[str, Any], *, now: float) -> bool:
+    if getattr(successor, "is_done", False):
+        return False
+    artifacts_dir = str(getattr(successor, "artifacts_dir", "") or "")
+    if artifacts_dir and (Path(artifacts_dir) / "done.json").exists():
+        return False
+    if artifacts_dir:
+        try:
+            meta_raw = json.loads(
+                (Path(artifacts_dir) / "agent_meta.json").read_text(encoding="utf-8")
+            )
+        except (FileNotFoundError, json.JSONDecodeError, OSError, UnicodeError):
+            meta_raw = {}
+        if isinstance(meta_raw, dict) and artifacts_dir:
+            try:
+                from sase.agent.names._common import is_process_alive
+
+                if bool(is_process_alive(meta_raw, Path(artifacts_dir))):
+                    return False
+            except Exception:  # noqa: BLE001 - fall through to the grace check.
+                pass
+    anchor = _incident_anchor(incident)
+    if anchor is None or now - anchor < _SETTLEMENT_GRACE_SECONDS:
+        return False
+    return True
+
+
+def _named_from_artifacts(artifacts_dir: str) -> Any | None:
+    from sase.agent.names._common import NamedAgent
+
+    root = Path(artifacts_dir)
+    try:
+        meta_raw = json.loads((root / "agent_meta.json").read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError, OSError, UnicodeError):
+        meta_raw = {}
+    name = meta_raw.get("name") if isinstance(meta_raw, dict) else None
+    if not isinstance(name, str) or not name.strip():
+        return None
+    done_path = root / "done.json"
+    is_done = done_path.exists()
+    outcome: str | None = None
+    if is_done:
+        try:
+            done_raw = json.loads(done_path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError, OSError, UnicodeError):
+            done_raw = {}
+        if isinstance(done_raw, dict):
+            raw_outcome = done_raw.get("outcome")
+            outcome = raw_outcome if isinstance(raw_outcome, str) else None
+    return NamedAgent(
+        name=name.strip(),
+        artifacts_dir=str(root),
+        is_done=is_done,
+        outcome=outcome,
+    )
+
+
+def _find_newer_lineage_member(incident_id: str, after_dir_name: str) -> Any | None:
+    from sase.agent.escalation_lineage import read_escalation_lineage
+    from sase.agent.names._lookup_artifacts import iter_ace_run_artifact_dirs
+
+    best: Any | None = None
+    best_key = after_dir_name
+    try:
+        candidates = iter_ace_run_artifact_dirs()
+    except Exception:  # noqa: BLE001 - chain following is best-effort.
+        return None
+    for candidate in candidates:
+        try:
+            key = Path(candidate).name
+        except Exception:  # noqa: BLE001 - skip an unreadable candidate path.
+            continue
+        if key <= best_key:
+            continue
+        try:
+            lineage = read_escalation_lineage(str(candidate))
+        except Exception:  # noqa: BLE001 - skip an unreadable candidate.
+            continue
+        if lineage is None or lineage.incident_id != incident_id:
+            continue
+        named = _named_from_artifacts(str(candidate))
+        if named is None:
+            continue
+        best = named
+        best_key = key
+    return best
+
+
+def _resolve_chain_head(incident: dict[str, Any], successor: Any) -> Any:
+    incident_id = str(incident.get("incident_id") or "")
+    if not incident_id or successor is None:
+        return successor
+    current = successor
+    seen: set[str] = set()
+    for _ in range(8):
+        key = str(getattr(current, "artifacts_dir", "") or "") or getattr(
+            current, "name", ""
+        )
+        if key in seen:
+            break
+        seen.add(key)
+        try:
+            from sase.agent.escalation_lineage import read_escalation_lineage
+
+            lineage = read_escalation_lineage(
+                str(getattr(current, "artifacts_dir", "") or "")
+            )
+        except Exception:  # noqa: BLE001 - reconcile on the current member.
+            break
+        if lineage is None or lineage.incident_id != incident_id:
+            break
+        if not bool(getattr(current, "is_done", False)):
+            break
+        try:
+            after = Path(str(getattr(current, "artifacts_dir", "") or "")).name
+        except Exception:  # noqa: BLE001 - reconcile on the current member.
+            break
+        try:
+            newer = _find_newer_lineage_member(incident_id, after)
+        except Exception:  # noqa: BLE001 - reconcile on the current member.
+            break
+        if newer is None:
+            break
+        current = newer
+    return current
+
+
 def _reconcile_one(incident: dict[str, Any], *, now: float, counts: _Counts) -> bool:
     """Reconcile one stored incident; return whether it submitted a proc."""
     state = str(incident.get("state") or "")
@@ -216,8 +473,12 @@ def _reconcile_one(incident: dict[str, Any], *, now: float, counts: _Counts) -> 
     if not incident_id:
         return False
     if state in {"failed", "cancelled"}:
+        if boundary_was_published(incident_id):
+            return False
         if _publish_boundary(incident, now=now):
             counts.boundaries += 1
+        return False
+    if state in {"resolved", "forwarded", "fail_open"}:
         return False
     trigger = str(incident.get("trigger") or "")
     proc: Proc | None = None
@@ -253,7 +514,7 @@ def _reconcile_one(incident: dict[str, Any], *, now: float, counts: _Counts) -> 
 
     if state == "reserved":
         if trigger != "strand":
-            return False
+            return _reconcile_reserved_non_strand(incident, now=now, counts=counts)
         from sase.agent.strand_escalation_launch import strand_launch_proc_id
 
         if successor is not None:
@@ -337,10 +598,20 @@ def _reconcile_one(incident: dict[str, Any], *, now: float, counts: _Counts) -> 
             now=now,
         )
         return False
+    successor = _resolve_chain_head(incident, successor)
     if not successor.is_done:
+        if _successor_is_lost(successor, incident, now=now):
+            _finish_failure(
+                incident_id,
+                "successor lost",
+                stopped=False,
+                counts=counts,
+                now=now,
+            )
+            return False
         return False
     outcome = str(successor.outcome or "").strip().lower()
-    if outcome in {"failed", "epic_launch_failed", "timeout", "lost"}:
+    if outcome in {"failed", "epic_launch_failed", "timeout"}:
         _finish_failure(
             incident_id,
             outcome,
@@ -373,17 +644,32 @@ def _reconcile_one(incident: dict[str, Any], *, now: float, counts: _Counts) -> 
     return False
 
 
-def _reconcile_incidents(*, now: float, deadline: float, counts: _Counts) -> None:
+def _reconcile_incidents(
+    *,
+    now: float,
+    deadline: float,
+    counts: _Counts,
+    cursor: EscalationChopCursor | None = None,
+) -> None:
     incidents = list_incidents()
     counts.incidents = len(incidents)
-    for incident in incidents:
+    ordered = sorted(incidents, key=lambda item: str(item.get("incident_id") or ""))
+    if cursor is not None and cursor.incident_after:
+        ordered = rotate_after(
+            ordered,
+            cursor.incident_after,
+            item_key=lambda item: str(item.get("incident_id") or ""),
+        )
+    for incident in ordered:
         if time.monotonic() >= deadline:
             counts.deferred += 1
             break
+        if cursor is not None:
+            cursor.incident_after = str(incident.get("incident_id") or "") or None
         try:
             submitted = _reconcile_one(incident, now=now, counts=counts)
         except Exception as exc:  # noqa: BLE001 - isolate one malformed incident.
-            counts.failed += 1
+            counts.errors += 1
             counts.warnings.append(
                 f"{incident.get('incident_id', '<unknown>')}: reconciliation failed: {exc}"
             )
@@ -492,7 +778,8 @@ def _run_locked(runtime: BuiltinChopRuntime) -> ChopResultBuilder:
     counts = _Counts()
     cursor_path = Path(runtime.context.state_dir) / STATE_FILENAME
     cursor = read_cursor(cursor_path)
-    _reconcile_incidents(now=now, deadline=deadline, counts=counts)
+    _reconcile_incidents(now=now, deadline=deadline, counts=counts, cursor=cursor)
+    _persist_cursor(cursor_path, cursor, counts)
     config = get_escalation_config()
     if counts.submission_attempts:
         _persist_cursor(cursor_path, cursor, counts)
@@ -504,7 +791,7 @@ def _run_locked(runtime: BuiltinChopRuntime) -> ChopResultBuilder:
     try:
         snapshots = sorted(enabled_project_store_snapshots(), key=_project_key)
     except Exception as exc:  # noqa: BLE001 - incident reconciliation already ran.
-        counts.failed += 1
+        counts.errors += 1
         counts.warnings.append(f"project enumeration failed: {exc}")
         return _finish(runtime, counts, reason="project_enumeration_failed")
     snapshots = rotate_to(snapshots, cursor.next_project, item_key=_project_key)
@@ -522,7 +809,7 @@ def _run_locked(runtime: BuiltinChopRuntime) -> ChopResultBuilder:
             if armed:
                 newly_armed = True
         except Exception as exc:  # noqa: BLE001 - fail closed for this project's rollout.
-            counts.failed += 1
+            counts.errors += 1
             counts.warnings.append(f"{project}: rollout cutoff failed: {exc}")
     if newly_armed:
         cursor.next_project = _project_key(snapshots[0])
@@ -542,7 +829,7 @@ def _run_locked(runtime: BuiltinChopRuntime) -> ChopResultBuilder:
             facts = collect_stranded_work_input(project, now=now)
             report = reduce_stranded_work(facts)
         except Exception as exc:  # noqa: BLE001 - isolate project store failures.
-            counts.failed += 1
+            counts.errors += 1
             counts.warnings.append(f"{project}: stranded-work collection failed: {exc}")
             continue
         verdicts = sorted(
@@ -589,7 +876,7 @@ def _run_locked(runtime: BuiltinChopRuntime) -> ChopResultBuilder:
                     now=now,
                 )
             except Exception as exc:  # noqa: BLE001 - isolate one leaf.
-                counts.failed += 1
+                counts.errors += 1
                 counts.warnings.append(
                     f"{project}/{verdict.bead_id}: strand evaluation failed: {exc}"
                 )
@@ -623,7 +910,7 @@ def _finish(
     for warning in counts.warnings:
         runtime.log.warning(f"[{CHOP_NAME}] {warning}")
     result = runtime.emit_summary(counts.fields(), reason=reason)
-    if counts.failed:
+    if counts.errors:
         result.status = "check_error"
     return result
 
