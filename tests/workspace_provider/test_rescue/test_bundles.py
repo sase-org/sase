@@ -63,7 +63,7 @@ def test_rescue_bundles_local_commits_restorable_by_fetch(
     sender, _cl, _ok, notes, kwargs = notified[0]
     assert sender == "workspace-rescue"
     assert any(str(record.rescue_dir) in note for note in notes)
-    assert kwargs["extra_files"] == [str(record.rescue_dir)]
+    assert kwargs["extra_files"] == [str(record.manifest_path)]
 
 
 def test_rescue_includes_every_stash_entry(

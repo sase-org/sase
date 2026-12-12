@@ -45,8 +45,10 @@ def _run_git(cwd: Path, *args: str) -> str:
 def _make_primary(tmp_path: Path) -> tuple[Path, Path]:
     bare = tmp_path / "remote.git"
     primary = tmp_path / "primary"
-    _run_git(tmp_path, "init", "--bare", str(bare))
-    _run_git(tmp_path, "init", str(primary))
+    # Name the branch, or a clone's HEAD follows the host's init.defaultBranch
+    # and its local commits land on a branch that never becomes ``main``.
+    _run_git(tmp_path, "init", "--bare", "--initial-branch=main", str(bare))
+    _run_git(tmp_path, "init", "--initial-branch=main", str(primary))
     _run_git(primary, "config", "user.email", "test@example.com")
     _run_git(primary, "config", "user.name", "Test User")
     (primary / "README.md").write_text("initial\n", encoding="utf-8")
@@ -211,6 +213,7 @@ def test_required_preservation_bundles_branch_overwritten_from_detached_head(
     checkout = _clone_with_identity(remote, tmp_path / "different-head")
     local_sha = _make_local_commit(checkout)
     _run_git(checkout, "checkout", "--detach", "origin/main")
+    assert _run_git(checkout, "rev-parse", "main") == local_sha
 
     from sase.workspace_provider._lease_git import prepare_from_primary_remote
 

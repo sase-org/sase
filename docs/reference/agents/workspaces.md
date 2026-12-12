@@ -391,14 +391,23 @@ fails — a fetch failure, or a second failure after re-creation — the run end
 `setup_workspace_failed` outcome and the workspace is released rather than held as a
 visible failed run, since the agent never started and anything valuable was rescued.
 
-Before a destructive reset or replacement, required commit preservation checks HEAD,
-local refs (including tags), and stashes against remote-tracking history. It verifies a
-Git bundle, a recoverable archive of unpublished commits, including a detached HEAD or a
-branch about to be overwritten. Unreadable refs or a failed bundle stop a reset.
-Replacement can instead preserve the complete checkout in quarantine before creating a
-fresh clone. Linked-repository replacement also snapshots the worktree and nested
-repositories; a worktree snapshot failure can likewise trigger whole-clone quarantine.
-Destructive replacement is refused without verified preservation.
+Before preparation can drop unpublished commits, required commit preservation verifies a
+Git bundle, a recoverable archive of those commits. Unreadable refs or a failed bundle
+stop the operation. What it covers depends on what the operation can remove:
+
+- **In-place checkout or reset** (launch preparation and operational leases): SASE
+  bundles a detached HEAD, the checked-out branch, and the target branch. Afterwards it
+  checks whether a ref in the checkout still reaches those commits. If one does, SASE
+  deletes the bundle and sends nothing. If the commits left, or the check fails, it
+  keeps the entry and sends a `workspace-rescue` notification. Stashes, tags, recovery
+  refs, and other branches stay in the checkout, so they are neither bundled nor
+  announced.
+- **Replacement of the whole checkout**: SASE bundles HEAD, every local ref (including
+  tags), and all stashes, and always announces the entry. It can instead preserve the
+  complete checkout in quarantine before creating a fresh clone. Linked-repository
+  replacement also snapshots the worktree and nested repositories; a worktree snapshot
+  failure can likewise trigger whole-clone quarantine. Destructive replacement is
+  refused without verified preservation.
 
 During deferred agent allocation and operational workspace leases, a slot that fails to
 materialize is released and excluded from that allocation attempt. SASE tries another

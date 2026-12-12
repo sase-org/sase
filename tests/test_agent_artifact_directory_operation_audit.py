@@ -327,6 +327,13 @@ _REVIEWED_DIR_OPERATION_CONTEXTS: dict[str, DirOpReview] = {
             "artifact directory."
         ),
     ),
+    "src/sase/workspace_provider/_rescue_in_place.py:settle_in_place_move": DirOpReview(
+        exemption=(
+            "Deletes only the rescue-store entry its own preserve call created, "
+            "after Git proves the bundled commits are still reachable in the "
+            "checkout; never an agent artifact directory."
+        ),
+    ),
     "src/sase/workspace_provider/reset_replay.py:_clear_owned_paths": DirOpReview(
         exemption=(
             "Clears only caller-supplied generated paths after reset-and-replay "

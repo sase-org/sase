@@ -411,4 +411,4 @@ def test_eviction_rescues_unpublished_plans_sidecar_commit(
     sender, _cl_name, _success, notes, kwargs = notified[0]
     assert sender == "workspace-rescue"
     assert any(str(bundles[0].parent) in note for note in notes)
-    assert kwargs["extra_files"] == [str(bundles[0].parent)]
+    assert kwargs["extra_files"] == [str(bundles[0].parent / "manifest.json")]

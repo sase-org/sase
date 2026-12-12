@@ -58,7 +58,8 @@ def test_repeated_rescues_of_one_workspace_share_one_row(tmp_path: Path) -> None
     assert len(rows) == 1
     row = rows[0]
     assert row.dedup_key == rescue_dedup_key(workspace, reason)
-    assert row.files == [str(first_dir)]
+    assert row.files == [str(first_dir / "manifest.json")]
+    assert (first_dir / "manifest.json").is_file()
     notes = [plus_one.note for plus_one in row.plus_ones]
     assert len(notes) == 2
     assert str(second_dir) in notes[0]
@@ -89,7 +90,7 @@ def test_rescue_after_dismissal_opens_a_fresh_row(tmp_path: Path) -> None:
     live = _rescue_rows()
     assert len(live) == 1
     assert live[0].id != first.id
-    assert live[0].files == [str(second_dir)]
+    assert live[0].files == [str(second_dir / "manifest.json")]
 
 
 def test_rescue_cause_ignores_run_numbers_and_ids(tmp_path: Path) -> None:

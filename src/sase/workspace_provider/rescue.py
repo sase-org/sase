@@ -10,6 +10,11 @@ from sase.workspace_provider._rescue_git_worktree import (
     RESCUE_PATCH_MAX_BYTES,
     RESCUE_PATCH_NAME,
 )
+from sase.workspace_provider._rescue_in_place import (
+    InPlacePreservation,
+    preserve_before_in_place_move,
+    settle_in_place_move,
+)
 from sase.workspace_provider._rescue_store import (
     RESCUE_ENTRY_RETENTION_DAYS,
     RESCUE_MANIFEST_NAME,
@@ -29,6 +34,7 @@ from sase.workspace_provider.snapshot import (
 )
 
 __all__ = [
+    "InPlacePreservation",
     "PreservationError",
     "RESCUE_BUNDLE_NAME",
     "RESCUE_ENTRY_RETENTION_DAYS",
@@ -43,9 +49,11 @@ __all__ = [
     "RescueRecord",
     "SnapshotRecord",
     "quarantine_directory",
+    "preserve_before_in_place_move",
     "preserve_local_commits",
     "rescue_dedup_key",
     "rescue_git_repo",
     "restore_git_snapshot",
+    "settle_in_place_move",
     "snapshot_git_repo",
 ]

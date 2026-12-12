@@ -53,7 +53,11 @@ _CAUSE_NUMBER_RE = re.compile(r"\d+")
 
 @dataclass(frozen=True)
 class RescueRecord:
-    """What one rescue entry preserved, and where it lives."""
+    """What one rescue entry preserved, and where it lives.
+
+    ``protected_shas`` is set only for in-place preparation: the branch tips
+    and detached HEAD that the coming checkout could drop.
+    """
 
     rescue_dir: Path
     manifest_path: Path
@@ -61,6 +65,7 @@ class RescueRecord:
     patch_path: Path | None = None
     quarantined_path: Path | None = None
     note: str | None = None
+    protected_shas: tuple[str, ...] = ()
 
 
 def quarantine_directory(
@@ -338,7 +343,9 @@ def notify_rescue(
             os.environ.get("SASE_AGENT_CL_NAME", ""),
             True,
             notes,
-            extra_files=[str(record.rescue_dir)],
+            # A file, not the directory: the notification pane previews it, and
+            # the manifest holds the restore commands.
+            extra_files=[str(record.manifest_path)],
             tags=["sidecar"],
             dedup_key=rescue_dedup_key(workspace_dir, reason),
             plus_one_note=(

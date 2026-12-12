@@ -2,32 +2,18 @@
 
 from __future__ import annotations
 
-
 import hashlib
-
 import json
-
 import logging
-
 import os
-
 import shutil
-
 import subprocess
-
 from dataclasses import dataclass
-
 from datetime import UTC, datetime
-
 from pathlib import Path
 
-
-from sase.workspace_provider._rescue_git_commands import (
-    run_git,
-)
-
+from sase.workspace_provider._rescue_git_commands import run_git
 from sase.workspace_provider._rescue_git_worktree import write_worktree_patch
-
 from sase.workspace_provider._rescue_store import (
     RESCUE_MANIFEST_NAME,
     RESCUE_SCHEMA_VERSION,
@@ -105,7 +91,7 @@ def preserve_local_commits(
     workspace_num: int,
     label: str,
     reason: str,
-    head_only: bool = False,
+    in_place_target: str | None = None,
     require_git_repo: bool = False,
 ) -> RescueRecord | None:
     """Durably bundle local-only commits or raise when that cannot be proved.
@@ -114,6 +100,12 @@ def preserve_local_commits(
     callers must not replace a checkout or move its branch when bundling fails.
     A checkout with no local-only commit anchors returns ``None`` and allocates
     no rescue entry.
+
+    The default scope is every local ref, for callers that erase the checkout.
+    ``in_place_target`` names the branch an in-place checkout or reset is about
+    to land on. It narrows the scope to what that can move (HEAD, its branch,
+    and the target) and sends no notification. Only the pair in
+    ``_rescue_in_place`` passes it, since that pair settles the silent entry.
     """
     root = Path(repo_root)
     if not _is_git_repo(root):
@@ -129,7 +121,7 @@ def preserve_local_commits(
             reason=reason,
             include_worktree=False,
             strict_bundle=True,
-            head_only=head_only,
+            in_place_target=in_place_target,
         )
     finally:
         _delete_rescue_tmp_namespace(root)
@@ -168,11 +160,13 @@ def _rescue_git_repo_body(
     reason: str,
     include_worktree: bool,
     strict_bundle: bool = False,
-    head_only: bool = False,
+    in_place_target: str | None = None,
 ) -> RescueRecord | None:
     if strict_bundle:
         head, branch, upstream, status, collected, needs_bundle, bundle_refs = (
-            _inspect_required_preservation_set(repo_root, head_only=head_only)
+            _inspect_required_preservation_set(
+                repo_root, in_place_target=in_place_target
+            )
         )
         stash_shas = list(collected.stash_shas)
     else:
@@ -188,19 +182,14 @@ def _rescue_git_repo_body(
     if include_worktree is False:
         has_worktree_changes = False
 
-    if strict_bundle:
-        pass
-    elif head_only:
-        unpublished_head = run_git(
-            repo_root, "rev-list", "-1", "HEAD", "--not", "--remotes"
-        )
-        needs_bundle = unpublished_head.returncode != 0 or bool(
-            unpublished_head.stdout.strip()
-        )
-    else:
+    if not strict_bundle:
         needs_bundle = _anchors_need_bundle(repo_root, collected.all_anchors())
     if not needs_bundle and not has_worktree_changes:
         return None
+    protected_shas: tuple[str, ...] = ()
+    if in_place_target is not None:
+        resolved = _required_git(repo_root, "rev-parse", *collected.all_anchors())
+        protected_shas = tuple(resolved.stdout.split())
 
     safe_label = sanitize_label(label or repo_root.name)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
@@ -217,10 +206,7 @@ def _rescue_git_repo_body(
     try:
         if needs_bundle:
             if not strict_bundle:
-                if head_only:
-                    bundle_refs = ["HEAD"]
-                else:
-                    bundle_refs, _ = _prepare_bundle_refs(repo_root, collected)
+                bundle_refs, _ = _prepare_bundle_refs(repo_root, collected)
             bundle_path = _write_bundle(
                 repo_root,
                 rescue_dir,
@@ -290,10 +276,12 @@ def _rescue_git_repo_body(
             bundle_path=bundle_path,
             patch_path=patch_path,
             note=patch_note,
+            protected_shas=protected_shas,
         )
-        notify_rescue(
-            record, label=safe_label, reason=reason, workspace_dir=workspace_dir
-        )
+        if in_place_target is None:
+            notify_rescue(
+                record, label=safe_label, reason=reason, workspace_dir=workspace_dir
+            )
         reap_rescue_store()
         return record
     except Exception:
@@ -305,7 +293,7 @@ def _rescue_git_repo_body(
 def _inspect_required_preservation_set(
     repo_root: Path,
     *,
-    head_only: bool,
+    in_place_target: str | None,
 ) -> tuple[
     subprocess.CompletedProcess[str],
     subprocess.CompletedProcess[str],
@@ -318,8 +306,8 @@ def _inspect_required_preservation_set(
     """Read the complete commit set a required-preservation caller may erase.
 
     Unlike the older best-effort rescue path, no failed Git probe is treated as
-    an empty result. ``head_only`` remains available for callers that truly
-    replace only HEAD; branch resets should use the full ref set.
+    an empty result. ``in_place_target`` drops the refs that an in-place
+    checkout of that branch leaves alone; see :func:`preserve_local_commits`.
     """
 
     head = run_git(repo_root, "rev-parse", "--verify", "HEAD")
@@ -357,12 +345,19 @@ def _inspect_required_preservation_set(
 
     detached_head_sha = head_sha if branch.returncode == 1 else None
     required_refs = local_refs
-    if head_only:
-        required_refs = ["HEAD"]
+    if in_place_target is not None:
+        # Full names: a same-named tag must not shadow a branch, and the
+        # manifest's restore refspec only matches ``refs/...`` bundle heads.
+        # A target that does not exist yet holds nothing to overwrite.
+        target_ref = f"refs/heads/{in_place_target}"
+        required_refs = [target_ref] if target_ref in refnames else []
+        if detached_head_sha is None:
+            head_ref = _required_git(repo_root, "symbolic-ref", "HEAD").stdout.strip()
+            if head_ref != target_ref:
+                required_refs.append(head_ref)
         stash_shas = []
-        detached_head_sha = None
     anchors = [*required_refs, *stash_shas]
-    if detached_head_sha is not None and "HEAD" not in required_refs:
+    if detached_head_sha is not None:
         anchors.append(detached_head_sha)
     needs_bundle = False
     if anchors:
@@ -381,7 +376,7 @@ def _inspect_required_preservation_set(
     temporary_refs: list[str] = []
     if needs_bundle:
         try:
-            if detached_head_sha is not None and "HEAD" not in required_refs:
+            if detached_head_sha is not None:
                 bundle_refs.append(
                     _create_required_temp_ref(
                         repo_root,

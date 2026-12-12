@@ -283,16 +283,19 @@ def _prepare_workspace_locked(
         expected_branch = update_target[len("origin/") :]
     else:
         expected_branch = update_target
-    from sase.workspace_provider.rescue import preserve_local_commits
+    from sase.workspace_provider.rescue import (
+        preserve_before_in_place_move,
+        settle_in_place_move,
+    )
 
     try:
-        local_commits = preserve_local_commits(
+        preserved = preserve_before_in_place_move(
             workspace_dir,
             workspace_dir=workspace_dir,
             workspace_num=workspace_num,
             label="checkout",
             reason="workspace preparation: preserving local commits before checkout",
-            require_git_repo=True,
+            target_branch=expected_branch,
         )
     except Exception as exc:
         reason = (
@@ -306,8 +309,39 @@ def _prepare_workspace_locked(
             workspace_dir=workspace_dir,
             reclone_eligible=healing,
         ) from exc
-    if local_commits is not None and local_commits.bundle_path is not None:
-        print(f"Verified local commit preservation: {local_commits.bundle_path}")
+    if preserved is not None:
+        print(f"Verified local commit preservation: {preserved.record.bundle_path}")
+    try:
+        _update_checkout(
+            provider,
+            update_target,
+            is_default_parent=is_default_parent,
+            expected_branch=expected_branch,
+            healing=healing,
+            workspace_dir=workspace_dir,
+            workspace_num=workspace_num,
+        )
+    finally:
+        settle_in_place_move(preserved)
+
+    print("Workspace ready")
+
+
+def _update_checkout(
+    provider: "VCSProvider",
+    update_target: str,
+    *,
+    is_default_parent: bool,
+    expected_branch: str,
+    healing: bool,
+    workspace_dir: str,
+    workspace_num: int,
+) -> None:
+    """Check out the target, sync a default-branch target, and verify healing.
+
+    Every step here can move the checked-out or target branch, so the caller
+    holds one in-place preservation around all of them.
+    """
     print(f"Updating workspace to {update_target}...")
     checkout_ok, checkout_err = provider.checkout(update_target, workspace_dir)
     if not checkout_ok and healing:
@@ -351,8 +385,6 @@ def _prepare_workspace_locked(
 
     if healing:
         verify_healed_checkout(provider, workspace_dir, expected_branch)
-
-    print("Workspace ready")
 
 
 __all__ = [

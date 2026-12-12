@@ -56,10 +56,14 @@ def prepare_from_primary_remote(
     upstream = _configured_upstream(checkout)
     if upstream is None:
         return
-    from sase.workspace_provider.rescue import preserve_local_commits
+    local_branch = upstream.rsplit("/", 1)[-1]
+    from sase.workspace_provider.rescue import (
+        preserve_before_in_place_move,
+        settle_in_place_move,
+    )
 
     try:
-        local_commits = preserve_local_commits(
+        preserved = preserve_before_in_place_move(
             checkout,
             workspace_dir=checkout,
             workspace_num=workspace_num,
@@ -68,21 +72,23 @@ def prepare_from_primary_remote(
                 "operational lease preparation: preserving local commits before "
                 "forced checkout"
             ),
-            require_git_repo=True,
+            target_branch=local_branch,
         )
     except Exception as exc:
         raise OperationalLeaseError(
             "preparation",
             f"could not preserve local-only commits before forced checkout: {exc}",
         ) from exc
-    if local_commits is not None and local_commits.bundle_path is not None:
-        print(f"Verified local commit preservation: {local_commits.bundle_path}")
-    _maybe_rescue_dirty_checkout(checkout, workspace_num)
-    local_branch = upstream.rsplit("/", 1)[-1]
-    checkout_result = _run_git_mutation(
-        ["checkout", "--force", "-B", local_branch, upstream],
-        checkout,
-    )
+    if preserved is not None:
+        print(f"Verified local commit preservation: {preserved.record.bundle_path}")
+    try:
+        _maybe_rescue_dirty_checkout(checkout, workspace_num)
+        checkout_result = _run_git_mutation(
+            ["checkout", "--force", "-B", local_branch, upstream],
+            checkout,
+        )
+    finally:
+        settle_in_place_move(preserved)
     if checkout_result.returncode != 0:
         detail = (
             checkout_result.stderr.strip()

@@ -50,7 +50,7 @@ def _empty_required_commit_preservation(monkeypatch: pytest.MonkeyPatch) -> None
     """Keep fake workspace paths independent of real Git metadata."""
 
     monkeypatch.setattr(
-        "sase.workspace_provider.rescue.preserve_local_commits",
+        "sase.workspace_provider.rescue.preserve_before_in_place_move",
         lambda *_args, **_kwargs: None,
     )
 
