@@ -1,4 +1,9 @@
-"""Dead-supervisor reconciliation for monitor agent-session members."""
+"""Dead-supervisor reconciliation for monitor agent-session members.
+
+Decides which monitors a dead supervisor left behind, and settles the ones that
+were still running. :mod:`sase.monitor.settlement_recovery` finishes the ones
+that died partway through settling.
+"""
 
 from __future__ import annotations
 
@@ -8,30 +13,22 @@ import signal
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from sase.axe.agent_meta import write_agent_meta_atomic
-from sase.axe.run_agent_exec_markers import write_done_marker_and_update_index
-from sase.bead.epic_launch_handoff import publish_deferred_monitor_completion
 from sase.core.agent_artifact_index_lifecycle import (
     update_agent_artifact_index_for_marker_mutation,
 )
 from sase.core.agent_scan_wire import AgentArtifactRecordWire
+from sase.core.process_identity import current_boot_time_utc
 from sase.continuation_capture import persist_monitor_result_best_effort
-from sase.history.chat import save_chat_history
 from sase.logs._bounded import log_file_lock
-from sase.monitor_state import monitor_state_bucket
-from sase.monitor_status import (
-    DEFAULT_MONITOR_STOP_STATUS,
-    clamp_monitor_status_or_default,
-)
 from sase.procs.models import ProcStoreSnapshot
 from sase.procs.store import read_proc_snapshot
-from sase.turns.settlement import stamp_turn_finished_at
-from sase.workflows.utils import get_project_file_path
 
+from ._proc_adapter_projection import named_proc_is_settling_monitor, named_proc_owns
 from .diagnostics import (
     assemble_diagnostic_manifest,
     diagnostic_manifest_path,
@@ -40,14 +37,22 @@ from .diagnostics import (
 )
 from .identity import supervisor_is_alive
 from .logs import append_monitor_log_bytes, monitor_log_path
-from .models import MonitorRecord, MonitorState
+from .marker_files import read_monitor_marker_files
+from .models import TERMINAL_MONITOR_STATES, MonitorRecord, MonitorState
 from .output import OutputCapture
-from .transaction import monitor_lane_lock_path
+from .transaction import MONITOR_START_ACK_TIMEOUT_SECONDS, monitor_lane_lock_path
 
 _DEAD_SUPERVISOR_ERROR = "monitor supervisor died without reporting"
 _LOST_SUPERVISOR_ERROR = (
     "monitor supervisor belongs to a previous boot; command outcome is unknown"
 )
+_UNREPORTED_SUPERVISOR_ERROR = (
+    "monitor supervisor never reported a process id; command outcome is unknown"
+)
+
+#: How long a start may take before a missing supervisor pid means it died.
+#: Derived, so it always outlasts the start's own acknowledgement timeout.
+_STARTUP_GRACE_SECONDS = 3 * MONITOR_START_ACK_TIMEOUT_SECONDS
 
 _RECONCILE_KILL_GRACE_SECONDS = 5.0
 _RECONCILE_KILL_POLL_SECONDS = 0.05
@@ -61,37 +66,38 @@ def should_reconcile_dead_supervisor(
     *,
     snapshot: ProcStoreSnapshot | None = None,
 ) -> bool:
-    """Return whether a running monitor's supervisor needs reconciliation."""
-    from ._proc_adapter_projection import named_proc_owns
+    """Return whether a dead supervisor left *record* for someone else to settle.
 
-    if record.monitor_state != "running":
+    *record* must come from the member's own markers, not from a proc-store
+    projection. State, start time, and process liveness are checked before the
+    proc store is read, and a settled monitor is rejected with no I/O at all.
+    """
+    if record.monitor_state == "running":
+        if record.pid is not None:
+            return _supervisor_is_gone(record) and not named_proc_owns(
+                record.monitor_id, snapshot=snapshot
+            )
+        if record.settled:
+            return False
+    elif record.monitor_state not in TERMINAL_MONITOR_STATES:
+        # ``staged`` and ``held`` monitors have no supervisor to lose, and an
+        # unrecognized state is never safe to settle.
         return False
-    if record.pid is None:
+    elif _is_fully_settled(record):
         return False
-    if named_proc_owns(record.monitor_id, snapshot=snapshot):
-        return False
-    if _is_pre_reboot_monitor(record):
-        return True
-    return not supervisor_is_alive(record.pid, record.supervisor_identity)
+    return _supervisor_is_gone(record) and not named_proc_is_settling_monitor(
+        record.monitor_id, snapshot=snapshot
+    )
 
 
 def reconcile_dead_supervisor(
     record: MonitorRecord,
     *,
     get_monitor: GetMonitor,
-    snapshot: ProcStoreSnapshot | None = None,
 ) -> MonitorRecord:
-    """Settle a running monitor after its supervisor died without reporting."""
-    if not record.lane:
-        return record
-    with log_file_lock(monitor_lane_lock_path(record.project_name, record.lane)):
-        current = get_monitor(record.project_name, record.artifacts_dir)
-        if current is None or current.monitor_state != "running":
-            return current if current is not None else record
-        candidate = _with_liveness_fallback(current, record)
-        if not should_reconcile_dead_supervisor(candidate, snapshot=snapshot):
-            return current
-        return _reconcile_dead_supervisor_locked(candidate, get_monitor=get_monitor)
+    """Settle *record* if its supervisor died first; return its current state."""
+    updated, _finished = _reconcile_dead_supervisor(record, get_monitor=get_monitor)
+    return updated
 
 
 def reconcile_dead_supervisors_for_records(
@@ -100,7 +106,12 @@ def reconcile_dead_supervisors_for_records(
     get_monitor: GetMonitor,
     snapshot: ProcStoreSnapshot | None = None,
 ) -> list[MonitorRecord]:
-    """Reconcile every running monitor whose supervisor is no longer alive."""
+    """Settle the monitors in *records* whose supervisor died first.
+
+    Returns only the monitors that are fully settled afterwards, whether by this
+    pass or by a concurrent one. One left for a hijack or for a later pass is not
+    reported, so a caller that refreshes on every result does not refresh forever.
+    """
     procs = snapshot if snapshot is not None else read_proc_snapshot()
     reconciled: list[MonitorRecord] = []
     for wire_record in records:
@@ -110,73 +121,76 @@ def reconcile_dead_supervisors_for_records(
             continue
         if not should_reconcile_dead_supervisor(record, snapshot=procs):
             continue
-        updated = reconcile_dead_supervisor(
-            record, get_monitor=get_monitor, snapshot=procs
-        )
-        if updated.monitor_state != "running":
+        updated, finished = _reconcile_dead_supervisor(record, get_monitor=get_monitor)
+        if finished:
             reconciled.append(updated)
     return reconciled
 
 
-def _reconcile_dead_supervisor_locked(
+def _reconcile_dead_supervisor(
     record: MonitorRecord,
     *,
     get_monitor: GetMonitor,
-) -> MonitorRecord:
+) -> tuple[MonitorRecord, bool]:
+    """Return the current record, and whether it is now fully settled."""
+    if not record.lane:
+        return record, False
+    finished = False
+    # A start holds this lock until the supervisor's pid is recorded, and every
+    # reconciler holds it for the whole settlement, so the re-check below never
+    # sees either one halfway through.
+    with log_file_lock(monitor_lane_lock_path(record.project_name, record.lane)):
+        markers = read_monitor_marker_files(record.project_name, record.artifacts_dir)
+        if markers is not None:
+            candidate = _with_liveness_fallback(markers, record)
+            if _is_fully_settled(candidate):
+                finished = True
+            # Reads the proc store afresh: the caller's snapshot may predate
+            # the wait for the lock.
+            elif should_reconcile_dead_supervisor(candidate):
+                finished = _settle_dead_supervisor_locked(candidate)
+        current = get_monitor(record.project_name, record.artifacts_dir)
+    return (current if current is not None else record), finished
+
+
+def _settle_dead_supervisor_locked(record: MonitorRecord) -> bool:
+    """Settle *record* under its lane lock; return whether that finished."""
+    meta = _read_meta(record.artifacts_dir)
+    if meta is None:
+        return False
+    if record.monitor_state == "running":
+        # A member whose markers never named a state only reads as running.
+        if meta.get("monitor_state") != "running":
+            return False
+        return _settle_running_monitor_locked(record, meta)
+    from .settlement_recovery import recover_unfinished_settlement
+
+    return recover_unfinished_settlement(
+        record, meta, from_earlier_boot=_is_from_earlier_boot(record)
+    )
+
+
+def _settle_running_monitor_locked(record: MonitorRecord, meta: dict[str, Any]) -> bool:
+    """Settle a monitor that was still running when its supervisor died."""
     # Monitor settlement loads here rather than at module import: it pulls in
     # the follow-up/LLM-provider graph (~600 modules), and the always-on
     # stale-running sweep imports this module every few seconds but almost
     # never finds a dead supervisor to settle.
-    from .settlement import (
-        finalize_monitor_workflow_state,
-        settle_claim_and_followup,
-        touch_monitor_refresh_pulse,
+    from .settlement import settle_claim_and_followup
+    from .settlement_recovery import (
+        close_out_settlement,
+        save_monitor_chat,
+        write_settled_markers,
     )
 
-    meta_path = os.path.join(record.artifacts_dir, "agent_meta.json")
-    try:
-        with open(meta_path, encoding="utf-8") as f:
-            meta = json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
-        return record
-    if meta.get("monitor_state") != "running":
-        from .hijack_settlement import monitor_hijack_pending
-
-        if monitor_hijack_pending(record.artifacts_dir, meta):
-            terminal_state = str(meta.get("monitor_state") or record.monitor_state)
-            if terminal_state in {"completed", "failed", "timeout", "stopped", "lost"}:
-                capture = _capture_existing_output(record.artifacts_dir)
-                settlement = settle_claim_and_followup(
-                    record.artifacts_dir,
-                    meta,
-                    monitor_state=terminal_state,  # type: ignore[arg-type]
-                    exit_code=record.exit_code,
-                    elapsed_seconds=record.elapsed_seconds or 0.0,
-                    capture=capture,
-                    timeout_kind=None,
-                    project_name=record.project_name,
-                    transfer_from_pid=record.pid,
-                )
-                if getattr(settlement, "hijack_handled", False) and getattr(
-                    settlement, "hijack_settled", False
-                ):
-                    finalize_monitor_workflow_state(record.artifacts_dir)
-                    touch_monitor_refresh_pulse(record.project_name)
-                    publish_deferred_monitor_completion(
-                        record.artifacts_dir,
-                        outcome={
-                            "monitor_state": terminal_state,
-                            "settled_at": _utc_now_iso(),
-                            "hijack_id": settlement.hijack_id,
-                        },
-                    )
-        current = get_monitor(record.project_name, record.artifacts_dir)
-        return current if current is not None else record
-
-    monitor_state: MonitorState = "lost" if _is_pre_reboot_monitor(record) else "failed"
-    error = (
-        _LOST_SUPERVISOR_ERROR if monitor_state == "lost" else _DEAD_SUPERVISOR_ERROR
-    )
+    monitor_state: MonitorState = "failed"
+    error = _DEAD_SUPERVISOR_ERROR
+    if record.pid is None:
+        monitor_state = "lost"
+        error = _UNREPORTED_SUPERVISOR_ERROR
+    elif _is_pre_reboot_monitor(record):
+        monitor_state = "lost"
+        error = _LOST_SUPERVISOR_ERROR
     if monitor_state != "lost":
         kill_error = _kill_monitor_process_group(record.pgid)
         if kill_error:
@@ -185,13 +199,8 @@ def _reconcile_dead_supervisor_locked(
     capture = _capture_existing_output(record.artifacts_dir)
     _append_reconcile_log_line(record.artifacts_dir, capture, error)
 
-    stopped_at = _utc_now_iso()
+    stopped_at = datetime.now(UTC).isoformat()
     elapsed_seconds = _elapsed_seconds(meta, stopped_at)
-    raw_stop = meta.get("monitor_stop_status")
-    stop_status = clamp_monitor_status_or_default(
-        raw_stop if isinstance(raw_stop, str) else None,
-        default=DEFAULT_MONITOR_STOP_STATUS,
-    )
 
     meta["monitor_state"] = monitor_state
     meta["monitor_output_truncated"] = capture.truncated
@@ -235,18 +244,7 @@ def _reconcile_dead_supervisor_locked(
         index_updater=update_agent_artifact_index_for_marker_mutation,
     )
 
-    response_path = save_chat_history(
-        f"sase monitor start --command {meta.get('monitor_command')!r} "
-        f"--reason {meta.get('monitor_reason')!r}",
-        capture.retained_text(),
-        "ace-run",
-        agent=str(meta.get("name") or ""),
-        timestamp=os.path.basename(record.artifacts_dir.rstrip("/")),
-        branch_or_workspace=_optional_str(meta.get("cl_name")) or record.lane,
-        metadata_agent=str(meta.get("name") or ""),
-        metadata_model=_optional_str(meta.get("model")),
-        metadata_llm_provider=_optional_str(meta.get("llm_provider")),
-    )
+    response_path = save_monitor_chat(record, meta, capture)
 
     followup_settlement = settle_claim_and_followup(
         record.artifacts_dir,
@@ -260,92 +258,78 @@ def _reconcile_dead_supervisor_locked(
         transfer_from_pid=record.pid,
     )
     if getattr(followup_settlement, "hijack_handled", False):
-        if getattr(followup_settlement, "hijack_settled", False):
-            finalize_monitor_workflow_state(record.artifacts_dir)
-            touch_monitor_refresh_pulse(record.project_name)
-            publish_deferred_monitor_completion(
+        hijack_settled = bool(getattr(followup_settlement, "hijack_settled", False))
+        if hijack_settled:
+            close_out_settlement(
                 record.artifacts_dir,
-                outcome={
-                    "monitor_state": monitor_state,
-                    "settled_at": stopped_at,
-                    "hijack_id": followup_settlement.hijack_id,
-                },
+                project_name=record.project_name,
+                monitor_state=monitor_state,
+                settled_at=stopped_at,
+                hijack_id=followup_settlement.hijack_id,
             )
-        current = get_monitor(record.project_name, record.artifacts_dir)
-        return current if current is not None else record
-    followup_error = followup_settlement.error
+        return hijack_settled
 
-    meta["monitor_settled"] = True
-    write_agent_meta_atomic(
+    write_settled_markers(
         record.artifacts_dir,
         meta,
-        index_updater=update_agent_artifact_index_for_marker_mutation,
+        project_name=record.project_name,
+        monitor_state=monitor_state,
+        exit_code=None,
+        elapsed_seconds=elapsed_seconds,
+        response_path=response_path,
+        error=error,
+        followup_error=followup_settlement.error,
+    )
+    close_out_settlement(
+        record.artifacts_dir,
+        project_name=record.project_name,
+        monitor_state=monitor_state,
+        settled_at=stopped_at,
+    )
+    return True
+
+
+def _is_fully_settled(record: MonitorRecord) -> bool:
+    """Return whether every settlement write for *record* has landed."""
+    return (
+        record.monitor_state in TERMINAL_MONITOR_STATES
+        and record.settled
+        and not record.workflow_open
     )
 
-    done_marker: dict[str, Any] = {
-        "outcome": "monitored",
-        "name": meta.get("name"),
-        "cl_name": meta.get("cl_name"),
-        "workspace_dir": meta.get("workspace_dir"),
-        "workspace_num": meta.get("workspace_num"),
-        "monitor_state": monitor_state,
-        "monitor_exit_code": None,
-        "monitor_elapsed_seconds": elapsed_seconds,
-        "status_label": stop_status,
-        "status_bucket": monitor_state_bucket(monitor_state),
-        "response_path": response_path,
-        "error": error,
-    }
-    if record.project_name:
-        done_marker["project_file"] = get_project_file_path(record.project_name)
-    if followup_error:
-        done_marker["monitor_followup_error"] = followup_error
-    for key in (
-        "monitor_followup_outcome",
-        "monitor_followup_degraded_reason",
-        "monitor_followup_prompt_path",
-        "monitor_worktree_recovery_diff_path",
-        "monitor_id",
-        "monitor_host_completion_status",
-        "monitor_host_completion_message",
-        "monitor_host_completion_reason",
-        "monitor_host_completion_reasons",
-    ):
-        if meta.get(key):
-            done_marker[key] = meta[key]
-    for key in (
-        "monitor_diagnostic_manifest_path",
-        "monitor_diagnostic_manifest_ref",
-        "monitor_retained_log_metadata_path",
-        "monitor_retained_log_ref",
-        "continuation_monitor_result_id",
-        "continuation_monitor_result_ref",
-        "continuation_monitor_result_path",
-        "continuation_monitor_result_sha256",
-        "continuation_monitor_result_node_id",
-        "continuation_monitor_result_node_ref",
-        "continuation_monitor_result_manifest_ref",
-        "continuation_monitor_result_manifest_path",
-        "continuation_node_id",
-        "continuation_node_ref",
-        "continuation_manifest_ref",
-        "continuation_manifest_path",
-    ):
-        if meta.get(key):
-            done_marker[key] = meta[key]
-    stamp_turn_finished_at(done_marker)
-    write_done_marker_and_update_index(record.artifacts_dir, done_marker)
-    finalize_monitor_workflow_state(record.artifacts_dir)
-    touch_monitor_refresh_pulse(record.project_name)
-    publish_deferred_monitor_completion(
-        record.artifacts_dir,
-        outcome={
-            "monitor_state": monitor_state,
-            "settled_at": stopped_at,
-        },
+
+def _supervisor_is_gone(record: MonitorRecord) -> bool:
+    """Return whether nothing is left that could still settle *record*."""
+    if record.pid is None:
+        return _startup_window_has_passed(record)
+    return _is_pre_reboot_monitor(record) or not supervisor_is_alive(
+        record.pid, record.supervisor_identity
     )
-    current = get_monitor(record.project_name, record.artifacts_dir)
-    return current if current is not None else record
+
+
+def _startup_window_has_passed(record: MonitorRecord) -> bool:
+    """Return whether a supervisor that never reported a pid never will."""
+    if record.started_at is None:
+        return False
+    if _utc_now() - record.started_at >= timedelta(seconds=_STARTUP_GRACE_SECONDS):
+        return True
+    return _started_before_boot(record)
+
+
+def _is_from_earlier_boot(record: MonitorRecord) -> bool:
+    """Return whether *record*'s supervisor ran before the last restart."""
+    if _recorded_boot_id(record.supervisor_identity) is not None:
+        return _is_pre_reboot_monitor(record)
+    return _started_before_boot(record)
+
+
+def _started_before_boot(record: MonitorRecord) -> bool:
+    boot_time = current_boot_time_utc()
+    return (
+        record.started_at is not None
+        and boot_time is not None
+        and record.started_at < boot_time
+    )
 
 
 def _is_pre_reboot_monitor(record: MonitorRecord) -> bool:
@@ -463,12 +447,19 @@ def _elapsed_seconds(meta: Mapping[str, object], stopped_at: str) -> float:
     return 0.0
 
 
-def _utc_now_iso() -> str:
-    return datetime.now(UTC).isoformat()
+def _read_meta(artifacts_dir: str) -> dict[str, Any] | None:
+    try:
+        with open(
+            os.path.join(artifacts_dir, "agent_meta.json"), encoding="utf-8"
+        ) as f:
+            meta = json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return None
+    return meta if isinstance(meta, dict) else None
 
 
-def _optional_str(value: object) -> str | None:
-    return value if isinstance(value, str) and value else None
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
 
 
 __all__ = [

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -19,6 +19,7 @@ from sase.turns.settlement import (
 from ._settlement_retention import release_monitor_claim
 from .followup import FollowupLaunchResult, launch_followup_agent
 from .host_completion import HOST_COMPLETED_OUTCOME, settle_host_completion
+from .launch_evidence import FollowupLaunchEvidence, fence_open_deliveries
 from .models import MONITOR_FOLLOWUP_DEGRADED_OUTCOME, MonitorState
 from .naming import short_monitor_id
 from .output import OutputCapture
@@ -184,29 +185,11 @@ def settle_claim_and_followup(
         if blocked_reason and _repair_missing_starter_parent(artifacts_dir, meta):
             blocked_reason = _continuation_dispatch_blocked_reason(meta)
     if blocked_reason:
-        followup_error = _blocked_followup_error(blocked_reason, meta)
-        snapshot_worktree_recovery_diff(artifacts_dir, meta)
-        meta[_MONITOR_SETTLEMENT_CONFIG.outcome_field] = "not-launchable"
-        meta[_MONITOR_SETTLEMENT_CONFIG.error_field] = followup_error
-        update_meta_field(
+        return refuse_followup(
             artifacts_dir,
-            _MONITOR_SETTLEMENT_CONFIG.outcome_field,
-            "not-launchable",
-        )
-        update_meta_field(
-            artifacts_dir,
-            _MONITOR_SETTLEMENT_CONFIG.error_field,
-            followup_error,
-        )
-        release_error = release_monitor_claim(
-            meta, project_name=project_name, artifacts_dir=artifacts_dir
-        )
-        return _MonitorFollowupSettlementResult(
-            error=release_error or followup_error,
-            launch_result=FollowupLaunchResult(
-                launched=False,
-                error=followup_error,
-            ),
+            meta,
+            _blocked_followup_error(blocked_reason, meta),
+            project_name=project_name,
         )
 
     from sase.monitor.outcome_policy import (
@@ -304,6 +287,104 @@ def settle_claim_and_followup(
     )
 
 
+def refuse_followup(
+    artifacts_dir: str,
+    meta: dict[str, Any],
+    error: str,
+    *,
+    project_name: str | None,
+) -> _MonitorFollowupSettlementResult:
+    """Record that no follow-up runs, say why, and dispose of the claim."""
+    snapshot_worktree_recovery_diff(artifacts_dir, meta)
+    # The reason lands first: settlement never revisits a recorded outcome, so
+    # one without its reason would stay unexplained.
+    for field, value in (
+        (_MONITOR_SETTLEMENT_CONFIG.error_field, error),
+        (_MONITOR_SETTLEMENT_CONFIG.outcome_field, "not-launchable"),
+    ):
+        meta[field] = value
+        update_meta_field(artifacts_dir, field, value)
+    release_error = release_monitor_claim(
+        meta, project_name=project_name, artifacts_dir=artifacts_dir
+    )
+    return _MonitorFollowupSettlementResult(
+        error=release_error or error,
+        launch_result=FollowupLaunchResult(launched=False, error=error),
+    )
+
+
+def settle_interrupted_launch(
+    artifacts_dir: str,
+    meta: dict[str, Any],
+    evidence: FollowupLaunchEvidence,
+    *,
+    project_name: str | None,
+) -> _MonitorFollowupSettlementResult | None:
+    """Record what happened to a follow-up whose launcher died.
+
+    Returns ``None`` when nothing was dispatched, so the caller settles
+    normally. Never launches anything: a launch that cannot be proven is fenced
+    and reported. The caller holds the monitor lane and has already waited out
+    or deferred a ``starting`` verdict.
+    """
+    if evidence.verdict == "none":
+        return None
+    if evidence.verdict != "launched":
+        reason = evidence.reason or "the follow-up launch was interrupted"
+        launched = fence_open_deliveries(
+            artifacts_dir, reason=reason, include_undispatched=False
+        )
+        if launched is None:
+            return refuse_followup(
+                artifacts_dir,
+                meta,
+                followup_refusal_error(reason, meta),
+                project_name=project_name,
+            )
+        evidence = launched
+    return _record_proven_launch(
+        artifacts_dir, meta, evidence, project_name=project_name
+    )
+
+
+def _record_proven_launch(
+    artifacts_dir: str,
+    meta: dict[str, Any],
+    evidence: FollowupLaunchEvidence,
+    *,
+    project_name: str | None,
+) -> _MonitorFollowupSettlementResult:
+    config = _MONITOR_SETTLEMENT_CONFIG
+    if evidence.agent_name:
+        meta[config.agent_field] = evidence.agent_name
+        update_meta_field(artifacts_dir, config.agent_field, evidence.agent_name)
+    recorded_reason = meta.get(config.degraded_reason_field)
+    degraded_reason = (
+        recorded_reason
+        if isinstance(recorded_reason, str) and recorded_reason
+        else None
+    )
+    if evidence.workspace_degraded and degraded_reason is None:
+        degraded_reason = (
+            "The follow-up was launched outside the monitor's claimed workspace, "
+            "and the monitor supervisor died before it recorded why."
+        )
+    record_turn_followup_outcome(
+        artifacts_dir,
+        meta,
+        outcome=config.degraded_outcome if degraded_reason else "launched",
+        config=config,
+        update_meta_field=update_meta_field,
+        degraded_reason=degraded_reason,
+    )
+    # A no-op when the claim already moved to the follow-up.
+    return _MonitorFollowupSettlementResult(
+        error=release_monitor_claim(
+            meta, project_name=project_name, artifacts_dir=artifacts_dir
+        )
+    )
+
+
 def _continuation_dispatch_blocked_reason(meta: dict[str, Any]) -> str | None:
     from sase.continuation_capture import continuation_dispatch_blocked_reason
 
@@ -343,20 +424,33 @@ def _blocked_followup_error(reason: str, meta: dict[str, Any]) -> str:
                 f"; starter {starter_name} continuation capture failed ({summary})"
             )
 
-    monitor_id = meta.get("monitor_id")
-    short_id = (
-        short_monitor_id(monitor_id) if isinstance(monitor_id, str) else "unknown"
-    )
     if authored_request_over_limit:
         return (
             f"{message}; inspect the retained starter request, response, and monitor "
             "evidence, then write a bounded authored checkpoint; recover with "
-            f"`sase monitor resume {short_id} -k FILE`"
+            f"`sase monitor resume {_short_id(meta)} -k FILE`"
+        )
+    return followup_refusal_error(message, meta)
+
+
+def followup_refusal_error(message: str, meta: Mapping[str, Any]) -> str:
+    """Return *message* plus what can still continue this monitor's work."""
+    short_id = _short_id(meta)
+    if meta.get("monitor_host_completion_status"):
+        # Resume refuses these: host completion may have committed already.
+        return (
+            f"{message}; host completion had already started, so check the workspace "
+            f"and `sase monitor show {short_id}`, then finish by hand"
         )
     return (
         f"{message}; recover with `sase monitor resume {short_id} -k FILE` "
         f"or `sase monitor resume {short_id} -m MODEL`"
     )
+
+
+def _short_id(meta: Mapping[str, Any]) -> str:
+    monitor_id = meta.get("monitor_id")
+    return short_monitor_id(monitor_id) if isinstance(monitor_id, str) else "unknown"
 
 
 def _missing_starter_parent_error() -> str:

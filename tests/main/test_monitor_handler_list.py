@@ -202,6 +202,8 @@ def test_list_json_envelope_is_stable(
     assert monitor["evidence"]["summary"] == "tail - retained output tail"
     assert monitor["continuation"]["summary"] == "None"
     assert monitor["is_terminal"] is False
+    # Reconciliation reads these from the record; they are not part of the CLI.
+    assert not {"started_at", "workflow_open"} & payload["monitors"][0].keys()
 
 
 def test_list_flags_a_dropped_followup_in_table_and_markdown(

@@ -8,12 +8,10 @@ existing agent artifact index (the same one that backs the Agents tab and
 
 from __future__ import annotations
 
-import json
 import os
 import signal
 import time
 from collections.abc import Sequence
-from typing import Any
 
 from sase.core.agent_scan_facade import (
     default_agent_artifact_index_path,
@@ -26,15 +24,11 @@ from sase.core.agent_scan_wire import (
     AgentArtifactRecordWire,
     AgentArtifactScanOptionsWire,
 )
-from sase.core.agent_scan_wire_agent_session_turn import (
-    agent_session_turn_from_mapping,
-)
-from sase.core.agent_scan_wire_markers import AgentMetaWire, DoneMarkerWire
 from sase.core.paths import sase_projects_dir
-from sase.core.wire import known_field_kwargs, with_agent_session_keys
 from sase.procs.models import ProcStoreSnapshot
 
 from .identity import supervisor_is_alive
+from .marker_files import read_monitor_marker_files
 from .models import MonitorRecord, MonitorRefError, is_monitor_member_record
 from .naming import short_monitor_id
 from ._proc_adapter_projection import named_proc_owns, overlay_proc_on_monitor
@@ -205,51 +199,10 @@ def read_monitor_marker(
     store; callers that read many markers in one pass (the stale-running
     sweep) pass one snapshot instead of re-reading the store per member.
     """
-    raw_meta = _read_json_object(os.path.join(artifacts_dir, "agent_meta.json"))
-    if raw_meta is None:
-        return None
-    raw_done = _read_json_object(os.path.join(artifacts_dir, "done.json"))
-
-    meta_kwargs = known_field_kwargs(AgentMetaWire, with_agent_session_keys(raw_meta))
-    # legacy sase-shell spelling: pre-rename marker files carry
-    # ``agent_family*`` / ``family_shell`` / ``agent_session_shell`` keys.
-    meta_kwargs["agent_session_turn"] = agent_session_turn_from_mapping(raw_meta)
-    meta_kwargs.pop("agent_session_shell", None)
-    from sase.plan_chain import turn_kind_value
-
-    meta_kwargs["turn_kind"] = turn_kind_value(raw_meta)
-    meta_kwargs.pop("shell_kind", None)
-    done_kwargs = None
-    if raw_done is not None:
-        done_kwargs = known_field_kwargs(
-            DoneMarkerWire, with_agent_session_keys(raw_done)
-        )
-        done_kwargs["agent_session_turn"] = agent_session_turn_from_mapping(raw_done)
-        done_kwargs.pop("agent_session_shell", None)
-    record = AgentArtifactRecordWire(
-        project_name=project_name,
-        project_dir="",
-        project_file="",
-        workflow_dir_name="",
-        artifact_dir=artifacts_dir,
-        timestamp=os.path.basename(artifacts_dir.rstrip("/")),
-        agent_meta=AgentMetaWire(**meta_kwargs),
-        done=DoneMarkerWire(**done_kwargs) if done_kwargs is not None else None,
-    )
-    try:
-        projected = MonitorRecord.from_record(record)
-    except ValueError:
+    projected = read_monitor_marker_files(project_name, artifacts_dir)
+    if projected is None:
         return None
     return _with_proc_projection(projected, snapshot=proc_snapshot)
-
-
-def _read_json_object(path: str) -> dict[str, Any] | None:
-    try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
-        return None
-    return data if isinstance(data, dict) else None
 
 
 def list_monitors(*, project: str | None = None) -> list[MonitorRecord]:
@@ -266,10 +219,20 @@ def list_monitors(*, project: str | None = None) -> list[MonitorRecord]:
     snapshot = read_proc_snapshot()
     reconcile_dead_supervisors(project=project, snapshot=snapshot)
     wire_records = list(_monitor_records(project))
+    # The sweep above is bounded across every agent's rows, so it can miss an
+    # old monitor that this unbounded listing did load.
+    recovered = {
+        record.artifacts_dir: record
+        for record in reconcile_dead_supervisors_for_records(
+            wire_records, get_monitor=read_monitor_marker, snapshot=snapshot
+        )
+    }
     if reconcile_terminal_deliveries(project=project, records=wire_records):
         wire_records = list(_monitor_records(project))
+        recovered = {}
     records = [
-        _with_proc_projection(converted, snapshot=snapshot)
+        recovered.get(converted.artifacts_dir)
+        or _with_proc_projection(converted, snapshot=snapshot)
         for converted in (_monitor_record_from_wire(record) for record in wire_records)
         if converted is not None
     ]
@@ -304,7 +267,11 @@ def reconcile_dead_supervisors(
     project: str | None = None,
     snapshot: ProcStoreSnapshot | None = None,
 ) -> list[MonitorRecord]:
-    """Reconcile all running monitors whose supervisors are no longer alive."""
+    """Settle active monitors whose supervisor died before settling them.
+
+    Reads a bounded slice of active rows, so it is cheap enough to poll; only
+    :func:`list_monitors` covers every monitor.
+    """
     return reconcile_dead_supervisors_for_records(
         _reconciliation_monitor_records(project),
         get_monitor=read_monitor_marker,

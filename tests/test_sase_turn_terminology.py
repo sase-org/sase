@@ -58,7 +58,7 @@ _TURN_IDENTIFIER_ALLOWLIST = {
     Path("src/sase/agent/launch_proc_runtime.py"),
     Path("src/sase/agent/launch_admission_runtime.py"),
     Path("src/sase/gate_turn/store.py"),
-    Path("src/sase/monitor/store.py"),
+    Path("src/sase/monitor/marker_files.py"),
     Path("src/sase/history/chat_fork/proc.py"),
     Path("src/sase/scripts/_fork_proc_sources.py"),
     Path("src/sase/integrations/_editor_helper_agents.py"),

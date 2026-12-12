@@ -10,8 +10,11 @@ from sase.turns.settlement import (
 
 from ._settlement_followup import (
     LOST_FOLLOWUP_ERROR,
+    followup_refusal_error,
+    refuse_followup,
     settle_claim_and_followup,
     settle_claim_and_followup_under_lane_lock,
+    settle_interrupted_launch,
 )
 
 
@@ -33,8 +36,11 @@ def project_name_from_artifacts_dir(artifacts_dir: str) -> str | None:
 __all__ = [
     "LOST_FOLLOWUP_ERROR",
     "finalize_monitor_workflow_state",
+    "followup_refusal_error",
     "project_name_from_artifacts_dir",
+    "refuse_followup",
     "settle_claim_and_followup",
     "settle_claim_and_followup_under_lane_lock",
+    "settle_interrupted_launch",
     "touch_monitor_refresh_pulse",
 ]

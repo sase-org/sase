@@ -241,7 +241,7 @@ def active_monitor_for_lane(
             continue
         if should_reconcile_dead_supervisor(monitor, snapshot=procs.get()):
             monitor = reconcile_dead_supervisor(
-                monitor, get_monitor=store.read_monitor_marker, snapshot=procs.get()
+                monitor, get_monitor=store.read_monitor_marker
             )
         if not monitor.is_terminal:
             candidates.append(record)
@@ -280,7 +280,7 @@ def monitor_blocking_start_for_lane(
             continue
         if should_reconcile_dead_supervisor(monitor, snapshot=procs.get()):
             monitor = reconcile_dead_supervisor(
-                monitor, get_monitor=store.read_monitor_marker, snapshot=procs.get()
+                monitor, get_monitor=store.read_monitor_marker
             )
         if _blocks_lane_start(monitor):
             candidates.append(monitor)

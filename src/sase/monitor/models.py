@@ -9,8 +9,10 @@ Python-side projection of those two markers.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import TYPE_CHECKING, Literal
 
+from sase.core.time import parse_local
 from sase.monitor_state import monitor_state_bucket
 from sase.monitor_status import MonitorStatusPair, monitor_status_pair
 
@@ -42,6 +44,12 @@ MONITOR_STATES: tuple[MonitorState, ...] = (
 #: but has not submitted a proc.
 TERMINAL_MONITOR_STATES: frozenset[str] = frozenset(
     {"completed", "failed", "timeout", "stopped", "lost"}
+)
+
+#: ``workflow_state.json`` statuses after which nothing more is written to it.
+#: Mirrors the artifact index, which lists a row with any other status as active.
+_CLOSED_WORKFLOW_STATUSES: frozenset[str] = frozenset(
+    {"completed", "failed", "cancelled", "noop"}
 )
 
 #: ``followup_outcome`` for a ``--next`` action that only launched after
@@ -149,6 +157,12 @@ class MonitorRecord:
     host_completion_reason: str | None = None
     tool_run_id: str | None = None
     tool_run_joined: bool = False
+    #: When the command started, or the member was created when the start was
+    #: never recorded. ``None`` when neither is readable.
+    started_at: datetime | None = None
+    #: Whether a ``workflow_state.json`` exists and was never closed. Closing it
+    #: is the last settlement write, so this marks an unfinished settlement.
+    workflow_open: bool = False
 
     @property
     def status_bucket(self) -> str:
@@ -314,7 +328,26 @@ class MonitorRecord:
             tool_run_joined=bool(
                 meta_monitor is not None and meta_monitor.tool_run_joined
             ),
+            started_at=_started_at(meta, record.timestamp),
+            workflow_open=(
+                record.workflow_state is not None
+                and record.workflow_state.status not in _CLOSED_WORKFLOW_STATUSES
+            ),
         )
+
+
+def _started_at(meta: AgentMetaWire, timestamp: str) -> datetime | None:
+    """Return the command start, falling back to the artifact timestamp."""
+    started = parse_local(meta.run_started_at)
+    if started is not None:
+        return started
+    try:
+        # ``parse_local`` reads ISO text only, and an artifact timestamp is a
+        # bare 14-digit local wall time.
+        created = datetime.strptime(timestamp, "%Y%m%d%H%M%S")
+    except ValueError:
+        return None
+    return parse_local(created)
 
 
 def _done_first(

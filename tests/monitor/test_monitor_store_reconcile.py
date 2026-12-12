@@ -7,6 +7,7 @@ import os
 import signal
 import subprocess
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -422,28 +423,39 @@ def test_reconcile_dead_supervisors_leaves_healthy_running_monitors_unchanged(
 def test_should_reconcile_dead_supervisor_skips_proc_lookup_for_terminal_record(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The cheap ``monitor_state``/``pid`` rejects must run before any proc I/O."""
-    import sase.monitor.proc_adapter as proc_adapter_module
+    """The cheap state, start-time, and pid rejects must run before any proc I/O."""
+    import sase.monitor.reconcile as reconcile_module
     from sase.monitor.reconcile import should_reconcile_dead_supervisor
 
     calls: list[str] = []
 
-    def fake_named_proc_owns(
-        monitor_id: str, *, snapshot: object | None = None
-    ) -> bool:
+    def fake_lookup(monitor_id: str, *, snapshot: object | None = None) -> bool:
         del snapshot
         calls.append(monitor_id)
         return False
 
-    monkeypatch.setattr(proc_adapter_module, "named_proc_owns", fake_named_proc_owns)
+    for name in ("named_proc_owns", "named_proc_is_settling_monitor"):
+        monkeypatch.setattr(reconcile_module, name, fake_lookup)
 
-    terminal_record = _make_monitor_record(monitor_state="completed", settled=True)
-    assert should_reconcile_dead_supervisor(terminal_record) is False
+    settled_record = _make_monitor_record(
+        monitor_state="completed", settled=True, pid=DEAD_PID
+    )
+    assert should_reconcile_dead_supervisor(settled_record) is False
 
-    pidless_record = _make_monitor_record(monitor_state="running", pid=None)
-    assert should_reconcile_dead_supervisor(pidless_record) is False
+    fresh_pidless_record = _make_monitor_record(
+        monitor_state="running", pid=None, started_at=datetime.now(UTC)
+    )
+    assert should_reconcile_dead_supervisor(fresh_pidless_record) is False
+
+    for state in ("running", "completed"):
+        live_record = _make_monitor_record(monitor_state=state, pid=os.getpid())
+        assert should_reconcile_dead_supervisor(live_record) is False
 
     assert calls == []
+
+    unfinished_record = _make_monitor_record(monitor_state="completed", pid=DEAD_PID)
+    assert should_reconcile_dead_supervisor(unfinished_record) is True
+    assert calls == ["aaa"]
 
 
 def _make_monitor_record(**overrides: object) -> MonitorRecord:

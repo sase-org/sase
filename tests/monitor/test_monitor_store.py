@@ -292,6 +292,8 @@ def test_active_monitor_for_lane_keeps_unsettled_terminal_meta_active(
         monitor_id="aaa",
         monitor_state="completed",
         monitor_settled=False,
+        # A live supervisor is still settling it.
+        pid=os.getpid(),
     )
     patch_project_records(monkeypatch, [unsettled_same_lane])
 

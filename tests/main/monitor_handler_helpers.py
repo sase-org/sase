@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -66,7 +67,14 @@ def make_monitor(
     pid: int | None = None,
     **overrides: object,
 ) -> str:
-    """Create a real monitor member's artifacts dir with test-friendly defaults."""
+    """Create a real monitor member's artifacts dir with test-friendly defaults.
+
+    A running monitor gets this test process as its supervisor unless *pid* says
+    otherwise: one with no pid and an old timestamp is a start that died, which
+    reconciliation settles as ``lost``.
+    """
+    if pid is None and monitor_state == "running":
+        pid = os.getpid()
     meta: dict[str, object] = {
         "agent_session": lane,
         "agent_session_role": "monitor",

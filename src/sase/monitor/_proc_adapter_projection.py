@@ -29,6 +29,22 @@ def named_proc_owns(
     return proc is not None and is_named_proc_row(proc)
 
 
+def named_proc_is_settling_monitor(
+    monitor_id: str, *, snapshot: ProcStoreSnapshot | None = None
+) -> bool:
+    """Return whether the proc layer still owns settling *monitor_id*.
+
+    True only while its named-proc row is ``pending``, ``running``, or
+    ``settling``. A terminal row has already settled everything it will.
+    """
+    proc = get_proc(monitor_id, snapshot=snapshot)
+    return (
+        proc is not None
+        and is_named_proc_row(proc)
+        and proc.status in ACTIVE_PROC_STATUSES
+    )
+
+
 def _termination_reason(proc: Proc) -> str | None:
     outcome = ProcObservedSettlementOutcome.from_dict(proc.settlement_outcome)
     if outcome is not None and outcome.termination_reason:

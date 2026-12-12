@@ -186,21 +186,41 @@ supervisor retries for up to 70 minutes, allowing housekeeping to reclaim space.
 successful retry publishes the original command result.
 
 Reading monitors also performs dead-supervisor reconciliation. `sase monitor list`, the
-sase's TUI Agents tab refresh path, and the axe scheduler look for running monitor turns
-whose supervisor identity is no longer alive. Shared outcome freeze lives in the Rust
-proc store: `begin_proc_settlement` persists the observed status, reason, exit code, and
-command-end time under the same lock that moves the proc into `settling`. Python keeps
-process control and settlement side effects and must consume that frozen observation.
-Same-boot dead supervisors whose command was never observed are reconciled to `failed`
-on the artifact path, or `lost` on the proc-backed path: SASE kills a leftover process
-group only when no frozen or sidecar evidence shows the command has already exited,
-finalizes the log, disposes the workspace claim, and launches or records the follow-up
-disposition. A same-boot supervisor that already froze a command result resumes that
-result and applies the original continuation policy once. Pre-reboot supervisors without
-a frozen observation reconcile to `lost`; their command effects are unknown, so the
-follow-up is recorded as not launched. A frozen observation survives reboot without
-changing its facts. The follow-up error for an unknown outcome does not claim a reboot
-unless the persisted termination reason is `reboot`.
+sase's TUI Agents tab refresh path, and the axe scheduler look for unsettled monitor
+turns whose supervisor identity is no longer alive. Shared outcome freeze lives in the
+Rust proc store: `begin_proc_settlement` persists the observed status, reason, exit
+code, and command-end time under the same lock that moves the proc into `settling`.
+Python keeps process control and settlement side effects and must consume that frozen
+observation. Same-boot dead supervisors whose command was never observed are reconciled
+to `failed` on the artifact path, or `lost` on the proc-backed path: SASE kills a
+leftover process group only when no frozen or sidecar evidence shows the command has
+already exited, finalizes the log, disposes the workspace claim, and launches or records
+the follow-up disposition. A same-boot supervisor that already froze a command result
+resumes that result and applies the original continuation policy once. Pre-reboot
+supervisors without a frozen observation reconcile to `lost`; their command effects are
+unknown, so the follow-up is recorded as not launched. A frozen observation survives
+reboot without changing its facts. The follow-up error for an unknown outcome does not
+claim a reboot unless the persisted termination reason is `reboot`.
+
+A running monitor whose supervisor never recorded a process id also reconciles to `lost`
+once it is 60 seconds old or predates the last reboot. SASE signals nothing and leaves
+its workspace claim alone.
+
+A supervisor can also die after the command's result is recorded but before settlement
+finishes. The next read finishes that settlement once and keeps the recorded state, exit
+code, and timeout:
+
+- If a follow-up was launched, it is recorded as `launched` and never spawned again.
+- If nothing was dispatched, the follow-up launches as usual. After a reboot it does
+  not: it is recorded as `not-launchable`, and so is a pending host completion.
+- If a follow-up was dispatched but nothing shows it started, SASE waits until 60
+  seconds after the dispatch, then fences the delivery as `needs_attention` and records
+  `not-launchable`. A receiver that turns up later exits before calling its provider.
+
+Each of these refusals gives its reason in `followup_error`, with the command that
+continues the work: `sase monitor resume <id> -k FILE` or `-m MODEL`. Plain
+`sase monitor resume <id>` cannot reopen a fenced delivery. If host completion had
+already started, resume is not available, and the error says to check the workspace.
 
 ## In sase's TUI
 

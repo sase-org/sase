@@ -11,6 +11,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import NoReturn
 
+from sase.core.process_identity import current_boot_time_utc
+
 from .identity import (
     supervisor_from_previous_boot,
     supervisor_identity_token,
@@ -248,8 +250,14 @@ def _reconcile_named_proc(proc: Proc) -> Proc:
         reason = "stop"
         message = "proc killed"
     elif current.status == "pending" and current.supervisor_id is None:
-        reason = "launch-failure"
-        message = SUPERVISOR_LOSS_MESSAGE
+        if _reserved_before_boot(current):
+            # The restart ended this start, so it is not a launch failure that
+            # owners may act on as if it had just happened.
+            reason = "reboot"
+            message = REBOOT_LOSS_MESSAGE
+        else:
+            reason = "launch-failure"
+            message = SUPERVISOR_LOSS_MESSAGE
     else:
         reason = "supervisor-loss"
         message = SUPERVISOR_LOSS_MESSAGE
@@ -499,13 +507,23 @@ def _starter_supervisor_id() -> str:
 
 
 def _age_seconds(timestamp: str) -> float:
+    created = _parse_utc(timestamp)
+    return 0.0 if created is None else (datetime.now(UTC) - created).total_seconds()
+
+
+def _reserved_before_boot(proc: Proc) -> bool:
+    """Return whether *proc*'s row was created before the machine last started."""
+    created = _parse_utc(proc.created_at)
+    boot_time = current_boot_time_utc()
+    return created is not None and boot_time is not None and created < boot_time
+
+
+def _parse_utc(timestamp: str) -> datetime | None:
     try:
-        created = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
     except ValueError:
-        return 0.0
-    if created.tzinfo is None:
-        created = created.replace(tzinfo=UTC)
-    return (datetime.now(UTC) - created).total_seconds()
+        return None
+    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed
 
 
 def _utc_timestamp() -> str:

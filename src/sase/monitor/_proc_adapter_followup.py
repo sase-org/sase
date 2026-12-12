@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import AbstractContextManager, nullcontext
 from typing import Any
 
 from sase.agent._user_kill_intent import read_recorded_scratch_key
@@ -25,6 +26,7 @@ from ._proc_adapter_helpers import (
     utc_now_iso,
 )
 from .followup import launch_followup_agent
+from .launch_evidence import FollowupLaunchEvidence, await_followup_launch_evidence
 from .models import MonitorState
 from .output import OutputCapture
 from .request import DEFAULT_STOP_STATUS
@@ -32,6 +34,7 @@ from .settlement import (
     finalize_monitor_workflow_state,
     project_name_from_artifacts_dir,
     settle_claim_and_followup,
+    settle_interrupted_launch,
     touch_monitor_refresh_pulse,
 )
 
@@ -40,6 +43,7 @@ def _settle_followup_serialized(
     artifacts_dir: str,
     meta: dict[str, Any],
     *,
+    evidence: FollowupLaunchEvidence | None,
     monitor_state: MonitorState,
     exit_code: int | None,
     elapsed_seconds: float,
@@ -48,7 +52,9 @@ def _settle_followup_serialized(
     project_name: str | None,
     transfer_from_pid: int | None,
 ) -> Any:
+    """Settle the follow-up under the monitor lane when it can be resolved."""
     lane = meta.get("agent_session")
+    lane_lock: AbstractContextManager[None] = nullcontext()
     if (
         isinstance(project_name, str)
         and project_name
@@ -57,31 +63,28 @@ def _settle_followup_serialized(
     ):
         from sase.agent.hijack.locks import acquire_monitor_lane_lock
 
-        with acquire_monitor_lane_lock(project_name, lane):
-            return settle_claim_and_followup(
-                artifacts_dir,
-                meta,
-                monitor_state=monitor_state,
-                exit_code=exit_code,
-                elapsed_seconds=elapsed_seconds,
-                capture=capture,
-                timeout_kind=timeout_kind,
-                project_name=project_name,
-                transfer_from_pid=transfer_from_pid,
-                launch_followup=launch_followup_agent,
+        lane_lock = acquire_monitor_lane_lock(project_name, lane)
+    from .hijack_settlement import monitor_hijack_pending
+
+    with lane_lock:
+        if evidence is not None and not monitor_hijack_pending(artifacts_dir, meta):
+            interrupted = settle_interrupted_launch(
+                artifacts_dir, meta, evidence, project_name=project_name
             )
-    return settle_claim_and_followup(
-        artifacts_dir,
-        meta,
-        monitor_state=monitor_state,
-        exit_code=exit_code,
-        elapsed_seconds=elapsed_seconds,
-        capture=capture,
-        timeout_kind=timeout_kind,
-        project_name=project_name,
-        transfer_from_pid=transfer_from_pid,
-        launch_followup=launch_followup_agent,
-    )
+            if interrupted is not None:
+                return interrupted
+        return settle_claim_and_followup(
+            artifacts_dir,
+            meta,
+            monitor_state=monitor_state,
+            exit_code=exit_code,
+            elapsed_seconds=elapsed_seconds,
+            capture=capture,
+            timeout_kind=timeout_kind,
+            project_name=project_name,
+            transfer_from_pid=transfer_from_pid,
+            launch_followup=launch_followup_agent,
+        )
 
 
 def settle_monitor_followup(state: dict[str, Any]) -> None:
@@ -131,14 +134,24 @@ def settle_monitor_followup(state: dict[str, Any]) -> None:
 
     from .hijack_settlement import monitor_hijack_pending
 
-    if meta.get("monitor_followup_outcome") and not monitor_hijack_pending(
-        artifacts_dir, meta
-    ):
+    hijack_pending = monitor_hijack_pending(artifacts_dir, meta)
+    if meta.get("monitor_followup_outcome") and not hijack_pending:
         state["followup_outcome"] = meta.get("monitor_followup_outcome")
     else:
+        # A resumed settlement may find a follow-up that its dead predecessor
+        # had already dispatched. This caller cannot defer to a later pass, so
+        # it waits for the evidence, outside the lane lock.
+        evidence = (
+            None
+            if hijack_pending
+            else await_followup_launch_evidence(
+                artifacts_dir, meta, project_name=project_name
+            )
+        )
         followup_settlement = _settle_followup_serialized(
             artifacts_dir,
             meta,
+            evidence=evidence,
             monitor_state=monitor_state,  # type: ignore[arg-type]
             exit_code=exit_code,
             elapsed_seconds=elapsed,
