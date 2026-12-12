@@ -118,6 +118,16 @@ def update_json(path: Path, **fields: object) -> None:
     path.write_text(json.dumps({**current, **fields}), encoding="utf-8")
 
 
+def write_stage_meta(artifacts: Path, **fields: object) -> None:
+    """Write the metadata of the agent whose turn is staging a handoff."""
+    payload = {
+        "name": "sess--code",
+        "agent_session": "sess",
+        **fields,
+    }
+    (artifacts / "agent_meta.json").write_text(json.dumps(payload), encoding="utf-8")
+
+
 def rebuild_index() -> None:
     """Index the artifacts written directly to disk by a test."""
     rebuild_agent_artifact_index(
@@ -138,4 +148,5 @@ __all__ = [
     "rfc3339",
     "update_json",
     "withheld_questions",
+    "write_stage_meta",
 ]
