@@ -36025,7 +36025,7 @@
       {
         "aliases": [],
         "default_child": null,
-        "description_digest": "4425852fd9c76d10",
+        "description_digest": "191650580cee937c",
         "hidden": false,
         "mutex_groups": [],
         "name": "questions",
@@ -36044,6 +36044,31 @@
               "--help"
             ],
             "takes_value": false,
+            "value_hint": null
+          },
+          {
+            "choices": [
+              "authority",
+              "destructive",
+              "other",
+              "physical",
+              "preference",
+              "scope",
+              "secret",
+              "spending"
+            ],
+            "default": null,
+            "dest": "forward_category",
+            "hidden": false,
+            "kind": null,
+            "metavar": null,
+            "repeatable": false,
+            "required": false,
+            "strings": [
+              "-F",
+              "--forward-category"
+            ],
+            "takes_value": true,
             "value_hint": null
           }
         ],

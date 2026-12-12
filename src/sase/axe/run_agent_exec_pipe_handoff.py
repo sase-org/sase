@@ -193,6 +193,16 @@ def _handle_pipe_handoff(
         raise RuntimeError(
             "staged pipe successor is already submitted and cannot be adopted inline"
         )
+    from sase.agent.escalation_adopt import persist_pipe_escalation_launch
+
+    successor = staged_plan["successor"]
+    persist_pipe_escalation_launch(
+        pipe_data,
+        successor_dir=str(successor["artifacts_dir"]),
+        successor_name=str(successor["agent_name"]),
+        launch_identity=str(successor["launch_identity"]),
+        staged_id=staged_id,
+    )
     return None
 
 

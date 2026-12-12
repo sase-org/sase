@@ -52,11 +52,37 @@ def escalation_decision(request: EscalationDecisionRequest) -> dict[str, Any]:
     return _mapping_result("escalation_decision", request)
 
 
+def escalation_incident_wire_schema_version() -> int:
+    """Return the escalation-incident binding schema version."""
+    return int(require_rust_binding("escalation_incident_wire_schema_version")())
+
+
+def escalation_episode_key(request: Mapping[str, Any]) -> dict[str, Any]:
+    """Build the episode key for one trigger in sase-core."""
+    return _mapping_result("escalation_episode_key", request)
+
+
+def escalation_episode_budget(request: Mapping[str, Any]) -> dict[str, Any]:
+    """Whether an episode key already has an incident in sase-core."""
+    return _mapping_result("escalation_episode_budget", request)
+
+
+def apply_escalation_incident_transition(
+    request: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Apply one pure incident transition in sase-core."""
+    return _mapping_result("apply_escalation_incident_transition", request)
+
+
 __all__ = [
     "CapabilityRankRequest",
     "EscalationDecisionRequest",
     "EscalationTrigger",
+    "apply_escalation_incident_transition",
     "capability_rank",
     "capability_rung_wire_schema_version",
     "escalation_decision",
+    "escalation_episode_budget",
+    "escalation_episode_key",
+    "escalation_incident_wire_schema_version",
 ]

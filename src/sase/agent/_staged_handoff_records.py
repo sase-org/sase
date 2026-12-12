@@ -71,13 +71,17 @@ def build_questions_staged_record(
     *,
     questions: list[Any],
     dirty_obligations_at_stage: list[str] | None = None,
+    extra_payload: Mapping[str, Any] | None = None,
     staged_id: str | None = None,
     created_at: str | None = None,
 ) -> dict[str, Any]:
     """Build a questions staged-handoff record (inherit, carry allowed)."""
+    payload: dict[str, Any] = {"questions": questions}
+    if extra_payload:
+        payload.update(dict(extra_payload))
     return _build_staged_record(
         kind="questions",
-        payload={"questions": questions},
+        payload=payload,
         successor_workspace="inherit",
         carry_allowed=True,
         dirty_obligations_at_stage=dirty_obligations_at_stage,

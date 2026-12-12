@@ -310,6 +310,19 @@ def finalize_loop(
     print(f"\nChat history saved to: {saved_path}")
 
     if state.loop_outcome in _COMPLETED_MARKER_LOOP_OUTCOMES:
+        if state.loop_outcome == "completed":
+            try:
+                from sase.agent.escalation_stage import (
+                    maybe_resolve_escalation_incident,
+                )
+
+                maybe_resolve_escalation_incident(state.current_artifacts_dir)
+            except Exception:  # noqa: BLE001 - resolve is best-effort at run end.
+                _LOGGER.warning(
+                    "could not resolve escalation incident for %s",
+                    state.current_artifacts_dir,
+                    exc_info=True,
+                )
         continuation_projection: dict[str, str] | None = None
         if state.loop_outcome == "completed":
             from sase.continuation_capture import persist_agent_delta_best_effort

@@ -12,14 +12,17 @@ Ask the user questions (used by /sase_questions skill)
 Reference for `sase questions`. Run `sase questions --help` for the exact output on this checkout.
 
 ```text
-usage: sase questions [-h] questions_json
+usage: sase questions [-h]
+                      [-F {authority,destructive,other,physical,preference,scope,secret,spending}]
+                      questions_json
 ```
 
 Options:
 
-| Option         | Description                     | Default |
-| -------------- | ------------------------------- | ------- |
-| `-h`, `--help` | show this help message and exit | —       |
+| Option                                                       | Description                                                                                                                                                                                  | Default |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `-F FORWARD_CATEGORY`, `--forward-category FORWARD_CATEGORY` | Consent-boundary category when a floor successor re-asks. Omit to record unspecified (choices: `authority`, `destructive`, `other`, `physical`, `preference`, `scope`, `secret`, `spending`) | —       |
+| `-h`, `--help`                                               | show this help message and exit                                                                                                                                                              | —       |
 
 Arguments:
 

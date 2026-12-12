@@ -94,6 +94,28 @@ def _question_interrupted_suffix_and_role(
     return interrupted_suffix, interrupted_role
 
 
+def _attach_asker_rank_action_data(
+    action_data: dict[str, str],
+    q_data: Mapping[str, Any],
+) -> None:
+    """Copy asker rank facts onto the question gate's action_data."""
+    rank = q_data.get("asker_rank")
+    if isinstance(rank, Mapping):
+        digest = rank.get("policy_digest")
+        if isinstance(digest, str) and digest:
+            action_data["asker_policy_digest"] = digest
+        rung = rank.get("rung")
+        if isinstance(rung, str) and rung:
+            action_data["asker_rung"] = rung
+        action_data["asker_rank"] = json.dumps(dict(rank), sort_keys=True)
+    unavailable = q_data.get("escalation_unavailable")
+    if isinstance(unavailable, str) and unavailable:
+        action_data["escalation_unavailable"] = unavailable
+    category = q_data.get("forward_category")
+    if isinstance(category, str) and category:
+        action_data["forward_category"] = category
+
+
 def _question_successor_fallback_token(reserved_suffixes: tuple[str, ...]) -> str:
     """Return the first numeric suffix token not already used in this handoff."""
     reserved = {f"{AGENT_SESSION_SEPARATOR}0"}
@@ -264,6 +286,9 @@ def _handle_questions_handoff(
             "artifacts_dir": state.current_artifacts_dir,
             **action_data,
         }
+
+    _attach_asker_rank_action_data(action_data, q_data)
+    producer.update(action_data)
 
     question_options: dict[str, Any] = {}
     if staged_questions is not None:

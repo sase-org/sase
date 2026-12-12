@@ -524,6 +524,25 @@ def register_questions_parser(subparsers: argparse._SubParsersAction) -> None:
         help="Ask the user questions (used by /sase_questions skill)",
     )
     questions_parser.add_argument(
+        "-F",
+        "--forward-category",
+        choices=(
+            "authority",
+            "destructive",
+            "other",
+            "physical",
+            "preference",
+            "scope",
+            "secret",
+            "spending",
+        ),
+        default=None,
+        help=(
+            "Consent-boundary category when a floor successor re-asks. "
+            "Omit to record unspecified"
+        ),
+    )
+    questions_parser.add_argument(
         "questions_json",
         help="JSON string containing questions; see /sase_questions for the schema",
     )

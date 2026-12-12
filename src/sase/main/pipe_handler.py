@@ -18,6 +18,7 @@ from sase.plan_chain import (
     PLAN_CHAIN_CODER_SUFFIX,
     PLAN_CHAIN_COMMIT_SUFFIX,
     PLAN_CHAIN_EPIC_SUFFIX,
+    PLAN_CHAIN_ESCALATION_SUFFIX,
     PLAN_CHAIN_MONITOR_SUFFIX,
     PLAN_CHAIN_PLAN_SUFFIX,
     canonical_plan_chain_suffix,
@@ -37,6 +38,7 @@ _RESERVED_PIPE_NAME_TOKENS = frozenset(
         PLAN_CHAIN_EPIC_SUFFIX.removeprefix("--"),
         PLAN_CHAIN_COMMIT_SUFFIX.removeprefix("--"),
         PLAN_CHAIN_MONITOR_SUFFIX.removeprefix("--"),
+        PLAN_CHAIN_ESCALATION_SUFFIX.removeprefix("--"),
     }
 )
 _OUTSIDE_AGENT_MESSAGE = "`sase pipe` is only available inside a sase agent"

@@ -594,13 +594,6 @@ _lint-symvision *args: _setup
     SASE_SYMVISION_BEAD_STATUS_ONLY=1 BD_COMMAND=tools/sase_bead {{ venv_bin }}/symvision src/sase \
         --exclude-decorator gate_command_entrypoint \
         --exclude-decorator builtin_chop \
-        --epic-symbol 'sase-1x4.4(CapabilityRankRequest)' \
-        --epic-symbol 'sase-1x4.4(EscalationFacts)' \
-        --epic-symbol 'sase-1x4.4(EscalationLineage)' \
-        --epic-symbol 'sase-1x4.4(capability_rank)' \
-        --epic-symbol 'sase-1x4.4(escalation_decision)' \
-        --epic-symbol 'sase-1x4.4(gather_escalation_facts)' \
-        --epic-symbol 'sase-1x4.4(write_escalation_lineage)' \
         {{ args }}
 
 # Check Python file line counts (private, extracted for per-stage wrapping)

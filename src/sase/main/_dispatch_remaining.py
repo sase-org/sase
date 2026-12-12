@@ -144,7 +144,10 @@ def dispatch_remaining_commands(args: Any) -> None:
     if args.command == "questions":
         from .questions_command_handler import handle_questions_command
 
-        handle_questions_command(args.questions_json)
+        handle_questions_command(
+            args.questions_json,
+            forward_category=getattr(args, "forward_category", None),
+        )
 
     # --- repo ---
     if args.command == "repo":

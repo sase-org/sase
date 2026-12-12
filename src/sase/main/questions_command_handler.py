@@ -8,11 +8,6 @@ from typing import NoReturn
 
 from sase.agent.pending_handoff_write import PendingHandoffError, handoff_guard
 
-_STAGED_MESSAGE = (
-    "Staged questions handoff. Nothing starts until this turn ends; "
-    "finish with `/sase_final`."
-)
-
 
 def _validate_questions(questions: list[dict]) -> list[dict]:  # type: ignore[type-arg]
     """Validate questions JSON schema.
@@ -45,13 +40,17 @@ def _validate_questions(questions: list[dict]) -> list[dict]:  # type: ignore[ty
     return normalize_questions_copy(questions)
 
 
-def handle_questions_command(questions_json: str) -> NoReturn:
+def handle_questions_command(
+    questions_json: str,
+    *,
+    forward_category: str | None = None,
+) -> NoReturn:
     """Ask the user questions (used by /sase_questions skill).
 
     1. Guard: verify SASE_AGENT and SASE_ARTIFACTS_DIR env vars
     2. Parse and validate questions JSON
     3. Reserve the handoff slot, validate the declaration state, and stage the
-       questions handoff before returning successfully.
+       questions or floor-escalation handoff before returning successfully.
     """
     try:
         artifacts_dir = handoff_guard(command="sase questions")
@@ -79,6 +78,7 @@ def handle_questions_command(questions_json: str) -> NoReturn:
             questions_json,
             artifacts_dir=artifacts_dir,
             reservation_id=reservation_id,
+            forward_category=forward_category,
         )
     finally:
         if reservation_id is not None:
@@ -93,6 +93,7 @@ def _handle_questions_after_guard(
     *,
     artifacts_dir: str,
     reservation_id: str,
+    forward_category: str | None = None,
 ) -> NoReturn:
     """Parse, validate, and stage after the one-handoff reservation."""
     try:
@@ -107,15 +108,20 @@ def _handle_questions_after_guard(
         print(f"Error: Invalid questions schema: {e}", file=sys.stderr)
         sys.exit(1)
 
+    from sase.agent.escalation_stage import StagedBoundary, stage_question_handoff
     from sase.agent.staged_handoff import (
         StagedHandoffError,
-        build_questions_staged_record,
         write_staged_handoff,
     )
 
+    boundary: StagedBoundary = stage_question_handoff(
+        artifacts_dir=artifacts_dir,
+        questions=questions,
+        forward_category=forward_category,
+    )
     try:
         write_staged_handoff(
-            build_questions_staged_record(questions=questions),
+            boundary.record,
             artifacts_dir=artifacts_dir,
             command="sase questions",
             reservation_id=reservation_id,
@@ -123,5 +129,5 @@ def _handle_questions_after_guard(
     except StagedHandoffError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         sys.exit(1)
-    print(_STAGED_MESSAGE)
+    print(boundary.message)
     sys.exit(0)

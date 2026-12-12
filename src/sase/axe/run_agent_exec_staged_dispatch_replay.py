@@ -80,7 +80,21 @@ def already_adopted_dispatch(
                 already_adopted=True,
             )
         try:
-            if staged_record.get("kind") == "pipe":
+            payload = staged_record.get("payload")
+            from sase.agent.escalation_adopt import (
+                escalation_incident_failed,
+                read_escalation_fallback,
+            )
+
+            fallback = (
+                staged_record.get("kind") == "pipe"
+                and isinstance(payload, Mapping)
+                and (
+                    read_escalation_fallback(artifacts_dir, staged_id) is not None
+                    or escalation_incident_failed(payload)
+                )
+            )
+            if staged_record.get("kind") == "pipe" and not fallback:
                 from sase.axe.run_agent_exec_pipe import restore_staged_pipe_successor
 
                 restore_staged_pipe_successor(continuation.state, successor)

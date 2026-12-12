@@ -100,7 +100,7 @@ def test_pipe_rejects_empty_or_whitespace_prompt(
     assert not (tmp_path / PIPE_PENDING_MARKER).exists()
 
 
-@pytest.mark.parametrize("token", ["plan", "code", "epic", "commit", "mon"])
+@pytest.mark.parametrize("token", ["plan", "code", "epic", "commit", "mon", "esc"])
 def test_pipe_rejects_reserved_name_tokens(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

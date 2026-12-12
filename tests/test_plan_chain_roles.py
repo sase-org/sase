@@ -4,6 +4,7 @@ import pytest
 
 from sase.plan_chain import (
     PLAN_CHAIN_CODER_SUFFIX,
+    PLAN_CHAIN_ESCALATION_SUFFIX,
     PLAN_CHAIN_GATE_SUFFIX,
     PLAN_CHAIN_MONITOR_SUFFIX,
     PLAN_CHAIN_PLAN_SUFFIX,
@@ -196,6 +197,16 @@ def test_gate_suffixes_classify_as_gate_phase_members() -> None:
 
     assert plan_chain_agent_name("agent", "--gate") == "agent--gate"
     assert plan_chain_agent_name("agent", "--gate-0") == "agent--gate-0"
+
+
+def test_escalation_suffix_classifies_as_esc_phase() -> None:
+    assert canonical_plan_chain_suffix(PLAN_CHAIN_ESCALATION_SUFFIX) == "--esc"
+    assert agent_session_role_for_suffix("--esc") == "esc"
+    info = _parse_plan_chain_suffix("--esc")
+    assert info is not None
+    assert info.role == "esc"
+    assert info.kind == "phase"
+    assert plan_chain_agent_name("agent", PLAN_CHAIN_ESCALATION_SUFFIX) == "agent--esc"
 
 
 def test_agent_session_helpers_parse_only_known_suffixes() -> None:

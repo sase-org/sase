@@ -1,0 +1,288 @@
+"""Durable escalation-incident ledger under the SASE state home."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from sase.agent._staged_handoff_store import now_rfc3339
+from sase.core.escalation_facade import (
+    apply_escalation_incident_transition,
+    escalation_episode_budget,
+    escalation_episode_key,
+    escalation_incident_wire_schema_version,
+)
+from sase.core.paths import sase_subdir
+from sase.notification_gates.durability import (
+    atomic_write_json,
+    file_lock,
+    read_json_object,
+)
+
+LEDGER_DIRNAME = "escalation_incidents"
+LEDGER_FILENAME = "ledger.json"
+LOCK_FILENAME = "ledger.lock"
+_LEDGER_SCHEMA_VERSION = 1
+
+
+def _ledger_root() -> Path:
+    return sase_subdir(LEDGER_DIRNAME)
+
+
+def _ledger_path() -> Path:
+    return _ledger_root() / LEDGER_FILENAME
+
+
+def _lock_path() -> Path:
+    return _ledger_root() / LOCK_FILENAME
+
+
+def _empty_ledger() -> dict[str, Any]:
+    return {"schema_version": _LEDGER_SCHEMA_VERSION, "incidents": []}
+
+
+def _read_ledger_unlocked() -> dict[str, Any]:
+    path = _ledger_path()
+    if not path.exists():
+        return _empty_ledger()
+    try:
+        raw = read_json_object(path)
+    except Exception:
+        return _empty_ledger()
+    incidents = raw.get("incidents")
+    if not isinstance(incidents, list):
+        return _empty_ledger()
+    return {
+        "schema_version": _LEDGER_SCHEMA_VERSION,
+        "incidents": [item for item in incidents if isinstance(item, dict)],
+    }
+
+
+def _write_ledger_unlocked(ledger: Mapping[str, Any]) -> None:
+    atomic_write_json(
+        _ledger_path(),
+        {
+            "schema_version": _LEDGER_SCHEMA_VERSION,
+            "incidents": list(ledger.get("incidents") or []),
+        },
+    )
+
+
+def _replace_incident(ledger: dict[str, Any], incident: Mapping[str, Any]) -> None:
+    incident_id = str(incident.get("incident_id") or "")
+    incidents = list(ledger.get("incidents") or [])
+    replaced = False
+    next_incidents: list[dict[str, Any]] = []
+    for item in incidents:
+        if isinstance(item, dict) and str(item.get("incident_id") or "") == incident_id:
+            next_incidents.append(dict(incident))
+            replaced = True
+        elif isinstance(item, dict):
+            next_incidents.append(item)
+    if not replaced:
+        next_incidents.append(dict(incident))
+    ledger["incidents"] = next_incidents
+
+
+def incident_by_id(incident_id: str) -> dict[str, Any] | None:
+    """Return the ledgered incident with *incident_id*, if any."""
+    wanted = incident_id.strip()
+    if not wanted:
+        return None
+    with file_lock(_lock_path()):
+        for item in _read_ledger_unlocked()["incidents"]:
+            if str(item.get("incident_id") or "") == wanted:
+                return dict(item)
+    return None
+
+
+def episode_key_for(
+    *,
+    trigger: str,
+    session_id: str | None = None,
+    project: str | None = None,
+    bead_id: str | None = None,
+    stranded_since: float | None = None,
+) -> dict[str, Any]:
+    """Build a core episode key for *trigger*."""
+    request: dict[str, Any] = {
+        "schema_version": escalation_incident_wire_schema_version(),
+        "trigger": trigger,
+    }
+    if session_id:
+        request["session_id"] = session_id
+    if project:
+        request["project"] = project
+    if bead_id:
+        request["bead_id"] = bead_id
+    if stranded_since is not None:
+        request["stranded_since"] = stranded_since
+    return escalation_episode_key(request)
+
+
+def incident_for_episode(episode_key: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Return the ledgered incident for *episode_key*, if any."""
+    with file_lock(_lock_path()):
+        ledger = _read_ledger_unlocked()
+        budget = escalation_episode_budget(
+            {
+                "schema_version": escalation_incident_wire_schema_version(),
+                "episode_key": dict(episode_key),
+                "ledger": {
+                    "incidents": [
+                        {
+                            "incident_id": str(item.get("incident_id") or ""),
+                            "episode_key": dict(item.get("episode_key") or {}),
+                            "state": item.get("state"),
+                        }
+                        for item in ledger["incidents"]
+                        if isinstance(item.get("episode_key"), dict)
+                        and item.get("incident_id")
+                    ]
+                },
+            }
+        )
+        existing = budget.get("existing_incident_id")
+        if not isinstance(existing, str) or not existing:
+            return None
+        for item in ledger["incidents"]:
+            if str(item.get("incident_id") or "") == existing:
+                return dict(item)
+    return None
+
+
+def session_incident_count(session_id: str) -> int:
+    """Return how many incidents are ledgered for *session_id*."""
+    wanted = session_id.strip()
+    if not wanted:
+        return 0
+    count = 0
+    with file_lock(_lock_path()):
+        for item in _read_ledger_unlocked()["incidents"]:
+            key = item.get("episode_key")
+            if (
+                isinstance(key, dict)
+                and key.get("kind") == "session_boundary"
+                and str(key.get("session_id") or "").strip() == wanted
+            ):
+                count += 1
+    return count
+
+
+def apply_incident_event(
+    event: Mapping[str, Any],
+    *,
+    current: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Apply *event* under the ledger lock and persist the resulting incident."""
+    with file_lock(_lock_path()):
+        ledger = _read_ledger_unlocked()
+        incident_id = str(event.get("incident_id") or "")
+        if current is None and incident_id:
+            for item in ledger["incidents"]:
+                if str(item.get("incident_id") or "") == incident_id:
+                    current = item
+                    break
+        request: dict[str, Any] = {
+            "schema_version": escalation_incident_wire_schema_version(),
+            "event": dict(event),
+        }
+        if current is not None:
+            request["current"] = dict(current)
+        result = apply_escalation_incident_transition(request)
+        incident = result.get("incident")
+        if not isinstance(incident, dict):
+            raise RuntimeError("sase_core_rs incident transition returned no incident")
+        _replace_incident(ledger, incident)
+        _write_ledger_unlocked(ledger)
+        return dict(result)
+
+
+def launched_incident_for_session(session_id: str) -> dict[str, Any] | None:
+    """Return the launched session-boundary incident for *session_id*, if any."""
+    wanted = session_id.strip()
+    if not wanted:
+        return None
+    with file_lock(_lock_path()):
+        for item in _read_ledger_unlocked()["incidents"]:
+            key = item.get("episode_key")
+            if (
+                isinstance(key, dict)
+                and key.get("kind") == "session_boundary"
+                and str(key.get("session_id") or "").strip() == wanted
+                and item.get("state") == "launched"
+            ):
+                return dict(item)
+    return None
+
+
+def stamp_event(event: dict[str, Any]) -> dict[str, Any]:
+    """Return *event* with ``at`` filled when missing."""
+    if not event.get("at"):
+        event = dict(event)
+        event["at"] = now_rfc3339()
+    return event
+
+
+_TERMINAL_STATES = frozenset(
+    {"failed", "resolved", "forwarded", "cancelled", "fail_open"}
+)
+
+
+def fail_incident(incident_id: str, reason: str) -> dict[str, Any] | None:
+    """Move *incident_id* to ``failed`` when it is still live."""
+    incident = incident_by_id(incident_id)
+    if incident is None:
+        return None
+    if incident.get("state") in _TERMINAL_STATES:
+        return dict(incident)
+    return apply_incident_event(
+        stamp_event(
+            {
+                "event": "fail",
+                "incident_id": incident_id,
+                "reason": reason,
+            }
+        ),
+        current=incident,
+    )
+
+
+def launch_incident(
+    *,
+    incident_id: str,
+    staged_identity: str,
+    launch_identity: str,
+    successor: str,
+) -> dict[str, Any] | None:
+    """Move *incident_id* to ``launched`` with the successor identity."""
+    incident = incident_by_id(incident_id)
+    if incident is None:
+        return None
+    return apply_incident_event(
+        stamp_event(
+            {
+                "event": "launch",
+                "incident_id": incident_id,
+                "staged_identity": staged_identity,
+                "launch_identity": launch_identity,
+                "successor": successor,
+            }
+        ),
+        current=incident,
+    )
+
+
+__all__ = [
+    "LEDGER_DIRNAME",
+    "apply_incident_event",
+    "episode_key_for",
+    "fail_incident",
+    "incident_by_id",
+    "incident_for_episode",
+    "launch_incident",
+    "launched_incident_for_session",
+    "session_incident_count",
+    "stamp_event",
+]

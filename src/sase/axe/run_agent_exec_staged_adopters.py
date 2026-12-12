@@ -308,30 +308,61 @@ def _adopt_pipe(
     if not isinstance(prompt, str) or not prompt:
         raise StagedHandoffError("staged pipe payload has no prompt")
 
+    from sase.agent.escalation_adopt import (
+        adopt_escalation_questions_fallback,
+        escalation_incident_failed,
+        read_escalation_fallback,
+    )
+    from sase.agent.hijack.spawn_guard import HijackLatchedError
+
+    staged_id = str(staged_record.get("staged_id") or "")
+    origin = continuation.state.current_artifacts_dir
+    if read_escalation_fallback(origin, staged_id) or escalation_incident_failed(
+        payload
+    ):
+        return adopt_escalation_questions_fallback(
+            staged_record,
+            _runner_ctx_from_metadata(continuation, run_metadata),
+            continuation,
+            response,
+            reason="prior adoption failure",
+        )
+
     from sase.axe.run_agent_exec_pipe import handle_staged_pipe_marker
 
-    origin = continuation.state.current_artifacts_dir
-    outcome = handle_staged_pipe_marker(
-        dict(payload),
-        _runner_ctx_from_metadata(continuation, run_metadata),
-        continuation.state,
-        provider_response=response,
-        staged_id=str(staged_record.get("staged_id") or ""),
-    )
-    successor = read_staged_successor(
-        origin,
-        staged_id=str(staged_record.get("staged_id") or ""),
-    )
-    if successor is None:
-        raise StagedHandoffError("pipe adopter did not persist a successor identity")
-    return StagedAdoptionOutcome(
-        outcome=outcome,
-        custodian=continuation.state.current_artifacts_dir,
-        refs={
-            "successor_launch_identity": successor["successor"]["launch_identity"],
-            "successor_prompt_ref": successor["successor"]["prompt_ref"],
-        },
-    )
+    try:
+        outcome = handle_staged_pipe_marker(
+            dict(payload),
+            _runner_ctx_from_metadata(continuation, run_metadata),
+            continuation.state,
+            provider_response=response,
+            staged_id=staged_id,
+        )
+        successor = read_staged_successor(origin, staged_id=staged_id)
+        if successor is None:
+            raise StagedHandoffError(
+                "pipe adopter did not persist a successor identity"
+            )
+        return StagedAdoptionOutcome(
+            outcome=outcome,
+            custodian=continuation.state.current_artifacts_dir,
+            refs={
+                "successor_launch_identity": successor["successor"]["launch_identity"],
+                "successor_prompt_ref": successor["successor"]["prompt_ref"],
+            },
+        )
+    except HijackLatchedError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - escalation pipes fail-open to questions.
+        if not isinstance(payload.get("escalation"), Mapping):
+            raise
+        return adopt_escalation_questions_fallback(
+            staged_record,
+            _runner_ctx_from_metadata(continuation, run_metadata),
+            continuation,
+            response,
+            reason=str(exc),
+        )
 
 
 def _adopt_gate(

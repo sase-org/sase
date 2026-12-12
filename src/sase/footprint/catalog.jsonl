@@ -1,4 +1,4 @@
-{"count": 3742, "rev": "4df4ce31263b", "schema": "sase.footprint.catalog/1"}
+{"count": 3743, "rev": "bcc794dabbef", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -1653,6 +1653,7 @@
 {"area": "cli.prompt", "id": "cli:prompt.stats", "kind": "command", "label": "Summarize the prompt-history store (pretty by default, JSON with -j)", "ns": "cli", "parent": null, "src": "sase/main/parser_prompt.py:register_prompt_parser"}
 {"area": "cli.prompt", "id": "cli:prompt.stats#json", "kind": "option", "label": "Option --json of cli:prompt.stats", "ns": "cli", "parent": "cli:prompt.stats", "src": "sase/main/parser_prompt.py:register_prompt_parser"}
 {"area": "cli.questions", "id": "cli:questions", "kind": "command", "label": "Ask the user questions (used by /sase_questions skill)", "ns": "cli", "parent": null, "src": "sase/main/parser_commands.py:register_questions_parser"}
+{"area": "cli.questions", "id": "cli:questions#forward_category", "kind": "option", "label": "Option --forward_category of cli:questions", "ns": "cli", "parent": "cli:questions", "src": "sase/main/parser_commands.py:register_questions_parser"}
 {"area": "cli.repo", "id": "cli:repo", "kind": "command", "label": "Initialize, inspect, resolve, and open repositories", "ns": "cli", "parent": null, "src": "sase/main/parser_repo.py:register_repo_parser"}
 {"area": "cli.repo", "id": "cli:repo.init", "kind": "command", "label": "Initialize configured sidecars and project repository wiring", "ns": "cli", "parent": null, "src": "sase/main/parser_repo.py:register_repo_parser"}
 {"area": "cli.repo", "id": "cli:repo.init#check", "kind": "option", "label": "Option --check of cli:repo.init", "ns": "cli", "parent": "cli:repo.init", "src": "sase/main/parser_repo.py:register_repo_parser"}
