@@ -90,12 +90,13 @@ their lane:
   skills run (`sase plan propose`, `sase monitor start`, `sase launch request`,
   `sase pipe`, `sase gate create|wait`, `sase questions`, `sase run`,
   `sase sudo request`, `sase stitch create`), and the root-only skills themselves
-  (`sase_final`, `sase_gate`, `sase_git_commit`, `sase_handoff`, `sase_monitor`,
-  `sase_plan`, `sase_questions`, `sase_run`, `sase_sudo`). Read-only forms such as
-  `sase final status` stay allowed. A deny exits 0 with a `SASE helper guard:` reason,
-  which blocks the call even under `--dangerously-skip-permissions` (verified by live
-  probe); every other input, including the root's own calls without `agent_id` and
-  malformed stdin, exits 0 silently.
+  (`sase_escalate`, `sase_final`, `sase_gate`, `sase_git_commit`, `sase_handoff`,
+  `sase_monitor`, `sase_plan`, `sase_questions`, `sase_run`, `sase_sudo`). Read-only
+  forms such as `sase final status` stay allowed. A deny exits 0 with a
+  `SASE helper guard:` reason, which blocks the call even under
+  `--dangerously-skip-permissions` (verified by live probe); every other input,
+  including the root's own calls without `agent_id` and malformed stdin, exits 0
+  silently.
 
 A cached no-API capability probe decides whether the installed CLI parses the hidden
 flag: `claude -p --append-subagent-system-prompt-file <nonexistent>` reporting "file not

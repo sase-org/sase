@@ -506,6 +506,10 @@ def _agent_meta_from_dict(data: dict[str, Any]) -> AgentMetaWire:
     kwargs["wait_turn_bindings"] = wait_turn_bindings_from_payload(payload)
     kwargs["wait_identity_targets"] = wait_identity_targets_from_payload(payload)
     kwargs["bare_wait"] = bare_wait_from_payload(payload)
+    raw_lineage = payload.get("escalation_lineage")
+    kwargs["escalation_lineage"] = (
+        dict(raw_lineage) if isinstance(raw_lineage, dict) else None
+    )
     return AgentMetaWire(**kwargs)
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 import math
 from pathlib import Path
+import threading
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
@@ -113,6 +114,44 @@ def _read_ledger_unlocked() -> dict[str, Any]:
     }
 
 
+_ledger_cache_guard = threading.Lock()
+_ledger_cache: tuple[str, int, int, dict[str, Any]] | None = None
+
+
+def _invalidate_ledger_cache() -> None:
+    global _ledger_cache
+    with _ledger_cache_guard:
+        _ledger_cache = None
+
+
+def _cached_ledger() -> dict[str, Any]:
+    """Return the ledger for presentation reads without taking the file lock.
+
+    Cache key is ``(path, mtime_ns, size)``. A hanging writer must never stall
+    the Agents-tab loader.
+    """
+    global _ledger_cache
+    path = _ledger_path()
+    try:
+        stat = path.stat()
+    except OSError:
+        return _empty_ledger()
+    key = (str(path), stat.st_mtime_ns, stat.st_size)
+    with _ledger_cache_guard:
+        cached = _ledger_cache
+        if (
+            cached is not None
+            and cached[0] == key[0]
+            and cached[1] == key[1]
+            and cached[2] == key[2]
+        ):
+            return cached[3]
+    ledger = _read_ledger_unlocked()
+    with _ledger_cache_guard:
+        _ledger_cache = (key[0], key[1], key[2], ledger)
+        return ledger
+
+
 def _write_ledger_unlocked(ledger: Mapping[str, Any]) -> None:
     atomic_write_json(
         _ledger_path(),
@@ -131,6 +170,7 @@ def _write_ledger_unlocked(ledger: Mapping[str, Any]) -> None:
             ),
         },
     )
+    _invalidate_ledger_cache()
 
 
 def list_incidents() -> list[dict[str, Any]]:
@@ -480,18 +520,18 @@ _TERMINAL_STATES = frozenset(
     {"failed", "resolved", "forwarded", "cancelled", "fail_open"}
 )
 _LIVE_STATES = frozenset({"reserved", "launched"})
-_BOUNDARY_TRIGGERS = frozenset({"question", "tale_plan", "epic_plan"})
+_BOUNDARY_TRIGGERS = frozenset({"question", "tale_plan", "epic_plan", "voluntary"})
 
 
 def list_active_boundary_incidents() -> list[dict[str, Any]]:
-    """Return reserved or launched question/plan incidents.
+    """Return reserved or launched question/plan/voluntary incidents.
 
-    Call from a loader worker. A stale or unreadable ledger must not
-    block the agent list.
+    Call from a loader worker. Reads through an mtime+size cache without
+    the ledger file lock so a hanging writer cannot stall the Agents
+    loader. A stale or unreadable ledger must not block the agent list.
     """
     try:
-        with file_lock(_lock_path()):
-            incidents = _read_ledger_unlocked()["incidents"]
+        incidents = _cached_ledger()["incidents"]
     except Exception:
         return []
     active: list[dict[str, Any]] = []

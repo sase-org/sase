@@ -123,6 +123,7 @@ COMPARED_ATTRS = (
     "process_identity",
     "runner_claim_owner_key",
     "status_bucket",
+    "escalation_lineage",
 )
 
 # Note: ``extra_files`` is deliberately absent above. Deferred media lists

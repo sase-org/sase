@@ -542,7 +542,7 @@ def _agent_meta_with_status(raw: object) -> AgentMetaWire | None:
 def test_finalizer_status_is_trailing_wire_field() -> None:
     """Additive wire fields stay last so older payloads keep key order."""
     names = [field.name for field in fields(AgentMetaWire)]
-    assert names[-11:] == [
+    assert names[-12:] == [
         "proc_id",
         "finalizer_status",
         "created_epics",
@@ -554,6 +554,7 @@ def test_finalizer_status_is_trailing_wire_field() -> None:
         "wait_turn_bindings",
         "wait_identity_targets",
         "bare_wait",
+        "escalation_lineage",
     ]
     assert AgentMetaWire().finalizer_status is None
     assert AgentMetaWire().created_epics == []
@@ -565,6 +566,42 @@ def test_finalizer_status_is_trailing_wire_field() -> None:
     assert AgentMetaWire().wait_turn_bindings == []
     assert AgentMetaWire().wait_identity_targets == []
     assert AgentMetaWire().bare_wait is None
+    assert AgentMetaWire().escalation_lineage is None
+
+
+def test_escalation_lineage_passes_through_full_and_compact_wires() -> None:
+    lineage = {
+        "incident_id": "inc-1",
+        "trigger": "question",
+        "from_rung": "@medium",
+        "to_rung": "@xlarge",
+        "predecessor": "demo",
+    }
+    snapshot = agent_scan_wire_from_dict(
+        {
+            "schema_version": AGENT_SCAN_WIRE_SCHEMA_VERSION,
+            "projects_root": "/tmp/projects",
+            "records": [
+                {
+                    "project_name": "proj",
+                    "project_dir": "/tmp/projects/proj",
+                    "project_file": "/tmp/projects/proj/project.yml",
+                    "workflow_dir_name": "ace-run",
+                    "artifact_dir": "/tmp/projects/proj/artifacts/ace-run/1",
+                    "timestamp": "1",
+                    "agent_meta": {"name": "demo--esc", "escalation_lineage": lineage},
+                }
+            ],
+        }
+    )
+    meta = snapshot.records[0].agent_meta
+    assert meta is not None
+    assert meta.escalation_lineage == lineage
+
+    from sase.core.agent_scan_list_conversion import _meta_from_dict
+
+    compact = _meta_from_dict({"name": "demo--esc", "escalation_lineage": lineage})
+    assert compact.escalation_lineage == lineage
 
 
 def test_autonomy_record_passes_through_wire() -> None:

@@ -6,6 +6,12 @@ from datetime import datetime
 from typing import Any
 
 from sase.ace.tui.models.agent import Agent, AgentType
+from sase.ace.tui.models._loaders._compact_meta_enrichment import (
+    enrich_agent_from_compact_meta,
+)
+from sase.ace.tui.models._loaders._meta_enrichment_wire import (
+    enrich_agent_from_meta_wire,
+)
 from sase.ace.tui.models.agent_escalation_presentation import (
     _plan_from_payload,
     _questions_from_payload,
@@ -14,7 +20,10 @@ from sase.ace.tui.models.agent_escalation_presentation import (
     escalation_chip_text,
     live_boundary_incident,
     withheld_boundary_header,
+    withheld_enter_label,
 )
+from sase.core.agent_scan_list_wire import AgentArtifactListMetaWire
+from sase.core.agent_scan_wire import AgentMetaWire
 
 
 def _agent(*, name: str = "demo", session: str | None = None) -> Agent:
@@ -48,10 +57,15 @@ def _incident(
         "to_rung": to_rung,
         "successor": successor,
         "predecessor": predecessor,
-        "payload": payload
-        or {
-            "questions_json": [{"question": "Ship it?", "options": [{"label": "Yes"}]}]
-        },
+        "payload": (
+            payload
+            if payload is not None
+            else {
+                "questions_json": [
+                    {"question": "Ship it?", "options": [{"label": "Yes"}]}
+                ]
+            }
+        ),
         "episode_key": {"kind": "session_boundary", "session_id": session_id},
     }
 
@@ -101,6 +115,7 @@ def test_live_boundary_incident_filters_state_and_trigger() -> None:
     assert live_boundary_incident(_incident(state="reserved")) is not None
     assert live_boundary_incident(_incident(state="failed")) is None
     assert live_boundary_incident(_incident(trigger="stranded")) is None
+    assert live_boundary_incident(_incident(trigger="voluntary")) is not None
 
 
 def test_withheld_header_lists_questions_and_plan() -> None:
@@ -114,6 +129,77 @@ def test_withheld_header_lists_questions_and_plan() -> None:
         )
     ).plain
     assert "Plan (tale): /tmp/plan.md" in plan
+    empty_voluntary = withheld_boundary_header(
+        _incident(trigger="voluntary", payload={})
+    ).plain
+    assert "No withheld payload" in empty_voluntary
+    reasoned = withheld_boundary_header(
+        _incident(trigger="voluntary", payload={"reason": "operator asked"})
+    ).plain
+    assert "operator asked" in reasoned
+
+
+def test_withheld_enter_label_follows_voluntary_payload() -> None:
+    assert (
+        withheld_enter_label(_incident(trigger="question")) == "View withheld questions"
+    )
+    assert (
+        withheld_enter_label(
+            _incident(
+                trigger="tale_plan",
+                payload={"plan_path": "/tmp/plan.md", "plan_tier": "tale"},
+            )
+        )
+        == "View withheld plan"
+    )
+    assert (
+        withheld_enter_label(
+            _incident(
+                trigger="voluntary",
+                payload={"questions_json": [{"question": "Ship it?"}]},
+            )
+        )
+        == "View withheld questions"
+    )
+    assert (
+        withheld_enter_label(
+            _incident(
+                trigger="voluntary",
+                payload={"plan_path": "/tmp/plan.md", "plan_tier": "tale"},
+            )
+        )
+        == "View withheld plan"
+    )
+    assert withheld_enter_label(_incident(trigger="voluntary", payload={})) == (
+        "View escalation"
+    )
+
+
+_LINEAGE = {
+    "incident_id": "inc-1",
+    "trigger": "question",
+    "from_rung": "@medium",
+    "to_rung": "@xlarge",
+    "predecessor": "demo",
+}
+
+
+def test_compact_and_full_wire_enrichment_copy_lineage() -> None:
+    compact = _agent()
+    enrich_agent_from_compact_meta(
+        compact,
+        AgentArtifactListMetaWire(name="esc-agent", escalation_lineage=_LINEAGE),
+        None,
+    )
+    assert compact.escalation_lineage == _LINEAGE
+
+    full = _agent()
+    enrich_agent_from_meta_wire(
+        full,
+        AgentMetaWire(name="esc-agent", escalation_lineage=_LINEAGE),
+        None,
+    )
+    assert full.escalation_lineage == _LINEAGE
 
 
 def test_apply_lineage_from_already_parsed_meta() -> None:

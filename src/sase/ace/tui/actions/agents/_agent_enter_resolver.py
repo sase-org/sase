@@ -164,16 +164,15 @@ def resolve_agent_enter_targets(
         )
         return AgentEnterResolution(targets=(target,), scope_title=title)
 
-    from ...models.agent_escalation_presentation import live_boundary_incident
+    from ...models.agent_escalation_presentation import (
+        live_boundary_incident,
+        withheld_enter_label,
+    )
 
     incident = live_boundary_incident(getattr(agent, "escalation_incident", None))
     if incident is not None:
         incident_id = str(incident.get("incident_id") or "")
-        trigger = str(incident.get("trigger") or "question")
-        if trigger == "question":
-            label = "View withheld questions"
-        else:
-            label = "View withheld plan"
+        label = withheld_enter_label(incident)
         target = AgentEnterTarget(
             kind="escalation",
             source="escalation",

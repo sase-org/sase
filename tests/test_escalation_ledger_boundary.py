@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
+import threading
+import time
 from typing import Any
 
 import pytest
 
+from sase.agent import escalation_ledger as ledger_mod
 from sase.agent.escalation_ledger import (
     EpisodeAlreadyReserved,
     apply_incident_event,
@@ -15,39 +18,107 @@ from sase.agent.escalation_ledger import (
     list_incidents,
     list_active_boundary_incidents,
 )
+from sase.notification_gates.durability import file_lock
 
 
-def test_list_active_boundary_incidents_keeps_live_question_and_plan(
-    monkeypatch: Any,
+def _write_active_ledger(incidents: list[Any]) -> None:
+    payload = ledger_mod._empty_ledger()
+    payload["incidents"] = incidents
+    ledger_mod._write_ledger_unlocked(payload)
+
+
+def test_list_active_boundary_incidents_keeps_live_question_plan_and_voluntary(
+    tmp_path: Any, monkeypatch: Any
 ) -> None:
-    incidents = [
-        {"incident_id": "q", "state": "reserved", "trigger": "question"},
-        {"incident_id": "p", "state": "launched", "trigger": "tale_plan"},
-        {"incident_id": "e", "state": "launched", "trigger": "epic_plan"},
-        {"incident_id": "done", "state": "resolved", "trigger": "question"},
-        {"incident_id": "open", "state": "fail_open", "trigger": "question"},
-        {"incident_id": "stranded", "state": "reserved", "trigger": "stranded"},
-        "skip",
-    ]
-    monkeypatch.setattr(
-        "sase.agent.escalation_ledger.file_lock", lambda _path: nullcontext()
-    )
-    monkeypatch.setattr(
-        "sase.agent.escalation_ledger._read_ledger_unlocked",
-        lambda: {"incidents": incidents},
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / "sase-home"))
+    ledger_mod._invalidate_ledger_cache()
+    _write_active_ledger(
+        [
+            {"incident_id": "q", "state": "reserved", "trigger": "question"},
+            {"incident_id": "p", "state": "launched", "trigger": "tale_plan"},
+            {"incident_id": "e", "state": "launched", "trigger": "epic_plan"},
+            {"incident_id": "v", "state": "launched", "trigger": "voluntary"},
+            {"incident_id": "done", "state": "resolved", "trigger": "question"},
+            {"incident_id": "open", "state": "fail_open", "trigger": "question"},
+            {"incident_id": "stranded", "state": "reserved", "trigger": "stranded"},
+            "skip",
+        ]
     )
     active = list_active_boundary_incidents()
-    assert [item["incident_id"] for item in active] == ["q", "p", "e"]
+    assert [item["incident_id"] for item in active] == ["q", "p", "e", "v"]
 
 
-def test_list_active_boundary_incidents_fail_open_on_ledger_errors(
-    monkeypatch: Any,
+def test_list_active_boundary_incidents_fail_open_on_unreadable_ledger(
+    tmp_path: Any, monkeypatch: Any
 ) -> None:
-    monkeypatch.setattr(
-        "sase.agent.escalation_ledger.file_lock",
-        lambda _path: (_ for _ in ()).throw(OSError("locked")),
-    )
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / "sase-home"))
+    ledger_mod._invalidate_ledger_cache()
+    path = ledger_mod._ledger_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{not-json", encoding="utf-8")
     assert list_active_boundary_incidents() == []
+
+
+def test_list_active_boundary_incidents_does_not_wait_on_writer_lock(
+    tmp_path: Any, monkeypatch: Any
+) -> None:
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / "sase-home"))
+    ledger_mod._invalidate_ledger_cache()
+    _write_active_ledger(
+        [{"incident_id": "q", "state": "reserved", "trigger": "question"}]
+    )
+    held = threading.Event()
+    release = threading.Event()
+
+    def _hold_lock() -> None:
+        with file_lock(ledger_mod._lock_path()):
+            held.set()
+            release.wait(timeout=5)
+
+    holder = threading.Thread(target=_hold_lock)
+    holder.start()
+    assert held.wait(timeout=2)
+    started = time.monotonic()
+    active = list_active_boundary_incidents()
+    elapsed = time.monotonic() - started
+    release.set()
+    holder.join(timeout=2)
+    assert elapsed < 0.5
+    assert [item["incident_id"] for item in active] == ["q"]
+
+
+def test_list_active_boundary_incidents_caches_by_mtime_and_size(
+    tmp_path: Any, monkeypatch: Any
+) -> None:
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / "sase-home"))
+    ledger_mod._invalidate_ledger_cache()
+    reads = {"count": 0}
+    original = ledger_mod._read_ledger_unlocked
+
+    def _counted() -> dict[str, Any]:
+        reads["count"] += 1
+        return original()
+
+    monkeypatch.setattr(ledger_mod, "_read_ledger_unlocked", _counted)
+    _write_active_ledger(
+        [{"incident_id": "q", "state": "reserved", "trigger": "question"}]
+    )
+    assert [item["incident_id"] for item in list_active_boundary_incidents()] == ["q"]
+    first_reads = reads["count"]
+    assert first_reads >= 1
+    assert [item["incident_id"] for item in list_active_boundary_incidents()] == ["q"]
+    assert reads["count"] == first_reads
+    _write_active_ledger(
+        [
+            {"incident_id": "q", "state": "reserved", "trigger": "question"},
+            {"incident_id": "v", "state": "launched", "trigger": "voluntary"},
+        ]
+    )
+    assert [item["incident_id"] for item in list_active_boundary_incidents()] == [
+        "q",
+        "v",
+    ]
+    assert reads["count"] > first_reads
 
 
 def test_cancel_incident_applies_cancel_when_live(monkeypatch: Any) -> None:

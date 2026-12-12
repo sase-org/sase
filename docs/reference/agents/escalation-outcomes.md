@@ -35,8 +35,26 @@ not. A missing median means no such incident in the window has both timestamps.
 The report is a policy review signal. Revisit the escalation policy if roughly 70% or
 more of resolved successor turns forward the boundary to a human after a month of data.
 
+## How outcomes land
+
+A failed, stopped, or cancelled successor republishes the withheld question or plan gate
+**exactly once**. Replay protection records a later duplicate launch instead of opening
+a second gate. The published gate uses a deterministic identity derived from the
+incident id.
+
+Chop reconciles reserved incidents whose successor never launched (lost) and chained
+incidents that share an episode, so a reserved row cannot sit forever with no owner.
+
+A **strand** outcome is read from the leaf bead's live state (`open`, `in_progress`,
+`closed`), not from a second stored verdict on the incident.
+
+A **voluntary** escalation (`sase_escalate` / `sase agent escalate`) may carry withheld
+questions, a withheld plan, or no payload. The Agents tab Enter target follows that
+shape: `View withheld questions`, `View withheld plan`, or `View escalation`.
+
 ## Related
 
 - [Agent commands](../cli/agent.md) — Look up the `sase agent` command tree.
 - [Agent sessions](agent-sessions.md) — Look up sequential agent sessions and their
   shared history.
+- [Agents tab](../tui/agents-tab.md) — Look up the escalation chip and Enter targets.

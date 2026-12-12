@@ -150,7 +150,7 @@ def _session_from_name(name: str | None) -> str | None:
         if separator not in name:
             continue
         base, suffix = name.rsplit(separator, 1)
-        if base and suffix in {"code", "plan", "mon", "gate"}:
+        if base and suffix in {"code", "plan", "mon", "gate", "esc"}:
             return base
     return None
 
@@ -214,7 +214,7 @@ def _role_from_name(name: str | None) -> str | None:
         if separator not in name:
             continue
         suffix = name.rsplit(separator, 1)[1]
-        if suffix in {"code", "plan", "mon", "gate"}:
+        if suffix in {"code", "plan", "mon", "gate", "esc"}:
             return suffix
     return None
 

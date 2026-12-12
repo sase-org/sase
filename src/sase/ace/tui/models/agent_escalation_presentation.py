@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 ESCALATION_CHIP_GLYPH = "⇧"
 ESCALATION_CHIP_STYLE = "bold #FFAF00"
 _LIVE_STATES = frozenset({"reserved", "launched"})
-_BOUNDARY_TRIGGERS = frozenset({"question", "tale_plan", "epic_plan"})
+_BOUNDARY_TRIGGERS = frozenset({"question", "tale_plan", "epic_plan", "voluntary"})
 
 
 def _lineage_mapping(raw: object) -> dict[str, str] | None:
@@ -121,13 +121,40 @@ def withheld_boundary_header(incident: Mapping[str, Any]) -> Text:
         header.append("\n")
         header.append(f"Plan ({plan['tier']}): {plan['path']}")
         return header
+    reason = None
+    if isinstance(payload, Mapping):
+        raw_reason = payload.get("reason")
+        if isinstance(raw_reason, str) and raw_reason.strip():
+            reason = raw_reason.strip()
     header.append("\n")
-    header.append("Withheld boundary is unavailable", style="dim")
+    if reason is not None:
+        header.append(reason, style="dim")
+    elif trigger == "voluntary":
+        header.append("No withheld payload", style="dim")
+    else:
+        header.append("Withheld boundary is unavailable", style="dim")
     return header
 
 
+def withheld_enter_label(incident: Mapping[str, Any]) -> str:
+    """Return the Agents-tab Enter label for a live withheld-boundary row."""
+    trigger = str(incident.get("trigger") or "")
+    payload = incident.get("payload")
+    if trigger == "question" or (
+        trigger == "voluntary" and _questions_from_payload(payload)
+    ):
+        return "View withheld questions"
+    if trigger in {"tale_plan", "epic_plan"} or (
+        trigger == "voluntary" and _plan_from_payload(payload)
+    ):
+        return "View withheld plan"
+    if trigger == "voluntary":
+        return "View escalation"
+    return "View withheld plan"
+
+
 def live_boundary_incident(incident: object) -> dict[str, Any] | None:
-    """Return *incident* when it is a live question or plan incident."""
+    """Return *incident* when it is a live question, plan, or voluntary incident."""
     if not isinstance(incident, Mapping):
         return None
     if incident.get("state") not in _LIVE_STATES:
@@ -138,7 +165,7 @@ def live_boundary_incident(incident: object) -> dict[str, Any] | None:
 
 
 def apply_escalation_ledger_presentation(agents: Iterable[Agent]) -> None:
-    """Attach live question/plan incidents from one ledger read.
+    """Attach live question, plan, or voluntary incidents from one ledger read.
 
     Call from the artifact-loader worker. Viewing the resulting fields
     never launches or mutates anything.
@@ -240,4 +267,5 @@ __all__ = [
     "escalation_chip_text",
     "live_boundary_incident",
     "withheld_boundary_header",
+    "withheld_enter_label",
 ]

@@ -80,6 +80,10 @@ A `--mon` suffix (and `--mon-0`, `--mon-1`, … for later members in the same se
 a **monitor turn**: a session member whose work is one supervised OS command instead of
 an LLM turn, created by `sase monitor start`. See [Monitors](../automation/monitors.md).
 
+A `--esc` suffix (then `--esc-0`, `--esc-1`, …) is an **escalation successor**: the
+session member launched to handle a below-floor question, plan, strand, or voluntary
+escalation. It is a canonical plan-chain suffix, like `--mon` and `--gate`.
+
 A `--gate` suffix (then `--gate-0`, `--gate-1`, …) is a **gate turn**: a named, non-LLM
 session member that owns a durable user decision. The asking agent ends its turn, the
 pending gate occupies no runner slot and contributes no accumulated session or clan

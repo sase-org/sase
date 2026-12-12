@@ -226,6 +226,8 @@ What counts as a target depends on the selected row:
   `Act on <member>` chooser are the member's. Any other clan, or a lone stopped member
   with no target, toasts `Select an agent inside this clan`. Monitors and named procs
   have no targets, and a grouping banner ignores `Enter`.
+- An **escalated row** opens the withheld-boundary panel for a question, plan, or
+  voluntary incident.
 
 With no target, `Enter` toasts `No pending gate or Patch for this agent`. `Enter` works
 from the first frame: if the notification inbox has not been polled yet, sase's TUI
@@ -591,11 +593,9 @@ live TUI capture running:
 sase repro capture agents-tab --output /tmp/sase-agents-tab-capture --commit-safe --json
 ```
 
-Out-of-band capture is labeled `capture_mode=out_of_band` because it loads the current
-filesystem state and cannot reconstruct transient refreshes that already passed through
-the running TUI. The replay harness is scoped to the known Agents-tab
-disappearance/reappearance and duplicate-parent bug class; it is not a general proof for
-arbitrary rendering races.
+Out-of-band capture (`capture_mode=out_of_band`) loads current filesystem state and
+cannot reconstruct transient refreshes. The replay harness covers the known
+disappearance/reappearance and duplicate-parent class, not arbitrary rendering races.
 
 For continuous diagnosis, press `,T` on the Agents tab to enable invariant checks after
 each load/apply cycle. On the first violation in a burst, sase's TUI auto-captures one
@@ -605,6 +605,7 @@ not write a new bundle every refresh while the same violation remains active.
 ## Related
 
 - [TUI hub](index.md) — all Agents tab reference pages.
+- [Escalation outcomes](../agents/escalation-outcomes.md) — chip, Enter targets.
 - [Agents tab search and modes](agents-tab-modes.md) — search and key modes.
 - [Agents tab panels](agents-tab-panels.md) — clan, session, and tribe panels.
 - [TUI keymaps](keymaps.md) — generated keymap defaults.

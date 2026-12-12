@@ -134,6 +134,18 @@ def test_agent_live_query_entry_projects_every_live_derived_field() -> None:
     assert cache.calls == [agent.identity]
 
 
+def test_agent_live_query_infers_esc_session_and_role() -> None:
+    agent = _agent(
+        agent_name="lane-a--esc",
+        agent_session=None,
+        agent_session_role=None,
+        role_suffix=None,
+    )
+    entry = agent_live_query_entry(agent, now=_NOW)
+    assert "lane-a" in entry["fields"]["session"]
+    assert "esc" in entry["fields"]["role"]
+
+
 def test_agent_live_query_entry_projects_remote_machine_alias_and_hostnames() -> None:
     agent = _agent(
         agent_name="remote-run",

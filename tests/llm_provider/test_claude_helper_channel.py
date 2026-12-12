@@ -73,6 +73,7 @@ def test_helper_template_marker_and_size() -> None:
     text = path.read_text(encoding="utf-8")
     assert text.splitlines()[0] == HELPER_TEMPLATE_FIRST_LINE
     assert len(text.encode("utf-8")) <= 2048
+    assert "`sase_escalate`" in text
 
 
 def test_helper_settings_json_names_guard_path() -> None:

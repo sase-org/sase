@@ -41,6 +41,7 @@ badges instead of verbose text:
 | `▰N`  | Occupancy mark: this Running-bucket row is charged N capacity units right now (`▰1` for the default claim, `▰0` for an explicit zero-weight claim)                                                                                                                                                                    |
 | `▱`   | Running-bucket row holding nothing (a serial rider, an unstarted row, or a pending human)                                                                                                                                                                                                                            |
 | `▱?`  | Occupancy unknown (no accounting entry, invalid weight, missing process evidence, or accounting unavailable — never spare capacity)                                                                                                                                                                                   |
+| `⇧`   | Escalation chip: `⇧ ESCALATED → <rung>` on a successor that inherited lineage or a launched incident. Amber `#FFAF00`. Compact and full Agents-tab loaders both paint it. |
 
 ## Stranded work
 

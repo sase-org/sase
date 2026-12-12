@@ -325,6 +325,10 @@ class AgentMetaWire:
     # when absent. Synthesized from `batch_predecessor_context` when the
     # explicit record is missing.
     bare_wait: BareWaitWire | None = None
+    # Escalation ancestry (`agent_meta.escalation_lineage`). Trailing
+    # additive field; omitted when absent so existing payloads stay
+    # byte-stable and no schema bump is needed.
+    escalation_lineage: dict[str, Any] | None = None
 
     @property
     def agent_session_shell(self) -> AgentSessionTurnWire | None:

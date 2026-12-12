@@ -174,6 +174,7 @@ class AgentArtifactListMetaWire:
     finalizer_status: FinalizerStatusSummaryWire | None = None
     auto_restart: dict[str, Any] | None = None
     agent_session_turn: AgentSessionTurnWire | None = None
+    escalation_lineage: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)

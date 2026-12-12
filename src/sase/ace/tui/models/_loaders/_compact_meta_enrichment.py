@@ -616,4 +616,8 @@ def enrich_agent_from_compact_meta(
 
     apply_provenance_to_agent(agent, meta.auto_restart)
 
+    from ..agent_escalation_presentation import apply_lineage_from_meta
+
+    apply_lineage_from_meta(agent, {"escalation_lineage": meta.escalation_lineage})
+
     agent.refresh_raw_presented_agent_name()

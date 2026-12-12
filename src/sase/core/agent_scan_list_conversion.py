@@ -156,6 +156,8 @@ def _meta_from_dict(data: Mapping[str, Any]) -> AgentArtifactListMetaWire:
     kwargs["auto_restart"] = (
         dict(auto_restart) if isinstance(auto_restart, dict) else None
     )
+    lineage = payload.get("escalation_lineage")
+    kwargs["escalation_lineage"] = dict(lineage) if isinstance(lineage, dict) else None
     kwargs["finalizer_status"] = finalizer_status_from_mapping(
         payload.get("finalizer_status")
     )

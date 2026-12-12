@@ -88,6 +88,34 @@ def test_enter_on_escalated_agent_opens_withheld_panel(
     assert opened == [agent]
 
 
+def test_enter_on_voluntary_escalation_labels_payload() -> None:
+    agent = make_agent(name="esc-agent", raw_suffix="20260918010101")
+    agent.escalation_incident = {
+        "incident_id": "inc-v",
+        "state": "launched",
+        "trigger": "voluntary",
+        "to_rung": "@xlarge",
+        "payload": {},
+    }
+    app = _EnterApp(agents=[agent])
+    [target] = app._agent_enter_resolution(agent).targets
+    assert target.kind == "escalation"
+    assert target.label == "View escalation"
+
+    agent.escalation_incident["payload"] = {
+        "questions_json": [{"question": "Ship it?"}]
+    }
+    [questions] = app._agent_enter_resolution(agent).targets
+    assert questions.label == "View withheld questions"
+
+    agent.escalation_incident["payload"] = {
+        "plan_path": "/tmp/plan.md",
+        "plan_tier": "tale",
+    }
+    [plan] = app._agent_enter_resolution(agent).targets
+    assert plan.label == "View withheld plan"
+
+
 def test_enter_on_hijacked_agent_wins_over_escalation() -> None:
     agent = make_agent(
         name="held-agent", status="HIJACKED", raw_suffix="20260918010101"
