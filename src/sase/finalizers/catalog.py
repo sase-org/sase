@@ -142,6 +142,7 @@ def _entry_for(
 ) -> _FinalizerCatalogEntry:
     is_required = instance.instance_id in required
     is_default = instance.instance_id in defaults
+    declared_by = _declared_by(instance.provenance)
     return _FinalizerCatalogEntry(
         value=instance.instance_id,
         provider_ref=instance.provider_ref,
@@ -154,7 +155,7 @@ def _entry_for(
             required=is_required,
             is_default=is_default,
         ),
-        provenance_id=_provenance_id(instance.provenance),
+        provenance_id=None if declared_by is None else declared_by.provenance_id,
     )
 
 
@@ -178,21 +179,19 @@ def _entry_documentation(
     attempts = instance.max_attempts
     noun = "attempt" if attempts == 1 else "attempts"
     sections.append(f"Retry policy: {attempts} {noun}")
-    provenance = _provenance_id(instance.provenance)
-    if provenance:
-        sections.append(f"Configured from `{provenance}`.")
+    declared_by = _declared_by(instance.provenance)
+    if declared_by is not None and declared_by.location:
+        sections.append(f"Configured from `{declared_by.location}`.")
     return "\n\n".join(sections)
 
 
-def _provenance_id(
+def _declared_by(
     provenance: Mapping[str, FinalizerFieldProvenance] | object,
-) -> str | None:
+) -> FinalizerFieldProvenance | None:
     if not isinstance(provenance, Mapping):
         return None
     item = provenance.get("use")
-    if not isinstance(item, FinalizerFieldProvenance):
-        return None
-    return item.layer if item.path is None else f"{item.layer}:{item.path}"
+    return item if isinstance(item, FinalizerFieldProvenance) else None
 
 
 __all__ = [

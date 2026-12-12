@@ -348,9 +348,11 @@ or malformed compatibility metadata never hide ordinary agent rows.
 Unknown request fields are ignored. It returns the effective configured finalizer
 instances in policy order (required, remaining defaults, then optional, each group
 alphabetically) with `value`, `provider_ref`, `required`/`default` flags, `after`,
-`max_attempts`, `documentation`, and `provenance_id`. Malformed finalizer configuration
-returns `status: error` with an empty `entries` list instead of invented rows, and the
-builder never loads provider code.
+`max_attempts`, `documentation`, and `provenance_id`. `provenance_id` is
+`<layer>:<config path>`, or `<layer>:sha256:<digest>` when that exceeds 160 bytes;
+`documentation` always names the full path. Malformed finalizer configuration returns
+`status: error` with an empty `entries` list instead of invented rows, and the builder
+never loads provider code.
 
 `vcs-repo-catalog` requires a `workflow` and `namespace`, then asks that workflow's
 registered workspace provider for repositories. The response reports `status`,

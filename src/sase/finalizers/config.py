@@ -8,7 +8,7 @@ import re
 from typing import Any
 
 from sase.config.core import ConfigLayer, load_config_layers
-from sase.core.finalizer_facade import finalizer_json_digest
+from sase.core.finalizer_facade import finalizer_json_digest, finalizer_provenance_id
 from sase.core.finalizer_wire import (
     FINALIZER_WIRE_SCHEMA_VERSION,
     FinalizerInstancePolicyWire,
@@ -46,6 +46,16 @@ class FinalizerFieldProvenance:
     layer: str
     path: str | None
 
+    @property
+    def location(self) -> str:
+        """Full ``<layer>:<path>`` text for people, however long it is."""
+        return self.layer if self.path is None else f"{self.layer}:{self.path}"
+
+    @property
+    def provenance_id(self) -> str:
+        """Bounded id for finalizer wires; equals ``location`` when that fits."""
+        return finalizer_provenance_id(self.layer, self.path)
+
 
 @dataclass(frozen=True)
 class ConfiguredFinalizerInstance:
@@ -60,6 +70,7 @@ class ConfiguredFinalizerInstance:
     provenance: Mapping[str, FinalizerFieldProvenance] = field(default_factory=dict)
 
     def to_wire(self) -> FinalizerInstanceSpecWire:
+        declared_by = self.provenance.get("use")
         return FinalizerInstanceSpecWire(
             schema_version=FINALIZER_WIRE_SCHEMA_VERSION,
             instance_id=self.instance_id,
@@ -70,7 +81,7 @@ class ConfiguredFinalizerInstance:
                 refusal=self.refusal,
             ),
             config_digest=finalizer_json_digest(dict(self.config)),
-            provenance_id=_primary_provenance_id(self.provenance),
+            provenance_id=None if declared_by is None else declared_by.provenance_id,
         )
 
 
@@ -439,15 +450,6 @@ def _type_error(
         layer=layer.name,
         path=path,
     )
-
-
-def _primary_provenance_id(
-    provenance: Mapping[str, FinalizerFieldProvenance],
-) -> str | None:
-    item = provenance.get("use")
-    if item is None:
-        return None
-    return item.layer if item.path is None else f"{item.layer}:{item.path}"
 
 
 @dataclass

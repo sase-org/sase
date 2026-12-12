@@ -301,11 +301,20 @@ def _sealed_config_snapshot(
             ("provenance_id", entry.provenance_id, wire.provenance_id),
         ):
             if sealed_value != snapshot_value:
-                raise FinalizerPlanIntegrityError(
+                message = (
                     f"sealed config for {entry.instance_id!r} does not match the "
                     f"authenticated plan: {field_name} sealed={sealed_value!r} "
                     f"snapshot={snapshot_value!r}"
                 )
+                declared_by = instance.provenance.get("use")
+                if (
+                    field_name == "provenance_id"
+                    and declared_by is not None
+                    and declared_by.location != snapshot_value
+                ):
+                    # The id of a long path is a digest, so name the path too.
+                    message = f"{message} ({declared_by.location})"
+                raise FinalizerPlanIntegrityError(message)
     return snapshot_config
 
 

@@ -152,6 +152,17 @@ def finalizer_json_digest(value: Any) -> str:
     return str(binding(value))
 
 
+def finalizer_provenance_id(layer: str, path: str | None) -> str:
+    """Return the bounded id of the config layer that declared a finalizer.
+
+    The id is ``<layer>:<path>`` when that fits the protocol limit, otherwise the
+    layer plus a digest. Show people the layer and path, not this id.
+    """
+
+    binding = require_rust_binding("finalizer_provenance_id")
+    return str(binding(layer, path))
+
+
 def validate_finalizer_handoff(
     handoff: FinalizerHandoffWire | dict[str, Any],
 ) -> None:
@@ -239,6 +250,7 @@ __all__ = [
     "finalizer_instance_spec_digest",
     "finalizer_json_digest",
     "finalizer_plan_digest",
+    "finalizer_provenance_id",
     "finalizer_provider_spec_digest",
     "finalizer_wire_schema_version",
     "resolve_finalizer_plan",

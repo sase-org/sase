@@ -306,6 +306,7 @@ def test_validate_sase_core_rs_requires_finalizer_bindings() -> None:
         "validate_finalizer_context",
         "validate_finalizer_submission",
         "finalizer_json_digest",
+        "finalizer_provenance_id",
         "aggregate_finalizer_outcomes",
     }
 
