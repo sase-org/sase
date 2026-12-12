@@ -1,11 +1,11 @@
-"""External wait resolution and unit dispatch for launch admission."""
+"""Wait resolution and unit dispatch for launch admission."""
 
 from __future__ import annotations
 
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from sase.agent.launch_types import AgentLaunchResult
 from sase.core.agent_launch_facade import agent_unit_dispatch_prompt
@@ -17,6 +17,10 @@ from sase.core.agent_launch_wire import (
     WaitTargetWire,
     agent_launch_wire_to_json_dict,
 )
+
+if TYPE_CHECKING:
+    from sase.agent.launch_producer_settlement import AgentSettlement
+    from sase.procs.models import Proc
 
 DispatchResultWithExtra = tuple[
     bool, str | None, str | None, list[AgentLaunchResult], dict[str, Any]
@@ -54,29 +58,37 @@ class WaitResolver(Protocol):
         now: float,
         waiting_since: Mapping[str, float],
     ) -> list[dict[str, Any]]:
-        """Return wait facts for non-logical targets."""
+        """Return wait facts for external targets and launched producers."""
 
 
-def resolve_external_wait_facts(
+def resolve_wait_facts(
     plan: LaunchPlanWire,
     states: dict[str, dict[str, Any]],
     *,
     now: float,
     waiting_since: Mapping[str, float],
 ) -> list[dict[str, Any]]:
-    """Resolve agent, proc, bead, and time waits without taking resources."""
+    """Resolve every wait that needs more than the journal, taking no resources.
 
-    del states
+    A wait on another unit of *plan* needs a fact only while its producer is
+    launched on this machine: the journal says it started, and only the agent
+    or proc record says it settled. The Rust planner owns every other phase.
+    """
+
     facts: list[dict[str, Any]] = []
     seen: set[str] = set()
     for unit in plan.units:
         started = float(waiting_since.get(unit.logical_id, now))
+        still_waiting = (states.get(unit.logical_id) or {}).get("phase") == "waiting"
         for wait in unit.waits:
             key = f"{wait.kind}:{wait.logical_id or wait.name or wait.identifier or wait.bead_id or wait.value}"
-            if wait.kind == "logical" or key in seen:
+            if key in seen or (wait.kind == "logical" and not still_waiting):
                 continue
             seen.add(key)
-            fact = _resolve_one_wait(wait, plan, now=now, started=started)
+            if wait.kind == "logical":
+                fact = _resolve_launched_producer(wait, plan, states)
+            else:
+                fact = _resolve_one_wait(wait, plan, now=now, started=started)
             if fact is not None:
                 facts.append(fact)
     return facts
@@ -403,6 +415,31 @@ def stop_proc_identity(identity: str) -> None:
         return
 
 
+def _resolve_launched_producer(
+    wait: WaitTargetWire,
+    plan: LaunchPlanWire,
+    states: Mapping[str, Mapping[str, Any]],
+) -> dict[str, Any] | None:
+    """Resolve a same-plan wait from its launched producer's own record."""
+
+    producer = next(
+        (unit for unit in plan.units if unit.logical_id == wait.logical_id), None
+    )
+    state = states.get(wait.logical_id or "") or {}
+    if producer is None or state.get("phase") != "launched":
+        return None
+    target = agent_launch_wire_to_json_dict(wait)
+    if isinstance(producer.payload, ProcUnitWire):
+        return _resolve_launched_proc(str(state.get("identity") or ""), target)
+    if producer.payload.dispatch_target:
+        # No local record says when an agent on another machine settles, so the
+        # planner resolves these at launch.
+        return None
+    from sase.agent.launch_producer_settlement import launched_agent_settlement
+
+    return _agent_wait_fact(launched_agent_settlement(state), target)
+
+
 def _resolve_one_wait(
     wait: WaitTargetWire,
     plan: LaunchPlanWire,
@@ -460,44 +497,63 @@ def _resolve_time_wait(
 
 
 def _resolve_agent_wait(name: str, target: dict[str, Any]) -> dict[str, Any]:
-    from sase.agent.names import find_named_agent
-    from sase.core.dismissed_agent_completion import (
-        FAILURE_OUTCOMES,
-        KNOWN_DONE_OUTCOMES,
-        WAIT_SUCCESS_OUTCOMES,
-    )
+    from sase.agent.launch_producer_settlement import named_agent_settlement
 
-    agent = find_named_agent(name)
-    if agent is None or not agent.is_done:
+    return _agent_wait_fact(named_agent_settlement(name), target)
+
+
+def _agent_wait_fact(
+    settlement: AgentSettlement | None, target: dict[str, Any]
+) -> dict[str, Any]:
+    if settlement is None:
         return {"target": target, "resolved": False}
-    outcome = agent.outcome if agent.outcome in KNOWN_DONE_OUTCOMES else "failed"
-    launch_outcome = "launched" if outcome in WAIT_SUCCESS_OUTCOMES else "launch_error"
-    if outcome in FAILURE_OUTCOMES:
-        launch_outcome = "launch_error"
     return {
         "target": target,
         "resolved": True,
-        "outcome": launch_outcome,
-        "identity": agent.name,
-        "message": outcome,
+        "outcome": "launched" if settlement.succeeded else "launch_error",
+        "identity": settlement.identity,
+        "message": settlement.outcome,
     }
 
 
 def _resolve_proc_wait(identifier: str, target: dict[str, Any]) -> dict[str, Any]:
-    from sase.procs.models import TERMINAL_PROC_STATUSES
     from sase.procs.store import get_proc, read_procs
 
     proc = get_proc(identifier)
     if proc is None:
         matches = read_procs(shell_name=identifier)
         proc = matches[0] if matches else None
-    if proc is None or proc.status not in TERMINAL_PROC_STATUSES:
-        return {"target": target, "resolved": False}
-    outcome = "launched" if proc.status == "success" else "launch_error"
+    return _proc_wait_fact(proc, target)
+
+
+def _resolve_launched_proc(proc_id: str, target: dict[str, Any]) -> dict[str, Any]:
+    """Resolve a wait on a proc this plan launched, known by its exact id."""
+
+    from sase.procs.store import get_proc
+
+    proc = get_proc(proc_id)
+    if proc is not None:
+        return _proc_wait_fact(proc, target)
+    # The row was reserved before the launch was journaled, and retention drops
+    # only terminal rows, so this proc finished and took its status with it.
     return {
         "target": target,
         "resolved": True,
-        "outcome": outcome,
+        "outcome": "launch_error",
+        "identity": proc_id,
+        "message": "proc finished, but its record is no longer retained",
+    }
+
+
+def _proc_wait_fact(proc: Proc | None, target: dict[str, Any]) -> dict[str, Any]:
+    from sase.procs.models import TERMINAL_PROC_STATUSES
+
+    if proc is None or proc.status not in TERMINAL_PROC_STATUSES:
+        return {"target": target, "resolved": False}
+    return {
+        "target": target,
+        "resolved": True,
+        "outcome": "launched" if proc.status == "success" else "launch_error",
         "identity": proc.proc_id,
         "message": proc.status,
     }

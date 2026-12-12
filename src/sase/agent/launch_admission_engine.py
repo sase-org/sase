@@ -18,7 +18,7 @@ from sase.agent.launch_admission_runtime import (
     call_proc_dispatcher,
     dispatch_agent_unit,
     dispatch_proc_unit,
-    resolve_external_wait_facts,
+    resolve_wait_facts,
     stop_proc_identity,
 )
 from sase.agent.launch_admission_engine_conditions import AdmissionConditionMixin
@@ -35,6 +35,10 @@ from sase.agent.launch_hold import (
     reanchor_dispatched_agent_hold,
     release_unit_hold_if_terminal,
 )
+from sase.agent.launch_producer_settlement import (
+    PRODUCER_EVIDENCE_KEYS,
+    launched_agent_evidence,
+)
 from sase.agent.launch_admission_request_data import (
     request_project_file,
     request_safe_inputs,
@@ -48,6 +52,7 @@ from sase.agent.proc_capacity_admission import (
     proc_requires_capacity_admission,
 )
 from sase.agent.launch_admission_store import (
+    MAX_IDLE_POLL_SECONDS,
     POLL_SECONDS,
     RECEIPT_FILENAME,
     UNITS_DIRNAME,
@@ -115,6 +120,7 @@ class AdmissionEngine(AdmissionConditionMixin):
 
         self.admission_dir.mkdir(parents=True, exist_ok=True)
         self._next_seq = next_journal_seq(self.admission_dir)
+        idle_seconds = self.poll_seconds
         while True:
             if self.cancelled():
                 return self._progress(complete=self._cancel_open_units())
@@ -133,8 +139,14 @@ class AdmissionEngine(AdmissionConditionMixin):
                 progress = self._progress(complete=all_terminal(self.plan, states))
                 if progress.complete or until_blocked:
                     return progress
-                self.sleep(self.poll_seconds)
+                # A wait can last as long as the work it waits for, so an idle
+                # coordinator backs off instead of polling the stores flat out.
+                self.sleep(idle_seconds)
+                idle_seconds = max(
+                    self.poll_seconds, min(idle_seconds * 2, MAX_IDLE_POLL_SECONDS)
+                )
                 continue
+            idle_seconds = self.poll_seconds
             for action in actions:
                 if self.cancelled():
                     return self._progress(complete=self._cancel_open_units())
@@ -181,6 +193,7 @@ class AdmissionEngine(AdmissionConditionMixin):
                 "locator",
                 "receipt_state",
                 "uncertain",
+                *PRODUCER_EVIDENCE_KEYS,
             ):
                 value = receipt.get(key)
                 if value is not None:
@@ -188,7 +201,7 @@ class AdmissionEngine(AdmissionConditionMixin):
         return states
 
     def _wait_facts(self, states: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
-        resolver = self.wait_resolver or resolve_external_wait_facts
+        resolver = self.wait_resolver or resolve_wait_facts
         return resolver(
             self.plan,
             states,
@@ -280,6 +293,7 @@ class AdmissionEngine(AdmissionConditionMixin):
                     identity=identity or logical_id,
                     unit=unit,
                     extra=extra,
+                    producer=launched_agent_evidence(spawned),
                 )
                 self._journal(
                     logical_id,

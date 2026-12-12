@@ -18,6 +18,7 @@ from sase.core.agent_launch_wire import (
     WaitTargetWire,
     agent_launch_wire_to_json_dict,
 )
+from tests._launch_admission_helpers import add_agent_record
 from tests._launch_condition_workspace_helpers import (
     _code,
     _git,
@@ -103,6 +104,7 @@ def test_condition_lease_starts_only_after_logical_wait_resolves(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     pytest.importorskip("sase_core_rs")
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
     checkout = tmp_path / "checkout"
     checkout.mkdir()
     events: list[str] = []
@@ -165,18 +167,23 @@ def test_condition_lease_starts_only_after_logical_wait_resolves(
         events.append(f"dispatch:{unit.logical_id}")
         return True, unit.logical_id, None, []
 
-    progress = dispatch_typed_launch_request(
-        response_dir,
-        {
-            "request_id": "req-waited-condition",
-            "typed_plan": agent_launch_wire_to_json_dict(launch_plan),
-            "dispatch": {"cwd": str(tmp_path), "prompt": "Do work"},
-        },
-        spawn_coordinator=False,
-        agent_dispatcher=dispatcher,
-    )
+    def run() -> Any:
+        return dispatch_typed_launch_request(
+            response_dir,
+            {
+                "request_id": "req-waited-condition",
+                "typed_plan": agent_launch_wire_to_json_dict(launch_plan),
+                "dispatch": {"cwd": str(tmp_path), "prompt": "Do work"},
+            },
+            spawn_coordinator=False,
+            agent_dispatcher=dispatcher,
+        )
 
-    assert progress.admission_complete
+    assert not run().admission_complete
+    assert events == ["dispatch:unit-1"]
+
+    add_agent_record("unit-1", outcome="completed")
+    assert run().admission_complete
     assert events == [
         "dispatch:unit-1",
         "lease:unit-2",

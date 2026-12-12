@@ -1,0 +1,255 @@
+"""Decide when an agent that a launch unit waits on has settled.
+
+``find_named_agent`` answers for one turn. An agent session keeps running after
+a turn ends (a planner hands off to a gate and a coder, an agent to a monitor),
+so a wait on the agent has to look at the whole session before it resolves.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from sase.core.dismissed_agent_completion import (
+    FAILURE_OUTCOME,
+    KNOWN_DONE_OUTCOMES,
+    SUCCESS_OUTCOME,
+    WAIT_SUCCESS_OUTCOMES,
+)
+from sase.core.index_lookup_errors import IndexLookupUnavailable
+
+if TYPE_CHECKING:
+    from sase.agent.launch_types import AgentLaunchResult
+    from sase.core.wait_dependency_resolution._types import AgentSessionCandidate
+
+#: Receipt keys written by :func:`launched_agent_evidence`.
+PRODUCER_EVIDENCE_KEYS = ("artifacts_dir", "process_identity")
+
+PID_IDENTITY_PREFIX = "pid:"
+
+
+@dataclass(frozen=True)
+class AgentSettlement:
+    """The terminal result of an agent that will not run again."""
+
+    identity: str
+    succeeded: bool
+    outcome: str
+
+
+def launched_agent_evidence(
+    spawned: Iterable[AgentLaunchResult],
+) -> dict[str, str]:
+    """Return durable evidence that identifies a just-spawned local agent.
+
+    The artifacts directory tells this launch from an older agent with the same
+    name, and the process identity tells its PID from a later reuse.
+    """
+    from sase.core.process_identity import process_identity_token
+
+    first = next(iter(spawned), None)
+    if first is None:
+        return {}
+    pid = int(getattr(first, "pid", 0) or 0)
+    evidence = {
+        "artifacts_dir": str(getattr(first, "artifacts_dir", "") or ""),
+        "process_identity": process_identity_token(pid) if pid > 0 else "",
+    }
+    return {key: value for key, value in evidence.items() if value}
+
+
+def launched_agent_settlement(
+    producer: Mapping[str, Any],
+) -> AgentSettlement | None:
+    """Return how a launched local producer settled, or ``None`` while it runs.
+
+    *producer* is the unit's admission state. An agent launched without a name
+    is recorded as ``pid:<n>``: its runner may name itself later, and if it
+    exits without recording a result the wait resolves as a failure.
+    """
+    identity = str(producer.get("identity") or "")
+    raw_dir = producer.get("artifacts_dir")
+    launched_dir = Path(raw_dir) if isinstance(raw_dir, str) and raw_dir else None
+    if not identity.startswith(PID_IDENTITY_PREFIX):
+        return named_agent_settlement(identity, launched_dir=launched_dir)
+
+    name = _recorded_agent_name(launched_dir)
+    if name is not None:
+        settlement = named_agent_settlement(name, launched_dir=launched_dir)
+        if settlement is not None:
+            return settlement
+    if _producer_process_alive(identity, producer.get("process_identity")):
+        return None
+    # Read the marker only after the process is gone, so a runner that finished
+    # during this check is not mistaken for one that crashed.
+    outcome = _done_outcome(launched_dir)
+    if outcome is None:
+        return AgentSettlement(identity, False, "agent exited without a result")
+    if name is not None:
+        # The name lookup owns the answer; its session may still be running.
+        return None
+    return AgentSettlement(identity, outcome in WAIT_SUCCESS_OUTCOMES, outcome)
+
+
+def named_agent_settlement(
+    name: str, *, launched_dir: Path | None = None
+) -> AgentSettlement | None:
+    """Return how the agent *name* settled, or ``None`` while it may still run.
+
+    Pass *launched_dir* when waiting on one particular launch: until its runner
+    publishes metadata, the lookup can still find an older agent of that name.
+    """
+    from sase.agent.names import find_named_agent
+
+    try:
+        agent = find_named_agent(name)
+        if agent is None or not agent.is_done:
+            return None
+        if (
+            launched_dir is not None
+            and Path(agent.artifacts_dir).name < launched_dir.name
+        ):
+            return None
+        session = _agent_session_candidate(name)
+    except IndexLookupUnavailable:
+        # A busy or rebuilding index proves nothing; the next poll asks again.
+        return None
+    outcome = agent.outcome or FAILURE_OUTCOME
+    if outcome not in KNOWN_DONE_OUTCOMES:
+        outcome = FAILURE_OUTCOME
+    succeeded = outcome in WAIT_SUCCESS_OUTCOMES
+    if session is not None:
+        if not session.is_settled:
+            return None
+        if session.is_resolved != succeeded:
+            # The newest turn does not speak for the session: a monitor or gate
+            # turn records only its kind, and an earlier turn can be the failure.
+            succeeded = session.is_resolved
+            outcome = SUCCESS_OUTCOME if succeeded else FAILURE_OUTCOME
+    return AgentSettlement(agent.name, succeeded, outcome)
+
+
+def _agent_session_candidate(name: str) -> AgentSessionCandidate | None:
+    """Return the newest generation of session *name*, or ``None``.
+
+    A name that belongs to one turn, or to an agent that never grew a session,
+    has no session of its own.
+    """
+    from sase.core.wait_dependency_resolution import (
+        WaitDependencyIndex,
+        read_json_dict,
+    )
+
+    members = _session_member_dirs(name)
+    if not members:
+        return None
+    turns: list[tuple[Path, dict[str, Any], str]] = []
+    for artifact_dir, project_name in members:
+        meta = read_json_dict(Path(artifact_dir) / "agent_meta.json")
+        if meta is not None:
+            turns.append((Path(artifact_dir), meta, project_name))
+    index = WaitDependencyIndex.empty()
+    index.add_many(turns)
+    roots = [
+        artifact
+        for artifact in index.artifacts_by_dir.values()
+        if not artifact.parent_timestamp
+    ]
+    if not roots:
+        return None
+    root = max(roots, key=lambda artifact: artifact.timestamp)
+    candidate = index.agent_session_candidate_for_root(root)
+    if (
+        candidate is not None
+        and candidate.is_settled
+        and _session_member_dirs(name) != members
+    ):
+        # A successor is created before its predecessor's terminal marker, so
+        # one that appeared while the markers were read continues the session.
+        return replace(candidate, is_resolved=False, is_settled=False)
+    return candidate
+
+
+def _session_member_dirs(name: str) -> tuple[tuple[str, str], ...]:
+    """Return ``(artifact_dir, project_name)`` for each turn of session *name*."""
+    from sase.core.agent_artifact_lookup import lookup_agent_artifacts
+    from sase.core.agent_artifact_lookup_wire import (
+        AgentArtifactLookupQueryWire,
+        AgentArtifactLookupTargetWire,
+    )
+    from sase.core.agent_identity_facade import (
+        current_owner_agent_name_lookup_candidates,
+    )
+    from sase.core.agent_scan_facade import default_agent_artifact_index_path
+    from sase.core.paths import sase_projects_dir
+
+    result = lookup_agent_artifacts(
+        default_agent_artifact_index_path(),
+        sase_projects_dir(),
+        AgentArtifactLookupQueryWire(
+            target=AgentArtifactLookupTargetWire(
+                kind="session",
+                names=current_owner_agent_name_lookup_candidates(name),
+            ),
+        ),
+    )
+    if not result.complete:
+        raise IndexLookupUnavailable(
+            f"agent session lookup is incomplete for {name}",
+            availability=result.availability,
+            source=result.source,
+            diagnostic=result.diagnostic,
+            truncated=result.truncated,
+        )
+    return tuple(sorted((hit.artifact_dir, hit.project_name) for hit in result.hits))
+
+
+def _recorded_agent_name(launched_dir: Path | None) -> str | None:
+    """Return the agent name a runner chose for itself after launch."""
+    if launched_dir is None:
+        return None
+    from sase.core.wait_dependency_resolution import read_json_dict
+    from sase.plan_chain import agent_session_value
+
+    meta = read_json_dict(launched_dir / "agent_meta.json") or {}
+    for value in (agent_session_value(meta), meta.get("name")):
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
+def _done_outcome(launched_dir: Path | None) -> str | None:
+    if launched_dir is None:
+        return None
+    from sase.core.wait_dependency_resolution import read_json_dict
+
+    outcome = (read_json_dict(launched_dir / "done.json") or {}).get("outcome")
+    return outcome if isinstance(outcome, str) and outcome else None
+
+
+def _producer_process_alive(identity: str, recorded_process: object) -> bool:
+    from sase.ace.hooks.processes import is_process_running
+    from sase.core.process_identity import pid_is_thread, process_identity_matches
+
+    try:
+        pid = int(identity.removeprefix(PID_IDENTITY_PREFIX))
+    except ValueError:
+        return False
+    return (
+        pid > 0
+        and is_process_running(pid)
+        and not pid_is_thread(pid)
+        and process_identity_matches(pid, recorded_process)
+    )
+
+
+__all__ = [
+    "PID_IDENTITY_PREFIX",
+    "PRODUCER_EVIDENCE_KEYS",
+    "AgentSettlement",
+    "launched_agent_evidence",
+    "launched_agent_settlement",
+    "named_agent_settlement",
+]

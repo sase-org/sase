@@ -46,6 +46,7 @@ from sase.procs.models import (
 )
 from sase.procs.runtime import proc_runtime_dir
 from sase.macro.code_value import make_code_value
+from tests._launch_admission_helpers import add_agent_record
 
 
 def _plan(*units: LaunchUnitWire, project: str | None = None) -> LaunchPlanWire:
@@ -458,6 +459,7 @@ def test_delayed_proc_after_wait_preserves_the_same_executable_environment(
         unit: LaunchUnitWire, fingerprint: str
     ) -> tuple[bool, str | None, str | None, list[AgentLaunchResult]]:
         del fingerprint
+        add_agent_record("reviewer", outcome="completed")
         return (
             True,
             "reviewer",
@@ -572,6 +574,7 @@ def test_admission_launches_proc_and_mixed_wait_order(
         unit: LaunchUnitWire, fingerprint: str
     ) -> tuple[bool, str | None, str | None, list[AgentLaunchResult]]:
         del fingerprint
+        add_agent_record("reviewer", outcome="completed")
         return (
             True,
             "reviewer",

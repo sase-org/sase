@@ -98,6 +98,9 @@ class AgentSessionCandidate:
     is_done: bool
     is_identity_success: bool = False
     is_failed: bool = False
+    # Every declared hand-off has its successor and no member may still run or
+    # change its outcome. Only ``agent_session_candidate_for_root`` computes it.
+    is_settled: bool = False
 
 
 @dataclass(frozen=True)

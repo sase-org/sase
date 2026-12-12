@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,8 @@ from sase.core.agent_launch_wire import (
     agent_launch_wire_to_json_dict,
 )
 from sase.macro.code_value import CodeValue
+from sase.procs.models import DETACHED_PROC_KIND, Proc
+from sase.procs.store import append_proc
 
 
 def agent_result(tmp_path: Path, name: str = "reviewer") -> AgentLaunchResult:
@@ -59,6 +62,66 @@ def run_plan(
         **kwargs,
     )
     return result, response_dir
+
+
+def add_proc_record(proc_id: str, status: str = "running") -> None:
+    """Store the proc row a fake dispatcher claims to have launched."""
+    append_proc(
+        Proc(
+            proc_id=proc_id,
+            label="build",
+            kind=DETACHED_PROC_KIND,
+            status=status,
+            command=["bash", "script.sh"],
+            cwd="/tmp",
+            origin="test",
+            created_at="2026-12-12T00:00:00+00:00",
+            log_path="/tmp/proc.log",
+        )
+    )
+
+
+def add_agent_record(
+    name: str,
+    *,
+    timestamp: str = "20261212100000",
+    outcome: str | None = None,
+    **meta: object,
+) -> Path:
+    """Store the artifacts of an agent a fake dispatcher claims to have launched.
+
+    The agent counts as finished once it has an *outcome*.
+    """
+    from sase.core.paths import sase_projects_dir
+
+    artifacts_dir = sase_projects_dir() / "sase" / "artifacts" / "ace-run" / timestamp
+    artifacts_dir.mkdir(parents=True)
+    (artifacts_dir / "agent_meta.json").write_text(
+        json.dumps({"name": name, **meta}), encoding="utf-8"
+    )
+    if outcome is not None:
+        finish_agent_record(artifacts_dir, outcome)
+    _rebuild_agent_artifact_index()
+    return artifacts_dir
+
+
+def finish_agent_record(artifacts_dir: Path, outcome: str, **done: object) -> None:
+    (artifacts_dir / "done.json").write_text(
+        json.dumps({"outcome": outcome, **done}), encoding="utf-8"
+    )
+    _rebuild_agent_artifact_index()
+
+
+def _rebuild_agent_artifact_index() -> None:
+    from sase.core.agent_scan_facade import (
+        default_agent_artifact_index_path,
+        rebuild_agent_artifact_index,
+    )
+    from sase.core.paths import sase_projects_dir
+
+    rebuild_agent_artifact_index(
+        default_agent_artifact_index_path(), sase_projects_dir()
+    )
 
 
 def plan(*units: LaunchUnitWire) -> LaunchPlanWire:

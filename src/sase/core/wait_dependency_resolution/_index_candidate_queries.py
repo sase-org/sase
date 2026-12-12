@@ -337,6 +337,7 @@ class WaitDependencyCandidateQueries(
             ),
             is_failed=settled
             and any(candidate.is_failed for candidate in effective_generation),
+            is_settled=settled,
         )
 
     def workflow_candidate(

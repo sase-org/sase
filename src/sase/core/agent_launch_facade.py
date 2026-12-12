@@ -244,21 +244,37 @@ def next_admission_actions(
     wait_facts: list[dict[str, Any]],
     hold_blocks: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Return the next durable admission actions for *plan*."""
+    """Return the next durable admission actions for *plan*.
+
+    Waits between units of *plan* resolve at settlement, so *wait_facts* must
+    carry a ``logical`` fact for each launched local producer that has settled.
+    """
 
     binding = require_rust_binding("next_admission_actions")
     plan_payload = agent_launch_wire_to_json_dict(plan)
+    require_settled_waits = True
     try:
-        payload = binding(plan_payload, states, wait_facts, hold_blocks or [])
+        payload = binding(
+            plan_payload,
+            states,
+            wait_facts,
+            hold_blocks or [],
+            require_settled_waits,
+        )
     except TypeError as exc:
-        if hold_blocks:
+        if hold_blocks or _has_logical_wait(plan):
             raise RuntimeError(
-                "sase_core_rs.next_admission_actions with hold-block facts is "
-                "required for proc hold admission; rebuild sase_core_rs from "
-                "the matching sase-core checkout."
+                "sase_core_rs.next_admission_actions with hold-block facts and "
+                "settled waits is required for proc hold and same-plan wait "
+                "admission; rebuild sase_core_rs from the matching sase-core "
+                "checkout."
             ) from exc
         payload = binding(plan_payload, states, wait_facts)
     return [dict(item) for item in payload]
+
+
+def _has_logical_wait(plan: LaunchPlanWire) -> bool:
+    return any(wait.kind == "logical" for unit in plan.units for wait in unit.waits)
 
 
 def summarize_admission(

@@ -430,9 +430,13 @@ Logical-unit and proc-wait admission are active only in the LaunchApproval
 coordinator. There, bare `%wait` targets the preceding unit, `%wait(unit=unit-N)`
 targets an exact logical unit, and `%wait(agent=<name>)` or `%wait(proc=<name-or-id>)`
 targets a matching unit in the same plan when possible, otherwise an existing agent or
-proc. A typed dependency is satisfied when the target settles, even if it was skipped or
-failed; that outcome is available in the `%if::` context and does not automatically
-cancel the dependent unit.
+proc. A typed dependency is satisfied when the target settles, not when it launches: a
+proc settles at a terminal status, an agent when the last turn of its session finishes,
+and a unit that is skipped, cancelled, or never launches settles at once. A failed
+target still satisfies the wait; its outcome is available in the `%if::` context and
+does not automatically cancel the dependent unit. An agent unit that `%dispatch` sends
+to another machine leaves no local record of finishing, so a wait on it is satisfied as
+soon as it launches.
 
 An eligible `%proc` unit dispatches natively once its waits and `%if::` pass, no active
 [agent hold](directive-launch.md#hold-directive) matches it, and any authored queue fields pass the

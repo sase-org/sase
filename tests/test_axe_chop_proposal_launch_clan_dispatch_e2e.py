@@ -13,6 +13,7 @@ from sase.axe.chop_proposals import prepare_chop_proposals
 from sase.macro import extract_vcs_workflow_tag
 from sase.macro.directives import extract_prompt_directives
 from tests._axe_chop_proposal_launch_helpers import patch_condition_workspace_lease
+from tests._launch_admission_helpers import add_agent_record
 
 pytest_plugins = ["tests.axe_chop_runner_fixtures"]
 
@@ -123,7 +124,9 @@ def test_typed_clan_batch_restores_sequential_member_waits_end_to_end(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Each member launches after its predecessor finishes and still names it."""
     pytest.importorskip("sase_core_rs")
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
     repo = tmp_path / "repo"
     repo.mkdir()
     prepared = prepare_chop_proposals(
@@ -179,6 +182,11 @@ def test_typed_clan_batch_restores_sequential_member_waits_end_to_end(
         calls.append((prompt, extra_env))
         _, directives = extract_prompt_directives(prompt)
         assert directives.name is not None
+        artifacts_dir = add_agent_record(
+            directives.name,
+            timestamp=f"2026082{len(calls)}120000",
+            outcome="completed",
+        )
         return [
             SimpleNamespace(
                 pid=900 + len(calls),
@@ -189,7 +197,7 @@ def test_typed_clan_batch_restores_sequential_member_waits_end_to_end(
                 workflow_name=f"ace(run)-{len(calls)}",
                 cl_name="sase",
                 timestamp=f"26082{len(calls)}_120000",
-                artifacts_dir=str(tmp_path / "artifacts" / str(len(calls))),
+                artifacts_dir=str(artifacts_dir),
             )
         ]
 

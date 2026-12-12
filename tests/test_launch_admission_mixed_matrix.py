@@ -31,6 +31,7 @@ from sase.core.agent_launch_wire import (
     agent_launch_wire_to_json_dict,
 )
 from sase.macro.code_value import CodeValue
+from tests._launch_admission_helpers import add_agent_record, add_proc_record
 
 
 def _agent_result(tmp_path: Path, name: str) -> AgentLaunchResult:
@@ -121,7 +122,7 @@ def _assert_receipt_agrees(
 
 
 def test_full_mixed_matrix_chain_agrees_across_summary_and_receipt(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Agent + Proc units chained through skip, condition-error, and a forward wait.
 
@@ -136,6 +137,7 @@ def test_full_mixed_matrix_chain_agrees_across_summary_and_receipt(
     """
 
     pytest.importorskip("sase_core_rs")
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
 
     def evaluator(
         unit: LaunchUnitWire, waited: Any, context: Any
@@ -167,6 +169,7 @@ def test_full_mixed_matrix_chain_agrees_across_summary_and_receipt(
     ) -> tuple[bool, str | None, str | None, list[AgentLaunchResult]]:
         del fingerprint
         proc_calls.append(unit.logical_id)
+        add_proc_record(f"proc-{unit.logical_id}", "success")
         return True, f"proc-{unit.logical_id}", None, []
 
     plan = _plan(
@@ -260,8 +263,11 @@ def test_full_mixed_matrix_chain_agrees_across_summary_and_receipt(
     assert extra_files == [str(response_dir / "launch_admission" / "receipt.json")]
 
 
-def test_mixed_partial_success_keeps_launched_identities(tmp_path: Path) -> None:
+def test_mixed_partial_success_keeps_launched_identities(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     pytest.importorskip("sase_core_rs")
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
     agent_ids: list[str] = []
 
     def agent_dispatcher(
@@ -269,6 +275,7 @@ def test_mixed_partial_success_keeps_launched_identities(tmp_path: Path) -> None
     ) -> tuple[bool, str | None, str | None, list[AgentLaunchResult]]:
         del fingerprint
         agent_ids.append(unit.logical_id)
+        add_agent_record(unit.logical_id, outcome="completed")
         return True, unit.logical_id, None, [_agent_result(tmp_path, unit.logical_id)]
 
     def proc_dispatcher(

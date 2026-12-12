@@ -30,6 +30,7 @@ START_ACK_TIMEOUT_SECONDS = 20.0
 STOP_TERM_SECONDS = 5.0
 STOP_KILL_SECONDS = 1.0
 POLL_SECONDS = 0.05
+MAX_IDLE_POLL_SECONDS = 1.0
 COORDINATOR_ENV = "SASE_LAUNCH_ADMISSION_COORDINATOR"
 
 
@@ -97,7 +98,14 @@ def write_unit_receipt(
     identity: str,
     unit: LaunchUnitWire | None = None,
     extra: Mapping[str, Any] | None = None,
+    producer: Mapping[str, str] | None = None,
 ) -> None:
+    """Persist one launched unit's receipt.
+
+    *producer* is the spawn evidence from
+    :func:`sase.agent.launch_producer_settlement.launched_agent_evidence`, kept
+    so a restarted coordinator can still tell when that agent settles.
+    """
     units_dir = root / UNITS_DIRNAME
     payload: dict[str, Any] = {
         "logical_id": logical_id,
@@ -131,6 +139,7 @@ def write_unit_receipt(
             value = extra.get(key)
             if value is not None:
                 payload[key] = value
+    payload.update(producer or {})
     write_json_marker_atomic(
         units_dir / f"{logical_id}.json",
         payload,
