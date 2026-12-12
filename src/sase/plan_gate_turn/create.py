@@ -81,6 +81,9 @@ def create_plan_gate_turn(
     state: LoopState,
     agent_runtime: str | None,
     approval_context: Mapping[str, Any] | None = None,
+    asker_rank: Mapping[str, Any] | None = None,
+    escalation_unavailable: str | None = None,
+    forward_category: str | None = None,
 ) -> GateTurnCreation:
     """Create a shell-backed plan gate and persist settlement context."""
     if approval_context is not None:
@@ -126,6 +129,9 @@ def create_plan_gate_turn(
         "agent_llm_provider": ctx.agent_llm_provider,
         "agent_runtime": agent_runtime,
         "agent_vcs_tag": ctx.vcs_tag,
+        "asker_rank": asker_rank,
+        "escalation_unavailable": escalation_unavailable,
+        "forward_category": forward_category,
     }
     if approval_context is not None:
         spec_kwargs.update(

@@ -184,6 +184,9 @@ def _handle_plan_via_gate_turn(
             session_id = frozen_session_id
         elif staged_id:
             session_id = staged_id
+    asker_rank = plan_data.get("asker_rank")
+    escalation_unavailable = plan_data.get("escalation_unavailable")
+    forward_category = plan_data.get("forward_category")
     creation = create_plan_gate_turn(
         plan_file,
         session_id=session_id,
@@ -191,6 +194,13 @@ def _handle_plan_via_gate_turn(
         state=state,
         agent_runtime=agent_runtime,
         approval_context=approval_context,
+        asker_rank=asker_rank if isinstance(asker_rank, Mapping) else None,
+        escalation_unavailable=escalation_unavailable
+        if isinstance(escalation_unavailable, str)
+        else None,
+        forward_category=forward_category
+        if isinstance(forward_category, str)
+        else None,
     )
     state.plan_gate_artifacts_dir = creation.record.artifacts_dir
     if not creation.should_handoff:

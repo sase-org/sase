@@ -319,6 +319,25 @@ def register_plan_parser(subparsers: argparse._SubParsersAction) -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     propose_parser.add_argument(
+        "-F",
+        "--forward-category",
+        choices=(
+            "authority",
+            "destructive",
+            "other",
+            "physical",
+            "preference",
+            "scope",
+            "secret",
+            "spending",
+        ),
+        default=None,
+        help=(
+            "Consent-boundary category when a floor successor proposes. "
+            "Omit to record unspecified"
+        ),
+    )
+    propose_parser.add_argument(
         "plan_file",
         metavar="PLAN_FILE",
         help="Path to the plan .md file",

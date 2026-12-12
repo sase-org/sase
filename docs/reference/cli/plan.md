@@ -179,16 +179,19 @@ Options:
 ## `sase plan propose`
 
 ```text
-usage: sase plan propose [-h] PLAN_FILE
+usage: sase plan propose [-h]
+                         [-F {authority,destructive,other,physical,preference,scope,secret,spending}]
+                         PLAN_FILE
 ```
 
 Submit a Markdown plan file for user approval. This command is intended for SASE agent runs with SASE_AGENT and SASE_ARTIFACTS_DIR set.
 
 Options:
 
-| Option         | Description                     | Default |
-| -------------- | ------------------------------- | ------- |
-| `-h`, `--help` | show this help message and exit | —       |
+| Option                                                       | Description                                                                                                                                                                                   | Default |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `-F FORWARD_CATEGORY`, `--forward-category FORWARD_CATEGORY` | Consent-boundary category when a floor successor proposes. Omit to record unspecified (choices: `authority`, `destructive`, `other`, `physical`, `preference`, `scope`, `secret`, `spending`) | —       |
+| `-h`, `--help`                                               | show this help message and exit                                                                                                                                                               | —       |
 
 Arguments:
 

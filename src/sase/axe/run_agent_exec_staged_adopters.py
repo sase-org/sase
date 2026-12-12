@@ -309,24 +309,41 @@ def _adopt_pipe(
         raise StagedHandoffError("staged pipe payload has no prompt")
 
     from sase.agent.escalation_adopt import (
+        PLAN_ESCALATION_TRIGGERS,
+        adopt_escalation_plan_fallback,
         adopt_escalation_questions_fallback,
         escalation_incident_failed,
+        escalation_trigger,
         read_escalation_fallback,
     )
     from sase.agent.hijack.spawn_guard import HijackLatchedError
+
+    def _escalation_fallback(
+        staged_record: Mapping[str, Any], reason: str
+    ) -> StagedAdoptionOutcome:
+        ctx = _runner_ctx_from_metadata(continuation, run_metadata)
+        if escalation_trigger(payload) in PLAN_ESCALATION_TRIGGERS:
+            return adopt_escalation_plan_fallback(
+                staged_record,
+                ctx,
+                continuation,
+                response,
+                reason=reason,
+            )
+        return adopt_escalation_questions_fallback(
+            staged_record,
+            ctx,
+            continuation,
+            response,
+            reason=reason,
+        )
 
     staged_id = str(staged_record.get("staged_id") or "")
     origin = continuation.state.current_artifacts_dir
     if read_escalation_fallback(origin, staged_id) or escalation_incident_failed(
         payload
     ):
-        return adopt_escalation_questions_fallback(
-            staged_record,
-            _runner_ctx_from_metadata(continuation, run_metadata),
-            continuation,
-            response,
-            reason="prior adoption failure",
-        )
+        return _escalation_fallback(staged_record, "prior adoption failure")
 
     from sase.axe.run_agent_exec_pipe import handle_staged_pipe_marker
 
@@ -353,16 +370,10 @@ def _adopt_pipe(
         )
     except HijackLatchedError:
         raise
-    except Exception as exc:  # noqa: BLE001 - escalation pipes fail-open to questions.
+    except Exception as exc:  # noqa: BLE001 - escalation pipes fail-open.
         if not isinstance(payload.get("escalation"), Mapping):
             raise
-        return adopt_escalation_questions_fallback(
-            staged_record,
-            _runner_ctx_from_metadata(continuation, run_metadata),
-            continuation,
-            response,
-            reason=str(exc),
-        )
+        return _escalation_fallback(staged_record, str(exc))
 
 
 def _adopt_gate(

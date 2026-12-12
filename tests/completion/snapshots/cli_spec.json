@@ -31345,7 +31345,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "47562d22311f8466",
+            "description_digest": "dc17520c330f2f36",
             "hidden": false,
             "mutex_groups": [],
             "name": "propose",
@@ -31364,6 +31364,31 @@
                   "--help"
                 ],
                 "takes_value": false,
+                "value_hint": null
+              },
+              {
+                "choices": [
+                  "authority",
+                  "destructive",
+                  "other",
+                  "physical",
+                  "preference",
+                  "scope",
+                  "secret",
+                  "spending"
+                ],
+                "default": null,
+                "dest": "forward_category",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-F",
+                  "--forward-category"
+                ],
+                "takes_value": true,
                 "value_hint": null
               }
             ],

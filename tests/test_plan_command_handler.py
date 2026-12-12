@@ -43,7 +43,7 @@ def test_plan_command_dispatches_propose() -> None:
         plan_command_handler.handle_plan_command(args)
 
     assert exc_info.value.code == 0
-    propose_mock.assert_called_once_with("plan.md")
+    propose_mock.assert_called_once_with("plan.md", forward_category=None)
 
 
 def test_plan_command_writes_refresh_pulse(

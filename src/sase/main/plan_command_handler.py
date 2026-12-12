@@ -20,7 +20,10 @@ def handle_plan_command(args: argparse.Namespace) -> NoReturn:
     """Dispatch ``sase plan`` subcommands."""
     subcommand = getattr(args, "plan_subcommand", "list")
     if subcommand == "propose":
-        handle_plan_propose_command(args.plan_file)
+        handle_plan_propose_command(
+            args.plan_file,
+            forward_category=getattr(args, "forward_category", None),
+        )
     if subcommand == "list":
         handle_plan_list_command(args)
         sys.exit(0)

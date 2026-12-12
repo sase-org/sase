@@ -1,4 +1,4 @@
-{"count": 3743, "rev": "bcc794dabbef", "schema": "sase.footprint.catalog/1"}
+{"count": 3744, "rev": "5d6cf32cb41c", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -1443,6 +1443,7 @@
 {"area": "cli.plan", "id": "cli:plan.list#status", "kind": "option", "label": "Option --status of cli:plan.list", "ns": "cli", "parent": "cli:plan.list", "src": "sase/main/parser_plan.py:register_plan_parser"}
 {"area": "cli.plan", "id": "cli:plan.list#tier", "kind": "option", "label": "Option --tier of cli:plan.list", "ns": "cli", "parent": "cli:plan.list", "src": "sase/main/parser_plan.py:register_plan_parser"}
 {"area": "cli.plan", "id": "cli:plan.propose", "kind": "command", "label": "Submit a plan file for approval (used by /sase_plan skill)", "ns": "cli", "parent": null, "src": "sase/main/parser_plan.py:register_plan_parser"}
+{"area": "cli.plan", "id": "cli:plan.propose#forward_category", "kind": "option", "label": "Option --forward_category of cli:plan.propose", "ns": "cli", "parent": "cli:plan.propose", "src": "sase/main/parser_plan.py:register_plan_parser"}
 {"area": "cli.plan", "id": "cli:plan.reject", "kind": "command", "label": "Reject one pending plan proposal", "ns": "cli", "parent": null, "src": "sase/main/parser_plan.py:register_plan_parser"}
 {"area": "cli.plan", "id": "cli:plan.search", "kind": "command", "label": "Search SDD and machine-local markdown plans", "ns": "cli", "parent": null, "src": "sase/main/parser_plan.py:register_plan_parser"}
 {"area": "cli.plan", "id": "cli:plan.search#color", "kind": "option", "label": "Option --color of cli:plan.search", "ns": "cli", "parent": "cli:plan.search", "src": "sase/main/parser_plan.py:register_plan_parser"}

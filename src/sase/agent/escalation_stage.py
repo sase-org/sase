@@ -411,6 +411,395 @@ def _stage_question_with_session(
     )
 
 
+PLAN_TRIGGERS = ("tale_plan", "epic_plan")
+
+_PLAN_ESCALATION_STAGED_MESSAGE = (
+    "Staged escalation to {to_rung} (below {floor} floor). Finish with /sase_final."
+)
+
+_PLAN_TRIGGER_FLOOR_LABEL = {
+    "tale_plan": "tale plan",
+    "epic_plan": "epic plan",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class PlanStagedDecision:
+    """The plan floor check: either an escalation pipe or ordinary-flow extras."""
+
+    record: dict[str, Any] | None
+    message: str | None
+    extras: dict[str, Any]
+
+
+def _plan_extra_payload(
+    *,
+    artifacts_dir: str,
+    escalation_unavailable: str | None = None,
+    forward_category: str | None = None,
+) -> dict[str, Any]:
+    extra: dict[str, Any] = {"asker_rank": _asker_rank_fields(artifacts_dir)}
+    if escalation_unavailable:
+        extra["escalation_unavailable"] = escalation_unavailable
+    if forward_category:
+        extra["forward_category"] = forward_category
+    return extra
+
+
+def _plan_draft_payload(
+    *,
+    draft_path: str,
+    tier: str,
+    bead_association: Mapping[str, Any],
+) -> dict[str, Any]:
+    association = {
+        key: value
+        for key, value in dict(bead_association).items()
+        if isinstance(value, str) and value
+    }
+    return {
+        "draft_path": draft_path,
+        "tier": tier,
+        "bead_association": association,
+    }
+
+
+def _plan_pipe_record(
+    *,
+    prompt: str,
+    model: str,
+    pipe_depth: int,
+    escalation: Mapping[str, Any],
+    staged_id: str,
+    trigger: str,
+) -> dict[str, Any]:
+    label = _PLAN_TRIGGER_FLOOR_LABEL.get(trigger, "plan")
+    return build_pipe_staged_record(
+        payload={
+            "prompt": prompt,
+            "reason": f"{label} floor escalation",
+            "model": model,
+            "name_token": ESCALATION_NAME_TOKEN,
+            "fresh": False,
+            "pipe_depth": pipe_depth,
+            "escalation": dict(escalation),
+        },
+        staged_id=staged_id,
+    )
+
+
+def _reuse_reserved_plan_pipe(
+    incident: Mapping[str, Any],
+    *,
+    artifacts_dir: str,
+    tier: str,
+    trigger: str,
+) -> PlanStagedDecision | None:
+    if incident.get("state") != "reserved":
+        return None
+    staged_id = _optional_text(incident.get("staged_identity"))
+    concrete = _optional_text(incident.get("concrete"))
+    to_rung = _optional_text(incident.get("to_rung"))
+    if staged_id is None or concrete is None or to_rung is None:
+        return None
+    draft: Mapping[str, Any] | None = None
+    payload = incident.get("payload")
+    if isinstance(payload, Mapping):
+        raw = payload.get("plan_draft")
+        if isinstance(raw, Mapping):
+            draft = raw
+    if draft is None:
+        return None
+    prompt = build_escalation_successor_prompt(
+        trigger=str(incident.get("trigger") or trigger),
+        to_rung=to_rung,
+        from_rung=_optional_text(incident.get("from_rung")),
+        plan=dict(draft),
+    )
+    label = _PLAN_TRIGGER_FLOOR_LABEL.get(trigger, "plan")
+    record = _plan_pipe_record(
+        prompt=prompt,
+        model=concrete,
+        pipe_depth=0,
+        escalation={
+            "incident_id": incident.get("incident_id"),
+            "trigger": incident.get("trigger") or trigger,
+            "from_rung": incident.get("from_rung"),
+            "to_rung": to_rung,
+            "provider_switched": bool(incident.get("provider_switched")),
+            "predecessor": incident.get("predecessor"),
+            "payload": {
+                "plan_draft": dict(draft),
+                "asker_rank": _asker_rank_fields(artifacts_dir),
+            },
+        },
+        staged_id=staged_id,
+        trigger=trigger,
+    )
+    return PlanStagedDecision(
+        record=record,
+        message=_PLAN_ESCALATION_STAGED_MESSAGE.format(to_rung=to_rung, floor=label),
+        extras={},
+    )
+
+
+def _forward_lineage_plan(
+    *,
+    artifacts_dir: str,
+    lineage: EscalationLineage,
+    forward_category: str | None,
+) -> PlanStagedDecision:
+    category = forward_category or FORWARD_CATEGORY_DEFAULT
+    incident = incident_by_id(lineage.incident_id)
+    if incident is not None and incident.get("state") in {"reserved", "launched"}:
+        apply_incident_event(
+            stamp_event(
+                {
+                    "event": "forward",
+                    "incident_id": lineage.incident_id,
+                    "category": category,
+                }
+            ),
+            current=incident,
+        )
+    return PlanStagedDecision(
+        record=None,
+        message=None,
+        extras=_plan_extra_payload(
+            artifacts_dir=artifacts_dir,
+            forward_category=category,
+        ),
+    )
+
+
+def _fail_open_plan(
+    *,
+    artifacts_dir: str,
+    reason: str,
+    forward_category: str | None = None,
+) -> PlanStagedDecision:
+    unavailable = (
+        reason
+        if reason.startswith("escalation unavailable:")
+        else f"escalation unavailable: {reason}"
+    )
+    return PlanStagedDecision(
+        record=None,
+        message=None,
+        extras=_plan_extra_payload(
+            artifacts_dir=artifacts_dir,
+            escalation_unavailable=unavailable,
+            forward_category=forward_category,
+        ),
+    )
+
+
+def _proceed_plan(
+    *,
+    artifacts_dir: str,
+    forward_category: str | None = None,
+) -> PlanStagedDecision:
+    return PlanStagedDecision(
+        record=None,
+        message=None,
+        extras=_plan_extra_payload(
+            artifacts_dir=artifacts_dir,
+            forward_category=forward_category,
+        ),
+    )
+
+
+def _stage_plan_with_session(
+    *,
+    artifacts_dir: str,
+    trigger: str,
+    draft_path: str,
+    tier: str,
+    bead_association: Mapping[str, Any],
+    meta: Mapping[str, Any],
+    session_id: str,
+    forward_category: str | None,
+) -> PlanStagedDecision:
+    episode_key = episode_key_for(trigger=trigger, session_id=session_id)
+    existing = incident_for_episode(episode_key)
+    reused = (
+        _reuse_reserved_plan_pipe(
+            existing,
+            artifacts_dir=artifacts_dir,
+            tier=tier,
+            trigger=trigger,
+        )
+        if existing
+        else None
+    )
+    if reused is not None:
+        return reused
+
+    facts: EscalationFacts = gather_escalation_facts(
+        artifacts_dir, incidents_used=session_incident_count(session_id)
+    )
+    decision = escalation_decision(facts.decision_request(trigger))  # type: ignore[arg-type]
+    verdict = decision.get("verdict")
+    if verdict == "proceed":
+        return _proceed_plan(
+            artifacts_dir=artifacts_dir,
+            forward_category=forward_category,
+        )
+    if verdict != "escalate":
+        reason = _optional_text(decision.get("reason")) or "escalation unavailable"
+        if existing is None:
+            apply_incident_event(
+                stamp_event(
+                    {
+                        "event": "fail_open",
+                        "incident_id": str(uuid.uuid4()),
+                        "trigger": trigger,
+                        "episode_key": episode_key,
+                        "from_rung": decision.get("from_rung"),
+                        "to_rung": decision.get("to_rung"),
+                        "concrete": decision.get("concrete"),
+                        "provider_switched": bool(decision.get("provider_switched")),
+                        "policy_digest": decision.get("policy_digest"),
+                        "predecessor": _predecessor(meta),
+                        "payload": {
+                            "plan_draft": _plan_draft_payload(
+                                draft_path=draft_path,
+                                tier=tier,
+                                bead_association=bead_association,
+                            )
+                        },
+                        "reason": reason
+                        if reason.startswith("escalation unavailable:")
+                        else f"escalation unavailable: {reason}",
+                    }
+                )
+            )
+        return _fail_open_plan(
+            artifacts_dir=artifacts_dir,
+            reason=reason,
+            forward_category=forward_category,
+        )
+
+    to_rung = _optional_text(decision.get("to_rung")) or "@large"
+    concrete = _optional_text(decision.get("concrete"))
+    if concrete is None:
+        return _fail_open_plan(
+            artifacts_dir=artifacts_dir,
+            reason="no floor candidate",
+            forward_category=forward_category,
+        )
+
+    staged_id = str(uuid.uuid4())
+    incident_id = str(uuid.uuid4())
+    predecessor = _predecessor(meta)
+    draft = _plan_draft_payload(
+        draft_path=draft_path,
+        tier=tier,
+        bead_association=bead_association,
+    )
+    apply_incident_event(
+        stamp_event(
+            {
+                "event": "reserve",
+                "incident_id": incident_id,
+                "trigger": trigger,
+                "episode_key": episode_key,
+                "from_rung": decision.get("from_rung"),
+                "to_rung": to_rung,
+                "concrete": concrete,
+                "provider_switched": bool(decision.get("provider_switched")),
+                "policy_digest": decision.get("policy_digest"),
+                "predecessor": predecessor,
+                "payload": {"plan_draft": draft},
+                "staged_identity": staged_id,
+            }
+        )
+    )
+    prompt = build_escalation_successor_prompt(
+        trigger=trigger,
+        to_rung=to_rung,
+        from_rung=_optional_text(decision.get("from_rung")),
+        plan=draft,
+    )
+    pipe_depth = facts.policy.get("pipe_depth")
+    record = _plan_pipe_record(
+        prompt=prompt,
+        model=concrete,
+        pipe_depth=pipe_depth if type(pipe_depth) is int and pipe_depth >= 0 else 0,
+        escalation={
+            "incident_id": incident_id,
+            "trigger": trigger,
+            "from_rung": decision.get("from_rung"),
+            "to_rung": to_rung,
+            "provider_switched": bool(decision.get("provider_switched")),
+            "predecessor": predecessor,
+            "payload": {
+                "plan_draft": draft,
+                "asker_rank": _asker_rank_fields(artifacts_dir),
+            },
+        },
+        staged_id=staged_id,
+        trigger=trigger,
+    )
+    label = _PLAN_TRIGGER_FLOOR_LABEL.get(trigger, "plan")
+    return PlanStagedDecision(
+        record=record,
+        message=_PLAN_ESCALATION_STAGED_MESSAGE.format(to_rung=to_rung, floor=label),
+        extras={},
+    )
+
+
+def stage_plan_handoff(
+    *,
+    artifacts_dir: str,
+    trigger: str,
+    draft_path: str,
+    tier: str,
+    bead_association: Mapping[str, Any] | None = None,
+    forward_category: str | None = None,
+) -> PlanStagedDecision:
+    """Check the plan floor; escalate to a pipe or return ordinary-flow extras."""
+    if trigger not in PLAN_TRIGGERS:
+        return _fail_open_plan(
+            artifacts_dir=artifacts_dir,
+            reason=f"unknown plan trigger: {trigger}",
+            forward_category=forward_category,
+        )
+    meta = _read_meta(artifacts_dir)
+    lineage = read_escalation_lineage(artifacts_dir)
+    if lineage is not None:
+        return _forward_lineage_plan(
+            artifacts_dir=artifacts_dir,
+            lineage=lineage,
+            forward_category=forward_category,
+        )
+
+    session_id = _session_id(artifacts_dir, meta)
+    if session_id is None:
+        return _fail_open_plan(
+            artifacts_dir=artifacts_dir,
+            reason="no session identity",
+        )
+
+    try:
+        return _stage_plan_with_session(
+            artifacts_dir=artifacts_dir,
+            trigger=trigger,
+            draft_path=draft_path,
+            tier=tier,
+            bead_association=bead_association or {},
+            meta=meta,
+            session_id=session_id,
+            forward_category=forward_category,
+        )
+    except Exception as exc:  # noqa: BLE001 - fail-open rather than block the gate.
+        return _fail_open_plan(
+            artifacts_dir=artifacts_dir,
+            reason=str(exc),
+            forward_category=forward_category,
+        )
+
+
 def stage_question_handoff(
     *,
     artifacts_dir: str,
@@ -489,7 +878,10 @@ __all__ = [
     "ESCALATION_NAME_TOKEN",
     "FORWARD_CATEGORIES",
     "FORWARD_CATEGORY_DEFAULT",
+    "PLAN_TRIGGERS",
+    "PlanStagedDecision",
     "StagedBoundary",
     "maybe_resolve_escalation_incident",
+    "stage_plan_handoff",
     "stage_question_handoff",
 ]

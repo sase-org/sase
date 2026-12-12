@@ -7,6 +7,7 @@ execution, tier metadata, and response translation live in the sibling
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from collections.abc import Mapping
@@ -68,6 +69,9 @@ def build_plan_approval_gate_spec(
     auto_policy_snapshot: Mapping[str, Any] | None | object = _LIVE_AUTO_POLICY,
     creator_context: Mapping[str, Any] | None = None,
     request_timestamp: float | None = None,
+    asker_rank: Mapping[str, Any] | None = None,
+    escalation_unavailable: str | None = None,
+    forward_category: str | None = None,
 ) -> dict[str, Any]:
     """Return the validated neutral plan gate request before creation."""
     plan_path = Path(plan_file).expanduser()
@@ -103,6 +107,9 @@ def build_plan_approval_gate_spec(
         auto_policy_snapshot=auto_policy_snapshot,
         creator_context=creator_context,
         request_timestamp=request_timestamp,
+        asker_rank=asker_rank,
+        escalation_unavailable=escalation_unavailable,
+        forward_category=forward_category,
     )
 
 
@@ -122,6 +129,9 @@ def _build_plan_gate_spec(
     auto_policy_snapshot: Mapping[str, Any] | None | object = _LIVE_AUTO_POLICY,
     creator_context: Mapping[str, Any] | None = None,
     request_timestamp: float | None = None,
+    asker_rank: Mapping[str, Any] | None = None,
+    escalation_unavailable: str | None = None,
+    forward_category: str | None = None,
 ) -> dict[str, Any]:
     """Build the only request shape accepted by the plan adapters."""
     action_data = _plan_action_data(
@@ -133,6 +143,9 @@ def _build_plan_gate_spec(
         agent_runtime=agent_runtime,
         agent_vcs_tag=agent_vcs_tag,
         creator_context=creator_context,
+        asker_rank=asker_rank,
+        escalation_unavailable=escalation_unavailable,
+        forward_category=forward_category,
     )
     from sase.sdd.plan_summary import encode_plan_counts, plan_counts_summary
 
@@ -301,6 +314,9 @@ def _plan_action_data(
     agent_runtime: str | None,
     agent_vcs_tag: str | None,
     creator_context: Mapping[str, Any] | None = None,
+    asker_rank: Mapping[str, Any] | None = None,
+    escalation_unavailable: str | None = None,
+    forward_category: str | None = None,
 ) -> dict[str, str]:
     values: dict[str, Any] = {
         "original_plan_file": original_plan_file,
@@ -330,6 +346,21 @@ def _plan_action_data(
             "agent_root_timestamp",
         ):
             values[key] = creator_context.get(key)
+    if isinstance(asker_rank, Mapping):
+        digest = asker_rank.get("policy_digest")
+        if isinstance(digest, str) and digest:
+            values["asker_policy_digest"] = digest
+        rung = asker_rank.get("rung")
+        if isinstance(rung, str) and rung:
+            values["asker_rung"] = rung
+        try:
+            values["asker_rank"] = json.dumps(dict(asker_rank), sort_keys=True)
+        except TypeError:
+            pass
+    if isinstance(escalation_unavailable, str) and escalation_unavailable:
+        values["escalation_unavailable"] = escalation_unavailable
+    if isinstance(forward_category, str) and forward_category:
+        values["forward_category"] = forward_category
     return {
         key: value for key, value in values.items() if isinstance(value, str) and value
     }
