@@ -137,8 +137,13 @@ def handle_staged_questions_marker(
     staged_id: str | None = None,
     approval_context: Mapping[str, Any] | None = None,
     session_id: str | None = None,
+    republish: bool = False,
 ) -> str | None:
-    """Adopt a settled staged questions handoff."""
+    """Adopt a settled staged questions handoff.
+
+    ``republish`` publishes the gate for an origin whose turn already ended:
+    no live runner can continue it, so its own records stay untouched.
+    """
     return _handle_questions_handoff(
         q_data,
         ctx,
@@ -147,6 +152,7 @@ def handle_staged_questions_marker(
         staged_id=staged_id,
         approval_context=approval_context,
         session_id=session_id,
+        republish=republish,
     )
 
 
@@ -159,6 +165,7 @@ def _handle_questions_handoff(
     staged_id: str | None = None,
     approval_context: Mapping[str, Any] | None = None,
     session_id: str | None = None,
+    republish: bool = False,
 ) -> str | None:
     if approval_context is not None:
         from sase.agent._staged_handoff_approval import (
@@ -166,8 +173,9 @@ def _handle_questions_handoff(
         )
 
         restore_staged_approval_loop_state(state, approval_context)
-    mark_lifecycle_phase(state.current_artifacts_dir, "handoff")
-    finalize_handoff_artifacts_as_completed(state.current_artifacts_dir)
+    if not republish:
+        mark_lifecycle_phase(state.current_artifacts_dir, "handoff")
+        finalize_handoff_artifacts_as_completed(state.current_artifacts_dir)
 
     from sase.main.plan_approve_handler import is_auto_approve_active
     from sase.question_gate_turn import (
@@ -309,6 +317,9 @@ def _handle_questions_handoff(
                 else None
             ),
         }
+    elif republish:
+        # An auto answer needs a live runner to continue; ask the human.
+        question_options = {"auto": False, "auto_policy_snapshot": None}
     else:
         question_options["auto"] = is_auto_approve_active()
 
@@ -335,9 +346,11 @@ def _handle_questions_handoff(
         "question_response_path": str(creation.gate.response_path),
         "question_gate_artifacts_dir": str(creation.record.artifacts_dir),
         "question_session_id": session_id,
-        "patch_name": ctx.cl_name,
-        "changespec_name": ctx.cl_name,
     }
+    if not republish:
+        # A finished origin already recorded its own patch identity.
+        question_relationships["patch_name"] = ctx.cl_name
+        question_relationships["changespec_name"] = ctx.cl_name
     record_workflow_metadata(state.current_artifacts_dir, question_relationships)
     state.question_gate_artifacts_dir = creation.record.artifacts_dir
 
@@ -354,14 +367,7 @@ def _handle_questions_handoff(
             staged_id=staged_id,
         )
 
-    from sase.axe.run_agent_exec_gate import handle_gate_marker
-
-    _save_questions_chat(
-        ctx,
-        state,
-        base_meta=base_meta,
-        provider_response=provider_response,
-    )
+    from sase.axe.run_agent_exec_gate import handle_gate_marker, link_republished_gate
 
     gate_data = {
         "gate_id": creation.record.gate_id,
@@ -369,6 +375,17 @@ def _handle_questions_handoff(
         "member_agent_name": creation.record.member_agent_name,
         "kind": "question",
     }
+    if republish:
+        return link_republished_gate(
+            gate_data, origin_artifacts_dir=state.current_artifacts_dir
+        )
+
+    _save_questions_chat(
+        ctx,
+        state,
+        base_meta=base_meta,
+        provider_response=provider_response,
+    )
     return handle_gate_marker(
         gate_data,
         ctx,

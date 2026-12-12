@@ -44,25 +44,10 @@ def handle_gate_marker(
         state.agent_step = max(state.agent_step, 2)
         starter_meta["role_suffix"] = canonical_plan_chain_suffix(starter_suffix)
 
-    gate_meta = _gate_member_meta(gate_data)
-    gate_id = _text(gate_data.get("gate_id")) or _text(gate_meta.get("gate_id"))
-    member_artifacts_dir = _text(gate_data.get("member_artifacts_dir"))
-    member_agent_name = _text(gate_data.get("member_agent_name")) or _text(
-        gate_meta.get("name")
-    )
     starter_agent = _text(starter_meta.get("name")) or ctx.agent_name
-
-    if gate_id:
-        update_meta_field(state.current_artifacts_dir, "gate_id", gate_id)
-    if member_agent_name:
-        update_meta_field(
-            state.current_artifacts_dir,
-            "gate_member_agent_name",
-            member_agent_name,
-        )
-
-    if member_artifacts_dir and starter_agent:
-        update_meta_field(member_artifacts_dir, "gate_creator_agent", starter_agent)
+    gate_id, member_artifacts_dir, member_agent_name = _record_gate_relationships(
+        state.current_artifacts_dir, gate_data, starter_agent=starter_agent
+    )
 
     _publish_gate_handoff_continuation(
         gate_data,
@@ -78,6 +63,56 @@ def handle_gate_marker(
 
     reset_killed()
     return "gated"
+
+
+def link_republished_gate(
+    gate_data: dict[str, Any], *, origin_artifacts_dir: str
+) -> str:
+    """Link a gate to an origin whose turn already ended.
+
+    The finished origin keeps its chat, role suffix, lifecycle, and
+    continuation. The gate only points back at the node the origin already
+    published, so its follow-up forks the real conversation.
+    """
+    starter_meta = _read_json_object(Path(origin_artifacts_dir) / "agent_meta.json")
+    _gate_id, member_artifacts_dir, _member_name = _record_gate_relationships(
+        origin_artifacts_dir,
+        gate_data,
+        starter_agent=_text(starter_meta.get("name")),
+    )
+    node_id = _text(starter_meta.get("continuation_node_id"))
+    if member_artifacts_dir and node_id:
+        _link_continuation_parent(member_artifacts_dir, node_id)
+    return "gated"
+
+
+def _record_gate_relationships(
+    origin_artifacts_dir: str,
+    gate_data: dict[str, Any],
+    *,
+    starter_agent: str | None,
+) -> tuple[str | None, str | None, str | None]:
+    """Cross-link the origin and gate member; return the gate's identity."""
+    gate_meta = _gate_member_meta(gate_data)
+    gate_id = _text(gate_data.get("gate_id")) or _text(gate_meta.get("gate_id"))
+    member_artifacts_dir = _text(gate_data.get("member_artifacts_dir"))
+    member_agent_name = _text(gate_data.get("member_agent_name")) or _text(
+        gate_meta.get("name")
+    )
+    if gate_id:
+        update_meta_field(origin_artifacts_dir, "gate_id", gate_id)
+    if member_agent_name:
+        update_meta_field(
+            origin_artifacts_dir, "gate_member_agent_name", member_agent_name
+        )
+    if member_artifacts_dir and starter_agent:
+        update_meta_field(member_artifacts_dir, "gate_creator_agent", starter_agent)
+    return gate_id, member_artifacts_dir, member_agent_name
+
+
+def _link_continuation_parent(member_artifacts_dir: str, node_id: str) -> None:
+    update_meta_field(member_artifacts_dir, "continuation_parent_node_ids", [node_id])
+    update_meta_field(member_artifacts_dir, "continuation_parent_node_id", node_id)
 
 
 def _publish_gate_handoff_continuation(
@@ -140,16 +175,7 @@ def _publish_gate_handoff_continuation(
         if result is None:
             return
         if member_artifacts_dir:
-            update_meta_field(
-                member_artifacts_dir,
-                "continuation_parent_node_ids",
-                [result.node_id],
-            )
-            update_meta_field(
-                member_artifacts_dir,
-                "continuation_parent_node_id",
-                result.node_id,
-            )
+            _link_continuation_parent(member_artifacts_dir, result.node_id)
     except Exception as exc:
         # Best-effort wrappers already recorded the capture error; never fail
         # adoption because the continuation node could not be published.
@@ -199,16 +225,7 @@ def _reused_gate_handoff_node(
         return False
     if member_artifacts_dir:
         try:
-            update_meta_field(
-                member_artifacts_dir,
-                "continuation_parent_node_ids",
-                [node_id],
-            )
-            update_meta_field(
-                member_artifacts_dir,
-                "continuation_parent_node_id",
-                node_id,
-            )
+            _link_continuation_parent(member_artifacts_dir, node_id)
         except Exception:
             return True
     return True
@@ -254,4 +271,4 @@ def _text(value: Any) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-__all__ = ["handle_gate_marker"]
+__all__ = ["handle_gate_marker", "link_republished_gate"]

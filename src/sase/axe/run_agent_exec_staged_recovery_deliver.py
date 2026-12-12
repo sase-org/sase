@@ -20,6 +20,7 @@ from sase.axe._run_agent_exec_staged_recovery_shared import (
     read_run_metadata,
     write_adopted_locked,
 )
+from sase.axe._run_agent_exec_staged_shared import ESCALATION_FALLBACK_REFS
 from sase.axe.run_agent_exec_staged_custody import (
     mark_custody_transferred,
     persist_origin_custody,
@@ -54,6 +55,95 @@ def _persist_escalation_delivery(origin: str, staged_id: str) -> None:
         successor_name=str(child["agent_name"]),
         launch_identity=str(child["launch_identity"]),
         staged_id=staged_id,
+    )
+
+
+def _withdrawn_escalation_refs(origin: str, staged_id: str) -> dict[str, Any] | None:
+    """Return fallback receipt refs when this stage must not launch any more.
+
+    Only a successor that never started can be withdrawn. One that already ran
+    keeps its own custody and receipt, however its incident ended.
+    """
+    staged = read_staged_handoff(origin)
+    if not isinstance(staged, Mapping) or staged.get("staged_id") != staged_id:
+        return None
+    payload = staged.get("payload")
+    if staged.get("kind") != "pipe" or not isinstance(payload, Mapping):
+        return None
+    successor = read_staged_successor(origin, staged_id=staged_id)
+    if successor is not None and successor["delivery_state"] not in {
+        "prepared",
+        "created",
+    }:
+        return None
+    from sase.agent.escalation_adopt import (
+        escalation_withdrawn,
+        read_escalation_fallback,
+    )
+
+    if not escalation_withdrawn(payload, origin=origin, staged_id=staged_id):
+        return None
+    refs: dict[str, Any] = dict(ESCALATION_FALLBACK_REFS)
+    marker = read_escalation_fallback(origin, staged_id) or {}
+    gate_dir = marker.get("gate_artifacts_dir")
+    if isinstance(gate_dir, str) and gate_dir:
+        refs["gate_artifacts_dir"] = gate_dir
+    return refs
+
+
+def _settle_withdrawn_escalation(
+    origin: str,
+    staged_id: str,
+    refs: dict[str, Any],
+    *,
+    kind: str | None,
+    origin_agent: str | None,
+    receipt: Mapping[str, Any] | None,
+    mode: str,
+) -> StagedRecoveryResult:
+    """Record the human boundary as this stage's adopter and launch nothing.
+
+    The escalation chop publishes the boundary if it is still unpublished.
+    """
+    already_adopted = receipt is not None
+    refs = {**(adopted_destination_refs(receipt) or {}), **refs}
+
+    def _result(action: str, reason: str, *, adopted: bool) -> StagedRecoveryResult:
+        return StagedRecoveryResult(
+            adopted=adopted,
+            already_adopted=already_adopted,
+            action=action,
+            reason=reason,
+            kind=kind,
+            origin_agent=origin_agent,
+            destination=dict(refs) if adopted else None,
+        )
+
+    with acquire_adoption_lock(Path(origin), blocking=mode != "automatic") as acquired:
+        if not acquired:
+            return _result("hold", "staged adoption lock is busy", adopted=False)
+        current = read_staged_handoff(origin)
+        if current is None or str(current.get("staged_id")) != staged_id:
+            return _result(
+                "refuse", "the staged handoff changed during recovery", adopted=False
+            )
+        try:
+            persist_origin_custody(
+                current, artifacts_dir=origin, run_metadata=read_run_metadata(origin)
+            )
+        except StagedHandoffError:
+            pass
+        mark_custody_transferred(
+            current,
+            artifacts_dir=origin,
+            carried_to=str(refs.get("gate_artifacts_dir") or origin),
+        )
+        try:
+            write_adopted_locked(staged_id=staged_id, refs=refs, artifacts_dir=origin)
+        except StagedHandoffError as exc:
+            return _result("hold", f"fallback receipt held: {exc}", adopted=False)
+    return _result(
+        "adopt", "the escalation fell back to its human boundary", adopted=True
     )
 
 
@@ -111,6 +201,17 @@ def complete_already_adopted_delivery(
             if isinstance(check_agent_value, str)
             else origin_agent
         )
+    withdrawn = _withdrawn_escalation_refs(origin, snapshot_id)
+    if withdrawn is not None:
+        return _settle_withdrawn_escalation(
+            origin,
+            snapshot_id,
+            withdrawn,
+            kind=snapshot_kind,
+            origin_agent=check_agent,
+            receipt=receipt_snapshot or {},
+            mode=mode,
+        )
     delivery = deliver_staged_successor_detached(
         origin, snapshot_id, recovery_mode=mode
     )
@@ -139,6 +240,17 @@ def complete_pending_delivery(
 ) -> StagedRecoveryResult:
     """Deliver a recorded successor and write the adoption receipt."""
     pending_origin, pending_staged_id, pending_kind, pending_agent = pending_delivery
+    withdrawn = _withdrawn_escalation_refs(pending_origin, pending_staged_id)
+    if withdrawn is not None:
+        return _settle_withdrawn_escalation(
+            pending_origin,
+            pending_staged_id,
+            withdrawn,
+            kind=pending_kind,
+            origin_agent=pending_agent,
+            receipt=None,
+            mode=mode,
+        )
     delivery = deliver_staged_successor_detached(
         pending_origin, pending_staged_id, recovery_mode=mode
     )

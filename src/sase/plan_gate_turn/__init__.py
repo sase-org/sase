@@ -9,6 +9,10 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
         "sase.plan_gate_turn.followup",
         "plan_result_from_gate_creation",
     ),
+    "restore_plan_gate_context": (
+        "sase.plan_gate_turn.create",
+        "restore_plan_gate_context",
+    ),
 }
 
 
@@ -35,4 +39,5 @@ __all__ = [
     "plan_gate_turn_block",
     "plan_gate_turn_block",
     "plan_result_from_gate_creation",
+    "restore_plan_gate_context",
 ]

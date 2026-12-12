@@ -22,9 +22,10 @@ def question_next_action(
     """Rebuild the merged Q&A follow-up prompt across every round in the chain.
 
     Registered as the ``question`` kind's settle-time next-action hook (see
-    ``sase.gate_turn.kind_next_action``). Returns *declared* when the base
-    prompt or the round list comes back empty -- that declared text is
-    already short exactly one round, never a sentinel and never empty.
+    ``sase.gate_turn.kind_next_action``). Returns *declared* only when no
+    round can be read. A missing base prompt still returns the merged Q&A on
+    its own: the declared text is always short this round, so falling back to
+    it would drop the human's answer.
 
     Uses :func:`build_merged_qa_markdown`, not :func:`merge_qa_for_prompt`:
     ``compose_gate_followup_prompt`` wraps this whole prompt in one disabled
@@ -37,7 +38,7 @@ def question_next_action(
 
     base_prompt = question_base_prompt(artifacts_dir)
     rounds = question_rounds(artifacts_dir, head_response=response)
-    if not base_prompt or not rounds:
+    if not rounds:
         return declared
 
     try:
@@ -47,7 +48,8 @@ def question_next_action(
             "Question SDD prompt Q&A snapshot update failed; continuing",
             exc_info=True,
         )
-    return base_prompt + "\n\n" + build_merged_qa_markdown(rounds)
+    merged = build_merged_qa_markdown(rounds)
+    return f"{base_prompt}\n\n{merged}" if base_prompt else merged
 
 
 def _update_snapshot_if_configured(

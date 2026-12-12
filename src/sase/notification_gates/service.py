@@ -13,5 +13,8 @@ from sase.notification_gates._service_shared import (
     CREATION_JOURNAL_SCHEMA_VERSION as CREATION_JOURNAL_SCHEMA_VERSION,
 )
 from sase.notification_gates.service_creation import create_gate as create_gate
+from sase.notification_gates.service_creation import (
+    reconcile_gate_creation as reconcile_gate_creation,
+)
 
-__all__ = ["create_gate"]
+__all__ = ["create_gate", "reconcile_gate_creation"]

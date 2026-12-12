@@ -24,12 +24,15 @@ from sase.scripts._escalation_chop_common import (
     SETTLEMENT_GRACE_SECONDS,
     Counts,
     epoch,
+    incident_anchor,
 )
 from sase.scripts._escalation_chop_reserved import reconcile_reserved_non_strand
 from sase.scripts._escalation_chop_state import EscalationChopCursor, rotate_after
 from sase.scripts._escalation_chop_successor import (
+    chain_followup_disposition,
+    chain_member_is_live,
+    read_chain_member_facts,
     resolve_chain_head,
-    successor_is_lost,
 )
 from sase.scripts._escalation_chop_transitions import (
     finish_failure,
@@ -50,10 +53,25 @@ def _proc_for_incident(incident: dict[str, Any]) -> Proc | None:
     return get_proc(proc_id)
 
 
+def _past_settlement_grace(
+    incident: dict[str, Any], *moments: object, now: float
+) -> bool:
+    """Return whether the grace has passed since the newest known moment."""
+    anchors = [float(item) for item in moments if isinstance(item, (int, float))]
+    anchor = incident_anchor(incident)
+    if anchor is not None:
+        anchors.append(anchor)
+    return bool(anchors) and now - max(anchors) >= SETTLEMENT_GRACE_SECONDS
+
+
 def _reconcile_strand_outcome(
     incident: dict[str, Any], *, now: float, counts: Counts
 ) -> None:
-    """Resolve or forward a finished strand attempt from the current bead state."""
+    """Resolve or forward a finished strand attempt from the current bead state.
+
+    A leaf with no verdict is closed or no longer a candidate, so the attempt
+    resolved. A leaf that stranded again under this incident was forwarded.
+    """
     incident_id = str(incident.get("incident_id") or "")
     payload = incident.get("payload")
     if not isinstance(payload, dict):
@@ -92,13 +110,13 @@ def _reconcile_strand_outcome(
     verdict = next(
         (item for item in report.verdicts if item.bead_id == bead_id.strip()), None
     )
-    if verdict is not None and (
-        verdict.state == "unknown" or verdict.reason == "records_unavailable"
-    ):
+    if verdict is not None and verdict.state != "stranded":
+        # Unknown, settling, owned, delegated, and blocked leaves are still
+        # open work: only a later pass can tell how the attempt ended.
         counts.deferred += 1
         return
 
-    if verdict is not None and verdict.state == "stranded":
+    if verdict is not None:
         if not verdict.last_turn_artifact_dir:
             counts.deferred += 1
             return
@@ -284,9 +302,27 @@ def _reconcile_one(incident: dict[str, Any], *, now: float, counts: Counts) -> b
             now=now,
         )
         return False
-    successor = resolve_chain_head(incident, successor)
+    facts = read_chain_member_facts(successor.artifacts_dir)
+    if facts is None or not chain_member_is_live(facts):
+        try:
+            head = resolve_chain_head(incident, successor)
+        except Exception as exc:  # noqa: BLE001 - an unknown head is not a verdict.
+            counts.deferred += 1
+            counts.warnings.append(f"{incident_id}: chain lookup failed: {exc}")
+            return False
+        if head is not successor:
+            successor = head
+            facts = read_chain_member_facts(successor.artifacts_dir)
+    if facts is None:
+        counts.deferred += 1
+        counts.warnings.append(
+            f"{incident_id}: member facts unavailable for {successor.name}"
+        )
+        return False
+    if chain_member_is_live(facts):
+        return False
     if not successor.is_done:
-        if successor_is_lost(successor, incident, now=now):
+        if _past_settlement_grace(incident, facts.get("started_at"), now=now):
             finish_failure(
                 incident_id,
                 "successor lost",
@@ -294,7 +330,24 @@ def _reconcile_one(incident: dict[str, Any], *, now: float, counts: Counts) -> b
                 counts=counts,
                 now=now,
             )
-            return False
+        else:
+            counts.deferred += 1
+        return False
+    followup = chain_followup_disposition(successor.artifacts_dir, facts)
+    if followup == "pending" and not _past_settlement_grace(
+        incident, facts.get("ended_at"), now=now
+    ):
+        counts.deferred += 1
+        return False
+    if followup != "none":
+        finish_failure(
+            incident_id,
+            f"{facts.get('turn_kind')} follow-up "
+            + ("never launched" if followup == "pending" else "failed"),
+            stopped=False,
+            counts=counts,
+            now=now,
+        )
         return False
     outcome = str(successor.outcome or "").strip().lower()
     if outcome in {"failed", "epic_launch_failed", "timeout"}:

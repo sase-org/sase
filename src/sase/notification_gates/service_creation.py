@@ -15,6 +15,7 @@ import logging
 import shutil
 from collections.abc import Mapping
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -91,10 +92,7 @@ def create_gate(
     validate_gate_spec(spec, adapter)
     request_id = spec.request_id or f"{adapter.kind}-{uuid4()}"
     paths = bundle_paths(adapter.kind, request_id)
-    lock_path = (
-        interaction_requests_dir() / ".locks" / adapter.kind / f"{request_id}.lock"
-    )
-    with file_lock(lock_path):
+    with file_lock(_creation_lock_path(adapter.kind, request_id)):
         journal = optional_json(paths.journal)
         if paths.creation_result.is_file():
             _refuse_request_id_conflict(
@@ -129,6 +127,32 @@ def create_gate(
             resource_bytes=resource_bytes,
             adopt_notification_id=notification_id or None,
         )
+
+
+def reconcile_gate_creation(kind: str, request_id: str) -> GateCreationResult | None:
+    """Return the finished creation for *request_id*, clearing an unfinished one.
+
+    For callers that replay a request id but cannot rebuild the identical
+    specification, which :func:`create_gate` would refuse as a conflict. An
+    interrupted creation is retired here, so the caller may create it afresh
+    without ever leaving two notification rows.
+    """
+    paths = bundle_paths(kind, request_id)
+    with file_lock(_creation_lock_path(kind, request_id)):
+        if paths.creation_result.is_file():
+            return GateCreationResult.from_mapping(
+                read_json_object(paths.creation_result)
+            )
+        notification_id = optional_json(paths.journal).get("notification_id")
+        if isinstance(notification_id, str) and notification_exists(notification_id):
+            _compensate_published_gate(notification_id, paths)
+        elif paths.root.is_dir():
+            shutil.rmtree(paths.root, ignore_errors=True)
+        return None
+
+
+def _creation_lock_path(kind: str, request_id: str) -> Path:
+    return interaction_requests_dir() / ".locks" / kind / f"{request_id}.lock"
 
 
 def _start_gate_creation(
@@ -655,4 +679,4 @@ def _compensate_published_gate(notification_id: str | None, paths: Any) -> None:
         pass
 
 
-__all__ = ["create_gate"]
+__all__ = ["create_gate", "reconcile_gate_creation"]

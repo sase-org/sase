@@ -27,8 +27,24 @@ def _strand_launch_proc_fingerprint(incident_id: str) -> str:
     return f"escalation-strand:{incident_id.strip()}"
 
 
+def _strand_project_tag(project: str) -> str:
+    """Return the launch tag that pins a successor to *project*.
+
+    Raises when no ``+<project>`` tag or ``#<workflow>:<name>`` ref resolves:
+    an untagged launch prompt is normalized to the home project, so a missing
+    tag must fail the incident instead of launching.
+    """
+    from sase.project_tags import project_tag_for
+
+    tag = project_tag_for(project).strip()
+    if not tag.startswith(("+", "#")):
+        raise ValueError(f"no launch tag resolves for strand project {project!r}")
+    return tag
+
+
 def _build_strand_escalation_prompt(
     *,
+    project: str,
     incident_id: str,
     leaf_id: str,
     last_turn: str,
@@ -37,14 +53,24 @@ def _build_strand_escalation_prompt(
 ) -> str:
     """Build the TUI Continue prompt with a stable successor identity and model."""
     from sase.ace.tui.models.stranded_resolve import stranded_continue_prompt
+    from sase.macro import normalize_default_vcs_workflow
 
+    tag = _strand_project_tag(project)
     body = stranded_continue_prompt(
         leaf_id=leaf_id,
         last_turn=last_turn,
         cause=f"ended with cause `{cause}`",
         agent_name=strand_successor_name(incident_id),
+        vcs_tag=f"{tag} ",
     )
-    return f"%model:{concrete_model.strip()} {body}"
+    prompt = f"%model:{concrete_model.strip()} {body}"
+    if normalize_default_vcs_workflow(prompt) != prompt:
+        # A project whose tag has no workspace provider would still gain the
+        # default home tag at launch.
+        raise ValueError(
+            f"strand project {project!r} has no launchable workspace tag ({tag})"
+        )
+    return prompt
 
 
 def _strand_escalation_lineage(incident: Mapping[str, Any]) -> dict[str, str]:
@@ -176,6 +202,7 @@ def launch_strand_escalation(
     if _text(incident.get("trigger")) != "strand":
         raise ValueError("launch_strand_escalation requires a strand incident")
     prompt = _build_strand_escalation_prompt(
+        project=project,
         incident_id=incident_id,
         leaf_id=leaf_id,
         last_turn=last_turn,

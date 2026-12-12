@@ -81,17 +81,13 @@ def already_adopted_dispatch(
             )
         try:
             payload = staged_record.get("payload")
-            from sase.agent.escalation_adopt import (
-                escalation_incident_failed,
-                read_escalation_fallback,
-            )
+            from sase.agent.escalation_adopt import escalation_withdrawn
 
             fallback = (
                 staged_record.get("kind") == "pipe"
                 and isinstance(payload, Mapping)
-                and (
-                    read_escalation_fallback(artifacts_dir, staged_id) is not None
-                    or escalation_incident_failed(payload)
+                and escalation_withdrawn(
+                    payload, origin=artifacts_dir, staged_id=staged_id
                 )
             )
             if staged_record.get("kind") == "pipe" and not fallback:

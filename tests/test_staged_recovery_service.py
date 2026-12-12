@@ -31,7 +31,7 @@ OTHER_ID = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
 def test_escalation_fallback_receipt_never_requests_successor_delivery() -> None:
     receipt = {
         "refs": {
-            "escalation_fallback": True,
+            "escalation_fallback": "true",
             "gate_artifacts_dir": "/artifacts/gate",
             # A prepared identity may exist after a launch error. The fallback
             # receipt still owns the human gate, not detached delivery.

@@ -19,7 +19,10 @@ from sase.agent.staged_handoff import (
     receipt_authorizes,
     write_adoption_receipt_locked,
 )
-from sase.axe._run_agent_exec_staged_shared import read_json_object
+from sase.axe._run_agent_exec_staged_shared import (
+    ESCALATION_FALLBACK_REF,
+    read_json_object,
+)
 
 
 @dataclass(frozen=True)
@@ -98,7 +101,7 @@ def adopted_stage_needs_delivery(
     if kind not in SUCCESSOR_KINDS:
         return False
     refs = adopted_destination_refs(receipt)
-    if refs is not None and refs.get("escalation_fallback") is True:
+    if refs is not None and refs.get(ESCALATION_FALLBACK_REF):
         return False
     successor_dir = (refs or {}).get("successor_artifacts_dir")
     return isinstance(successor_dir, str) and bool(successor_dir)

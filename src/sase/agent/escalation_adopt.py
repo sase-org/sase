@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 import json
 import time
 from typing import Any
@@ -15,7 +16,10 @@ from sase.agent.escalation_publish import (
     read_escalation_fallback,
 )
 from sase.agent.staged_handoff import StagedHandoffError
-from sase.axe._run_agent_exec_staged_shared import StagedAdoptionOutcome
+from sase.axe._run_agent_exec_staged_shared import (
+    ESCALATION_FALLBACK_REFS,
+    StagedAdoptionOutcome,
+)
 
 PLAN_ESCALATION_TRIGGERS = frozenset({"tale_plan", "epic_plan"})
 
@@ -96,13 +100,21 @@ def persist_pipe_escalation_launch(
     )
 
 
-def escalation_incident_failed(payload: Mapping[str, Any]) -> bool:
-    """Return True when the pipe's escalation incident is already failed."""
+def escalation_withdrawn(
+    payload: Mapping[str, Any], *, origin: str, staged_id: str
+) -> bool:
+    """Return whether this stage's escalation must never launch a successor.
+
+    True once its fallback began or its incident failed or was stopped: the
+    human owns the withheld boundary, and a successor would compete with it.
+    """
     lineage = _lineage_from_escalation_payload(payload)
     if lineage is None:
         return False
+    if read_escalation_fallback(origin, staged_id) is not None:
+        return True
     incident = incident_by_id(lineage.incident_id)
-    return bool(incident and incident.get("state") == "failed")
+    return bool(incident and incident.get("state") in {"failed", "cancelled"})
 
 
 def escalation_has_plan_draft(payload: Mapping[str, Any]) -> bool:
@@ -260,7 +272,11 @@ def _publish_staged_fallback(
         raise StagedHandoffError(f"escalation failed: {reason}")
     result = publish_withheld_boundary(
         incident,
-        headline=f"escalation failed: {reason}",
+        headline=(
+            "escalation stopped"
+            if incident.get("state") == "cancelled"
+            else f"escalation failed: {reason}"
+        ),
         now=time.time(),
         ctx=ctx,
         state=continuation.state,
@@ -271,10 +287,7 @@ def _publish_staged_fallback(
     if not isinstance(result, PublishedBoundary):
         raise StagedHandoffError(f"escalation failed: {reason}")
     gate = result.gate_artifacts_dir
-    refs: dict[str, Any] = {
-        "escalation_fallback": True,
-        "escalation_failed": reason,
-    }
+    refs: dict[str, Any] = {**ESCALATION_FALLBACK_REFS, "escalation_failed": reason}
     if isinstance(gate, str) and gate.strip():
         refs["gate_artifacts_dir"] = gate
     return StagedAdoptionOutcome(
@@ -350,7 +363,11 @@ def adopt_escalation_empty_fallback(
     *,
     reason: str,
 ) -> StagedAdoptionOutcome:
-    """Fail an empty-payload escalation and publish an inbox notification."""
+    """Fail an empty-payload escalation and publish an inbox notification.
+
+    No gate takes the work over, so the turn ends ``failed``, exactly like an
+    ordinary pipe whose launch failed.
+    """
     payload = staged_record.get("payload")
     if not isinstance(payload, Mapping):
         raise StagedHandoffError("staged pipe payload is malformed")
@@ -361,13 +378,14 @@ def adopt_escalation_empty_fallback(
         fail_incident(lineage.incident_id, reason)
     except Exception:  # noqa: BLE001 - still publish the notification.
         pass
-    return _publish_staged_fallback(
+    adopted = _publish_staged_fallback(
         staged_record,
         ctx,
         continuation,
         response,
         reason=reason,
     )
+    return replace(adopted, outcome="failed")
 
 
 __all__ = [
@@ -377,8 +395,8 @@ __all__ = [
     "adopt_escalation_questions_fallback",
     "escalation_has_plan_draft",
     "escalation_has_questions",
-    "escalation_incident_failed",
     "escalation_trigger",
+    "escalation_withdrawn",
     "persist_pipe_escalation_launch",
     "read_escalation_fallback",
 ]

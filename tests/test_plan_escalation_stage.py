@@ -228,6 +228,35 @@ def test_stage_plan_fail_open_records_incident(
     assert decision.extras["asker_rank"]["rung"] == "@medium"
 
 
+def test_epic_losing_the_reservation_race_is_not_relabelled_a_tale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sase.agent.escalation_ledger import EpisodeAlreadyReserved
+
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    _write_meta(artifacts)
+    _patch_core(monkeypatch, decision=_ESCALATE)
+
+    def lose_the_race(_event: object, **_kwargs: object) -> None:
+        raise EpisodeAlreadyReserved({"incident_id": "other", "state": "launched"})
+
+    monkeypatch.setattr(
+        "sase.agent._escalation_stage_plans.apply_incident_event", lose_the_race
+    )
+
+    decision = stage_plan_handoff(
+        artifacts_dir=str(artifacts),
+        trigger="epic_plan",
+        draft_path=str(tmp_path / "draft.md"),
+        tier="epic",
+    )
+
+    assert decision.record is None
+    assert decision.extras["asker_rank"]["trigger"] == "epic_plan"
+    assert decision.extras["asker_rank"]["policy_digest"] == "v1"
+
+
 def test_stage_plan_proceed_carries_asker_rank(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -808,7 +837,7 @@ def test_plan_pipe_falls_back_to_original_plan_on_launch_error(
     assert marker is not None
     assert marker["kind"] == "plan"
     assert marker["plan_file"] == plan_data["plan_file"]
-    assert outcome.refs["escalation_fallback"] is True
+    assert outcome.refs["escalation_fallback"] == "true"
     assert "successor_artifacts_dir" not in outcome.refs
     assert outcome.custodian == str(tmp_path / "gate")
 
@@ -852,7 +881,7 @@ def test_plan_fallback_replay_is_idempotent(
     first = _adopt_pipe(staged_record, run_metadata, continuation, "reply")
     second = _adopt_pipe(staged_record, run_metadata, continuation, "reply")
     assert len(calls) == 1
-    assert second.refs["escalation_fallback"] is True
+    assert second.refs["escalation_fallback"] == "true"
     assert second.custodian == first.custodian == str(tmp_path / "gate")
 
 
@@ -967,9 +996,11 @@ def test_plan_adoption_threads_asker_fields_to_gate(
         asker_rank: Any = None,
         escalation_unavailable: Any = None,
         forward_category: Any = None,
+        allow_auto: bool = True,
     ) -> Any:
         captured.update(
             {
+                "allow_auto": allow_auto,
                 "asker_rank": asker_rank,
                 "escalation_unavailable": escalation_unavailable,
                 "forward_category": forward_category,
@@ -1026,6 +1057,8 @@ def test_plan_adoption_threads_asker_fields_to_gate(
     assert captured["asker_rank"] == {"rung": "@medium", "policy_digest": "v1"}
     assert captured["escalation_unavailable"] == "escalation failed: provider gone"
     assert captured["forward_category"] == "secret"
+    # A live adoption still honours the creator's own autonomy record.
+    assert captured["allow_auto"] is True
 
 
 def test_plan_chain_esc_suffix_is_canonical() -> None:

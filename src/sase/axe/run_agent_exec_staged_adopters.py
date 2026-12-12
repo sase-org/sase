@@ -4,17 +4,26 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
+import logging
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from sase.agent.staged_handoff import StagedHandoffError, read_staged_successor
+from sase.agent.staged_handoff import (
+    StagedHandoffError,
+    read_staged_successor,
+    update_staged_successor_locked,
+)
 from sase.axe._run_agent_exec_staged_shared import (
     StagedAdopter,
     StagedAdoptionOutcome,
     StagedInlineContinuation,
+    read_json_object,
 )
 
 if TYPE_CHECKING:
     from sase.axe.run_agent_exec_types import AgentExecContext
+
+logger = logging.getLogger(__name__)
 
 
 def _is_current_in_process_member(
@@ -295,6 +304,79 @@ def _adopt_questions(
     return StagedAdoptionOutcome(outcome=outcome, custodian=custodian, refs=refs)
 
 
+def _launched_successor_after_error(
+    payload: Mapping[str, Any],
+    continuation: StagedInlineContinuation,
+    *,
+    origin: str,
+    staged_id: str,
+) -> StagedAdoptionOutcome | None:
+    """Hand the turn to a successor that launched before its adopter failed.
+
+    Returns ``None`` only when no successor exists, so the caller may publish
+    the withheld boundary. Once one does, a restore failure is raised: a gate
+    beside a running successor would be a second owner.
+    """
+    record = read_staged_successor(origin, staged_id=staged_id)
+    if record is None:
+        return None
+    child = record["successor"]
+    child_dir = str(child["artifacts_dir"])
+    detached = record["delivery_state"] in {"submitted", "started", "terminal"}
+    if (
+        record["delivery_state"] == "prepared"
+        and str(continuation.state.current_artifacts_dir) != child_dir
+        and not _successor_artifacts_exist(child)
+    ):
+        return None
+    from sase.agent.escalation_adopt import persist_pipe_escalation_launch
+
+    try:
+        persist_pipe_escalation_launch(
+            payload,
+            successor_dir=child_dir,
+            successor_name=str(child["agent_name"]),
+            launch_identity=str(child["launch_identity"]),
+            staged_id=staged_id,
+        )
+    except Exception:  # noqa: BLE001 - the successor outranks its ledger row.
+        logger.warning(
+            "could not record the escalation launch of %s",
+            child["agent_name"],
+            exc_info=True,
+        )
+    if not detached:
+        # The loop may still hold the origin's prompt; resume from the record.
+        if record["delivery_state"] == "prepared":
+            record = update_staged_successor_locked(
+                origin, staged_id, delivery_state="created"
+            )
+        from sase.axe.run_agent_exec_pipe import restore_staged_pipe_successor
+
+        restore_staged_pipe_successor(continuation.state, record)
+    return StagedAdoptionOutcome(
+        outcome="completed" if detached else None,
+        custodian=child_dir,
+        refs={
+            "successor_artifacts_dir": child_dir,
+            "successor_launch_identity": child["launch_identity"],
+            "successor_prompt_ref": child["prompt_ref"],
+        },
+    )
+
+
+def _successor_artifacts_exist(successor: Mapping[str, Any]) -> bool:
+    """Return whether the prepared successor's own artifacts were created."""
+    try:
+        meta = read_json_object(
+            Path(str(successor["artifacts_dir"])) / "agent_meta.json",
+            label="successor metadata",
+        )
+    except StagedHandoffError:
+        return False
+    return meta.get("staged_successor_launch_id") == successor["launch_identity"]
+
+
 def _adopt_pipe(
     staged_record: Mapping[str, Any],
     run_metadata: Mapping[str, Any],
@@ -315,9 +397,8 @@ def _adopt_pipe(
         adopt_escalation_questions_fallback,
         escalation_has_plan_draft,
         escalation_has_questions,
-        escalation_incident_failed,
         escalation_trigger,
-        read_escalation_fallback,
+        escalation_withdrawn,
     )
     from sase.agent.hijack.spawn_guard import HijackLatchedError
 
@@ -354,46 +435,7 @@ def _adopt_pipe(
     staged_id = str(staged_record.get("staged_id") or "")
     origin = continuation.state.current_artifacts_dir
 
-    def _launched_successor_after_error() -> StagedAdoptionOutcome | None:
-        successor_record = read_staged_successor(origin, staged_id=staged_id)
-        if successor_record is None:
-            return None
-        child = successor_record.get("successor")
-        if not isinstance(child, Mapping):
-            return None
-        child_dir = str(child.get("artifacts_dir") or "")
-        delivered = successor_record.get("delivery_state") in {
-            "created",
-            "submitted",
-            "started",
-            "terminal",
-        }
-        in_successor = bool(
-            child_dir and str(continuation.state.current_artifacts_dir) == child_dir
-        )
-        if not delivered and not in_successor:
-            return None
-        from sase.agent.escalation_adopt import persist_pipe_escalation_launch
-
-        persist_pipe_escalation_launch(
-            payload,
-            successor_dir=child_dir,
-            successor_name=str(child.get("agent_name") or ""),
-            launch_identity=str(child.get("launch_identity") or ""),
-            staged_id=staged_id,
-        )
-        return StagedAdoptionOutcome(
-            outcome=None,
-            custodian=child_dir or continuation.state.current_artifacts_dir,
-            refs={
-                "successor_launch_identity": child.get("launch_identity"),
-                "successor_prompt_ref": child.get("prompt_ref"),
-            },
-        )
-
-    if read_escalation_fallback(origin, staged_id) or escalation_incident_failed(
-        payload
-    ):
+    if escalation_withdrawn(payload, origin=origin, staged_id=staged_id):
         return _escalation_fallback(staged_record, "prior adoption failure")
 
     from sase.axe.run_agent_exec_pipe import handle_staged_pipe_marker
@@ -424,10 +466,14 @@ def _adopt_pipe(
     except Exception as exc:  # noqa: BLE001 - escalation pipes fail-open.
         if not isinstance(payload.get("escalation"), Mapping):
             raise
-        launched = _launched_successor_after_error()
+        launched = _launched_successor_after_error(
+            payload, continuation, origin=origin, staged_id=staged_id
+        )
         if launched is not None:
             return launched
-        return _escalation_fallback(staged_record, str(exc))
+        return _escalation_fallback(
+            staged_record, str(exc).strip() or type(exc).__name__
+        )
 
 
 def _adopt_gate(

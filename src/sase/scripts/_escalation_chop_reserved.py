@@ -73,7 +73,8 @@ def _staged_still_carries(artifacts_dir: str | None, incident: dict[str, Any]) -
     staged_id = str(incident.get("staged_identity") or "")
     if staged_id and str(staged.get("staged_id") or "") == staged_id:
         return True
-    escalation = staged.get("escalation")
+    payload = staged.get("payload")
+    escalation = payload.get("escalation") if isinstance(payload, dict) else None
     if isinstance(escalation, dict) and str(escalation.get("incident_id") or "") == str(
         incident.get("incident_id") or ""
     ):

@@ -19,6 +19,12 @@ if TYPE_CHECKING:
     from sase.axe.run_agent_exec_types import AgentExecContext, LoopState
 
 
+#: Receipt ref marking a stage whose escalation fell back to its human boundary.
+#: The receipt contract accepts only non-empty strings as ref values.
+ESCALATION_FALLBACK_REF = "escalation_fallback"
+ESCALATION_FALLBACK_REFS: Mapping[str, str] = {ESCALATION_FALLBACK_REF: "true"}
+
+
 @dataclass(frozen=True)
 class StagedInlineContinuation:
     """Runner-only state needed to continue a plan inline after adoption."""
@@ -94,6 +100,8 @@ def proven_ids_for_settlement(
 
 
 __all__ = [
+    "ESCALATION_FALLBACK_REF",
+    "ESCALATION_FALLBACK_REFS",
     "StagedAdopter",
     "StagedAdoptionOutcome",
     "StagedHandoffDispatch",

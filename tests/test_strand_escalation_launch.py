@@ -16,12 +16,37 @@ from sase.agent.strand_escalation_launch import (
 )
 
 
+PROJECT = "strand-demo"
+
+
+def _write_bare_git_project(project: str = PROJECT) -> None:
+    """Register a real on-disk project the tag catalog resolves to ``#git:``."""
+    from sase.core.paths import sase_projects_dir
+    from sase.project_tags.catalog import _clear_project_tag_catalog_cache
+
+    root = sase_projects_dir() / project
+    (root / "checkout" / ".git").mkdir(parents=True)
+    (root / f"{project}.sase").write_text(
+        f"BARE_REPO_DIR: {root / 'repo.git'}\nWORKSPACE_DIR: {root / 'checkout'}\n",
+        encoding="utf-8",
+    )
+    _clear_project_tag_catalog_cache()
+
+
+@pytest.fixture(name="strand_project")
+def _strand_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
+    _write_bare_git_project()
+    return PROJECT
+
+
 def test_already_escalated_reason_is_stable() -> None:
     assert already_escalated_reason("@xlarge") == "already escalated to @xlarge"
 
 
-def test_prompt_pins_the_concrete_floor_model() -> None:
+def test_prompt_pins_the_concrete_floor_model(strand_project: str) -> None:
     prompt = _build_strand_escalation_prompt(
+        project=strand_project,
         incident_id="inc-42",
         leaf_id="sase-1x4.6",
         last_turn="agent-a",
@@ -29,14 +54,65 @@ def test_prompt_pins_the_concrete_floor_model() -> None:
         concrete_model="claude/opus@xhigh",
     )
 
-    assert prompt.startswith("%model:claude/opus@xhigh ")
+    assert prompt.startswith(f"%model:claude/opus@xhigh +{strand_project} ")
     assert "%id(escalation-inc-42, bead=sase-1x4.6)" in prompt
     assert "#fork:agent-a" in prompt
     assert "Continue stranded phase `sase-1x4.6`" in prompt
 
 
+def test_prompt_launches_in_the_bead_project_and_never_home(
+    strand_project: str,
+) -> None:
+    from sase.macro import normalize_default_vcs_workflow
+    from sase.project_aliases import canonicalize_project_aliases_in_prompt
+    from sase.project_tags import effective_vcs_workflow_tag
+
+    prompt = _build_strand_escalation_prompt(
+        project=strand_project,
+        incident_id="inc-42",
+        leaf_id="sase-1x4.6",
+        last_turn="agent-a",
+        cause="kept",
+        concrete_model="claude/opus@xhigh",
+    )
+
+    assert normalize_default_vcs_workflow(prompt) == prompt
+    assert "#git:home" not in normalize_default_vcs_workflow(prompt)
+    assert (effective_vcs_workflow_tag(prompt) or "").strip() == f"#git:{PROJECT}"
+    # The launcher expands tags before it normalizes; both orders must agree.
+    launched = normalize_default_vcs_workflow(
+        canonicalize_project_aliases_in_prompt(prompt)
+    )
+    assert "#git:home" not in launched
+    assert f"#git:{PROJECT} " in launched
+
+
+@pytest.mark.parametrize("project", ["no-such-project", "providerless"])
+def test_prompt_refuses_a_project_that_cannot_launch(
+    strand_project: str, project: str
+) -> None:
+    from sase.core.paths import sase_projects_dir
+    from sase.project_tags.catalog import _clear_project_tag_catalog_cache
+
+    # ``providerless`` is in the catalog, but no workspace plugin claims it.
+    root = sase_projects_dir() / "providerless"
+    root.mkdir(parents=True)
+    (root / "providerless.sase").write_text("NAME: x\n", encoding="utf-8")
+    _clear_project_tag_catalog_cache()
+
+    with pytest.raises(ValueError, match=project):
+        _build_strand_escalation_prompt(
+            project=project,
+            incident_id="inc-42",
+            leaf_id="sase-1x4.6",
+            last_turn="agent-a",
+            cause="kept",
+            concrete_model="claude/opus@xhigh",
+        )
+
+
 def test_prompt_identity_is_parsed_and_found_by_real_agent_lookup(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    strand_project: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from sase.agent.launch_validation import (
         iter_explicit_launch_name_directives,
@@ -51,6 +127,7 @@ def test_prompt_identity_is_parsed_and_found_by_real_agent_lookup(
     from sase.core.paths import sase_projects_dir
 
     prompt = _build_strand_escalation_prompt(
+        project=strand_project,
         incident_id="inc-42",
         leaf_id="sase-1x4.6",
         last_turn="agent-a",
@@ -63,7 +140,6 @@ def test_prompt_identity_is_parsed_and_found_by_real_agent_lookup(
     assert parsed[0].name == "escalation-inc-42"
     assert parsed[0].bead_id == "sase-1x4.6"
 
-    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
     monkeypatch.setattr(
         AgentIdentitySnapshot,
         "current",
@@ -90,6 +166,7 @@ def test_prompt_identity_is_parsed_and_found_by_real_agent_lookup(
 
 
 def test_launcher_submits_stable_custodied_proc_with_lineage(
+    strand_project: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import sase.dev_update.code_swap_lock as code_swap_lock
@@ -119,7 +196,7 @@ def test_launcher_submits_stable_custodied_proc_with_lineage(
     )
 
     proc = launch_strand_escalation(
-        "sase",
+        strand_project,
         "sase-1x4.6",
         incident={
             "incident_id": "inc-42",
@@ -135,7 +212,7 @@ def test_launcher_submits_stable_custodied_proc_with_lineage(
 
     request = captured["request"]
     assert proc.proc_id == "escalation-strand-inc-42"
-    assert captured["project"] == "sase"
+    assert captured["project"] == strand_project
     assert captured["lease_kwargs"] == {
         "workflow": "escalation-strand",
         "holder": "escalation-strand:inc-42",
@@ -147,6 +224,7 @@ def test_launcher_submits_stable_custodied_proc_with_lineage(
     assert request.argv[0] == "guarded"
     assert request.env.get("SASE_AGENT_PLANNED_NAME") is None
     assert "%id(escalation-inc-42, bead=sase-1x4.6)" in request.command[2]
+    assert f"+{strand_project} " in request.command[2]
     assert json.loads(request.env[ESCALATION_LINEAGE_ENV]) == {
         "incident_id": "inc-42",
         "trigger": "strand",

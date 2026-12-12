@@ -50,7 +50,7 @@ def publish_question_gate(
         kind="questions",
         questions=questions,
     )
-    runner_ctx, runner_state = runner_for_origin(origin, ctx=ctx, state=state)
+    runner = runner_for_origin(origin, ctx=ctx, state=state)
     q_data: dict[str, Any] = {
         "questions": questions,
         "escalation_unavailable": headline,
@@ -60,17 +60,18 @@ def publish_question_gate(
         q_data["asker_rank"] = rank
     from sase.axe.run_agent_exec_questions import handle_staged_questions_marker
 
-    with impersonate_creator(origin, runner_ctx.agent_name):
+    with impersonate_creator(origin, runner.creator_name):
         outcome = handle_staged_questions_marker(
             q_data,
-            runner_ctx,
-            runner_state,
+            runner.ctx,
+            runner.state,
             provider_response=response or "",
             staged_id=staged_id,
             approval_context=approval_context,
             session_id=stored_gate,
+            republish=runner.republish,
         )
-    gate_dir = getattr(runner_state, "question_gate_artifacts_dir", None)
+    gate_dir = getattr(runner.state, "question_gate_artifacts_dir", None)
     gate_dir = gate_dir if isinstance(gate_dir, str) and gate_dir.strip() else None
     update_publishing_claim(
         incident_id,

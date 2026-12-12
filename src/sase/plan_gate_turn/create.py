@@ -84,8 +84,13 @@ def create_plan_gate_turn(
     asker_rank: Mapping[str, Any] | None = None,
     escalation_unavailable: str | None = None,
     forward_category: str | None = None,
+    allow_auto: bool = True,
 ) -> GateTurnCreation:
-    """Create a shell-backed plan gate and persist settlement context."""
+    """Create a shell-backed plan gate and persist settlement context.
+
+    ``allow_auto=False`` always asks the human, whatever the creator's own
+    autonomy record says.
+    """
     if approval_context is not None:
         plan_context = approval_context.get("plan")
         creator_context = approval_context.get("creator")
@@ -104,6 +109,12 @@ def create_plan_gate_turn(
             if isinstance(request_timestamp, (int, float))
             else None
         )
+    elif not allow_auto:
+        auto_action = None
+        auto_argument = None
+        auto_policy_snapshot = None
+        request_timestamp = None
+        creator_context = None
     else:
         from sase.main.plan_approve_handler import (
             get_auto_plan_approval_action,
@@ -139,6 +150,8 @@ def create_plan_gate_turn(
             creator_context=creator_context,
             request_timestamp=request_timestamp,
         )
+    elif not allow_auto:
+        spec_kwargs["auto_policy_snapshot"] = None
     spec = build_plan_approval_gate_spec(
         plan_file,
         session_id,
@@ -159,42 +172,14 @@ def create_plan_gate_turn(
     except Exception:
         pass
 
-    source_role_suffix = state.current_role_suffix or PLAN_CHAIN_PLAN_SUFFIX
-    source_plan_agent_name = _agent_name_for_suffix(ctx.agent_name, source_role_suffix)
-    source_meta = _read_meta(state.current_artifacts_dir)
-    lane = _plan_lane(source_meta, source_plan_agent_name, ctx.agent_name)
-    parent_artifacts_dir = _resolve_plan_gate_turn_parent(
-        ctx.project_name,
-        lane,
-        source_plan_agent_name or ctx.agent_name or "",
-        hint=state.plan_gate_artifacts_dir,
-    )
-
     def _record_context(record: Any, _gate: Any) -> None:
-        _write_shell_context(
-            record.artifacts_dir,
-            tier=tier,
-            plan_file=plan_file,
-            session_id=session_id,
-            ctx=ctx,
-            state=state,
-            source_role_suffix=source_role_suffix,
-            source_plan_agent_name=source_plan_agent_name,
-            parent_artifacts_dir=parent_artifacts_dir,
-        )
+        _write_shell_context(record.artifacts_dir, **context)
 
-    creation = create_gate_turn(spec, before_auto_settle=_record_context)
-    _write_shell_context(
-        creation.record.artifacts_dir,
-        tier=tier,
-        plan_file=plan_file,
-        session_id=session_id,
-        ctx=ctx,
-        state=state,
-        source_role_suffix=source_role_suffix,
-        source_plan_agent_name=source_plan_agent_name,
-        parent_artifacts_dir=parent_artifacts_dir,
+    context = _shell_context_inputs(
+        plan_file, tier=tier, session_id=session_id, ctx=ctx, state=state
     )
+    creation = create_gate_turn(spec, before_auto_settle=_record_context)
+    _write_shell_context(creation.record.artifacts_dir, **context)
 
     # The creation's effective auto state decides both: a cross-tier
     # argument parks as manual in the gate service (core ``evaluate()``
@@ -223,6 +208,60 @@ def create_plan_gate_turn(
         )
 
     return creation
+
+
+def restore_plan_gate_context(
+    artifacts_dir: str,
+    plan_file: str,
+    *,
+    session_id: str,
+    ctx: AgentExecContext,
+    state: LoopState,
+) -> None:
+    """Write the settlement context a crash kept a published plan gate from getting.
+
+    Without it an approval could not rebuild the coder's project or prompts.
+    """
+    meta = _read_meta(artifacts_dir)
+    if meta.get("plan_gate_turn_plan_path"):
+        return
+    tier: PlanGateTier = "epic" if meta.get("gate_kind") == "epic_plan" else "tale"
+    _write_shell_context(
+        artifacts_dir,
+        **_shell_context_inputs(
+            plan_file, tier=tier, session_id=session_id, ctx=ctx, state=state
+        ),
+    )
+
+
+def _shell_context_inputs(
+    plan_file: str,
+    *,
+    tier: PlanGateTier,
+    session_id: str,
+    ctx: AgentExecContext,
+    state: LoopState,
+) -> dict[str, Any]:
+    """Resolve the planner identity and replan parent one plan gate records."""
+    source_role_suffix = state.current_role_suffix or PLAN_CHAIN_PLAN_SUFFIX
+    source_plan_agent_name = _agent_name_for_suffix(ctx.agent_name, source_role_suffix)
+    source_meta = _read_meta(state.current_artifacts_dir)
+    lane = _plan_lane(source_meta, source_plan_agent_name, ctx.agent_name)
+    return {
+        "tier": tier,
+        "plan_file": plan_file,
+        "session_id": session_id,
+        "ctx": ctx,
+        "state": state,
+        "source_role_suffix": source_role_suffix,
+        "source_plan_agent_name": source_plan_agent_name,
+        "parent_artifacts_dir": _resolve_plan_gate_turn_parent(
+            ctx.project_name,
+            lane,
+            source_plan_agent_name or ctx.agent_name or "",
+            hint=state.plan_gate_artifacts_dir,
+        ),
+    }
 
 
 def _resolve_plan_gate_turn_parent(
@@ -432,4 +471,5 @@ def _read_meta(artifacts_dir: str) -> dict[str, Any]:
 __all__ = [
     "create_plan_gate_turn",
     "plan_gate_turn_block",
+    "restore_plan_gate_context",
 ]

@@ -88,8 +88,13 @@ def handle_staged_plan_marker(
     staged_id: str | None = None,
     approval_context: Mapping[str, Any] | None = None,
     session_id: str | None = None,
+    republish: bool = False,
 ) -> str | None:
-    """Adopt a settled staged plan."""
+    """Adopt a settled staged plan.
+
+    ``republish`` publishes the gate for an origin whose turn already ended:
+    no live runner can continue it, so its own records stay untouched.
+    """
     return _handle_plan_handoff(
         plan_data,
         ctx,
@@ -98,6 +103,7 @@ def handle_staged_plan_marker(
         staged_id=staged_id,
         approval_context=approval_context,
         session_id=session_id,
+        republish=republish,
     )
 
 
@@ -110,6 +116,7 @@ def _handle_plan_handoff(
     staged_id: str | None = None,
     approval_context: Mapping[str, Any] | None = None,
     session_id: str | None = None,
+    republish: bool = False,
 ) -> str | None:
     if approval_context is not None:
         from sase.agent._staged_handoff_approval import (
@@ -117,11 +124,12 @@ def _handle_plan_handoff(
         )
 
         restore_staged_approval_loop_state(state, approval_context)
-    mark_lifecycle_phase(state.current_artifacts_dir, "handoff")
-    # Only set the planner suffix on the original workflow entry;
-    # feedback round agents keep their numeric suffixes.
-    if state.feedback_round == 0:
-        update_meta_suffix(state.current_artifacts_dir, PLAN_CHAIN_PLAN_SUFFIX)
+    if not republish:
+        mark_lifecycle_phase(state.current_artifacts_dir, "handoff")
+        # Only set the planner suffix on the original workflow entry;
+        # feedback round agents keep their numeric suffixes.
+        if state.feedback_round == 0:
+            update_meta_suffix(state.current_artifacts_dir, PLAN_CHAIN_PLAN_SUFFIX)
 
     plan_submitted_at_dt = datetime.now(UTC)
     plan_submitted_at = plan_submitted_at_dt.isoformat()
@@ -140,13 +148,16 @@ def _handle_plan_handoff(
         )
         if isinstance(frozen_runtime, str):
             agent_runtime = frozen_runtime
+    # A finished origin already recorded its own patch identity.
+    patch_identity = (
+        {} if republish else {"patch_name": ctx.cl_name, "changespec_name": ctx.cl_name}
+    )
     record_workflow_metadata(
         state.current_artifacts_dir,
         {
             "plan_submitted_at": plan_submitted_at,
             "plan_path": plan_data.get("plan_file"),
-            "patch_name": ctx.cl_name,
-            "changespec_name": ctx.cl_name,
+            **patch_identity,
         },
     )
 
@@ -159,6 +170,7 @@ def _handle_plan_handoff(
         staged_id=staged_id,
         approval_context=approval_context,
         session_id=session_id,
+        republish=republish,
     )
 
 
@@ -172,6 +184,7 @@ def _handle_plan_via_gate_turn(
     staged_id: str | None = None,
     approval_context: Mapping[str, Any] | None = None,
     session_id: str | None = None,
+    republish: bool = False,
 ) -> str | None:
     plan_file = plan_data.get("plan_file")
     if not isinstance(plan_file, str) or not plan_file:
@@ -209,6 +222,8 @@ def _handle_plan_via_gate_turn(
         forward_category=forward_category
         if isinstance(forward_category, str)
         else None,
+        # An auto approval needs a live runner to continue; ask the human.
+        allow_auto=not republish,
     )
     state.plan_gate_artifacts_dir = creation.record.artifacts_dir
     if not creation.should_handoff:
@@ -223,9 +238,20 @@ def _handle_plan_via_gate_turn(
             staged_id=staged_id,
         )
 
-    from sase.axe.run_agent_exec_gate import handle_gate_marker
+    from sase.axe.run_agent_exec_gate import handle_gate_marker, link_republished_gate
 
     _write_plan_path_artifact(state.current_artifacts_dir, plan_file)
+    gate_data = {
+        "gate_id": creation.record.gate_id,
+        "member_artifacts_dir": creation.record.artifacts_dir,
+        "member_agent_name": creation.record.member_agent_name,
+        "kind": creation.record.kind,
+    }
+    if republish:
+        return link_republished_gate(
+            gate_data, origin_artifacts_dir=state.current_artifacts_dir
+        )
+
     record_workflow_metadata(
         state.current_artifacts_dir,
         {
@@ -235,13 +261,6 @@ def _handle_plan_via_gate_turn(
         },
     )
     _save_planner_chat(plan_file, ctx, state, planner_response=planner_response)
-
-    gate_data = {
-        "gate_id": creation.record.gate_id,
-        "member_artifacts_dir": creation.record.artifacts_dir,
-        "member_agent_name": creation.record.member_agent_name,
-        "kind": creation.record.kind,
-    }
     return handle_gate_marker(
         gate_data,
         ctx,

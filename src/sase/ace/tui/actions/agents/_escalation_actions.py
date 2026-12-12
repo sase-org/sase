@@ -74,16 +74,17 @@ def stop_escalation(app: Any, agent: Agent, incident: Mapping[str, Any]) -> None
         app.notify("Stopped the escalation successor", severity="information")
         return
     if live.get("state") == "reserved":
-        aborted = _abort_reserved(app, live)
-        if aborted:
-            incident_id = str(live.get("incident_id") or "")
-            if incident_id:
-                try:
-                    from sase.agent.escalation_ledger import cancel_incident
+        if not _abort_reserved(app, live):
+            # The abort already explained why nothing was stopped.
+            return
+        incident_id = str(live.get("incident_id") or "")
+        if incident_id:
+            try:
+                from sase.agent.escalation_ledger import cancel_incident
 
-                    cancel_incident(incident_id, "escalation stopped")
-                except Exception:
-                    pass
+                cancel_incident(incident_id, "escalation stopped")
+            except Exception:
+                pass
         app.notify("Aborted the reserved escalation", severity="information")
         return
     app.notify("No escalation successor to stop", severity="warning")

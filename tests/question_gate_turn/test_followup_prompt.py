@@ -202,7 +202,7 @@ def test_answered_followup_prompt_has_live_fork_and_no_leaked_markers(
     assert next_action.index("Question 1?") < next_action.index("Question 2?")
 
 
-def test_unreadable_chain_falls_back_to_declared_prompt(
+def test_missing_base_prompt_still_delivers_the_answer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     write_project_file("proj")
@@ -257,4 +257,6 @@ def test_unreadable_chain_falls_back_to_declared_prompt(
     prompt = captured["prompt"]
     next_action_start = prompt.index("## Your next action")
     next_action = prompt[next_action_start + len("## Your next action") :].strip()
-    assert next_action.startswith(declared or "")
+    # The declared text predates this round, so it would drop the answer.
+    assert "only note" not in (declared or "")
+    assert "only note" in next_action

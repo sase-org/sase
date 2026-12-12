@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from sase.agent._escalation_publish_existing import adopt_existing_gate
 from sase.agent._escalation_publish_incident import (
     plan_draft_from_incident,
     questions_from_incident,
@@ -17,9 +18,9 @@ from sase.agent._escalation_publish_types import PublishedBoundary
 from sase.agent.escalation_ledger import (
     boundary_gate_id,
     boundary_was_published,
-    claim_boundary_publishing,
     mark_boundary_published,
     publishing_claim_for,
+    update_publishing_claim,
 )
 
 _PLAN_TRIGGERS = frozenset({"tale_plan", "epic_plan"})
@@ -48,20 +49,16 @@ def publish_withheld_boundary(
     if not incident_id:
         return None
     gate_id = boundary_gate_id(incident_id)
+    kind = _boundary_kind(incident)
     existing_claim = publishing_claim_for(incident_id)
     if boundary_was_published(incident_id):
-        return _result_from_claim(
-            existing_claim,
-            gate_id=gate_id,
-            created=False,
-        )
+        return _already_published(existing_claim, kind=kind, gate_id=gate_id)
     if existing_claim is not None:
         stored_dir = existing_claim.get("gate_artifacts_dir")
         if isinstance(stored_dir, str) and stored_dir.strip():
             mark_boundary_published(incident_id)
-            return _result_from_claim(existing_claim, gate_id=gate_id, created=False)
+            return _already_published(existing_claim, kind=kind, gate_id=gate_id)
 
-    kind = _boundary_kind(incident)
     if kind == "notification":
         return publish_notification(
             incident,
@@ -78,6 +75,14 @@ def publish_withheld_boundary(
     )
     if origin is None:
         return None
+    if existing_claim is not None:
+        gate_dir = adopt_existing_gate(
+            gate_id, origin=origin, claim=existing_claim, ctx=ctx, state=state
+        )
+        if gate_dir is not None:
+            claim = update_publishing_claim(incident_id, gate_artifacts_dir=gate_dir)
+            mark_boundary_published(incident_id)
+            return _already_published(claim, kind=kind, gate_id=gate_id)
     if kind == "plan":
         return publish_plan_gate(
             incident,
@@ -107,36 +112,30 @@ def publish_withheld_boundary(
     )
 
 
-def _result_from_claim(
+def _already_published(
     claim: Mapping[str, Any] | None,
     *,
+    kind: str,
     gate_id: str,
-    created: bool,
-    outcome: str | None = None,
 ) -> PublishedBoundary:
-    kind = "notification"
-    archived: str | None = None
-    gate_dir: str | None = None
-    if isinstance(claim, Mapping):
-        stored_kind = claim.get("kind")
-        if isinstance(stored_kind, str) and stored_kind.strip():
-            kind = stored_kind.strip()
-        stored_gate = claim.get("gate_id")
-        if isinstance(stored_gate, str) and stored_gate.strip():
-            gate_id = stored_gate.strip()
-        stored_archived = claim.get("archived_plan_path")
-        if isinstance(stored_archived, str) and stored_archived.strip():
-            archived = stored_archived.strip()
-        stored_dir = claim.get("gate_artifacts_dir")
-        if isinstance(stored_dir, str) and stored_dir.strip():
-            gate_dir = stored_dir.strip()
+    """Describe a boundary some earlier pass already made visible.
+
+    A question or plan gate owns the origin's work from then on, so a live
+    runner that replays it must stop as ``gated`` rather than continue.
+    """
+
+    def _stored(key: str) -> str | None:
+        value = claim.get(key) if isinstance(claim, Mapping) else None
+        return value.strip() if isinstance(value, str) and value.strip() else None
+
+    stored_kind = _stored("kind") or kind
     return PublishedBoundary(
-        kind=kind,
-        gate_id=gate_id,
-        gate_artifacts_dir=gate_dir,
-        archived_plan_path=archived,
-        outcome=outcome,
-        created=created,
+        kind=stored_kind,
+        gate_id=_stored("gate_id") or gate_id,
+        gate_artifacts_dir=_stored("gate_artifacts_dir"),
+        archived_plan_path=_stored("archived_plan_path"),
+        outcome=None if stored_kind == "notification" else "gated",
+        created=False,
     )
 
 

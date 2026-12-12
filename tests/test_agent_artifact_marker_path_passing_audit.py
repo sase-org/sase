@@ -206,6 +206,22 @@ _REVIEWED_PATH_PASSING_CONTEXTS: dict[str, PathPassingReview] = {
             "before any artifact directory is removed."
         ),
     ),
+    "src/sase/scripts/_escalation_chop_successor.py:_followup_attempt_is_live": (
+        PathPassingReview(
+            exemption=(
+                "Read-only chop liveness probe: agent_meta.json is inspected only "
+                "to see whether a gate is retrying its follow-up launch."
+            ),
+        )
+    ),
+    "src/sase/scripts/_escalation_chop_successor.py:_named_from_artifacts": (
+        PathPassingReview(
+            exemption=(
+                "Read-only chain-head lookup: agent_meta.json and done.json are "
+                "inspected only to recover a member's name and outcome."
+            ),
+        )
+    ),
     "src/sase/scripts/_agent_chat_from_name_common.py:completed_response_path": (
         PathPassingReview(
             exemption=(

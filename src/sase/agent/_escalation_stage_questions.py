@@ -329,6 +329,7 @@ def _stage_question_with_session(
             questions,
             artifacts_dir=artifacts_dir,
             reason="an escalation is already reserved for this session",
+            asker_rank=asker_rank,
             forward_category=forward_category,
         )
     prompt = build_escalation_successor_prompt(

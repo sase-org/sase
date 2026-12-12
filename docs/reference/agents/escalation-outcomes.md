@@ -37,20 +37,28 @@ more of resolved successor turns forward the boundary to a human after a month o
 
 ## How outcomes land
 
-A failed, stopped, or cancelled successor republishes the withheld question or plan gate
-**exactly once**. Replay protection records a later duplicate launch instead of opening
-a second gate. The published gate uses a deterministic identity derived from the
-incident id.
+A failed or stopped escalation republishes the withheld question or plan as one
+answerable gate, **exactly once**. The gate's identity comes from the incident id, so a
+retry after a crash finds the existing gate instead of opening a second one. The
+original asker's chat and history are left as they were.
 
-Chop reconciles reserved incidents whose successor never launched (lost) and chained
-incidents that share an episode, so a reserved row cannot sit forever with no owner.
+The escalation chop settles what no running agent can, after a two-minute grace:
 
-A **strand** outcome is read from the leaf bead's live state (`open`, `in_progress`,
-`closed`), not from a second stored verdict on the incident.
+- **Reserved but never adopted:** the incident is `cancelled` if you stopped it,
+  otherwise `failed`. Either way its boundary is republished.
+- **Lost:** a launched successor with no live process, gate, or monitor is `failed`, and
+  its boundary is republished. A successor waiting on its own gate or monitor is not
+  lost. If that gate or monitor settles and its follow-up fails or never launches, the
+  incident is `failed` too.
+
+A **strand** outcome is read from the bead. It is `resolved` once the bead is closed,
+and `forwarded(stranded)` if the bead strands again. Until then the incident stays
+`launched`. A strand has no withheld gate, so a failure restores the stranded alert.
 
 A **voluntary** escalation (`sase_escalate` / `sase agent escalate`) may carry withheld
 questions, a withheld plan, or no payload. The Agents tab Enter target follows that
-shape: `View withheld questions`, `View withheld plan`, or `View escalation`.
+shape: `View withheld questions`, `View withheld plan`, or `View escalation`. With no
+payload there is no gate to republish, so a failure sends an inbox notification instead.
 
 ## Related
 

@@ -17,6 +17,7 @@ from sase.agent.escalation_adopt import (
 from sase.agent._escalation_publish_fallback import (
     _write_escalation_fallback,
 )
+from sase.agent.escalation_ledger import EpisodeAlreadyReserved
 from sase.agent.escalation_prompt import build_escalation_successor_prompt
 from sase.agent.escalation_stage import (
     ESCALATION_NAME_TOKEN,
@@ -509,6 +510,40 @@ def test_maybe_resolve_leaves_strand_outcomes_to_reconciliation(
     maybe_resolve_escalation_incident(str(artifacts))
 
 
+def _lose_the_reservation_race(_event: object, **_kwargs: object) -> None:
+    raise EpisodeAlreadyReserved({"incident_id": "other", "state": "launched"})
+
+
+def test_losing_the_reservation_race_keeps_the_applied_asker_rank(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    _write_meta(artifacts)
+    _patch_stage(monkeypatch, decision={})
+    digests = iter(("applied", "recomputed"))
+    monkeypatch.setattr(
+        "sase.agent._escalation_stage_questions.escalation_decision",
+        lambda _request: {
+            "verdict": "escalate",
+            "to_rung": "@xlarge",
+            "concrete": "claude/opus@xhigh",
+            "policy_digest": next(digests),
+        },
+    )
+    monkeypatch.setattr(
+        "sase.agent._escalation_stage_questions.apply_incident_event",
+        _lose_the_reservation_race,
+    )
+
+    boundary = stage_question_handoff(
+        artifacts_dir=str(artifacts), questions=[{"question": "Pick one"}]
+    )
+
+    assert boundary.record["kind"] == "questions"
+    assert boundary.record["payload"]["asker_rank"]["policy_digest"] == "applied"
+
+
 def test_fallback_payload_marks_escalation_failed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -621,88 +656,8 @@ def test_adopt_pipe_falls_back_to_questions_on_launch_error(
     assert captured["q_data"]["questions"][0]["question"] == "Pick one"
     assert captured["q_data"]["asker_rank"]["policy_digest"] == "reserved-digest"
     assert read_escalation_fallback(str(artifacts), "stage-1") is not None
-    assert outcome.refs["escalation_fallback"] is True
+    assert outcome.refs["escalation_fallback"] == "true"
     assert "successor_artifacts_dir" not in outcome.refs
-
-
-def test_post_launch_error_records_launch_without_publishing_gate(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    artifacts = tmp_path / "origin"
-    artifacts.mkdir()
-    _write_meta(artifacts)
-    child = tmp_path / "successor"
-    child.mkdir()
-    monkeypatch.setenv("SASE_HOME", str(tmp_path / "sase-home"))
-    ctx = replace(
-        make_exec_ctx(tmp_path, is_home_mode=False),
-        artifacts_dir=str(artifacts),
-        agent_name="sess",
-    )
-    state = LoopState(
-        current_prompt="p",
-        current_role_suffix="--code",
-        current_artifacts_dir=str(artifacts),
-        loop_outcome="completed",
-        sdd_spec_path=None,
-        original_prompt="p",
-    )
-    continuation = StagedInlineContinuation(ctx=ctx, state=state)
-    staged_record = {
-        "staged_id": "stage-launched",
-        "kind": "pipe",
-        "payload": {
-            "prompt": "take over",
-            "escalation": {
-                "incident_id": "inc-launched",
-                "trigger": "question",
-                "from_rung": "@medium",
-                "to_rung": "@xlarge",
-                "predecessor": "sess--code",
-                "payload": {"questions": [{"question": "Pick one"}]},
-            },
-        },
-    }
-    persisted: list[dict[str, Any]] = []
-
-    def fail_after_launch(_payload, _ctx, loop_state, **_kwargs):
-        loop_state.current_artifacts_dir = str(child)
-        raise RuntimeError("provider failed after launch")
-
-    monkeypatch.setattr(
-        "sase.axe.run_agent_exec_pipe.handle_staged_pipe_marker", fail_after_launch
-    )
-    monkeypatch.setattr(
-        "sase.axe.run_agent_exec_staged_adopters.read_staged_successor",
-        lambda *_args, **_kwargs: {
-            "delivery_state": "created",
-            "successor": {
-                "artifacts_dir": str(child),
-                "agent_name": "sess--esc",
-                "launch_identity": "stage-launched:child",
-                "prompt_ref": "/tmp/prompt.md",
-            },
-        },
-    )
-    monkeypatch.setattr(
-        "sase.agent.escalation_adopt.persist_pipe_escalation_launch",
-        lambda payload, **kwargs: persisted.append({"payload": payload, **kwargs}),
-    )
-    monkeypatch.setattr(
-        "sase.agent.escalation_adopt.adopt_escalation_questions_fallback",
-        lambda *_args, **_kwargs: pytest.fail("must not publish after launch"),
-    )
-
-    outcome = _adopt_pipe(
-        staged_record,
-        {"name": "sess--code", "agent_session": "sess"},
-        continuation,
-        "reply",
-    )
-
-    assert outcome.custodian == str(child)
-    assert persisted and persisted[0]["staged_id"] == "stage-launched"
-    assert outcome.refs["successor_launch_identity"] == "stage-launched:child"
 
 
 def test_write_and_read_escalation_fallback(tmp_path: Path) -> None:

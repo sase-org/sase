@@ -1,98 +1,146 @@
-"""Locate the live head of an escalation chain and detect lost successors."""
+"""Chain-head discovery and liveness for the escalation chop.
+
+A launched incident is judged by its *chain head*: the newest agent-session
+member that carries the incident's ``escalation_lineage``. Liveness comes from
+the same per-member facts the stranded-work reducer uses, so a pending gate or
+a running monitor, which has no agent process, is never mistaken for a lost
+successor.
+"""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-from sase.scripts._escalation_chop_common import (
-    SETTLEMENT_GRACE_SECONDS,
-    incident_anchor,
+from sase.agent.escalation_lineage import read_escalation_lineage
+from sase.agent.names import NamedAgent
+
+FollowupDisposition = Literal["none", "pending", "failed"]
+
+_OPEN_LIFECYCLES = frozenset({"waiting", "queued", "asking"})
+_ACTIVE_TURN_STATES = frozenset({"running", "pending", "settling"})
+_TURN_MEMBER_KINDS = frozenset({"gate", "monitor"})
+# A recorded outcome that left no follow-up agent behind. ``suppressed``,
+# ``hijacked``, and ``host-completed`` are deliberate ends, not failures.
+_FAILED_FOLLOWUP_OUTCOMES = frozenset(
+    {"error", "errored", "failed", "lost", "not-launchable", "stopped"}
 )
 
 
-def successor_is_lost(successor: Any, incident: dict[str, Any], *, now: float) -> bool:
-    if getattr(successor, "is_done", False):
-        return False
-    artifacts_dir = str(getattr(successor, "artifacts_dir", "") or "")
-    if artifacts_dir and (Path(artifacts_dir) / "done.json").exists():
-        return False
-    if artifacts_dir:
-        try:
-            meta_raw = json.loads(
-                (Path(artifacts_dir) / "agent_meta.json").read_text(encoding="utf-8")
-            )
-        except (FileNotFoundError, json.JSONDecodeError, OSError, UnicodeError):
-            meta_raw = {}
-        if isinstance(meta_raw, dict) and artifacts_dir:
-            try:
-                from sase.agent.names._common import is_process_alive
-
-                if bool(is_process_alive(meta_raw, Path(artifacts_dir))):
-                    return False
-            except Exception:  # noqa: BLE001 - fall through to the grace check.
-                pass
-    anchor = incident_anchor(incident)
-    if anchor is None or now - anchor < SETTLEMENT_GRACE_SECONDS:
-        return False
-    return True
-
-
-def _named_from_artifacts(artifacts_dir: str) -> Any | None:
-    from sase.agent.names._common import NamedAgent
-
-    root = Path(artifacts_dir)
+def _read_json_mapping(path: Path) -> dict[str, Any]:
     try:
-        meta_raw = json.loads((root / "agent_meta.json").read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError, OSError, UnicodeError):
-        meta_raw = {}
-    name = meta_raw.get("name") if isinstance(meta_raw, dict) else None
-    if not isinstance(name, str) or not name.strip():
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def read_chain_member_facts(artifacts_dir: str) -> dict[str, Any] | None:
+    """Return the stranded-work member facts for one artifacts dir.
+
+    ``None`` means the facts could not be read. That is never evidence that a
+    successor is gone, so callers must defer.
+    """
+    if not artifacts_dir:
         return None
-    done_path = root / "done.json"
-    is_done = done_path.exists()
-    outcome: str | None = None
-    if is_done:
-        try:
-            done_raw = json.loads(done_path.read_text(encoding="utf-8"))
-        except (FileNotFoundError, json.JSONDecodeError, OSError, UnicodeError):
-            done_raw = {}
-        if isinstance(done_raw, dict):
-            raw_outcome = done_raw.get("outcome")
-            outcome = raw_outcome if isinstance(raw_outcome, str) else None
-    return NamedAgent(
-        name=name.strip(),
-        artifacts_dir=str(root),
-        is_done=is_done,
-        outcome=outcome,
+    try:
+        from sase.bead._stranded_facts_members import member_facts
+        from sase.core.agent_scan_facade import scan_agent_artifact_dirs
+        from sase.core.agent_scan_wire import AgentArtifactScanOptionsWire
+        from sase.core.paths import sase_projects_dir
+
+        scan = scan_agent_artifact_dirs(
+            sase_projects_dir(),
+            [artifacts_dir],
+            AgentArtifactScanOptionsWire(
+                include_prompt_step_markers=False,
+                include_raw_prompt_snippets=False,
+            ),
+        )
+        if not scan.records:
+            return None
+        return member_facts(scan.records[0])
+    except Exception:  # noqa: BLE001 - unreadable facts defer the incident.
+        return None
+
+
+def chain_member_is_live(facts: Mapping[str, Any]) -> bool:
+    """Return whether a chain member still owns the escalated work."""
+    if facts.get("recovery_in_flight"):
+        return True
+    lifecycle = str(facts.get("lifecycle") or "")
+    if facts.get("process_live") or lifecycle in _OPEN_LIFECYCLES:
+        return True
+    if facts.get("remote") and lifecycle not in {"done", "failed", "stopped"}:
+        return True
+    return (
+        _is_turn_member(facts)
+        and str(facts.get("turn_state") or "").strip().lower() in _ACTIVE_TURN_STATES
     )
 
 
-def _find_newer_lineage_member(incident_id: str, after_dir_name: str) -> Any | None:
-    from sase.agent.escalation_lineage import read_escalation_lineage
+def chain_followup_disposition(
+    artifacts_dir: str, facts: Mapping[str, Any]
+) -> FollowupDisposition:
+    """Classify what a settled gate or monitor head still owes its chain.
+
+    ``none`` means no further member is expected from this head.
+    """
+    if not _is_turn_member(facts):
+        return "none"
+    outcome = str(facts.get("followup_outcome") or "").strip().lower().replace("_", "-")
+    if not outcome:
+        return "pending" if facts.get("followup_pending") else "none"
+    if outcome not in _FAILED_FOLLOWUP_OUTCOMES:
+        return "none"
+    return "pending" if _followup_attempt_is_live(artifacts_dir) else "failed"
+
+
+def _is_turn_member(facts: Mapping[str, Any]) -> bool:
+    return facts.get("turn_kind") in _TURN_MEMBER_KINDS
+
+
+def _followup_attempt_is_live(artifacts_dir: str) -> bool:
+    """Return whether a gate is retrying a follow-up that failed earlier."""
+    from sase.gate_turn.attempt_liveness import gate_followup_attempt_is_live
+
+    meta = _read_json_mapping(Path(artifacts_dir) / "agent_meta.json")
+    try:
+        return gate_followup_attempt_is_live(meta, artifacts_dir=artifacts_dir)
+    except Exception:  # noqa: BLE001 - an unreadable probe is not a live attempt.
+        return False
+
+
+def resolve_chain_head(incident: Mapping[str, Any], successor: Any) -> Any:
+    """Return the newest lineage-bearing member at or after *successor*."""
+    incident_id = str(incident.get("incident_id") or "")
+    artifacts_dir = str(getattr(successor, "artifacts_dir", "") or "")
+    if not incident_id or not artifacts_dir:
+        return successor
+    lineage = read_escalation_lineage(artifacts_dir)
+    if lineage is None or lineage.incident_id != incident_id:
+        return successor
+    newer = _find_newer_lineage_member(incident_id, Path(artifacts_dir).name)
+    return successor if newer is None else newer
+
+
+def _find_newer_lineage_member(
+    incident_id: str, after_dir_name: str
+) -> NamedAgent | None:
     from sase.agent.names._lookup_artifacts import iter_ace_run_artifact_dirs
 
-    best: Any | None = None
+    best: NamedAgent | None = None
     best_key = after_dir_name
-    try:
-        candidates = iter_ace_run_artifact_dirs()
-    except Exception:  # noqa: BLE001 - chain following is best-effort.
-        return None
-    for candidate in candidates:
-        try:
-            key = Path(candidate).name
-        except Exception:  # noqa: BLE001 - skip an unreadable candidate path.
-            continue
+    for candidate in iter_ace_run_artifact_dirs():
+        key = Path(candidate).name
         if key <= best_key:
             continue
-        try:
-            lineage = read_escalation_lineage(str(candidate))
-        except Exception:  # noqa: BLE001 - skip an unreadable candidate.
-            continue
+        lineage = read_escalation_lineage(candidate)
         if lineage is None or lineage.incident_id != incident_id:
             continue
-        named = _named_from_artifacts(str(candidate))
+        named = _named_from_artifacts(Path(candidate))
         if named is None:
             continue
         best = named
@@ -100,40 +148,23 @@ def _find_newer_lineage_member(incident_id: str, after_dir_name: str) -> Any | N
     return best
 
 
-def resolve_chain_head(incident: dict[str, Any], successor: Any) -> Any:
-    incident_id = str(incident.get("incident_id") or "")
-    if not incident_id or successor is None:
-        return successor
-    current = successor
-    seen: set[str] = set()
-    for _ in range(8):
-        key = str(getattr(current, "artifacts_dir", "") or "") or getattr(
-            current, "name", ""
-        )
-        if key in seen:
-            break
-        seen.add(key)
-        try:
-            from sase.agent.escalation_lineage import read_escalation_lineage
+def _named_from_artifacts(root: Path) -> NamedAgent | None:
+    name = _read_json_mapping(root / "agent_meta.json").get("name")
+    if not isinstance(name, str) or not name.strip():
+        return None
+    done_path = root / "done.json"
+    outcome = _read_json_mapping(done_path).get("outcome")
+    return NamedAgent(
+        name=name.strip(),
+        artifacts_dir=str(root),
+        is_done=done_path.exists(),
+        outcome=outcome if isinstance(outcome, str) else None,
+    )
 
-            lineage = read_escalation_lineage(
-                str(getattr(current, "artifacts_dir", "") or "")
-            )
-        except Exception:  # noqa: BLE001 - reconcile on the current member.
-            break
-        if lineage is None or lineage.incident_id != incident_id:
-            break
-        if not bool(getattr(current, "is_done", False)):
-            break
-        try:
-            after = Path(str(getattr(current, "artifacts_dir", "") or "")).name
-        except Exception:  # noqa: BLE001 - reconcile on the current member.
-            break
-        try:
-            newer = _find_newer_lineage_member(incident_id, after)
-        except Exception:  # noqa: BLE001 - reconcile on the current member.
-            break
-        if newer is None:
-            break
-        current = newer
-    return current
+
+__all__ = [
+    "chain_followup_disposition",
+    "chain_member_is_live",
+    "read_chain_member_facts",
+    "resolve_chain_head",
+]

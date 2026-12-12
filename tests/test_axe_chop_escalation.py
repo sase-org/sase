@@ -20,6 +20,12 @@ from sase.core.stranded_work_facade import StrandedWorkVerdict
 from sase.scripts._escalation_chop_common import Counts
 
 
+def _patch_member_facts(monkeypatch: pytest.MonkeyPatch, **facts: object) -> None:
+    """Give a mocked successor settled agent-turn facts (real ones live elsewhere)."""
+    values: dict[str, object] = {"turn_kind": "agent", "lifecycle": "done", **facts}
+    monkeypatch.setattr(reconcile_mod, "read_chain_member_facts", lambda _dir: values)
+
+
 @pytest.mark.parametrize(
     ("outcome", "expected_state", "note"),
     [
@@ -44,6 +50,7 @@ def test_reconcile_terminal_successor_publishes_boundary(
     }
     captured: list[dict[str, object]] = []
     transitions: list[tuple[str, str]] = []
+    _patch_member_facts(monkeypatch)
     monkeypatch.setattr(
         reconcile_mod,
         "find_named_agent",
@@ -243,58 +250,6 @@ def test_reconcile_reserved_defers_while_staged_carries_incident(
     assert counts.cancelled == 0
 
 
-def test_reconcile_lost_successor_fails_and_publishes(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    artifacts = tmp_path / "dead-agent"
-    artifacts.mkdir()
-    (artifacts / "agent_meta.json").write_text('{"name": "dead-agent"}\n')
-    incident = {
-        "incident_id": "inc-lost",
-        "trigger": "question",
-        "state": "launched",
-        "successor": "dead-agent",
-        "updated_at": "2026-01-01T00:00:00+00:00",
-    }
-    monkeypatch.setattr(
-        reconcile_mod,
-        "find_named_agent",
-        lambda *_args, **_kwargs: SimpleNamespace(
-            is_done=False,
-            outcome=None,
-            name="dead-agent",
-            artifacts_dir=str(artifacts),
-        ),
-    )
-    monkeypatch.setattr(
-        "sase.agent.names._common.is_process_alive", lambda _meta, _dir: False
-    )
-    monkeypatch.setattr(
-        "sase.agent.escalation_lineage.read_escalation_lineage", lambda _path: None
-    )
-    transitions: list[tuple[str, str]] = []
-    monkeypatch.setattr(
-        transitions_mod,
-        "fail_incident",
-        lambda incident_id, reason: (
-            transitions.append((incident_id, reason))
-            or {"incident": {**incident, "state": "failed"}}
-        ),
-    )
-    monkeypatch.setattr(
-        transitions_mod, "publish_boundary", lambda _incident, *, now: True
-    )
-
-    counts = Counts()
-    assert (
-        reconcile_mod._reconcile_one(incident, now=1_800_000_000.0, counts=counts)
-        is False
-    )
-    assert transitions == [("inc-lost", "successor lost")]
-    assert counts.failed == 1
-    assert counts.errors == 0
-
-
 def test_reconcile_crash_further_down_chain_uses_newest_member(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -317,6 +272,7 @@ def test_reconcile_crash_further_down_chain_uses_newest_member(
     monkeypatch.setattr(
         reconcile_mod, "resolve_chain_head", lambda _incident, _s: newest
     )
+    _patch_member_facts(monkeypatch)
     transitions: list[tuple[str, str]] = []
     monkeypatch.setattr(
         transitions_mod,
@@ -372,6 +328,7 @@ def _reconcile_finished_strand(
     monkeypatch.setattr(
         reconcile_mod, "resolve_chain_head", lambda _incident, _successor: successor
     )
+    _patch_member_facts(monkeypatch)
     monkeypatch.setattr(
         "sase.bead.store_locator.canonical_beads_dir_for_project",
         lambda _project: Path("/tmp/beads"),
@@ -420,6 +377,21 @@ def test_finished_strand_successor_resolves_when_leaf_is_no_longer_stranded(
     assert events[0]["incident_id"] == "inc-strand-done"
     assert counts.reconciled == 1
     assert counts.forwarded == 0
+
+
+@pytest.mark.parametrize(
+    "state", ["unknown", "settling", "owned", "delegated", "blocked"]
+)
+def test_finished_strand_successor_defers_while_the_leaf_is_open(
+    monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    events, counts = _reconcile_finished_strand(
+        monkeypatch,
+        verdict=StrandedWorkVerdict(bead_id="sase-demo.1", kind="phase", state=state),
+    )
+
+    assert events == []
+    assert (counts.deferred, counts.reconciled, counts.forwarded) == (1, 0, 0)
 
 
 def test_finished_strand_successor_forwards_when_leaf_restrands(

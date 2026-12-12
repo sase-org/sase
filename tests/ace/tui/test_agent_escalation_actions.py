@@ -133,6 +133,28 @@ def test_stop_reserved_aborts_staged_handoff_and_cancels(
     assert app.notifies == [("Aborted the reserved escalation", "information")]
 
 
+def test_stop_reserved_does_not_claim_an_abort_that_failed(monkeypatch: Any) -> None:
+    cancelled: list[str] = []
+    monkeypatch.setattr(
+        "sase.agent.escalation_ledger.cancel_incident",
+        lambda incident_id, reason: cancelled.append(f"{incident_id}:{reason}"),
+    )
+    agent = _agent(name="bystander")
+    app = _app([agent])
+    stop_escalation(
+        app,
+        agent,
+        _incident(state="reserved", successor=None, predecessor="gone"),
+    )
+    assert cancelled == []
+    assert app.notifies == [
+        (
+            "Could not abort the reserved handoff; predecessor artifacts are missing",
+            "warning",
+        )
+    ]
+
+
 def test_ask_now_cancels_publishes_and_stops_successor(monkeypatch: Any) -> None:
     cancelled: list[tuple[str, str]] = []
     published: list[Any] = []

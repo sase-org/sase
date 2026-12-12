@@ -453,7 +453,7 @@ def test_adopt_pipe_routes_voluntary_plan_and_empty_payload(
         continuation,
         "reply",
     )
-    assert plan_outcome.refs["escalation_fallback"] is True
+    assert plan_outcome.refs["escalation_fallback"] == "true"
     assert len(_gates()) == 1
     assert _gates()[0].kind == "plan"
 
@@ -471,7 +471,7 @@ def test_adopt_pipe_routes_voluntary_plan_and_empty_payload(
         continuation,
         "reply",
     )
-    assert empty_outcome.refs["escalation_fallback"] is True
+    assert empty_outcome.refs["escalation_fallback"] == "true"
     assert len(_gates()) == 1
     assert any(
         "inc-pipe-vol-empty" in " ".join(note.notes) for note in load_notifications()

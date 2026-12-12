@@ -200,6 +200,13 @@ _REVIEWED_DIR_OPERATION_CONTEXTS: dict[str, DirOpReview] = {
             "retry; interaction bundles are not agent artifact directories."
         ),
     ),
+    "src/sase/notification_gates/service_creation.py:reconcile_gate_creation": DirOpReview(
+        exemption=(
+            "Clears an interrupted, never-visible interaction_requests bundle "
+            "under its creation lock so the same request id can be created "
+            "afresh; interaction bundles are not agent artifact directories."
+        ),
+    ),
     "src/sase/procs/_migration.py:_perform_migration": DirOpReview(
         exemption=(
             "Creates ~/.sase/procs and relocates the legacy ~/.sase/tasks "
