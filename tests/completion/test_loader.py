@@ -204,3 +204,48 @@ def test_fish_loader_sources_grammar_once_and_skips_later_ensure(
     assert result.returncode == 0, result.stderr
     assert "bead" in result.stdout
     assert _ensure_call_count(log) == 1
+
+
+@pytest.mark.skipif(shutil.which("fish") is None, reason="fish is not on PATH")
+def test_fish_loader_still_completes_in_a_nested_shell(tmp_path: Path) -> None:
+    fish = shutil.which("fish")
+    assert fish is not None
+    grammar = tmp_path / "sase.fish"
+    grammar.write_text("complete -c sase -a 'bead'\n", encoding="utf-8")
+    log = tmp_path / "ensure.log"
+    bin_dir = tmp_path / "bin"
+    _write_ensure_sase(bin_dir, grammar, log)
+    loader = tmp_path / "load ers" / "sase.fish"
+    loader.parent.mkdir()
+    loader.write_text(emit_loader("fish"), encoding="utf-8")
+    nested = tmp_path / "nested.fish"
+    nested.write_text(
+        f"source {shlex.quote(str(loader))}\n"
+        "printf 'NESTED:%s\\n' (complete -C 'sase ')\n",
+        encoding="utf-8",
+    )
+
+    snippet = (
+        f"set -gx PATH {shlex.quote(str(bin_dir))} $PATH; "
+        f"source {shlex.quote(str(loader))}; "
+        "printf 'OUTER:%s\\n' (complete -C 'sase '); "
+        f"{shlex.quote(fish)} -N {shlex.quote(str(nested))}"
+    )
+    empty_completion_dir = tmp_path / "empty completions"
+    empty_completion_dir.mkdir()
+    result = subprocess.run(
+        [fish, "-N", "-c", snippet],
+        check=False,
+        capture_output=True,
+        text=True,
+        env={
+            **os.environ,
+            "XDG_CONFIG_HOME": str(tmp_path / "xdg-config"),
+            "fish_complete_path": str(empty_completion_dir),
+        },
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "OUTER:bead" in result.stdout.splitlines()
+    assert "NESTED:bead" in result.stdout.splitlines()
+    assert _ensure_call_count(log) == 2

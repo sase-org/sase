@@ -57,6 +57,10 @@ def ensure_cached_grammar(
     grammar = directory / grammar_filename(shell)
     if not force and current_manifest(grammar, shell, key, fingerprint):
         return grammar.resolve(strict=False)
+    # Imported here so the warm path stays free of it.
+    from sase.core.state_write_guard import assert_test_state_write_isolated
+
+    assert_test_state_write_isolated(directory, category="completion grammar cache")
     directory.mkdir(parents=True, exist_ok=True)
     with bounded_lock(directory / ".generate.lock"):
         from sase.completion.runtime_cache_generation import recover_interrupted_publish

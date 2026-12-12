@@ -527,6 +527,65 @@ def test_chezmoi_owned_stamp_refuses_local_takeover_without_force(
     assert stamp.owner == "local"
 
 
+def test_forced_takeover_keeps_the_chezmoi_managed_script_elsewhere(
+    tmp_path: Path,
+) -> None:
+    managed = tmp_path / "managed" / "_sase"
+    managed.parent.mkdir()
+    managed.write_text("# managed\n", encoding="utf-8")
+    zwc_path(managed).write_text("zwc\n", encoding="utf-8")
+    write_stamp(
+        InstallStamp(
+            shell="zsh",
+            version="0.16.0",
+            digest="digest-zsh",
+            target=str(managed),
+            timestamp="2026-08-17T12:00:00Z",
+            owner="chezmoi",
+        )
+    )
+
+    planned = _install(tmp_path, force=True, dry_run=True)
+    forced = _install(tmp_path, force=True)
+
+    assert planned.ok
+    assert forced.ok
+    assert managed.read_text(encoding="utf-8") == "# managed\n"
+    assert zwc_path(managed).is_file()
+    assert (tmp_path / "zfunc" / "_sase").is_file()
+    stamp = read_stamp("zsh")
+    assert stamp is not None
+    assert stamp.owner == "local"
+    assert stamp.target == str(tmp_path / "zfunc" / "_sase")
+    (migrate,) = [step for step in forced.steps if step.name == "migrate"]
+    assert migrate.status == "warn"
+    assert str(managed) in migrate.detail
+    assert "chezmoi source" in migrate.detail
+    assert [step for step in planned.steps if step.name == "migrate"] == [migrate]
+
+
+def test_forced_takeover_is_silent_when_the_chezmoi_script_is_already_gone(
+    tmp_path: Path,
+) -> None:
+    write_stamp(
+        InstallStamp(
+            shell="zsh",
+            version="0.16.0",
+            digest="digest-zsh",
+            target=str(tmp_path / "managed" / "_sase"),
+            timestamp="2026-08-17T12:00:00Z",
+            owner="chezmoi",
+        )
+    )
+
+    planned = _install(tmp_path, force=True, dry_run=True)
+    forced = _install(tmp_path, force=True)
+
+    assert planned.ok
+    assert forced.ok
+    assert not any(step.name == "migrate" for step in (*planned.steps, *forced.steps))
+
+
 def test_refresh_rewrites_chezmoi_owned_stamps_and_preserves_owner(
     tmp_path: Path,
 ) -> None:

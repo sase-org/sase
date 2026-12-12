@@ -28,6 +28,7 @@ from sase.completion.install_stamp import (
     OWNER_LOCAL,
     REPRESENTATION_LOADER,
     REPRESENTATION_RAW,
+    assert_stamp_write_isolated,
     read_stamp,
     stamp_is_chezmoi,
     stamp_owns_path,
@@ -57,15 +58,8 @@ def _utc_timestamp() -> str:
     return datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
-def _remove_superseded_script(
-    previous: InstallStamp | None, script: Path
-) -> InstallStep | None:
-    """Delete the script a prior install stamped at a different path.
-
-    Only the stamped path is touched: the stamp is sase's own record of what
-    it wrote, so a file it names is never a user's or another tool's. Returns
-    ``None`` when there is nothing to clean up.
-    """
+def _superseded_path(previous: InstallStamp | None, script: Path) -> Path | None:
+    """Return the path a prior install stamped, when it is not *script*."""
     if previous is None:
         return None
     stale = Path(previous.target).expanduser()
@@ -73,8 +67,36 @@ def _remove_superseded_script(
         same = stale.resolve() == script.expanduser().resolve()
     except OSError:
         same = stale == script
-    if same:
+    return None if same else stale
+
+
+def _kept_chezmoi_script_step(stale: Path) -> InstallStep | None:
+    """Report a chezmoi-managed script that an install leaves in place."""
+    if not stale.is_file():
         return None
+    return InstallStep(
+        "migrate",
+        "warn",
+        f"kept chezmoi-managed {stale}; remove it from the chezmoi source "
+        "if it is no longer wanted",
+    )
+
+
+def _remove_superseded_script(
+    previous: InstallStamp | None, script: Path
+) -> InstallStep | None:
+    """Delete the script a prior local install stamped at a different path.
+
+    Only the stamped path is touched: a local stamp is sase's own record of
+    what it wrote, so a file it names is never a user's or another tool's. A
+    chezmoi-owned stamp names a file that chezmoi manages, so that script is
+    kept and reported instead. Returns ``None`` when there is nothing to do.
+    """
+    stale = _superseded_path(previous, script)
+    if stale is None:
+        return None
+    if stamp_is_chezmoi(previous):
+        return _kept_chezmoi_script_step(stale)
 
     removed: list[Path] = []
     for path in (stale, zwc_path(stale)):
@@ -183,6 +205,10 @@ def install_completion(
             exit_code=0,
             fpath_hint=_hint(detected.name, choice.directory, home_path),
         )
+
+    # Guarding only the stamp write would be too late: the script is published
+    # first, and the previous stamp decides which live script gets removed.
+    assert_stamp_write_isolated(detected.name)
 
     stamp_representation = _representation_for_emit(emit_fn)
     loader_digest: str | None = None
@@ -364,12 +390,23 @@ def _dry_run_steps(
         zcompile,
         InstallStep("stamp", "planned", "write ~/.sase/completion/stamp/<shell>.json"),
     ]
-    if previous is not None and Path(previous.target).expanduser() != script:
-        steps.append(
-            InstallStep("migrate", "planned", f"remove superseded {previous.target}")
-        )
+    migrate = _planned_migrate_step(previous, script)
+    if migrate is not None:
+        steps.append(migrate)
     steps.append(verify)
     return tuple(steps)
+
+
+def _planned_migrate_step(
+    previous: InstallStamp | None, script: Path
+) -> InstallStep | None:
+    """Return the dry-run counterpart of ``_remove_superseded_script``."""
+    stale = _superseded_path(previous, script)
+    if stale is None:
+        return None
+    if stamp_is_chezmoi(previous):
+        return _kept_chezmoi_script_step(stale)
+    return InstallStep("migrate", "planned", f"remove superseded {stale}")
 
 
 def _planned(dry_run: bool) -> str:

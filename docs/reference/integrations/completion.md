@@ -114,8 +114,8 @@ only the completion script itself.
 3. **Warms and validates** the runtime grammar cache for the selected shell. A cache hit
    verifies the cached file without importing the full parser; a miss generates the
    grammar once from the running CLI.
-4. **Writes** the loader atomically, and removes the script a previous install stamped
-   somewhere else, so changing targets never leaves a second copy behind.
+4. **Writes** the loader atomically, and removes the script a previous local install
+   stamped somewhere else, so changing targets never leaves a second copy behind.
 5. **`zcompile`s** the zsh loader. The larger generated zsh grammar is compiled in the
    runtime cache when it is refreshed.
 6. **Verifies registration** for zsh by probing `${_comps[sase]}` in a real,
@@ -261,7 +261,9 @@ managed source still needs a one-time `sase completion deploy-chezmoi` migration
 later `chezmoi apply` cannot restore the frozen grammar. The explicit refresh command
 exits nonzero when any selected outcome cannot be refreshed. To convert a chezmoi-owned
 target to a local install, run `sase completion install <shell> --force`; without
-`--force`, install refuses the ownership change.
+`--force`, install refuses the ownership change. When the forced install writes to a
+different path, the chezmoi-managed script stays where it is and the `migrate` step
+warns with its path; remove it from the chezmoi source if you no longer want it.
 
 After every successful live `sase update` run, including an already-up-to-date no-op,
 SASE runs this same refresh automatically for all stamped installs. Dry-runs and `--to`

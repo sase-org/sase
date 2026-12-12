@@ -11,6 +11,7 @@ from typing import Any
 
 from sase.completion.install_targets import SUPPORTED_SHELLS
 from sase.core.paths import sase_subdir
+from sase.core.state_write_guard import assert_test_state_write_isolated
 
 
 STAMP_SCHEMA_VERSION = 2
@@ -101,8 +102,18 @@ def read_stamp(shell: str) -> InstallStamp | None:
     return stamp if stamp.shell == shell else None
 
 
+def assert_stamp_write_isolated(shell: str) -> None:
+    """Raise if a pytest process would touch the account's real *shell* install.
+
+    The stamp names the live script an install replaces or removes, so a test
+    that can reach the real stamp can also delete the user's real script.
+    """
+    assert_test_state_write_isolated(_stamp_path(shell), category="completion install")
+
+
 def write_stamp(stamp: InstallStamp) -> Path:
     """Atomically write *stamp* and return the path."""
+    assert_stamp_write_isolated(stamp.shell)
     path = _stamp_path(stamp.shell)
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(stamp.to_json(), indent=2, sort_keys=True) + "\n"
@@ -152,6 +163,7 @@ __all__ = [
     "REPRESENTATION_LOADER",
     "REPRESENTATION_RAW",
     "STAMP_SCHEMA_VERSION",
+    "assert_stamp_write_isolated",
     "list_stamps",
     "read_stamp",
     "resolve_stamp_target",
