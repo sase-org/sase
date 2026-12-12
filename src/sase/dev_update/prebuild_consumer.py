@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 import os
-import shutil
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
 from sase.config.core import load_merged_config
 from sase.dev_update.models import DevCommandRunner
+from sase.dev_update.native_swap import copy_atomic, install_editable_extension
 from sase.dev_update.prebuild_cache import (
     DEFAULT_PROFILE,
-    EXTENSION_FILENAME,
     MISS_COMMIT_MISMATCH,
     MISS_COPY_FAILURE,
     MISS_DIGEST_MISMATCH,
@@ -95,42 +94,13 @@ def _install_artifacts(
     run: DevCommandRunner,
     replace_file: Callable[[Path, Path], None],
 ) -> None:
-    extension_dest = (
-        core_root
-        / "crates"
-        / "sase_core_py"
-        / "python"
-        / "sase_core_rs"
-        / EXTENSION_FILENAME
-    )
     lsp_dest = Path(target_python).parent / lsp_src.name
-    _copy_atomic(extension_src, extension_dest, replace_file=replace_file)
-    _copy_atomic(lsp_src, lsp_dest, executable=True, replace_file=replace_file)
+    install_editable_extension(extension_src, core_root, replace_file=replace_file)
+    copy_atomic(lsp_src, lsp_dest, executable=True, replace_file=replace_file)
     purge = host_root / "tools" / "purge_sase_core_rs_extensions"
     result = run((target_python, str(purge)))
     if result.returncode != 0:
         raise OSError(result.stderr or result.stdout or "extension purge failed")
-
-
-def _copy_atomic(
-    source: Path,
-    destination: Path,
-    *,
-    executable: bool = False,
-    replace_file: Callable[[Path, Path], None] = os.replace,
-) -> None:
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    tmp = destination.with_name(f".{destination.name}.{os.getpid()}.tmp")
-    try:
-        shutil.copy2(source, tmp)
-        if executable:
-            tmp.chmod(tmp.stat().st_mode | 0o111)
-        replace_file(tmp, destination)
-    finally:
-        try:
-            tmp.unlink()
-        except FileNotFoundError:
-            pass
 
 
 def _probe_installed_extension(

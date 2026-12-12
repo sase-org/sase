@@ -17,8 +17,8 @@ from typing import Any
 from sase.core.paths import sase_subdir
 from sase.dev_update.code_swap_lock import CODE_SWAP_LOCK_FILENAME
 from sase.dev_update.models import DevCommandResult, DevCommandRunner, OutputSink
+from sase.dev_update.native_swap import EXTENSION_FILENAME
 from sase.dev_update.prebuild_cache import (
-    EXTENSION_FILENAME,
     LSP_BINARY_NAME,
     SCHEMA_VERSION,
     RustPrebuildConsumeOutcome as _RustPrebuildConsumeOutcome,

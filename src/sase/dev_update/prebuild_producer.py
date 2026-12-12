@@ -7,17 +7,16 @@ import logging
 import os
 import shutil
 import time
-import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 from sase.dev_update.models import DevCommandRunner
+from sase.dev_update.native_swap import EXTENSION_FILENAME, extract_extension
 from sase.dev_update.prebuild_cache import (
     COMPLETED_SET_RETENTION,
     DEFAULT_PROFILE,
-    EXTENSION_FILENAME,
     MISS_COMMIT_MISMATCH,
     MISS_STAMP_MISSING,
     PROFILE_ENV,
@@ -269,7 +268,7 @@ def _build_set(
     if wheel is None:
         raise RuntimeError("maturin did not produce a wheel")
     extension_path = artifacts_dir / EXTENSION_FILENAME
-    _extract_extension(wheel, extension_path)
+    extract_extension(wheel, extension_path)
 
     lsp_env = _build_env(
         {
@@ -353,21 +352,6 @@ def _newest_wheel(dist_dir: Path) -> Path | None:
         reverse=True,
     )
     return wheels[0] if wheels else None
-
-
-def _extract_extension(wheel: Path, destination: Path) -> None:
-    with zipfile.ZipFile(wheel) as archive:
-        member = next(
-            (
-                name
-                for name in archive.namelist()
-                if name.endswith(f"/{EXTENSION_FILENAME}") or name == EXTENSION_FILENAME
-            ),
-            None,
-        )
-        if member is None:
-            raise RuntimeError(f"{EXTENSION_FILENAME} missing from wheel")
-        destination.write_bytes(archive.read(member))
 
 
 def _prune_completed_sets(root: Path) -> None:

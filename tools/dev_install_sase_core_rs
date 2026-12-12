@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+"""Build ``sase_core_rs`` from source and swap it into this interpreter's venv.
+
+This stands in for ``maturin develop``, which deletes the live extension and
+then copies the new one over the same path. A process that imports the module
+during that copy finds nothing, or maps a short file and dies of SIGBUS.
+
+Here the build goes to a staging directory, so a failed build changes nothing.
+The finished extension is renamed into the checkout's ``python/`` tree, where
+every editable install imports it from. The venv's editable registration is
+rewritten only when it does not already describe this checkout and build.
+
+Run it with the target venv's own interpreter. That venv may hold nothing but
+maturin, so only the standard library is available.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import importlib.util
+import json
+import subprocess
+import sys
+import sysconfig
+import tempfile
+import zipfile
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from types import ModuleType
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+_NATIVE_SWAP = REPO_ROOT / "src" / "sase" / "dev_update" / "native_swap.py"
+
+DISTRIBUTION = "sase-core-rs"
+PTH_FILENAME = "sase_core_rs.pth"
+
+#: Keeps the import root on ``sys.path`` while uv replaces the registration.
+#: ``site`` ignores dotfiles, so the name must not start with a dot.
+BRIDGE_PTH_FILENAME = "_sase_core_rs_swap.pth"
+
+#: The ``dist-info`` files that a rebuild can change and a reader can notice.
+_COMPARED_METADATA = ("METADATA", "entry_points.txt")
+
+
+class InstallError(RuntimeError):
+    """The build or the install cannot continue."""
+
+
+@dataclass(frozen=True)
+class Target:
+    """The venv being installed into."""
+
+    python: Path
+    site_packages: Path
+    scripts: Path
+
+
+def _load_native_swap() -> ModuleType:
+    """Load the shared swap helpers without importing the ``sase`` package."""
+    spec = importlib.util.spec_from_file_location("_sase_native_swap", _NATIVE_SWAP)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+native_swap = _load_native_swap()
+
+
+def _run(command: Sequence[str | Path], *, cwd: Path | None = None) -> None:
+    argv = [str(part) for part in command]
+    try:
+        returncode = subprocess.run(argv, cwd=cwd, check=False).returncode
+    except OSError as exc:
+        raise InstallError(f"could not run {argv[0]}: {exc}") from exc
+    if returncode != 0:
+        raise InstallError(f"{Path(argv[0]).name} exited {returncode}")
+
+
+def build_wheel(
+    *, crate: Path, maturin: Path, python: Path, profile: str, out_dir: Path
+) -> Path:
+    """Build the crate into *out_dir* and return the wheel."""
+    _run(
+        (
+            maturin,
+            "build",
+            "--profile",
+            profile,
+            # Like `develop`, use the native tag and leave the library unrepaired.
+            "--compatibility",
+            "linux",
+            "--interpreter",
+            python,
+            "--out",
+            out_dir,
+        ),
+        cwd=crate,
+    )
+    wheels = sorted(out_dir.glob("*.whl"))
+    if len(wheels) != 1:
+        raise InstallError(f"maturin built {len(wheels)} wheels; expected exactly one")
+    return wheels[0]
+
+
+def read_dist_info(wheel: Path) -> tuple[str, dict[str, bytes]]:
+    """Return the wheel's ``dist-info`` directory name and its files."""
+    files: dict[str, bytes] = {}
+    directory = ""
+    with zipfile.ZipFile(wheel) as archive:
+        for name in archive.namelist():
+            top, _, rest = name.partition("/")
+            if top.endswith(".dist-info") and rest and not name.endswith("/"):
+                directory = top
+                files[rest] = archive.read(name)
+    if not directory:
+        raise InstallError(f"{wheel.name} has no dist-info directory")
+    return directory, files
+
+
+def _read_bytes(path: Path) -> bytes | None:
+    try:
+        return path.read_bytes()
+    except OSError:
+        return None
+
+
+def _direct_url(crate: Path) -> dict[str, object]:
+    return {"dir_info": {"editable": True}, "url": crate.as_uri()}
+
+
+def registration_is_current(
+    target: Target, crate: Path, directory: str, files: Mapping[str, bytes]
+) -> bool:
+    """Whether the venv already registers this checkout as this build."""
+    site = target.site_packages
+    if [path.name for path in site.glob("sase_core_rs-*.dist-info")] != [directory]:
+        return False
+    if (site / "sase_core_rs" / "__init__.py").exists():
+        return False  # A regular install shadows the .pth.
+    if _read_bytes(site / PTH_FILENAME) != str(crate / "python").encode():
+        return False
+    dist_info = site / directory
+    if any(
+        _read_bytes(dist_info / name) != files.get(name) for name in _COMPARED_METADATA
+    ):
+        return False
+    try:
+        direct_url = json.loads((dist_info / "direct_url.json").read_bytes())
+    except (OSError, ValueError):
+        return False
+    if direct_url != _direct_url(crate):
+        return False
+    return all(
+        (target.scripts / name).is_file()
+        for name in _console_scripts(files.get("entry_points.txt", b""))
+    )
+
+
+def _console_scripts(entry_points: bytes) -> list[str]:
+    names = []
+    section = ""
+    for line in entry_points.decode().splitlines():
+        line = line.strip()
+        if line.startswith("["):
+            section = line.strip("[]")
+        elif section == "console_scripts" and "=" in line:
+            names.append(line.partition("=")[0].strip())
+    return names
+
+
+def write_editable_wheel(
+    *, crate: Path, directory: str, files: Mapping[str, bytes], destination: Path
+) -> None:
+    """Write a wheel that registers *crate* instead of carrying the package."""
+    members = {
+        f"{directory}/{name}": body for name, body in files.items() if name != "RECORD"
+    }
+    members[PTH_FILENAME] = str(crate / "python").encode()
+    record = "".join(
+        f"{name},sha256={_record_digest(body)},{len(body)}\n"
+        for name, body in members.items()
+    )
+    record_name = f"{directory}/RECORD"
+    with zipfile.ZipFile(destination, "w") as archive:
+        for name, body in members.items():
+            archive.writestr(name, body)
+        archive.writestr(record_name, f"{record}{record_name},,\n")
+
+
+def _record_digest(body: bytes) -> str:
+    digest = hashlib.sha256(body).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+
+
+def register(
+    *,
+    target: Target,
+    crate: Path,
+    directory: str,
+    files: Mapping[str, bytes],
+    wheel_name: str,
+    stage: Path,
+) -> None:
+    """Point the venv at *crate*, keeping the module importable throughout.
+
+    uv uninstalls the old distribution before it links the new one. The bridge
+    ``.pth`` covers that gap. It stays behind if uv fails, because uv may have
+    removed the old registration by then; the next successful run removes it.
+    """
+    site = target.site_packages
+    editable_dir = stage / "editable"
+    editable_dir.mkdir()
+    editable = editable_dir / wheel_name
+    write_editable_wheel(
+        crate=crate, directory=directory, files=files, destination=editable
+    )
+    _write_atomic(site / BRIDGE_PTH_FILENAME, str(crate / "python"), stage)
+    # A regular install wins over any .pth. Without its __init__.py it is only
+    # a namespace candidate, so imports fall through to the checkout before uv
+    # starts deleting the rest of the package.
+    (site / "sase_core_rs" / "__init__.py").unlink(missing_ok=True)
+    _run(
+        (
+            "uv",
+            "pip",
+            "install",
+            "--python",
+            target.python,
+            "--no-deps",
+            "--reinstall-package",
+            DISTRIBUTION,
+            editable,
+        )
+    )
+    # uv records the wheel it was given. Name the checkout instead, as
+    # `maturin develop` does, so sase reports an editable install.
+    _write_atomic(
+        site / directory / "direct_url.json", json.dumps(_direct_url(crate)), stage
+    )
+
+
+def _write_atomic(path: Path, text: str, stage: Path) -> None:
+    staged = stage / path.name
+    staged.write_text(text, encoding="utf-8")
+    native_swap.copy_atomic(staged, path)
+
+
+def dev_install(*, core_dir: Path, maturin: Path, profile: str, target: Target) -> None:
+    """Build, swap the extension in, and refresh the registration if needed."""
+    core_dir = core_dir.resolve()
+    crate = core_dir / "crates" / "sase_core_py"
+    with tempfile.TemporaryDirectory(prefix="sase-core-rs-") as raw_stage:
+        stage = Path(raw_stage)
+        wheel = build_wheel(
+            crate=crate,
+            maturin=maturin,
+            python=target.python,
+            profile=profile,
+            out_dir=stage / "dist",
+        )
+        directory, files = read_dist_info(wheel)
+        extension = stage / native_swap.EXTENSION_FILENAME
+        native_swap.extract_extension(wheel, extension)
+        native_swap.install_editable_extension(extension, core_dir)
+        if not registration_is_current(target, crate, directory, files):
+            register(
+                target=target,
+                crate=crate,
+                directory=directory,
+                files=files,
+                wheel_name=wheel.name,
+                stage=stage,
+            )
+    (target.site_packages / BRIDGE_PTH_FILENAME).unlink(missing_ok=True)
+
+
+def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sase-core-dir", type=Path, required=True)
+    parser.add_argument("--maturin", type=Path, required=True)
+    parser.add_argument("--profile", required=True, help="Cargo profile to build")
+    return parser.parse_args(argv)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _parse_args(argv)
+    target = Target(
+        python=Path(sys.executable),
+        site_packages=Path(sysconfig.get_path("platlib")),
+        scripts=Path(sysconfig.get_path("scripts")),
+    )
+    try:
+        dev_install(
+            core_dir=args.sase_core_dir,
+            maturin=args.maturin.absolute(),
+            profile=args.profile,
+            target=target,
+        )
+    except (OSError, RuntimeError, zipfile.BadZipFile) as exc:
+        print(f"[dev_install_sase_core_rs] failed: {exc}", file=sys.stderr)
+        return 1
+    print(f"[dev_install_sase_core_rs] installed sase_core_rs into {sys.prefix}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

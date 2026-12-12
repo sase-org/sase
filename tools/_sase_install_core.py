@@ -56,7 +56,7 @@ DEFAULT_CORE_REMOTE = "https://github.com/sase-org/sase-core.git"
 CORE_PY_CRATE = Path("crates") / "sase_core_py"
 
 #: Shared cargo target dir, matching what ``rust-dev-install`` uses so a
-#: pre-swap ``maturin build`` warms the post-swap ``maturin develop``.
+#: pre-swap ``maturin build`` warms the post-swap rebuild.
 UV_TOOL_TARGET_DIRNAME = "uv-tool-py"
 
 #: Cargo profile the pre-swap build check and ``rust-dev-install`` share.
@@ -828,8 +828,8 @@ def pre_swap_build_check(
 
     Preferred: ``maturin build --profile dev-update`` (via ``uv run`` so only
     uv is required) with the same target dir, environment, and interpreter
-    ``rust-dev-install`` uses, letting the post-swap ``maturin develop``
-    reuse the artifacts. The interpreter is pinned to ``tool_python`` (with
+    ``rust-dev-install`` uses, letting the post-swap rebuild reuse the
+    artifacts. The interpreter is pinned to ``tool_python`` (with
     ``VIRTUAL_ENV`` pointed at the tool venv) when the tool env exists; on
     a fresh install with no tool env yet, the unpinned command runs.
     Fallback: ``cargo check`` of the same package when uv is unavailable.
@@ -852,7 +852,7 @@ def pre_swap_build_check(
         outdir = tempfile.mkdtemp(prefix="sase-core-build-check-")
         # `uv run` swaps VIRTUAL_ENV for an ephemeral env, so without a
         # pinned interpreter maturin builds against the wrong Python and
-        # the post-swap `maturin develop` recompiles pyo3. Pin the tool
+        # the post-swap rebuild recompiles pyo3. Pin the tool
         # interpreter (and its venv) when the tool env already exists.
         build_argv: list[str] = [
             uv,

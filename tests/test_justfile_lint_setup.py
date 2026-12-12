@@ -293,7 +293,8 @@ def test_rust_install_consults_sase_core_wheel_cache() -> None:
     assert '"$cache_tool" lookup' in output
     assert "--reinstall-package sase-core-rs" in output
     assert '"$cache_tool" store' in output
-    assert 'maturin" develop --release' in output
+    assert "tools/dev_install_sase_core_rs" in output
+    assert '--profile release && "/tmp/fake-venv/bin/python"' in output
 
 
 def test_rust_lsp_install_consults_sase_core_artifact_cache() -> None:
@@ -345,11 +346,52 @@ def test_rust_dev_install_writes_the_core_source_stamp() -> None:
     assert ".sase-core-rs-source.json.pending" in output
     assert 'mv -f "$pending"' in output
     assert output.index("_sase_core_source_identity.py") < output.index(
-        "develop --profile"
+        "tools/dev_install_sase_core_rs"
     )
     assert output.index("[rust-dev-install] installed") < output.index(
         'mv -f "$pending"'
     )
+
+
+@pytest.mark.parametrize(
+    ("recipe", "steps"),
+    [
+        (
+            "rust-dev-install",
+            (
+                "tools/_sase_core_source_identity.py",
+                "tools/dev_install_sase_core_rs",
+                "tools/purge_sase_core_rs_extensions",
+                'cargo build --profile "$profile" -p "$lsp_pkg"',
+                'mv -f "$tmp" "$dest"',
+                'mv -f "$pending"',
+            ),
+        ),
+        (
+            "rust-install",
+            (
+                "tools/_sase_core_source_identity.py",
+                "tools/dev_install_sase_core_rs",
+                "tools/purge_sase_core_rs_extensions",
+                '> "/tmp/fake-venv/.sase-core-rs-source.json"',
+                'rust-lsp-install "/tmp/fake-venv"',
+            ),
+        ),
+    ],
+)
+def test_rust_source_builds_swap_the_extension_in_order(
+    recipe: str, steps: tuple[str, ...]
+) -> None:
+    """Both source builds go through the atomic installer, never ``develop``.
+
+    ``maturin develop`` deletes the live extension and copies the new one over
+    it, so a concurrent import dies of SIGBUS or finds no module.
+    """
+    output = dry_run(recipe, "/tmp/fake-venv")
+
+    assert '/bin/maturin" develop' not in output
+    positions = [output.index(step) for step in steps]
+    assert positions == sorted(positions)
 
 
 @pytest.mark.parametrize(

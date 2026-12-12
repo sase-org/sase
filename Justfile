@@ -1301,7 +1301,7 @@ rust-install VENV=venv_dir_abs: _venv
     # overridable from the environment.
     # Capture the source identity after the checkout refresh above and before
     # the build below. It is written to the venv only after a successful
-    # install (wheel-cache hit or `maturin develop` alike), so an edit made
+    # install (wheel-cache hit or source build alike), so an edit made
     # during the build still reads as stale on the next check.
     @source_identity="$("{{ VENV }}/bin/python" "{{ justfile_directory() }}/tools/_sase_core_source_identity.py" --sase-core-dir "{{ sase_core_dir }}")"; \
     cache_tool="{{ justfile_directory() }}/tools/sase_core_wheel_cache"; \
@@ -1318,12 +1318,11 @@ rust-install VENV=venv_dir_abs: _venv
         marker="$(mktemp)"; \
         trap 'rm -f "$marker"' EXIT; \
         touch "$marker"; \
-        cd "{{ sase_core_dir }}/crates/sase_core_py" && \
-            VIRTUAL_ENV="{{ VENV }}" \
+        VIRTUAL_ENV="{{ VENV }}" \
             PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1 \
             CARGO_NET_RETRY="${CARGO_NET_RETRY:-10}" \
             CARGO_HTTP_MULTIPLEXING="${CARGO_HTTP_MULTIPLEXING:-false}" \
-            "{{ VENV }}/bin/maturin" develop --release && \
+            "{{ VENV }}/bin/python" "{{ justfile_directory() }}/tools/dev_install_sase_core_rs" --sase-core-dir "{{ sase_core_dir }}" --maturin "{{ VENV }}/bin/maturin" --profile release && \
         "{{ VENV }}/bin/python" "{{ justfile_directory() }}/tools/purge_sase_core_rs_extensions" --exclude-newer-than "$marker"; \
         build_status=$?; \
         if [ "$build_status" -ne 0 ]; then \
@@ -1405,21 +1404,23 @@ rust-dev-install VENV=venv_dir_abs: _venv
     # maturin's `cargo metadata` fetches deps; disabling HTTP/2 multiplexing
     # and raising the retry count makes the download resilient. Both are
     # overridable from the environment.
+    # The install tool builds to a staging directory and renames the finished
+    # extension into place. `maturin develop` deletes and recopies the live
+    # file instead, which crashes any process importing it meanwhile.
     @sase_core_abs="$(cd "{{ sase_core_dir }}" && pwd -P)"; \
     py_target_dir="$sase_core_abs/target/uv-tool-py"; \
     profile="${SASE_RUST_DEV_PROFILE:-dev-update}"; \
     marker="$(mktemp)"; \
     trap 'rm -f "$marker"' EXIT; \
     touch "$marker"; \
-    cd "$sase_core_abs/crates/sase_core_py" && \
-        VIRTUAL_ENV="{{ VENV }}" \
+    VIRTUAL_ENV="{{ VENV }}" \
         PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1 \
         CARGO_TARGET_DIR="$py_target_dir" \
         CARGO_BUILD_BUILD_DIR="$py_target_dir/build" \
         CARGO_INCREMENTAL=0 \
         CARGO_NET_RETRY="${CARGO_NET_RETRY:-10}" \
         CARGO_HTTP_MULTIPLEXING="${CARGO_HTTP_MULTIPLEXING:-false}" \
-        "{{ VENV }}/bin/maturin" develop --profile "$profile" && \
+        "{{ VENV }}/bin/python" "{{ justfile_directory() }}/tools/dev_install_sase_core_rs" --sase-core-dir "$sase_core_abs" --maturin "{{ VENV }}/bin/maturin" --profile "$profile" && \
     "{{ VENV }}/bin/python" "{{ justfile_directory() }}/tools/purge_sase_core_rs_extensions" --exclude-newer-than "$marker" && \
     rm -rf "$py_target_dir/build/$profile/incremental" "$py_target_dir/$profile/incremental"
     @sase_core_abs="$(cd "{{ sase_core_dir }}" && pwd -P)"; \

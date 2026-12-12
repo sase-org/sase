@@ -822,10 +822,11 @@ just rust-install /path/to/venv   # any other venv (pipx, system Python, custom 
 Those targets first validate the configured `sase-core` checkout, then consult the
 host-level wheel cache under `~/.sase/cache/sase-core-wheels/`. A clean checkout with an
 exact key match installs the cached wheel; a miss, dirty checkout, upstream-diverged
-checkout, or key-computation failure falls back to `maturin develop --release` inside
-`../sase-core/crates/sase_core_py/`. Successful release builds from clean checkouts are
-stored back in the cache with bounded LRU pruning. Explicit `SASE_CORE_WHEEL` installs
-still take precedence over the cache.
+checkout, or key-computation failure falls back to a release-profile source build
+through `tools/dev_install_sase_core_rs`
+([below](#how-source-builds-replace-the-extension)). Successful release builds from
+clean checkouts are stored back in the cache with bounded LRU pruning. Explicit
+`SASE_CORE_WHEEL` installs still take precedence over the cache.
 
 After the wheel step, `rust-install` chains `just rust-lsp-install` for the same venv.
 Both artifacts come from one checkout, so `sase-macro-lsp` can never lag the directive
@@ -860,7 +861,8 @@ fast-update plan: separate target directories for the Python extension and LSP b
 CARGO_INCREMENTAL=0 \
   CARGO_TARGET_DIR=../sase-core/target/uv-tool-py \
   CARGO_BUILD_BUILD_DIR=../sase-core/target/uv-tool-py/build \
-  maturin develop --profile ${SASE_RUST_DEV_PROFILE:-dev-update}
+  <venv>/bin/python tools/dev_install_sase_core_rs --sase-core-dir ../sase-core \
+    --maturin <venv>/bin/maturin --profile ${SASE_RUST_DEV_PROFILE:-dev-update}
 CARGO_INCREMENTAL=0 \
   CARGO_TARGET_DIR=../sase-core/target/uv-tool-lsp \
   CARGO_BUILD_BUILD_DIR=../sase-core/target/uv-tool-lsp/build \
@@ -912,6 +914,29 @@ cleanup and `sase disk` inventory look for it — not the un-isolated
 the root fix that covers every entry point, including a bare
 `cargo build --profile dev-update`; `CARGO_INCREMENTAL=0` above is a belt-and-suspenders
 override for checkouts predating that profile change.
+
+##### How source builds replace the extension
+
+`rust-dev-install` and the source-build fallback of `rust-install` install the extension
+with `tools/dev_install_sase_core_rs`, run by the target venv's own interpreter. Do not
+use `maturin develop` on a checkout that running processes import from: it deletes the
+live `sase_core_rs.abi3.so` and then copies about 60 MB over the same path, so a process
+importing it meanwhile finds no module or dies of SIGBUS. The tool instead:
+
+1. runs `maturin build` into a staging directory, so a failed build leaves the old
+   extension, registration, and freshness stamp as they were;
+2. copies the new extension beside the live one in
+   `../sase-core/crates/sase_core_py/python/sase_core_rs/` and renames it into place,
+   with the helper that also installs cached prebuilds
+   (`src/sase/dev_update/native_swap.py`);
+3. rewrites the venv's editable registration only when it is missing or differs, for
+   example after a version bump. A temporary `_sase_core_rs_swap.pth` keeps the module
+   importable while uv replaces the distribution. If uv fails, that file stays until the
+   next successful run.
+
+Fresh processes therefore always load a whole old or a whole new extension. The
+cached-wheel path of `rust-install` still goes through `uv pip install`, which removes
+the old package before it writes the new one.
 
 ### Required Extension And Cleanup Compatibility Exception
 
@@ -987,7 +1012,7 @@ contributors without the sibling checkout are never blocked.
 
 | Target                          | Description                                                                                                               |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `just rust-install`             | Install `sase_core_rs` from the host wheel cache or build via `maturin develop --release` on cache miss                   |
+| `just rust-install`             | Install `sase_core_rs` from the host wheel cache, or build it from source with the release profile on a cache miss        |
 | `just rust-install-uv-tool`     | Same as `rust-install` but targets `$(uv tool dir)/sase` for users who installed sase via `uv tool install`               |
 | `just rust-dev-install`         | Build and install `sase_core_rs` and `sase-macro-lsp` into a venv using the `dev-update` profile and isolated target dirs |
 | `just rust-dev-install-uv-tool` | Same as `rust-dev-install` but targets `$(uv tool dir)/sase`; this is the Rust reconcile step used by editable dev update |
