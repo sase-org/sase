@@ -1,4 +1,4 @@
-"""Resolve-stranded-work modal: Continue (fork) or Close bead."""
+"""Resolve-stranded-work modal: Continue, Escalate, or Close bead."""
 
 from __future__ import annotations
 
@@ -17,17 +17,26 @@ from sase.ace.tui.models.stranded_resolve import (
     StrandedResolveView,
     blocking_line,
 )
+from sase.agent.strand_escalation_launch import already_escalated_reason
 from sase.bead.stranded_presentation import (
     STRANDED_GLYPH,
     STRANDED_LEAF_STYLE,
 )
 
-_FOOTER_ENABLED = "f/⏎ Continue  ·  c Close bead  ·  esc Cancel"
-_FOOTER_DISABLED = "Continue disabled  ·  c Close bead  ·  esc Cancel"
+_FOOTER_BOTH = "f/⏎ Continue  ·  e Escalate  ·  c Close bead  ·  esc Cancel"
+_FOOTER_CONTINUE_DISABLED = (
+    "Continue disabled  ·  e Escalate  ·  c Close bead  ·  esc Cancel"
+)
+_FOOTER_ESCALATE_DISABLED = (
+    "f/⏎ Continue  ·  Escalate disabled  ·  c Close bead  ·  esc Cancel"
+)
+_FOOTER_BOTH_DISABLED = (
+    "Continue disabled  ·  Escalate disabled  ·  c Close bead  ·  esc Cancel"
+)
 
 
 class StrandedResolveModal(ModalScreen[StrandedResolveResult | None]):
-    """Offer Continue or Close for one stranded or blocked bead.
+    """Offer Continue, Escalate, or Close for one stranded or blocked bead.
 
     Facts are supplied by :class:`StrandedResolveView`; mounting does no I/O.
     """
@@ -35,6 +44,7 @@ class StrandedResolveModal(ModalScreen[StrandedResolveResult | None]):
     BINDINGS = [
         Binding("enter", "continue_leaf", "Continue", show=False),
         Binding("f", "continue_leaf", "Continue", show=False),
+        Binding("e", "escalate_leaf", "Escalate", show=False),
         Binding("c", "close_leaf", "Close bead", show=False),
         Binding("escape", "cancel", "Cancel", show=False),
         Binding("j", "cursor_down", "Next leaf", show=False),
@@ -87,6 +97,11 @@ class StrandedResolveModal(ModalScreen[StrandedResolveResult | None]):
             event.stop()
             self.action_continue_leaf()
             return
+        if event.key == "e":
+            event.prevent_default()
+            event.stop()
+            self.action_escalate_leaf()
+            return
         if event.key == "c":
             event.prevent_default()
             event.stop()
@@ -124,6 +139,19 @@ class StrandedResolveModal(ModalScreen[StrandedResolveResult | None]):
             )
         )
 
+    def action_escalate_leaf(self) -> None:
+        leaf = self._view.selected_leaf
+        if leaf.escalate_disabled_reason:
+            self.notify(leaf.escalate_disabled_reason, severity="warning")
+            return
+        self._dismiss_once(
+            StrandedResolveResult(
+                choice="escalate",
+                project=self._view.project,
+                leaf_id=leaf.bead_id,
+            )
+        )
+
     def action_close_leaf(self) -> None:
         leaf = self._view.selected_leaf
         self._dismiss_once(
@@ -148,6 +176,22 @@ class StrandedResolveModal(ModalScreen[StrandedResolveResult | None]):
 
     def _select_index(self, index: int) -> None:
         self._view = replace(self._view, selected_index=index)
+        self._refresh()
+
+    def replace_view(self, view: StrandedResolveView) -> None:
+        """Swap in an enriched view without resetting the selected leaf."""
+        if self._dismissed or not self.is_mounted:
+            return
+        selected_id = self._view.selected_leaf.bead_id
+        index = next(
+            (
+                offset
+                for offset, leaf in enumerate(view.leaves)
+                if leaf.bead_id == selected_id
+            ),
+            view.selected_index,
+        )
+        self._view = replace(view, selected_index=index)
         self._refresh()
 
     def _dismiss_once(self, result: StrandedResolveResult | None) -> None:
@@ -198,6 +242,9 @@ class StrandedResolveModal(ModalScreen[StrandedResolveResult | None]):
         body.append(f"{last_turn}{ended}\n")
         body.append("Why        ", style="dim")
         body.append(f"{leaf.cause}\n")
+        if leaf.already_escalated_rung:
+            body.append("Note       ", style="dim")
+            body.append(f"{already_escalated_reason(leaf.already_escalated_rung)}\n")
         blocking = blocking_line(leaf.blocks)
         if blocking:
             body.append("Blocking   ", style="dim")
@@ -232,6 +279,14 @@ class StrandedResolveModal(ModalScreen[StrandedResolveResult | None]):
         else:
             text.append("  f ⏎  ", style="bold #FFAF00")
             text.append("Continue: fork the last turn; the fork takes over\n")
+        floor = self._view.strand_floor.strip() or "@xlarge"
+        escalate_label = f"Escalate ({floor})"
+        if leaf.escalate_disabled_reason:
+            text.append(f"  e    {escalate_label}  ", style="dim")
+            text.append(f"({leaf.escalate_disabled_reason})\n", style="dim")
+        else:
+            text.append("  e    ", style="bold #FFAF00")
+            text.append(f"{escalate_label}: at-floor recovery of this leaf\n")
         text.append("  c    ", style="bold")
         text.append("Close bead: the work is done; record a note\n")
         text.append("  esc  ", style="dim")
@@ -239,9 +294,16 @@ class StrandedResolveModal(ModalScreen[StrandedResolveResult | None]):
         return text
 
     def _footer_text(self) -> str:
-        if self._view.selected_leaf.continue_disabled_reason:
-            return _FOOTER_DISABLED
-        return _FOOTER_ENABLED
+        leaf = self._view.selected_leaf
+        continue_off = bool(leaf.continue_disabled_reason)
+        escalate_off = bool(leaf.escalate_disabled_reason)
+        if continue_off and escalate_off:
+            return _FOOTER_BOTH_DISABLED
+        if continue_off:
+            return _FOOTER_CONTINUE_DISABLED
+        if escalate_off:
+            return _FOOTER_ESCALATE_DISABLED
+        return _FOOTER_BOTH
 
 
 __all__ = ["StrandedResolveModal"]

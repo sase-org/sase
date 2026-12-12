@@ -116,6 +116,7 @@ def test_continue_disabled_without_last_turn() -> None:
     view = build_stranded_resolve_view("demo", "sase-demo.1")
     assert view is not None
     assert view.selected_leaf.continue_disabled_reason == "No last turn to fork"
+    assert view.selected_leaf.escalate_disabled_reason == "No last turn to fork"
 
 
 def test_blocked_row_lists_stranded_leaves() -> None:

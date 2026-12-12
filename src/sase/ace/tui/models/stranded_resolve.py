@@ -19,12 +19,12 @@ from sase.core.stranded_work_facade import StrandedWorkVerdict
 
 from .agent_stranded import cached_stranded_report
 
-StrandedResolveChoice = Literal["continue", "close"]
+StrandedResolveChoice = Literal["continue", "close", "escalate"]
 
 
 @dataclass(frozen=True, slots=True)
 class _StrandedResolveLeaf:
-    """One stranded bead the modal can continue or close."""
+    """One stranded bead the modal can continue, close, or escalate."""
 
     bead_id: str
     title: str
@@ -35,6 +35,8 @@ class _StrandedResolveLeaf:
     age: str
     blocks: tuple[str, ...]
     continue_disabled_reason: str | None
+    escalate_disabled_reason: str | None = None
+    already_escalated_rung: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +52,7 @@ class StrandedResolveView:
     generated_at: float
     leaves: tuple[_StrandedResolveLeaf, ...]
     selected_index: int = 0
+    strand_floor: str = "@xlarge"
 
     @property
     def selected_leaf(self) -> _StrandedResolveLeaf:
@@ -141,6 +144,7 @@ def _leaf_from_verdict(
         age=stranded_age_label(verdict.since, now),
         blocks=verdict.blocks,
         continue_disabled_reason=disabled,
+        escalate_disabled_reason=disabled,
     )
 
 

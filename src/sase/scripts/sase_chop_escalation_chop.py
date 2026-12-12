@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 import time
 from typing import Any
-from uuid import NAMESPACE_URL, uuid4, uuid5
+from uuid import NAMESPACE_URL, uuid5
 
 from sase.agent.escalation_facts import EscalationFacts
 from sase.agent.escalation_ledger import (
@@ -449,6 +449,8 @@ def _forward_restranded(
     incident = incident_by_id(lineage.incident_id)
     if incident is None or incident.get("state") != "launched":
         return False
+    from sase.agent.strand_escalation_launch import already_escalated_reason
+
     rung = str(incident.get("to_rung") or "unknown")
     apply_incident_event(
         stamp_event(
@@ -456,7 +458,7 @@ def _forward_restranded(
                 "event": "forward",
                 "incident_id": lineage.incident_id,
                 "category": "stranded",
-                "reason": f"already escalated to {rung}",
+                "reason": already_escalated_reason(rung),
             }
         ),
         current=incident,
@@ -487,44 +489,28 @@ def _reserve_and_launch(
     if not isinstance(episode_key, dict):
         counts.skipped += 1
         return False
-    incident_id = str(uuid4())
-    staged_identity = f"strand:{incident_id}"
-    payload = {
-        "project": project,
-        "bead_id": verdict.bead_id,
-        "stranded_since": verdict.since,
-        "last_turn": verdict.last_turn or "unknown",
-        "last_turn_artifact_dir": verdict.last_turn_artifact_dir,
-        "cause": verdict.reason or "kept",
-    }
-    transition = apply_incident_event(
-        stamp_event(
-            {
-                "event": "reserve",
-                "incident_id": incident_id,
-                "trigger": "strand",
-                "episode_key": episode_key,
-                "from_rung": decision.get("from_rung"),
-                "to_rung": decision.get("to_rung")
-                or facts.policy.get("floors", {}).get("strand"),
-                "concrete": decision.get("concrete"),
-                "provider_switched": bool(decision.get("provider_switched")),
-                "policy_digest": decision.get("policy_digest"),
-                "predecessor": verdict.last_turn or "unknown",
-                "payload": payload,
-                "staged_identity": staged_identity,
-            }
-        )
+    from sase.agent.strand_escalation_launch import reserve_strand_escalation_incident
+
+    decision_for_reserve = dict(decision)
+    if not decision_for_reserve.get("to_rung"):
+        decision_for_reserve["to_rung"] = facts.policy.get("floors", {}).get("strand")
+    incident = reserve_strand_escalation_incident(
+        project,
+        bead_id=verdict.bead_id,
+        stranded_since=verdict.since,
+        last_turn=verdict.last_turn or "unknown",
+        last_turn_artifact_dir=verdict.last_turn_artifact_dir,
+        cause=verdict.reason or "kept",
+        episode_key=episode_key,
+        decision=decision_for_reserve,
+        predecessor=verdict.last_turn or "unknown",
     )
-    incident = transition.get("incident")
-    if not isinstance(incident, dict):
-        raise RuntimeError("strand reservation produced no incident")
     counts.reserved += 1
     try:
         _launch_reserved(incident, counts=counts)
     except Exception as exc:  # noqa: BLE001 - failed launch restores the boundary.
         _finish_failure(
-            incident_id,
+            str(incident["incident_id"]),
             f"launch submission failed: {exc}",
             stopped=False,
             counts=counts,

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from typing import Any
+from uuid import uuid4
 
 from sase.agent.escalation_lineage import ESCALATION_LINEAGE_ENV
 
@@ -56,6 +57,101 @@ def _strand_escalation_lineage(incident: Mapping[str, Any]) -> dict[str, str]:
         "to_rung": _text(incident.get("to_rung")) or "@xlarge",
         "predecessor": _text(incident.get("predecessor")) or "unknown",
     }
+
+
+def already_escalated_reason(rung: str) -> str:
+    """Return the stable note for a leaf that already took its strand attempt."""
+    label = rung.strip() or "unknown"
+    return f"already escalated to {label}"
+
+
+def reserve_strand_escalation_incident(
+    project: str,
+    *,
+    bead_id: str,
+    stranded_since: float | None,
+    last_turn: str,
+    last_turn_artifact_dir: str | None,
+    cause: str,
+    episode_key: Mapping[str, Any],
+    decision: Mapping[str, Any],
+    predecessor: str,
+) -> dict[str, Any]:
+    """Reserve one strand incident so the chop cannot double-launch it."""
+    from sase.agent.escalation_ledger import apply_incident_event, stamp_event
+
+    incident_id = str(uuid4())
+    staged_identity = f"strand:{incident_id}"
+    payload = {
+        "project": project,
+        "bead_id": bead_id,
+        "stranded_since": stranded_since,
+        "last_turn": last_turn,
+        "last_turn_artifact_dir": last_turn_artifact_dir,
+        "cause": cause,
+    }
+    transition = apply_incident_event(
+        stamp_event(
+            {
+                "event": "reserve",
+                "incident_id": incident_id,
+                "trigger": "strand",
+                "episode_key": dict(episode_key),
+                "from_rung": decision.get("from_rung"),
+                "to_rung": decision.get("to_rung"),
+                "concrete": decision.get("concrete"),
+                "provider_switched": bool(decision.get("provider_switched")),
+                "policy_digest": decision.get("policy_digest"),
+                "predecessor": predecessor,
+                "payload": payload,
+                "staged_identity": staged_identity,
+            }
+        )
+    )
+    incident = transition.get("incident")
+    if not isinstance(incident, dict):
+        raise RuntimeError("strand reservation produced no incident")
+    return incident
+
+
+def submit_reserved_strand_escalation(incident: Mapping[str, Any]) -> Any:
+    """Launch the reserved incident and mark it launched."""
+    from sase.agent.escalation_ledger import launch_incident
+
+    payload = incident.get("payload")
+    if not isinstance(payload, dict):
+        raise ValueError("reserved strand incident has no launch payload")
+    project = payload.get("project")
+    bead_id = payload.get("bead_id")
+    last_turn = payload.get("last_turn")
+    cause = payload.get("cause")
+    if not isinstance(project, str) or not project.strip():
+        raise ValueError("reserved strand incident is missing its project")
+    if not isinstance(bead_id, str) or not bead_id.strip():
+        raise ValueError("reserved strand incident is missing its bead id")
+    if not isinstance(last_turn, str) or not last_turn.strip():
+        raise ValueError("reserved strand incident is missing its last turn")
+    if not isinstance(cause, str) or not cause.strip():
+        raise ValueError("reserved strand incident has incomplete launch facts")
+    proc = launch_strand_escalation(
+        project.strip(),
+        bead_id.strip(),
+        incident=incident,
+        last_turn=last_turn.strip(),
+        cause=cause.strip(),
+    )
+    result = launch_incident(
+        incident_id=str(incident["incident_id"]),
+        staged_identity=str(incident.get("staged_identity") or ""),
+        launch_identity=str(
+            getattr(proc, "proc_id", None)
+            or strand_launch_proc_id(str(incident["incident_id"]))
+        ),
+        successor=strand_successor_name(str(incident["incident_id"])),
+    )
+    if result is None:
+        raise RuntimeError("reserved incident disappeared after durable submission")
+    return proc
 
 
 def launch_strand_escalation(
@@ -132,7 +228,10 @@ def _text(value: object) -> str | None:
 __all__ = [
     "ESCALATION_LINEAGE_ENV",
     "STRAND_ESCALATION_PROC_TAGS",
+    "already_escalated_reason",
     "launch_strand_escalation",
+    "reserve_strand_escalation_incident",
     "strand_launch_proc_id",
     "strand_successor_name",
+    "submit_reserved_strand_escalation",
 ]

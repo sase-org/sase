@@ -11,8 +11,13 @@ import pytest
 from sase.agent.strand_escalation_launch import (
     ESCALATION_LINEAGE_ENV,
     _build_strand_escalation_prompt,
+    already_escalated_reason,
     launch_strand_escalation,
 )
+
+
+def test_already_escalated_reason_is_stable() -> None:
+    assert already_escalated_reason("@xlarge") == "already escalated to @xlarge"
 
 
 def test_prompt_pins_the_concrete_floor_model() -> None:

@@ -530,6 +530,7 @@ async def test_agents_stranded_resolve_modal_png_snapshot(
         assert_page_svg_contains(page, "Stranded phase")
         assert_page_svg_contains(page, "Live proof")
         assert_page_svg_contains(page, "Continue")
+        assert_page_svg_contains(page, "Escalate")
         ace_png_visual.assert_page_png(
             page,
             "agents_stranded_resolve_modal_120x40",

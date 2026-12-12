@@ -11,10 +11,13 @@ from textual.app import App, ComposeResult
 
 from sase.ace.tui.modals.stranded_resolve_modal import StrandedResolveModal
 from sase.ace.tui.models import agent_stranded
+from dataclasses import replace
+
 from sase.ace.tui.models.stranded_resolve import (
     StrandedResolveResult,
     build_stranded_resolve_view,
 )
+from sase.agent.strand_escalation_launch import already_escalated_reason
 from sase.bead.stranded import StrandedReport
 from sase.core.stranded_work_facade import StrandedWorkReport, StrandedWorkVerdict
 
@@ -70,6 +73,8 @@ async def test_continue_dismisses_with_leaf() -> None:
         assert "sase-demo.1" in body
         assert "Live proof" in body
         assert "sase-demo.1--3" in body
+        actions = str(modal.query_one("#stranded-resolve-actions").render())
+        assert "Escalate (@xlarge)" in actions
         await pilot.press("f")
         await pilot.pause()
     assert dismissed == [
@@ -126,3 +131,48 @@ async def test_continue_disabled_without_last_turn() -> None:
     assert dismissed == [
         StrandedResolveResult(choice="close", project="demo", leaf_id="sase-demo.1")
     ]
+
+
+async def test_escalate_dismisses_with_leaf() -> None:
+    _seed()
+    view = build_stranded_resolve_view("demo", "sase-demo.1")
+    assert view is not None
+    dismissed: list[StrandedResolveResult | None] = []
+    async with _TestApp().run_test(size=(80, 24)) as pilot:
+        modal = StrandedResolveModal(view)
+        pilot.app.push_screen(modal, callback=dismissed.append)
+        await pilot.pause()
+        await pilot.press("e")
+        await pilot.pause()
+    assert dismissed == [
+        StrandedResolveResult(choice="escalate", project="demo", leaf_id="sase-demo.1")
+    ]
+
+
+async def test_escalate_disabled_keeps_modal_open() -> None:
+    _seed()
+    view = build_stranded_resolve_view("demo", "sase-demo.1")
+    assert view is not None
+    leaf = replace(
+        view.selected_leaf,
+        escalate_disabled_reason=already_escalated_reason("@xlarge"),
+        already_escalated_rung="@xlarge",
+    )
+    view = replace(view, leaves=(leaf,))
+    dismissed: list[StrandedResolveResult | None] = []
+    async with _TestApp().run_test(size=(80, 24)) as pilot:
+        modal = StrandedResolveModal(view)
+        pilot.app.push_screen(modal, callback=dismissed.append)
+        await pilot.pause()
+        body = str(modal.query_one("#stranded-resolve-body").render())
+        assert already_escalated_reason("@xlarge") in body
+        actions = str(modal.query_one("#stranded-resolve-actions").render())
+        assert "already escalated to @xlarge" in actions
+        footer = str(modal.query_one("#stranded-resolve-footer").render())
+        assert "Escalate disabled" in footer
+        await pilot.press("e")
+        await pilot.pause()
+        assert dismissed == []
+        await pilot.press("escape")
+        await pilot.pause()
+    assert dismissed == [None]

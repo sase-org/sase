@@ -1,17 +1,25 @@
-"""Continue or Close a stranded bead from Agents Enter or Beads ``w``."""
+"""Continue, Escalate, or Close a stranded bead from Agents Enter or Beads ``w``."""
 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from sase.ace.tui.models.agent_stranded import force_stranded_refresh
+from sase.ace.tui.models.agent_stranded import (
+    cached_stranded_report,
+    force_stranded_refresh,
+)
 from sase.ace.tui.models.stranded_resolve import (
     StrandedResolveResult,
+    StrandedResolveView,
     build_stranded_resolve_view,
     stranded_continue_prompt,
 )
 from sase.ace.tui.util.pump_tasks import spawn_pump_free_task
+from sase.agent.strand_escalation_launch import already_escalated_reason
+from sase.core.stranded_work_facade import StrandedWorkVerdict
 
 if TYPE_CHECKING:
     from sase.ace.tui.modals.bead_close_modal import BeadCloseResult
@@ -26,6 +34,7 @@ def open_stranded_resolve_modal(app: Any, project: str, bead_id: str) -> None:
         if callable(notify):
             notify("Stranded work is still loading", severity="warning")
         return
+    view = _apply_warm_escalate_hints(app, view)
     from sase.ace.tui.modals.stranded_resolve_modal import StrandedResolveModal
 
     def dismissed(result: StrandedResolveResult | None) -> None:
@@ -34,9 +43,14 @@ def open_stranded_resolve_modal(app: Any, project: str, bead_id: str) -> None:
         if result.choice == "continue":
             _continue_stranded_leaf(app, result.project, result.leaf_id)
             return
+        if result.choice == "escalate":
+            _escalate_stranded_leaf(app, result.project, result.leaf_id)
+            return
         _close_stranded_leaf(app, result.project, result.leaf_id)
 
-    app.push_screen(StrandedResolveModal(view), dismissed)
+    modal = StrandedResolveModal(view)
+    app.push_screen(modal, dismissed)
+    _schedule_escalate_enrich(app, modal, view)
 
 
 def schedule_stranded_resolve_refresh(app: Any, project: str) -> None:
@@ -52,6 +66,141 @@ def schedule_stranded_resolve_refresh(app: Any, project: str) -> None:
     refresh = getattr(pane, "_schedule_stranded_refresh", None)
     if callable(refresh):
         refresh(force=True)
+
+
+def _apply_warm_escalate_hints(
+    app: Any, view: StrandedResolveView
+) -> StrandedResolveView:
+    """Copy already-escalated lineage from loaded agents. No disk I/O."""
+    leaves = []
+    for leaf in view.leaves:
+        rung = leaf.already_escalated_rung
+        disabled = leaf.escalate_disabled_reason
+        if leaf.last_turn:
+            agent = _find_loaded_agent(app, leaf.last_turn)
+            lineage = getattr(agent, "escalation_lineage", None) if agent else None
+            if isinstance(lineage, Mapping):
+                trigger = lineage.get("trigger")
+                value = lineage.get("to_rung")
+                if (
+                    isinstance(trigger, str)
+                    and trigger.strip() == "strand"
+                    and isinstance(value, str)
+                    and value.strip()
+                ):
+                    rung = value.strip()
+                    disabled = disabled or already_escalated_reason(rung)
+        leaves.append(
+            replace(
+                leaf,
+                already_escalated_rung=rung,
+                escalate_disabled_reason=disabled,
+            )
+        )
+    return replace(view, leaves=tuple(leaves))
+
+
+def _enrich_escalate_view(view: StrandedResolveView) -> StrandedResolveView:
+    """Fill disable reasons from the ledger and last-turn rank. Disk I/O."""
+    from sase.agent.strand_escalation_manual import plan_manual_strand_escalation
+
+    snapshot = cached_stranded_report(view.project)
+    by_id: dict[str, StrandedWorkVerdict] = {}
+    if snapshot is not None:
+        by_id = {item.bead_id: item for item in snapshot.report.verdicts}
+    floor = view.strand_floor
+    leaves = []
+    for leaf in view.leaves:
+        verdict = by_id.get(leaf.bead_id)
+        if verdict is None:
+            leaves.append(leaf)
+            continue
+        plan = plan_manual_strand_escalation(view.project, verdict)
+        if plan.strand_floor:
+            floor = plan.strand_floor
+        leaves.append(
+            replace(
+                leaf,
+                escalate_disabled_reason=plan.disabled_reason,
+                already_escalated_rung=plan.already_escalated_rung,
+            )
+        )
+    return replace(view, leaves=tuple(leaves), strand_floor=floor)
+
+
+def _schedule_escalate_enrich(
+    app: Any,
+    modal: Any,
+    view: StrandedResolveView,
+) -> None:
+    """Refresh Escalate disable reasons off the message pump."""
+
+    async def _run() -> None:
+        enriched = await asyncio.to_thread(_enrich_escalate_view, view)
+        replace_view = getattr(modal, "replace_view", None)
+        if callable(replace_view):
+            replace_view(enriched)
+
+    spawn_pump_free_task(
+        app,
+        _run(),
+        name="sase-stranded-escalate-enrich",
+        registry_attr="_stranded_resolve_async_tasks",
+    )
+
+
+def _verdict_for_leaf(project: str, leaf_id: str) -> StrandedWorkVerdict | None:
+    snapshot = cached_stranded_report(project)
+    if snapshot is None:
+        return None
+    for item in snapshot.report.verdicts:
+        if item.bead_id == leaf_id:
+            return item
+    return None
+
+
+def _escalate_stranded_leaf(app: Any, project: str, leaf_id: str) -> None:
+    async def _run() -> None:
+        outcome = await asyncio.to_thread(_escalate_compute, project, leaf_id)
+        _finish_escalate(app, project, outcome)
+
+    task = spawn_pump_free_task(
+        app,
+        _run(),
+        name="sase-stranded-escalate",
+        registry_attr="_stranded_resolve_async_tasks",
+    )
+    if task is None:
+        _finish_escalate(app, project, _escalate_compute(project, leaf_id))
+
+
+def _escalate_compute(project: str, leaf_id: str) -> tuple[str, str, bool]:
+    from sase.agent.strand_escalation_manual import (
+        ManualStrandEscalateDisabled,
+        execute_manual_strand_escalation,
+    )
+    from sase.config import get_escalation_config
+
+    verdict = _verdict_for_leaf(project, leaf_id)
+    if verdict is None:
+        return "Stranded work is no longer flagged", "warning", False
+    try:
+        execute_manual_strand_escalation(project, verdict)
+    except ManualStrandEscalateDisabled as exc:
+        return str(exc), "warning", False
+    except Exception as exc:
+        return f"Couldn't escalate {leaf_id}: {exc}", "warning", False
+    floor = get_escalation_config().floors.strand or "the strand floor"
+    return f"Escalated {leaf_id} to {floor}", "information", True
+
+
+def _finish_escalate(app: Any, project: str, outcome: tuple[str, str, bool]) -> None:
+    message, severity, refresh = outcome
+    notify = getattr(app, "notify", None)
+    if callable(notify):
+        notify(message, severity=severity)
+    if refresh:
+        schedule_stranded_resolve_refresh(app, project)
 
 
 def _continue_stranded_leaf(app: Any, project: str, leaf_id: str) -> None:

@@ -11,6 +11,7 @@ import pytest
 
 from sase.ace.tui.actions._stranded_resolve_actions import (
     _continue_stranded_leaf,
+    _escalate_stranded_leaf,
     open_stranded_resolve_modal,
     schedule_stranded_resolve_refresh,
 )
@@ -86,6 +87,26 @@ def test_open_modal_uses_warm_cache() -> None:
     open_stranded_resolve_modal(app, "demo", "sase-demo.1")
     assert len(app.screens) == 1
     assert app.screens[0].view.focus_id == "sase-demo.1"
+
+
+def test_escalate_reuses_launch_helper(monkeypatch: pytest.MonkeyPatch) -> None:
+    _seed()
+    launched: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        "sase.agent.strand_escalation_manual.execute_manual_strand_escalation",
+        lambda project, verdict: (
+            launched.append((project, verdict.bead_id)) or object()
+        ),
+    )
+    monkeypatch.setattr(
+        "sase.config.get_escalation_config",
+        lambda: SimpleNamespace(floors=SimpleNamespace(strand="@xlarge")),
+    )
+    app = _FakeApp()
+    _escalate_stranded_leaf(app, "demo", "sase-demo.1")
+    assert launched == [("demo", "sase-demo.1")]
+    assert app.notifies == [("Escalated sase-demo.1 to @xlarge", "information")]
+    assert app.warmup_sources == ["stranded_resolve"]
 
 
 def test_continue_prefills_fork_prompt() -> None:
