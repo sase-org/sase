@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from ..._app_watchers_footprint import note_picker_command
 from ...models.agent_archive_list import (
     ITEM_BANNER,
     ITEM_CONTAINER,
@@ -27,6 +28,7 @@ from ...models.agent_archive_list import (
 from ...models.agent_archive_view import (
     ARCHIVE_SECTION_LIST,
     ARCHIVE_SECTION_PULSE,
+    ARCHIVE_STATUS_RETURNED,
     INTENT_ACTIVATE,
     INTENT_COLLAPSE,
     INTENT_DOWN,
@@ -122,9 +124,15 @@ def _load_next_page(owner: Any, banner_key: str) -> None:
 
 
 def _return_to_inbox(owner: Any) -> None:
-    """Return to the parked Inbox; reopening the Archive lands on its list."""
+    """Return to the parked Inbox; reopening the Archive lands on its list.
+
+    Records the return itself: a click on the pulse and the shared keys that
+    act on it never run the Back to Inbox command.
+    """
     column_archive(owner).focused_section = ARCHIVE_SECTION_LIST
-    close_agents_archive_view(owner)
+    outcome = close_agents_archive_view(owner)
+    if outcome.status == ARCHIVE_STATUS_RETURNED:
+        note_picker_command(owner, "agents.back_to_inbox")
 
 
 def _move(owner: Any, step: int) -> None:

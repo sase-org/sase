@@ -26,6 +26,8 @@ import logging
 import re
 from typing import TYPE_CHECKING, Any
 
+from ..._app_watchers_footprint import note_scoped_key
+
 log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
@@ -124,6 +126,7 @@ class AgentsFilterBarSessionMixin:
     def on_agent_info_panel_filter_clicked(self, event: Any) -> None:
         event.stop()
         self.show_agents_filters()
+        note_scoped_key(self, "agents_filters")
 
     def on_agents_filter_bar_query_changed(self, event: Any) -> None:
         event.stop()

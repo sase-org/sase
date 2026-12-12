@@ -21,6 +21,7 @@ from textual.widgets import Static
 
 from sase.llm_provider.model_label import compact_model_token
 
+from .._app_watchers_footprint import note_picker_command
 from ._usage_indicator_palette import (
     usage_percent_color,
     usage_rejected_style,
@@ -473,6 +474,7 @@ class AgentLoadIndicator(Static):
         action = getattr(self.app, "action_show_capacity_inspector", None)
         if callable(action):
             action()
+            note_picker_command(self.app, "leader.capacity_inspector")
 
     def update_load(
         self,

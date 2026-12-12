@@ -193,4 +193,62 @@ features:
   tui:tool_runs.toggle_scope:
     measured_from: 2026-12-13
     why: The pane handled this key before the recorder saw it.
+  # Clicks, picks, and shared keys the recorder missed until sase-1xa landed.
+  tui:app.agents_filters:
+    measured_from: 2026-12-13
+    why: Clicks on the info-row query were never recorded.
+  tui:app.answer_remote_attention:
+    measured_from: 2026-12-13
+    why: Runs through a shared key, which hid it.
+  tui:app.artifacts_load_more:
+    measured_from: 2026-12-13
+    why: The filter bar handled this key before the recorder saw it.
+  tui:app.artifacts_unload:
+    measured_from: 2026-12-13
+    why: The filter bar handled this key before the recorder saw it.
+  tui:app.beads_filters:
+    measured_from: 2026-12-13
+    why: Clicks on the filter bar were never recorded.
+  tui:app.cycle_artifacts_split:
+    measured_from: 2026-12-13
+    why: Clicks on the split badge were never recorded.
+  tui:app.edit_query:
+    measured_from: 2026-12-13
+    why: Clicks on the filter bar were never recorded.
+  tui:app.files_filters:
+    measured_from: 2026-12-13
+    why: Clicks on the filter bar were never recorded.
+  tui:app.patches_filters:
+    measured_from: 2026-12-13
+    why: Clicks on the filter bar were never recorded.
+  tui:app.pick_agents_tab:
+    measured_from: 2026-12-13
+    why: Clicks on an overflow chip were never recorded.
+  tui:app.plans_filters:
+    measured_from: 2026-12-13
+    why: Clicks on the filter bar were never recorded.
+  tui:app.retry_remote_agent:
+    measured_from: 2026-12-13
+    why: Runs through a shared key, which hid it.
+  tui:app.stitches_filters:
+    measured_from: 2026-12-13
+    why: Clicks on the filter bar were never recorded.
+  tui:app.toggle_node_panel:
+    measured_from: 2026-12-13
+    why: Clicks on the rail and zoom chips were never recorded.
+  tui:app.view_remote_agent_content:
+    measured_from: 2026-12-13
+    why: Runs through a shared key, which hid it.
+  tui:leader.capacity_inspector:
+    measured_from: 2026-12-13
+    why: Clicks on the capacity chip were never recorded.
+  tui:memory.history_timeline:
+    measured_from: 2026-12-13
+    why: Clicks on the time strip were never recorded.
+  tui:projects.show_new_project:
+    measured_from: 2026-12-13
+    why: Presses of the Show button were never recorded.
+  tui:saved_query.*:
+    measured_from: 2026-12-13
+    why: Saved-query picker picks were never recorded.
 retire_with: []

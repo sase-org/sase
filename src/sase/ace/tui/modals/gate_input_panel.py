@@ -12,6 +12,7 @@ from textual.css.query import NoMatches
 from textual.screen import ModalScreen
 from textual.widgets import Button, Static, TextArea
 
+from sase.ace.tui._app_watchers_footprint import note_scoped_key
 from sase.ace.tui.keymaps import (
     GateModalKeymaps,
     build_gate_input_panel_bindings,
@@ -212,7 +213,7 @@ class GateInputPanel(ModalScreen[GateInputPanelResult | None]):
         if self._shows_note:
             self.query_one("#gate-input-note", VimTextArea).focus()
             return
-        self.action_submit()
+        self._submit_from_widget()
 
     def on_text_area_changed(self, event: TextArea.Changed) -> None:
         self._refresh_submit_state()
@@ -249,7 +250,7 @@ class GateInputPanel(ModalScreen[GateInputPanelResult | None]):
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "gate-input-submit":
             event.stop()
-            self.action_submit()
+            self._submit_from_widget()
         elif event.button.id == "gate-input-cancel":
             event.stop()
             self.action_cancel()
@@ -261,14 +262,23 @@ class GateInputPanel(ModalScreen[GateInputPanelResult | None]):
         self._step_input_focus(-1)
 
     def action_submit(self) -> None:
+        self._submit()
+
+    def _submit_from_widget(self) -> None:
+        """Submit from the form or the button, which bypass the submit key."""
+        if self._submit():
+            note_scoped_key(self, "submit")
+
+    def _submit(self) -> bool:
+        """Dismiss with the collected values, returning whether they were valid."""
         if self._request.conflict is not None:
-            return
+            return False
         if not self._is_valid():
             self._focus_first_invalid()
             self.notify(
                 "Fix the highlighted inputs before submitting", severity="warning"
             )
-            return
+            return False
         try:
             option_inputs = collect_option_inputs(
                 self._request, self._typed_values(), self._raw_values()
@@ -276,7 +286,7 @@ class GateInputPanel(ModalScreen[GateInputPanelResult | None]):
         except (GateBranchInputError, MacroValidationError) as exc:
             self.notify(str(exc), severity="warning")
             self._focus_first_invalid()
-            return
+            return False
         draft = self.current_draft()
         self._draft = draft
         self.dismiss(
@@ -286,6 +296,7 @@ class GateInputPanel(ModalScreen[GateInputPanelResult | None]):
                 draft=draft,
             )
         )
+        return True
 
     def action_cancel(self) -> None:
         if self.is_mounted:

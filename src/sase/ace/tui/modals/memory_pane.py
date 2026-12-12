@@ -133,6 +133,8 @@ class _TimeStripLink(Static):
                     node.action_history_timeline()
                 except Exception:
                     pass
+                if node._lens != "notes":
+                    note_scoped_key(node, "history_timeline")
                 return
             node = getattr(node, "parent", None)
 

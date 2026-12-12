@@ -9,6 +9,7 @@ from textual.containers import Vertical
 from textual.widgets import Button
 from textual.worker import Worker, WorkerState
 
+from sase.ace.tui._app_watchers_footprint import note_scoped_key
 from sase.core.project_lifecycle_wire import effective_project_name
 from sase.current_project import CurrentProject
 
@@ -249,7 +250,10 @@ class ProjectsPaneNewMixin(Vertical):
     @on(Button.Pressed, "#projects-show-new-project")
     def _on_show_new_project_pressed(self, event: Button.Pressed) -> None:
         event.stop()
+        pending = bool(self._pending_show_project_key)
         self.action_show_new_project()
+        if pending:
+            note_scoped_key(self, "show_new_project")
 
     def _preferred_project_after_filter(self) -> str | None:
         key = self._pending_show_project_key

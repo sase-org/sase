@@ -8,6 +8,7 @@ from sase.agent.status_buckets import AUTO_APPROVE_ELIGIBLE_STATUSES
 from sase.project_display_names import humanize_cl_name
 
 from ...hooks.history import get_last_accepted_history_entry_id
+from .._app_watchers_footprint import note_scoped_key
 from ..widgets import HintInputBar
 
 if TYPE_CHECKING:
@@ -355,7 +356,13 @@ class ProposalRebaseMixin:
             if agents and 0 <= self.current_idx < len(agents):
                 agent = agents[self.current_idx]
                 if is_remote_fleet_agent(agent):
+                    from .agents._remote_attention_common import (
+                        has_pending_remote_attention,
+                    )
+
                     self.action_answer_remote_attention()  # type: ignore[attr-defined]
+                    if has_pending_remote_attention(agent):
+                        note_scoped_key(self, "answer_remote_attention")
                     return
                 if agent.status == "WAITING INPUT":
                     self._answer_workflow_hitl(agent)  # type: ignore[attr-defined]

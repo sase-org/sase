@@ -518,6 +518,7 @@ class ArtifactsView(Vertical):
             app.artifacts_split_mode,
             1,
         )
+        note_scoped_key(app, "cycle_artifacts_split")
 
     @on(ArtifactsPaneBrief.Clicked)
     def _on_pane_brief_clicked(self, event: ArtifactsPaneBrief.Clicked) -> None:

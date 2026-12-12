@@ -90,8 +90,17 @@ counter, `bump` in `src/sase/footprint/_tui.py`:
   Artifacts list all do this.
 - **Pickers.** `note_copy_pick` records `tui:copy.<group>.<target>` with `via=mode` from
   the row chosen in the Copy as palette. The key is not used, because copy keys repeat
-  across groups. `note_picker_command` records the palette command that a deck or
-  panel-layout pick runs.
+  across groups. `note_picker_command` records the palette command that a deck,
+  panel-layout, or saved-query pick runs.
+- **Handlers that run a command directly.** A click handler, a picker callback, or a
+  shared key that hands over to another command must record the command it runs, because
+  nothing else will. Call `note_scoped_key` for a command in a declared scope, or
+  `note_picker_command` for a palette command ID, after the command runs. Record once
+  per gesture, and only when the handler did something: a cancelled picker or a click on
+  an inactive chip records nothing. A shared key counts twice on purpose, once for the
+  key and once for the specific command, because both features were used. Retry on a
+  remote agent does this. Tab clicks need no call, since they record their destination
+  as a `view:` ID.
 - **Palette.** `commands/execute.py:execute_command` records one hit for `tui:<spec.id>`
   with `via=palette` (`custom.*` collapses to `tui:~custom`).
 - **Prefix modes.** `actions/_event_keyboard.py:on_key` records `tui:<mode>.<field>`
@@ -116,8 +125,8 @@ counter, `bump` in `src/sase/footprint/_tui.py`:
 and picker command. It fails when a catalogued `tui:` ID cannot be recorded, when a
 scoped binding records an ID the catalog lacks, or when a class installs scoped bindings
 without declaring a scope. It cannot see a new `on_key` handler that consumes a
-configured key, so add a case to `tests/footprint/test_tui_key_seams.py` with the
-`note_scoped_key` call.
+configured key, or a click handler that runs a command, so add a case to
+`tests/footprint/test_tui_key_seams.py` with the recording call.
 
 The counter is a `dict[(feature_id, via), int]` with one actor classified once at the
 first flush. A daemon thread (`sase-footprint-flusher`) wakes every 60 s; when dirty it

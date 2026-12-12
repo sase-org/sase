@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from textual.worker import Worker
 
+from sase.ace.tui._app_watchers_footprint import note_scoped_key
 from sase.ace.tui.util.debounce import DetailPanelDebouncer
 from sase.ace.tui.widgets.filter_bar import FilterBar
 from sase.core.query_profile_corpus_facade import (
@@ -349,6 +350,7 @@ class CommitsFilteringMixin(_MixinBase):
     def on_filter_bar_clicked(self, event: FilterBar.Clicked) -> None:
         event.stop()
         self.show_filters()
+        note_scoped_key(self.app, "stitches_filters")
 
     def show_filters(self) -> None:
         """Open and focus the inline commit filter bar."""

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ..._app_watchers_footprint import note_scoped_key
+
 
 class AgentDeckLayoutActionsMixin:
     """Actions toggling deck splits, focus and ratio."""
@@ -203,4 +205,5 @@ class AgentDeckLayoutActionsMixin:
             detail.toggle_node_panel()  # type: ignore[attr-defined]
         except Exception:
             return
+        note_scoped_key(self, "toggle_node_panel")
         self._refresh_deck_footer()

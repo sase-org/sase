@@ -23,6 +23,7 @@ from sase.ace.query.limit_token import (
 )
 from sase.ace.query.profile_highlighting import highlight_query
 from sase.ace.query_profile import CompiledQueryProfile
+from sase.ace.tui._app_watchers_footprint import note_scoped_key
 from sase.ace.tui.widgets._filter_bar_completion import (
     FilterBarCompletionList as _FilterBarCompletionList,
     FilterBarCompletionMixin,
@@ -40,14 +41,13 @@ class FilterBarInput(SingleLineVimTextArea):
     async def _on_key(self, event: Key) -> None:
         bar = self.query_ancestor(FilterBar)
         if event.key in {"ctrl+j", "ctrl+k"} and bar.FORWARD_ARTIFACTS_PAGING:
-            action_name = (
-                "action_artifacts_load_more"
-                if event.key == "ctrl+j"
-                else "action_artifacts_unload"
+            action = (
+                "artifacts_load_more" if event.key == "ctrl+j" else "artifacts_unload"
             )
-            handler = getattr(self.app, action_name, None)
+            handler = getattr(self.app, f"action_{action}", None)
             if callable(handler):
                 handler()
+                note_scoped_key(self.app, action)
             event.stop()
             event.prevent_default()
             return

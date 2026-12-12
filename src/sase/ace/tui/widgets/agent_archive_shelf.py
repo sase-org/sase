@@ -8,6 +8,7 @@ from rich.text import Text
 from textual.events import Blur, Click, Key
 from textual.widgets import Static
 
+from .._app_watchers_footprint import note_picker_command
 from ..models.agent_archive_controller import ArchiveShelfSnapshot
 
 
@@ -89,6 +90,7 @@ class AgentArchiveShelf(Static):
         activate = getattr(self.app, "_activate_agents_archive_shelf", None)
         if callable(activate):
             activate()
+            note_picker_command(self.app, "agents.open_archive")
 
 
 __all__ = ["AgentArchiveShelf"]

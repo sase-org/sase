@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING, cast
 
+from sase.ace.tui._app_watchers_footprint import note_scoped_key
 from sase.ace.tui.widgets.filter_bar import FilterBar
 from sase.core.artifact_file_types import ARTIFACT_FILE_KINDS
 
@@ -130,6 +131,7 @@ class FilesFilterSessionMixin(_MixinBase):
     def on_filter_bar_clicked(self, event: FilterBar.Clicked) -> None:
         event.stop()
         self.show_filters()
+        note_scoped_key(self.app, "files_filters")
 
     def show_filters(self) -> None:
         """Open and focus the inline Files filter bar."""

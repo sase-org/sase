@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from sase.ace.tui._app_watchers_footprint import note_scoped_key
 from sase.ace.tui.widgets.filter_bar import FilterBar
 from sase.bead.filter_query import (
     BeadFilterQueryError,
@@ -133,6 +134,7 @@ class BeadsFilterSessionMixin(_MixinBase):
     def on_filter_bar_clicked(self, event: FilterBar.Clicked) -> None:
         event.stop()
         self.show_filters()
+        note_scoped_key(self.app, "beads_filters")
 
     def show_filters(self) -> None:
         """Open and focus the inline Beads filter bar."""

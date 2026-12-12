@@ -6,6 +6,7 @@ from typing import Any
 
 from textual import events
 
+from .._app_watchers_footprint import note_scoped_key
 from ..widgets import AgentList, BgCmdList, PatchList, TabBar
 from .agents._display_helpers import (
     panel_widget_id_for_key,
@@ -281,13 +282,15 @@ class EventWidgetHandlersMixin(EventHandlersBase):
             pass
         if getattr(self, "current_tab", None) != "agents":
             return
-        action = getattr(self, "action_pick_agents_tab", None)
-        if not callable(action):
+        open_picker = getattr(self, "_open_agents_tab_picker", None)
+        if not callable(open_picker):
             return
         try:
-            action()
+            opened = open_picker()
         except Exception:
             return
+        if opened:
+            note_scoped_key(self, "pick_agents_tab")
 
     def on_tab_bar_tab_clicked(self, event: TabBar.TabClicked) -> None:
         """Handle tab clicks from the tab bar."""

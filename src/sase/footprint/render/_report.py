@@ -318,6 +318,17 @@ def area_unused_lines(summary: Mapping[str, Any]) -> list[str]:
     return lines
 
 
+def area_no_unused_text(summary: Mapping[str, Any]) -> str:
+    """Return the sentence for an area that lists no unused features.
+
+    Unmeasured features are never listed as unused, so an area that has some
+    can only speak for the features it measured.
+    """
+    if int(summary.get("recency_not_measured", 0) or 0) > 0:
+        return "No measured feature in this area is unused."
+    return "No unused features in this area."
+
+
 def area_card_panel(summary: dict[str, Any], header: dict[str, Any]) -> Panel:
     """Return the area summary card for the map lens: totals, buckets, LOC."""
     area = str(summary.get("area", ""))
@@ -336,7 +347,7 @@ def area_card_panel(summary: dict[str, Any], header: dict[str, Any]) -> Panel:
         lines.append(Text("Largest unused by LOC", style="bold"))
         lines.extend(Text(line, style=MUTED_STYLE) for line in unused)
     else:
-        lines.append(Text("No unused features in this area.", style=MUTED_STYLE))
+        lines.append(Text(area_no_unused_text(summary), style=MUTED_STYLE))
     return Panel(
         Group(*lines),
         title=Text(area, style="bold"),
@@ -564,6 +575,7 @@ __all__ = [
     "activity_strip",
     "area_card_panel",
     "area_evidence_lines",
+    "area_no_unused_text",
     "area_row_text",
     "area_unused_lines",
     "card_area_summary",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .._app_watchers_footprint import note_scoped_key
 from ..modals import WorkflowSelectModal
 from ._base_types import BaseActionsHost
 
@@ -93,6 +94,7 @@ class BaseWorkflowActionsMixin(BaseActionsHost):
             selected_agent = get_selected()
             if is_remote_fleet_agent(selected_agent):
                 self.action_retry_remote_agent()  # type: ignore[attr-defined]
+                note_scoped_key(self, "retry_remote_agent")
                 return
         self._retry_edit_agent()  # type: ignore[attr-defined]
 

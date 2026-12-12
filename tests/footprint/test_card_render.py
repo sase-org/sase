@@ -81,8 +81,18 @@ def test_area_card_panel_shows_totals_and_largest_unused() -> None:
 def test_area_card_panel_empty_area_has_honest_copy() -> None:
     summary = _area_summary()
     summary["unused_by_loc"] = []
+    summary["recency_not_measured"] = 0
     rendered = _plain(area_card_panel(summary, {}))
     assert "No unused features in this area." in rendered
+
+
+def test_area_cards_claim_nothing_about_unmeasured_features() -> None:
+    summary = _area_summary()
+    summary["unused_by_loc"] = []
+    card = {"row": {"id": "cli.bead", "kind": "area"}, "area_summary": summary}
+    for rendered in (_plain(area_card_panel(summary, {})), card_markdown(card, {})):
+        assert "No measured feature in this area is unused." in rendered
+        assert "No unused features" not in rendered
 
 
 def test_area_cards_state_actor_window_and_observed_days() -> None:
@@ -104,6 +114,7 @@ def test_area_cards_state_actor_window_and_observed_days() -> None:
 def test_area_card_markdown_without_unused_features() -> None:
     summary = _area_summary()
     summary["unused_by_loc"] = []
+    summary["recency_not_measured"] = 0
     card = {"row": {"id": "cli.bead", "kind": "area"}, "area_summary": summary}
     markdown = card_markdown(card, {"imported_pack_count": 2})
     assert "No unused features in this area.\n" in markdown

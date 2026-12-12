@@ -6,6 +6,7 @@ from typing import Any
 
 from sase.footprint.render._report import (
     area_evidence_lines,
+    area_no_unused_text,
     area_unused_lines,
     card_area_summary,
     evidence_sentence,
@@ -179,7 +180,7 @@ def _area_card_markdown(summary: dict[str, Any], header: dict[str, Any]) -> str:
         lines.extend(["", "## Largest unused by LOC", ""])
         lines.extend(f"- {line}" for line in unused)
     else:
-        lines.extend(["", "No unused features in this area."])
+        lines.extend(["", area_no_unused_text(summary)])
     return "\n".join(lines) + "\n"
 
 

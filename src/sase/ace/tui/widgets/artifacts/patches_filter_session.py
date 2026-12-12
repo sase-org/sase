@@ -6,6 +6,7 @@ import re
 from typing import TYPE_CHECKING, Any, cast
 
 from sase.ace.query import QueryParseError
+from sase.ace.tui._app_watchers_footprint import note_scoped_key
 from sase.ace.tui.widgets.filter_bar import FilterBar
 
 from .entry_navigation import ArtifactEntryTarget
@@ -38,6 +39,7 @@ class PatchesFilterSessionMixin(_MixinBase):
     def on_filter_bar_clicked(self, event: FilterBar.Clicked) -> None:
         event.stop()
         self.show_filters()
+        note_scoped_key(self.app, "patches_filters")
 
     def show_filters(self) -> None:
         """Open and focus the inline Patch filter bar."""

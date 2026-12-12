@@ -6,7 +6,7 @@ import os
 import subprocess
 from typing import TYPE_CHECKING
 
-from ..._app_watchers_footprint import note_picker_command
+from ..._app_watchers_footprint import note_picker_command, note_scoped_key
 from ...models.agent_status import is_resumable_done_status
 from ._panel_types import TabName
 
@@ -80,7 +80,11 @@ class AgentPanelDetailMixin:
         from ._remote_lifecycle import is_remote_fleet_agent
 
         if is_remote_fleet_agent(agent):
+            from ._remote_content import remote_content_available
+
             self.action_view_remote_agent_content()  # type: ignore[attr-defined]
+            if remote_content_available(agent):
+                note_scoped_key(self, "view_remote_agent_content")
             return
 
         # Only available for completed agents

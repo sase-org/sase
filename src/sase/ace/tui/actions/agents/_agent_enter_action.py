@@ -12,6 +12,7 @@ import asyncio
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from ..._app_watchers_footprint import note_picker_command, note_scoped_key
 from ._display_helpers import route_archive_key_if_active
 from ._agent_enter_targets import (
     NO_TARGET_EMPTY_MESSAGE,
@@ -181,7 +182,11 @@ class AgentEnterActionMixin:
             if agent is None:
                 self.notify("Agent is no longer visible", severity="warning")  # type: ignore[attr-defined]
                 return
+            from ._remote_attention_common import has_pending_remote_attention
+
             self._answer_remote_attention_for(agent)  # type: ignore[attr-defined]
+            if has_pending_remote_attention(agent):
+                note_scoped_key(self, "answer_remote_attention")
             return
 
         self._run_agent_enter_gate_target(target, agent_identity=agent_identity)
@@ -376,6 +381,7 @@ class AgentEnterActionMixin:
                     and int(shelf.matching or 0) > 0
                 ):
                     activate_archive_shelf(self)
+                    note_picker_command(self, "agents.open_archive")
             return
 
         def _then() -> None:

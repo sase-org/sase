@@ -150,22 +150,26 @@ class AgentTabsSwitchStripMixin:
 
     def action_pick_agents_tab(self) -> None:
         """Open the minimal tab picker and switch on select."""
+        self._open_agents_tab_picker()
+
+    def _open_agents_tab_picker(self) -> bool:
+        """Open the tab picker, returning whether it opened."""
         from ._archive_actions import guard_archive_live_action
 
         if guard_archive_live_action(self, "pick_agents_tab"):
-            return
+            return False
         self._ensure_agent_tabs_state()  # type: ignore[attr-defined]
         if getattr(self, "current_tab", None) != "agents":
-            return
+            return False
         try:
             from textual.screen import ModalScreen
         except Exception:
-            return
+            return False
         if isinstance(getattr(self, "screen", None), ModalScreen):
-            return
+            return False
         entries = self._agent_tab_catalog_view()
         if len(entries) < 2:
-            return
+            return False
         active = self._active_agent_tab  # type: ignore[attr-defined]
 
         from ...modals.agent_tab_picker_modal import AgentTabPickerModal
@@ -189,6 +193,8 @@ class AgentTabsSwitchStripMixin:
             )
         except Exception:
             log.exception("Tab picker failed to open")
+            return False
+        return True
 
     def _on_agents_tab_strip_clicked(self, tab_id: str) -> None:
         """Switch to the clicked strip tab, ignoring unknown ids."""

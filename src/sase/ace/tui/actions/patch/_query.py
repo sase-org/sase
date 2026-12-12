@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from ....query_record import QueryRecord
 
 from ....patch import Patch
+from ..._app_watchers_footprint import note_picker_command
 
 TabName = Literal["artifacts", "agents", "services"]
 
@@ -312,7 +313,7 @@ class PatchQueryMixin:
             }
             self.push_screen(  # type: ignore[attr-defined]
                 SavedQueryPickerModal(queries, active_query),
-                lambda slot: self._load_saved_query(slot) if slot is not None else None,
+                self._load_picked_saved_query,
             )
             return
         if self.current_tab == "agents":
@@ -339,10 +340,6 @@ class PatchQueryMixin:
         from ...modals import SavedQueryPickerModal
         from ....saved_queries import load_saved_queries
 
-        def _load_slot(slot: str | None) -> None:
-            if slot is not None:
-                self._load_saved_query(slot)
-
         if pane_id not in self._saved_queries:
             self._saved_queries[pane_id] = load_saved_queries(str(pane_id))
         if pane_id == "patches":
@@ -362,8 +359,15 @@ class PatchQueryMixin:
                 queries,
                 active_query,
             ),
-            _load_slot,
+            self._load_picked_saved_query,
         )
+
+    def _load_picked_saved_query(self, slot: str | None) -> None:
+        """Load the slot chosen in the saved-query picker, if any."""
+        if slot is None:
+            return
+        self._load_saved_query(slot)
+        note_picker_command(self, f"saved_query.{slot}")
 
     # --- Saved Query Actions ---
 
