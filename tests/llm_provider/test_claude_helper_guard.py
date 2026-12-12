@@ -143,6 +143,203 @@ def test_helper_chained_violation_is_denied() -> None:
     assert json.loads(stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
+def _assert_denied(command: str, blocked: str) -> None:
+    """Assert a helper running *command* is refused for running *blocked*."""
+    exit_code, stdout = _run_guard(_bash_payload(command))
+    assert exit_code == 0
+    assert stdout, f"guard allowed: {command}"
+    assert json.loads(stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    reason = _deny_reason(stdout)
+    assert reason.startswith(f"{GUARD_DENY_REASON_PREFIX} blocked '{blocked}'")
+
+
+def _assert_allowed(command: str) -> None:
+    exit_code, stdout = _run_guard(_bash_payload(command))
+    assert exit_code == 0
+    assert stdout == "", f"guard denied: {command}"
+
+
+@pytest.mark.parametrize(
+    ("command", "blocked"),
+    [
+        ("sase questions -q x", "sase questions"),
+        ("timeout 60 sase questions -q x", "sase questions"),
+        ("env FOO=1 sase pipe -p x", "sase pipe"),
+        ("nice -n 5 sase agent escalate -r x", "sase agent escalate"),
+        ('bash -c "sase final submit"', "sase final submit"),
+    ],
+)
+def test_reported_wrapper_bypasses_are_denied(command: str, blocked: str) -> None:
+    """The five commands from bead sase-1x5; only the first used to be denied."""
+    _assert_denied(command, blocked)
+
+
+@pytest.mark.parametrize(
+    "wrapper",
+    [
+        "timeout 60",
+        "timeout -k 5 60",
+        "timeout -vk5 -s TERM 1m",
+        "timeout --signal TERM --kill-after=5 --preserve-status 60",
+        "timeout -- 60",
+        "/usr/bin/timeout 60",
+        "env",
+        "env -i FOO=1 BAR=2",
+        "env - FOO=1",
+        "env -u FOO -C /tmp",
+        "env --unset FOO --chdir=/tmp -- BAR=1",
+        "env -S 'FOO=1 nice -n 5'",
+        "env '--split-string=-i FOO=1'",
+        "nice",
+        "nice -n 5",
+        "nice -n5",
+        "nice -10",
+        "nice --adjustment 5",
+        "nohup",
+        "nohup --",
+        "stdbuf -oL -e 0",
+        "stdbuf --output L",
+        "command",
+        "command -p --",
+        "exec",
+        "exec -cl",
+        "exec -a other",
+        "time",
+        "time -p",
+        "time FOO=1",
+        "/usr/bin/time -v -o /tmp/out --format %e",
+        # Stacked.
+        "timeout 60 env FOO=1 nice -n 5",
+        "FOO=1 nohup stdbuf -oL timeout -s INT 5 command",
+        "time exec env -i timeout 5 env BAR=2",
+    ],
+)
+def test_wrapped_root_only_command_is_denied(wrapper: str) -> None:
+    _assert_denied(f"{wrapper} sase final submit x.json", "sase final submit")
+    _assert_denied(f"{wrapper} /opt/venv/bin/sase questions", "sase questions")
+    # The same wrapper never blocks a read-only form or a plain mention.
+    _assert_allowed(f"{wrapper} sase final status run-1")
+    _assert_allowed(f"{wrapper} rg 'sase final submit' src")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "bash -c 'sase final submit x.json'",
+        "sh -c 'sase final submit x.json'",
+        "zsh -c 'sase final submit x.json'",
+        "/bin/bash -c 'sase final submit x.json'",
+        "bash -lc 'sase final submit x.json'",
+        "bash -euo pipefail -c 'sase final submit x.json'",
+        "bash --norc --rcfile /dev/null -c 'sase final submit x.json'",
+        "bash +x -c -- 'sase final submit x.json'",
+        'bash -c "cd x && sase final submit"',
+        "bash -c 'timeout 5 /opt/venv/bin/sase final submit x.json'",
+        "timeout 60 env FOO=1 bash -lc 'cd x; sase final submit x.json'",
+        "bash -c $'cd x\\nsase final submit x.json'",
+        "bash -c 'sh -c \"sase final submit x.json\"'",
+        "eval 'cd x && sase final submit x.json'",
+        "bash <<'EOF'\nsase final submit x.json\nEOF",
+        "cat <<EOF | bash\nsase final submit x.json\nEOF",
+        "bash <<< 'sase final submit x.json'",
+    ],
+)
+def test_nested_shell_string_is_denied(command: str) -> None:
+    _assert_denied(command, "sase final submit")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "echo `sase final submit x.json`",
+        'echo "result: `sase final submit x.json`"',
+        "echo $(sase final submit x.json)",
+        'echo "result: $(cd x && sase final submit x.json)"',
+        'echo "$(echo "$(timeout 5 sase final submit x.json)")"',
+        "diff <(sase final submit x.json) /dev/null",
+        "cat <<EOF\n$(sase final submit x.json)\nEOF",
+        "(cd x && sase final submit x.json)",
+        "sleep 1 & sase final submit x.json",
+        "true | sase final submit -",
+        "timeout 5 \\\n  sase final submit x.json",
+        "2>/dev/null timeout 5 sase final submit x.json >out 2>&1",
+        # Quote characters in data must not hide the command after them.
+        "# don't stop here\nsase final submit x.json",
+        "cat <<'EOF' >notes.md\ndon't stop\nEOF\nsase final submit x.json",
+        "cat <<-EOF >notes.md\n\tdon't stop\n\tEOF\nsase final submit x.json",
+        "echo it\\'s; sase final submit x.json",
+        "echo $((1 << 2))\nsase final submit x.json",
+    ],
+)
+def test_unquoted_shell_syntax_is_denied(command: str) -> None:
+    _assert_denied(command, "sase final submit")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "echo 'oops && sase final submit x.json",
+        'echo "oops\ntimeout 60 sase final submit x.json',
+        "bash -c 'cd x && sase final submit x.json",
+        "echo $(echo hi; env FOO=1 sase final submit x.json",
+        "cat <<EOF\nsase final submit x.json",
+        pytest.param("(" * 5000 + "sase final submit x.json", id="deep-nesting"),
+    ],
+)
+def test_unparseable_command_is_still_checked(command: str) -> None:
+    """Syntax the guard cannot follow must not become a way around it."""
+    _assert_denied(command, "sase final submit")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'rg "sase final submit"',
+        'rg "foo|sase final submit" src',
+        "rg 'x && sase final submit' src; ls",
+        "timeout 5 rg 'x; sase questions' src",
+        "echo '$(sase final submit x.json)'",
+        "echo '`sase final submit x.json`'",
+        'echo "\\$(sase final submit x.json)"',
+        "echo \"bash -c 'sase final submit x.json'\"",
+        "bash -c 'rg \"sase final submit\" src'",
+        "bash -c 'sase final status run-1 && sase bead list'",
+        "bash run.sh 'sase final submit'",
+        "ls  # then the parent runs; sase final submit x.json",
+        "cat <<'EOF' >notes.md\nsase final submit x.json\nEOF",
+        "git log --grep \"$(cat <<'EOF'\nsase final submit x.json\nEOF\n)\"",
+        "command -v sase final submit",
+        "timeout 5 sase final status",
+        "timeout",
+        "timeout 5",
+        "env",
+        "env FOO=1",
+        "bash -c",
+        "bash",
+        "rg 'unbalanced sase final submit",
+        "echo $((1 << 2))\nls",
+        pytest.param("eval " * 5000 + "sase bead list", id="nesting-limit"),
+    ],
+)
+def test_helper_mentions_and_reads_are_allowed(command: str) -> None:
+    _assert_allowed(command)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "timeout 60 sase final submit x.json",
+        "env FOO=1 nice -n 5 sase questions",
+        "bash -lc 'cd x && sase final submit x.json'",
+        "echo `sase pipe x`",
+    ],
+)
+def test_root_wrapped_calls_are_never_denied(command: str) -> None:
+    exit_code, stdout = _run_guard(_bash_payload(command, agent_id=None))
+    assert exit_code == 0
+    assert stdout == ""
+
+
 @pytest.mark.parametrize("agent_id", [None, "", "   "])
 def test_root_input_is_never_denied(agent_id: object) -> None:
     """Calls without a real ``agent_id`` are the root's own: always allow."""

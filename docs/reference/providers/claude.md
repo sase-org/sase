@@ -87,16 +87,24 @@ their lane:
   `<sys.executable> -I <guard path>`) on `Bash|Skill`. When the hook input carries a
   non-empty `agent_id` — set only for calls made inside a subagent — the guard denies
   `sase final context|defer|prepare|submit`, the turn-ending CLI forms the root-only
-  skills run (`sase plan propose`, `sase monitor start`, `sase launch request`,
-  `sase pipe`, `sase gate create|wait`, `sase questions`, `sase run`,
-  `sase sudo request`, `sase stitch create`), and the root-only skills themselves
-  (`sase_escalate`, `sase_final`, `sase_gate`, `sase_git_commit`, `sase_handoff`,
-  `sase_monitor`, `sase_plan`, `sase_questions`, `sase_run`, `sase_sudo`). Read-only
-  forms such as `sase final status` stay allowed. A deny exits 0 with a
-  `SASE helper guard:` reason, which blocks the call even under
+  skills run (`sase agent escalate`, `sase plan propose`, `sase monitor start`,
+  `sase launch request`, `sase pipe`, `sase gate create|wait`, `sase questions`,
+  `sase run`, `sase sudo request`, `sase stitch create`), and the root-only skills
+  themselves (`sase_escalate`, `sase_final`, `sase_gate`, `sase_git_commit`,
+  `sase_handoff`, `sase_monitor`, `sase_plan`, `sase_questions`, `sase_run`,
+  `sase_sudo`). Read-only forms such as `sase final status` stay allowed. A deny exits 0
+  with a `SASE helper guard:` reason, which blocks the call even under
   `--dangerously-skip-permissions` (verified by live probe); every other input,
   including the root's own calls without `agent_id` and malformed stdin, exits 0
   silently.
+
+  The guard reads a Bash command the way a shell would. It looks past `timeout`, `env`,
+  `nice`, `nohup`, `stdbuf`, `command`, `exec`, and `time`, into command substitutions,
+  and into the string or stdin text given to `eval` or a nested `bash`, `sh`, or `zsh`.
+  Quoted text, comments, and heredocs that only mention a denied form stay allowed, such
+  as `rg "sase final submit"`. This is a guardrail against mistakes, not a shell
+  sandbox: it does not expand variables or aliases, read script files, or know every
+  program that can start another one.
 
 A cached no-API capability probe decides whether the installed CLI parses the hidden
 flag: `claude -p --append-subagent-system-prompt-file <nonexistent>` reporting "file not
