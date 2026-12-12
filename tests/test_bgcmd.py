@@ -7,10 +7,12 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from sase.ace.tui.bgcmd import (
-    BGCMD_STATE_DIR,
     MAX_SLOTS,
     BackgroundCommandInfo,
+    _bgcmd_state_dir,
     choose_bgcmd_slot,
     clear_slot_output,
     dismiss_background_command,
@@ -76,7 +78,7 @@ def _store(procs: list[Proc], *, dismissed: set[str] | None = None) -> Generator
 def _legacy_dir() -> Generator[Path]:
     with tempfile.TemporaryDirectory() as tmp_dir:
         with (
-            patch("sase.ace.tui.bgcmd.BGCMD_STATE_DIR", Path(tmp_dir)),
+            patch("sase.ace.tui.bgcmd._bgcmd_state_dir", return_value=Path(tmp_dir)),
             patch(_PATCH_READ_PROCS, return_value=[]),
             patch(_PATCH_DISMISSED, return_value=set()),
         ):
@@ -340,10 +342,12 @@ def test_choose_slot_never_reuses_legacy_directories() -> None:
 # --- legacy slot directories (retired storage, always readable) -------------
 
 
-def test_bgcmd_state_dir_path() -> None:
-    assert isinstance(BGCMD_STATE_DIR, Path)
-    assert BGCMD_STATE_DIR.name == "bgcmd"
-    assert "axe" in str(BGCMD_STATE_DIR)
+def test_bgcmd_state_dir_follows_the_current_sase_home(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    for name in ("first", "second"):
+        monkeypatch.setenv("SASE_HOME", str(tmp_path / name))
+        assert _bgcmd_state_dir() == tmp_path / name / "axe" / "bgcmd"
 
 
 def test_legacy_slot_is_readable() -> None:

@@ -13,6 +13,7 @@ from sase.axe.config import AxeConfig
 from sase.axe.orchestrator import Orchestrator
 from sase.axe.state import append_bounded_log
 from sase.core import prompt_stash_facade
+from sase.core.paths import sase_home, sase_projects_dir
 from sase.core.state_write_guard import (
     assert_bead_store_write_sandboxed,
     pytest_path_is_sandboxed,
@@ -30,6 +31,114 @@ def _reset_guard_warnings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr("sase.core.state_write_guard._warned_refusals", set())
     yield
     _reset_for_tests()
+
+
+@pytest.fixture
+def account_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Stand in for the OS account home, with no sandbox published."""
+    home = tmp_path / "account"
+    monkeypatch.setattr("sase.core.state_write_guard._account_home", lambda: home)
+    monkeypatch.delenv("SASE_PYTEST_SANDBOX_DIR", raising=False)
+    return home
+
+
+@pytest.mark.parametrize("below", ["", "nested/state"])
+def test_sase_home_refuses_the_account_state_tree(
+    account_home: Path, monkeypatch: pytest.MonkeyPatch, below: str
+) -> None:
+    real_state = account_home / ".sase" / below
+    monkeypatch.setenv("SASE_HOME", str(real_state))
+
+    with pytest.raises(RuntimeError) as exc:
+        sase_projects_dir()
+
+    message = str(exc.value)
+    assert str(real_state) in message
+    assert "test_sase_home_refuses_the_account_state_tree" in message
+    assert "under tests/" in message
+    assert "--noconftest" in message
+    assert "SASE_HOME" in message
+    assert not account_home.exists()
+
+
+def test_sase_home_refuses_the_default_home_without_sase_home(
+    account_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("SASE_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(account_home))
+
+    with pytest.raises(RuntimeError, match="real user state tree"):
+        sase_home()
+
+
+def test_sase_home_refuses_a_symlink_to_the_account_state_tree(
+    tmp_path: Path, account_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (account_home / ".sase").mkdir(parents=True)
+    link = tmp_path / "link"
+    link.symlink_to(account_home / ".sase")
+    monkeypatch.setenv("SASE_HOME", str(link))
+
+    with pytest.raises(RuntimeError, match="real user state tree"):
+        sase_home()
+
+
+def test_sase_home_allows_a_throwaway_directory_without_a_sandbox(
+    tmp_path: Path, account_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    throwaway = tmp_path / "throwaway"
+    monkeypatch.setenv("SASE_HOME", str(throwaway))
+
+    assert sase_home() == throwaway
+
+
+def test_sase_home_allows_a_sandbox_under_the_account_state_tree(
+    account_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sandbox = account_home / ".sase" / "tmp" / "pytest"
+    state = sandbox / "home" / ".sase"
+    monkeypatch.setenv("SASE_PYTEST_SANDBOX_DIR", str(sandbox))
+    monkeypatch.setenv("SASE_HOME", str(state))
+    assert sase_home() == state
+
+    # The sandbox exempts only itself, not the tree around it.
+    monkeypatch.setenv("SASE_HOME", str(account_home / ".sase"))
+    with pytest.raises(RuntimeError, match="real user state tree"):
+        sase_home()
+
+
+@pytest.mark.parametrize("pytest_version", ["9.0", None], ids=["collection", "none"])
+def test_sase_home_allows_the_account_state_tree_while_no_test_runs(
+    account_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    pytest_version: str | None,
+) -> None:
+    real_state = account_home / ".sase"
+    monkeypatch.setenv("SASE_HOME", str(real_state))
+    monkeypatch.delenv("PYTEST_CURRENT_TEST")
+    if pytest_version is None:
+        monkeypatch.delenv("PYTEST_VERSION", raising=False)
+    else:
+        monkeypatch.setenv("PYTEST_VERSION", pytest_version)
+
+    assert sase_home() == real_state
+
+
+def test_sase_home_needs_the_account_home_only_outside_the_sandbox(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _no_passwd_entry() -> Path:
+        raise KeyError("uid not found")
+
+    state = tmp_path / "sandbox" / ".sase"
+    monkeypatch.setattr("sase.core.state_write_guard._account_home", _no_passwd_entry)
+    monkeypatch.setenv("SASE_HOME", str(state))
+    monkeypatch.setenv("SASE_PYTEST_SANDBOX_DIR", str(tmp_path / "sandbox"))
+    assert sase_home() == state
+
+    monkeypatch.delenv("SASE_PYTEST_SANDBOX_DIR")
+    with pytest.raises(RuntimeError, match="uid not found"):
+        sase_home()
 
 
 def test_pytest_path_is_sandboxed_uses_published_boundary(tmp_path: Path) -> None:

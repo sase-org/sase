@@ -139,3 +139,90 @@ def test_session_sandbox_seal_is_not_first_test(
         timeout=60,
     )
     result.assert_outcomes(passed=2)
+
+
+_PROBE = """
+from tests.monitor._fixtures import write_project_file
+
+
+def test_probe():
+    write_project_file("leaked-project")
+"""
+
+_ISOLATING_CONFTEST = """
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _isolate(monkeypatch, tmp_path):
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
+"""
+
+
+@pytest.fixture
+def unisolated_account(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    """Make nested runs start the way a developer shell does: no isolation.
+
+    The account is a stand-in: ``HOME`` points at it, and a plugin teaches the
+    nested run's guard that it is the OS account home, so a regression writes
+    there rather than into the real ``~/.sase``.
+    """
+    account = pytester.path / "account"
+    account.mkdir()
+    pytester.makepyfile(
+        fake_account_home=f"""
+        from pathlib import Path
+
+        from sase.core import state_write_guard
+
+        state_write_guard._account_home = lambda: Path({str(account)!r})
+        """
+    )
+    monkeypatch.setenv("HOME", str(account))
+    monkeypatch.setenv("PYTHONPATH", str(_REPO_ROOT))
+    for key in ("SASE_HOME", "SASE_PYTEST_SANDBOX_DIR", "PYTEST_CURRENT_TEST"):
+        monkeypatch.delenv(key, raising=False)
+    return account
+
+
+def _run_probe(pytester: pytest.Pytester, *args: str) -> pytest.RunResult:
+    """Run the probe the way the 2026-12-12 leak did, from outside ``tests/``."""
+    probe = pytester.makepyfile(test_probe=_PROBE)
+    return pytester.runpytest_subprocess(
+        "-p",
+        "fake_account_home",
+        "-p",
+        "no:cacheprovider",
+        "--rootdir",
+        str(_REPO_ROOT),
+        *args,
+        str(probe),
+        timeout=60,
+    )
+
+
+def test_probe_outside_tests_cannot_write_real_state(
+    pytester: pytest.Pytester, unisolated_account: Path
+) -> None:
+    """A test file outside ``tests/`` never loads ``tests/conftest.py``."""
+    result = _run_probe(pytester)
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(["*Refusing to resolve the SASE state home*"])
+    assert list(unisolated_account.iterdir()) == []
+
+
+def test_noconftest_run_cannot_write_real_state(
+    pytester: pytest.Pytester, unisolated_account: Path
+) -> None:
+    """``--noconftest`` drops the isolation that otherwise lets a probe pass."""
+    pytester.makeconftest(_ISOLATING_CONFTEST)
+    _run_probe(pytester).assert_outcomes(passed=1)
+
+    result = _run_probe(pytester, "--noconftest")
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(["*Refusing to resolve the SASE state home*"])
+    assert list(unisolated_account.iterdir()) == []

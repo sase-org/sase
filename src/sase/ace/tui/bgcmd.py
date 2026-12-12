@@ -33,9 +33,6 @@ from sase.project_display_names import project_display_name_for
 if TYPE_CHECKING:
     from sase.procs.models import Proc
 
-# Retired slot-directory storage (read-only; nothing ever writes a new one).
-BGCMD_STATE_DIR = sase_subdir("axe") / "bgcmd"
-
 # Number of ``#n`` display indices (1-9).
 MAX_SLOTS = 9
 
@@ -119,8 +116,13 @@ def _read_oneshot_infos() -> dict[int, BackgroundCommandInfo]:
 # --- Legacy slot directories ---------------------------------------------
 
 
+def _bgcmd_state_dir() -> Path:
+    """Retired slot-directory storage (nothing ever writes a new one)."""
+    return sase_subdir("axe") / "bgcmd"
+
+
 def _slot_dir(slot: int) -> Path:
-    return BGCMD_STATE_DIR / str(slot)
+    return _bgcmd_state_dir() / str(slot)
 
 
 def _read_legacy_pid(slot: int) -> int | None:
@@ -320,7 +322,6 @@ def stop_legacy_background_command(slot: int) -> bool:
 
 
 __all__ = [
-    "BGCMD_STATE_DIR",
     "MAX_SLOTS",
     "BackgroundCommandInfo",
     "bgcmd_identity",

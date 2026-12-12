@@ -37,7 +37,10 @@ from collections.abc import Iterator, Mapping
 from datetime import datetime
 from pathlib import Path
 
-from sase.core.state_write_guard import require_pytest_sandbox_root
+from sase.core.state_write_guard import (
+    assert_running_test_state_home_isolated,
+    require_pytest_sandbox_root,
+)
 from sase.core.time import local_now
 
 
@@ -140,8 +143,15 @@ def _unsandboxed_managed_tmpdir_root() -> Path:
 
 
 def sase_home() -> Path:
-    """Return the root directory for SASE state."""
-    return Path(os.environ.get("SASE_HOME") or Path.home() / ".sase").expanduser()
+    """Return the root directory for SASE state.
+
+    Refuses the OS account's real ``~/.sase`` while a pytest test is running.
+    Call it lazily: a module-level constant built from it is computed during
+    collection, before test isolation starts and before that refusal applies.
+    """
+    home = Path(os.environ.get("SASE_HOME") or Path.home() / ".sase").expanduser()
+    assert_running_test_state_home_isolated(home)
+    return home
 
 
 def sase_subdir(subdir: str) -> Path:

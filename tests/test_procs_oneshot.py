@@ -227,7 +227,6 @@ def test_oneshot_runs_detached_and_records_exit_code_and_output(
     monkeypatch: Any, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("SASE_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr("sase.ace.tui.bgcmd.BGCMD_STATE_DIR", tmp_path / "legacy")
 
     proc = submit_oneshot(
         oneshot_shell_argv("echo hello; echo oops >&2; exit 3"),
@@ -260,7 +259,6 @@ def test_a_finished_oneshot_never_blocks_the_next_and_a_running_one_is_fenced(
     monkeypatch: Any, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("SASE_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr("sase.ace.tui.bgcmd.BGCMD_STATE_DIR", tmp_path / "legacy")
 
     first = submit_oneshot([sys.executable, "-c", "pass"], label="a", cwd=tmp_path)
     wait_for_proc(first.proc_id, timeout=15)

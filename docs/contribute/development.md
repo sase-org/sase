@@ -540,11 +540,23 @@ requests are refused unless their test-only override is set. The pytest harness 
 publishes `SASE_PYTEST_SANDBOX_DIR`; while that marker is present, bead-store writes
 through the Python mutation facade or Rust CLI fast path are refused unless the target
 store is at or below the sandbox root. `SASE_ALLOW_UNSANDBOXED_BEAD_WRITES=1` is the
-deliberate test-only escape hatch for a genuine exception. SASE preserves pytest's
-isolation marker when it starts runner and daemon subprocesses. These guards are not a
-substitute for isolation: tests that exercise persistence should point `SASE_HOME` at a
-per-test temporary directory and create bead stores under `tmp_path` or another path
-inside the published sandbox. The default fixture also sets
+deliberate test-only escape hatch for a genuine exception.
+
+All of the suite's home isolation is installed by `tests/conftest.py`, and pytest loads
+only the `conftest.py` files above a test file. A test file outside `tests/` (a probe in
+`/tmp`, for example) therefore runs with no isolation, even with `--rootdir .`, and so
+does any run with `--noconftest`. SASE refuses to resolve the account's real state home
+there: while a test is running, `sase_home()` raises for any path at or below the real
+`~/.sase` that is not inside the published sandbox. Put the probe under `tests/`, drop
+`--noconftest`, or set `SASE_HOME` to a throwaway directory. Collection is exempt
+because config and state are read at import time, so never compute a state path in a
+module-level constant. State outside `~/.sase`, such as `~/.config/sase`, is not
+covered.
+
+SASE preserves pytest's isolation marker when it starts runner and daemon subprocesses.
+These guards are not a substitute for isolation: tests that exercise persistence should
+point `SASE_HOME` at a per-test temporary directory and create bead stores under
+`tmp_path` or another path inside the published sandbox. The default fixture also sets
 `SASE_DISABLE_PLUGIN_CONFIG=1` so tests assert bundled defaults rather than whichever
 plugins happen to be installed. Request the `real_plugin_config` fixture when the
 subject is production merge of a plugin `sase_config` layer. Run

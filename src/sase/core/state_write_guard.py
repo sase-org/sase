@@ -6,11 +6,13 @@ import logging
 import os
 import threading
 from collections.abc import Mapping
+from functools import lru_cache
 from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-PYTEST_CONTEXT_ENV_VARS = ("PYTEST_CURRENT_TEST", "PYTEST_VERSION")
+_PYTEST_RUNNING_TEST_ENV_VAR = "PYTEST_CURRENT_TEST"
+PYTEST_CONTEXT_ENV_VARS = (_PYTEST_RUNNING_TEST_ENV_VAR, "PYTEST_VERSION")
 PYTEST_SANDBOX_DIR_ENV_VAR = "SASE_PYTEST_SANDBOX_DIR"
 ALLOW_UNSANDBOXED_BEAD_WRITES_ENV_VAR = "SASE_ALLOW_UNSANDBOXED_BEAD_WRITES"
 
@@ -79,6 +81,42 @@ def _account_home() -> Path:
     import pwd
 
     return Path(pwd.getpwuid(os.getuid()).pw_dir)
+
+
+def assert_running_test_state_home_isolated(state_home: Path) -> None:
+    """Raise if a running test resolves the account's real ``.sase`` tree.
+
+    :func:`sase.core.paths.sase_home` calls this on the path it is about to
+    return, so a test that never loaded ``tests/conftest.py`` cannot reach the
+    developer's state through any of its callers. Only a *running* test is
+    refused: pytest reads config and state at import time while it is still
+    collecting, before any fixture could have redirected ``SASE_HOME``.
+
+    The published sandbox is checked first, so a sandbox that lives under the
+    real ``.sase`` still works.
+    """
+    running_test = os.environ.get(_PYTEST_RUNNING_TEST_ENV_VAR)
+    if running_test is None:
+        return
+
+    # Absolute, so a relative SASE_HOME is not cached across a chdir.
+    raw_home = str(state_home.absolute())
+    sandbox = os.environ.get(PYTEST_SANDBOX_DIR_ENV_VAR, "").strip()
+    if sandbox and _raw_path_is_at_or_below(raw_home, sandbox):
+        return
+
+    try:
+        if not _raw_path_is_at_or_below(raw_home, str(_account_home() / ".sase")):
+            return
+        reason = "it is the real user state tree"
+    except (KeyError, OSError, RuntimeError) as exc:
+        reason = f"it cannot be compared with the OS account home ({exc})"
+    raise _PytestStateIsolationError(
+        f"Refusing to resolve the SASE state home {state_home} during "
+        f"{running_test}: {reason}. Put the test file under tests/ so the "
+        "suite's home isolation loads, drop --noconftest, or set SASE_HOME to "
+        "a throwaway directory."
+    )
 
 
 def assert_test_state_write_isolated(
@@ -206,11 +244,18 @@ def _is_at_or_below(path: Path, root: Path) -> bool:
     return path == root or root in path.parents
 
 
+@lru_cache(maxsize=256)
+def _raw_path_is_at_or_below(path: str, root: str) -> bool:
+    """Compare two unresolved paths, following symlinks only once per pair."""
+    return _is_at_or_below(_resolve_path(path), _resolve_path(root))
+
+
 __all__ = [
     "ALLOW_UNSANDBOXED_BEAD_WRITES_ENV_VAR",
     "PYTEST_CONTEXT_ENV_VARS",
     "PYTEST_SANDBOX_DIR_ENV_VAR",
     "assert_bead_store_write_sandboxed",
+    "assert_running_test_state_home_isolated",
     "assert_test_state_write_isolated",
     "best_effort_test_state_write_allowed",
     "pytest_context_detected",
