@@ -181,6 +181,12 @@ def _staged_delivered(artifact_dir: str) -> bool:
         return False
 
 
+def has_pending_staged_handoff(artifact_dir: str) -> bool:
+    """Return whether an artifact has an undelivered staged handoff."""
+    kind, _outcome = _staged_facts(artifact_dir)
+    return bool(kind and (kind == "malformed" or not _staged_delivered(artifact_dir)))
+
+
 def _inactive_stage_facts(
     artifact_dir: str, staged_delivered: bool
 ) -> dict[str, Any] | None:

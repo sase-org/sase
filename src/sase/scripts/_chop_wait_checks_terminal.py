@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,7 @@ from sase.notifications.models import Notification, normalize_notification_tags
 from sase.notifications.store import (
     load_notifications,
     mark_dismissed,
+    reconcile_notification_rows,
     upsert_notification,
 )
 from sase.scripts._chop_wait_checks_common import (
@@ -41,6 +43,7 @@ _TERMINAL_BLOCKED_WAIT_SENDER = "wait_checks"
 # +1 corroboration on repeat ticks.
 _EPIC_FOLLOW_DEDUP_PREFIX = "wait_checks:epic-follow-"
 _STRANDED_BEAD_DEDUP_PREFIX = "wait_checks:stranded-bead:"
+_STRANDED_AUTO_DISMISSED_ACTION_DATA_KEY = "wait_checks_auto_dismissed"
 
 # Mirrors the collector's ``launching_grace_seconds`` default: a LAUNCHING
 # follow stays quiet until its ``since`` is older than this.
@@ -211,10 +214,15 @@ def _parse_stranded_bead_wait_dedup_key(key: str | None) -> tuple[str, str] | No
 
 
 def outstanding_stranded_bead_wait_targets() -> dict[str, set[str]]:
-    """Group undismissed stranded-bead wait alerts by project and bead ID."""
+    """Group visible or reversibly dismissed alerts by project and bead ID."""
     targets: dict[str, set[str]] = {}
-    for row in load_notifications():
+    for row in load_notifications(include_dismissed=True):
         if row.sender != _TERMINAL_BLOCKED_WAIT_SENDER:
+            continue
+        if (
+            row.dismissed
+            and row.action_data.get(_STRANDED_AUTO_DISMISSED_ACTION_DATA_KEY) != "true"
+        ):
             continue
         parsed = _parse_stranded_bead_wait_dedup_key(row.dedup_key)
         if parsed is None:
@@ -279,8 +287,17 @@ def upsert_stranded_bead_wait_notification(
             "cl_name": verdict.last_turn,
             "raw_suffix": Path(verdict.last_turn_artifact_dir).name,
         }
+    existing = next(
+        (
+            row
+            for row in load_notifications(include_dismissed=True)
+            if row.sender == _TERMINAL_BLOCKED_WAIT_SENDER
+            and row.dedup_key == stranded_bead_wait_dedup_key(project, verdict.bead_id)
+        ),
+        None,
+    )
     notification = Notification(
-        id=str(uuid4()),
+        id=existing.id if existing is not None else str(uuid4()),
         timestamp=timestamp,
         sender=_TERMINAL_BLOCKED_WAIT_SENDER,
         icon="!",
@@ -292,6 +309,27 @@ def upsert_stranded_bead_wait_notification(
         action_data=action_data,
         dedup_key=stranded_bead_wait_dedup_key(project, verdict.bead_id),
     )
+    if (
+        existing is not None
+        and existing.dismissed
+        and existing.action_data.get(_STRANDED_AUTO_DISMISSED_ACTION_DATA_KEY) == "true"
+    ):
+        action_data = dict(notification.action_data)
+        action_data.pop(_STRANDED_AUTO_DISMISSED_ACTION_DATA_KEY, None)
+        notification = replace(
+            notification,
+            timestamp=existing.timestamp,
+            action_data=action_data,
+            dismissed=False,
+            dismissed_at=None,
+            read=False,
+        )
+        reconcile_notification_rows(
+            [notification],
+            reversible_dismiss_marker_key=_STRANDED_AUTO_DISMISSED_ACTION_DATA_KEY,
+            refresh_files=True,
+        )
+        return
     upsert_notification(
         notification,
         plus_one_note=f"Still blocked waiters: {', '.join(waiter_lines)}",
@@ -578,22 +616,54 @@ def reconcile_epic_follow_notifications(
 
 def reconcile_stranded_bead_wait_notifications(
     dismiss_dedup_keys: set[str],
+    *,
+    restore_dedup_keys: set[str] | None = None,
 ) -> int:
-    """Dismiss only stranded-bead rows whose bead state was freshly resolved."""
-    if not dismiss_dedup_keys:
+    """Dismiss resolved rows and restore only dismissals owned by this job."""
+    restore_dedup_keys = restore_dedup_keys or set()
+    if not dismiss_dedup_keys and not restore_dedup_keys:
         return 0
-    dismissed = 0
-    for row in load_notifications():
+    changed = 0
+    rows_to_write: list[Notification] = []
+    for row in load_notifications(include_dismissed=True):
         if row.sender != _TERMINAL_BLOCKED_WAIT_SENDER:
             continue
-        if row.dedup_key not in dismiss_dedup_keys:
+        if row.dedup_key in restore_dedup_keys:
+            if row.action_data.get(_STRANDED_AUTO_DISMISSED_ACTION_DATA_KEY) != "true":
+                continue
+            action_data = dict(row.action_data)
+            action_data.pop(_STRANDED_AUTO_DISMISSED_ACTION_DATA_KEY, None)
+            rows_to_write.append(
+                replace(
+                    row,
+                    action_data=action_data,
+                    dismissed=False,
+                    dismissed_at=None,
+                    read=False,
+                )
+            )
+            changed += 1
             continue
-        try:
-            if mark_dismissed(row.id):
-                dismissed += 1
-        except Exception:
+        if row.dedup_key not in dismiss_dedup_keys or row.dismissed:
             continue
-    return dismissed
+        rows_to_write.append(
+            replace(
+                row,
+                dismissed=True,
+                action_data={
+                    **row.action_data,
+                    _STRANDED_AUTO_DISMISSED_ACTION_DATA_KEY: "true",
+                },
+            )
+        )
+        changed += 1
+    if rows_to_write:
+        reconcile_notification_rows(
+            rows_to_write,
+            reversible_dismiss_marker_key=_STRANDED_AUTO_DISMISSED_ACTION_DATA_KEY,
+            refresh_files=True,
+        )
+    return changed
 
 
 __all__ = [

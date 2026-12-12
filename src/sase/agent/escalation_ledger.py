@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+import math
 from pathlib import Path
 from typing import Any
 
@@ -39,7 +40,12 @@ def _lock_path() -> Path:
 
 
 def _empty_ledger() -> dict[str, Any]:
-    return {"schema_version": _LEDGER_SCHEMA_VERSION, "incidents": []}
+    return {
+        "schema_version": _LEDGER_SCHEMA_VERSION,
+        "incidents": [],
+        "strand_rollout_cutoffs": {},
+        "published_boundaries": [],
+    }
 
 
 def _read_ledger_unlocked() -> dict[str, Any]:
@@ -53,9 +59,37 @@ def _read_ledger_unlocked() -> dict[str, Any]:
     incidents = raw.get("incidents")
     if not isinstance(incidents, list):
         return _empty_ledger()
+    raw_cutoffs = raw.get("strand_rollout_cutoffs")
+    cutoffs = (
+        {
+            key: float(value)
+            for key, value in raw_cutoffs.items()
+            if isinstance(key, str)
+            and key
+            and isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and math.isfinite(float(value))
+        }
+        if isinstance(raw_cutoffs, dict)
+        else {}
+    )
+    raw_published = raw.get("published_boundaries")
+    published = (
+        sorted(
+            {
+                item.strip()
+                for item in raw_published
+                if isinstance(item, str) and item.strip()
+            }
+        )
+        if isinstance(raw_published, list)
+        else []
+    )
     return {
         "schema_version": _LEDGER_SCHEMA_VERSION,
         "incidents": [item for item in incidents if isinstance(item, dict)],
+        "strand_rollout_cutoffs": cutoffs,
+        "published_boundaries": published,
     }
 
 
@@ -65,8 +99,80 @@ def _write_ledger_unlocked(ledger: Mapping[str, Any]) -> None:
         {
             "schema_version": _LEDGER_SCHEMA_VERSION,
             "incidents": list(ledger.get("incidents") or []),
+            "strand_rollout_cutoffs": dict(ledger.get("strand_rollout_cutoffs") or {}),
+            "published_boundaries": sorted(
+                set(ledger.get("published_boundaries") or ())
+            ),
         },
     )
+
+
+def list_incidents() -> list[dict[str, Any]]:
+    """Return a snapshot of the escalation incident ledger."""
+    with file_lock(_lock_path()):
+        return [dict(item) for item in _read_ledger_unlocked()["incidents"]]
+
+
+def eligibility_ledger_view() -> dict[str, list[dict[str, Any]]]:
+    """Return the small ledger wire consumed by core strand eligibility."""
+    return {
+        "incidents": [
+            {
+                "incident_id": str(item.get("incident_id") or ""),
+                "episode_key": dict(item.get("episode_key") or {}),
+                "state": item.get("state"),
+            }
+            for item in list_incidents()
+            if isinstance(item.get("episode_key"), dict) and item.get("incident_id")
+        ]
+    }
+
+
+def arm_strand_rollout_cutoff(project: str, *, now: float) -> tuple[float, bool]:
+    """Persist a project's rollout cutoff once; return ``(cutoff, newly_armed)``."""
+    wanted = project.strip()
+    if not wanted:
+        raise ValueError("project is required to arm a strand rollout cutoff")
+    if isinstance(now, bool) or not isinstance(now, (int, float)):
+        raise ValueError("rollout cutoff must be a numeric timestamp")
+    cutoff_now = float(now)
+    if not math.isfinite(cutoff_now):
+        raise ValueError("rollout cutoff must be finite")
+    with file_lock(_lock_path()):
+        ledger = _read_ledger_unlocked()
+        cutoffs = dict(ledger.get("strand_rollout_cutoffs") or {})
+        existing = cutoffs.get(wanted)
+        if isinstance(existing, (int, float)) and not isinstance(existing, bool):
+            return float(existing), False
+        cutoffs[wanted] = cutoff_now
+        ledger["strand_rollout_cutoffs"] = cutoffs
+        _write_ledger_unlocked(ledger)
+        return cutoff_now, True
+
+
+def mark_boundary_published(incident_id: str) -> bool:
+    """Remember an incident boundary notification after its durable upsert."""
+    wanted = incident_id.strip()
+    if not wanted:
+        return False
+    with file_lock(_lock_path()):
+        ledger = _read_ledger_unlocked()
+        published = set(ledger.get("published_boundaries") or ())
+        if wanted in published:
+            return False
+        published.add(wanted)
+        ledger["published_boundaries"] = sorted(published)
+        _write_ledger_unlocked(ledger)
+        return True
+
+
+def boundary_was_published(incident_id: str) -> bool:
+    """Return whether the chop already published this incident's boundary."""
+    wanted = incident_id.strip()
+    if not wanted:
+        return False
+    with file_lock(_lock_path()):
+        return wanted in set(_read_ledger_unlocked().get("published_boundaries") or ())
 
 
 def _replace_incident(ledger: dict[str, Any], incident: Mapping[str, Any]) -> None:
@@ -321,14 +427,19 @@ def launch_incident(
 __all__ = [
     "LEDGER_DIRNAME",
     "apply_incident_event",
+    "arm_strand_rollout_cutoff",
+    "boundary_was_published",
     "cancel_incident",
+    "eligibility_ledger_view",
     "episode_key_for",
     "fail_incident",
     "incident_by_id",
     "incident_for_episode",
+    "list_incidents",
     "launch_incident",
     "launched_incident_for_session",
     "list_active_boundary_incidents",
+    "mark_boundary_published",
     "session_incident_count",
     "stamp_event",
 ]

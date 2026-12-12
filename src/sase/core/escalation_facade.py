@@ -52,6 +52,11 @@ def escalation_decision(request: EscalationDecisionRequest) -> dict[str, Any]:
     return _mapping_result("escalation_decision", request)
 
 
+def strand_escalation_eligible(request: Mapping[str, Any]) -> dict[str, Any]:
+    """Evaluate whether one stranded episode may receive its bounded recovery."""
+    return _mapping_result("strand_escalation_eligible", request)
+
+
 def escalation_incident_wire_schema_version() -> int:
     """Return the escalation-incident binding schema version."""
     return int(require_rust_binding("escalation_incident_wire_schema_version")())
@@ -85,4 +90,5 @@ __all__ = [
     "escalation_episode_budget",
     "escalation_episode_key",
     "escalation_incident_wire_schema_version",
+    "strand_escalation_eligible",
 ]

@@ -19,7 +19,12 @@ from sase.agent.pending_handoff import GATE_PENDING_MARKER, MONITOR_PENDING_MARK
 from sase.bead.model import Status
 from sase.core.agent_scan_wire import DoneMarkerWire
 from sase.core.stranded_work_facade import StrandedWorkVerdict
-from sase.notifications.store import load_notifications
+from sase.notifications.models import Notification
+from sase.notifications.store import (
+    load_notifications,
+    mark_dismissed,
+    upsert_notification,
+)
 from sase.scripts._chop_wait_checks_common import StrandedBeadWaiter
 
 from tests._axe_chop_wait_checks_helpers import make_waiting_agent, run_wait_checks
@@ -108,6 +113,105 @@ def test_stranded_bead_waiters_share_one_notification(
     assert row.plus_one_count == 1
     assert "waiter-1" in row.plus_ones[0].note
     assert "waiter-2" in row.plus_ones[0].note
+
+
+def test_stranded_wait_alert_auto_dismiss_is_reversible_but_manual_is_not() -> None:
+    key = f"wait_checks:stranded-bead:proj:{STRANDED_BEAD_ID}"
+    timestamp = "2026-12-01T12:00:00+00:00"
+    upsert_notification(
+        Notification(
+            id="00000000-0000-4000-8000-000000000101",
+            timestamp=timestamp,
+            sender="wait_checks",
+            notes=["Stranded bead"],
+            dedup_key=key,
+        ),
+        plus_one_note="Still blocked",
+        plus_one_timestamp=timestamp,
+    )
+
+    assert wait_checks_terminal.reconcile_stranded_bead_wait_notifications({key}) == 1
+    row = load_notifications(include_dismissed=True)[0]
+    assert row.dismissed
+    assert row.action_data["wait_checks_auto_dismissed"] == "true"
+    assert wait_checks_terminal.outstanding_stranded_bead_wait_targets() == {
+        "proj": {STRANDED_BEAD_ID}
+    }
+
+    assert (
+        wait_checks_terminal.reconcile_stranded_bead_wait_notifications(
+            set(), restore_dedup_keys={key}
+        )
+        == 1
+    )
+    row = load_notifications()[0]
+    assert not row.dismissed
+    assert not row.read
+    assert "wait_checks_auto_dismissed" not in row.action_data
+
+    assert mark_dismissed(row.id)
+    assert (
+        wait_checks_terminal.reconcile_stranded_bead_wait_notifications(
+            set(), restore_dedup_keys={key}
+        )
+        == 0
+    )
+    assert load_notifications() == []
+
+
+def test_strand_incident_holds_and_restores_wait_alert(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    point_wait_bead_status(monkeypatch)
+    now = time.time()
+    artifact = tmp_path / "stranded-turn"
+    artifact.mkdir()
+    wire_targeted_collector(
+        monkeypatch,
+        tmp_path,
+        [phase(STRANDED_BEAD_ID, assignee=STRANDED_BEAD_ID)],
+        [
+            record(
+                artifact,
+                name=STRANDED_BEAD_ID,
+                session=STRANDED_BEAD_ID,
+                done=DoneMarkerWire(outcome="completed", finished_at=now - 3600),
+            )
+        ],
+    )
+    make_waiters(tmp_path, "waiter")
+    monkeypatch.setattr(wait_checks_run, "list_incidents", lambda: [])
+    run_wait_checks(tmp_path, monkeypatch)
+    assert len(load_notifications()) == 1
+
+    snapshot = wait_checks_run.collect_targeted_stranded_report(
+        "proj", {STRANDED_BEAD_ID}, now=now
+    )
+    verdict = snapshot.report.verdicts[0]
+    assert verdict.since is not None
+    incident = {
+        "incident_id": "inc-strand-alert",
+        "state": "launched",
+        "episode_key": {
+            "kind": "strand",
+            "project": "proj",
+            "bead_id": STRANDED_BEAD_ID,
+            "stranded_since": verdict.since,
+        },
+    }
+    monkeypatch.setattr(wait_checks_run, "list_incidents", lambda: [incident])
+    run_wait_checks(tmp_path, monkeypatch)
+    held = load_notifications(include_dismissed=True)[0]
+    assert held.dismissed
+    assert held.action_data["wait_checks_auto_dismissed"] == "true"
+
+    incident["state"] = "failed"
+    run_wait_checks(tmp_path, monkeypatch)
+    restored = load_notifications()[0]
+    assert not restored.dismissed
+    assert not restored.read
+    assert "wait_checks_auto_dismissed" not in restored.action_data
 
 
 @pytest.mark.parametrize("state", ["settling", "owned", "delegated"])

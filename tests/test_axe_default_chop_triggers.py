@@ -429,6 +429,7 @@ def test_waits_lane_holds_bead_claim_checks_and_epic_recovery_jobs() -> None:
         "bead_claim_checks",
         "epic_launch_flush",
         "epic_liveness",
+        "escalation_chop",
     ]
     epic_launch_flush = _default_chop("waits", "epic_launch_flush")
     assert epic_launch_flush.trigger == {"provider": "always"}

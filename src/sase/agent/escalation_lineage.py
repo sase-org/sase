@@ -8,6 +8,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+ESCALATION_LINEAGE_ENV = "SASE_ESCALATION_LINEAGE_JSON"
+
 
 @dataclass(frozen=True, slots=True)
 class EscalationLineage:
@@ -57,6 +59,7 @@ def write_escalation_lineage(
 
 
 __all__ = [
+    "ESCALATION_LINEAGE_ENV",
     "EscalationLineage",
     "escalation_lineage_from_mapping",
     "read_escalation_lineage",

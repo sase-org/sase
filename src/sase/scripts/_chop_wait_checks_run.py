@@ -26,6 +26,7 @@ from sase.axe.wait_marker_scan import (
 from sase.bead.model import Status
 from sase.bead.store_locator import bead_statuses_for_project
 from sase.bead.wait_status import WaitBeadStatusCache
+from sase.agent.escalation_ledger import list_incidents
 from sase.chops.builtin import BuiltinChopRuntime, builtin_chop, run_builtin_chop
 from sase.chops.sdk import ChopResultBuilder
 from sase.core.paths import sase_projects_dir
@@ -140,6 +141,17 @@ def _process_stranded_bead_waits(tick: WaitChecksTick) -> None:
         )
         outstanding = {}
 
+    try:
+        escalation_incidents = list_incidents()
+        escalation_ledger_known = True
+    except Exception as exc:  # noqa: BLE001 - do not hide alerts without custody state.
+        tick.runtime.log(
+            "[wait_checks] Escalation incident load failed; preserving stranded alerts: "
+            f"{exc}"
+        )
+        escalation_incidents = []
+        escalation_ledger_known = False
+
     projects = set(tick.stranded_bead_ids_by_project) | set(outstanding)
     if not projects:
         return
@@ -197,10 +209,24 @@ def _process_stranded_bead_waits(tick: WaitChecksTick) -> None:
         dismiss_keys = {
             stranded_bead_wait_dedup_key(project, bead_id) for bead_id in closed_ids
         }
+        restore_keys: set[str] = set()
         if snapshot is not None:
             for verdict in snapshot.report.verdicts:
                 key = stranded_bead_wait_dedup_key(project, verdict.bead_id)
+                incident = _strand_incident_for_verdict(
+                    escalation_incidents,
+                    project=project,
+                    bead_id=verdict.bead_id,
+                    stranded_since=verdict.since,
+                )
                 if verdict.state in {"owned", "delegated", "settling"}:
+                    if escalation_ledger_known:
+                        dismiss_keys.add(key)
+                    continue
+                if incident is not None and incident.get("state") in {
+                    "reserved",
+                    "launched",
+                }:
                     dismiss_keys.add(key)
                     continue
                 if verdict.state != "stranded":
@@ -208,6 +234,12 @@ def _process_stranded_bead_waits(tick: WaitChecksTick) -> None:
                 blocked_waiters = waiters_by_id.get(verdict.bead_id, {})
                 if not blocked_waiters:
                     continue
+                if incident is not None and incident.get("state") in {
+                    "failed",
+                    "cancelled",
+                    "forwarded",
+                }:
+                    restore_keys.add(key)
                 try:
                     upsert_stranded_bead_wait_notification(
                         project,
@@ -222,9 +254,12 @@ def _process_stranded_bead_waits(tick: WaitChecksTick) -> None:
                         f"{project}:{verdict.bead_id}: {exc}"
                     )
 
-        if dismiss_keys:
+        if dismiss_keys or restore_keys:
             try:
-                dismissed = reconcile_stranded_bead_wait_notifications(dismiss_keys)
+                dismissed = reconcile_stranded_bead_wait_notifications(
+                    dismiss_keys,
+                    restore_dedup_keys=restore_keys,
+                )
             except Exception as exc:  # noqa: BLE001 - reconciliation fails open.
                 tick.runtime.log(
                     f"[wait_checks] Stranded-bead reconcile failed for {project}: {exc}"
@@ -232,9 +267,35 @@ def _process_stranded_bead_waits(tick: WaitChecksTick) -> None:
                 continue
             if dismissed:
                 tick.runtime.log(
-                    f"[wait_checks] Cleared {dismissed} resolved stranded-bead "
+                    f"[wait_checks] Reconciled {dismissed} stranded-bead "
                     f"notification(s) for {project}"
                 )
+
+
+def _strand_incident_for_verdict(
+    incidents: list[dict[str, Any]],
+    *,
+    project: str,
+    bead_id: str,
+    stranded_since: float | None,
+) -> dict[str, Any] | None:
+    """Find the incident for this exact project/bead/stranding episode."""
+    if stranded_since is None:
+        return None
+    for incident in incidents:
+        episode = incident.get("episode_key")
+        if not isinstance(episode, dict) or episode.get("kind") != "strand":
+            continue
+        since = episode.get("stranded_since")
+        if (
+            episode.get("project") == project
+            and episode.get("bead_id") == bead_id
+            and isinstance(since, (int, float))
+            and not isinstance(since, bool)
+            and float(since) == float(stranded_since)
+        ):
+            return incident
+    return None
 
 
 def _process_root_blocker_notices(

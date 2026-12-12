@@ -22,9 +22,11 @@ from sase.bead._stranded_facts_collect import (
     collect_stranded_work_input,
     collect_stranded_work_snapshot,
 )
+from sase.bead._stranded_facts_members import has_pending_staged_handoff
 
 __all__ = [
     "collect_issue_titles",
     "collect_stranded_work_input",
     "collect_stranded_work_snapshot",
+    "has_pending_staged_handoff",
 ]

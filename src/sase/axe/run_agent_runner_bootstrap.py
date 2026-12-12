@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import os
 import sys
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from sase.axe.run_agent_phases import AgentInfo, extract_directives_and_write_meta
@@ -94,6 +94,25 @@ def _write_bootstrap_agent_meta(
     submitted_at = os.environ.get(SASE_LAUNCH_SUBMITTED_AT_ENV)
     if submitted_at is not None and submitted_at != LEGACY_NO_SUBMISSION_STAMP:
         agent_meta["launch_submitted_at"] = submitted_at
+
+    # Strand recovery is submitted as a durable proc. Carry its incident
+    # ancestry in the process environment so the successor records it before
+    # invoking the provider, including when bootstrap is refreshed.
+    from sase.agent.escalation_lineage import (
+        ESCALATION_LINEAGE_ENV,
+        escalation_lineage_from_mapping,
+    )
+
+    lineage_json = os.environ.pop(ESCALATION_LINEAGE_ENV, None)
+    if lineage_json:
+        try:
+            lineage_raw = json.loads(lineage_json)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError("invalid strand escalation lineage payload") from exc
+        lineage = escalation_lineage_from_mapping(lineage_raw)
+        if lineage is None or lineage.trigger != "strand":
+            raise RuntimeError("invalid strand escalation lineage payload")
+        agent_meta["escalation_lineage"] = asdict(lineage)
 
     pid = os.getpid()
     agent_meta.update(
