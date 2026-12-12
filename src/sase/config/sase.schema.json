@@ -5685,6 +5685,84 @@
         }
       }
     },
+    "escalation": {
+      "type": "object",
+      "description": "Host-enforced capability floors for questions, plan proposals, and eligible stranded work. These are permanent config choices, not feature flags.",
+      "additionalProperties": false,
+      "properties": {
+        "floors": {
+          "type": "object",
+          "description": "Per-trigger size floors. A null floor disables that trigger.",
+          "additionalProperties": false,
+          "properties": {
+            "question": {
+              "type": ["string", "null"],
+              "description": "Minimum size alias for a human-facing question gate.",
+              "pattern": "^@?[A-Za-z0-9_][A-Za-z0-9_.-]*$",
+              "default": "@xlarge"
+            },
+            "tale_plan": {
+              "type": ["string", "null"],
+              "description": "Minimum size alias for a tale plan proposal.",
+              "pattern": "^@?[A-Za-z0-9_][A-Za-z0-9_.-]*$",
+              "default": "@large"
+            },
+            "epic_plan": {
+              "type": ["string", "null"],
+              "description": "Minimum size alias for an epic plan proposal.",
+              "pattern": "^@?[A-Za-z0-9_][A-Za-z0-9_.-]*$",
+              "default": "@large"
+            },
+            "strand": {
+              "type": ["string", "null"],
+              "description": "Minimum size alias for eligible stranded-work recovery.",
+              "pattern": "^@?[A-Za-z0-9_][A-Za-z0-9_.-]*$",
+              "default": "@xlarge"
+            }
+          }
+        },
+        "ladder": {
+          "type": "array",
+          "description": "Ordered size aliases used to rank agent capability.",
+          "items": {
+            "type": "string",
+            "pattern": "^@?[A-Za-z0-9_][A-Za-z0-9_.-]*$"
+          },
+          "minItems": 1,
+          "uniqueItems": true,
+          "default": ["@xsmall", "@small", "@medium", "@large", "@xlarge"]
+        },
+        "top_models": {
+          "type": "array",
+          "description": "Glob patterns for concrete models ranked at the top capability rung.",
+          "items": {"type": "string", "minLength": 1},
+          "default": ["claude/claude-fable-*"]
+        },
+        "respect_pinned_models": {
+          "type": "boolean",
+          "description": "Honor an explicit concrete model pinned by a typed session-root prompt.",
+          "default": true
+        },
+        "strand_causes": {
+          "type": "array",
+          "description": "Stranded-work causes eligible for automatic escalation.",
+          "items": {"type": "string", "enum": ["kept", "unclosed"]},
+          "uniqueItems": true,
+          "default": ["kept", "unclosed"]
+        },
+        "strand_chop_enabled": {
+          "type": "boolean",
+          "description": "Allow the escalation chop to submit eligible stranded-work recoveries.",
+          "default": false
+        },
+        "max_incidents_per_session": {
+          "type": "integer",
+          "description": "Maximum escalation incidents allowed in one agent session.",
+          "minimum": 1,
+          "default": 1
+        }
+      }
+    },
     "agent_hold_default_ttl": {
       "type": "string",
       "description": "TTL applied to `sase agent hold create`/`run` when --ttl is omitted. Bare seconds or a number suffixed with s/m/h.",

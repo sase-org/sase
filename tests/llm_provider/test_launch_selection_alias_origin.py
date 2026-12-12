@@ -55,6 +55,7 @@ def test_directive_alias_launch_records_directive_origin(
     assert (selection.provider, selection.model) == ("claude", "opus")
     assert selection.alias_trail == ("entry", "final")
     assert selection.alias_origin == ALIAS_ORIGIN_DIRECTIVE
+    assert selection.explicit_concrete_model_directive is False
     _assert_consistent(selection)
 
 
@@ -82,6 +83,7 @@ def test_default_model_launch_records_default_origin_and_full_chain(
     assert (selection.provider, selection.model) == ("claude", "opus")
     assert selection.alias_trail == ("entry", "final")
     assert selection.alias_origin == ALIAS_ORIGIN_DEFAULT_MODEL
+    assert selection.explicit_concrete_model_directive is False
     _assert_consistent(selection)
 
 
@@ -100,4 +102,5 @@ def test_concrete_model_launch_records_none_origin(
     assert (selection.provider, selection.model) == ("claude", "opus")
     assert selection.alias_trail == ()
     assert selection.alias_origin == ALIAS_ORIGIN_NONE
+    assert selection.explicit_concrete_model_directive is True
     _assert_consistent(selection)

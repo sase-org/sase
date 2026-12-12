@@ -1,4 +1,4 @@
-{"count": 3732, "rev": "0c0d74953210", "schema": "sase.footprint.catalog/1"}
+{"count": 3742, "rev": "4df4ce31263b", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -2798,6 +2798,16 @@
 {"area": "config.dispatch", "id": "config:dispatch.remote_hosts", "kind": "config", "label": "Remote hosts", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.dispatch", "id": "config:dispatch.request_timeout_seconds", "kind": "config", "label": "Request timeout seconds", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.dispatch", "id": "config:dispatch.status_cache_seconds", "kind": "config", "label": "Status cache seconds", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.escalation", "id": "config:escalation.floors.epic_plan", "kind": "config", "label": "Epic plan", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.escalation", "id": "config:escalation.floors.question", "kind": "config", "label": "Question", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.escalation", "id": "config:escalation.floors.strand", "kind": "config", "label": "Strand", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.escalation", "id": "config:escalation.floors.tale_plan", "kind": "config", "label": "Tale plan", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.escalation", "id": "config:escalation.ladder", "kind": "config", "label": "Ladder", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.escalation", "id": "config:escalation.max_incidents_per_session", "kind": "config", "label": "Max incidents per session", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.escalation", "id": "config:escalation.respect_pinned_models", "kind": "config", "label": "Respect pinned models", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.escalation", "id": "config:escalation.strand_causes", "kind": "config", "label": "Strand causes", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.escalation", "id": "config:escalation.strand_chop_enabled", "kind": "config", "label": "Strand chop enabled", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.escalation", "id": "config:escalation.top_models", "kind": "config", "label": "Top models", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.external_mirror", "id": "config:external_mirror.exclude_labels", "kind": "config", "label": "Exclude labels", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.external_mirror", "id": "config:external_mirror.issues.filters.author_globs", "kind": "config", "label": "Author globs", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.external_mirror", "id": "config:external_mirror.issues.filters.label_globs", "kind": "config", "label": "Label globs", "ns": "config", "parent": null, "src": "sase/default_config.yml"}

@@ -565,6 +565,7 @@ class WorkflowExecutor(StepMixin, LoopMixin, ParallelMixin):
         model_alias: str | None = None,
         model_alias_trail: list[str] | None = None,
         model_alias_origin: str | None = None,
+        explicit_concrete_model_directive: bool | None = None,
     ) -> None:
         """Save a marker file for prompt steps to track them in the TUI.
 
@@ -634,6 +635,10 @@ class WorkflowExecutor(StepMixin, LoopMixin, ParallelMixin):
                 model_alias_trail = existing_model_alias_trail
         if model_alias_origin is None and existing_marker:
             model_alias_origin = existing_marker.get("model_alias_origin")
+        if explicit_concrete_model_directive is None and existing_marker:
+            value = existing_marker.get("explicit_concrete_model_directive")
+            if isinstance(value, bool):
+                explicit_concrete_model_directive = value
 
         marker_data = {
             "workflow_name": self.workflow.name,
@@ -661,6 +666,7 @@ class WorkflowExecutor(StepMixin, LoopMixin, ParallelMixin):
             "model_alias": model_alias,
             "model_alias_trail": list(model_alias_trail or ()),
             "model_alias_origin": model_alias_origin,
+            "explicit_concrete_model_directive": explicit_concrete_model_directive,
         }
         try:
             with open(marker_path, "w", encoding="utf-8") as f:

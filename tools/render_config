@@ -81,6 +81,7 @@ FAMILIES: dict[str, tuple[str, str, tuple[str, ...]]] = {
             "agent_hold_max_ttl",
             "agent_scope",
             "agent_scope_teardown",
+            "escalation",
             "autonomy",
             "finalizers",
             "max_agent_pipe_chain",

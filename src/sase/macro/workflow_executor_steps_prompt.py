@@ -143,6 +143,9 @@ class PromptStepMixin(PromptStepPrepareMixin):
             model_alias=step_model_alias,
             model_alias_trail=step_model_alias_trail,
             model_alias_origin=step_model_alias_origin,
+            explicit_concrete_model_directive=(
+                getattr(launch_selection, "explicit_concrete_model_directive", False)
+            ),
         )
 
         if self.workflow.is_anonymous_workflow:

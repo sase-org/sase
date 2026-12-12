@@ -217,6 +217,87 @@ def test_recovery_preview_gathers_header_model_lineage_and_diff_facts(
     assert "interruption_warning" not in request["header"]
 
 
+def test_recovery_preview_uses_escalation_lineage_for_core_rank(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    (artifacts / "agent_meta.json").write_text(
+        json.dumps(
+            {
+                "escalation_lineage": {
+                    "incident_id": "incident-1",
+                    "trigger": "question",
+                    "from_rung": "@medium",
+                    "to_rung": "@xlarge",
+                    "predecessor": "worker-0",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    requests = _install_preview_fakes(monkeypatch)
+    escalation_requests: list[dict[str, Any]] = []
+
+    monkeypatch.setattr(
+        recovery_impl,
+        "hijack_escalation_target",
+        lambda request: (
+            escalation_requests.append(request)
+            or {
+                "schema_version": 1,
+                "available": True,
+                "kind": "escalate",
+                "from_rung": "@xlarge",
+                "to_rung": None,
+                "concrete": None,
+                "reason": "already at top rung",
+            }
+        ),
+    )
+
+    recovery.hijack_recovery_preview(_record(artifacts))
+
+    assert requests
+    assert escalation_requests[0]["lineage_to_rung"] == "@xlarge"
+
+
+def test_recovery_preview_passes_shared_top_models_to_hijack_core(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    from sase.config.escalation import EscalationConfig
+
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    escalation_requests: list[dict[str, Any]] = []
+    _install_preview_fakes(monkeypatch)
+    monkeypatch.setattr(
+        recovery_impl,
+        "get_escalation_config",
+        lambda: EscalationConfig(top_models=("claude/claude-fable-*",)),
+    )
+    monkeypatch.setattr(
+        recovery_impl,
+        "hijack_escalation_target",
+        lambda request: (
+            escalation_requests.append(request)
+            or {
+                "schema_version": 1,
+                "available": True,
+                "kind": "escalate",
+                "from_rung": "@large",
+                "to_rung": "@xlarge",
+                "concrete": "claude/opus@xhigh",
+                "reason": None,
+            }
+        ),
+    )
+
+    recovery.hijack_recovery_preview(_record(artifacts))
+
+    assert escalation_requests[0]["top_models"] == ["claude/claude-fable-*"]
+
+
 def test_forced_interruption_and_suppressed_handoff_reach_preview_and_brief(
     tmp_path: Path, monkeypatch: Any
 ) -> None:

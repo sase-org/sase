@@ -41,6 +41,7 @@ def test_escalation_wrapper_calls_binding(
         "model_facts": {"alias": "large"},
         "ladder": ["@large", "@xlarge"],
         "alias_candidates": {},
+        "top_models": ["claude/claude-fable-*"],
         "lineage_to_rung": None,
         "stalled_concrete": "claude/opus@high",
     }

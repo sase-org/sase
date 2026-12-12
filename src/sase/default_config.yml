@@ -139,6 +139,23 @@ agent_hijack:
   # llm_provider.continuation_budget); "brief" sends only the evidence brief.
   successor_context: fork
 
+# Host-enforced capability floors for human-facing questions, plan proposals,
+# and eligible stranded work. These are permanent config choices, not feature
+# flags; a null floor disables that trigger. The session's typed root prompt
+# may pin an explicit concrete model when respect_pinned_models is enabled.
+escalation:
+  floors:
+    question: "@xlarge"
+    tale_plan: "@large"
+    epic_plan: "@large"
+    strand: "@xlarge"
+  ladder: ["@xsmall", "@small", "@medium", "@large", "@xlarge"]
+  top_models: ["claude/claude-fable-*"]
+  respect_pinned_models: true
+  strand_causes: [kept, unclosed]
+  strand_chop_enabled: false
+  max_incidents_per_session: 1
+
 # TTL bounds for `sase agent hold create`/`run`. A hold armed without --ttl
 # uses the default; an explicit --ttl above the maximum is rejected. Both
 # values parse with the shared duration syntax (bare seconds, or a number

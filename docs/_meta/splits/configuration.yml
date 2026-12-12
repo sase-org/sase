@@ -53,6 +53,7 @@ sections:
   Configuration Sections > runner_slots: reference/config/agents-and-runners.md
   Configuration Sections > agent_scope_teardown: reference/config/agents-and-runners.md
   Configuration Sections > agent_auto_restart: reference/config/agents-and-runners.md
+  Configuration Sections > escalation: reference/config/agents.md
   Configuration Sections > agent hold limits: reference/config/agents-and-runners.md
   Configuration Sections > tmux_agent {#tmux_agent}: reference/config/agents-and-runners.md
   Configuration Sections > procs: reference/config/runtime-and-storage.md

@@ -136,6 +136,14 @@ from sase.config.tmux_agent import (
     TmuxAgentProviderConfig,
     get_tmux_agent_config,
 )
+from sase.config.escalation import (
+    DEFAULT_ESCALATION_LADDER,
+    DEFAULT_ESCALATION_STRAND_CAUSES,
+    DEFAULT_ESCALATION_TOP_MODELS,
+    EscalationConfig,
+    EscalationFloorsConfig,
+    get_escalation_config,
+)
 from sase.config.artifact_ref_files import (
     ArtifactFileRoot,
     get_artifact_file_roots,
@@ -213,6 +221,9 @@ __all__ = [
     "DEFAULT_ARTIFACT_RETENTION_MAX_AGE_DAYS",
     "DEFAULT_ARTIFACT_RETENTION_RUN_PRUNE_NOTIFY_MIN_BYTES",
     "DEFAULT_ARTIFACT_RETENTION_TRASH_GRACE_DAYS",
+    "DEFAULT_ESCALATION_LADDER",
+    "DEFAULT_ESCALATION_STRAND_CAUSES",
+    "DEFAULT_ESCALATION_TOP_MODELS",
     "DEFAULT_DISK_PRESSURE_ERROR_FREE_PERCENT",
     "DEFAULT_DISK_PRESSURE_TOP_OWNER_MIN_BYTES",
     "DEFAULT_DISK_PRESSURE_WARN_FREE_PERCENT",
@@ -243,6 +254,8 @@ __all__ = [
     "DEFAULT_RUNNER_SLOT_DEFERENCE_MAX_SECONDS",
     "DEFAULT_RUNNER_SLOT_DEFERENCE_SECONDS_PER_STEP",
     "EffectiveRunnerLimitSnapshot",
+    "EscalationConfig",
+    "EscalationFloorsConfig",
     "EditPlanResult",
     "FILE_HOOK_OPS",
     "FILE_HOOK_PRODUCERS",
@@ -288,6 +301,7 @@ __all__ = [
     "get_all_file_hooks",
     "get_artifact_file_roots",
     "get_configured_max_running_agents",
+    "get_escalation_config",
     "get_local_machine_name",
     "get_machine_name",
     "get_managed_tmp_agent_cargo_incremental",

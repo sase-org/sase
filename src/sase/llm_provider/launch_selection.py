@@ -66,6 +66,7 @@ class LaunchSelection:
     alias_trail: tuple[str, ...] = ()
     alias_origin: str = ALIAS_ORIGIN_NONE
     cursor_alias: str | None = None
+    explicit_concrete_model_directive: bool = False
 
 
 def reservation_from_launch_selection(
@@ -374,4 +375,7 @@ def resolve_launch_selection(
         alias_trail=alias_trail,
         alias_origin=alias_origin,
         cursor_alias=cursor_alias,
+        explicit_concrete_model_directive=bool(
+            directives.model and directives.model_alias is None and not alias_trail
+        ),
     )

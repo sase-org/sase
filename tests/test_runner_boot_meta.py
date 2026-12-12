@@ -30,6 +30,13 @@ def test_preserved_agent_metadata_keeps_runner_boot_keys(tmp_path: Path) -> None
                 "launch_scratch_key": "agent-ws3-fixture",
                 "prompt_origin": "human",
                 "prompt_source_surface": "cli",
+                "escalation_lineage": {
+                    "incident_id": "incident-1",
+                    "trigger": "question",
+                    "from_rung": "@medium",
+                    "to_rung": "@xlarge",
+                    "predecessor": "worker-0",
+                },
             }
         ),
         encoding="utf-8",
@@ -41,6 +48,7 @@ def test_preserved_agent_metadata_keeps_runner_boot_keys(tmp_path: Path) -> None
         assert key in preserved, key
     assert preserved["runner_capabilities"] == ["hijack"]
     assert preserved["launch_scratch_key"] == "agent-ws3-fixture"
+    assert preserved["escalation_lineage"]["to_rung"] == "@xlarge"
 
 
 def test_bootstrap_then_directive_extract_keeps_runner_boot_keys(
@@ -53,6 +61,14 @@ def test_bootstrap_then_directive_extract_keeps_runner_boot_keys(
         str(artifacts), output_path="out.log", refreshed=False
     )
     boot = json.loads((artifacts / "agent_meta.json").read_text(encoding="utf-8"))
+    boot["escalation_lineage"] = {
+        "incident_id": "incident-1",
+        "trigger": "question",
+        "from_rung": "@medium",
+        "to_rung": "@xlarge",
+        "predecessor": "worker-0",
+    }
+    (artifacts / "agent_meta.json").write_text(json.dumps(boot), encoding="utf-8")
     for key in RUNNER_BOOT_META_KEYS:
         if key == "launch_scratch_key":
             assert boot[key] == "agent-ws3-invariant"

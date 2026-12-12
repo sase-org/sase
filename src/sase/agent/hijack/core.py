@@ -143,7 +143,7 @@ def hijack_escalation_target(request: dict[str, Any]) -> dict[str, Any]:
     """Compute the never-downgrade escalation target for a hijacked run.
 
     *request* mirrors ``AgentHijackEscalationRequestWire``: ``model_facts``,
-    ``ladder``, ``alias_candidates``, ``lineage_to_rung``, and
+    ``ladder``, ``alias_candidates``, ``top_models``, ``lineage_to_rung``, and
     ``stalled_concrete``. Returns the result wire dict with ``available``,
     ``kind`` (``escalate``/``switch``), ``from_rung``, ``to_rung``,
     ``concrete``, and ``reason``.

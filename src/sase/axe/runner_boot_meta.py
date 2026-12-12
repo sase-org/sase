@@ -20,6 +20,7 @@ RUNNER_BOOT_META_KEYS: tuple[str, ...] = (
     "launch_scratch_key",
     "prompt_origin",
     "prompt_source_surface",
+    "escalation_lineage",
 )
 
 
@@ -64,7 +65,7 @@ def _copy_boot_meta_key(
         ):
             dest[key] = list(value)
         return
-    if key == "code_identity":
+    if key in {"code_identity", "escalation_lineage"}:
         if isinstance(value, dict):
             dest[key] = dict(value)
         return

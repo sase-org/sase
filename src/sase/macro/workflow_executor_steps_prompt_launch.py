@@ -159,6 +159,9 @@ def update_root_agent_meta_from_launch(
         "model": launch_selection.model,
         "llm_provider": launch_selection.provider,
         "model_alias_origin": launch_selection.alias_origin,
+        "explicit_concrete_model_directive": (
+            getattr(launch_selection, "explicit_concrete_model_directive", False)
+        ),
     }
     if root_model_alias:
         root_meta_fields["model_alias"] = root_model_alias

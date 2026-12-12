@@ -25,6 +25,7 @@ from sase.agent.hijack._preview_models import (
     RecoveryPreview,
     HijackRecoveryRefusal,
 )
+from sase.agent.escalation_lineage import read_escalation_lineage
 from sase.agent.hijack._preview_values import (
     concrete_model_target,
     diff_totals,
@@ -33,6 +34,7 @@ from sase.agent.hijack._preview_values import (
     string,
     string_list,
 )
+from sase.config import get_escalation_config
 
 
 def hijack_recovery_preview(agent_or_name: object) -> RecoveryPreview:
@@ -56,7 +58,7 @@ def hijack_recovery_preview(agent_or_name: object) -> RecoveryPreview:
         if monitor_facts is not None
         else concrete_model_target(record)
     )
-    rung = _lineage_to_rung(meta)
+    rung = _lineage_to_rung(meta, artifacts_dir)
     config: AgentHijackConfig = agent_hijack_config()
     model_facts = _model_facts_for_preview(record, model_target)
     escalation = hijack_escalation_target(
@@ -65,6 +67,7 @@ def hijack_recovery_preview(agent_or_name: object) -> RecoveryPreview:
             "model_facts": model_facts,
             "ladder": list(config.escalation_ladder),
             "alias_candidates": build_alias_candidates(config.escalation_ladder),
+            "top_models": list(get_escalation_config().top_models),
             "lineage_to_rung": rung,
             "stalled_concrete": model_target,
         }
@@ -371,7 +374,13 @@ def _model_display(record: Mapping[str, Any]) -> str:
     return display
 
 
-def _lineage_to_rung(meta: Mapping[str, object]) -> str | None:
+def _lineage_to_rung(
+    meta: Mapping[str, object], artifacts_dir: str | Path | None = None
+) -> str | None:
+    if artifacts_dir is not None:
+        escalation_lineage = read_escalation_lineage(artifacts_dir)
+        if escalation_lineage is not None:
+            return escalation_lineage.to_rung
     lineage = meta.get("hijack_lineage")
     if not isinstance(lineage, Mapping):
         lineage = meta.get("recovery_lineage")
