@@ -148,3 +148,18 @@ def _runner_receipt(envelope: dict[str, Any]) -> dict[str, Any]:
     sudo_payload = envelope["payload"]["sudo"]
     manifest = sudo_payload["manifest"]
     return _runner_ledger(manifest, sudo_payload["manifest_sha256"])
+
+
+# Public builder names for focused test modules; keep the existing private aliases
+# available to callers that have not been split yet.
+request = _request
+incident_request = _incident_request
+runner_ledger = _runner_ledger
+oversized_runner_ledger = _oversized_runner_ledger
+
+__all__ = [
+    "incident_request",
+    "oversized_runner_ledger",
+    "request",
+    "runner_ledger",
+]
