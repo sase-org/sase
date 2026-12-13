@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
 
 from sase.agent.launch_admission_store import (
     RECEIPT_FILENAME,
+    STARTED_FILENAME,
     admission_dir,
     write_unit_receipt,
 )
@@ -342,6 +344,57 @@ def test_lifecycle_reconstructs_relinked_wait_for_skipped_typed_unit(
     third_launch = (result.launches or [])[1]
     assert third_launch["wait_on"] == "first"
     assert third_launch["wait_name"] == "actual.first"
+
+
+def test_lifecycle_waits_when_sidecar_pid_dead_but_coordinator_alive(
+    temp_state_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
+    run_id = "20260718T120022_000000"
+    bundle, typed_admission = _typed_bundle(
+        tmp_path,
+        logical_id="unit-wait",
+        outcome="launched",
+    )
+    root = admission_dir(bundle)
+    (root / RECEIPT_FILENAME).write_text(
+        json.dumps({"complete": False, "units": []}),
+        encoding="utf-8",
+    )
+    (root / "sidecar.json").write_text(
+        json.dumps({"pid": 1_000_000_007}),
+        encoding="utf-8",
+    )
+    (root / STARTED_FILENAME).write_text(
+        json.dumps(
+            {
+                "pid": os.getpid(),
+                "request_id": "req-unit-wait",
+                "plan_digest": "digest",
+            }
+        ),
+        encoding="utf-8",
+    )
+    launched_entry(
+        run_id,
+        pid=0,
+        launches=[],
+        typed_admission=typed_admission,
+    )
+    monkeypatch.setattr(
+        "sase.agent.launch_admission.dispatch_typed_launch_request",
+        lambda *_args, **_kwargs: pytest.fail(
+            "redispatched while the coordinator was alive"
+        ),
+    )
+    entry = read_chop_run("docs", "docs", run_id)
+    assert entry is not None
+    result = typed_admission_reconciliation(entry=entry, records=[])
+    assert result.applies is True
+    assert result.waiting is True
+    assert result.failures is None or result.failures == []
 
 
 def test_lifecycle_releases_once_per_key_for_skipped_typed_unit(

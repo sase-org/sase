@@ -6,11 +6,10 @@ from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
 
-from sase.ace.hooks.processes import is_process_running
 from sase.agent.launch_admission_store import (
     RECEIPT_FILENAME,
-    SIDECAR_FILENAME,
     admission_dir,
+    live_coordinator_pid,
     read_json,
 )
 
@@ -50,7 +49,11 @@ def typed_admission_reconciliation(
 
     receipt = _read_admission_receipt(bundle_dir)
     if not _receipt_complete(receipt):
-        if _coordinator_live(bundle_dir):
+        if _coordinator_live(
+            bundle_dir,
+            request_id=str(payload.get("request_id") or "") or None,
+            plan_digest=str(payload.get("plan_digest") or "") or None,
+        ):
             return TypedAdmissionReconciliation(applies=True, waiting=True)
         try:
             from sase.agent.launch_admission import dispatch_typed_launch_request
@@ -175,10 +178,16 @@ def _receipt_complete(receipt: dict[str, object] | None) -> bool:
     return isinstance(receipt, dict) and bool(receipt.get("complete"))
 
 
-def _coordinator_live(bundle_dir: Path) -> bool:
-    sidecar = read_json(admission_dir(bundle_dir) / SIDECAR_FILENAME)
-    pid = sidecar.get("pid") if isinstance(sidecar, dict) else None
-    return isinstance(pid, int) and pid > 0 and is_process_running(pid)
+def _coordinator_live(
+    bundle_dir: Path,
+    *,
+    request_id: str | None = None,
+    plan_digest: str | None = None,
+) -> bool:
+    return (
+        live_coordinator_pid(bundle_dir, request_id=request_id, plan_digest=plan_digest)
+        is not None
+    )
 
 
 def _dispatch_metadata(

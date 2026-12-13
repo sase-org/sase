@@ -8,7 +8,6 @@ a JSON marker before supervising remaining units.
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import subprocess
 import sys
@@ -29,6 +28,7 @@ from sase.agent.launch_admission import (
     install_coordinator_signal_flag,
     run_coordinator_in_bundle,
 )
+from sase.agent.launch_admission_store import live_coordinator_pid
 from sase.agent.launch_request_types import LaunchRequestError
 from sase.detach_scope import detach_scope
 
@@ -42,8 +42,10 @@ def start_detached_coordinator(response_dir: Path) -> int:
     root = admission_dir(response_dir)
     root.mkdir(parents=True, exist_ok=True)
     started = root / STARTED_FILENAME
-    if started.is_file() and _coordinator_alive(root):
-        return _sidecar_pid(root)
+    live_pid = live_coordinator_pid(response_dir)
+    if live_pid is not None:
+        return live_pid
+    previous_ack = started.read_bytes() if started.is_file() else None
     env = os.environ.copy()
     scrub_agent_identity_env(env)
     scrub_chop_context_env(env)
@@ -70,7 +72,7 @@ def start_detached_coordinator(response_dir: Path) -> int:
             close_fds=True,
             env=env,
         )
-    error = _wait_for_start_ack(started, child)
+    error = _wait_for_start_ack(started, child, previous=previous_ack)
     if error is not None:
         _terminate(child)
         raise LaunchRequestError("dispatch_failed", str(response_dir), error)
@@ -87,10 +89,15 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def _wait_for_start_ack(started: Path, child: subprocess.Popen[bytes]) -> str | None:
+def _wait_for_start_ack(
+    started: Path,
+    child: subprocess.Popen[bytes],
+    *,
+    previous: bytes | None = None,
+) -> str | None:
     deadline = time.monotonic() + START_ACK_TIMEOUT_SECONDS
     while True:
-        if started.is_file():
+        if _start_ack_is_new(started, previous):
             return None
         if child.poll() is not None:
             return "launch admission coordinator exited without acknowledging startup"
@@ -102,25 +109,16 @@ def _wait_for_start_ack(started: Path, child: subprocess.Popen[bytes]) -> str | 
         time.sleep(_ACK_POLL_SECONDS)
 
 
-def _coordinator_alive(root: Path) -> bool:
-    pid = _sidecar_pid(root)
-    if pid <= 0:
+def _start_ack_is_new(started: Path, previous: bytes | None) -> bool:
+    if not started.is_file():
         return False
     try:
-        os.kill(pid, 0)
-    except (ProcessLookupError, PermissionError):
+        current = started.read_bytes()
+    except OSError:
         return False
-    return True
-
-
-def _sidecar_pid(root: Path) -> int:
-    sidecar = root / "sidecar.json"
-    try:
-        payload = json.loads(sidecar.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return 0
-    pid = payload.get("pid") if isinstance(payload, dict) else None
-    return int(pid) if isinstance(pid, int) else 0
+    if previous is None:
+        return True
+    return current != previous
 
 
 def _terminate(child: subprocess.Popen[bytes]) -> None:

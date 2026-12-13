@@ -129,13 +129,12 @@ def resume_typed_chop_batch(
     batch mirrors receipt outcomes so routine recovery can find the original
     run without rebuilding its prompts or typed plan.
     """
-    from sase.ace.hooks.processes import is_process_running
     from sase.agent.direct_typed_launch import typed_launch_bundle_dir
     from sase.agent.launch_admission import dispatch_typed_launch_request
     from sase.agent.launch_admission_store import (
         RECEIPT_FILENAME,
-        STARTED_FILENAME,
         admission_dir as typed_admission_dir,
+        live_coordinator_pid,
     )
     from sase.agent.launch_admission_request_data import typed_plan_from_request
     from sase.agent.launch_request_response import read_launch_request
@@ -191,15 +190,8 @@ def resume_typed_chop_batch(
 
     try:
         typed_root = typed_admission_dir(bundle_dir)
-        started = read_json(typed_root / STARTED_FILENAME)
-        coordinator_pid = started.get("pid") if isinstance(started, Mapping) else None
-        if (
-            isinstance(started, Mapping)
-            and str(started.get("request_id") or "") == bundle_id
-            and str(started.get("plan_digest") or "") == bundle_digest
-            and isinstance(coordinator_pid, int)
-            and coordinator_pid > 0
-            and is_process_running(coordinator_pid)
+        if live_coordinator_pid(
+            bundle_dir, request_id=bundle_id, plan_digest=bundle_digest
         ):
             receipt = read_json(typed_root / RECEIPT_FILENAME)
             result = _result_from_receipt(bundle_id, receipt)

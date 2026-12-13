@@ -9,6 +9,7 @@ from . import chop_batch_store
 from ._chop_batch_recovery_shared import (
     ChopBatchRecoveryResult,
     batch_clan,
+    batch_progress_count,
     deliver_pending_batch_notices,
     emit_batch_notice,
     pending_interruption_episode,
@@ -44,6 +45,8 @@ def recover_typed_batch(
     try:
         clan = batch_clan(manifest)
         initial = summarize_manifest(manifest)
+        baseline = batch_progress_count(manifest)
+        coordinator_alive = _typed_coordinator_pid(manifest) is not None
         deliver_pending_batch_notices(routine, job, batch_id)
         episode_id = pending_interruption_episode(routine, job, batch_id)
         recovery_evidence = (
@@ -55,27 +58,29 @@ def recover_typed_batch(
                 for member in manifest.get("members", [])
             )
         )
-        if episode_id is None and recovery_evidence:
-            episode_id = emit_batch_notice(
-                routine=routine,
-                job=job,
-                batch_id=batch_id,
-                event="interrupted",
-                launched=initial["launched"],
-                remaining=initial["remaining"],
-                clan=clan,
-            )
-        if episode_id is not None:
-            prepare_batch_notice(
-                routine=routine,
-                job=job,
-                batch_id=batch_id,
-                event="resumed",
-                launched=initial["launched"],
-                remaining=initial["remaining"],
-                clan=clan,
-                episode_id=episode_id,
-            )
+        if not coordinator_alive:
+            if episode_id is None and recovery_evidence:
+                episode_id = emit_batch_notice(
+                    routine=routine,
+                    job=job,
+                    batch_id=batch_id,
+                    event="interrupted",
+                    launched=initial["launched"],
+                    remaining=initial["remaining"],
+                    clan=clan,
+                )
+            if episode_id is not None:
+                prepare_batch_notice(
+                    routine=routine,
+                    job=job,
+                    batch_id=batch_id,
+                    event="resumed",
+                    launched=initial["launched"],
+                    remaining=initial["remaining"],
+                    clan=clan,
+                    episode_id=episode_id,
+                    progress_baseline=baseline,
+                )
         ownership_delegated = True
         try:
             resumed = resume_typed_chop_batch(
@@ -126,9 +131,15 @@ def recover_typed_batch(
         try:
             refreshed = chop_batch_store.load_chop_batch(routine, job, batch_id)
             summary = summarize_manifest(refreshed)
+            progress = batch_progress_count(refreshed) > baseline
+            coordinator_now_live = _typed_coordinator_pid(refreshed) is not None
         except ChopBatchError:
             summary = {"launched": len(resumed.launches), "remaining": 0}
-        if episode_id is not None:
+            progress = bool(resumed.launches)
+            coordinator_now_live = False
+        if episode_id is not None and (
+            progress or coordinator_now_live or coordinator_alive
+        ):
             emit_batch_notice(
                 routine=routine,
                 job=job,
@@ -163,3 +174,21 @@ def recover_typed_batch(
     finally:
         if not ownership_delegated:
             chop_batch_store.release_and_retire_chop_batch(routine, job, batch_id)
+
+
+def _typed_coordinator_pid(manifest: Mapping[str, Any]) -> int | None:
+    bundle_ref = manifest.get("typed_bundle")
+    if not isinstance(bundle_ref, Mapping):
+        return None
+    bundle_id = str(bundle_ref.get("bundle_id") or "")
+    bundle_digest = str(bundle_ref.get("bundle_digest") or "")
+    if not bundle_id:
+        return None
+    from sase.agent.direct_typed_launch import typed_launch_bundle_dir
+    from sase.agent.launch_admission_store import live_coordinator_pid
+
+    return live_coordinator_pid(
+        typed_launch_bundle_dir(bundle_id),
+        request_id=bundle_id,
+        plan_digest=bundle_digest or None,
+    )

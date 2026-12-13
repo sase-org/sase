@@ -50,12 +50,12 @@ from sase.agent.launch_admission_store import (
     LOCK_FILENAME,
     POLL_SECONDS,
     RECEIPT_FILENAME,
-    SIDECAR_FILENAME,
     START_ACK_TIMEOUT_SECONDS,
     STARTED_FILENAME,
     STOP_KILL_SECONDS,
     STOP_TERM_SECONDS,
     admission_dir,
+    live_coordinator_pid,
     read_journal,
     read_json,
     write_sidecar,
@@ -172,6 +172,8 @@ def run_coordinator_in_bundle(
         try:
             request_id = str(data.get("request_id") or "")
             reanchor_pending_unit_holds(root, plan, request_id, pid=os.getpid())
+            from sase.core.process_identity import process_identity_token
+
             write_json_marker_atomic(
                 root / STARTED_FILENAME,
                 {
@@ -179,6 +181,7 @@ def run_coordinator_in_bundle(
                     "request_id": request_id,
                     "plan_digest": plan.content_digest,
                     "started_at_unix": time.time(),
+                    "process_identity": process_identity_token(os.getpid()),
                 },
             )
             engine = AdmissionEngine(
@@ -210,9 +213,8 @@ def run_coordinator_in_bundle(
 def stop_launch_admission(response_dir: Path) -> None:
     """Escalate SIGTERM then SIGKILL against a live admission coordinator."""
 
-    sidecar = read_json(admission_dir(response_dir) / SIDECAR_FILENAME)
-    pid = sidecar.get("pid") if isinstance(sidecar, dict) else None
-    if not isinstance(pid, int) or pid <= 0:
+    pid = live_coordinator_pid(response_dir)
+    if pid is None:
         return
     _escalate_pid(pid)
 

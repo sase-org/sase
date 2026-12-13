@@ -11,6 +11,8 @@ from uuid import uuid4
 from sase.core.time import get_timezone
 
 from .chop_batch_store import (
+    ChopBatchError,
+    load_chop_batch,
     load_chop_batch_notice_state,
     pending_chop_batch_notices,
     update_chop_batch_notice_state,
@@ -112,6 +114,7 @@ def prepare_batch_notice(
     reason: str | None = None,
     hold_key: str | None = None,
     episode_id: str | None = None,
+    progress_baseline: int | None = None,
 ) -> str:
     """Persist an outbox intent before replay or another external effect."""
     timestamp = datetime.now(get_timezone()).isoformat()
@@ -191,6 +194,11 @@ def prepare_batch_notice(
                 "delivered": False,
             }
         )
+        if event == "resumed":
+            if progress_baseline is None:
+                event_data.pop("progress_baseline", None)
+            else:
+                event_data["progress_baseline"] = progress_baseline
         events[event] = event_data
         return state
 
@@ -200,9 +208,19 @@ def prepare_batch_notice(
 
 def deliver_pending_batch_notices(routine: str, job: str, batch_id: str) -> None:
     """Retry all undelivered outbox events idempotently."""
+    stored: Mapping[str, Any] | None = None
     for pending in pending_chop_batch_notices(routine, job, batch_id):
         event = str(pending.get("event") or "")
         episode_id = str(pending.get("episode_id") or "")
+        if event == "resumed" and "progress_baseline" in pending:
+            if stored is None:
+                try:
+                    stored = load_chop_batch(routine, job, batch_id)
+                except ChopBatchError:
+                    stored = {}
+            if not _resumed_notice_has_progress(stored, pending):
+                continue
+            _refresh_resumed_notice_counts(routine, job, batch_id, episode_id, stored)
         if event and episode_id:
             _deliver_batch_notice(routine, job, batch_id, episode_id, event)
 
@@ -333,6 +351,62 @@ def _deliver_batch_notice(
         return current
 
     update_chop_batch_notice_state(routine, job, batch_id, _mark_delivered)
+
+
+def batch_progress_count(manifest: Mapping[str, Any]) -> int:
+    """Return launched plus skipped members; a blocked member is not progress."""
+    try:
+        from sase.core.axe_chop_facade import summarize_chop_batch
+
+        summary = summarize_chop_batch(dict(manifest))
+        counts = summary.get("counts") or {}
+        return int(counts.get("launched", 0) or 0) + int(counts.get("skipped", 0) or 0)
+    except Exception:
+        members = manifest.get("members")
+        progress = 0
+        if isinstance(members, list):
+            for item in members:
+                if not isinstance(item, Mapping):
+                    continue
+                if str(item.get("status") or "") in {"launched", "skipped"}:
+                    progress += 1
+        return progress
+
+
+def _resumed_notice_has_progress(
+    manifest: Mapping[str, Any], pending: Mapping[str, Any]
+) -> bool:
+    """Return whether a prepared resume intent may be delivered.
+
+    Intents without a baseline keep today's crash-retry delivery. A blocked
+    member does not count as progress past the baseline.
+    """
+    baseline = pending.get("progress_baseline")
+    if not isinstance(baseline, int) or isinstance(baseline, bool):
+        return True
+    return batch_progress_count(manifest) > baseline
+
+
+def _refresh_resumed_notice_counts(
+    routine: str,
+    job: str,
+    batch_id: str,
+    episode_id: str,
+    manifest: Mapping[str, Any],
+) -> None:
+    summary = summarize_manifest(manifest)
+
+    def _update(state: dict[str, Any]) -> dict[str, Any]:
+        episodes = state.get("episodes")
+        episode = episodes.get(episode_id) if isinstance(episodes, dict) else None
+        events = episode.get("events") if isinstance(episode, dict) else None
+        event = events.get("resumed") if isinstance(events, dict) else None
+        if isinstance(event, dict) and not event.get("delivered"):
+            event["launched"] = summary["launched"]
+            event["remaining"] = summary["remaining"]
+        return state
+
+    update_chop_batch_notice_state(routine, job, batch_id, _update)
 
 
 def summarize_manifest(manifest: Mapping[str, Any]) -> dict[str, int]:

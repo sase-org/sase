@@ -152,3 +152,34 @@ def read_json(path: Path) -> dict[str, Any] | None:
     except (OSError, json.JSONDecodeError):
         return None
     return payload if isinstance(payload, dict) else None
+
+
+def live_coordinator_pid(
+    response_dir: Path,
+    *,
+    request_id: str | None = None,
+    plan_digest: str | None = None,
+) -> int | None:
+    """Return the live coordinator pid from ``started.json``, or ``None``.
+
+    A marker without ``process_identity`` keeps pid-only liveness so
+    coordinators already running across the upgrade stay recognized.
+    """
+    from sase.ace.hooks.processes import is_process_running
+    from sase.core.process_identity import process_identity_matches
+
+    started = read_json(admission_dir(response_dir) / STARTED_FILENAME)
+    if not isinstance(started, dict):
+        return None
+    if request_id is not None and str(started.get("request_id") or "") != request_id:
+        return None
+    if plan_digest is not None and str(started.get("plan_digest") or "") != plan_digest:
+        return None
+    pid = started.get("pid")
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return None
+    if not is_process_running(pid):
+        return None
+    if not process_identity_matches(pid, started.get("process_identity")):
+        return None
+    return pid

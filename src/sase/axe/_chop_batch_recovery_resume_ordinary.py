@@ -12,6 +12,7 @@ from ._chop_batch_recovery_observations import collect_spawn_observations
 from ._chop_batch_recovery_shared import (
     ChopBatchRecoveryResult,
     batch_clan,
+    batch_progress_count,
     deliver_pending_batch_notices,
     emit_batch_notice,
     pending_interruption_episode,
@@ -66,6 +67,7 @@ def recover_ordinary_batch(
             )
         clan = batch_clan(manifest)
         initial_summary = summarize_manifest(manifest)
+        baseline = batch_progress_count(manifest)
         deliver_pending_batch_notices(routine, job, batch_id)
         matched_names = {
             str(item.get("agent_name") or "")
@@ -83,18 +85,37 @@ def recover_ordinary_batch(
             "launched": initial_summary["launched"] + matched_pending,
             "remaining": max(0, initial_summary["remaining"] - matched_pending),
         }
+        held_names = {
+            str(item.get("agent_name") or "")
+            for item in observations
+            if item.get("observation") in {"foreign_conflict", "live_owner"}
+        }
+        open_names = [
+            str(member.get("agent_name") or "")
+            for member in manifest.get("members", [])
+            if isinstance(member, Mapping)
+            and str(member.get("status") or "pending") in {"pending", "dispatching"}
+        ]
+        all_open_held = bool(open_names) and all(
+            name in held_names for name in open_names
+        )
+        paused = str(manifest.get("status") or "") == "paused"
         episode_id = pending_interruption_episode(routine, job, batch_id)
         recovery_evidence = (
             interruption_summary["launched"] > 0
             or matched_pending > 0
-            or str(manifest.get("status") or "") == "paused"
+            or paused
             or any(
                 isinstance(member, Mapping)
                 and str(member.get("status") or "") == "dispatching"
                 for member in manifest.get("members", [])
             )
         )
-        if episode_id is None and recovery_evidence:
+        if (
+            episode_id is None
+            and recovery_evidence
+            and not (all_open_held and not paused)
+        ):
             episode_id = emit_batch_notice(
                 routine=routine,
                 job=job,
@@ -114,6 +135,7 @@ def recover_ordinary_batch(
                 remaining=interruption_summary["remaining"],
                 clan=clan,
                 episode_id=episode_id,
+                progress_baseline=baseline,
             )
         pending_resumed_launches: list[dict[str, Any]] = []
 
@@ -187,7 +209,7 @@ def recover_ordinary_batch(
         refreshed = chop_batch_store.load_chop_batch(routine, job, batch_id)
         summary = summarize_manifest(refreshed)
         cancelled = refreshed.get("status") == "cancelled"
-        if episode_id is not None:
+        if episode_id is not None and batch_progress_count(refreshed) > baseline:
             emit_batch_notice(
                 routine=routine,
                 job=job,
