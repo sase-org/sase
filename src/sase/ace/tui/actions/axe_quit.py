@@ -209,7 +209,31 @@ class AxeQuitMixin:
                 self._do_quit()  # type: ignore[attr-defined]
 
     def _restart_tui(self, *, restart_axe: bool) -> None:
-        """Quit this TUI and ask the command handler to re-exec it."""
+        """Quit this TUI and ask the command handler to re-exec it.
+
+        The open prompt draft is stashed before any restart side effect. A
+        failed stash write cancels the restart with the existing error toast
+        so no text is lost; ``exit_action`` and the stall watchdog are left
+        untouched so the TUI stays fully live.
+        """
+        stash_before_restart = getattr(self, "_stash_prompt_bar_before_restart", None)
+        draft_stashed = False
+        if callable(stash_before_restart):
+            try:
+                stash_outcome = stash_before_restart()
+            except Exception:
+                stash_outcome = None
+            if stash_outcome is None:
+                try:
+                    self.notify(  # type: ignore[attr-defined]
+                        "Failed to stash prompt draft — staying so no text is lost",
+                        severity="error",
+                    )
+                except Exception:
+                    pass
+                return
+            draft_stashed = bool(stash_outcome)
+
         self.exit_action = (
             AceExitAction.RESTART_TUI_AND_AXE
             if restart_axe
@@ -220,13 +244,6 @@ class AxeQuitMixin:
         if callable(stop_watchdog):
             stop_watchdog()
 
-        draft_stashed = False
-        stash_before_restart = getattr(self, "_stash_prompt_bar_before_restart", None)
-        if callable(stash_before_restart):
-            try:
-                draft_stashed = bool(stash_before_restart())
-            except Exception:
-                draft_stashed = False
         # The restart stash already ran with source="restart": mark the
         # quit-draft attempt done so _request_controlled_exit below does not
         # stash the same draft a second time with source="quit".

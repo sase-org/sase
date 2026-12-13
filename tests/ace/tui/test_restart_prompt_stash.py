@@ -129,5 +129,5 @@ def test_stash_prompt_bar_before_restart_swallows_write_failure(
 
     monkeypatch.setattr("sase.core.prompt_stash_facade.append_prompt_stash", _boom)
 
-    assert app._stash_prompt_bar_before_restart() is False
+    assert app._stash_prompt_bar_before_restart() is None
     assert not stash_path.exists()

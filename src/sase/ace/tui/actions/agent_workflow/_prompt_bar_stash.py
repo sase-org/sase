@@ -58,9 +58,13 @@ class PromptBarStashMixin(PromptBarStashRestoreMixin):
             return None
         return True
 
-    def _stash_prompt_bar_before_restart(self) -> bool:
-        """Synchronously stash the mounted agent prompt before a TUI restart."""
-        return self._stash_prompt_bar_before_exit(source=_RESTART_STASH_SOURCE) is True
+    def _stash_prompt_bar_before_restart(self) -> bool | None:
+        """Synchronously stash the mounted agent prompt before a TUI restart.
+
+        Returns ``None`` when a draft existed but the stash write failed, so
+        the restart path can cancel instead of dropping the draft.
+        """
+        return self._stash_prompt_bar_before_exit(source=_RESTART_STASH_SOURCE)
 
     def on_prompt_input_bar_stashed(self, event: object) -> None:
         """Optimistically stage a stash and persist it in a tracked worker."""

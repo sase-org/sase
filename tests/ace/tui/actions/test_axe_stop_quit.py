@@ -481,17 +481,23 @@ def test_restart_tui_does_not_kill_tasks() -> None:
 
 
 class _RestartStashApp(_StopQuitApp):
-    def __init__(self, *, stash_raises: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        stash_raises: bool = False,
+        stash_result: bool | None = True,
+    ) -> None:
         super().__init__()
         self._stash_raises = stash_raises
+        self._stash_result = stash_result
         self.stash_calls = 0
 
-    def _stash_prompt_bar_before_restart(self) -> bool:
+    def _stash_prompt_bar_before_restart(self) -> bool | None:
         self.stash_calls += 1
         self.order.append("stash")
         if self._stash_raises:
             raise RuntimeError("stash failed")
-        return True
+        return self._stash_result
 
 
 def test_restart_tui_stashes_prompt_before_quit() -> None:
@@ -502,23 +508,42 @@ def test_restart_tui_stashes_prompt_before_quit() -> None:
     assert app.stash_calls == 1
     assert app.exit_action == AceExitAction.RESTART_TUI
     assert app.did_quit is True
-    assert app.order == ["watchdog", "stash", "quit"]
+    assert app.order == ["stash", "watchdog", "quit"]
     assert app.notifications == [
         ("Prompt draft stashed; press @ to restore after restart", None)
     ]
 
 
-def test_restart_tui_still_quits_when_restart_stash_raises() -> None:
+def test_restart_tui_cancels_when_restart_stash_raises() -> None:
     app = _RestartStashApp(stash_raises=True)
 
     app._restart_tui(restart_axe=False)
 
     assert app.stash_calls == 1
-    assert app.exit_action == AceExitAction.RESTART_TUI
+    assert app.exit_action == AceExitAction.QUIT
     assert app.kill_task_calls == 0
-    assert app.did_quit is True
-    assert app.order == ["watchdog", "stash", "quit"]
-    assert app.notifications == []
+    assert app.stall_watchdog_stops == 0
+    assert app.did_quit is False
+    assert app.order == ["stash"]
+    assert app.notifications == [
+        ("Failed to stash prompt draft — staying so no text is lost", "error")
+    ]
+
+
+def test_restart_tui_cancels_when_restart_stash_returns_none() -> None:
+    app = _RestartStashApp(stash_result=None)
+
+    app._restart_tui(restart_axe=False)
+
+    assert app.stash_calls == 1
+    assert app.exit_action == AceExitAction.QUIT
+    assert app.kill_task_calls == 0
+    assert app.stall_watchdog_stops == 0
+    assert app.did_quit is False
+    assert app.order == ["stash"]
+    assert app.notifications == [
+        ("Failed to stash prompt draft — staying so no text is lost", "error")
+    ]
 
 
 @pytest.mark.asyncio
