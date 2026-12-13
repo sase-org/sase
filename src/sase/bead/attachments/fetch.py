@@ -64,10 +64,15 @@ def format_attachment_size(size_bytes: int | None) -> str:
 
 @dataclass
 class _FetchContext:
-    """One command's shared fetch inputs: stores, outbox, cap, and mode."""
+    """One command's shared fetch inputs: stores, outbox, cap, and mode.
+
+    ``project_key_error`` is set when the project key matched no registered
+    project, so the git stores were never looked up.
+    """
 
     mode: FetchMode = "never"
     project_key: str | None = None
+    project_key_error: str | None = None
     store: Any | None = None
     stores: list[Any] = field(default_factory=list)
     outbox: dict[str, Any] = field(default_factory=dict)
@@ -116,8 +121,11 @@ def _build_fetch_context(*, mode: FetchMode = "never") -> _FetchContext:
     Never raises: a missing store or unreadable outbox degrades to local
     observation instead of failing the read.
     """
+    from sase.bead.attachments.upload.errors import AttachmentProjectKeyError
+
     cap = _get_auto_fetch_cap()
     project_key: str | None = None
+    project_key_error: str | None = None
     store: Any | None = None
     stores: list[Any] = []
     outbox: dict[str, Any] = {}
@@ -128,10 +136,14 @@ def _build_fetch_context(*, mode: FetchMode = "never") -> _FetchContext:
         )
 
         project_key = resolve_project_key(None)
+    except AttachmentProjectKeyError as exc:
+        project_key_error = str(exc)
     except Exception as exc:
         log.debug("attachment fetch project resolution skipped: %s", exc)
         project_key = None
-    if project_key:
+    if project_key or project_key_error:
+        # The large tier is config-addressed, so it stays reachable even when
+        # the key cannot name the git stores.
         try:
             stores = list(discover_stores(None).values())
             store = stores[0] if stores else None
@@ -139,6 +151,7 @@ def _build_fetch_context(*, mode: FetchMode = "never") -> _FetchContext:
             log.debug("attachment shared-store discovery skipped: %s", exc)
             store = None
             stores = []
+    if project_key:
         try:
             from sase.bead.attachments.outbox import read_outbox
 
@@ -160,6 +173,7 @@ def _build_fetch_context(*, mode: FetchMode = "never") -> _FetchContext:
     return _FetchContext(
         mode=mode,
         project_key=project_key,
+        project_key_error=project_key_error,
         store=store,
         stores=stores,
         outbox=outbox,
@@ -217,10 +231,11 @@ def _ensure_discovered(context: _FetchContext | None) -> None:
 
     No-op unless ``discover`` is true, so contexts built by tests or by the
     ``context is None`` fallback never replace an injected ``store``. Clears
-    the flag first, then copies ``project_key``, ``store``, and ``outbox``
-    from today's eager discovery body. Leaves ``mode``, ``cap_bytes``,
-    ``failed``, ``corrupt``, and ``no_access`` alone. Never raises: a
-    discovery failure leaves ``store`` as ``None``, matching the eager path.
+    the flag first, then copies ``project_key``, ``project_key_error``,
+    ``store``, and ``outbox`` from today's eager discovery body. Leaves
+    ``mode``, ``cap_bytes``, ``failed``, ``corrupt``, and ``no_access``
+    alone. Never raises: a discovery failure leaves ``store`` as ``None``,
+    matching the eager path.
     """
     if context is None or not context.discover:
         return
@@ -231,6 +246,7 @@ def _ensure_discovered(context: _FetchContext | None) -> None:
         log.debug("attachment shared-store lazy discovery skipped: %s", exc)
         return
     context.project_key = discovered.project_key
+    context.project_key_error = discovered.project_key_error
     context.store = discovered.store
     context.stores = discovered.stores
     context.outbox = discovered.outbox
@@ -555,6 +571,16 @@ def resolve_badge_origin(
     return "this machine"
 
 
+def fetch_project_key_error(context: _FetchContext | None = None) -> str | None:
+    """Return why the shared git stores could not be looked up, if known.
+
+    ``None`` when the project key was usable, so an unavailable object then
+    really is missing from the stores this machine can reach.
+    """
+    context = context if context is not None else _current.get()
+    return None if context is None else context.project_key_error
+
+
 def resolve_badge_repo(
     sha256: str,
     context: _FetchContext | None = None,
@@ -618,6 +644,7 @@ __all__ = [
     "_current_fetch_context",
     "_ensure_fetched",
     "fetch_context",
+    "fetch_project_key_error",
     "format_attachment_size",
     "_get_auto_fetch_cap",
     "local_object_verified",

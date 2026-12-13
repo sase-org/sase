@@ -28,6 +28,7 @@ from sase.bead.attachments.tombstones import (
     tombstone_bytes,
     write_local_tombstone,
 )
+from sase.bead.cli_attachment_project import attachment_project_key_or_exit
 from sase.bead.cli_common import get_read_view, resolve_bead_operation_context
 
 
@@ -89,6 +90,9 @@ def handle_bead_attachment_purge(args: argparse.Namespace) -> None:
             sys.exit(1)
         digest = attachment.sha256
         inventory = collect_inventory(view)
+    # Purge promises removal everywhere, so it needs a key that can name the
+    # shared stores before it touches anything.
+    project_key = attachment_project_key_or_exit(bead_context)
     references = inventory.references_for_digest(digest)
     print(
         f"Purging {strip_display_name(name)} (sha256:{digest[:12]}…) "
@@ -146,9 +150,6 @@ def handle_bead_attachment_purge(args: argparse.Namespace) -> None:
         print(f"Error: local purge tombstone failed: {exc}", file=sys.stderr)
         sys.exit(1)
     try:
-        from sase.bead.attachments.upload import resolve_project_key
-
-        project_key = resolve_project_key(bead_context)
         if project_key:
             from sase.bead.attachments.outbox import remove_outbox_digests
 
@@ -200,21 +201,17 @@ def handle_bead_attachment_purge(args: argparse.Namespace) -> None:
 def handle_bead_attachment_prune(args: argparse.Namespace) -> None:
     """Evict store-confirmed cached objects to fit the cache budget."""
     assume_yes = bool(getattr(args, "yes", False))
-    from sase.bead.attachments.upload import discover_stores, resolve_project_key
-
+    from sase.bead.attachments.upload import discover_stores
     from sase.bead.config import get_attachment_local_cache_max_bytes
 
     budget = get_attachment_local_cache_max_bytes()
+    project_key = attachment_project_key_or_exit()
     try:
         stores = discover_stores(None)
     except Exception:
         stores = {}
     with get_read_view() as view:
         inventory = collect_inventory(view)
-    try:
-        project_key = resolve_project_key(None)
-    except Exception:
-        project_key = None
     if not stores:
         print(
             "No attachment shared store on this machine; every cached object "

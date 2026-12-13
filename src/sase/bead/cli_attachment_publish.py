@@ -21,6 +21,7 @@ from typing import Any
 from sase.bead.attachment_presentation import strip_display_name
 from sase.bead.attachments.fetch import format_attachment_size
 from sase.bead.attachments.lifecycle import roster_for_issue
+from sase.bead.cli_attachment_project import attachment_project_key_or_exit
 from sase.bead.cli_common import (
     get_project,
     get_read_view,
@@ -260,6 +261,7 @@ def handle_bead_attachment_publish(args: argparse.Namespace) -> None:
             file=sys.stderr,
         )
         sys.exit(1)
+    attachment_project_key_or_exit(bead_context)
     object_path = _ensure_local_bytes(digest, bead_context)
     if object_path is None:
         print(
@@ -369,6 +371,9 @@ def handle_bead_attachment_unpublish(args: argparse.Namespace) -> None:
         effective = attachment.effective_visibility()
         origin = getattr(attachment, "origin", None)
         note_text = str(getattr(note, "text", "") or "")
+    # Without a usable key the public copy could not be withdrawn, so refuse
+    # before narrowing the descriptor.
+    project_key = attachment_project_key_or_exit(bead_context)
     object_path = _ensure_local_bytes(digest, bead_context)
     if object_path is None:
         print(
@@ -454,14 +459,8 @@ def handle_bead_attachment_unpublish(args: argparse.Namespace) -> None:
         "Caveat: forks, clones, caches, and GitHub's retention of unreachable "
         "objects persist, so rotate any embedded credential first."
     )
-    try:
-        from sase.bead.attachments.upload import resolve_project_key
-
-        project_key = resolve_project_key(bead_context)
-    except Exception:
-        project_key = None
     remote_hint = (
-        f"<{project_key or 'project'}--attachments-remote>"
+        f"<{_project_label(project_key)}--attachments-remote>"
         if project_key
         else "<attachments-remote>"
     )
@@ -474,6 +473,16 @@ def handle_bead_attachment_unpublish(args: argparse.Namespace) -> None:
         f"files/objects/sha256/{digest[:2]}/{digest} --invert-paths --force\n"
         "  git -C /tmp/attachments-scrub push --force --all"
     )
+
+
+def _project_label(project_key: str) -> str:
+    """Return the project's display name, never its storage key when named."""
+    try:
+        from sase.project_display_names import project_display_name_for
+
+        return project_display_name_for(project_key)
+    except Exception:
+        return project_key
 
 
 def _store_has(store: Any, digest: str) -> bool:

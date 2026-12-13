@@ -246,6 +246,7 @@ def _handle_bead_attachment_path(args: argparse.Namespace) -> None:
         if state != "cached":
             from sase.bead.attachment_presentation import dispatch_fetch_hint
             from sase.bead.attachments.fetch import (
+                fetch_project_key_error,
                 resolve_badge_origin,
                 resolve_badge_repo,
             )
@@ -271,6 +272,9 @@ def _handle_bead_attachment_path(args: argparse.Namespace) -> None:
                 f"{detail} (no local object for sha256:{attachment.sha256[:12]}).",
                 file=sys.stderr,
             )
+            key_error = fetch_project_key_error()
+            if key_error is not None:
+                print(f"Error: {key_error}.", file=sys.stderr)
             sys.exit(1)
         view_path = attachment_view_path(attachment.sha256, attachment.name)
     if view_path is None:
@@ -379,6 +383,7 @@ def _handle_bead_attachment_open(args: argparse.Namespace) -> None:
                 state = "cached"
         if state != "cached":
             from sase.bead.attachments.fetch import (
+                fetch_project_key_error,
                 resolve_badge_origin,
                 resolve_badge_repo,
             )
@@ -399,6 +404,9 @@ def _handle_bead_attachment_open(args: argparse.Namespace) -> None:
                 f"{detail} (no local object for sha256:{attachment.sha256[:12]}).",
                 file=sys.stderr,
             )
+            key_error = fetch_project_key_error()
+            if key_error is not None:
+                print(f"Error: {key_error}.", file=sys.stderr)
             sys.exit(1)
     try:
         from sase.bead.attachment_resolve import viewable_media_specs
@@ -451,11 +459,8 @@ def _handle_bead_attachment_push(args: argparse.Namespace) -> None:
     notes.
     """
     from sase.bead.attachments.background import drain_project_outbox
-    from sase.bead.attachments.upload import (
-        discover_stores,
-        promote_local_only,
-        resolve_project_key,
-    )
+    from sase.bead.attachments.upload import discover_stores, promote_local_only
+    from sase.bead.cli_attachment_project import attachment_project_key_or_exit
 
     scope_id = getattr(args, "id", None)
     bead_context = None
@@ -472,9 +477,9 @@ def _handle_bead_attachment_push(args: argparse.Namespace) -> None:
                 sys.exit(1)
         roster = roster_for_issue(issue)
         only_digests = {record.sha256 for record in roster.values()}
-        project_key = resolve_project_key(bead_context)
+        project_key = attachment_project_key_or_exit(bead_context)
     else:
-        project_key = resolve_project_key(None)
+        project_key = attachment_project_key_or_exit(None)
     if project_key is None:
         print(
             "Error: cannot determine the project for attachment push.", file=sys.stderr

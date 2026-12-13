@@ -17,7 +17,6 @@ from sase.bead.attachments.upload.discovery import (
     discover_shared_store_with_meta,
     discover_stores,
     hidden_clone_path,
-    resolve_project_key,
 )
 from sase.bead.attachments.upload.echo import (
     rewrite_echo_for_local,
@@ -25,6 +24,7 @@ from sase.bead.attachments.upload.echo import (
     rewrite_echo_for_upload,
 )
 from sase.bead.attachments.upload.errors import (
+    AttachmentProjectKeyError,
     AttachmentStoreMissingError,
     AttachmentTooLargeError,
 )
@@ -34,6 +34,7 @@ from sase.bead.attachments.upload.placement import (
     prepare_placement,
     split_wires_by_tier,
 )
+from sase.bead.attachments.upload.project_key import resolve_project_key
 from sase.bead.attachments.upload.protocol import (
     drain_before_upload,
     post_write_queue,
@@ -50,6 +51,7 @@ from sase.bead.attachments.upload.transfer import (
 )
 
 __all__ = [
+    "AttachmentProjectKeyError",
     "AttachmentStoreMissingError",
     "AttachmentTooLargeError",
     "clone_has_remote",

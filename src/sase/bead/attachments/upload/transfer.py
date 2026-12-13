@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
+from types import SimpleNamespace
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -128,13 +129,15 @@ def _store_for_pending_item(item: dict[str, Any]) -> Any | None:
             return None
     if store_name == "public":
         repo = str(item.get("store_repo") or "")
+        project_key = str(item.get("project_key") or "")
         if not repo:
             try:
-                return upload.discover_public_store(None)
+                return upload.discover_public_store(
+                    SimpleNamespace(project_key=project_key)
+                )
             except Exception:
                 return None
         label = str(item.get("store_label") or "")
-        project_key = str(item.get("project_key") or "")
         try:
             from sase.bead.attachments.git_store import GitAttachmentStore
 

@@ -215,6 +215,16 @@ the shared store denied the fetch (no grant on that machine),
 behind a tombstone, and `‼ digest mismatch` means the cached bytes failed verification
 and were quarantined.
 
+Shared stores and the upload outbox belong to the registered project, so every checkout
+of a project uses the same ones. In a checkout whose project is not registered on this
+machine, commands report
+`attachment project key '<key>' does not name a registered project` instead of a missing
+store. New attachments then stay local with that message as a hint, or the write is
+refused when `bead.attachments.require_upload` is set. `path` and `open` name the key
+when the bytes are not cached, and `push`, `publish`, `unpublish`, `purge`, and `prune`
+exit 1 without changing anything. `sase bead doctor` and `sase doctor` report the same
+message. Register the project with `sase project add`, then retry.
+
 ### Mixed-fleet upgrades
 
 Attachment manifests ride on optional event fields, so old readers ignore them: upgrade

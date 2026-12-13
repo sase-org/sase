@@ -39,6 +39,7 @@ class _AttachmentHealthReport:
     healthy: bool = True
     has_attachments: bool = False
     errors: list[str] = field(default_factory=list)
+    project_key_error: str | None = None
     mismatches: list[str] = field(default_factory=list)
     dangling: list[str] = field(default_factory=list)
     corrupt: list[str] = field(default_factory=list)
@@ -374,6 +375,7 @@ def inspect_attachment_health() -> _AttachmentHealthReport:
         report.healthy = False
     try:
         from sase.bead.attachments.upload import (
+            AttachmentProjectKeyError,
             discover_stores,
             resolve_project_key,
         )
@@ -384,6 +386,11 @@ def inspect_attachment_health() -> _AttachmentHealthReport:
         stores = {}
     try:
         project_key = resolve_project_key(None)
+    except AttachmentProjectKeyError as exc:
+        project_key = None
+        if inventory.references:
+            report.project_key_error = str(exc)
+            report.healthy = False
     except Exception:
         project_key = None
     outbox: set[str] = set()
@@ -437,6 +444,9 @@ def inspect_attachment_health() -> _AttachmentHealthReport:
                 remote = False
         if digest in outbox:
             continue
+        if report.project_key_error is not None and not remote:
+            # The git stores were never searched, so their copies are unknown.
+            continue
         if not local_present and not remote:
             report.dangling.append(digest)
             report.healthy = False
@@ -482,6 +492,7 @@ def render_attachment_health_messages(report: _AttachmentHealthReport) -> list[s
         and not report.local_only
         and not report.rescan_hits
         and not report.store_growth
+        and report.project_key_error is None
     ):
         return []
     summary = (
@@ -497,6 +508,8 @@ def render_attachment_health_messages(report: _AttachmentHealthReport) -> list[s
         base.extend(f"  {line}" for line in report.store_growth)
         return base
     messages = [summary + f" (repair with: {_REPAIR_HINT})"]
+    if report.project_key_error is not None:
+        messages.append(f"  shared stores not checked: {report.project_key_error}")
     for line in report.mismatches:
         messages.append(f"  token/manifest mismatch: {line}")
     for digest in report.dangling:

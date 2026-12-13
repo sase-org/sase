@@ -6,6 +6,7 @@ import sys
 from typing import Any
 
 from sase.bead.attachments.upload.errors import (
+    AttachmentProjectKeyError,
     AttachmentStoreMissingError,
     AttachmentTooLargeError,
 )
@@ -177,7 +178,8 @@ def prepare_placement(
 
     Returns ``(placement, stores, project_key)`` where *stores* maps every
     reachable tier name to its store. Prints ``Error:`` and exits 1 when an
-    oversize or missing-store refusal must leave the store unchanged.
+    oversize, missing-store, or unusable-project-key refusal must leave the
+    store unchanged.
     """
     from sase.bead.attachments import upload
     from sase.bead.config import (
@@ -197,7 +199,11 @@ def prepare_placement(
             local_only=local_only,
             require_upload=require_upload,
         )
-    except (AttachmentTooLargeError, AttachmentStoreMissingError) as exc:
+    except (
+        AttachmentProjectKeyError,
+        AttachmentTooLargeError,
+        AttachmentStoreMissingError,
+    ) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         sys.exit(1)
     return (placement, stores, project_key)

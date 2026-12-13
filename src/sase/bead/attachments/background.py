@@ -20,6 +20,7 @@ import logging
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -127,14 +128,15 @@ def launch_background_drain(project_key: str) -> int | None:
 def _discover_stores_for_drain(project_key: str) -> list[Any]:
     """Return every reachable shared store for *project_key*, public first.
 
-    Discovery resolves from the inherited cwd (the worker starts in the
-    project that queued the uploads); *project_key* names the outbox.
+    Discovery resolves from *project_key*, the outbox's own project, never
+    from the inherited cwd: queued private bytes must not reach the stores of
+    whichever project the worker happens to start in.
     """
     stores: list[Any] = []
     try:
         from sase.bead.attachments.upload import discover_stores
 
-        discovered = discover_stores(None)
+        discovered = discover_stores(SimpleNamespace(project_key=project_key))
         for key in ("public", "git", "large"):
             store = discovered.get(key)
             if store is not None:

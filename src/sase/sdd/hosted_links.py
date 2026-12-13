@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 import os
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 from sase._git_remote import github_blob_url, github_commit_url, github_raw_url
@@ -369,7 +370,7 @@ class HostedLinkResolver:
         from sase.agents_sync.links import hosted_provider
 
         try:
-            from sase.bead.attachments.upload.discovery import (
+            from sase.bead.attachments.upload import (
                 hidden_clone_path,
                 resolve_project_key,
             )
@@ -379,7 +380,11 @@ class HostedLinkResolver:
         except Exception:
             return None
         try:
-            project_key = resolve_project_key(None)
+            # Link to the rendered project's own sidecar, not the one that
+            # belongs to the process directory.
+            project_key = resolve_project_key(
+                SimpleNamespace(project_key=self._project), cwd=self._primary_root
+            )
             if not project_key:
                 return None
             clone = hidden_clone_path(project_key, ATTACHMENTS_SIDECAR_ROLE)

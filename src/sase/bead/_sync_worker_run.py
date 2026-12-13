@@ -9,6 +9,7 @@ import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from sase.bead._sync_worker_common import (
@@ -458,17 +459,18 @@ def _drain_attachment_outbox_best_effort(repo_root: Path) -> None:
     """
     try:
         from sase.bead.attachments.outbox import drain_outbox
-        from sase.bead.attachments.upload import discover_stores
-        from sase.bead.project_name import infer_project_name_from_cwd
+        from sase.bead.attachments.upload import discover_stores, resolve_project_key
 
         try:
-            project_key = infer_project_name_from_cwd(str(repo_root))
+            project_key = resolve_project_key(cwd=repo_root)
         except Exception:
             project_key = None
         if not project_key:
             return
         try:
-            stores = discover_stores(None)
+            # The stores must belong to the outbox's project, which the process
+            # directory may not.
+            stores = discover_stores(SimpleNamespace(project_key=project_key))
         except Exception:
             return
         for key in ("public", "git", "large"):

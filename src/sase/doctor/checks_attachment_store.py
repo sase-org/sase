@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 from sase.diagnostics import CheckSpec, DiagnosticCheck
@@ -52,6 +53,12 @@ def _warn(summary: str, *details: str) -> DiagnosticCheck:
 
 
 def _resolve_project_key(context: DoctorContext) -> str | None:
+    """Return the canonical key for the selected project or checkout.
+
+    Raises ``AttachmentProjectKeyError`` when that names no registered
+    project, which is not the same finding as a project without a store.
+    """
+    from sase.bead.attachments.upload import resolve_project_key
     from sase.doctor.checks_project import resolve_current_project_record
 
     try:
@@ -59,15 +66,8 @@ def _resolve_project_key(context: DoctorContext) -> str | None:
     except Exception:
         return None
     name = resolution.project_name or context.project
-    if not isinstance(name, str) or not name.strip():
-        return None
-    try:
-        from sase.core.paths import validate_sase_project_name
-
-        validate_sase_project_name(name.strip())
-    except Exception:
-        return None
-    return name.strip()
+    selected = name.strip() if isinstance(name, str) else None
+    return resolve_project_key(SimpleNamespace(project_key=selected), cwd=context.cwd)
 
 
 def _clone_for_key(project_key: str, role: str | None = None) -> object | None:
@@ -187,10 +187,19 @@ def _large_store_result(project_key: str) -> DiagnosticCheck | None:
 
 def _check_attachment_store(context: DoctorContext) -> DiagnosticCheck:
     """Warn about an unreachable store or a backed-up upload outbox."""
-    git_result = _check_git_store_and_outbox(context)
-    project_key = _resolve_project_key(context)
+    from sase.bead.attachments.upload import AttachmentProjectKeyError
+
+    try:
+        project_key = _resolve_project_key(context)
+    except AttachmentProjectKeyError as exc:
+        return _warn(
+            str(exc),
+            "no shared store or upload outbox could be looked up; "
+            "attachments stay on this machine.",
+        )
     if project_key is None:
-        return git_result
+        return _skip("no current project; attachment store check needs one")
+    git_result = _check_git_store_and_outbox(project_key)
     large = _large_store_result(project_key)
     if large is None:
         return git_result
@@ -312,16 +321,13 @@ def _store_growth_details() -> list[str]:
         return []
 
 
-def _check_git_store_and_outbox(context: DoctorContext) -> DiagnosticCheck:
+def _check_git_store_and_outbox(project_key: str) -> DiagnosticCheck:
     """Warn about an unreachable store or a backed-up upload outbox."""
     from sase.sdd._store_types import (
         ATTACHMENTS_PRIVATE_SIDECAR_ROLE,
         ATTACHMENTS_SIDECAR_ROLE,
     )
 
-    project_key = _resolve_project_key(context)
-    if project_key is None:
-        return _skip("no current project; attachment store check needs one")
     public_clone = _clone_for_key(project_key, ATTACHMENTS_SIDECAR_ROLE)
     clone = _clone_for_key(project_key, ATTACHMENTS_PRIVATE_SIDECAR_ROLE)
     if clone is None and public_clone is None:

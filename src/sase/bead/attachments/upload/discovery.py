@@ -1,4 +1,4 @@
-"""Project-key and shared-store discovery for attachment uploads."""
+"""Shared-store discovery for attachment uploads."""
 
 from __future__ import annotations
 
@@ -7,50 +7,14 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from sase.bead.attachments.upload.errors import AttachmentProjectKeyError
+
 # Public helpers from sibling modules resolve through the ``upload`` facade
 # at call time, so monkeypatching ``sase.bead.attachments.upload.<name>``
 # keeps working after the split.
 
 _PUBLIC_MATERIALIZATION_ATTEMPTED: set[str] = set()
 _PUBLIC_MATERIALIZATION_LOCK = threading.Lock()
-
-
-def resolve_project_key(bead_context: Any | None = None) -> str | None:
-    """Return the project key for outbox/store paths, if determinable."""
-    key = getattr(bead_context, "project_key", None)
-    if isinstance(key, str) and key:
-        return key
-    marker_key = _project_key_from_checkout_marker()
-    if marker_key:
-        return marker_key
-    try:
-        from sase.bead.project_name import infer_project_name_from_cwd
-    except Exception:
-        return None
-    try:
-        return infer_project_name_from_cwd()
-    except Exception:
-        return None
-
-
-def _project_key_from_checkout_marker() -> str | None:
-    """Return the managed-checkout marker key for the cwd, if present."""
-    try:
-        from sase.workspace_provider.marker import read_marker
-    except Exception:
-        return None
-    try:
-        current = Path.cwd().resolve()
-    except OSError:
-        return None
-    for candidate in (current, *current.parents):
-        try:
-            marker = read_marker(str(candidate))
-        except Exception:
-            continue
-        if marker is not None and marker.project_key:
-            return marker.project_key
-    return None
 
 
 def _default_role() -> str:
@@ -70,7 +34,11 @@ def _public_role() -> str:
 
 
 def hidden_clone_path(project_key: str, role: str | None = None) -> Path | None:
-    """Return the hidden clone path for *project_key* and *role*."""
+    """Return the hidden clone path for *project_key* and *role*.
+
+    Raises :class:`AttachmentProjectKeyError` when *project_key* cannot name a
+    clone, so a raw ``owner/repo`` key never reads as a missing store.
+    """
     try:
         from sase._linked_repo_paths import hidden_sidecar_clone_dir
         from sase.sdd._store_types import ATTACHMENTS_PRIVATE_SIDECAR_ROLE
@@ -79,7 +47,9 @@ def hidden_clone_path(project_key: str, role: str | None = None) -> Path | None:
     resolved_role = role or ATTACHMENTS_PRIVATE_SIDECAR_ROLE
     try:
         return Path(hidden_sidecar_clone_dir(project_key, resolved_role))
-    except (ValueError, OSError):
+    except ValueError as exc:
+        raise AttachmentProjectKeyError(project_key) from exc
+    except OSError:
         return None
 
 
@@ -212,7 +182,8 @@ def discover_shared_store(bead_context: Any | None = None) -> Any | None:
     """Return a ``GitAttachmentStore`` when the hidden clone has a remote.
 
     Returns None when there is no clone, it is not a bare repo, or it has no
-    remote. Never raises for a missing store.
+    remote. Never raises for a missing store; a project key that matches no
+    registered project raises :class:`AttachmentProjectKeyError`.
     """
     from sase.bead.attachments import upload
 
@@ -242,7 +213,10 @@ def discover_shared_store(bead_context: Any | None = None) -> Any | None:
 def discover_shared_store_with_meta(
     bead_context: Any | None = None,
 ) -> tuple[Any | None, str | None, str | None]:
-    """Return ``(store, repo_path, project_key)``; Nones when no store."""
+    """Return ``(store, repo_path, project_key)``; Nones when no store.
+
+    Raises :class:`AttachmentProjectKeyError` like :func:`discover_shared_store`.
+    """
     from sase.bead.attachments import upload
 
     project_key = upload.resolve_project_key(bead_context)
@@ -289,6 +263,10 @@ def _ensure_public_clone(project_key: str) -> None:
             return
         if clone.is_dir() and (clone / "HEAD").is_file():
             return
+        # The remote comes from the current checkout's config, so it may only
+        # fill that checkout's own project slot.
+        if upload.resolve_project_key(None) != project_key:
+            return
         remote = _configured_remote_for_role(_public_role())
         if not remote:
             return
@@ -315,7 +293,10 @@ def _ensure_public_clone(project_key: str) -> None:
 
 
 def discover_public_store(bead_context: Any | None = None) -> Any | None:
-    """Return the public ``GitAttachmentStore``, materializing it when wanted."""
+    """Return the public ``GitAttachmentStore``, materializing it when wanted.
+
+    Raises :class:`AttachmentProjectKeyError` like :func:`discover_shared_store`.
+    """
     from sase.bead.attachments import upload
 
     project_key = upload.resolve_project_key(bead_context)
@@ -382,7 +363,12 @@ def discover_large_store(bead_context: Any | None = None) -> Any | None:
 
 
 def discover_stores(bead_context: Any | None = None) -> dict[str, Any]:
-    """Return every reachable shared store by tier name, public first."""
+    """Return every reachable shared store by tier name, public first.
+
+    Best effort: a project key that matches no registered project hides the
+    git tiers instead of raising. Callers that report a missing store call
+    ``resolve_project_key`` first to tell the two apart.
+    """
     from sase.bead.attachments import upload
 
     stores: dict[str, Any] = {}
@@ -416,5 +402,4 @@ __all__ = [
     "discover_shared_store_with_meta",
     "discover_stores",
     "hidden_clone_path",
-    "resolve_project_key",
 ]

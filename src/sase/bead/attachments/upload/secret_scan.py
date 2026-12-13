@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from types import SimpleNamespace
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -95,8 +96,7 @@ def _reset_store_ref(store: Any) -> None:
 
 
 def _copy_to_private_store(project_key: str, entry: Any, store: Any) -> None:
-    """Copy rejected public bytes to the private store directly."""
-    _ = project_key
+    """Copy rejected public bytes to *project_key*'s private store directly."""
     try:
         from sase.bead.attachments.store import LocalAttachmentStore
         from sase.bead.attachments.upload import discover_shared_store
@@ -105,7 +105,7 @@ def _copy_to_private_store(project_key: str, entry: Any, store: Any) -> None:
         size = int(getattr(entry, "size_bytes", 0) or 0)
         if not digest:
             return
-        private = discover_shared_store(None)
+        private = discover_shared_store(SimpleNamespace(project_key=project_key))
         if private is None:
             return
         local = LocalAttachmentStore()

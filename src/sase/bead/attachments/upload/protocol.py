@@ -7,7 +7,10 @@ import sys
 import time
 from typing import Any
 
-from sase.bead.attachments.upload.errors import AttachmentTooLargeError
+from sase.bead.attachments.upload.errors import (
+    AttachmentProjectKeyError,
+    AttachmentTooLargeError,
+)
 
 log = logging.getLogger(__name__)
 
@@ -30,7 +33,10 @@ def pre_write_upload(
     no-store rows are rewritten in place; ``require_upload`` successes
     upload now (synchronously, even above the background threshold) and
     are rewritten with the destination. Exits non-zero before any bead
-    write on oversize or missing-store refusal.
+    write on oversize or missing-store refusal. A project key that matches
+    no registered project can name neither a store nor an outbox, so its
+    bytes stay local with a hint naming the key, or the write is refused
+    when uploads are required.
     """
     from sase.bead.attachments import upload
     from sase.bead.config import (
@@ -41,16 +47,26 @@ def pre_write_upload(
 
     if not wires:
         return ("skip", {}, None, False)
+    try:
+        project_key = upload.resolve_project_key(bead_context)
+    except AttachmentProjectKeyError as exc:
+        require_upload = get_attachment_require_upload()
+        if require_upload and not local_only:
+            print(f"Error: {exc}; attachment bytes cannot upload.", file=sys.stderr)
+            sys.exit(1)
+        upload.rewrite_echo_for_local(echo_rows)
+        if not local_only:
+            echo_rows.append(f"hint: {exc}")
+        placement = "local_only" if local_only else "no_store"
+        return (placement, {}, None, require_upload)
     upload.drain_before_upload(bead_context)
     if local_only:
         upload.rewrite_echo_for_local(echo_rows)
         stores = upload.discover_stores(bead_context)
-        project_key = upload.resolve_project_key(bead_context)
         return ("local_only", stores, project_key, get_attachment_require_upload())
     public_wires = [w for w in wires if str(w.get("visibility") or "") == "public"]
     private_wires = [w for w in wires if str(w.get("visibility") or "") != "public"]
     stores = upload.discover_stores(bead_context)
-    project_key = upload.resolve_project_key(bead_context)
     require_upload = get_attachment_require_upload()
     git_max = get_attachment_git_max_bytes()
     try:
