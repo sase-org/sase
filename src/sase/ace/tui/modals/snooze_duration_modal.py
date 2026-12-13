@@ -33,7 +33,7 @@ def _tomorrow_morning(now: datetime | None = None) -> datetime:
 def _parse_snooze_custom(raw: str) -> timedelta:
     seconds = parse_duration(raw)
     if seconds is None or seconds <= 0:
-        raise ValueError("Invalid duration - try '30m', '2h', '1h30m'.")
+        raise ValueError("Invalid duration - try '30m', '2h', '1d12h'.")
     return timedelta(seconds=seconds)
 
 
@@ -76,7 +76,7 @@ class SnoozeDurationModal(DurationChoiceModal[timedelta | datetime, None]):
                 ),
             ],
             parse_custom=_parse_snooze_custom,
-            custom_placeholder="e.g., 30m, 2h, 1h30m",
+            custom_placeholder="e.g., 30m, 2h, 1d12h",
             id_prefix="snooze",
             cancel_result=None,
         )

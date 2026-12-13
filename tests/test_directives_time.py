@@ -37,6 +37,13 @@ def test_wait_time_seconds_duration() -> None:
     assert directives.wait_duration == 90.0
 
 
+def test_wait_time_day_duration() -> None:
+    """%wait(time=2d) sets wait_duration=172800.0."""
+    prompt = "%wait(time=2d)\nDo work"
+    _, directives = extract_prompt_directives(prompt)
+    assert directives.wait_duration == 172800.0
+
+
 def test_wait_time_with_wait_agent() -> None:
     """%wait(agent, time=5m) sets both wait and wait_duration."""
     prompt = "%wait(agent, time=5m)\nDo work"

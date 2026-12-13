@@ -56,6 +56,7 @@ def test_snooze_request_attaches_the_configured_timezone_to_a_naive_timestamp() 
         "threeish days",
         "3 days",
         "0m",
+        "0d",
         "2026-08-01T09:00:00-04:00",
         "3d +0",
         "3d ++2",

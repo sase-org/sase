@@ -7,6 +7,7 @@ from datetime import datetime
 
 from sase.ace.tui.models.agent_time import format_compact_duration, format_wait_until
 from sase.core.time import local_now
+from sase.duration_presentation import SECONDS_PER_DAY
 from sase.macro._directive_time import parse_absolute_time, parse_duration
 from sase.macro._exceptions import DirectiveError
 
@@ -120,9 +121,12 @@ def replace_active_fragment(value: str, replacement: str) -> str:
 def _format_duration_token(seconds: float) -> str:
     """Render stored wait seconds as a compact directive token."""
     total = max(0, int(seconds))
-    hours, remainder = divmod(total, 3600)
+    days, remainder = divmod(total, SECONDS_PER_DAY)
+    hours, remainder = divmod(remainder, 3600)
     minutes, secs = divmod(remainder, 60)
     parts: list[str] = []
+    if days:
+        parts.append(f"{days}d")
     if hours:
         parts.append(f"{hours}h")
     if minutes:
@@ -163,7 +167,7 @@ def validate_time_token(token: str) -> TimeValidation:
         return TimeValidation(
             valid=True,
             token=None,
-            message="e.g. 5m | 1h30m | 1430 | 260415/0900",
+            message="e.g. 5m | 1h30m | 2d | 1430 | 260415/0900",
             css_class="wait-time-neutral",
         )
 

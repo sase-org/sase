@@ -1,8 +1,9 @@
 """Duration and absolute-time argument parsing for ``%wait(time=...)``.
 
 Used by :func:`sase.macro.directives.extract_prompt_directives` to
-interpret ``%wait(time=5m)``, ``%wait(time=1h30m)``,
+interpret ``%wait(time=5m)``, ``%wait(time=1h30m)``, ``%wait(time=2d)``,
 ``%wait(time=1430)``, and ``%wait(time=260418/0900)`` style arguments.
+One day is always 86,400 seconds.
 """
 
 import re
@@ -12,7 +13,7 @@ from sase.core.time import local_now
 
 from ._exceptions import DirectiveError
 
-_DURATION_RE = re.compile(r"^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$")
+_DURATION_RE = re.compile(r"^(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$")
 _HHMM_RE = re.compile(r"^\d{4}$")
 _YYMMDD_HHMM_RE = re.compile(r"^(\d{6})/(\d{4})$")
 
@@ -78,21 +79,22 @@ def parse_absolute_time(s: str) -> str | None:
 
 
 def parse_duration(s: str) -> float | None:
-    """Parse a duration string like ``5m``, ``1h30m``, ``1h30m15s`` into seconds.
+    """Parse a duration string like ``5m``, ``1h30m``, ``2d``, ``1d12h`` into seconds.
 
     Returns total seconds as a float, or ``None`` if *s* does not match the
-    ``XhYmZs`` pattern.  Units must appear in h > m > s order; each unit may
-    appear at most once.
+    ``XdYhZmWs`` pattern. Units must appear in d > h > m > s order; each unit
+    may appear at most once.
     """
     if not s or not s[0].isdigit():
         return None
     m = _DURATION_RE.match(s)
     if not m:
         return None
-    hours_s, minutes_s, seconds_s = m.groups()
-    if hours_s is None and minutes_s is None and seconds_s is None:
+    days_s, hours_s, minutes_s, seconds_s = m.groups()
+    if days_s is None and hours_s is None and minutes_s is None and seconds_s is None:
         return None
+    days = int(days_s) if days_s else 0
     hours = int(hours_s) if hours_s else 0
     minutes = int(minutes_s) if minutes_s else 0
     seconds = int(seconds_s) if seconds_s else 0
-    return float(hours * 3600 + minutes * 60 + seconds)
+    return float(days * 86400 + hours * 3600 + minutes * 60 + seconds)

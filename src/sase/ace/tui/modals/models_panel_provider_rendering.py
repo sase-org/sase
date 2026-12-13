@@ -450,7 +450,6 @@ def provider_duration_modal(
                 f"Spare {label} until you enable it; explicit %model still runs."
             ),
             until_time_subtitle="Choose a local clock time or date.",
-            custom_placeholder="e.g., 30m, 2h, 1h30m, until cleared",
             id_prefix="provider-duration",
             keep_current=keep_current,
         )
@@ -463,7 +462,6 @@ def provider_duration_modal(
         four_hour_subtitle=f"Keep {label} disabled for half a day.",
         until_cleared_subtitle=f"Keep {label} disabled until you enable it.",
         until_time_subtitle="Choose a local clock time or date.",
-        custom_placeholder="e.g., 30m, 2h, 1h30m, until cleared",
         id_prefix="provider-duration",
         keep_current=keep_current,
     )
@@ -505,7 +503,6 @@ def provider_priority_duration_modal(
         until_cleared_subtitle=f"Prefer {label} until you clear priority."
         f"{replace_suffix}",
         until_time_subtitle="Choose a local clock time or date.",
-        custom_placeholder="e.g., 30m, 2h, 1h30m, until cleared",
         id_prefix="provider-duration",
     )
 

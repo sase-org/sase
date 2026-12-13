@@ -6,8 +6,12 @@ from unittest.mock import MagicMock
 from textual.app import App, ComposeResult
 from textual.widgets import Input
 
+from sase.ace.tui.modals.notification_modal_snooze_actions import (
+    NotificationSnoozeActionsMixin,
+)
 from sase.ace.tui.modals.snooze_duration_modal import (
     SnoozeDurationModal,
+    _parse_snooze_custom,
     _tomorrow_morning,
 )
 
@@ -168,3 +172,43 @@ async def test_escape_from_custom_hides_and_disables_input() -> None:
         await pilot.pause()
 
     assert result == timedelta(minutes=15)
+
+
+def test_parse_snooze_custom_accepts_days() -> None:
+    assert _parse_snooze_custom("3d") == timedelta(days=3)
+    assert _parse_snooze_custom("1d12h") == timedelta(days=1, hours=12)
+
+
+def test_format_delta_days_and_subday() -> None:
+    assert NotificationSnoozeActionsMixin._format_delta(timedelta(days=3)) == "3d"
+    assert (
+        NotificationSnoozeActionsMixin._format_delta(timedelta(hours=1, minutes=30))
+        == "1h30m"
+    )
+    assert NotificationSnoozeActionsMixin._format_delta(timedelta(minutes=15)) == "15m"
+
+
+async def test_custom_3d_dismisses_with_three_days() -> None:
+    result: timedelta | datetime | None = None
+
+    async with _TestApp().run_test() as pilot:
+
+        def on_dismiss(value: timedelta | datetime | None) -> None:
+            nonlocal result
+            result = value
+
+        modal = SnoozeDurationModal()
+        pilot.app.push_screen(modal, callback=on_dismiss)
+        await pilot.pause()
+
+        await pilot.press("c")
+        await pilot.pause()
+
+        custom_input = modal.query_one("#snooze-custom-input", Input)
+        custom_input.value = "3d"
+        await pilot.pause()
+
+        await pilot.press("enter")
+        await pilot.pause()
+
+    assert result == timedelta(days=3)

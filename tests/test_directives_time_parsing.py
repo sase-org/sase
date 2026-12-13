@@ -37,9 +37,39 @@ def test_parse_duration_full() -> None:
     assert parse_duration("1h30m15s") == 5415.0
 
 
+def test_parse_duration_days() -> None:
+    """'2d' parses to 172800 seconds."""
+    assert parse_duration("2d") == 172800.0
+
+
+def test_parse_duration_day_hour() -> None:
+    """'1d12h' parses to 129600 seconds."""
+    assert parse_duration("1d12h") == 129600.0
+
+
+def test_parse_duration_day_hour_minute_second() -> None:
+    """'1d2h3m4s' parses to 93784 seconds."""
+    assert parse_duration("1d2h3m4s") == 93784.0
+
+
 def test_parse_duration_zero() -> None:
     """'0s' parses to 0."""
     assert parse_duration("0s") == 0.0
+
+
+def test_parse_duration_zero_days() -> None:
+    """'0d' parses to 0."""
+    assert parse_duration("0d") == 0.0
+
+
+def test_parse_duration_wrong_order_with_days() -> None:
+    """'12h1d' is not valid (units must be d > h > m > s)."""
+    assert parse_duration("12h1d") is None
+
+
+def test_parse_duration_repeated_day_unit() -> None:
+    """'1d1d' is not valid."""
+    assert parse_duration("1d1d") is None
 
 
 def test_parse_duration_all_zeros() -> None:

@@ -71,15 +71,16 @@ __all__ = [
 # Duration parsing
 # ---------------------------------------------------------------------------
 
-_DURATION_UNITS = {"h": 3600.0, "m": 60.0, "s": 1.0}
-_DURATION_TOKEN_RE = re.compile(r"(\d+)\s*([hms])")
-_DURATION_FULL_RE = re.compile(r"^(?:\d+\s*[hms]\s*)+$")
+_DURATION_UNITS = {"d": 86400.0, "h": 3600.0, "m": 60.0, "s": 1.0}
+_DURATION_TOKEN_RE = re.compile(r"(\d+)\s*([dhms])")
+_DURATION_FULL_RE = re.compile(r"^(?:\d+\s*[dhms]\s*)+$")
 
 
 def parse_override_duration(value: str) -> float | None:
     """Parse a user-facing duration into seconds.
 
-    Accepts: ``"15m"``, ``"1h"``, ``"1h30m"``, ``"90m"``, ``"2h15m30s"``.
+    Accepts: ``"15m"``, ``"1h"``, ``"1h30m"``, ``"90m"``, ``"2h15m30s"``,
+    ``"30d"``, ``"1d12h"``. One day is always 86,400 seconds.
     Bare numbers default to minutes (``"45"`` → 2700.0). The case-insensitive
     sentinel ``"until cleared"`` (and ``"until_cleared"``) returns ``None`` —
     meaning "no expiry, persists until cleared".

@@ -124,7 +124,7 @@ class DurationChoiceModal[ResultT, CancelT](ModalScreen[ResultT | CancelT]):
                 )
                 yield Static(
                     "  [bold]c[/]   Custom duration\n      "
-                    "[dim]Enter minutes, hours, or a combined value.[/]",
+                    "[dim]Enter minutes, hours, days, or a mix.[/]",
                     classes=f"{self._id_prefix}-row duration-choice-row",
                 )
                 if self._annotation is not None:

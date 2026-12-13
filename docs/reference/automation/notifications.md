@@ -287,15 +287,16 @@ moved to the `Muted` tab. They are still delivered to the JSONL store, remain vi
 the modal, and get their own counted chip in the top-bar indicator — only the toast
 pipeline and arrival bell ignore them.
 
-Press `s` to snooze a notification, or marked rows, for `15m`, `1h`, `4h`, or until
-tomorrow morning. A marked snooze computes one deadline and applies it to every target.
-Snoozed notifications are implicitly muted, but a future wake time routes them to the
-`Snoozed` tab rather than `Muted` (see [Tabs and Ordering](#tabs-and-ordering)), and
-they display a `⏰ <remaining>` badge counting down to the snooze expiry. Toggling mute
-off cancels any pending snooze. The snooze deadline is persisted as a canonical UTC
-instant, so the notification re-emerges from `Snoozed` on its own once the deadline
-passes — see [Snooze Expiry and Resurfacing](#snooze-expiry-and-resurfacing) for the
-exact state transitions, timing guarantee, and recovery behavior.
+Press `s` to snooze a notification, or marked rows, for `15m`, `1h`, `4h`, until
+tomorrow morning, or a custom duration such as `30m`, `2h`, or `1d12h`. A marked snooze
+computes one deadline and applies it to every target. Snoozed notifications are
+implicitly muted, but a future wake time routes them to the `Snoozed` tab rather than
+`Muted` (see [Tabs and Ordering](#tabs-and-ordering)), and they display a
+`⏰ <remaining>` badge counting down to the snooze expiry. Toggling mute off cancels any
+pending snooze. The snooze deadline is persisted as a canonical UTC instant, so the
+notification re-emerges from `Snoozed` on its own once the deadline passes — see
+[Snooze Expiry and Resurfacing](#snooze-expiry-and-resurfacing) for the exact state
+transitions, timing guarantee, and recovery behavior.
 
 ### Snooze Expiry and Resurfacing
 

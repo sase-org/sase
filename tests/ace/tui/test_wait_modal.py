@@ -116,6 +116,25 @@ def test_time_prefill_round_trips_duration_and_absolute() -> None:
     assert _prefill_time_token(None, "2030-04-15T09:00:00") == "300415/0900"
 
 
+def test_time_validation_accepts_days() -> None:
+    duration = _validate_time_token("2d")
+    assert duration.valid is True
+    assert duration.token == "2d"
+
+
+def test_time_prefill_days_round_trips_lossless() -> None:
+    from sase.macro._directive_time import parse_duration
+
+    for seconds, expected in [
+        (172800.0, "2d"),
+        (129600.0, "1d12h"),
+        (86405.0, "1d5s"),
+    ]:
+        token = _prefill_time_token(seconds, None)
+        assert token == expected
+        assert parse_duration(token) == seconds
+
+
 def test_runners_validation_accepts_positive_budget_and_rejects_zero() -> None:
     default = _validate_capacity_token("")
     assert default.valid is True

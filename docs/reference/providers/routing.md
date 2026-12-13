@@ -273,10 +273,11 @@ The user-supplied `raw_model` is normalized through the same rules as `%model`:
 
 ### Duration Parsing
 
-Durations accept compact unit suffixes: `15m`, `1h`, `1h30m`, `90m`, `2h15m30s`. Bare
-integers are interpreted as minutes (`45` → 45 minutes). The case-insensitive sentinel
-`until cleared` (or `until_cleared`) means "no expiry — persists until the user clears
-it from the TUI or another sase process clears the state file."
+Durations accept compact unit suffixes: `15m`, `1h`, `1h30m`, `90m`, `2h15m30s`, `30d`,
+`1d12h`. One day is always 86,400 seconds. Bare integers are interpreted as minutes
+(`45` → 45 minutes). The case-insensitive sentinel `until cleared` (or `until_cleared`)
+means "no expiry — persists until the user clears it from the TUI or another sase
+process clears the state file."
 
 ### Public API
 

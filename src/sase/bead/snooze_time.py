@@ -8,9 +8,7 @@ custom field -- parses it here, so ``3d`` cannot mean one thing in one place
 and something else in another.
 
 The relative vocabulary is :func:`sase.macro._directive_time.parse_duration`
-(``30m``, ``2h``, ``1h30m``) widened with a leading day component (``3d``,
-``1d12h``), because a bead snooze is routinely measured in days while a
-notification snooze is not.
+(``30m``, ``2h``, ``1h30m``, ``3d``, ``1d12h``).
 
 An absolute ISO-8601 timestamp with no offset has the configured timezone
 attached rather than being rejected: that is what someone typing
@@ -41,7 +39,6 @@ ACCEPTED_SNOOZE_FORMS = (
     "optionally followed by a +N target such as '3d +2'"
 )
 
-_LEADING_DAYS_RE = re.compile(r"^(\d+)d(.*)$")
 _PLUS_ONES_RE = re.compile(r"^\+(\d+)$")
 
 
@@ -135,22 +132,11 @@ def _parse_snooze_duration(value: str) -> timedelta | None:
     since ``0m`` is a typo rather than another kind of input.
     """
     text = value.strip()
-    days = 0
-    match = _LEADING_DAYS_RE.match(text)
-    if match is not None:
-        days = int(match.group(1))
-        text = match.group(2)
-
-    seconds = 0.0
-    if text:
-        parsed = parse_duration(text)
-        if parsed is None:
-            return None
-        seconds = parsed
-    elif not days:
+    parsed = parse_duration(text)
+    if parsed is None:
         return None
 
-    delta = timedelta(days=days, seconds=seconds)
+    delta = timedelta(seconds=parsed)
     if delta <= timedelta(0):
         raise SnoozeTimeError(
             f"snooze duration must be positive: {value!r}; {ACCEPTED_SNOOZE_FORMS}"

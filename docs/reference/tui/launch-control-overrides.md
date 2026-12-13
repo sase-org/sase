@@ -33,7 +33,7 @@ overrides take a single target, so `Override`'s `Custom...` never shows the
 `Pool / fallback...` row.
 
 `Override` continues from the picker to the duration picker (`15m`, `30m`, `1h`, `2h`,
-`4h`, `Until cleared`, or a custom duration like `45m`, `1h30m`, `90m`). Press `t` in
+`4h`, `Until cleared`, or a custom duration like `45m`, `1h30m`, `90m`, `1d12h`). Press `t` in
 the duration picker to choose **Until a specific time**. The focused time popup accepts
 local forms such as `5pm`, `5:30 PM`, `17:30`, `1730`, `today 5pm`, `tomorrow 9am`, and
 `2026-07-12 09:00`. An undated clock means its next occurrence (later today or

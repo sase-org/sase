@@ -105,7 +105,7 @@ class WaitModal(WaitModalCompletionScreen):
             yield Label("Time", classes="wait-field-label")
             yield WaitInput(
                 value=self._time_prefill,
-                placeholder="5m, 1h30m, 1430",
+                placeholder="5m, 1h30m, 2d, 1430",
                 id="time-input",
             )
             yield Static("", id="time-preview")

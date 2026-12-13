@@ -89,7 +89,7 @@ def _parse_override_custom(raw: str) -> OverrideDurationResult:
     try:
         seconds = parse_override_duration(raw)
     except ValueError as exc:
-        raise ValueError(f"Invalid duration: {exc}") from exc
+        raise ValueError("Invalid duration - try '30m', '2h', '1d12h'.") from exc
     if seconds is None:
         return OVERRIDE_UNTIL_CLEARED
     return RelativeOverrideDuration(seconds)
@@ -120,7 +120,7 @@ class DurationPickerModal(
         four_hour_subtitle: str = "Keep the override for half a day.",
         until_cleared_subtitle: str = "Persist until you remove it.",
         until_time_subtitle: str = "Choose a local clock time or date.",
-        custom_placeholder: str = "e.g., 30m, 2h, 1h30m, until cleared",
+        custom_placeholder: str = "e.g., 30m, 2h, 1d12h, until cleared",
         id_prefix: str = "override-duration",
         keep_current: KeepCurrentWindow | None = None,
     ) -> None:

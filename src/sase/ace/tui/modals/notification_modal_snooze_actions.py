@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any
 
+from sase.duration_presentation import SECONDS_PER_DAY, format_day_hour_minute
+
 from .notification_modal_action_types import (
     NotificationMutationResult,
     resolve_snooze_deadline,
@@ -182,8 +184,10 @@ class NotificationSnoozeActionsMixin:
 
     @staticmethod
     def _format_delta(delta: timedelta) -> str:
-        """Format a timedelta for the snooze toast (e.g. '15m', '1h30m')."""
+        """Format a timedelta for the snooze toast (e.g. '15m', '1h30m', '3d')."""
         total = int(delta.total_seconds())
+        if total >= SECONDS_PER_DAY:
+            return format_day_hour_minute(total, trim_zero=True)
         hours, remainder = divmod(total, 3600)
         minutes, seconds = divmod(remainder, 60)
         parts: list[str] = []

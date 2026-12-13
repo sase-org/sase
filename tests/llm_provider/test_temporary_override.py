@@ -32,6 +32,10 @@ from sase.llm_provider.temporary_override_state import state_path
         ("90m", 5400.0),
         ("2h15m30s", 8130.0),
         ("45s", 45.0),
+        ("1d", 86400.0),
+        ("30d", 30 * 86400.0),
+        ("1d12h", 129600.0),
+        ("1d 12h", 129600.0),
         ("until cleared", None),
         ("Until Cleared", None),
         ("until_cleared", None),
@@ -47,7 +51,7 @@ def test_parse_override_duration_bare_minutes() -> None:
 
 @pytest.mark.parametrize(
     "value",
-    ["", "   ", "abc", "1d", "1h-30m", "1.5h", "-30m"],
+    ["", "   ", "abc", "1h-30m", "1.5h", "-30m", "0d", "1.5d", "d", "2w"],
 )
 def test_parse_override_duration_invalid(value: str) -> None:
     with pytest.raises(ValueError):

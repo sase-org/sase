@@ -270,8 +270,8 @@ The `%wait` directive also accepts a `time=` keyword to defer launch by a durati
 until an absolute wall-clock time. For a pure time wait, `#t:<time>` is shorthand for
 `%wait(time=<time>)`.
 
-- **Durations** in `XhYmZs` format (e.g., `%wait(time=5m)`, `%wait(time=1h30m)`,
-  `%wait(time=90s)`, or `#t:5m`). When multiple `time=` durations are specified, the
+- **Durations** in `XdYhZmWs` format (e.g., `%wait(time=5m)`, `%wait(time=1h30m)`,
+  `%wait(time=90s)`, `%wait(time=2d)`, or `#t:5m`). When multiple `time=` durations are specified, the
   maximum is used.
 - **`HHMM`** — wait until that time today (e.g., `%wait(time=1430)` for 14:30). If the
   time has already passed, it wraps to tomorrow.
