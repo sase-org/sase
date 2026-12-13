@@ -14,7 +14,7 @@ import pytest
 
 from sase.main.parser_sudo import register_sudo_parser
 from sase.notification_gates.decision import DECISION_RECEIPT_FILENAME
-from sase.notification_gates.durability import canonical_json_bytes
+from sase.notification_gates.durability import canonical_json_bytes, read_json_object
 from sase.notification_gates.service import create_gate
 from sase.sudo import runner as sudo_runner
 from sase.sudo.cli import handle_sudo_command
@@ -64,7 +64,9 @@ def test_sudo_local_flow_never_persists_canary_credentials(
         assert credential_tty.read_text(encoding="utf-8") == _CANARY
         manifest_bytes = canonical_json_bytes(dict(manifest))
         _assert_sensitive_tokens_absent_bytes((manifest_bytes,), canary=_CANARY)
-        return _runner_ledger(manifest, manifest_sha256)
+        ledger = _runner_ledger(manifest, manifest_sha256)
+        ledger["entries"][0]["output_tail"] = f"nft token={_CANARY} trailing"
+        return ledger
 
     monkeypatch.setattr("sase.sudo.cli.run_sudo_runner", fake_runner)
 
@@ -75,6 +77,12 @@ def test_sudo_local_flow_never_persists_canary_credentials(
     assert output["outcome"] == "completed"
     assert gate.response_path.is_file()
     assert (gate.bundle_path / DECISION_RECEIPT_FILENAME).is_file()
+    response = read_json_object(gate.response_path)
+    [approve_result] = response["option_results"]
+    assert (
+        approve_result["result"]["receipt"]["entries"][0]["output_tail"]
+        == "nft token=[REDACTED] trailing"
+    )
     _assert_sensitive_tokens_absent(
         (
             gate_home / "requests",

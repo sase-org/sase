@@ -60,9 +60,10 @@ def test_remote_finalize_headless_streams_output_and_settles_once(
     Path(remote_paths["log"]).write_text(
         "starting reviewed command\ndone\n", encoding="utf-8"
     )
-    Path(remote_paths["ledger"]).write_text(
-        json.dumps(_runner_ledger(manifest, digest)) + "\n", encoding="utf-8"
-    )
+    output_secret = "remote-output-canary-41"
+    ledger = _runner_ledger(manifest, digest)
+    ledger["entries"][0]["output_tail"] = f"firewall token={output_secret} ok"
+    Path(remote_paths["ledger"]).write_text(json.dumps(ledger) + "\n", encoding="utf-8")
     pid = os.getpid()
     handshake = {
         "schema_version": 1,
@@ -141,6 +142,13 @@ def test_remote_finalize_headless_streams_output_and_settles_once(
     assert finished["status"] == "answered"
     assert finished["outcome"] == "completed"
     assert gate.response_path.is_file()
+    response = read_json_object(gate.response_path)
+    [approve_result] = response["option_results"]
+    assert (
+        approve_result["result"]["receipt"]["entries"][0]["output_tail"]
+        == "firewall token=[REDACTED] ok"
+    )
+    assert output_secret not in str(response)
     assert load_execution_state(gate.bundle_path) is None
     assert not remote_dir.exists()
 

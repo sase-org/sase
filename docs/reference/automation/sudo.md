@@ -226,12 +226,17 @@ hash. In detached mode, the same timeout bounds the finalize proc that supervise
 completion. Its overall timeout is the sum of the selected commands' timeouts (300
 seconds for each command without one) plus 30 seconds.
 
-SASE accepts the runner's ledger only when it matches the reviewed manifest hash,
-contains exactly one entry per selected command, and carries no credential-shaped data.
+SASE accepts the runner's ledger only when it matches the reviewed manifest hash and
+contains exactly one entry per selected command. Credential-shaped keys anywhere in the
+ledger, and credential-shaped values outside free-text command output and the runner
+diagnostic, are refused. In those two text fields, SASE replaces each matching value
+with `[REDACTED]` before fitting and storing the ledger, so output does not leave the
+gate pending after commands have run.
+
 A command that fails after authentication does not keep the gate pending. The gate still
 settles as approved, the ledger records each command's status, and sase's TUI warns that
 a selected command failed. With `stop_on_failure`, the remaining commands do not run.
-The successor reads the ledger and decides what to do next.
+The successor reads the sanitized ledger and decides what to do next.
 
 ## Remote Flow
 

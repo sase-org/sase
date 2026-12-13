@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import threading
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,7 @@ from sase.sudo.execution_state import SudoExecutionState
 from sase.sudo.finalize_notifications import VIEW_ERROR_REPORT_ACTION
 from sase.sudo.gate import build_sudo_gate_request
 from sase.sudo.manifest import selected_sudo_manifest
+from sase.sudo.receipt import fit_sudo_receipt_for_settlement, validate_sudo_receipt
 from tests._load_tolerant import LOAD_TOLERANT_TIMEOUT
 from tests._sudo_gate_helpers import (
     _incident_request,
@@ -105,6 +107,109 @@ def _patch_handshake(monkeypatch: pytest.MonkeyPatch) -> None:
             "status": "authorized",
         },
     )
+
+
+class _IdentitySudoCore:
+    def validate_ledger(
+        self, ledger: Mapping[str, Any], manifest: Mapping[str, Any] | None = None
+    ) -> dict[str, Any]:
+        del manifest
+        return dict(ledger)
+
+    def fit_ledger(
+        self, ledger: Mapping[str, Any], max_json_bytes: int
+    ) -> dict[str, Any]:
+        del max_json_bytes
+        return dict(ledger)
+
+
+def _receipt_with_output_tail(output_tail: str) -> dict[str, Any]:
+    return {
+        "manifest_sha256": "a" * 64,
+        "entries": [{"id": "refresh", "output_tail": output_tail}],
+        "diagnostic": None,
+    }
+
+
+def test_sudo_receipt_redacts_output_and_diagnostic_before_fitting() -> None:
+    receipt = _receipt_with_output_tail("")
+    command_ids = ("refresh",)
+    manifest_sha256 = receipt["manifest_sha256"]
+    output_value = "output-canary-27"
+    diagnostic_value = "diagnostic-canary-81"
+    receipt["entries"][0]["output_tail"] = (
+        f'before token={output_value} middle password="quoted {output_value}" '
+        f"after secret={output_value}"
+    )
+    receipt["diagnostic"] = f"runner failed token='{diagnostic_value}' safely"
+
+    fitted = fit_sudo_receipt_for_settlement(
+        receipt, selected_command_ids=command_ids, core=_IdentitySudoCore()
+    )
+    normalized = validate_sudo_receipt(
+        fitted,
+        manifest_sha256=manifest_sha256,
+        selected_command_ids=command_ids,
+        core=_IdentitySudoCore(),
+    )
+    tail = normalized["entries"][0]["output_tail"]
+    assert tail == (
+        "before token=[REDACTED] middle password=[REDACTED] after secret=[REDACTED]"
+    )
+    assert normalized["diagnostic"] == "runner failed token=[REDACTED] safely"
+    assert output_value not in str(normalized)
+    assert diagnostic_value not in str(normalized)
+
+    # The approve command validates the already-fitted receipt a second time.
+    assert (
+        validate_sudo_receipt(
+            normalized,
+            manifest_sha256=manifest_sha256,
+            selected_command_ids=command_ids,
+            core=_IdentitySudoCore(),
+        )
+        == normalized
+    )
+
+
+def test_sudo_receipt_redacts_match_at_output_tail_truncation_boundary() -> None:
+    receipt = _receipt_with_output_tail("")
+    command_ids = ("refresh",)
+    manifest_sha256 = receipt["manifest_sha256"]
+    receipt["entries"][0]["output_tail"] = "x" * (8192 - len("token=sec")) + "token=sec"
+
+    fitted = fit_sudo_receipt_for_settlement(
+        receipt, selected_command_ids=command_ids, core=_IdentitySudoCore()
+    )
+    normalized = validate_sudo_receipt(
+        fitted,
+        manifest_sha256=manifest_sha256,
+        selected_command_ids=command_ids,
+        core=_IdentitySudoCore(),
+    )
+
+    assert normalized["entries"][0]["output_tail"].endswith("token=[REDACTED]")
+
+
+def test_sudo_receipt_still_rejects_credential_keys() -> None:
+    with pytest.raises(GateError) as excinfo:
+        validate_sudo_receipt(
+            {"password": "still forbidden"},
+            manifest_sha256="a" * 64,
+            selected_command_ids=(),
+        )
+    assert excinfo.value.code == "credential_field_rejected"
+
+    receipt = _receipt_with_output_tail("")
+    receipt["entries"][0]["status"] = "token=still-forbidden"
+    with pytest.raises(GateError) as excinfo:
+        validate_sudo_receipt(
+            receipt,
+            manifest_sha256=receipt["manifest_sha256"],
+            selected_command_ids=("refresh",),
+            core=_IdentitySudoCore(),
+        )
+    assert excinfo.value.code == "credential_field_rejected"
 
 
 def _sudo_failure_rows() -> list[Any]:

@@ -49,6 +49,9 @@ _INTERACTIVE_TOOLS = frozenset(
 )
 _SHELLS = frozenset({"bash", "dash", "fish", "sh", "zsh"})
 _CREDENTIAL_WORDS = ("password", "passwd", "passphrase", "secret", "token")
+_CREDENTIAL_MARKER_RE = re.compile(
+    rf"(?:{'|'.join(_CREDENTIAL_WORDS)})\s*=\s*", re.IGNORECASE
+)
 
 
 @dataclass(frozen=True)
@@ -196,6 +199,41 @@ def contains_credential_shape(value: object) -> bool:
         lowered = value.lower()
         return any(f"{word}=" in lowered for word in _CREDENTIAL_WORDS)
     return False
+
+
+def redact_credential_shaped_text(value: str) -> str:
+    """Redact values assigned to credential-shaped markers in free text."""
+    pieces: list[str] = []
+    cursor = 0
+    for match in _CREDENTIAL_MARKER_RE.finditer(value):
+        if match.start() < cursor:
+            continue
+        marker_end = match.end()
+        value_end = marker_end
+        if value_end < len(value) and value[value_end] in "\"'":
+            quote = value[value_end]
+            value_end += 1
+            while value_end < len(value):
+                char = value[value_end]
+                if char == "\\":
+                    value_end = min(value_end + 2, len(value))
+                    continue
+                value_end += 1
+                if char == quote:
+                    break
+        else:
+            while value_end < len(value) and not value[value_end].isspace():
+                value_end += 1
+        pieces.extend(
+            (
+                value[cursor : match.start()],
+                value[match.start() : marker_end],
+                "[REDACTED]",
+            )
+        )
+        cursor = value_end
+    pieces.append(value[cursor:])
+    return "".join(pieces)
 
 
 def _load_sudo_request(value: object) -> _LoadedSudoRequest:
@@ -644,6 +682,7 @@ __all__ = [
     "SudoRequest",
     "contains_credential_shape",
     "normalize_sudo_request",
+    "redact_credential_shaped_text",
     "sudo_request_executable_paths",
     "sudo_request_machine",
 ]

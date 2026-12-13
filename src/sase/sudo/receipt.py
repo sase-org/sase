@@ -9,7 +9,7 @@ from sase.notification_gates.durability import canonical_json_bytes
 from sase.notification_gates.input_bounds import MAX_INPUT_BYTES, check_input_bounds
 from sase.notification_gates.models import GateError
 from sase.sudo.core import DEFAULT_SUDO_CORE, SudoCoreBinding
-from sase.sudo.models import contains_credential_shape
+from sase.sudo.models import contains_credential_shape, redact_credential_shaped_text
 
 SETTLEMENT_JSON_SAFETY_MARGIN_BYTES = 512
 
@@ -25,14 +25,21 @@ def validate_sudo_receipt(
     """Return a normalized runner receipt or raise."""
     if not isinstance(receipt, Mapping):
         raise GateError("invalid_sudo_receipt", "receipt", "receipt must be an object")
-    data = dict(receipt)
-    if contains_credential_shape(data):
+    data = _sanitize_sudo_receipt(receipt)
+    if contains_credential_shape(_credential_scan_data(data)):
         raise GateError(
             "credential_field_rejected",
             "receipt",
             "sudo runner receipt contains credential-shaped data",
         )
     normalized = core.validate_ledger(data, manifest)
+    normalized = _sanitize_sudo_receipt(normalized)
+    if contains_credential_shape(_credential_scan_data(normalized)):
+        raise GateError(
+            "credential_field_rejected",
+            "receipt",
+            "sudo runner receipt contains credential-shaped data",
+        )
     if normalized.get("manifest_sha256") != manifest_sha256:
         raise GateError(
             "receipt_hash_mismatch",
@@ -86,6 +93,7 @@ def fit_sudo_receipt_for_settlement(
     """Trim ledger tails so the approve option input fits the gate budget."""
     if not isinstance(receipt, Mapping):
         return receipt
+    receipt = _sanitize_sudo_receipt(receipt)
     command_ids = [str(item) for item in selected_command_ids]
     overhead = len(canonical_json_bytes({"command_ids": command_ids, "receipt": {}}))
     max_json_bytes = MAX_INPUT_BYTES - overhead - SETTLEMENT_JSON_SAFETY_MARGIN_BYTES
@@ -108,4 +116,49 @@ def fit_sudo_receipt_for_settlement(
     return fitted
 
 
-__all__ = ["fit_sudo_receipt_for_settlement", "validate_sudo_receipt"]
+def _sanitize_sudo_receipt(receipt: Mapping[str, Any]) -> dict[str, Any]:
+    """Redact credential-shaped values in command output and runner diagnostics."""
+    data = dict(receipt)
+    diagnostic = data.get("diagnostic")
+    if isinstance(diagnostic, str):
+        data["diagnostic"] = redact_credential_shaped_text(diagnostic)
+    entries = data.get("entries")
+    if isinstance(entries, list):
+        sanitized_entries: list[object] = []
+        for item in entries:
+            if not isinstance(item, Mapping):
+                sanitized_entries.append(item)
+                continue
+            entry = dict(item)
+            output_tail = entry.get("output_tail")
+            if isinstance(output_tail, str):
+                entry["output_tail"] = redact_credential_shaped_text(output_tail)
+            sanitized_entries.append(entry)
+        data["entries"] = sanitized_entries
+    return data
+
+
+def _credential_scan_data(receipt: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep credential-shaped keys and non-output values in the scan."""
+    data = dict(receipt)
+    if isinstance(data.get("diagnostic"), str):
+        data.pop("diagnostic")
+    entries = data.get("entries")
+    if isinstance(entries, list):
+        scan_entries: list[object] = []
+        for item in entries:
+            if not isinstance(item, Mapping):
+                scan_entries.append(item)
+                continue
+            entry = dict(item)
+            if isinstance(entry.get("output_tail"), str):
+                entry.pop("output_tail")
+            scan_entries.append(entry)
+        data["entries"] = scan_entries
+    return data
+
+
+__all__ = [
+    "fit_sudo_receipt_for_settlement",
+    "validate_sudo_receipt",
+]

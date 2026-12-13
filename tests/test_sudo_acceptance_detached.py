@@ -77,6 +77,20 @@ def test_sudo_detached_answer_finalizes_like_synchronous(
     assert request.shell_kind == "gate"
     assert request.operation == "sudo.finalize"
     assert request.operation_payload["handoff_dir"]
+    from sase.sudo.execution import read_handoff_ledger
+
+    read_real_ledger = read_handoff_ledger
+    output_secret = "detached-output-canary-93"
+
+    def read_ledger_with_credential(handoff: Path) -> dict[str, Any] | None:
+        ledger = read_real_ledger(handoff)
+        if ledger is not None and ledger.get("entries"):
+            ledger["entries"][0]["output_tail"] = f"journal token={output_secret} ok"
+        return ledger
+
+    monkeypatch.setattr(
+        "sase.sudo.detach.read_handoff_ledger", read_ledger_with_credential
+    )
     sidecar = tmp_path / "finalize-request.json"
     from sase.ops.io import write_operation_request
     from sase.ops.models import DurableOperationRequest
@@ -112,6 +126,13 @@ def test_sudo_detached_answer_finalizes_like_synchronous(
     assert finished["outcome"] == "completed"
     assert gate.response_path.is_file()
     assert (gate.bundle_path / DECISION_RECEIPT_FILENAME).is_file()
+    response = read_json_object(gate.response_path)
+    [approve_result] = response["option_results"]
+    assert (
+        approve_result["result"]["receipt"]["entries"][0]["output_tail"]
+        == "journal token=[REDACTED] ok"
+    )
+    assert output_secret not in str(response)
     handoff = Path(request.operation_payload["handoff_dir"])
     assert not handoff.exists()
 
