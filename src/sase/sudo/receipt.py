@@ -13,6 +13,12 @@ from sase.sudo.models import contains_credential_shape, redact_credential_shaped
 
 SETTLEMENT_JSON_SAFETY_MARGIN_BYTES = 512
 
+# Mirrors sase-core `SUDO_MAX_OUTPUT_TAIL_BYTES` and `SUDO_MAX_DIAGNOSTIC_BYTES`
+# in crates/sase_core/src/sudo.rs. Redaction can grow a field past these core
+# limits, so the sanitizer trims redacted text back to them.
+SUDO_MAX_OUTPUT_TAIL_BYTES = 64 * 1024
+SUDO_MAX_DIAGNOSTIC_BYTES = 2048
+
 
 def validate_sudo_receipt(
     receipt: object,
@@ -116,12 +122,34 @@ def fit_sudo_receipt_for_settlement(
     return fitted
 
 
+def _truncate_utf8_head(value: str, max_bytes: int) -> str:
+    """Keep the beginning of *value* within *max_bytes* of UTF-8."""
+    raw = value.encode("utf-8")
+    if len(raw) <= max_bytes:
+        return value
+    return raw[:max_bytes].decode("utf-8", errors="ignore")
+
+
+def _truncate_utf8_tail(value: str, max_bytes: int) -> str:
+    """Keep the end of *value* within *max_bytes* of UTF-8, as the runner does."""
+    raw = value.encode("utf-8")
+    if len(raw) <= max_bytes:
+        return value
+    return raw[-max_bytes:].decode("utf-8", errors="ignore")
+
+
 def _sanitize_sudo_receipt(receipt: Mapping[str, Any]) -> dict[str, Any]:
     """Redact credential-shaped values in command output and runner diagnostics."""
     data = dict(receipt)
     diagnostic = data.get("diagnostic")
     if isinstance(diagnostic, str):
-        data["diagnostic"] = redact_credential_shaped_text(diagnostic)
+        redacted = redact_credential_shaped_text(diagnostic)
+        if (
+            len(redacted.encode("utf-8")) > SUDO_MAX_DIAGNOSTIC_BYTES
+            and len(diagnostic.encode("utf-8")) <= SUDO_MAX_DIAGNOSTIC_BYTES
+        ):
+            redacted = _truncate_utf8_head(redacted, SUDO_MAX_DIAGNOSTIC_BYTES)
+        data["diagnostic"] = redacted
     entries = data.get("entries")
     if isinstance(entries, list):
         sanitized_entries: list[object] = []
@@ -132,7 +160,13 @@ def _sanitize_sudo_receipt(receipt: Mapping[str, Any]) -> dict[str, Any]:
             entry = dict(item)
             output_tail = entry.get("output_tail")
             if isinstance(output_tail, str):
-                entry["output_tail"] = redact_credential_shaped_text(output_tail)
+                redacted = redact_credential_shaped_text(output_tail)
+                if (
+                    len(redacted.encode("utf-8")) > SUDO_MAX_OUTPUT_TAIL_BYTES
+                    and len(output_tail.encode("utf-8")) <= SUDO_MAX_OUTPUT_TAIL_BYTES
+                ):
+                    redacted = _truncate_utf8_tail(redacted, SUDO_MAX_OUTPUT_TAIL_BYTES)
+                entry["output_tail"] = redacted
             sanitized_entries.append(entry)
         data["entries"] = sanitized_entries
     return data

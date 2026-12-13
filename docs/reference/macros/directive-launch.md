@@ -591,7 +591,9 @@ error because a hold needs at least one selector. `%hold` cannot be combined wit
 
 `%hold` is parsed, validated, stripped from the model prompt, carried on typed launch
 units, shown in launch previews and confirmation prompts, and armed before launch
-admission can dispatch the unit. The launch bundle owns the pre-armed hold until the
+admission can dispatch the unit. A unit which waits on another unit of the same
+launch arms its hold when that wait settles, so `pending` and `future` are measured
+from then. The launch bundle owns the pre-armed hold until the
 agent or proc starts, then rebinds it to that runner. A unit that settles without
 dispatch releases its hold. For imperative holds outside a launch prompt, use
 `sase agent hold create` or `sase agent hold run`.

@@ -92,7 +92,8 @@ leaves the scheduler running when that save fails.
 
 Restart (`2` / `r`, or `3` / `a`) tries the same save. When it succeeds, the TUI says
 `Prompt draft stashed; press @ to restore after restart`. When it fails, the restart
-still exits and the draft is not written.
+is cancelled, the TUI stays open with the draft, and the error is the same one quit
+shows. This also applies to the automatic restart after an update.
 
 A submitted prompt that is still waiting to launch does not, by itself, ask you to
 confirm. The scheduler batches in the next paragraph are separate: they are chop

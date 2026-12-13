@@ -32,6 +32,8 @@ from sase.agent.launch_admission_engine_holds import (
     proc_unit_blocked_by_hold,
 )
 from sase.agent.launch_hold import (
+    LaunchHoldError,
+    ensure_unit_hold_armed,
     reanchor_dispatched_agent_hold,
     release_unit_hold_if_terminal,
 )
@@ -228,12 +230,32 @@ class AdmissionEngine(AdmissionConditionMixin):
             self._journal(logical_id, "waiting")
             return None
         if kind == "check":
+            waited = list(action.get("waited_outcomes") or [])
+            try:
+                ensure_unit_hold_armed(
+                    self.admission_dir, self.plan, self.request_id, logical_id
+                )
+            except LaunchHoldError as exc:
+                self._journal(
+                    logical_id, "launch_error", waited_outcomes=waited, message=str(exc)
+                )
+                return "replan"
             return self._apply_check(action)
         if kind == "eligible":
+            waited = list(action.get("waited_outcomes") or [])
+            try:
+                ensure_unit_hold_armed(
+                    self.admission_dir, self.plan, self.request_id, logical_id
+                )
+            except LaunchHoldError as exc:
+                self._journal(
+                    logical_id, "launch_error", waited_outcomes=waited, message=str(exc)
+                )
+                return None
             self._journal(
                 logical_id,
                 "eligible",
-                waited_outcomes=list(action.get("waited_outcomes") or []),
+                waited_outcomes=waited,
             )
             return None
         if kind == "dispatch":

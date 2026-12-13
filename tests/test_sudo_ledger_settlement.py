@@ -26,7 +26,13 @@ from sase.sudo.execution_state import SudoExecutionState
 from sase.sudo.finalize_notifications import VIEW_ERROR_REPORT_ACTION
 from sase.sudo.gate import build_sudo_gate_request
 from sase.sudo.manifest import selected_sudo_manifest
-from sase.sudo.receipt import fit_sudo_receipt_for_settlement, validate_sudo_receipt
+from sase.sudo.core import DEFAULT_SUDO_CORE
+from sase.sudo.receipt import (
+    SUDO_MAX_DIAGNOSTIC_BYTES,
+    SUDO_MAX_OUTPUT_TAIL_BYTES,
+    fit_sudo_receipt_for_settlement,
+    validate_sudo_receipt,
+)
 from tests._load_tolerant import LOAD_TOLERANT_TIMEOUT
 from tests._sudo_gate_helpers import (
     _incident_request,
@@ -672,3 +678,136 @@ def test_settle_shell_defers_only_lock_timeout(
     with pytest.raises(GateError) as exc_info:
         settle_shell("sudo-test", retry=None)
     assert exc_info.value is failure
+
+
+def _completed_ledger_with_tail(tail: str, *, request_id: str) -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "request_id": request_id,
+        "manifest_sha256": "a" * 64,
+        "outcome": "completed",
+        "entries": [
+            {
+                "id": "refresh",
+                "status": "ran",
+                "exit_code": 0,
+                "duration_seconds": 0.0,
+                "output_tail": tail,
+            }
+        ],
+        "diagnostic": None,
+    }
+
+
+def _settle_with_real_core(
+    ledger: dict[str, Any], *, request_id: str
+) -> dict[str, Any]:
+    fitted = fit_sudo_receipt_for_settlement(
+        ledger,
+        selected_command_ids=("refresh",),
+        core=DEFAULT_SUDO_CORE,
+    )
+    return validate_sudo_receipt(
+        fitted,
+        manifest_sha256="a" * 64,
+        selected_command_ids=("refresh",),
+        core=DEFAULT_SUDO_CORE,
+    )
+
+
+def test_sudo_redacted_tail_at_core_limit_settles_with_real_core() -> None:
+    tail = "x" * (SUDO_MAX_OUTPUT_TAIL_BYTES - len("token=abc")) + "token=abc"
+    assert len(tail.encode("utf-8")) == SUDO_MAX_OUTPUT_TAIL_BYTES
+    ledger = _completed_ledger_with_tail(tail, request_id="sudo-redact-tail-limit")
+    normalized = _settle_with_real_core(ledger, request_id="sudo-redact-tail-limit")
+    result_tail = normalized["entries"][0]["output_tail"]
+    assert len(result_tail.encode("utf-8")) <= SUDO_MAX_OUTPUT_TAIL_BYTES
+    assert result_tail.endswith("token=[REDACTED]")
+    assert "token=abc" not in str(normalized)
+    assert tail not in str(normalized)
+
+
+def test_sudo_redacted_tail_of_many_matches_settles_with_real_core() -> None:
+    tail = "token=a " * (SUDO_MAX_OUTPUT_TAIL_BYTES // len("token=a "))
+    assert len(tail.encode("utf-8")) == SUDO_MAX_OUTPUT_TAIL_BYTES
+    ledger = _completed_ledger_with_tail(tail, request_id="sudo-redact-many")
+    normalized = _settle_with_real_core(ledger, request_id="sudo-redact-many")
+    result_tail = normalized["entries"][0]["output_tail"]
+    assert len(result_tail.encode("utf-8")) <= SUDO_MAX_OUTPUT_TAIL_BYTES
+    assert "token=[REDACTED]" in result_tail
+    assert tail not in str(normalized)
+
+
+def test_sudo_redacted_tail_trims_multibyte_without_splitting() -> None:
+    prefix = "é" * 1000
+    filler_len = SUDO_MAX_OUTPUT_TAIL_BYTES - len(prefix.encode("utf-8")) - 9
+    tail = prefix + "x" * filler_len + "token=abc"
+    assert len(tail.encode("utf-8")) == SUDO_MAX_OUTPUT_TAIL_BYTES
+    ledger = _completed_ledger_with_tail(tail, request_id="sudo-redact-multibyte")
+    normalized = _settle_with_real_core(ledger, request_id="sudo-redact-multibyte")
+    result_tail = normalized["entries"][0]["output_tail"]
+    assert len(result_tail.encode("utf-8")) <= SUDO_MAX_OUTPUT_TAIL_BYTES
+    result_tail.encode("utf-8").decode("utf-8")
+    assert "token=abc" not in str(normalized)
+    assert tail not in str(normalized)
+
+
+def test_sudo_redacted_diagnostic_at_core_limit_settles_with_real_core() -> None:
+    diagnostic = "y" * (SUDO_MAX_DIAGNOSTIC_BYTES - len("token=abc")) + "token=abc"
+    assert len(diagnostic.encode("utf-8")) == SUDO_MAX_DIAGNOSTIC_BYTES
+    ledger = {
+        "schema_version": 1,
+        "request_id": "sudo-redact-diagnostic",
+        "manifest_sha256": "a" * 64,
+        "outcome": "runner_error",
+        "entries": [
+            {
+                "id": "refresh",
+                "status": "skipped",
+                "exit_code": None,
+                "duration_seconds": 0.0,
+                "output_tail": "",
+            }
+        ],
+        "diagnostic": diagnostic,
+    }
+    normalized = _settle_with_real_core(ledger, request_id="sudo-redact-diagnostic")
+    assert isinstance(normalized["diagnostic"], str)
+    assert len(normalized["diagnostic"].encode("utf-8")) <= SUDO_MAX_DIAGNOSTIC_BYTES
+    assert "token=abc" not in str(normalized)
+    assert diagnostic not in str(normalized)
+
+
+def test_sudo_redacted_receipt_refit_is_stable_with_real_core() -> None:
+    tail = "x" * (SUDO_MAX_OUTPUT_TAIL_BYTES - len("token=abc")) + "token=abc"
+    ledger = _completed_ledger_with_tail(tail, request_id="sudo-redact-refit")
+    first = fit_sudo_receipt_for_settlement(
+        ledger,
+        selected_command_ids=("refresh",),
+        core=DEFAULT_SUDO_CORE,
+    )
+    second = fit_sudo_receipt_for_settlement(
+        first,
+        selected_command_ids=("refresh",),
+        core=DEFAULT_SUDO_CORE,
+    )
+    normalized = validate_sudo_receipt(
+        second,
+        manifest_sha256="a" * 64,
+        selected_command_ids=("refresh",),
+        core=DEFAULT_SUDO_CORE,
+    )
+    assert "token=abc" not in str(normalized)
+    assert tail not in str(normalized)
+
+
+def test_sudo_oversize_tail_before_redaction_still_refused() -> None:
+    tail = "z" * (SUDO_MAX_OUTPUT_TAIL_BYTES + 1)
+    ledger = _completed_ledger_with_tail(tail, request_id="sudo-over-limit")
+    with pytest.raises(GateError) as excinfo:
+        fit_sudo_receipt_for_settlement(
+            ledger,
+            selected_command_ids=("refresh",),
+            core=DEFAULT_SUDO_CORE,
+        )
+    assert excinfo.value.code == "invalid_sudo_ledger"

@@ -115,7 +115,7 @@ def test_stash_prompt_bar_before_restart_noops_without_prompt_draft(
     assert not stash_path.exists()
 
 
-def test_stash_prompt_bar_before_restart_swallows_write_failure(
+def test_stash_prompt_bar_before_restart_reports_write_failure(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     stash_path = tmp_path / "prompt_stash.jsonl"

@@ -220,3 +220,37 @@ def test_pending_cleared_when_restart_missing(
     restart_after_update_when_ready(app, "updated", deferred=False)
 
     assert app.pending == [None]
+
+
+def test_queued_update_restart_save_failure_clears_pending_and_allows_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = _PendingApp(overlay=(session_row(),))
+    monkeypatch.setattr("sase.ace.tui.update_restart.time.monotonic", _monotonic(100.0))
+    monkeypatch.setattr("sase.ace.tui.update_restart.time.time", lambda: 1700000000.0)
+
+    restart_after_update_when_ready(app, "updated", deferred=False)
+    assert len(app.pending) == 1
+    assert len(app.timers) == 1
+
+    app._session_overlay.clear()
+
+    def _failing_restart(*, restart_axe: bool) -> bool:
+        app.restart_calls.append(restart_axe)
+        return False
+
+    app._restart_tui = _failing_restart  # type: ignore[method-assign]
+    app.timers[0][1]()
+
+    assert app.restart_calls == [True]
+    assert app.pending[-1] is None
+    assert len(app.timers) == 1
+
+    def _succeeding_restart(*, restart_axe: bool) -> bool:
+        app.restart_calls.append(restart_axe)
+        return True
+
+    app._restart_tui = _succeeding_restart  # type: ignore[method-assign]
+    restart_after_update_when_ready(app, "updated", deferred=False)
+
+    assert app.restart_calls == [True, True]

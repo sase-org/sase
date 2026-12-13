@@ -21,6 +21,7 @@ from sase.core.agent_launch_wire import (
 )
 from sase.feature_flags import override_flags
 from tests._launch_admission_helpers import (
+    add_proc_record as _add_proc_record,
     agent_unit as _agent_unit,
     plan as _plan,
     proc_unit as _proc_unit,
@@ -338,3 +339,60 @@ def test_typed_hold_prearm_ttl_failure_rolls_back_already_armed_units(
     assert not (units_dir / "unit-1.hold.json").exists()
     assert not (units_dir / "unit-2.hold.json").exists()
     assert list_agent_holds_without_liveness() == []
+
+
+def test_sibling_hold_armed_only_after_proc_producer_settles(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("sase_core_rs")
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
+    from sase.procs.store import update_proc
+
+    _add_proc_record("proc-producer")
+    launch_plan = _plan(
+        _proc_unit("unit-1", tmp_path),
+        _agent_unit(
+            "unit-2",
+            source_order=1,
+            waits=[WaitTargetWire(kind="logical", logical_id="unit-1", source="%wait")],
+            hold=HoldFieldsWire(future=True),
+        ),
+    )
+
+    def proc_dispatcher(
+        unit: object, fingerprint: str
+    ) -> tuple[bool, str | None, str | None, list[object]]:
+        del unit, fingerprint
+        return True, "proc-producer", None, []
+
+    def agent_dispatcher(
+        unit: object, fingerprint: str
+    ) -> tuple[bool, str | None, str | None, list[object]]:
+        del unit, fingerprint
+        return True, "second", None, []
+
+    with override_flags():
+        blocked, _ = _run_plan(
+            tmp_path,
+            launch_plan,
+            request_id="req-sibling-proc",
+            proc_dispatcher=proc_dispatcher,  # type: ignore[arg-type]
+            agent_dispatcher=agent_dispatcher,  # type: ignore[arg-type]
+        )
+        assert blocked.admission_complete is False
+        assert list_agent_holds_without_liveness() == []
+
+        update_proc("proc-producer", status="success")
+        settled, _ = _run_plan(
+            tmp_path,
+            launch_plan,
+            request_id="req-sibling-proc",
+            proc_dispatcher=proc_dispatcher,  # type: ignore[arg-type]
+            agent_dispatcher=agent_dispatcher,  # type: ignore[arg-type]
+        )
+
+    assert settled.admission_complete is True
+    holds = list_agent_holds_without_liveness()
+    assert [hold["armer"]["key"] for hold in holds] == [
+        "launch:req-sibling-proc/unit-2"
+    ]

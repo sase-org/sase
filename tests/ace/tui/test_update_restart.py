@@ -62,6 +62,7 @@ from ._update_restart_queue import (
     test_untracked_chain_never_publishes,
     test_second_tracked_request_coalesces_into_one_chain,
     test_pending_cleared_when_restart_missing,
+    test_queued_update_restart_save_failure_clears_pending_and_allows_retry,
 )
 
 from ._update_restart_callbacks import (
@@ -124,6 +125,7 @@ __all__ = [
     "test_untracked_chain_never_publishes",
     "test_second_tracked_request_coalesces_into_one_chain",
     "test_pending_cleared_when_restart_missing",
+    "test_queued_update_restart_save_failure_clears_pending_and_allows_retry",
     "test_callback_bearing_durable_row_blocks_restart",
     "test_handoff_placeholder_and_durable_callback_dedup",
     "test_submit_worker_and_callback_under_placeholder_dedup",

@@ -180,7 +180,10 @@ def restart_after_update_when_ready(
     _clear_restart_wait(app, track_pending=track_pending)
     restart = getattr(app, "_restart_tui", None)
     if callable(restart):
-        restart(restart_axe=True)
+        if restart(restart_axe=True) is False:
+            if track_pending:
+                _clear_pending_restart(app)
+            return
         return
     if track_pending:
         _clear_pending_restart(app)

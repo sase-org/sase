@@ -404,7 +404,7 @@ _KNOWN_SHELL_DONE_WRITERS = frozenset(
     {
         "src/sase/monitor/supervise_finish.py",
         "src/sase/monitor/_proc_adapter_followup.py",
-        "src/sase/monitor/reconcile.py",
+        "src/sase/monitor/settlement_recovery.py",
         "src/sase/monitor/start_runtime.py",
         "src/sase/gate_turn/_settlement_publish.py",
         "src/sase/gate_turn/settlement.py",

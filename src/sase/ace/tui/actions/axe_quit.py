@@ -208,13 +208,16 @@ class AxeQuitMixin:
             else:
                 self._do_quit()  # type: ignore[attr-defined]
 
-    def _restart_tui(self, *, restart_axe: bool) -> None:
+    def _restart_tui(self, *, restart_axe: bool) -> bool:
         """Quit this TUI and ask the command handler to re-exec it.
 
         The open prompt draft is stashed before any restart side effect. A
         failed stash write cancels the restart with the existing error toast
         so no text is lost; ``exit_action`` and the stall watchdog are left
         untouched so the TUI stays fully live.
+
+        Returns ``False`` when the restart is cancelled and ``True`` when the
+        exit is requested.
         """
         stash_before_restart = getattr(self, "_stash_prompt_bar_before_restart", None)
         draft_stashed = False
@@ -231,7 +234,7 @@ class AxeQuitMixin:
                     )
                 except Exception:
                     pass
-                return
+                return False
             draft_stashed = bool(stash_outcome)
 
         self.exit_action = (
@@ -261,6 +264,7 @@ class AxeQuitMixin:
             request_exit()
         else:
             self._do_quit()  # type: ignore[attr-defined]
+        return True
 
     def action_clear_axe_output(self) -> None:
         """Clear the output log for the current view."""

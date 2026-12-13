@@ -235,16 +235,77 @@ def launch_hold_dispatch_env(
     return {LAUNCH_HOLD_KEY_ENV: unit_hold_key(request_id, unit.logical_id)}
 
 
+def _plan_logical_ids(plan: LaunchPlanWire) -> set[str]:
+    """Return the logical ids of every unit in *plan*."""
+    return {unit.logical_id for unit in plan.units}
+
+
+def _unit_waits_on_sibling(unit: Any, plan_ids: set[str]) -> bool:
+    """Return whether *unit* waits on another unit of the same plan."""
+    for wait in getattr(unit, "waits", None) or ():
+        if getattr(wait, "kind", None) != "logical":
+            continue
+        if getattr(wait, "logical_id", None) in plan_ids:
+            return True
+    return False
+
+
+def _arm_single_unit_hold(
+    root: Path,
+    plan: LaunchPlanWire,
+    request_id: str,
+    unit: Any,
+) -> tuple[str, Path] | None:
+    """Arm one hold-carrying unit, honouring the idempotent marker check.
+
+    Returns ``(key, marker_path)`` when a hold is newly armed, or ``None``
+    when the unit carries no hold or its marker already exists.
+    """
+    marker_path = _unit_hold_marker_path(root, unit.logical_id)
+    if marker_path.is_file():
+        return None
+    fields = _hold_fields_for(unit.payload)
+    if fields is None:
+        return None
+    armer = _launch_unit_armer(
+        unit,
+        request_id=request_id,
+        project=_unit_project(plan, unit),
+        pid=os.getpid(),
+        done_marker_path=str(root / RECEIPT_FILENAME),
+    )
+    result = _arm_hold_for_fields(fields, armer=armer)
+    record = result.record
+    key = str((record.get("armer") or {}).get("key") or armer["key"])
+    write_json_marker_atomic(
+        marker_path,
+        {
+            "logical_id": unit.logical_id,
+            "key": key,
+            "armed_at_unix": time.time(),
+            "expires_at": record.get("expires_at"),
+        },
+    )
+    return key, marker_path
+
+
 def pre_arm_typed_plan_holds(
     root: Path,
     plan: LaunchPlanWire,
     request_id: str,
 ) -> None:
-    """Pre-arm hold-carrying typed units before admission can dispatch them."""
+    """Pre-arm hold-carrying typed units before admission can dispatch them.
+
+    A unit that waits on another unit of the same plan is skipped here. Its
+    hold is armed later, when its waits resolve, so a ``%hold(future)`` on B
+    cannot block the sibling A it waits on.
+    """
+    plan_ids = _plan_logical_ids(plan)
     units = [
         unit
         for unit in sorted(plan.units, key=lambda item: item.source_order)
         if _hold_fields_for(unit.payload) is not None
+        and not _unit_waits_on_sibling(unit, plan_ids)
     ]
     if not units:
         return
@@ -256,32 +317,9 @@ def pre_arm_typed_plan_holds(
     armed: list[tuple[str, Path]] = []
     try:
         for unit in units:
-            marker_path = _unit_hold_marker_path(root, unit.logical_id)
-            if marker_path.is_file():
-                continue
-            fields = _hold_fields_for(unit.payload)
-            if fields is None:
-                continue
-            armer = _launch_unit_armer(
-                unit,
-                request_id=request_id,
-                project=_unit_project(plan, unit),
-                pid=os.getpid(),
-                done_marker_path=str(root / RECEIPT_FILENAME),
-            )
-            result = _arm_hold_for_fields(fields, armer=armer)
-            record = result.record
-            key = str((record.get("armer") or {}).get("key") or armer["key"])
-            armed.append((key, marker_path))
-            write_json_marker_atomic(
-                marker_path,
-                {
-                    "logical_id": unit.logical_id,
-                    "key": key,
-                    "armed_at_unix": time.time(),
-                    "expires_at": record.get("expires_at"),
-                },
-            )
+            armed_unit = _arm_single_unit_hold(root, plan, request_id, unit)
+            if armed_unit is not None:
+                armed.append(armed_unit)
     except Exception as exc:  # noqa: BLE001 - rollback before surfacing as hold error.
         for key, marker_path in armed:
             release_hold_best_effort(
@@ -296,6 +334,30 @@ def pre_arm_typed_plan_holds(
         if isinstance(exc, LaunchHoldError):
             raise
         raise LaunchHoldError(f"%hold: {exc}") from exc
+
+
+def ensure_unit_hold_armed(
+    root: Path,
+    plan: LaunchPlanWire,
+    request_id: str,
+    logical_id: str,
+) -> bool:
+    """Arm a deferred hold whose sibling waits have resolved.
+
+    Returns ``True`` when a hold is newly armed, ``False`` when the unit
+    carries no hold or its marker already exists. Failures propagate as
+    :class:`LaunchHoldError` so the engine can fail only this unit.
+    """
+    if not request_id:
+        raise LaunchHoldError("%hold: typed launch hold arming requires request_id")
+    unit = next((item for item in plan.units if item.logical_id == logical_id), None)
+    if unit is None:
+        return False
+    if _hold_fields_for(unit.payload) is None:
+        return False
+    (root / UNITS_DIRNAME).mkdir(parents=True, exist_ok=True)
+    armed = _arm_single_unit_hold(root, plan, request_id, unit)
+    return armed is not None
 
 
 def reanchor_pending_unit_holds(
@@ -470,6 +532,7 @@ __all__ = [
     "LAUNCH_HOLD_RELEASE_REASON",
     "LaunchHoldError",
     "arm_bootstrap_hold",
+    "ensure_unit_hold_armed",
     "launch_hold_dispatch_env",
     "pre_arm_typed_plan_holds",
     "reanchor_dispatched_agent_hold",
