@@ -54,7 +54,7 @@ def is_sase_managed_codex_home(path: str | os.PathLike[str]) -> bool:
     """Return whether *path* points inside SASE's Codex shadow-home root."""
     candidate = Path(path).expanduser().resolve(strict=False)
     root = _sase_codex_shadow_home_root()
-    return candidate == root or candidate.is_relative_to(root)
+    return candidate.is_relative_to(root)
 
 
 def _workspace_env_value() -> str | None:

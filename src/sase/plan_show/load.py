@@ -162,9 +162,9 @@ def _body_below_frontmatter(content: str) -> str:
 
 
 def _classify_source(path: Path, *, roots: tuple[Path, ...]) -> PlanShowSource:
-    if len(roots) >= 1 and _is_relative_to(path, roots[0]):
+    if len(roots) >= 1 and path.is_relative_to(roots[0]):
         return "repo"
-    if len(roots) >= 2 and _is_relative_to(path, roots[1]):
+    if len(roots) >= 2 and path.is_relative_to(roots[1]):
         return "local"
     return "file"
 
@@ -175,14 +175,6 @@ def _relpath(path: Path, *, roots: tuple[Path, ...], source: PlanShowSource) -> 
     if source == "local":
         return path.relative_to(roots[1]).as_posix()
     return shorten_path(str(path))
-
-
-def _is_relative_to(path: Path, root: Path) -> bool:
-    try:
-        path.relative_to(root)
-    except ValueError:
-        return False
-    return True
 
 
 def _phase(phase: PlanDisplayPhase) -> PlanShowPhase:

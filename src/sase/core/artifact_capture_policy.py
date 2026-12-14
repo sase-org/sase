@@ -383,7 +383,7 @@ def _decide_one(
         )
     if context.probe_failed:
         return CaptureDecision("store", "vcs_probe_failed")
-    if _is_within(context.path, artifacts):
+    if context.path.is_relative_to(artifacts):
         return CaptureDecision("store", "artifacts_dir")
     if context.candidate.origin == "changed":
         return CaptureDecision("store", "changed")
@@ -432,11 +432,3 @@ def _parse_batch_digests(
 
 def _resolve_path(path: Path, base: Path) -> Path:
     return (base / path if not path.is_absolute() else path).resolve(strict=False)
-
-
-def _is_within(path: Path, directory: Path) -> bool:
-    try:
-        path.relative_to(directory)
-    except ValueError:
-        return False
-    return True

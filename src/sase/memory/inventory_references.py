@@ -92,14 +92,6 @@ def _parse_references(text: str) -> tuple[ParsedMemoryReference, ...]:
     )
 
 
-def _inside_root(root: Path, path: Path) -> bool:
-    try:
-        path.relative_to(root)
-    except ValueError:
-        return False
-    return True
-
-
 def is_memory_path(root: Path, path: Path) -> bool:
     if path.suffix != ".md":
         return False
@@ -136,7 +128,7 @@ def iter_memory_files(
     results.extend(
         path
         for path in overlay_files
-        if _inside_root(root_resolved, path) and is_memory_path(root_resolved, path)
+        if path.is_relative_to(root_resolved) and is_memory_path(root_resolved, path)
     )
     canonical_overlay_names = {
         path.name
@@ -244,7 +236,7 @@ def resolve_reference(
             candidates.insert(1, selected_memory_root / memory_relative)
     for candidate in candidates:
         resolved = candidate.resolve(strict=False)
-        if not _inside_root(root_resolved, resolved):
+        if not resolved.is_relative_to(root_resolved):
             continue
         if path_exists(resolved, overlay_files):
             return ResolvedReference(target=resolved, exists=True)

@@ -108,7 +108,7 @@ def test_home_markdown_definition_respects_chezmoi_setting(
         {"note": Macro(name="note", content="", source_path=str(home_definition))},
     )
     monkeypatch.setattr(sources, "get_use_chezmoi", lambda: use_chezmoi)
-    monkeypatch.setattr(sources, "_is_relative_to", lambda path, root: True)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setattr(sources, "chezmoi_source_path", lambda path: mapped)
     monkeypatch.setattr(
         sources,

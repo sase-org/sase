@@ -21,6 +21,7 @@ _CHECK_GATE_LINES = (
     'tools/run_silent "lint (feature flags)" just _lint-flags',
     'tools/run_silent "lint (pyscripts)"   just _lint-pyscripts',
     'tools/run_silent "lint (test waits)"  just _lint-test-waits',
+    'tools/run_silent "lint (shared utilities)" just _lint-shared-utilities',
     'tools/run_silent "lint (eager annotations)" just _lint-eager-annotations',
     'tools/run_silent "lint (changelog)"   just _lint-changelog',
     'tools/run_silent "lint (symvision)"   just _lint-symvision',
@@ -239,6 +240,12 @@ def test_retired_test_wait_lint_recipe_runs_the_tool() -> None:
     output = dry_run("_lint-test-waits")
 
     assert "tools/check_test_wait_helpers" in output
+
+
+def test_shared_utilities_lint_recipe_runs_the_tool() -> None:
+    output = dry_run("_lint-shared-utilities")
+
+    assert "tools/check_shared_utilities" in output
 
 
 def test_lint_includes_feature_flags_stage() -> None:

@@ -71,7 +71,7 @@ def sase_core_directory(root: Path, environ: Mapping[str, str] | None = None) ->
         value = environ.get(name)
         if value:
             candidate = _resolve_env_path(root, value)
-            if _is_relative_to(candidate, root):
+            if candidate.is_relative_to(root):
                 return candidate
     for name in _PRIMARY_SASE_CORE_DIR_ENV_VARS:
         value = environ.get(name)
@@ -86,14 +86,6 @@ def sase_core_directory(root: Path, environ: Mapping[str, str] | None = None) ->
 def _resolve_env_path(root: Path, value: str) -> Path:
     candidate = Path(value)
     return candidate if candidate.is_absolute() else root / candidate
-
-
-def _is_relative_to(candidate: Path, root: Path) -> bool:
-    try:
-        candidate.relative_to(root)
-    except ValueError:
-        return False
-    return True
 
 
 def _load_validator_module(root: Path) -> ModuleType | None:

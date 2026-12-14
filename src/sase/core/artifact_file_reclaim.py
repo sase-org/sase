@@ -429,7 +429,7 @@ def _live_checkout(record: RepoRecord) -> Path | None:
     ordered = sorted(
         paths,
         key=lambda path: (
-            0 if cwd is not None and (cwd == path or cwd.is_relative_to(path)) else 1,
+            0 if cwd is not None and cwd.is_relative_to(path) else 1,
             0 if path == Path(record.path).expanduser().resolve(strict=False) else 1,
         ),
     )

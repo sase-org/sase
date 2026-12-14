@@ -30,7 +30,6 @@ from sase.core.disk_footprint_utils import (
     TreeSizeFn,
     format_horizon_seconds,
     format_measured_bytes,
-    is_relative_to,
     iter_children,
     resolve_soft,
     tree_size,
@@ -52,7 +51,6 @@ _cargo_stray_rows = _inventory.cargo_stray_rows
 _du_size = _utils.du_size
 _format_horizon_seconds = format_horizon_seconds
 _is_cargo_target_root = _inventory.is_cargo_target_root
-_is_relative_to = is_relative_to
 _is_repo_checkout = _inventory.is_repo_checkout
 _iter_children = iter_children
 _managed_tmp_reap_step = _reap.managed_tmp_reap_step
@@ -162,7 +160,6 @@ def _sync_inventory_patchables() -> None:
     _inventory.iter_children = _iter_children
     _inventory.format_horizon_seconds = _format_horizon_seconds
     _inventory.resolve_soft = _resolve_soft
-    _inventory.is_relative_to = _is_relative_to
     _inventory.effective_managed_tmp_roots = effective_managed_tmp_roots
     _inventory.managed_tmp_rows = _managed_tmp_rows
     _inventory.sase_state_rows = _sase_state_rows

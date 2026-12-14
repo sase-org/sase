@@ -19,7 +19,6 @@ from .repo_handler_common import (
     RepoOpenResolutionError,
     ambiguous_repo_error,
     clone_for_workspace,
-    is_relative_to,
     match_repo_record,
     resolve_repo_record,
     resolve_list_workspace_num,
@@ -54,7 +53,6 @@ _ambiguous_repo_error = ambiguous_repo_error
 _clone_for_workspace = clone_for_workspace
 _compact_path = compact_path
 _inventory_json_payload = inventory_json_payload
-_is_relative_to = is_relative_to
 _match_repo_path_record = match_repo_path_record
 _match_repo_record = match_repo_record
 _resolve_repo_record = resolve_repo_record

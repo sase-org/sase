@@ -426,8 +426,7 @@ class HostedLinkResolver:
             return None
         target = selection.targets[0]
         if target.primary_roots and not any(
-            anchor.primary_root == root or anchor.primary_root.is_relative_to(root)
-            for root in target.primary_roots
+            anchor.primary_root.is_relative_to(root) for root in target.primary_roots
         ):
             return None
         if not (target.sidecar_path / ".git").exists():

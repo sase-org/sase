@@ -244,6 +244,39 @@ def test_cargo_stray_scan_shares_a_bounded_listing_budget(tmp_path: Path) -> Non
     assert visited <= 2
 
 
+def test_cargo_stray_scan_skips_excluded_roots_and_their_children(
+    tmp_path: Path,
+) -> None:
+    home = tmp_path / "home"
+    for target in ("owned", "parent/child/target", "parent-sibling/target"):
+        _write(home / target / ".rustc_info.json", "{}")
+
+    rows, _visited, truncated = cargo_stray_rows(
+        home,
+        excludes=(home / "owned", home / "parent"),
+        tree_size_fn=lambda _path: 0,
+    )
+
+    assert truncated is False
+    # "parent-sibling" shares the excluded root's prefix but is not below it.
+    assert [row.path for row in rows] == [str(home / "parent-sibling" / "target")]
+
+
+def test_cargo_stray_scan_skips_everything_when_the_root_is_excluded(
+    tmp_path: Path,
+) -> None:
+    home = tmp_path / "home"
+    _write(home / "target" / ".rustc_info.json", "{}")
+
+    rows, visited, truncated = cargo_stray_rows(
+        home,
+        excludes=(Path("/"),),
+        tree_size_fn=lambda _path: 0,
+    )
+
+    assert (rows, visited, truncated) == ((), 1, False)
+
+
 def test_managed_tmp_rows_cover_every_registered_root(
     tmp_path: Path, monkeypatch
 ) -> None:

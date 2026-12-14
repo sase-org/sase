@@ -15,7 +15,6 @@ from sase.core.disk_footprint_models import DISK_COVERAGE_PARTIAL
 from sase.core.disk_footprint_models import DiskFootprintRow
 from sase.core.disk_footprint_utils import InventoryScanBudget
 from sase.core.disk_footprint_utils import TreeSizeFn
-from sase.core.disk_footprint_utils import is_relative_to
 from sase.core.disk_footprint_utils import iter_children_bounded
 from sase.core.disk_footprint_utils import measured_row_fields
 from sase.core.disk_footprint_utils import normalize_path_no_follow
@@ -146,7 +145,11 @@ def cargo_stray_rows(
     visited = 0
     truncated = False
     stack: list[tuple[Path, int]] = [(root, 0)]
-    resolved_excludes = tuple(normalize_path_no_follow(path) for path in excludes)
+    # Every visited directory is tested against every excluded root, so compare
+    # strings: ``Path.is_relative_to`` is several times slower here.
+    excluded_paths = {os.fspath(normalize_path_no_follow(path)) for path in excludes}
+    # os.path.join(root, "") adds one trailing separator, and leaves "/" as "/".
+    excluded_prefixes = tuple(os.path.join(path, "") for path in excluded_paths)
 
     while stack:
         if not local_budget.consume_node():
@@ -159,8 +162,8 @@ def cargo_stray_rows(
             break
         if path.name in {".git", ".cargo", ".rustup"}:
             continue
-        resolved = normalize_path_no_follow(path)
-        if any(is_relative_to(resolved, excluded) for excluded in resolved_excludes):
+        normalized = os.fspath(normalize_path_no_follow(path))
+        if normalized in excluded_paths or normalized.startswith(excluded_prefixes):
             continue
         if path != root and is_repo_checkout(path):
             continue

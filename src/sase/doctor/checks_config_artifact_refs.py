@@ -121,7 +121,7 @@ def _nested_root_problems(
         for other_name, other_path, _other_source in roots[:index]:
             if path == other_path:
                 continue
-            if _is_nested(path, other_path):
+            if path.is_relative_to(other_path):
                 problems.append(
                     _problem(
                         source,
@@ -129,7 +129,7 @@ def _nested_root_problems(
                         f"inside root {other_name!r}",
                     )
                 )
-            elif _is_nested(other_path, path):
+            elif other_path.is_relative_to(path):
                 problems.append(
                     _problem(
                         source,
@@ -138,14 +138,6 @@ def _nested_root_problems(
                     )
                 )
     return problems
-
-
-def _is_nested(path: Path, parent: Path) -> bool:
-    try:
-        path.relative_to(parent)
-    except ValueError:
-        return False
-    return path != parent
 
 
 def _problem(source: str, message: str) -> dict[str, str]:

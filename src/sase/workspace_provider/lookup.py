@@ -71,15 +71,6 @@ def resolve_workspace_num_for_dir(
     return None
 
 
-def _contains(root: str, target: str) -> bool:
-    """Return whether *target* is *root* or lives beneath it."""
-    try:
-        Path(target).relative_to(Path(root))
-    except ValueError:
-        return False
-    return True
-
-
 def resolve_workspace_owner_for_path(
     primary_workspace_dir: str,
     directory: str,
@@ -117,7 +108,7 @@ def resolve_workspace_owner_for_path(
         except (TypeError, ValueError):
             continue
         checkout = _normalize_checkout_path(entry.checkout_dir)
-        if not _contains(checkout, target):
+        if not Path(target).is_relative_to(checkout):
             continue
         depth = len(Path(checkout).parts)
         if depth > best_depth:
@@ -127,7 +118,7 @@ def resolve_workspace_owner_for_path(
 
     primary_path = store.resolve(PRIMARY_WORKSPACE_NUM)
     primary_checkout = _normalize_checkout_path(primary_path.checkout_dir)
-    if _contains(primary_checkout, target):
+    if Path(target).is_relative_to(primary_checkout):
         depth = len(Path(primary_checkout).parts)
         if depth > best_depth:
             best_num = PRIMARY_WORKSPACE_NUM

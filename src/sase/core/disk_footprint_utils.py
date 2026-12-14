@@ -341,13 +341,6 @@ def resolve_soft(path: Path) -> Path:
     return path.expanduser().resolve(strict=False)
 
 
-def is_relative_to(path: Path, base: Path) -> bool:
-    try:
-        return os.path.commonpath((os.fspath(path), os.fspath(base))) == os.fspath(base)
-    except ValueError:
-        return False
-
-
 __all__ = [
     "BoundedTreeSizer",
     "DISK_SIZE_LOWER_BOUND",
@@ -358,7 +351,6 @@ __all__ = [
     "format_bytes",
     "format_horizon_seconds",
     "format_measured_bytes",
-    "is_relative_to",
     "iter_children",
     "iter_children_bounded",
     "InventoryScanBudget",

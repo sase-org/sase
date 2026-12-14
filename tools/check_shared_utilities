@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Reject private copies of helpers that Python or sase already provides.
+
+Two rules, because a copy can keep the name or only the code:
+
+* ``retired-name``: a function reuses a name in ``RETIRED_NAMES``.
+* ``relative-to-copy``: a function's whole body is the old path-containment
+  idiom, whatever the function is called.
+
+A deliberate exception goes on the ``def`` line, with a reason::
+
+    def is_relative_to(...):  # sase-shared-utility: <reason>
+"""
+
+from __future__ import annotations
+
+import ast
+import importlib.util
+import re
+import sys
+from pathlib import Path
+from typing import NamedTuple
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SCANNED_ROOTS = (REPO_ROOT / "src", REPO_ROOT / "tests", REPO_ROOT / "tools")
+PRAGMA = "sase-shared-utility:"
+PYTHON_SHEBANG_RE = re.compile(rb"^#!.*\bpython(?:\d+(?:\.\d+)*)?(?:\s|$)")
+
+PATH_CONTAINMENT = (
+    "use Path.is_relative_to when both paths are already normalized, "
+    "sase.core.paths.is_under when symlinks matter, or "
+    "sase.core.paths.is_safe_path_component for a single path component"
+)
+
+#: Retired function name -> what to use instead. When a family of copies is
+#: consolidated, add its names here so they stay gone. List a name only if no
+#: legitimate helper shares it; otherwise match the function's shape.
+RETIRED_NAMES = {
+    "is_relative_to": PATH_CONTAINMENT,
+    "_is_relative_to": PATH_CONTAINMENT,
+}
+
+#: Parsing every file takes many times longer than reading it, so a file is only
+#: parsed when its text could match a rule.
+PARSE_MARKERS = tuple(
+    marker.encode() for marker in sorted({"relative_to", *RETIRED_NAMES})
+)
+
+FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
+
+
+class Finding(NamedTuple):
+    path: Path
+    line_number: int
+    kind: str
+    detail: str
+
+
+def _has_python_shebang(path: Path) -> bool:
+    try:
+        with path.open("rb") as handle:
+            return bool(PYTHON_SHEBANG_RE.match(handle.readline(200)))
+    except OSError:
+        return False
+
+
+def _python_files(root: Path) -> list[Path]:
+    return sorted(
+        path
+        for path in root.rglob("*")
+        if path.suffix in {".py", ""}
+        and path.is_file()
+        and (path.suffix == ".py" or _has_python_shebang(path))
+    )
+
+
+def _is_discarded_relative_to(statement: ast.stmt) -> bool:
+    return (
+        isinstance(statement, ast.Expr)
+        and isinstance(statement.value, ast.Call)
+        and isinstance(statement.value.func, ast.Attribute)
+        and statement.value.func.attr == "relative_to"
+    )
+
+
+def _is_return_false(body: list[ast.stmt]) -> bool:
+    return (
+        len(body) == 1
+        and isinstance(body[0], ast.Return)
+        and isinstance(body[0].value, ast.Constant)
+        and body[0].value.value is False
+    )
+
+
+def _is_at_most_one_return(body: list[ast.stmt]) -> bool:
+    return not body or (len(body) == 1 and isinstance(body[0], ast.Return))
+
+
+def _without_docstring(body: list[ast.stmt]) -> list[ast.stmt]:
+    first = body[0]
+    if (
+        isinstance(first, ast.Expr)
+        and isinstance(first.value, ast.Constant)
+        and isinstance(first.value.value, str)
+    ):
+        return body[1:]
+    return body
+
+
+def _is_relative_to_copy(node: FunctionNode) -> bool:
+    """Return whether *node* only asks whether one path is below another.
+
+    A function that does anything else around the check, such as logging,
+    raising, or using the relative path, is not a copy of the shared helpers.
+    """
+    body = _without_docstring(node.body)
+    if not body or not isinstance(body[0], ast.Try):
+        return False
+    block = body[0]
+    return (
+        _is_at_most_one_return(body[1:])
+        and _is_at_most_one_return(block.orelse)
+        and not block.finalbody
+        and any(_is_discarded_relative_to(statement) for statement in block.body)
+        and all(
+            isinstance(statement, ast.Assign | ast.AnnAssign | ast.Return)
+            or _is_discarded_relative_to(statement)
+            for statement in block.body
+        )
+        and all(_is_return_false(handler.body) for handler in block.handlers)
+    )
+
+
+def _pragma_reason(line: str) -> str | None:
+    marker = f"# {PRAGMA}"
+    if marker not in line:
+        return None
+    return line.split(marker, 1)[1].strip()
+
+
+def _function_finding(
+    path: Path, node: FunctionNode, lines: list[str]
+) -> Finding | None:
+    if node.name in RETIRED_NAMES:
+        kind, replacement = "retired-name", RETIRED_NAMES[node.name]
+    elif _is_relative_to_copy(node):
+        kind, replacement = "relative-to-copy", PATH_CONTAINMENT
+    else:
+        return None
+    reason = _pragma_reason(lines[node.lineno - 1])
+    if reason:
+        return None
+    if reason is not None:
+        kind, replacement = "empty-pragma", f"give a reason after '# {PRAGMA}'"
+    return Finding(path, node.lineno, kind, f"{node.name}(): {replacement}")
+
+
+def _file_findings(path: Path) -> list[Finding]:
+    try:
+        data = path.read_bytes()
+        if not any(marker in data for marker in PARSE_MARKERS):
+            return []
+        source = importlib.util.decode_source(data)
+        tree = ast.parse(source, filename=str(path))
+    except (OSError, SyntaxError, ValueError) as exc:
+        # A skipped file could hide a copy, so this fails the gate too.
+        line_number = getattr(exc, "lineno", None) or 1
+        return [Finding(path, line_number, "unparsable-file", str(exc))]
+    lines = source.split("\n")
+    findings = (
+        _function_finding(path, node, lines)
+        for node in ast.walk(tree)
+        if isinstance(node, FunctionNode)
+    )
+    return sorted(finding for finding in findings if finding is not None)
+
+
+def find_private_copies(roots: tuple[Path, ...] = SCANNED_ROOTS) -> list[Finding]:
+    return [
+        finding
+        for root in roots
+        for path in _python_files(root)
+        for finding in _file_findings(path)
+    ]
+
+
+def main() -> int:
+    findings = find_private_copies()
+    if not findings:
+        return 0
+    print(
+        "Private copies of shared utilities are retired. Delete each function "
+        "below and call its replacement. If a copy is deliberate, put "
+        f"'# {PRAGMA} <reason>' on its def line.",
+        file=sys.stderr,
+    )
+    for finding in findings:
+        print(
+            f"{finding.path.relative_to(REPO_ROOT)}:{finding.line_number}: "
+            f"{finding.kind}: {finding.detail}",
+            file=sys.stderr,
+        )
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

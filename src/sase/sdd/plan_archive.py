@@ -36,7 +36,7 @@ def plan_archive_destination(
     """
     source = source.expanduser().resolve(strict=False)
     plans_root = store.kind_root("plans").expanduser().resolve(strict=False)
-    if _is_relative_to(source, plans_root):
+    if source.is_relative_to(plans_root):
         return source
 
     if yyyymm is None:
@@ -87,7 +87,7 @@ def archive_plan_file(
 
     source = source.expanduser().resolve(strict=False)
     plans_root = store.kind_root("plans").expanduser().resolve(strict=False)
-    if _is_relative_to(source, plans_root):
+    if source.is_relative_to(plans_root):
         return _PlanArchiveResult(path=source, written=False)
 
     archive_month = yyyymm or get_yyyymm()
@@ -229,14 +229,6 @@ def _resolved_prompt_path(
     if expect_prompt_snapshot:
         return prompt_path or destination
     return archived_prompt if archived_prompt.is_file() else None
-
-
-def _is_relative_to(path: Path, root: Path) -> bool:
-    try:
-        path.relative_to(root)
-    except ValueError:
-        return False
-    return True
 
 
 __all__ = [

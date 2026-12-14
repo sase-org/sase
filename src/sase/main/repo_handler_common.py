@@ -662,11 +662,3 @@ def ambiguous_repo_error(
         f"Repo name '{requested}' is ambiguous: {candidates}. "
         "Pass one of the listed paths as the repo argument to select it."
     )
-
-
-def is_relative_to(path: Path, root: Path) -> bool:
-    try:
-        path.relative_to(root)
-    except ValueError:
-        return False
-    return True

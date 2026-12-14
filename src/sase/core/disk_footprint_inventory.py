@@ -38,7 +38,6 @@ from sase.core.disk_footprint_models import DiskFootprintRow
 from sase.core.disk_footprint_utils import InventoryScanBudget
 from sase.core.disk_footprint_utils import TreeSizeFn
 from sase.core.disk_footprint_utils import format_horizon_seconds
-from sase.core.disk_footprint_utils import is_relative_to
 from sase.core.disk_footprint_utils import iter_children
 from sase.core.disk_footprint_utils import resolve_soft
 from sase.core.disk_footprint_utils import tree_size
@@ -197,7 +196,6 @@ def _sync_rows_patchables() -> None:
 
 
 def _sync_strays_patchables() -> None:
-    inventory_strays.is_relative_to = is_relative_to
     inventory_strays.resolve_sase_core_dir = resolve_sase_core_dir
     inventory_strays.resolve_sase_core_dirs = resolve_sase_core_dirs
 

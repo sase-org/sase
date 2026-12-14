@@ -17,7 +17,6 @@ from sase.workspace_provider._ownership_types import (
     OperationContext,
     WorkspaceOwnershipError,
     normalize_path,
-    path_is_within,
 )
 
 
@@ -90,7 +89,7 @@ def kind_root_for_context(context: OperationContext, kind: str) -> Path:
     if (
         context.access_kind in {AccessKind.LEASED_OPERATIONAL, AccessKind.USER_DIRECTED}
         and not context.is_primary
-        and not path_is_within(root, context.checkout_dir)
+        and not root.is_relative_to(context.checkout_dir)
     ):
         return _workspace_local_kind_root(context.checkout_dir, store, kind)
     return root

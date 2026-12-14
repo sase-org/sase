@@ -266,7 +266,7 @@ def _caller_workspace_num(
         return 0
     for clone in primary.clones:
         clone_path = Path(clone.path).expanduser().resolve(strict=False)
-        if cwd == clone_path or cwd.is_relative_to(clone_path):
+        if cwd.is_relative_to(clone_path):
             return clone.workspace_num
     return 0
 

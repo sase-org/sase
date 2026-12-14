@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from sase.core.paths import is_under
 from sase.media_types import SUPPORTED_VIDEO_EXTENSIONS, is_supported_video_path
 
 if TYPE_CHECKING:
@@ -499,17 +500,8 @@ def _resolve_existing_attachment_path(
         resolved = candidate.resolve(strict=True)
     except OSError:
         return None
-    if artifacts_dir and _is_relative_to_directory(resolved, artifacts_dir):
+    if artifacts_dir and is_under(resolved, Path(artifacts_dir)):
         return None
     if not resolved.is_file():
         return None
     return str(resolved)
-
-
-def _is_relative_to_directory(path: Path, directory: str) -> bool:
-    try:
-        root = Path(os.path.expanduser(directory)).resolve(strict=False)
-        path.relative_to(root)
-    except (OSError, ValueError):
-        return False
-    return True

@@ -45,7 +45,7 @@ def pytest_path_is_sandboxed(
     sandbox = effective_environ.get(PYTEST_SANDBOX_DIR_ENV_VAR, "").strip()
     if not sandbox:
         return False
-    return _is_at_or_below(_resolve_path(target), _resolve_path(sandbox))
+    return _resolve_path(target).is_relative_to(_resolve_path(sandbox))
 
 
 def require_pytest_sandbox_root(
@@ -170,7 +170,7 @@ def assert_bead_store_write_sandboxed(
         )
 
     resolved_sandbox = _resolve_path(sandbox)
-    if _is_at_or_below(resolved_beads_dir, resolved_sandbox):
+    if resolved_beads_dir.is_relative_to(resolved_sandbox):
         return
     raise _PytestStateIsolationError(
         f"Refusing pytest bead-store {operation} write to "
@@ -227,7 +227,7 @@ def _refusal_message(
             "to a per-test temporary directory."
         )
 
-    if not _is_at_or_below(resolved_target, real_state_root):
+    if not resolved_target.is_relative_to(real_state_root):
         return None
     return (
         f"Refusing pytest {category} write to real user state target "
@@ -240,14 +240,10 @@ def _resolve_path(path: str | os.PathLike[str]) -> Path:
     return Path(path).expanduser().resolve(strict=False)
 
 
-def _is_at_or_below(path: Path, root: Path) -> bool:
-    return path == root or root in path.parents
-
-
 @lru_cache(maxsize=256)
 def _raw_path_is_at_or_below(path: str, root: str) -> bool:
     """Compare two unresolved paths, following symlinks only once per pair."""
-    return _is_at_or_below(_resolve_path(path), _resolve_path(root))
+    return _resolve_path(path).is_relative_to(_resolve_path(root))
 
 
 __all__ = [

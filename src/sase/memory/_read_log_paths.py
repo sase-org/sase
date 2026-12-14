@@ -150,7 +150,7 @@ def _validate_memory_read_candidate(
         raise _candidate_error(
             f"memory path is not a file: {raw_path.as_posix()}", "not_file"
         )
-    if not _is_relative_to(resolved, allowed_root):
+    if not resolved.is_relative_to(allowed_root):
         raise _candidate_error(
             "memory file resolves outside the allowed sase/memory/ directory",
             "escape",
@@ -282,14 +282,6 @@ def strip_leading_frontmatter(text: str) -> FrontmatterStripResult:
                 stripped=True,
             )
     return FrontmatterStripResult(body=text, stripped=False)
-
-
-def _is_relative_to(path: Path, root: Path) -> bool:
-    try:
-        path.relative_to(root)
-    except ValueError:
-        return False
-    return True
 
 
 def _is_frontmatter_delimiter(line: str) -> bool:

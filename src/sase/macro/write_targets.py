@@ -92,9 +92,9 @@ def resolve_macro_write_target(read_path: Path | str) -> MacroWriteTarget:
     read_resolved = read.resolve(strict=False)
     home_resolved = home.resolve(strict=False)
     source_resolved = source_root.resolve(strict=False)
-    if not _is_relative_to(read_resolved, home_resolved):
+    if not read_resolved.is_relative_to(home_resolved):
         return default
-    if _is_relative_to(read_resolved, source_resolved):
+    if read_resolved.is_relative_to(source_resolved):
         return default
 
     source = chezmoi_source_path(
@@ -377,8 +377,8 @@ def _looks_like_memory_note(path: Path) -> bool:
     if path.suffix != ".md":
         return False
     for source in resolve_memory_file_sources():
-        if _is_relative_to(
-            path.resolve(strict=False), source.paths.write_path.resolve(strict=False)
+        if path.resolve(strict=False).is_relative_to(
+            source.paths.write_path.resolve(strict=False)
         ):
             return True
     return _has_sase_ancestor(path, "memory")
@@ -396,14 +396,6 @@ def _has_sase_ancestor(path: Path, directory: str) -> bool:
         if part == directory and index > 0 and parts[index - 1] == "sase":
             return True
     return False
-
-
-def _is_relative_to(path: Path, root: Path) -> bool:
-    try:
-        path.relative_to(root)
-    except ValueError:
-        return False
-    return True
 
 
 __all__ = [

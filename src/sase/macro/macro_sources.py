@@ -16,6 +16,7 @@ from sase.content_layout import (
     resolve_project_config_read_path,
     resolve_project_layout,
 )
+from sase.core.paths import is_under
 from sase.repo_inventory import collect_repo_inventory
 from sase.macro.models import Macro
 from sase.macro.used_macros import scan_macro_references
@@ -125,7 +126,7 @@ def _resolve_definition_repo(path: Path | str) -> _DefinitionRepo:
         repo, root, relpath = direct
         return _DefinitionRepo(repo, str(root), relpath, False)
 
-    if not get_use_chezmoi() or not _is_relative_to(source, Path.home()):
+    if not get_use_chezmoi() or not is_under(source, Path.home()):
         return _DefinitionRepo(None, None, None, False)
 
     remapped = chezmoi_source_path(source).expanduser().resolve(strict=False)
@@ -343,14 +344,6 @@ def _skipped_reason(
     if definition_repo.repo is None:
         return "repository-not-found"
     return None
-
-
-def _is_relative_to(path: Path, root: Path) -> bool:
-    try:
-        path.relative_to(root.expanduser().resolve(strict=False))
-    except ValueError:
-        return False
-    return True
 
 
 __all__ = [

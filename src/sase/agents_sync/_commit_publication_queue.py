@@ -308,7 +308,7 @@ def _publication_inventory_match(
             if not raw_path:
                 continue
             root = Path(raw_path).expanduser().resolve(strict=False)
-            if cwd != root and not cwd.is_relative_to(root):
+            if not cwd.is_relative_to(root):
                 continue
             matches.append(
                 (

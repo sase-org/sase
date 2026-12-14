@@ -52,6 +52,13 @@ def test_lint_includes_retired_test_wait_stage() -> None:
     assert "just _lint-test-waits" in output
 
 
+def test_lint_includes_shared_utilities_stage() -> None:
+    output = dry_run("lint")
+
+    assert "Checking private copies of shared utilities" in output
+    assert "just _lint-shared-utilities" in output
+
+
 def test_lint_includes_eager_annotation_stage() -> None:
     output = dry_run("lint")
 
@@ -77,6 +84,15 @@ def test_check_mirrors_retired_test_wait_stage() -> None:
     output = dry_run("check")
 
     assert 'tools/run_silent "lint (test waits)"  just _lint-test-waits' in output
+
+
+def test_check_mirrors_shared_utilities_stage() -> None:
+    output = dry_run("check")
+
+    assert (
+        'tools/run_silent "lint (shared utilities)" just _lint-shared-utilities'
+        in output
+    )
 
 
 def test_check_mirrors_eager_annotation_stage() -> None:

@@ -261,9 +261,7 @@ def _invocation_belongs_to_project(
                 if cwd_matches_project_workspace(str(invocation_cwd), primary, name):
                     return True
         except Exception:
-            if _same_path(invocation_cwd, primary) or _is_relative_to(
-                invocation_cwd, primary
-            ):
+            if invocation_cwd.is_relative_to(primary):
                 return True
 
     try:
@@ -368,14 +366,6 @@ def _same_path(left: Path, right: Path) -> bool:
     return left.expanduser().resolve(strict=False) == right.expanduser().resolve(
         strict=False
     )
-
-
-def _is_relative_to(path: Path, root: Path) -> bool:
-    try:
-        path.relative_to(root)
-    except ValueError:
-        return False
-    return True
 
 
 def _same_beads_dir(left: BeadOperationContext, right: BeadOperationContext) -> bool:

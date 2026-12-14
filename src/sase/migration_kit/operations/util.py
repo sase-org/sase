@@ -65,18 +65,9 @@ def find_symlink_escapes(root: Path, candidate: Path) -> tuple[str, ...]:
         raw_target = Path(os.readlink(path))
         target = raw_target if raw_target.is_absolute() else path.parent / raw_target
         resolved_target = target.resolve(strict=False)
-        if not is_relative_to(resolved_target, root_resolved):
+        if not resolved_target.is_relative_to(root_resolved):
             escapes.append(f"{path}: {os.readlink(path)}")
     return tuple(sorted(escapes))
-
-
-def is_relative_to(path: Path, root: Path) -> bool:
-    """Return whether *path* is equal to or below *root*."""
-    try:
-        path.relative_to(root)
-    except ValueError:
-        return False
-    return True
 
 
 def live_references(
@@ -222,7 +213,6 @@ __all__ = [
     "digest_path",
     "find_symlink_escapes",
     "fingerprint_json",
-    "is_relative_to",
     "live_references",
     "read_jsonl",
 ]

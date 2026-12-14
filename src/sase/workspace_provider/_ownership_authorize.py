@@ -27,7 +27,6 @@ from sase.workspace_provider._ownership_types import (
     ProcessRunningProbe,
     WorkspaceOwnershipError,
     normalize_path,
-    path_is_within,
 )
 from sase.workspace_provider.store import PRIMARY_WORKSPACE_NUM
 
@@ -123,12 +122,12 @@ def _authorize_context(
             )
         sidecar = kind_root_for_context(context, context.sidecar_role)
         require_separate_sidecar_clone(context, sidecar, context.sidecar_role)
-        if not path_is_within(target, sidecar):
+        if not target.is_relative_to(sidecar):
             raise WorkspaceOwnershipError(
                 f"primary-sidecar sync may only mutate {sidecar}, not {target}"
             )
         return
-    if not path_is_within(target, context.checkout_dir):
+    if not target.is_relative_to(context.checkout_dir):
         raise WorkspaceOwnershipError(
             f"path {target} is outside writable checkout {context.checkout_dir}"
         )
@@ -212,7 +211,7 @@ def _hidden_sidecar_machine_context(target: Path) -> OperationContext | None:
         root = normalize_path(hidden_sidecar_clone_dir(project_key, role))
     except ValueError:
         return None
-    if not path_is_within(target, root):
+    if not target.is_relative_to(root):
         return None
 
     primary = resolve_primary_workspace_for_project(project_key)
@@ -258,16 +257,16 @@ def _is_foreign_canonical_store(
         if root is None:
             continue
         canonical = normalize_path(root)
-        if not path_is_within(target, canonical):
+        if not target.is_relative_to(canonical):
             continue
-        if path_is_within(canonical, context.checkout_dir):
+        if canonical.is_relative_to(context.checkout_dir):
             continue
         if (
             context.access_kind is AccessKind.PRIMARY_SIDECAR_SYNC
             and context.sidecar_role is not None
         ):
             allowed = kind_root_for_context(context, context.sidecar_role)
-            if path_is_within(target, allowed):
+            if target.is_relative_to(allowed):
                 continue
         return True
     return False

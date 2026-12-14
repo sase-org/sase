@@ -26,7 +26,6 @@ from .repo_handler_common import (
     RepoMatchResolution,
     RepoOpenResolutionError,
     clone_for_workspace,
-    is_relative_to,
 )
 from .workspace_handler_context import ConfigLoader, ProjectContext
 
@@ -291,7 +290,7 @@ def resolve_open_workspace_num(
         return marker.workspace_num
 
     host_primary = Path(host_ctx.primary_workspace_dir).resolve(strict=False)
-    if is_relative_to(cwd_path, host_primary):
+    if cwd_path.is_relative_to(host_primary):
         return 0
     raise RepoOpenResolutionError(
         "Unable to infer workspace from current directory; pass -w/--workspace."

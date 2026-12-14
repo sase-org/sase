@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from sase.core.paths import is_under
 from sase.plan_chain import (
     agent_session_base,
     agent_session_value,
@@ -112,7 +113,7 @@ def resolve_lane_start(
     lane_workspace_dir = str(workspace_dir) if workspace_dir else ""
     cwd_matches_lane = bool(lane_workspace_dir) and (
         _same_path(request.cwd, lane_workspace_dir)
-        or _path_contains(lane_workspace_dir, request.cwd)
+        or is_under(Path(request.cwd), Path(lane_workspace_dir))
     )
 
     resolved_workspace_num, member_workspace_dir = _resolve_monitor_workspace(
@@ -213,19 +214,6 @@ def _same_path(left: str, right: str) -> bool:
         return Path(left).expanduser().resolve() == Path(right).expanduser().resolve()
     except OSError:
         return left == right
-
-
-def _path_contains(root: str, path: str) -> bool:
-    try:
-        root_resolved = Path(root).expanduser().resolve()
-        path_resolved = Path(path).expanduser().resolve()
-    except OSError:
-        return False
-    try:
-        path_resolved.relative_to(root_resolved)
-    except ValueError:
-        return False
-    return True
 
 
 def _optional_int(value: object) -> int | None:

@@ -18,6 +18,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from sase.core.paths import is_under
+
 PROBE_TIMEOUT_SECONDS = 20.0
 
 
@@ -137,7 +139,7 @@ def probe_modules_for_frames(
         if not filename:
             continue
         for root in roots:
-            if not _is_under(str(filename), root):
+            if not is_under(Path(str(filename)), Path(root)):
                 continue
             module = _path_to_module(str(filename), root)
             if module and module not in modules:
@@ -218,16 +220,6 @@ def _relative_module(filename: str, package_dir: Path) -> str | None:
     if not parts or any(part in {".", ".."} for part in parts):
         return None
     return ".".join(parts)
-
-
-def _is_under(filename: str, root: str) -> bool:
-    try:
-        Path(filename).resolve(strict=False).relative_to(
-            Path(root).resolve(strict=False)
-        )
-    except (ValueError, OSError):
-        return False
-    return True
 
 
 __all__ = [

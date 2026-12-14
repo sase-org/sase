@@ -113,7 +113,7 @@ def _collect_primary_sidecar_link_dirt(
         if clone in seen or not clone.is_dir():
             continue
         seen.add(clone)
-        if clone == primary_root or not _is_nested_under(clone, primary_root):
+        if clone == primary_root or not clone.is_relative_to(primary_root):
             continue
         for xy, relpath in _porcelain_entries(clone):
             if not _is_links_path(relpath):
@@ -270,14 +270,6 @@ def _is_restorable_deletion(xy: str, relpath: str, clone: Path) -> bool:
     if "D" not in xy:
         return False
     return is_canonical_artifact_link_index_location(clone / relpath, clone)
-
-
-def _is_nested_under(path: Path, root: Path) -> bool:
-    try:
-        path.relative_to(root)
-    except ValueError:
-        return False
-    return True
 
 
 def _resolved(path: Path) -> Path | None:

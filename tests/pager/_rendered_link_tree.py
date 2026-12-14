@@ -58,7 +58,7 @@ class RenderedLinkCorpus:
     def context_for(self, directory: Path) -> ArtifactRefContext:
         """Return the inventory that should own *directory*."""
         resolved = directory.expanduser().resolve(strict=False)
-        if _is_under(resolved, self.other):
+        if resolved.is_relative_to(self.other.resolve(strict=False)):
             return self.other_context
         return self.context
 
@@ -203,14 +203,6 @@ def _write(path: Path, body: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(body, encoding="utf-8")
     return path
-
-
-def _is_under(path: Path, root: Path) -> bool:
-    try:
-        path.relative_to(root.resolve(strict=False))
-    except ValueError:
-        return False
-    return True
 
 
 def _context(

@@ -44,7 +44,7 @@ def _is_ephemeral_plugin_path(path: str | Path) -> bool:
     """Whether *path* lives in a managed or workspace-local repo checkout."""
     candidate = _normalized_path(path)
     store_root = _normalized_path(managed_workspace_root())
-    if _is_relative_to(candidate, store_root):
+    if candidate.is_relative_to(store_root):
         return True
     return any(
         _contains_parts(candidate.parts, subdir)
@@ -129,14 +129,6 @@ def _local_url_path(value: str | None) -> str | None:
 
 def _normalized_path(path: str | Path) -> Path:
     return Path(os.path.abspath(os.path.expanduser(os.fspath(path))))
-
-
-def _is_relative_to(path: Path, root: Path) -> bool:
-    try:
-        path.relative_to(root)
-    except ValueError:
-        return False
-    return True
 
 
 def _contains_parts(parts: tuple[str, ...], needle: tuple[str, ...]) -> bool:

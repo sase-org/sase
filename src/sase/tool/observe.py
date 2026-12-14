@@ -615,26 +615,18 @@ def _symlink_escapes(root: Path, path: Path) -> bool:
         root_resolved = root.resolve()
     except OSError:
         return True
-    return not _is_relative_to(resolved, root_resolved)
+    return not resolved.is_relative_to(root_resolved)
 
 
 def _relative_to(root: Path, path: Path) -> str | None:
     try:
         resolved = path.resolve()
         root_resolved = root.resolve()
-        if not _is_relative_to(resolved, root_resolved):
+        if not resolved.is_relative_to(root_resolved):
             return None
         return str(resolved.relative_to(root_resolved))
     except OSError:
         return None
-
-
-def _is_relative_to(path: Path, root: Path) -> bool:
-    try:
-        path.relative_to(root)
-    except ValueError:
-        return False
-    return True
 
 
 def _canonical_digest(value: object) -> str:

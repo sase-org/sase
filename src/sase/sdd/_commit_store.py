@@ -10,6 +10,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
+from sase.core.paths import is_under
 from sase.sdd._git import SddGitCommandTimeout, run_sdd_git
 from sase.sdd._git_contention import (
     SddGitCommandError,
@@ -337,7 +338,7 @@ def sdd_commit_targets(
         path = Path(raw_path)
         if path.is_absolute():
             for root, _ in target_specs[1:]:
-                if _path_is_within(path, root):
+                if is_under(path, root):
                     paths_by_root[root].append(raw_path)
                     break
             else:
@@ -352,14 +353,6 @@ def sdd_commit_targets(
         for root, target_store in target_specs
         if paths_by_root[root]
     ]
-
-
-def _path_is_within(path: Path, root: Path) -> bool:
-    try:
-        path.expanduser().resolve(strict=False).relative_to(root)
-    except ValueError:
-        return False
-    return True
 
 
 def _record_sdd_commit_marker(

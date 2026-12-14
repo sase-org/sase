@@ -31,6 +31,7 @@ import subprocess
 from typing import Any
 
 from .commit_finalizer_git import dirty_path_fingerprints, normalize_path
+from sase.core.paths import is_under
 from sase.memory.locks import locked_file
 
 _logger = logging.getLogger(__name__)
@@ -476,17 +477,8 @@ def _run_start_main_matches(records: list[dict[str, Any]], project_path: str) ->
 
 
 def _path_is_inside(child: str, parent: str) -> bool:
-    if not child:
-        return False
-    child_path = Path(normalize_path(child))
-    parent_path = Path(normalize_path(parent))
-    if child_path == parent_path:
-        return True
-    try:
-        child_path.relative_to(parent_path)
-    except ValueError:
-        return False
-    return True
+    # A blank path would otherwise resolve to the current directory.
+    return bool(child) and is_under(Path(child), Path(parent))
 
 
 def _baseline_record(

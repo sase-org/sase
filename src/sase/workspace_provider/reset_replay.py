@@ -281,7 +281,7 @@ def _clear_owned_paths(
     for location in protected_locations:
         rescue_dir = Path(location).expanduser().resolve(strict=False).parent
         for resolved in resolved_paths:
-            if rescue_dir == resolved or rescue_dir.is_relative_to(resolved):
+            if rescue_dir.is_relative_to(resolved):
                 raise WorkspaceOwnershipError(
                     "reset-and-replay refuses to clear a verified recovery snapshot: "
                     f"{location}"
@@ -315,7 +315,7 @@ def _validate_snapshot_clear_boundaries(
         rescue_dir = Path(location).expanduser().resolve(strict=False).parent
         for raw in clear_paths:
             clear_path = Path(raw).expanduser().resolve(strict=False)
-            if rescue_dir == clear_path or rescue_dir.is_relative_to(clear_path):
+            if rescue_dir.is_relative_to(clear_path):
                 raise WorkspaceOwnershipError(
                     "reset-and-replay refuses a clear path containing a verified "
                     f"recovery snapshot: {location}"

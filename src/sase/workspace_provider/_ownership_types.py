@@ -87,16 +87,6 @@ def normalize_path(path: str | Path) -> Path:
     return Path(path).expanduser().resolve(strict=False)
 
 
-def path_is_within(path: Path, root: Path) -> bool:
-    """Return whether *path* is *root* or lives beneath it."""
-
-    try:
-        path.relative_to(root)
-    except ValueError:
-        return False
-    return True
-
-
 __all__ = [
     "AccessKind",
     "HOST_OWNED_SIDECAR_WORKSPACE_NUM",
@@ -107,5 +97,4 @@ __all__ = [
     "WorkspaceOwnershipError",
     "normalize_path",
     "normalize_workspace_num",
-    "path_is_within",
 ]

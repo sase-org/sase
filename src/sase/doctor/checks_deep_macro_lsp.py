@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from sase.core.paths import is_under
 from sase.diagnostics import DiagnosticCheck
 from sase.integrations import macro_lsp
 
@@ -116,12 +117,12 @@ def _macro_lsp_command_source(
         return "command"
 
     python_bin_dir = Path(sys.executable).parent
-    if _is_relative_to(path, python_bin_dir):
+    if is_under(path, python_bin_dir):
         return "current venv"
 
     repo_root = Path(__file__).resolve().parents[3]
     sibling_core = repo_root.parent / "sase-core"
-    if _is_relative_to(path, sibling_core / "target"):
+    if is_under(path, sibling_core / "target"):
         return "sibling sase-core build"
 
     return "PATH"
@@ -145,14 +146,6 @@ def _macro_lsp_binary_names() -> tuple[str, ...]:
             macro_lsp.XPROMPT_LSP_BINARY,
         )
     return (macro_lsp.MACRO_LSP_BINARY, macro_lsp.XPROMPT_LSP_BINARY)
-
-
-def _is_relative_to(path: Path, parent: Path) -> bool:
-    try:
-        path.resolve().relative_to(parent.resolve())
-    except (OSError, ValueError):
-        return False
-    return True
 
 
 def _format_command(command: tuple[str, ...]) -> str:

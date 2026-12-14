@@ -150,6 +150,50 @@ def test_commit_sdd_store_files_routes_custom_role_paths_to_owning_repos(
     ).stdout.splitlines() == ["issues.jsonl"]
 
 
+def test_commit_sdd_store_files_routes_paths_below_a_symlinked_sidecar_root(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A sidecar reached through a symlink still owns the files below it."""
+    plans = tmp_path / "project--plans"
+    real_designs = tmp_path / "real" / "project--designs"
+    init_test_git_repo(plans)
+    real_designs.parent.mkdir()
+    init_test_git_repo(real_designs)
+    designs = tmp_path / "project--designs"
+    designs.symlink_to(real_designs, target_is_directory=True)
+    design = designs / "202607" / "design.md"
+    design.parent.mkdir()
+    design.write_text("# Design\n", encoding="utf-8")
+    monkeypatch.setattr(
+        "sase.config.load_merged_config",
+        lambda: {"sdd": {"push_after_commit": False}},
+    )
+    store = SddStore(
+        storage="sidecar_repos",
+        sdd_dir=plans,
+        repo_root=plans,
+        remote_url="git@example.com:acme/project--plans.git",
+        sidecar_dirs={"designs": designs},
+        sidecar_remote_urls={"designs": "git@example.com:acme/project--designs.git"},
+    )
+
+    for path in (design, design.resolve()):
+        targets = sdd_commit_targets(store, [path])
+        assert [(target.repo_root, owned) for target, owned in targets] == [
+            (designs, [path])
+        ]
+
+    assert commit_sdd_store_files(store, "Commit design", paths=[design])
+    assert subprocess.run(
+        ["git", "show", "--name-only", "--format=", "HEAD"],
+        cwd=designs,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines() == ["202607/design.md"]
+
+
 def test_commit_sdd_store_files_pushes_each_changed_sidecar(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

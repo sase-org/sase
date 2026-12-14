@@ -133,7 +133,7 @@ def _record_for_workspace(
             candidate = Path(record.workspace_dir).expanduser().resolve(strict=False)
         except (OSError, RuntimeError, ValueError):
             continue
-        if _is_relative_to(resolved_workspace, candidate):
+        if resolved_workspace.is_relative_to(candidate):
             return record
     return None
 
@@ -206,11 +206,3 @@ def _safe_cwd() -> Path | None:
         return Path.cwd()
     except OSError:
         return None
-
-
-def _is_relative_to(path: Path, parent: Path) -> bool:
-    try:
-        path.relative_to(parent)
-        return True
-    except ValueError:
-        return False

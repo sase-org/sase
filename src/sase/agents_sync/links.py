@@ -51,8 +51,7 @@ def resolve_agent_commit_tag(
         return agent_ref.global_name
     target = selection.targets[0]
     if target.primary_roots and not any(
-        anchor.primary_root == root or anchor.primary_root.is_relative_to(root)
-        for root in target.primary_roots
+        anchor.primary_root.is_relative_to(root) for root in target.primary_roots
     ):
         return agent_ref.global_name
     if not (target.sidecar_path / ".git").exists():

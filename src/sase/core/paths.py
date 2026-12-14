@@ -214,6 +214,21 @@ def require_safe_path_component(component: str, *, label: str = "name") -> str:
     return component
 
 
+def is_under(path: Path, root: Path) -> bool:
+    """Return whether *path* is *root* or below it, after resolving both.
+
+    Follows symlinks. Use ``Path.is_relative_to`` when both paths are already
+    normalized, or when checking many paths against one root (resolve the root
+    once). An unresolvable path returns ``False``.
+    """
+    try:
+        resolved_path = path.expanduser().resolve(strict=False)
+        resolved_root = root.expanduser().resolve(strict=False)
+    except (OSError, RuntimeError, ValueError):
+        return False
+    return resolved_path.is_relative_to(resolved_root)
+
+
 def is_valid_sase_project_name(project_name: str) -> bool:
     """Return True if *project_name* is safe as one SASE projects child.
 

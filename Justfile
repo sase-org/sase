@@ -325,7 +325,7 @@ _setup-terminal-smoke: _setup
         uv pip install --python {{ venv_bin }}/python --no-sources $(just --set venv_dir "{{ venv_dir }}" --set sase_core_dir "{{ sase_core_dir }}" _core-overrides-arg) -e ".[dev,terminal-smoke]"; \
     fi
 
-# Run linters (ruff + mypy + feature flags + pyscripts + test waits + changelog + terminology audit + symvision + docs contract + Footprint catalog + completion spec + toobig + keep-sorted)
+# Run linters (ruff + mypy + feature flags + pyscripts + test waits + shared utilities + changelog + terminology audit + symvision + docs contract + Footprint catalog + completion spec + toobig + keep-sorted)
 lint: _setup (_header "lint") lint-keep-sorted
     @printf "\n---------- Running ruff linter on Python files... ----------\n"
     @just _lint-ruff
@@ -337,6 +337,8 @@ lint: _setup (_header "lint") lint-keep-sorted
     @just _lint-pyscripts
     @printf "\n---------- Checking retired test wait helpers... ----------\n"
     @just _lint-test-waits
+    @printf "\n---------- Checking private copies of shared utilities... ----------\n"
+    @just _lint-shared-utilities
     @printf "\n---------- Checking eager annotation evaluation (Python 3.12 floor)... ----------\n"
     @just _lint-eager-annotations
     @printf "\n---------- Validating generated changelog structure... ----------\n"
@@ -406,6 +408,10 @@ _lint-pyscripts: _setup
 # Check that retired ad-hoc bounded-wait helpers stay retired.
 _lint-test-waits: _setup
     {{ venv_bin }}/python tools/check_test_wait_helpers
+
+# Check that consolidated helpers are not copied again under any name.
+_lint-shared-utilities: _setup
+    {{ venv_bin }}/python tools/check_shared_utilities
 
 # Python 3.14 hides eager-annotation crashes that break the Python 3.12 floor.
 _lint-eager-annotations: _setup
@@ -999,6 +1005,7 @@ check: (_require-tool-run "check") _setup
     @tools/run_silent "lint (feature flags)" just _lint-flags
     @tools/run_silent "lint (pyscripts)"   just _lint-pyscripts
     @tools/run_silent "lint (test waits)"  just _lint-test-waits
+    @tools/run_silent "lint (shared utilities)" just _lint-shared-utilities
     @tools/run_silent "lint (eager annotations)" just _lint-eager-annotations
     @tools/run_silent "lint (changelog)"   just _lint-changelog
     @tools/run_silent "lint (patch/stitch terminology)" just _lint-patch-stitch-terminology
@@ -1039,6 +1046,7 @@ check-full: (_require-tool-run "check-full") _setup
     @tools/run_silent "lint (feature flags)" just _lint-flags
     @tools/run_silent "lint (pyscripts)"   just _lint-pyscripts
     @tools/run_silent "lint (test waits)"  just _lint-test-waits
+    @tools/run_silent "lint (shared utilities)" just _lint-shared-utilities
     @tools/run_silent "lint (eager annotations)" just _lint-eager-annotations
     @tools/run_silent "lint (changelog)"   just _lint-changelog
     @tools/run_silent "lint (patch/stitch terminology)" just _lint-patch-stitch-terminology

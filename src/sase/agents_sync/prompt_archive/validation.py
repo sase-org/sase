@@ -457,11 +457,7 @@ def _tracked_object_paths(root: Path) -> set[str] | None:
 
 
 def _is_object_path(root: Path, path: Path) -> bool:
-    try:
-        path.relative_to((root / ARCHIVE_OBJECT_ROOT).resolve(strict=False))
-    except ValueError:
-        return False
-    return True
+    return path.is_relative_to((root / ARCHIVE_OBJECT_ROOT).resolve(strict=False))
 
 
 def _object_digest_matches(path: Path) -> bool:

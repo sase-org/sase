@@ -220,7 +220,7 @@ def _cache_managed(path: Path, *, environ: Mapping[str, str], home: Path) -> boo
     xdg_cache = environ.get("XDG_CACHE_HOME", "").strip()
     cache_root = Path(xdg_cache).expanduser() if xdg_cache else home / ".cache"
     try:
-        return expanded == cache_root or expanded.is_relative_to(cache_root)
+        return expanded.is_relative_to(cache_root)
     except (OSError, ValueError):
         return False
 
