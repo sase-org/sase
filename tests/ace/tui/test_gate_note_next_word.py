@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
+import pytest
 from textual.app import App
 
 from sase.ace.tui.modals.gate_input_panel import GateInputPanel
@@ -23,6 +24,8 @@ from sase.core.prompt_prediction_wire import (
     PromptPredictionRow,
 )
 from sase.notification_gates.models import GateOption
+
+from tests.ace.tui._terminal_input_helpers import press_terminal_sequence
 
 
 def _corpus_texts() -> list[str]:
@@ -161,6 +164,35 @@ async def test_gate_note_ctrl_t_takes_one_word() -> None:
         await pilot.pause()
         assert note.text.startswith(before + " implement")
         assert note._next_word_chain_is_armed() is True
+
+
+@pytest.mark.parametrize(
+    ("sequence", "typed"),
+    [
+        pytest.param("\x1bf", " implement", id="esc-prefix"),
+        pytest.param("\x1b[102;3u", " implement", id="csi-u"),
+        pytest.param("\x1b[1;5C", "", id="ctrl-right"),
+        pytest.param("ƒ", "ƒ", id="mac-option-symbol"),
+    ],
+)
+async def test_gate_note_alt_f_takes_one_word(sequence: str, typed: str) -> None:
+    app = GateNoteTestApp()
+    panel = GateInputPanel(_note_request())
+    async with app.run_test(size=(120, 40)) as pilot:
+        app.push_screen(panel, app.results.append)
+        await pilot.pause()
+        note = panel.query_one("#gate-input-note", GateNoteInput)
+        note.focus()
+        await pilot.pause()
+        note.text = "Can you help me"
+        note.cursor_location = (0, len(note.text))
+        await pilot.pause()
+        await pilot.press("ctrl+t")
+        await pilot.pause()
+        assert note._next_word_ghost_visible() is True
+        before = note.text
+        await press_terminal_sequence(pilot, sequence)
+        assert note.text == before + typed
 
 
 async def test_gate_note_ctrl_l_takes_all() -> None:

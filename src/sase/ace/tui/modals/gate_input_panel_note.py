@@ -13,6 +13,7 @@ from typing import Any, Literal, cast
 from rich.text import Text
 from textual.events import Key
 
+from sase.ace.tui.keymaps import pressed_key
 from sase.ace.tui.widgets._next_word_ghost_display import (
     NEXT_WORD_GHOST_LIMIT,
     NextWordGhostDisplayMixin,
@@ -385,7 +386,7 @@ class GateNoteInput(
                 event.prevent_default()
                 self._accept_next_word_all()
                 return
-            if event.key == "alt+f" and self._next_word_ghost_at_eol():
+            if pressed_key(event) == "alt+f" and self._next_word_ghost_at_eol():
                 event.stop()
                 event.prevent_default()
                 self._accept_next_word_one()

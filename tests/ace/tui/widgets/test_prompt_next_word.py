@@ -29,6 +29,8 @@ from sase.core.prompt_prediction_wire import (
     PromptPredictionRow,
 )
 
+from tests.ace.tui._terminal_input_helpers import press_terminal_sequence
+
 from ._completion_helpers import CompletionTestApp
 
 
@@ -176,7 +178,18 @@ async def test_ctrl_f_takes_whole_ghost_and_rearms() -> None:
         assert ta._next_word_chain_is_armed() is True
 
 
-async def test_alt_f_takes_one_word() -> None:
+@pytest.mark.parametrize(
+    ("sequence", "typed"),
+    [
+        pytest.param("\x1bf", " implement", id="esc-prefix"),
+        pytest.param("\x1b[102;3u", " implement", id="csi-u"),
+        # Real Ctrl+Right shares a key name with ``ESC f`` but is only motion.
+        pytest.param("\x1b[1;5C", "", id="ctrl-right"),
+        # With no menu open, what a Mac types for Option+F is ordinary text.
+        pytest.param("ƒ", "ƒ", id="mac-option-symbol"),
+    ],
+)
+async def test_alt_f_takes_one_word(sequence: str, typed: str) -> None:
     app = NextWordTestApp()
     async with app.run_test() as pilot:
         ta = app.query_one(PromptTextArea)
@@ -184,10 +197,12 @@ async def test_alt_f_takes_one_word() -> None:
         ta.cursor_location = (0, len(ta.text))
         ta._arm_next_word_chain()
         await pilot.pause()
+        assert ta._next_word_ghost_visible() is True
         before = ta.text
-        await pilot.press("alt+f")
-        assert ta.text == before + " implement"
-        assert ta._next_word_chain_is_armed() is True
+        await press_terminal_sequence(pilot, sequence)
+        assert ta.text == before + typed
+        if typed == " implement":
+            assert ta._next_word_chain_is_armed() is True
 
 
 async def test_type_through_consumes_ghost() -> None:

@@ -5,6 +5,7 @@ prefix-key modes) and provides a loader that reads from the merged config
 system (``default_config.yml`` -> plugins -> ``sase.yml`` -> overlays).
 """
 
+from sase.ace.tui.keymaps.alt_keys import mac_option_key, pressed_key
 from sase.ace.tui.keymaps.bindings import (
     build_app_bindings,
     build_command_line_bindings,
@@ -128,10 +129,12 @@ __all__ = [
     "load_builtin_statistics_defaults",
     "load_builtin_tool_runs_defaults",
     "load_keymap_registry",
+    "mac_option_key",
     "memory_help_bindings",
     "projects_help_bindings",
     "snippet_help_bindings",
     "normalize_key_binding",
+    "pressed_key",
     "split_key_alternatives",
     "statistics_help_bindings",
     "tool_runs_help_bindings",

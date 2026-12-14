@@ -1,7 +1,8 @@
-"""Decode bracketed pastes and request modifyOtherKeys mode 2 inside tmux.
+"""Decode terminal input and request modifyOtherKeys mode 2 inside tmux.
 
-Only the real Linux terminal driver is wrapped. Its paste-safe parser is used
-in every session; the modifyOtherKeys request is sent only when ``TMUX`` is
+Only the real Linux terminal driver is wrapped. Its parser keeps bracketed
+pastes whole and remembers which word-motion keys were really Alt keys. It is
+used in every session; the modifyOtherKeys request is sent only when ``TMUX`` is
 set. Headless and test drivers are untouched. The module imports nothing but
 the stdlib and the Textual Linux driver so the pager cold-path import diet is
 unaffected.
@@ -18,6 +19,7 @@ try:
         Message,
         ParseError,
         XTermParser,
+        events,
         getincrementaldecoder,
         loop_last,
         selectors,
@@ -28,6 +30,10 @@ except Exception:  # pragma: no cover - non-Linux platforms
 
 MODIFY_OTHER_KEYS_ON = "\x1b[>4;2m"
 MODIFY_OTHER_KEYS_OFF = "\x1b[>4;0m"
+
+# Textual reports these Alt keys as ``ctrl+right`` and ``ctrl+left``, the same
+# keys a real Ctrl+arrow gives, so the Alt name has to be kept on the side.
+_ALT_KEY_ALIASES = {"\x1bf": "alt+f", "\x1bb": "alt+b"}
 
 
 def _tmux_modify_other_keys_active() -> bool:
@@ -42,7 +48,7 @@ if LinuxDriver is not None:
     from sase.bracketed_paste import BracketedPasteNormalizer
 
     class PasteSafeXTermParser(XTermParser):
-        """XTerm parser that normalizes bracketed-paste bodies first."""
+        """XTerm parser with whole pastes and recoverable Alt+F / Alt+B."""
 
         def __init__(self, debug: bool = False) -> None:
             super().__init__(debug)
@@ -55,6 +61,20 @@ if LinuxDriver is not None:
             forwarded = self._paste_normalizer.feed(data)
             if forwarded:
                 yield from super().feed(forwarded)
+
+        def _sequence_to_key_events(
+            self, sequence: str, alt: bool = False
+        ) -> Iterable[events.Key]:
+            """Add the Alt name as an alias where Textual renames the key.
+
+            ``event.key`` stays as Textual set it, because ``Input`` binds word
+            motion to ``ctrl+right`` and ``ctrl+left`` only.
+            """
+            alias = _ALT_KEY_ALIASES.get(sequence)
+            for event in super()._sequence_to_key_events(sequence, alt=alt):
+                if alias is not None and alias not in event.aliases:
+                    event.aliases.append(alias)
+                yield event
 
     class TmuxModifyOtherKeysDriver(LinuxDriver):  # type: ignore[valid-type,misc]
         """Linux driver with paste-safe parsing and tmux CSI-u support."""

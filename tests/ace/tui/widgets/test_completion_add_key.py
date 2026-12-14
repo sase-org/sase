@@ -20,6 +20,7 @@ from sase.ace.tui.widgets.prompt_text_area import PromptTextArea
 from sase.macro.model_completion import ModelCompletionEntry
 from sase.macro.vcs_project_completion import VcsProjectEntry
 
+from tests.ace.tui._terminal_input_helpers import press_terminal_sequence
 from tests.ace.tui.visual._ace_prompt_png_snapshot_project_tag_fixtures import (
     patch_visual_project_tag_catalog,
 )
@@ -232,6 +233,47 @@ async def test_typed_tags_chain_without_leaving_the_keyboard() -> None:
         assert ta.text == "+bob-cli +sase x"
 
 
+@pytest.mark.parametrize(
+    "sequence",
+    [
+        pytest.param("ƒ", id="mac-option-symbol"),
+        pytest.param("\x1bf", id="esc-prefix"),
+        pytest.param("\x1b[102;3u", id="csi-u"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("text", "select", "expected"),
+    [
+        ("+bob-cli +sa", "sase", "+bob-cli +sase "),
+        ("%m:opus do ==ha", "haiku", "%m:%{opus | haiku} do "),
+    ],
+)
+async def test_every_terminal_encoding_of_alt_f_adds(
+    sequence: str, text: str, select: str, expected: str
+) -> None:
+    app = _AddKeyApp()
+    async with app.run_test() as pilot:
+        ta = await _open(pilot, text, select)
+        await press_terminal_sequence(pilot, sequence)
+
+        assert ta.text == expected
+        assert not ta._file_completion_active
+        assert app.footprint == ["prompt_completion.add"]
+
+        await pilot.press("escape", "u")
+        assert ta.text == text
+
+
+async def test_real_ctrl_right_adds_nothing() -> None:
+    """Textual gives Ctrl+Right and ``ESC f`` the same key name."""
+    app = _AddKeyApp()
+    async with app.run_test() as pilot:
+        ta = await _open(pilot, "+bob-cli +sa", "sase")
+        await press_terminal_sequence(pilot, "\x1b[1;5C")
+        assert ta.text == "+bob-cli +sa"
+        assert app.footprint == []
+
+
 async def test_replace_still_leaves_one_project_or_model() -> None:
     app = _AddKeyApp()
     async with app.run_test() as pilot:
@@ -431,6 +473,26 @@ async def test_unbound_key_is_neither_shown_nor_handled() -> None:
         assert _hint(app) == "[Ctrl+F] replace"
         await pilot.press("alt+f")
         assert ta.text == "+sase +bo"
+
+
+async def test_rebound_alt_key_accepts_its_own_mac_symbol_only() -> None:
+    app = _AddKeyApp(add="alt+g")
+    async with app.run_test() as pilot:
+        ta = await _open(pilot, "+sase +bo", "bob-cli")
+        await press_terminal_sequence(pilot, "©")
+        assert ta.text == "+sase +bob-cli "
+
+        ta = await _open(pilot, "+sase +bo", "bob-cli")
+        await press_terminal_sequence(pilot, "ƒ")
+        assert ta.text == "+sase +boƒ"
+
+
+async def test_mac_symbol_is_text_when_the_key_is_unbound() -> None:
+    app = _AddKeyApp(add="unbound")
+    async with app.run_test() as pilot:
+        ta = await _open(pilot, "+sase +bo", "bob-cli")
+        await press_terminal_sequence(pilot, "ƒ")
+        assert ta.text == "+sase +boƒ"
 
 
 async def test_key_keeps_word_motion_outside_these_menus() -> None:

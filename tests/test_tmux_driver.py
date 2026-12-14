@@ -7,6 +7,7 @@ import hashlib
 import inspect
 import threading
 
+import pytest
 from textual import events
 from textual.drivers.linux_driver import LinuxDriver
 
@@ -105,6 +106,40 @@ def test_paste_safe_parser_preserves_event_order_and_chunking() -> None:
     assert [(type(event), getattr(event, "key", None)) for event in chunked] == [
         (type(event), getattr(event, "key", None)) for event in parsed
     ]
+
+
+def _only_key(sequence: str) -> events.Key:
+    (event,) = PasteSafeXTermParser().feed(sequence)
+    assert isinstance(event, events.Key)
+    return event
+
+
+@pytest.mark.parametrize(
+    ("sequence", "key", "alias"),
+    [("\x1bf", "ctrl+right", "alt+f"), ("\x1bb", "ctrl+left", "alt+b")],
+)
+def test_parser_remembers_alt_word_keys(sequence: str, key: str, alias: str) -> None:
+    event = _only_key(sequence)
+    assert event.key == key, (
+        "Textual changed the key it reports for this sequence. Re-check "
+        "_ALT_KEY_ALIASES in sase.tmux_driver before bumping Textual."
+    )
+    assert event.aliases == [key, alias]
+
+
+@pytest.mark.parametrize(
+    ("sequence", "key"), [("\x1b[1;5C", "ctrl+right"), ("\x1b[1;5D", "ctrl+left")]
+)
+def test_parser_gives_real_ctrl_arrows_no_alt_name(sequence: str, key: str) -> None:
+    event = _only_key(sequence)
+    assert event.key == key
+    assert event.aliases == [key]
+
+
+def test_alt_word_bytes_inside_a_paste_stay_in_one_paste() -> None:
+    (event,) = PasteSafeXTermParser().feed("\x1b[200~one\x1bftwo\x1b[201~")
+    assert isinstance(event, events.Paste)
+    assert event.text == "oneftwo"
 
 
 def test_driver_input_thread_uses_paste_safe_parser(monkeypatch) -> None:

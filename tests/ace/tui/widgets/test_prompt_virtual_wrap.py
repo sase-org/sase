@@ -6,10 +6,11 @@ from typing import Any
 
 import pytest
 from textual.app import App, ComposeResult
-from textual._xterm_parser import XTermParser
 
 from sase.ace.tui.widgets.prompt_input_bar import PromptInputBar
 from sase.ace.tui.widgets.prompt_text_area import PromptTextArea
+
+from tests.ace.tui._terminal_input_helpers import press_terminal_sequence
 
 
 class _PromptBarApp(App[None]):
@@ -27,18 +28,6 @@ def _style_height_value(value: Any) -> int:
     """Return a numeric height from a Textual style value."""
     scalar_value = getattr(value, "value", value)
     return int(scalar_value)
-
-
-async def _press_terminal_sequence(pilot: Any, sequence: str) -> None:
-    """Send raw terminal input through Textual's xterm parser."""
-    driver = pilot._app._driver
-    assert driver is not None
-    messages = list(XTermParser().feed(sequence))
-    assert messages
-    for message in messages:
-        message.set_sender(pilot._app)
-        driver.send_message(message)
-    await pilot.pause()
 
 
 async def test_prompt_text_area_uses_markdown_soft_wrap() -> None:
@@ -216,7 +205,7 @@ async def test_esc_prefixed_word_keys_move_by_word_in_insert_mode(
         text_area = app.query_one(PromptTextArea)
         text_area.move_cursor((0, start))
 
-        await _press_terminal_sequence(pilot, sequence)
+        await press_terminal_sequence(pilot, sequence)
 
         assert text_area.cursor_location == (0, expected)
         assert text_area.text == prompt

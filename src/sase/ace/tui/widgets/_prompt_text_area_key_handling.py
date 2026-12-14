@@ -16,7 +16,11 @@ from typing import TYPE_CHECKING, Any, cast
 from textual.events import Key
 
 from sase.ace.tui._app_watchers_footprint import note_scoped_key
-from sase.ace.tui.keymaps import split_key_alternatives
+from sase.ace.tui.keymaps import (
+    mac_option_key,
+    pressed_key,
+    split_key_alternatives,
+)
 from sase.ace.tui.prompt_submission_settings import (
     DEFAULT_PROMPT_SUBMISSION_SETTINGS,
     PromptSubmissionSettings,
@@ -427,16 +431,21 @@ class PromptTextAreaKeyHandlingMixin(
             # The project and model menus have a second, configurable accept
             # that keeps the current picks. Everywhere else the same key keeps
             # its usual job, such as ``Alt+F`` word motion.
-            if self._completion_supports_add() and event.key in split_key_alternatives(
-                completion_add_binding(self.app)
-            ):
-                event.stop()
-                event.prevent_default()
-                self._add_file_completion()
-                bar = self._find_prompt_bar()
-                if bar is not None:
-                    note_scoped_key(bar._completion_panel(), "add")
-                return
+            # A Mac types a symbol such as ``ƒ`` for an Option key by default.
+            # No project or model name has one, so the symbol counts here too.
+            if self._completion_supports_add():
+                add_keys = split_key_alternatives(completion_add_binding(self.app))
+                if (
+                    pressed_key(event) in add_keys
+                    or mac_option_key(event.character) in add_keys
+                ):
+                    event.stop()
+                    event.prevent_default()
+                    self._add_file_completion()
+                    bar = self._find_prompt_bar()
+                    if bar is not None:
+                        note_scoped_key(bar._completion_panel(), "add")
+                    return
             if event.key == "ctrl+d" and self._completion_supports_delete():
                 event.stop()
                 event.prevent_default()
@@ -472,7 +481,7 @@ class PromptTextAreaKeyHandlingMixin(
             return
         # Fish parity only at the true end of line: ``Alt+F`` takes one
         # ghost word there, and stays word motion before a closing tail.
-        if event.key == "alt+f" and self._next_word_ghost_at_eol():
+        if pressed_key(event) == "alt+f" and self._next_word_ghost_at_eol():
             event.stop()
             event.prevent_default()
             self._accept_next_word_one()

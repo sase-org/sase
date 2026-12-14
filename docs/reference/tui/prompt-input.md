@@ -155,6 +155,18 @@ only the count; if even that cannot fit, only `Ln, Col` remains.
 | `#@`                         | Open Macro snippet picker (type `#` then `@`)                                                                                                                                                                                                                                                                                   |
 | `Escape` / `Ctrl+]`          | Switch to vim NORMAL mode; `Ctrl+]` is the race-free alternative when typing following NORMAL commands quickly                                                                                                                                                                                                                  |
 
+<a id="mac-option-key"></a>
+
+On a Mac, Option types special characters unless the terminal treats it as Alt. The
+project and model menus accept the default `Option+F` either way. Everywhere else it
+types `ƒ`, so to move by word or take one
+[ghost word](prompt-completion.md#next-word-prediction), turn on Alt in your terminal:
+
+- **kitty:** set `macos_option_as_alt` to `both`, `left`, or `right` in `kitty.conf`,
+  then quit and reopen kitty.
+- **iTerm2:** set the Option key to "Esc+" in the profile's key settings.
+- **Terminal.app:** turn on "Use Option as Meta key" in the profile's keyboard settings.
+
 In prompt INSERT mode, sase's TUI auto-pairs safe openers for `()`, `[]`, `{}`, `<>`,
 single quotes, double quotes, and backticks. Typing the matching closer immediately
 before a closer the composer inserted always moves the cursor across it, including after
