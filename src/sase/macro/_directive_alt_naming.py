@@ -15,6 +15,7 @@ from ._disabled_regions import (
 from ._fenced_blocks import protect_fenced_blocks, unprotect_fenced_blocks
 from ._parsing import find_matching_paren_for_args, parse_args
 from .effort import split_model_effort
+from .read_only import active_read_only_expansion
 
 if TYPE_CHECKING:
     from sase.core.agent_launch_wire import LaunchFanoutPlanWire, LaunchFanoutSlotWire
@@ -289,7 +290,7 @@ def apply_fanout_naming_with_metadata(
     """
     slots = list(plan.slots)
     sub_prompts = [slot.prompt for slot in slots]
-    models_per_sub = [_slot_model_value(slot) for slot in slots]
+    models_per_sub = [fanout_slot_model(slot) for slot in slots]
     label_models_per_sub = [
         _model_value_for_naming(model, extra_macros=extra_macros)
         if model is not None
@@ -321,8 +322,10 @@ def apply_fanout_naming_with_metadata(
             agent_name_allocation_lock,
             allocate_resume_name,
             allocate_wait_name,
+            resume_agent_name_template,
             single_wait_agent_name,
             sole_resume_agent_name,
+            wait_agent_name_template,
         )
 
         resume_target = sole_resume_agent_name(sub_prompts[0])
@@ -332,12 +335,19 @@ def apply_fanout_naming_with_metadata(
 
             if parse_tribe_reference(wait_target) is not None:
                 wait_target = None
-        if resume_target or wait_target:
-            with agent_name_allocation_lock():
-                if resume_target:
+        read_only = active_read_only_expansion() is not None
+        if resume_target:
+            if read_only:
+                # Planning allocates no name, so show the template instead.
+                base = resume_agent_name_template(resume_target)
+            else:
+                with agent_name_allocation_lock():
                     base = allocate_resume_name(resume_target)
-                else:
-                    assert wait_target is not None
+        elif wait_target:
+            if read_only:
+                base = wait_agent_name_template(wait_target)
+            else:
+                with agent_name_allocation_lock():
                     base = allocate_wait_name(wait_target)
         else:
             # No explicit, resume-derived, or wait-derived base exists. Treat
@@ -365,7 +375,8 @@ def apply_fanout_naming_with_metadata(
     return out
 
 
-def _slot_model_value(slot: LaunchFanoutSlotWire) -> str | None:
+def fanout_slot_model(slot: LaunchFanoutSlotWire) -> str | None:
+    """Return the model *slot* names, or ``None`` when it uses the default."""
     if slot.model is not None:
         return _strip_model_alias_prefix(slot.model)
     return _extract_first_model_value(slot.prompt)

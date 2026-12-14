@@ -31,6 +31,8 @@ from sase.agent.launch_request_planning import (
     normalize_request_payload as _normalize_request_payload,
     prepare_typed_launch_plan as _prepare_typed_launch_plan,
     preview_context as _preview_context,
+    preview_slot_contexts as _preview_slot_contexts,
+    preview_slot_labels as _preview_slot_labels,
     requester_context as _requester_context,
     resolve_typed_launch_selected_project as _resolve_typed_launch_selected_project,
     typed_launch_project_display_name as _typed_launch_project_display_name,
@@ -105,8 +107,8 @@ def create_launch_approval_request(
         normalized = dict(normalized)
         normalized["prompt"] = prompt
     max_slots = int(normalized["max_slots"])
-    preview_prompt, plan = _build_preview_plan(prompt)
-    slot_count = len(plan.slots)
+    slot_plan = _build_preview_plan(prompt)
+    slot_count = len(slot_plan.slots)
     if slot_count > max_slots:
         raise LaunchRequestError(
             "max_slots_exceeded",
@@ -114,15 +116,18 @@ def create_launch_approval_request(
             f"launch request plans {slot_count} slot(s), max_slots is {max_slots}",
         )
 
-    context = _preview_context()
+    requester = _requester_context()
     request = build_launch_preview_request(
-        plan=plan,
-        context=context,
+        plan=slot_plan.fanout_plan(),
+        context=_preview_context(),
         source_surface=source,
         submitted_prompt=prompt,
+        slot_contexts=_preview_slot_contexts(slot_plan),
+        slot_labels=_preview_slot_labels(slot_plan),
+        # An approved agent request runs no `$(command)`, so it cannot grow.
+        slot_count_exact=slot_plan.exact or bool(requester.get("SASE_AGENT")),
         response_file=RESPONSE_FILENAME,
     )
-    requester = _requester_context()
     request["launch_request"] = normalized
     request["requester"] = requester
     request["requester_continuation"] = normalize_requester_continuation(
@@ -136,7 +141,7 @@ def create_launch_approval_request(
         "prompt": prompt,
     }
     request["launch_submitted_at"] = launch_submitted_at
-    typed_plan = _typed_plan_payload(prompt)
+    typed_plan = _typed_plan_payload(prompt, slot_count=slot_count)
     if typed_plan is not None:
         request["typed_plan"] = typed_plan
         request["plan_digest"] = typed_plan.get("content_digest")
@@ -147,14 +152,6 @@ def create_launch_approval_request(
             display = _typed_launch_project_display_name(selected_project)
             if display:
                 request["selected_project_display"] = display
-        slot_count = len(typed_plan.get("units") or [])
-        request["slot_count"] = slot_count
-        if slot_count > max_slots:
-            raise LaunchRequestError(
-                "max_slots_exceeded",
-                "max_slots",
-                f"launch request plans {slot_count} slot(s), max_slots is {max_slots}",
-            )
 
     gate_spec = _launch_gate_spec(
         request,
@@ -340,8 +337,21 @@ def _launch_shell_gate_spec(spec: dict[str, Any]) -> dict[str, Any]:
     return shell_spec
 
 
-def _typed_plan_payload(prompt: str) -> dict[str, Any] | None:
+def _typed_plan_payload(prompt: str, *, slot_count: int) -> dict[str, Any] | None:
+    """Return the typed plan to admit on approval, or ``None`` to launch directly.
+
+    A typed unit holds one agent: the directives of every ``%{...}`` branch
+    merge into it, and ``%repeat`` is dropped. A prompt that fans out beyond
+    one agent per unit therefore goes to the ordinary launcher, which starts
+    the agents the approver saw. Only ``%if`` and ``%proc`` need typed units.
+    """
+    from sase.agent.multi_prompt import split_segments_protecting_fences
+    from sase.macro.directives import has_typed_launch_directive
+
     expanded = _expand_prompt_for_typed_launch(prompt)
+    unit_count = len(split_segments_protecting_fences(expanded))
+    if slot_count != unit_count and not has_typed_launch_directive(expanded):
+        return None
     selected_project = _resolve_typed_launch_selected_project(expanded)
     return _prepare_typed_launch_plan(expanded, selected_project=selected_project)
 

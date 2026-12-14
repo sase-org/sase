@@ -196,7 +196,7 @@ async def test_todo_title_keeps_binding_mode_agent_and_jinja_adornments(
         await _compute_jinja_now(bar)
 
         title = _plain_title(bar)
-        assert "Prompt · 2 agents" in title
+        assert "Prompt · 2 prompts" in title
         assert "review" in title
         assert "●" in title
         assert "[NORMAL]" in title

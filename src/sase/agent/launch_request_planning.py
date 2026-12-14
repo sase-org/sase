@@ -6,13 +6,17 @@ import json
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sase.agent.launch_request_types import (
     LAUNCH_REQUEST_SCHEMA_VERSION,
     LaunchRequestError,
 )
 from sase.plan_chain import agent_session_role_value, agent_session_value
+
+if TYPE_CHECKING:
+    from sase.agent.launch_executor_types import LaunchExecutionContext
+    from sase.agent.launch_slots import LaunchSlotPlan
 
 
 def normalize_request_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -79,78 +83,52 @@ def normalize_request_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
     return normalized
 
 
-def build_preview_plan(prompt: str) -> tuple[str, Any]:
-    from sase.agent.launch_request_types import LaunchRequestError
-    from sase.agent.multi_prompt import parse_multi_prompt
-    from sase.agent.macro_swarm import expand_macro_swarms_with_metadata
-    from sase.project_aliases import canonicalize_project_aliases_in_prompt
-    from sase.macro._parsing import (
-        normalize_default_vcs_workflow,
-        normalize_default_vcs_workflow_segment,
-    )
+def build_preview_plan(prompt: str) -> LaunchSlotPlan:
+    """Return everything an approved *prompt* will start."""
+    from sase.agent.launch_slots import plan_launch_slots
+    from sase.project_tags import ProjectTagError
 
-    if "+" in prompt:
-        # Surface tag validation errors in the LaunchApproval preview (D3),
-        # before canonicalization expands resolved tags out of sight.
-        try:
-            from sase.project_tags import (
-                ProjectTagError,
-                validate_project_tags_for_launch,
-            )
+    try:
+        return plan_launch_slots(prompt, approval=True)
+    except ProjectTagError as exc:
+        raise LaunchRequestError("invalid_request", "prompt", str(exc)) from exc
 
-            validate_project_tags_for_launch(prompt)
-        except ProjectTagError as exc:
-            raise LaunchRequestError("invalid_request", "prompt", str(exc)) from exc
-        except Exception:  # noqa: BLE001 - cold catalog fails open here.
-            pass
-    submitted = canonicalize_project_aliases_in_prompt(prompt)
-    multi = parse_multi_prompt(submitted)
-    expanded_records = expand_macro_swarms_with_metadata(
-        multi.segments, multi.local_macros
-    )
-    expanded_segments = [record.prompt for record in expanded_records]
-    if not expanded_segments:
-        from sase.core.agent_launch_facade import plan_fake_fanout
 
-        return "", plan_fake_fanout("multi_prompt", [])
-    if len(expanded_segments) > 1:
-        from sase.core.agent_launch_facade import plan_fake_fanout
+def preview_slot_contexts(plan: LaunchSlotPlan) -> dict[int, LaunchExecutionContext]:
+    """Return the launch context of each slot that names a known project.
 
-        normalized_segments = [
-            normalize_default_vcs_workflow_segment(segment)
-            for segment in expanded_segments
-        ]
-        return "\n---\n".join(normalized_segments), plan_fake_fanout(
-            "multi_prompt", normalized_segments
+    Contexts come from the project catalog alone: previewing never clones,
+    claims, or enables anything.
+    """
+    from sase.ace.patch.project_spec_path import preferred_project_spec_path
+    from sase.agent.launch_executor_types import LaunchExecutionContext
+    from sase.core.paths import sase_projects_dir
+
+    contexts: dict[int, LaunchExecutionContext] = {}
+    for index, slot in enumerate(plan.slots):
+        if slot.project is None:
+            continue
+        key = slot.project.key
+        workflow = slot.project.workflow_type
+        contexts[index] = LaunchExecutionContext(
+            cl_name=key,
+            project_file=preferred_project_spec_path(
+                str(sase_projects_dir() / key), key
+            ),
+            project_name=key,
+            is_home_mode=key == "home",
+            vcs_ref=(workflow, key) if workflow is not None else None,
         )
+    return contexts
 
-    query = normalize_default_vcs_workflow(expanded_segments[0])
 
-    from sase.core.agent_launch_facade import plan_agent_launch_fanout, plan_fake_fanout
-
-    repeat_plan = plan_agent_launch_fanout(query, launch_kind="repeat")
-    if repeat_plan.slots:
-        return query, repeat_plan
-
-    from sase.macro.directives import plan_prompt_fanout_variants
-
-    fanout_plan = plan_prompt_fanout_variants(query)
-    if fanout_plan is None and "#" in query:
-        from sase.macro.processor import (
-            LAUNCH_DEFERRED_MACRO_NAMES,
-            process_macro_references,
-            prompt_may_reference_macro,
-        )
-
-        if prompt_may_reference_macro(query):
-            expanded = process_macro_references(
-                query,
-                defer_macro_names=LAUNCH_DEFERRED_MACRO_NAMES,
-            )
-            fanout_plan = plan_prompt_fanout_variants(expanded)
-    if fanout_plan is not None:
-        return query, fanout_plan
-    return query, plan_fake_fanout("single", [query])
+def preview_slot_labels(plan: LaunchSlotPlan) -> dict[int, str]:
+    """Return what to call the workspace of each slot that names one."""
+    return {
+        index: slot.project.name if slot.project is not None else slot.workspace_ref
+        for index, slot in enumerate(plan.slots)
+        if slot.workspace_ref is not None
+    }
 
 
 def expand_prompt_for_typed_launch(prompt: str) -> str:

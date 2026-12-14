@@ -93,7 +93,7 @@ class PromptInputBarTitleMixin(_MixinBase):
         self._title_mode_suffix = mode_suffix
         title = self._base_title
         if self._mode == "prompt" and self._stack.agent_count > 1:
-            title = f"{title} · {self._stack.agent_count} agents"
+            title = f"{title} · {self._stack.agent_count} prompts"
         if self._mode == "prompt" and (
             self._stack.binding is not None or self._readonly_macro_target is not None
         ):

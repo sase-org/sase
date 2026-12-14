@@ -7,8 +7,12 @@ import logging
 import os
 import signal
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 from sase.agent.launch_types import AgentLaunchResult
+
+if TYPE_CHECKING:
+    from sase.agent.multi_prompt_launcher import MultiPromptPartialLaunchError
 
 log = logging.getLogger(__name__)
 
@@ -37,6 +41,18 @@ def rollback_partial_launch_results(
     return _PartialLaunchRollbackResult(
         terminated_pids=tuple(terminated),
         released_workspaces=tuple(released),
+    )
+
+
+def roll_back_partial_launch(error: MultiPromptPartialLaunchError) -> str:
+    """Undo a launch that started only some of its agents; return what happened."""
+    rollback = rollback_partial_launch_results(error.results)
+    return (
+        "partial multi-prompt launch failed after spawning "
+        f"{len(error.results)} child agent(s); terminated "
+        f"{len(rollback.terminated_pids)} and released "
+        f"{len(rollback.released_workspaces)} workspace claim(s). "
+        f"Cause: {error.cause}"
     )
 
 

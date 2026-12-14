@@ -50,6 +50,7 @@ class PromptInputBarStackRenderingMixin(
         def _render_subtitle(
             self, base: str | Text, *, width: int | None = None
         ) -> Text: ...
+        def _schedule_launch_count(self) -> None: ...
         def _sync_todo_counts_from_mounted_panes(self) -> None: ...
         def _sync_todo_counts_from_stack(self) -> None: ...
 
@@ -83,15 +84,15 @@ class PromptInputBarStackRenderingMixin(
         """Build the separator + text-area widgets for the current stack."""
         widgets: list[Widget] = []
         multi = len(self._stack) > 1
-        agent_number = 0
+        prompt_number = 0
         for index, item in enumerate(self._stack.items):
             if item.is_snippet_pane:
                 label = "snippet"
             elif item.is_mini_macro_pane:
                 label = "mini macro"
             else:
-                agent_number += 1
-                label = f"agent {agent_number}"
+                prompt_number += 1
+                label = f"prompt {prompt_number}"
             if multi:
                 active = index == self._stack.selected_index
                 state = "active" if active else "inactive"
@@ -250,6 +251,7 @@ class PromptInputBarStackRenderingMixin(
         # loaded entry that adds, removes, or changes the dispatch directive
         # is reflected immediately (viewer_matrix ade28c173a recheck).
         self._refresh_dispatch_context_line()
+        self._schedule_launch_count()
         if restore_focus is not None:
             if restore_focus.vim_mode == "insert":
                 text_area._enter_insert_mode()

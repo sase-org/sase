@@ -45,6 +45,7 @@ from ._processor_lexical import (
 from ._processor_render import expand_single_macro
 from ._trace import ExpansionTrace, format_circular_ref_diagnostic
 from .models import Macro
+from .read_only import active_read_only_expansion
 
 _MAX_EXPANSION_ITERATIONS = 100
 
@@ -625,7 +626,7 @@ def _abort_expansion(
     print_status_fn: Callable[[str, str], None],
 ) -> NoReturn:
     """Raise *error* or print it and exit, depending on the caller opt-in."""
-    if raise_on_error:
+    if raise_on_error or active_read_only_expansion() is not None:
         raise error
     print_status_fn(str(error), "error")
     sys.exit(1)

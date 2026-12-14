@@ -203,11 +203,20 @@ def dispatch_approved_launch_request(
             ),
             PROMPT_AUTHORSHIP_ENV: ("agent" if prompt_authored_by_agent else "human"),
         }
-        results = launcher_mod.launch_agents_from_cwd(
-            prompt,
-            extra_env=extra_env,
-            origin="generated",
-        )
+        from sase.agent.multi_prompt_launcher import MultiPromptPartialLaunchError
+        from sase.agent.partial_launch import roll_back_partial_launch
+
+        try:
+            results = launcher_mod.launch_agents_from_cwd(
+                prompt,
+                extra_env=extra_env,
+                origin="generated",
+            )
+        except MultiPromptPartialLaunchError as exc:
+            # The approver was told this launch is all-or-nothing.
+            raise LaunchRequestError(
+                "launch_failed", "dispatch.prompt", roll_back_partial_launch(exc)
+            ) from exc
     finally:
         os.chdir(original_cwd)
 

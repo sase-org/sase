@@ -286,7 +286,7 @@ def test_later_swarm_agents_may_wait_for_the_previous_one() -> None:
 
 def test_approval_preview_shows_every_agent_of_every_project() -> None:
     with patch_catalog({"crew": _CREW}):
-        _preview, plan = build_preview_plan("%{+bob-cli | +sase} #crew: x")
+        plan = build_preview_plan("%{+bob-cli | +sase} #crew: x")
 
     assert _projects([(slot.prompt, None) for slot in plan.slots]) == (
         [BOB] * 3 + [SASE] * 3

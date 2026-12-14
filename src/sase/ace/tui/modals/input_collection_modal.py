@@ -13,6 +13,7 @@ pure logic in :mod:`sase.agent.prompt_placeholder_inputs`.
 
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING, Literal
 
 from rich.style import Style
@@ -23,12 +24,19 @@ from textual.geometry import Region
 from textual.screen import ModalScreen
 from textual.widgets import Button, Label, TextArea
 
+from sase.ace.tui.launch_count import (
+    LaunchCount,
+    cached_launch_count,
+    count_launch,
+    may_start_several,
+)
 from sase.ace.tui.widgets.single_line_vim_text_area import SingleLineVimTextArea
 from sase.ace.tui.widgets.typed_input_form import TypedFormField, TypedInputForm
 from sase.macro.raw_placeholders import RawPlaceholderField
 from sase.macro.models import InputArg
 
 if TYPE_CHECKING:
+    from sase.ace.patch import Patch
     from sase.agent.prompt_placeholder_inputs import (
         PromptInputPlan,
         PromptInputsResult,
@@ -65,6 +73,8 @@ class InputCollectionModal(ModalScreen["PromptInputsResult | None"]):
         plan: PromptInputPlan,
         *,
         agent_count: int = 1,
+        launch_prompt: str | None = None,
+        patches: tuple[Patch, ...] = (),
         mode: Literal["launch", "fill"] = "launch",
         allow_apply: bool = False,
     ) -> None:
@@ -75,6 +85,9 @@ class InputCollectionModal(ModalScreen["PromptInputsResult | None"]):
                 plan.
             agent_count: How many agents the prompt will launch (for the confirm
                 button label).
+            launch_prompt: The text that will launch. Replaces *agent_count*
+                with its real count, worked out in a thread when not yet known.
+            patches: Marked Patches *launch_prompt* launches for.
             mode: ``"launch"`` collects for an imminent launch; ``"fill"``
                 applies placeholder values without launching.
             allow_apply: In ``launch`` mode, show the opt-in Apply action.
@@ -100,7 +113,14 @@ class InputCollectionModal(ModalScreen["PromptInputsResult | None"]):
         # One flat index space: placeholders, required inputs, optional inputs.
         self._declared_fields: list[InputArg] = self._required + self._optional
         self._literal_indices: set[int] = set()
-        self._agent_count = max(1, agent_count)
+        self._agent_label = _counted(max(1, agent_count), "agent", "agents")
+        self._patches = patches
+        self._uncounted_prompt: str | None = None
+        if launch_prompt and (patches or may_start_several(launch_prompt)):
+            cached = cached_launch_count(launch_prompt, patches)
+            if cached is None:
+                self._uncounted_prompt = launch_prompt
+            self._agent_label = _count_label(cached)
         self._form = TypedInputForm(
             [TypedFormField(arg=arg) for arg in self._declared_fields],
             id_prefix="field",
@@ -243,13 +263,30 @@ class InputCollectionModal(ModalScreen["PromptInputsResult | None"]):
         return result
 
     def _confirm_label(self) -> str:
-        noun = "agent" if self._agent_count == 1 else "agents"
-        return f"Launch {self._agent_count} {noun}"
+        return f"Launch {self._agent_label}".rstrip()
+
+    def _count_agents(self, prompt: str) -> None:
+        count = count_launch(prompt, self._patches)
+        try:
+            self.app.call_from_thread(self._show_count, count)
+        except Exception:  # noqa: BLE001 - the app is closing.
+            return
+
+    def _show_count(self, count: LaunchCount) -> None:
+        self._agent_label = _count_label(count)
+        if self.is_mounted:
+            self.query_one("#confirm", Button).label = self._confirm_label()
 
     # -- lifecycle ------------------------------------------------------------
 
     def on_mount(self) -> None:
         self._refresh_confirm_enabled()
+        if self._uncounted_prompt is not None and self._mode == "launch":
+            self.run_worker(
+                partial(self._count_agents, self._uncounted_prompt),
+                name="prompt-inputs-count",
+                thread=True,
+            )
         try:
             editor = self.query_one("#field-input-0")
             editor.focus()
@@ -518,6 +555,11 @@ class InputCollectionModal(ModalScreen["PromptInputsResult | None"]):
 
     def action_cancel(self) -> None:
         self.dismiss(None)
+
+
+def _count_label(count: LaunchCount | None) -> str:
+    """Return the total to launch, or nothing while it is unknown."""
+    return count.total_label() if count is not None and count.plan else ""
 
 
 def _counted(count: int, singular: str, plural: str) -> str:

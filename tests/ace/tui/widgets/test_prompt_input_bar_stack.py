@@ -94,17 +94,17 @@ async def test_stack_title_and_separator_surface_agent_count() -> None:
         await pilot.pause()
 
         bar = app.query_one(PromptInputBar)
-        assert bar.border_title == "Prompt · 2 agents"
+        assert bar.border_title == "Prompt · 2 prompts"
 
         separators = list(app.query(".prompt-stack-separator"))
         assert len(separators) == 2
         active_render = separators[1].render()
-        assert "▍ agent 2" in active_render.plain
+        assert "▍ prompt 2" in active_render.plain
         assert active_render.plain.startswith("─")
         assert active_render.plain.endswith("─")
 
         bar.active_text_area()._enter_normal_mode()
-        assert bar.border_title == "Prompt · 2 agents [NORMAL]"
+        assert bar.border_title == "Prompt · 2 prompts [NORMAL]"
 
         bar.load_stack_from_macro_markdown("collapsed")
         await pilot.pause()

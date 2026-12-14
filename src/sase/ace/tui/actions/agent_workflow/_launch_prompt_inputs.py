@@ -37,6 +37,7 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
             keep_bar: bool = False,
             extra_payload: dict[str, object] | None = None,
             owner_session_id: PromptSessionId | None = None,
+            counted_prompt: str | None = None,
         ) -> PendingLaunch | None: ...
 
         def _preflight_dispatch_pending_launch(self, launch_id: str) -> None: ...
@@ -132,7 +133,6 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
 
         Cancelling the panel leaves the prompt bar mounted and launches nothing.
         """
-        from sase.agent.multi_prompt import parse_multi_prompt
         from sase.agent.prompt_inputs import PromptInputError
         from sase.agent.prompt_placeholder_inputs import (
             PromptInputsResult,
@@ -146,8 +146,6 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
         from sase.ace.tui.modals import InputCollectionModal
         from sase.history.prompt_placeholders import record_prompt_placeholders
         from sase.macro.loader_parsing import parse_yaml_front_matter
-
-        agent_count = max(1, len(parse_multi_prompt(prompt).segments))
 
         def _after(result: object) -> None:
             if isinstance(result, PromptInputsResult) and result.action == "apply":
@@ -218,7 +216,8 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
         self.push_screen(  # type: ignore[attr-defined]
             InputCollectionModal(
                 plan,
-                agent_count=agent_count,
+                launch_prompt=prompt,
+                patches=tuple(getattr(self, "_bulk_patches", None) or ()),
                 allow_apply=_submission_origin_is_live(submission_origin),
             ),
             _after,
@@ -262,6 +261,7 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
             self.notify("No prompt context - cannot launch", severity="error")  # type: ignore[attr-defined]
             return
 
+        counted_prompt = prompt
         prompt = self._apply_launch_view_tab(prompt)
 
         if not self._preflight_project_tags(prompt):
@@ -271,6 +271,7 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
             prompt,
             keep_bar=keep_bar,
             owner_session_id=owner_session_id,
+            counted_prompt=counted_prompt,
         )
         if launch is not None:
             if submission_origin is not None and submission_origin.consume_on_accept:

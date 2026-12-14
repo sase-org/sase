@@ -53,6 +53,7 @@ from .project_identity import (
     canonical_macro_project,
     known_project_namespaces,
 )
+from .read_only import load_once_if_read_only
 
 log = logging.getLogger(__name__)
 
@@ -201,8 +202,14 @@ def get_all_macros(
             auto-detected via :func:`detect_project`.
 
     Returns:
-        Dictionary mapping macro name to Macro object.
+        Dictionary mapping macro name to Macro object. Callers may change it.
     """
+    return dict(
+        load_once_if_read_only(("macros", project), lambda: _load_all_macros(project))
+    )
+
+
+def _load_all_macros(project: str | None) -> dict[str, Macro]:
     detected_project = detect_project()
     requested_project = project if project is not None else detected_project
     effective_project = canonical_macro_project(requested_project)

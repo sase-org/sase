@@ -298,8 +298,11 @@ Launches requested by a running agent (see
 [Agent-initiated launches](../agents/agent-launches.md#agent-initiated-session-launches)) arrive
 as priority notifications with a `LaunchApproval` action. Selecting one opens the launch
 approval modal, which renders the request's human-readable preview
-(`launch_preview.md`). Clan slots identify their rootless clan alongside the model,
-kind, and planned member name. Press `a` to approve, `r` to reject, and `q` or `Esc` to
+(`launch_preview.md`). The preview lists every agent the prompt starts, each under its own
+project, after macro swarms, `%repeat`, and `%{a | b}` alternations fan out. That count is
+what the request's `max_slots` limits. It reads `at least N agents` when a `$(command)`,
+which previewing never runs, could add more. Clan slots identify their rootless clan
+alongside the model, kind, and planned member name. Press `a` to approve, `r` to reject, and `q` or `Esc` to
 cancel. sase's TUI resolves the same hash-verified command bundle used by mobile and
 remote callbacks, while retaining the older launch-request fallback (see
 [TUI migration notes](../upgrading/tui.md#hitl-and-launch-request-fallbacks)). The CLI equivalents

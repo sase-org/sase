@@ -282,6 +282,9 @@ class PromptTextAreaActionsMixin(PromptTextAreaEditActionsMixin):
                 pane_count=len(prompt_texts),
                 target=target,
                 is_dirty=bool(target is not None and bar._stack.is_dirty),
+                launch_prompt=bar._stack.join(),
+                current_prompt=bar.selected_launch_prompt(),
+                patches=bar.launching_patches(),
             ),
             _on_result,
         )

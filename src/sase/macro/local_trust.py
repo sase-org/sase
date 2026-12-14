@@ -8,12 +8,14 @@ executable workflows, and refuses explicit requests for blocked names.
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from sase.macro._exceptions import LocalMacroTrustError
 from sase.macro.discovery_order import RANK_FILESYSTEM_BASE
+from sase.macro.read_only import load_once_if_read_only
 from sase.macro.workflow_models import Workflow, WorkflowExecutionError
 
 
@@ -265,7 +267,10 @@ def _blocking_evaluation_for_name(
     """Return the untrusted evaluation that blocks *name*, if any."""
     namespace, bare = _split_macro_namespace(name)
     for local_path, ns in _candidate_local_paths(namespace, project):
-        evaluation, blocked = _blocked_names_for_path(local_path)
+        evaluation, blocked = load_once_if_read_only(
+            ("blocked_local_macros", local_path),
+            functools.partial(_blocked_names_for_path, local_path),
+        )
         if evaluation is None or not blocked:
             continue
         if name in blocked or bare in blocked:

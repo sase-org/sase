@@ -276,7 +276,7 @@ async def test_narrow_terminal_separator_drops_readout_keeps_agent_label() -> No
         assert sep_0.position is not None  # the model still has a position
 
         rendered = sep_0.render()
-        assert "agent 1" in rendered.plain
+        assert "prompt 1" in rendered.plain
         assert "Ln" not in rendered.plain
         assert "Col" not in rendered.plain
 

@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Coroutine
 from dataclasses import replace
 import logging
 from typing import TYPE_CHECKING, Any
 
+from ...launch_count import (
+    LaunchCount,
+    cached_launch_count,
+    count_launch,
+    may_start_several,
+)
+from ...util.pump_tasks import spawn_pump_free_task
 from ._launch_submit_helpers import (
     dispatch_payload_from_prompt_context,
     launch_toast_label,
     schedule_submit_time_vcs_replay,
+    several_launch_toast,
 )
 from ._pending_launch import (
     PendingLaunch,
@@ -196,6 +205,7 @@ class LaunchSubmissionMixin:
         keep_bar: bool = False,
         extra_payload: dict[str, object] | None = None,
         owner_session_id: PromptSessionId | None = None,
+        counted_prompt: str | None = None,
     ) -> PendingLaunch | None:
         """Accept *prompt* and release its bar before detached preflights run.
 
@@ -205,6 +215,9 @@ class LaunchSubmissionMixin:
         point depends on the bar or its prompt session.  Hold and provider
         checks continue from the returned record; only their successful final
         path enters :meth:`_continue_pending_launch`.
+
+        *counted_prompt* is the text the composer showed an agent count for,
+        when *prompt* has since gained a directive that does not change it.
         """
         session = current_prompt_session(self)
         if session is None or (
@@ -245,13 +258,44 @@ class LaunchSubmissionMixin:
         if bulk_patches:
             self._bulk_patches = None
             self._clear_bulk_patch_marks()  # type: ignore[attr-defined]
-        destination = self._launch_destination_tab(prompt)
-        label = launch_toast_label(prompt, launch.context.display_name)
-        suffix = f" → {destination}" if destination else ""
-        self.notify(  # type: ignore[attr-defined]
-            f"Launching agent for {label}{suffix}..."
-        )
+        self._announce_launch(launch, counted_prompt or prompt)
         return launch
+
+    def _announce_launch(self, launch: PendingLaunch, counted_prompt: str) -> None:
+        """Toast what is launching, counting it off the UI thread if need be."""
+        prompt = launch.prompt
+        destination = self._launch_destination_tab(prompt)
+        suffix = f" → {destination}" if destination else ""
+        label = launch_toast_label(prompt, launch.context.display_name)
+
+        def _announce(count: LaunchCount | None) -> None:
+            self.notify(  # type: ignore[attr-defined]
+                several_launch_toast(count, suffix)
+                if count is not None and count.is_several
+                else f"Launching agent for {label}{suffix}..."
+            )
+
+        # A bulk launch announces its own total once it has a plan.
+        if launch.bulk_patches or not may_start_several(prompt):
+            _announce(None)
+            return
+        cached = cached_launch_count(counted_prompt)
+        if cached is not None:
+            _announce(cached)
+            return
+
+        async def _count_then_announce() -> None:
+            _announce(await asyncio.to_thread(count_launch, prompt))
+
+        task = spawn_pump_free_task(
+            self,
+            _count_then_announce(),
+            name=f"launch-toast:{launch.launch_id}",
+            registry_attr="_launch_toast_tasks",
+        )
+        if task is None:
+            # No running event loop means no UI to keep responsive.
+            _announce(None)
 
     def _launch_destination_tab(self, prompt: str) -> str | None:
         """Return the named tab this launch lands on, if off the active tab.

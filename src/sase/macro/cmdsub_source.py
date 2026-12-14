@@ -347,12 +347,21 @@ def _execute_planned_commands(
     empty string (matching the legacy substitution contract). Stdout is
     generated text: when *guard* is given it is wrapped in a guard token so
     no later pass can scan it for commands.
+
+    A read-only expansion runs nothing: each command stays as typed and is
+    counted on the active read-only expansion.
     """
     from sase.file_references import execute_cmd_cached
+    from sase.macro.read_only import active_read_only_expansion
 
+    read_only = active_read_only_expansion()
     for replacement in sorted(replacements, key=lambda item: item.start, reverse=True):
-        output, success = execute_cmd_cached(replacement.command)
-        stdout = output.strip() if success and output else ""
+        if read_only is not None:
+            read_only.skipped_commands += 1
+            stdout = text[replacement.start : replacement.end]
+        else:
+            output, success = execute_cmd_cached(replacement.command)
+            stdout = output.strip() if success and output else ""
         if guard is not None:
             stdout = guard.wrap(stdout)
         text = text[: replacement.start] + stdout + text[replacement.end :]

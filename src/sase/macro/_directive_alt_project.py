@@ -55,7 +55,7 @@ def project_fanout_suffixes(prompts: Sequence[str]) -> list[str | None]:
             expand_project_tags_with_catalog(prompt, catalog) for prompt in prompts
         ]
 
-    tags = [_leading_vcs_tag(prompt) for prompt in prompts]
+    tags = [leading_vcs_tag(prompt) for prompt in prompts]
     if len({tag for tag in tags if tag is not None}) < 2:
         return unnamed
 
@@ -63,14 +63,14 @@ def project_fanout_suffixes(prompts: Sequence[str]) -> list[str | None]:
         catalog = ensure_project_tag_catalog()
         if catalog is None:
             return unnamed
-    targets = [_project_for_vcs_tag(tag, catalog) for tag in tags]
+    targets = [project_for_vcs_tag(tag, catalog) for tag in tags]
     return [
         safe_fanout_suffix(target.name) if target is not None else None
         for target in targets
     ]
 
 
-def _leading_vcs_tag(prompt: str) -> str | None:
+def leading_vcs_tag(prompt: str) -> str | None:
     """Return the first live ``#<workflow>:<ref>`` in *prompt*."""
     if "#" not in prompt:
         return None
@@ -81,7 +81,7 @@ def _leading_vcs_tag(prompt: str) -> str | None:
     return normalized[span[0] : span[1]]
 
 
-def _project_for_vcs_tag(
+def project_for_vcs_tag(
     tag: str | None,
     catalog: ProjectTagCatalog,
 ) -> ProjectTagTarget | None:
@@ -120,4 +120,9 @@ def _target_claims_ref(target: ProjectTagTarget, ref: str) -> bool:
     )
 
 
-__all__ = ["project_fanout_suffixes", "safe_fanout_suffix"]
+__all__ = [
+    "leading_vcs_tag",
+    "project_fanout_suffixes",
+    "project_for_vcs_tag",
+    "safe_fanout_suffix",
+]

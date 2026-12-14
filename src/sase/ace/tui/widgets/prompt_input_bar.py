@@ -6,6 +6,8 @@ from typing import Any
 
 from textual.widgets import Static
 
+from sase.ace.tui.launch_count import LaunchCount
+from sase.ace.tui.util.debounce import DetailPanelDebouncer
 from sase.ace.tui.widgets._prompt_input_bar_actions import (
     PromptInputBarActionsMixin,
 )
@@ -21,6 +23,9 @@ from sase.ace.tui.widgets._prompt_input_bar_frontmatter import (
 )
 from sase.ace.tui.widgets._prompt_input_bar_g_prefix_hints import (
     PromptInputBarGPrefixHintsMixin,
+)
+from sase.ace.tui.widgets._prompt_input_bar_launch_count import (
+    PromptInputBarLaunchCountMixin,
 )
 from sase.ace.tui.widgets._prompt_input_bar_lifecycle import (
     PromptInputBarLifecycleMixin,
@@ -96,6 +101,7 @@ class PromptInputBar(
     PromptInputBarTitleMixin,
     PromptInputBarStatusMixin,
     PromptInputBarSubtitlesMixin,
+    PromptInputBarLaunchCountMixin,
     PromptInputBarFrontmatterMixin,
     PromptInputBarSnippetPaneMixin,
     PromptInputBarMiniMacroPaneMixin,
@@ -172,6 +178,9 @@ class PromptInputBar(
         self._mode_subtitle = "[Enter] send  [Esc] normal  [^C] cancel"
         self._subtitle_base = self._mode_subtitle
         self._soft_completion_visible = False
+        self._launch_count: LaunchCount | None = None
+        self._launch_count_prompt: str | None = None
+        self._launch_count_debouncer: DetailPanelDebouncer | None = None
         self._next_word_hint_visible = False
         self._next_word_hint_text = ""
         self._title_mode_suffix = ""

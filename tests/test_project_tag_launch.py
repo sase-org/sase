@@ -524,10 +524,10 @@ def test_preview_plan_accepts_resolved_tags(
 
     _patch_tag_catalog(monkeypatch, tag_catalog)
 
-    preview, _plan = build_preview_plan("+sase do work")
+    (slot,) = build_preview_plan("+sase do work").slots
 
-    assert "+sase" not in preview
-    assert "#gh:sase" in preview
+    assert "+sase" not in slot.prompt
+    assert "#gh:sase" in slot.prompt
 
 
 # --- #git:Sase init refusal ----------------------------------------------------

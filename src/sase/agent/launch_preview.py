@@ -36,6 +36,8 @@ def build_launch_preview_request(
     submitted_prompt: str | None = None,
     created_at_unix: float | None = None,
     slot_contexts: Mapping[int, LaunchExecutionContext] | None = None,
+    slot_labels: Mapping[int, str] | None = None,
+    slot_count_exact: bool = True,
     slot_extra_env: Mapping[int, Mapping[str, str]] | None = None,
     slot_planned_names: Mapping[int, str | None] | None = None,
     response_file: str = LAUNCH_RESPONSE_FILE,
@@ -44,6 +46,9 @@ def build_launch_preview_request(
 
     The payload records the already-normalized fanout graph and host context
     without claiming workspaces or spawning child processes.
+
+    *slot_labels* names the workspace a slot's own prompt picks. Pass
+    ``slot_count_exact=False`` when the launch could start more than *plan*.
     """
     created = time.time() if created_at_unix is None else created_at_unix
     request_id = request_id or _new_launch_request_id()
@@ -79,6 +84,7 @@ def build_launch_preview_request(
                 "wait_for_previous": slot.wait_for_previous,
                 "name_generated": slot.name_generated,
                 "workspace": _context_preview(slot_ctx),
+                "workspace_label": (slot_labels or {}).get(slot.slot_index),
                 "extra_env_keys": sorted(env),
                 "hold": _hold_fields_for_preview(slot.prompt),
             }
@@ -99,6 +105,7 @@ def build_launch_preview_request(
         ),
         "launch_kind": plan.launch_kind,
         "slot_count": len(slots),
+        "slot_count_exact": slot_count_exact,
         "fanout_counts": {
             "slots": len(slots),
             "launch_kinds": dict(sorted(kinds.items())),
@@ -118,8 +125,9 @@ def render_launch_preview_markdown(request: Mapping[str, Any]) -> str:
     source = str(request.get("source_surface") or "unknown")
     request_id = str(request.get("request_id") or "")
     policy = "all-or-nothing" if request.get("all_or_nothing") else "batch"
+    at_least = "" if request.get("slot_count_exact", True) else "at least "
     summary = [
-        f"**{_agent_count_label(slot_count)}**",
+        f"**{at_least}{_agent_count_label(slot_count)}**",
         f"source `{source}`",
         policy,
     ]
@@ -172,10 +180,6 @@ def render_launch_preview_markdown(request: Mapping[str, Any]) -> str:
         zip(slots, clan_annotations, strict=True),
         start=1,
     ):
-        workspace = slot.get("workspace")
-        project = (
-            workspace.get("project_name") if isinstance(workspace, Mapping) else None
-        )
         name = str(slot.get("planned_name") or "assigned at spawn")
         model = str(slot.get("model") or "default")
         alias_overrides = slot.get("model_alias_overrides")
@@ -187,7 +191,7 @@ def render_launch_preview_markdown(request: Mapping[str, Any]) -> str:
         opening_fence, closing_fence = _markdown_code_fence(prompt, "sase")
         lines.extend(
             [
-                f"## Agent {ordinal} of {slot_count} · {project or 'unknown project'}",
+                f"## Agent {ordinal} of {slot_count} · {_slot_workspace_label(slot)}",
                 "",
                 f"model `{model}`{override_suffix} · kind `{kind}` · name `{name}`",
                 "",
@@ -254,6 +258,20 @@ def _tab_annotation_for_preview(prompt: str) -> str | None:
     if scan.explicit_default:
         return "main (default)"
     return None
+
+
+def _slot_workspace_label(slot: Mapping[str, Any]) -> str:
+    """Name where a slot launches: its own workspace, else the requester's."""
+    label = slot.get("workspace_label")
+    if isinstance(label, str) and label:
+        return label
+    workspace = slot.get("workspace")
+    project = workspace.get("project_name") if isinstance(workspace, Mapping) else None
+    if not isinstance(project, str) or not project:
+        return "unknown project"
+    from sase.project_display_names import project_display_name_for
+
+    return project_display_name_for(project)
 
 
 def _agent_count_label(count: int) -> str:

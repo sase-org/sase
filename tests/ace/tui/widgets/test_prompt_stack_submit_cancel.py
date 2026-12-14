@@ -32,7 +32,7 @@ from tests.ace.tui.widgets.test_prompt_stack_submit_choice import (
     test_targeted_single_choice_send_submits_draft,
     test_targeted_single_choice_write_posts_write_request,
     test_targeted_submit_choice_dirty_copy_names_write_path,
-    test_untargeted_multi_pane_choice_rows_are_unchanged,
+    test_untargeted_multi_pane_choice_rows_count_the_stack,
 )
 from tests.ace.tui.widgets.test_prompt_stack_submit_selected import (
     test_consume_submitted_pane_noop_when_stack_replaced,
@@ -86,5 +86,5 @@ __all__ = [
     "test_targeted_single_choice_send_submits_draft",
     "test_targeted_single_choice_write_posts_write_request",
     "test_targeted_submit_choice_dirty_copy_names_write_path",
-    "test_untargeted_multi_pane_choice_rows_are_unchanged",
+    "test_untargeted_multi_pane_choice_rows_count_the_stack",
 ]

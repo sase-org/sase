@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import logging
 from typing import TYPE_CHECKING
 
+from ...launch_count import cached_launch_count
 from ._launch_records import LaunchRecordContext
 from ._launch_submit_helpers import (
     launch_record_context,
@@ -83,7 +84,9 @@ class LaunchBulkSubmissionMixin:
             last_action="launch",
             last_action_display_name=f"bulk {n} Patches",
         )
-        self.notify(f"Launching {n} agent(s)...")  # type: ignore[attr-defined]
+        count = cached_launch_count(launch.prompt, launch.bulk_patches)
+        total = count.agents if count is not None and count.agents else n
+        self.notify(f"Launching {total} agent(s)...")  # type: ignore[attr-defined]
 
         shared_extra = {
             key: value
@@ -265,8 +268,6 @@ def _plan_one_bulk_patch(
     from sase.ace.patch.project_spec_path import preferred_project_spec_path
     from sase.core.paths import sase_projects_dir
     from sase.project_display_names import humanize_cl_name
-    from sase.workspace_provider import detect_workflow_type
-    from sase.macro import replace_vcs_workflow_tags
 
     cl_name = patch.name
     project_name = patch.project_name or patch.project_basename
@@ -291,7 +292,7 @@ def _plan_one_bulk_patch(
             return None
 
     try:
-        workflow_type = detect_workflow_type(project_file)
+        cl_prompt = bulk_patch_prompt(prompt, cl_name, project_file)
     except Exception as exc:
         log_bulk_item_failure(
             exc,
@@ -305,10 +306,6 @@ def _plan_one_bulk_patch(
         )
         return None
 
-    cl_prompt = replace_vcs_workflow_tags(
-        prompt,
-        f"#{workflow_type}:{cl_name}",
-    )
     display_name = humanize_cl_name(cl_name)
     workflow_name = f"ace(run)-{timestamp}"
     payload: dict[str, object] = dict(extra_payload)
@@ -327,6 +324,16 @@ def _plan_one_bulk_patch(
         display_name=display_name,
         workflow_name=workflow_name,
         payload=payload,
+    )
+
+
+def bulk_patch_prompt(prompt: str, cl_name: str, project_file: str) -> str:
+    """Return the shared *prompt* aimed at one Patch. Reads the project file."""
+    from sase.macro import replace_vcs_workflow_tags
+    from sase.workspace_provider import detect_workflow_type
+
+    return replace_vcs_workflow_tags(
+        prompt, f"#{detect_workflow_type(project_file)}:{cl_name}"
     )
 
 
@@ -364,5 +371,6 @@ def log_bulk_item_failure(
 __all__ = [
     "AcceptedBulkLaunch",
     "LaunchBulkSubmissionMixin",
+    "bulk_patch_prompt",
     "log_bulk_item_failure",
 ]

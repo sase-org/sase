@@ -369,16 +369,9 @@ def launch_query(query: str) -> None:
         from sase.agent.multi_prompt_launcher import MultiPromptPartialLaunchError
 
         if isinstance(e, MultiPromptPartialLaunchError):
-            from sase.agent.partial_launch import rollback_partial_launch_results
+            from sase.agent.partial_launch import roll_back_partial_launch
 
-            rollback = rollback_partial_launch_results(e.results)
-            message = (
-                "partial multi-prompt launch failed after spawning "
-                f"{len(e.results)} child agent(s); terminated "
-                f"{len(rollback.terminated_pids)} and released "
-                f"{len(rollback.released_workspaces)} workspace claim(s). "
-                f"Cause: {e.cause}"
-            )
+            message = roll_back_partial_launch(e)
             _emit_failed_launch_result(message)
             sys.exit(1)
         if not force_reuse_applied:

@@ -182,9 +182,7 @@ class PromptInputBarSubmissionActionsMixin(_MixinBase):
         selected_text = self._stack.selected_item.text.strip()
         return self._snapshot_submission(
             shape="selected_pane" if selected_text else "drop_empty",
-            value=(
-                self._stack.attach_frontmatter(selected_text) if selected_text else ""
-            ),
+            value=self.selected_launch_prompt(),
             keep_bar=bool(selected_text),
             whole_stack=False,
             todo_count=(
@@ -194,6 +192,11 @@ class PromptInputBarSubmissionActionsMixin(_MixinBase):
             ),
             origin_text_area=origin_text_area,
         )
+
+    def selected_launch_prompt(self) -> str:
+        """Return what submitting only the selected pane launches, if anything."""
+        text = self._stack.selected_item.text.strip()
+        return self._stack.attach_frontmatter(text) if text else ""
 
     def _handle_whole_stack_submission(
         self,

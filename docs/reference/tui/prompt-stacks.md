@@ -12,8 +12,9 @@ This page lists prompt-stack panes, stash, and trash keys in the sase TUI prompt
 Prompt stacks are sase's TUI editing surface for literal `---` multi-agent prompts.
 Loading multi-agent prompt text from history, an editor session that opened the full
 prompt composer, or an editor buffer that returned with a ` @` review marker splits
-top-level `---` segment separators into panes labeled `agent 1`, `agent 2`, and so on.
-The border title shows `Prompt · N agents`. Restoring stashed prompts and using
+top-level `---` segment separators into panes labeled `prompt 1`, `prompt 2`, and so on.
+The border title shows `Prompt · N prompts`; one prompt can start several agents, so the
+[agent count](prompt-input.md#agent-count) is separate. Restoring stashed prompts and using
 marked-agent `,x` can also open a stack, but those paths load one pane per selected draft
 or agent instead of re-parsing each pane's text. Panes are ordered top-to-bottom for
 whole-stack submission. The bottom pane is active by default so you can keep drafting the
@@ -90,7 +91,8 @@ and waits inside literal code/disabled regions keep their normal meanings.
 The `Enter` submit chooser accepts `Enter` or `a` for all panes, `c` for the current
 pane, and `Esc`/`q` to cancel without changing the stack. `Ctrl+S` never submits; in the
 prompt composer it always stashes the active pane. For a single ordinary
-prompt, the panel contains one **Launch agent** row and `Enter`/`s` launches it. Set
+prompt, the panel contains one **Launch agent** row and `Enter`/`s` launches it. A row
+that starts more than one agent says [how many](prompt-input.md#agent-count). Set
 `ace.prompt_submission.confirm_on_enter: false` to skip this panel; then plain `Enter`
 immediately submits an ordinary single pane, the active pane of a stack, or a targeted
 pane.

@@ -7,6 +7,7 @@ import logging
 from collections.abc import Sequence
 from pathlib import Path
 
+from ...launch_count import LaunchCount
 from ...util.pump_tasks import spawn_pump_free_task
 from ._launch_records import LaunchRecordContext
 from ._types import PromptContext
@@ -90,6 +91,17 @@ def launch_toast_label(prompt: str, fallback: str) -> str:
     if prefix is None:
         return humanize_cl_name(fallback)
     return humanize_cl_name(extract_project_from_vcs_tag(prefix) or fallback)
+
+
+def several_launch_toast(count: LaunchCount, suffix: str = "") -> str:
+    """Return the toast for a prompt that starts more than one agent."""
+    names = count.workspaces()
+    where = (
+        " ".join(label for label, _accent in names)
+        if len(names) > 1
+        else count.axes_label()
+    )
+    return f"Launching {count.total_label()}{f' · {where}' if where else ''}{suffix}…"
 
 
 def record_submit_time_vcs_replay(prompt: str) -> None:
@@ -214,6 +226,7 @@ __all__ = [
     "launch_toast_label",
     "record_submit_time_vcs_replay",
     "schedule_submit_time_vcs_replay",
+    "several_launch_toast",
     "submitted_vcs_prompt_prefix",
     "vcs_workflow_type_from_tag",
 ]

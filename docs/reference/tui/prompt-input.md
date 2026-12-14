@@ -47,13 +47,35 @@ Every mounted pane advertises its cursor position as `Ln <line>, Col <column>`, 
 1-based and counted in document columns (the character index within the logical line,
 not the soft-wrapped screen column). The active pane's readout sits flush right on the
 prompt composer's bottom border, next to the mode hints; each parked pane's readout
-sits on the right end of its own `─── ▍ agent N ───` separator rule. The digits are painted the
+sits on the right end of its own `─── ▍ prompt N ───` separator rule. The digits are painted the
 color of that pane's own vim-mode cursor -- gold for NORMAL, cyan for INSERT, magenta
 for VISUAL / V-LINE -- so the readout and the cursor it describes always match. On a
 narrow terminal the active-pane readout always wins over the mode hints (which truncate
 first) and the prompt-search match pill; a parked pane's readout is dropped entirely
-rather than abbreviated if its separator cannot fit both the readout and the `agent N`
+rather than abbreviated if its separator cannot fit both the readout and the `prompt N`
 label.
+
+### Agent Count
+
+One prompt can start several agents: through a macro swarm, `---` segments, `%repeat`, or
+a [`%{a | b}` alternation](../macros/directive-composition.md). When a draft starts more
+than one, sase says so before it launches.
+
+| Where                    | Example                                                                                                        |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| Composer's bottom border | `4 agents · +bob-cli +sase`, or only `4 agents` on a narrow screen                                               |
+| Submit chooser           | `Launch 4 agents`, then `+bob-cli +sase · 2 projects × 2 models`                                                 |
+| Chooser for a stack      | `Submit all · 5 agents` counts every pane; `Submit current · 2 agents` counts the selected one                    |
+| Prompt Inputs panel      | The `Launch 4 agents` button                                                                                   |
+| Launch notice            | `Launching 4 agents · +bob-cli +sase…`                                                                           |
+
+The border updates shortly after you stop typing. The chooser works at once, even while
+it still shows `Counting agents…`. If the draft cannot launch, for example because of an
+unknown project tag, the chooser shows that error instead of a count.
+
+Counting never runs a `$(command)`. A command in a macro's arguments or body could add
+agents, so such a draft reads `at least 2 agents`. `%proc` processes are counted apart, as
+in `1 agent and 1 proc`. With marked Patches, the count covers every Patch.
 
 ### Prompt Search
 
@@ -358,7 +380,8 @@ you add any frontmatter fields.
 
 **Saving.** `Enter` opens the submit chooser by default for non-empty prompt drafts:
 ordinary single panes, targeted panes, and multi-pane stacks all use the same panel. The
-chooser's rows are target- and pane-count-aware: `Enter`/`s` launches a single pane,
+chooser's rows are target- and pane-count-aware, and say [how many agents](#agent-count)
+they start: `Enter`/`s` launches a single pane,
 `Enter`/`a` launches all panes in a multi-pane stack, `c` launches only the current
 pane, `w` saves to the targeted reference (its subtitle names the destination when
 dirty, or says there's nothing to save when clean), and `X` forks the definition to a

@@ -11,12 +11,17 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from sase.agent.launch_slots import plan_segment_slots
 from sase.llm_provider.provider_disable import TemporaryProviderDisable
 from sase.llm_provider.provider_disable_peek import peek_active_provider_disables
 from sase.llm_provider.provider_priority import ProviderRoutingContext
 from sase.llm_provider.provider_priority_peek import peek_provider_routing_context
+from sase.macro.read_only import read_only_expansion
+
+if TYPE_CHECKING:
+    from sase.macro.models import Macro
 
 _LAUNCH_UNIT_KEYS = frozenset({"prompt", "template_group", "swarm_macros"})
 _REMEDY = "Enable it in Config > Launch (,m -> p) or choose another model."
@@ -132,14 +137,15 @@ def parse_launch_units_payload(value: object) -> tuple[LaunchUnitInput, ...]:
 def plan_launch_units(prompt: str) -> tuple[LaunchUnit, ...]:
     """Enumerate the launch units one prompt will spawn.
 
-    Mirrors :func:`sase.agent.launch_request_planning.build_preview_plan`'s
-    read-only expansion, then resolves every fan-out slot of each expanded
-    segment so a model-bearing ``%alt`` / ``%repeat`` cannot hide a blocked
-    branch. Never consumes a load-balanced pool cursor.
+    Resolves every agent :func:`sase.agent.launch_slots.plan_segment_slots`
+    lists for each expanded segment, so a model-bearing ``%alt`` / ``%repeat``
+    cannot hide a blocked branch. Never runs a ``$(command)`` and never consumes
+    a load-balanced pool cursor.
     """
     snapshot = peek_active_provider_disables()
     context = peek_provider_routing_context(provider_disables=dict(snapshot))
-    return _plan_launch_units(prompt, context)
+    with read_only_expansion():
+        return _plan_launch_units(prompt, context)
 
 
 def blocked_launch_units(
@@ -155,11 +161,14 @@ def blocked_launch_units(
     if not _snapshot_has_hard_disable(snapshot):
         return ()
     context = peek_provider_routing_context(provider_disables=dict(snapshot))
-    planned = (
-        _plan_launch_units_from_inputs(units, context)
-        if units is not None
-        else _plan_launch_units(prompt, context)
-    )
+    with read_only_expansion():
+        if units is None:
+            planned = _plan_launch_units(prompt, context)
+        else:
+            from sase.agent.multi_prompt import parse_multi_prompt
+
+            local_macros = parse_multi_prompt(prompt).local_macros
+            planned = _plan_launch_units_from_inputs(units, local_macros, context)
     return tuple(unit for unit in planned if unit.blocked)
 
 
@@ -234,11 +243,12 @@ def _plan_launch_units(
         )
         for record in expanded_records
     ]
-    return _plan_launch_units_from_inputs(inputs, routing_context)
+    return _plan_launch_units_from_inputs(inputs, multi.local_macros, routing_context)
 
 
 def _plan_launch_units_from_inputs(
     units: Sequence[LaunchUnitInput],
+    local_macros: dict[str, Macro],
     routing_context: ProviderRoutingContext,
 ) -> tuple[LaunchUnit, ...]:
     from sase.macro._parsing import (
@@ -261,6 +271,7 @@ def _plan_launch_units_from_inputs(
                 segment=segment,
                 template_group=unit.template_group,
                 swarm_macros=tuple(unit.swarm_macros),
+                local_macros=local_macros,
                 routing_context=routing_context,
             )
         )
@@ -274,11 +285,14 @@ def _unit_from_segment(
     segment: str,
     template_group: str | None,
     swarm_macros: tuple[str, ...],
+    local_macros: dict[str, Macro],
     routing_context: ProviderRoutingContext,
 ) -> LaunchUnit:
     resolved: list[tuple[LaunchUnitCandidate, tuple[str, ...]]] = [
         _resolve_candidate(slot_index, slot.prompt, routing_context)
-        for slot_index, slot in enumerate(_fanout_slots_for_segment(segment))
+        for slot_index, slot in enumerate(
+            plan_segment_slots(segment, sole=total == 1, local_macros=local_macros)
+        )
     ]
     candidates = tuple(item[0] for item in resolved)
     return LaunchUnit(
@@ -290,33 +304,6 @@ def _unit_from_segment(
         candidates=candidates,
         _blocking_disables=_collect_blocking_disables(resolved, routing_context),
     )
-
-
-def _fanout_slots_for_segment(segment: str) -> list[Any]:
-    from sase.core.agent_launch_facade import plan_agent_launch_fanout, plan_fake_fanout
-    from sase.macro.directives import plan_prompt_fanout_variants
-
-    repeat_plan = plan_agent_launch_fanout(segment, launch_kind="repeat")
-    if repeat_plan.slots:
-        return list(repeat_plan.slots)
-
-    fanout_plan = plan_prompt_fanout_variants(segment)
-    if fanout_plan is None and "#" in segment:
-        from sase.macro.processor import (
-            LAUNCH_DEFERRED_MACRO_NAMES,
-            process_macro_references,
-            prompt_may_reference_macro,
-        )
-
-        if prompt_may_reference_macro(segment):
-            expanded = process_macro_references(
-                segment,
-                defer_macro_names=LAUNCH_DEFERRED_MACRO_NAMES,
-            )
-            fanout_plan = plan_prompt_fanout_variants(expanded)
-    if fanout_plan is not None:
-        return list(fanout_plan.slots)
-    return list(plan_fake_fanout("single", [segment]).slots)
 
 
 def _resolve_candidate(

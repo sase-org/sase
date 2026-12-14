@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
 
 from sase.agent.names import (
     NameCollisionError,
@@ -32,6 +33,10 @@ from sase.agent.names import (
 from sase.core.agent_tribe import parse_tribe_reference
 from sase.macro._exceptions import DirectiveError
 
+if TYPE_CHECKING:
+    from sase.core.agent_launch_wire import LaunchFanoutSlotWire
+    from sase.macro._directive_collect_state import CollectedDirectives
+
 __all__ = [
     "NameCollisionError",
     "REPEAT_ITERATION_ENV",
@@ -40,6 +45,7 @@ __all__ = [
     "REPEAT_TOTAL_ENV",
     "RepeatAgentSpec",
     "extract_repeat_and_name",
+    "plan_repeat_slots",
     "spawn_repeat_batch",
 ]
 
@@ -106,7 +112,7 @@ def _extract_repeat_identity(
     return len(plan.slots), first.repeat_name, first.bead_id, first.prompt
 
 
-def _validate_repeat_prompt_directives(prompt: str) -> None:
+def _validate_repeat_prompt_directives(prompt: str) -> CollectedDirectives:
     """Surface Python directive migrations before the Rust repeat prepass."""
     from sase.macro._directive_collect import collect_prompt_directive_matches
     from sase.macro._disabled_regions import protect_disabled_regions
@@ -117,10 +123,11 @@ def _validate_repeat_prompt_directives(prompt: str) -> None:
     disabled: list[str] = []
     protected = protect_disabled_regions(protected, disabled)
     collected = collect_prompt_directive_matches(protected)
-    if collected.hold_occurrences:
+    if collected.hold_occurrences and "repeat" in collected.seen:
         raise DirectiveError(
             "Cannot combine %hold with %repeat; launch held agents separately."
         )
+    return collected
 
 
 def spawn_repeat_batch(
@@ -156,15 +163,7 @@ def spawn_repeat_batch(
         raise ValueError(
             f"repeat timestamp batch has {len(timestamps)} timestamps for {count} slots"
         )
-    template_base = _agent_name_template_in_prompt(prompt)
-    if template_base is None and explicit_base is not None:
-        template_base = explicit_base if is_agent_name_template(explicit_base) else None
-    if template_base is not None:
-        raise DirectiveError(
-            "Cannot combine %repeat with agent name template "
-            f"'%id:{template_base}'; choose a concrete repeat base name "
-            "or remove %repeat."
-        )
+    _reject_repeat_name_template(prompt, explicit_base)
 
     resume_target = (
         None if explicit_base is not None else sole_resume_agent_name(prompt_stripped)
@@ -204,14 +203,7 @@ def spawn_repeat_batch(
             name=names[k - 1],
             iteration=k,
             total=count,
-            prompt=(
-                f"{_repeat_id_directive(names[k - 1], bead_id)}\n{prompt_stripped}"
-                if k == 1
-                else (
-                    f"{_repeat_id_directive(names[k - 1], bead_id)}\n"
-                    f"%wait:{names[k - 2]}\n{prompt_stripped}"
-                )
-            ),
+            prompt=_repeat_slot_prompt(prompt_stripped, names, k, bead_id),
             timestamp=None if timestamps is None else timestamps[k - 1],
             prev_name=None if k == 1 else names[k - 2],
         )
@@ -233,6 +225,57 @@ def spawn_repeat_batch(
 
     timer.finish(outcome="ok")
     return specs
+
+
+def plan_repeat_slots(prompt: str, *, max_slots: int) -> list[LaunchFanoutSlotWire]:
+    """Return one slot per round of a ``%r:N`` prompt without reserving names.
+
+    Slots of an explicitly named prompt read exactly as they launch. Other
+    prompts get their names at launch, so their slots carry none. Returns an
+    empty list when *prompt* does not repeat.
+
+    *max_slots* refuses a larger count before any slot is built, because a
+    typed ``%r:4000000`` would otherwise exhaust memory.
+    """
+    from sase.core.agent_launch_facade import plan_agent_launch_fanout
+
+    count = _validate_repeat_prompt_directives(prompt).seen.get("repeat", "")
+    if count.isdecimal() and int(count) > max_slots:
+        raise DirectiveError(f"%repeat:{count} starts more than {max_slots} agents")
+    slots = plan_agent_launch_fanout(prompt, launch_kind="repeat").slots
+    if not slots:
+        return []
+    _reject_repeat_name_template(prompt, slots[0].repeat_name)
+    base = slots[0].repeat_name
+    if base is None:
+        return slots
+    names = [f"{base}.{k}" for k in range(1, len(slots) + 1)]
+    return [
+        replace(slot, prompt=_repeat_slot_prompt(slot.prompt, names, k, slot.bead_id))
+        for k, slot in enumerate(slots, start=1)
+    ]
+
+
+def _repeat_slot_prompt(
+    prompt_stripped: str, names: list[str], iteration: int, bead_id: str | None
+) -> str:
+    """Return one round's prompt: its name, then a wait on the round before."""
+    name_line = _repeat_id_directive(names[iteration - 1], bead_id)
+    if iteration == 1:
+        return f"{name_line}\n{prompt_stripped}"
+    return f"{name_line}\n%wait:{names[iteration - 2]}\n{prompt_stripped}"
+
+
+def _reject_repeat_name_template(prompt: str, explicit_base: str | None) -> None:
+    template_base = _agent_name_template_in_prompt(prompt)
+    if template_base is None and explicit_base is not None:
+        template_base = explicit_base if is_agent_name_template(explicit_base) else None
+    if template_base is not None:
+        raise DirectiveError(
+            "Cannot combine %repeat with agent name template "
+            f"'%id:{template_base}'; choose a concrete repeat base name "
+            "or remove %repeat."
+        )
 
 
 def _untaken_names(candidates: list[str], taken: Collection[str]) -> list[str]:

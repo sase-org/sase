@@ -71,15 +71,15 @@ async def test_agent_count_and_separators_skip_snippet_pane() -> None:
         bar = app.query_one(PromptInputBar)
         await _append_snippet_pane(pilot, bar)
 
-        assert bar.border_title == "Prompt · 2 agents"
+        assert bar.border_title == "Prompt · 2 prompts"
         rendered = [
             separator.render().plain
             for separator in app.query(".prompt-stack-separator")
         ]
-        assert any("agent 1" in row for row in rendered)
-        assert any("agent 2" in row for row in rendered)
+        assert any("prompt 1" in row for row in rendered)
+        assert any("prompt 2" in row for row in rendered)
         assert any("⇥ todo" in row for row in rendered)
-        assert not any("agent 3" in row for row in rendered)
+        assert not any("prompt 3" in row for row in rendered)
 
 
 async def test_save_as_and_stash_payloads_ignore_snippet_body() -> None:

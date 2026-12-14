@@ -135,6 +135,19 @@ def _pin_visual_project_tag_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _hold_launch_count_for_visual_snapshots(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the composer's agent count from appearing partway through a capture.
+
+    It follows an idle timer and a worker, so whether it had landed yet would
+    depend on timing. Snapshots of the count call ``_request_launch_count``.
+    """
+    monkeypatch.setattr(
+        "sase.ace.tui.widgets.prompt_input_bar.PromptInputBar._schedule_launch_count",
+        lambda self: None,
+    )
+
+
+@pytest.fixture(autouse=True)
 def _stub_plugin_incoming_commits(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep visual snapshots from shelling out to ``gh api``."""
     from sase.ace.tui.modals import plugins_browser_pane as pbp

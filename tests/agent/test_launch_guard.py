@@ -34,8 +34,7 @@ def _candidate_prompts(prompt: str) -> list[str]:
 
 
 def _preview_prompts(prompt: str) -> list[str]:
-    _query, plan = build_preview_plan(prompt)
-    return [slot.prompt for slot in plan.slots]
+    return [slot.prompt for slot in build_preview_plan(prompt).slots]
 
 
 def test_blocked_launch_units_skips_planning_when_no_hard_disable(

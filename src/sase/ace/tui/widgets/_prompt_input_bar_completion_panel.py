@@ -120,6 +120,7 @@ class PromptInputBarCompletionMixin(_MixinBase):
         _soft_completion_visible: bool
         _subtitle_base: str | Text
 
+        def _launch_count_texts(self) -> tuple[Text, ...]: ...
         def _update_height(self) -> None: ...
         def _maybe_show_active_jinja_diagnostics(self) -> None: ...
         def active_text_area(self) -> PromptTextArea: ...
@@ -367,8 +368,10 @@ class PromptInputBarCompletionMixin(_MixinBase):
         self.border_subtitle = self._render_subtitle(self._mode_subtitle)
 
     def _render_subtitle(self, base: str | Text, *, width: int | None = None) -> Text:
-        """Compose *base*, search pill, and cursor readout, width-aware.
+        """Compose *base*, search pill, agent count, and cursor readout.
 
+        The agent count joins the readout and shares its priority, shortened
+        to the total alone unless every other part fits in full.
         The readout wins over both prompt hints and the search pill: when all
         three cannot fit the bar's usable border-label width, ``base`` is
         truncated first, then dropped, then the pill degrades to count-only,
@@ -389,11 +392,15 @@ class PromptInputBarCompletionMixin(_MixinBase):
             return Text(base, no_wrap=True)
         line, column = cursor_readout_position(text_area)
         readout = format_cursor_readout(line, column, vim_mode=text_area._vim_mode)
-        readout_width = cursor_readout_cell_width(line, column)
         divider_width = cell_len(_CURSOR_READOUT_DIVIDER)
         subtitle_width = self.size.width if width is None else width
         usable = max(0, subtitle_width - _SUBTITLE_BORDER_RESERVED_CELLS)
         search_pill = self._search_readout_pill(text_area)
+        hints_width = cell_len(base) + divider_width
+        if search_pill is not None:
+            hints_width += cell_len(search_pill.plain) + divider_width
+        readout = self._with_launch_count(readout, hints_width, usable)
+        readout_width = cell_len(readout.plain)
 
         if search_pill is not None:
             pill_width = cell_len(search_pill.plain)
@@ -461,6 +468,21 @@ class PromptInputBarCompletionMixin(_MixinBase):
         result.append_text(readout)
         result.truncate(usable, overflow="ellipsis")
         return result
+
+    def _with_launch_count(self, readout: Text, hints_width: int, usable: int) -> Text:
+        """Put the agent count before *readout*, as long as it fits.
+
+        The total alone may push hints out, since it is what Enter will do.
+        """
+        texts = self._launch_count_texts()
+        for text in texts:
+            joined = Text(no_wrap=True).append_text(text)
+            joined.append(_CURSOR_READOUT_DIVIDER, style="dim")
+            joined.append_text(readout)
+            needed = 0 if text is texts[-1] else hints_width
+            if needed + cell_len(joined.plain) <= usable:
+                return joined
+        return readout
 
     def _render_peek_subtitle(self, peek: Text) -> Text:
         """Compose a styled peek with the search pill and cursor readout.

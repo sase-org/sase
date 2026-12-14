@@ -16,6 +16,7 @@ from sase.ace.tui.widgets.prompt_input_bar import PromptInputBar
 from sase.ace.tui.widgets.prompt_stack import MacroBinding
 from tests.ace.tui.widgets._prompt_stack_submit_cancel_shared import (
     submit_choice_rows,
+    wait_for_submit_counts,
 )
 from tests.ace.tui.widgets.prompt_stack_submit_cancel_test_support import CaptureApp
 
@@ -32,7 +33,7 @@ __all__ = [
     "test_targeted_single_choice_send_submits_draft",
     "test_targeted_single_choice_write_posts_write_request",
     "test_targeted_submit_choice_dirty_copy_names_write_path",
-    "test_untargeted_multi_pane_choice_rows_are_unchanged",
+    "test_untargeted_multi_pane_choice_rows_count_the_stack",
 ]
 
 
@@ -77,7 +78,7 @@ async def test_enter_on_multi_pane_pushes_submit_choice_modal() -> None:
         assert app.query(PromptInputBar)
 
 
-async def test_untargeted_multi_pane_choice_rows_are_unchanged() -> None:
+async def test_untargeted_multi_pane_choice_rows_count_the_stack() -> None:
     app = CaptureApp("first\n---\nsecond")
 
     async with app.run_test(size=(80, 30)) as pilot:
@@ -87,8 +88,12 @@ async def test_untargeted_multi_pane_choice_rows_are_unchanged() -> None:
         await pilot.pause()
 
         assert isinstance(app.screen, PromptSubmitChoiceModal)
+        await wait_for_submit_counts(pilot)
         assert submit_choice_rows(app.screen) == [
-            ("  enter/a   Submit all\n      Launch all 2 prompts as one macro swarm."),
+            (
+                "  enter/a   Submit all · 2 agents\n"
+                "      Launch all 2 prompts as one macro swarm."
+            ),
             (
                 "  c   Submit current\n"
                 "      Launch only the selected prompt as a single agent."
