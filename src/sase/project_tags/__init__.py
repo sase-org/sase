@@ -25,6 +25,7 @@ from sase.project_tags.clusters import (
 )
 from sase.project_tags.tags import (
     ProjectTagError as ProjectTagError,
+    ProjectTagSelection as ProjectTagSelection,
     apply_project_tag_selection as apply_project_tag_selection,
     effective_find_vcs_workflow_tag as effective_find_vcs_workflow_tag,
     effective_find_vcs_workflow_tag_with_catalog as effective_find_vcs_workflow_tag_with_catalog,
@@ -48,6 +49,7 @@ __all__ = [
     "ProjectTagCluster",
     "ProjectTagClusterMember",
     "ProjectTagError",
+    "ProjectTagSelection",
     "ProjectTagTarget",
     "apply_project_tag_selection",
     "build_targets",

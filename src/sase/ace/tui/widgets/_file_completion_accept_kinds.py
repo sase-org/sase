@@ -36,6 +36,7 @@ from sase.ace.tui.widgets.macro_arg_assist import (
     detect_macro_arg_hint_at_cursor,
     macro_completion_skeleton,
 )
+from sase.core.completion_accept import CompletionAcceptMode
 from sase.project_tags import apply_project_tag_selection
 from sase.workspace_provider import VcsNamespaceEntry, VcsRepoEntry
 from sase.macro.vcs_project_completion import VcsProjectEntry
@@ -51,7 +52,12 @@ class FileCompletionAcceptKindsMixin(FileCompletionBaseMixin):
         def _try_vcs_repo_completion(self) -> bool: ...
         def _try_artifact_ref_completion(self, *, force: bool = False) -> bool: ...
 
-    def _accept_vcs_project_completion(self, selected: CompletionCandidate) -> bool:
+    def _accept_vcs_project_completion(
+        self,
+        selected: CompletionCandidate,
+        *,
+        mode: CompletionAcceptMode = "replace",
+    ) -> bool:
         """Apply the core target-position accept for the selected project candidate."""
         entry = selected.metadata
         if not isinstance(entry, VcsProjectEntry):
@@ -63,13 +69,21 @@ class FileCompletionAcceptKindsMixin(FileCompletionBaseMixin):
             self._clear_file_completion()
             return False
         old_text = self.text
-        new_text, cursor_offset = apply_project_tag_selection(
-            old_text, trigger.span, selected.insertion
+        planned = apply_project_tag_selection(
+            old_text, trigger.span, selected.insertion, mode=mode
         )
-        self._replace_absolute_range(0, len(old_text), new_text)
-        self.cursor_location = self._location_from_absolute(cursor_offset)
+        self._notify_completion_accept(planned.message)
+        if planned.status == "refused":
+            return False
+        self._replace_absolute_range(0, len(old_text), planned.text)
+        self.cursor_location = self._location_from_absolute(planned.cursor)
         self._clear_file_completion()
         return True
+
+    def _notify_completion_accept(self, message: str | None) -> None:
+        """Show why an accept added nothing, as a short quiet notice."""
+        if message:
+            self.app.notify(message, severity="information", markup=False)
 
     def _accept_vcs_repo_completion(self, selected: CompletionCandidate) -> bool:
         """Apply the canonical expansion for the selected repository."""
@@ -202,7 +216,12 @@ class FileCompletionAcceptKindsMixin(FileCompletionBaseMixin):
         self._active_macro_arg_hint = hint
         self._show_macro_arg_hint(hint)
 
-    def _accept_model_alias_completion(self, selected: CompletionCandidate) -> bool:
+    def _accept_model_alias_completion(
+        self,
+        selected: CompletionCandidate,
+        *,
+        mode: CompletionAcceptMode = "replace",
+    ) -> bool:
         """Accept a ``=alias`` shortcut candidate using the Rust edit plan."""
         if is_model_alias_completion_placeholder(selected):
             return False
@@ -220,6 +239,7 @@ class FileCompletionAcceptKindsMixin(FileCompletionBaseMixin):
             self.cursor_location,
             entries,
             selected,
+            mode=mode,
         )
         if planned is None:
             self._clear_file_completion()
@@ -229,6 +249,8 @@ class FileCompletionAcceptKindsMixin(FileCompletionBaseMixin):
     def _accept_model_explicit_completion(
         self,
         selected: CompletionCandidate,
+        *,
+        mode: CompletionAcceptMode = "replace",
     ) -> bool:
         """Accept a ``==model`` shortcut candidate using the Rust edit plan."""
         if is_model_explicit_completion_placeholder(selected):
@@ -247,6 +269,7 @@ class FileCompletionAcceptKindsMixin(FileCompletionBaseMixin):
             self.cursor_location,
             entries,
             selected,
+            mode=mode,
         )
         if planned is None:
             self._clear_file_completion()
@@ -262,8 +285,12 @@ class FileCompletionAcceptKindsMixin(FileCompletionBaseMixin):
         The token-local case keeps the single keyboard replacement. A
         segment replacement applies every core edit to the whole prompt in
         one replacement, so dismissal and single-step undo behave exactly
-        like the single-edit accept.
+        like the single-edit accept. A refused plan changes nothing and leaves
+        the menu open.
         """
+        self._notify_completion_accept(planned.message)
+        if planned.status == "refused":
+            return False
         if not planned.additional_edits:
             start = self._location_from_absolute(planned.replacement_start)
             end = self._location_from_absolute(planned.replacement_end)

@@ -354,6 +354,11 @@ These are the bundled defaults for configurable TUI actions. The key and action 
 | `'` | Jump | `ace.keymaps.projects.jump_to_entry` |
 | `escape` | Clear Project | `ace.keymaps.projects.clear_project_filter` |
 | `?` | Help | `ace.keymaps.projects.help` |
+## Project and model completion menus
+
+| Default key | Action | Configuration |
+| --- | --- | --- |
+| `Alt+F` | Add project or model | `ace.keymaps.prompt_completion.add` |
 ## Snippets panel
 
 | Default key | Action | Configuration |

@@ -69,8 +69,9 @@ def test_help_modal_refresh_for_tab_rebuilds_sections() -> None:
     # first section and re-baseline the help keymap PNG goldens, so tolerate the
     # small drift that new right-column rows (e.g. General) add over time.
     # Hiding the Agent and beta Files sections trims the left column.
-    # The Prompt Inputs Apply and g< fill rows each add one line of prompt help.
-    assert abs(len(left.splitlines()) - len(right.splitlines())) <= 68
+    # The Prompt Inputs Apply and g< fill rows each add one line of prompt help, and
+    # so do the menu replace and add keys.
+    assert abs(len(left.splitlines()) - len(right.splitlines())) <= 70
 
     modal.refresh_for_tab("agents", active_query=None)
 

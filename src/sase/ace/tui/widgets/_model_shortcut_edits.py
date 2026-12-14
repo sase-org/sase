@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from sase.ace.tui.util.editor_offsets import editor_range_to_offsets
+from sase.core.completion_accept import CompletionAcceptStatus
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,7 +31,8 @@ class ModelShortcutPlannedEdit:
     shortcut token; ``additional_edits`` carries the destination replacement
     plus any further removals, all in original-document offsets. An empty
     ``additional_edits`` is the token-local expansion: applying the primary
-    edit alone reproduces the final document.
+    edit alone reproduces the final document. ``message`` says why nothing was
+    added when ``status`` is not ``applied``.
     """
 
     replacement_start: int
@@ -38,6 +40,8 @@ class ModelShortcutPlannedEdit:
     replacement: str
     caret_offset: int
     additional_edits: tuple[_ModelShortcutExtraEdit, ...] = ()
+    status: CompletionAcceptStatus = "applied"
+    message: str | None = None
 
 
 def parse_model_shortcut_edit_payload(
@@ -114,6 +118,8 @@ def parse_model_shortcut_edit_payload(
         replacement=replacement,
         caret_offset=caret[0],
         additional_edits=planned_additional,
+        status=payload.get("status", "applied"),
+        message=payload.get("message"),
     )
 
 

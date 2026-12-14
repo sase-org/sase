@@ -2717,6 +2717,17 @@
                 }
               }
             },
+            "prompt_completion": {
+              "type": "object",
+              "description": "Bindings active only while the prompt composer's project or model completion menu is open",
+              "additionalProperties": false,
+              "properties": {
+                "add": {
+                  "type": "string",
+                  "description": "Add the highlighted project or model beside the current ones instead of replacing them"
+                }
+              }
+            },
             "command_line": {
               "type": "object",
               "description": "Bindings active only while the Command Line panel is focused",

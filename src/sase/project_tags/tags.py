@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
+
+from sase.core.completion_accept import CompletionAcceptMode, CompletionAcceptStatus
 
 if TYPE_CHECKING:
     from sase.macro.vcs_project_completion import VcsProjectTrigger
@@ -11,6 +13,17 @@ if TYPE_CHECKING:
 
 class ProjectTagError(RuntimeError):
     """Raised when a prompt's project tags fail launch validation (D3)."""
+
+
+class ProjectTagSelection(NamedTuple):
+    """A prompt after accepting one row of the ``+`` menu."""
+
+    text: str
+    cursor: int
+    """Code-point offset just past the inserted row."""
+    status: CompletionAcceptStatus
+    message: str | None
+    """Why nothing was added; ``None`` when the row was written."""
 
 
 def _scan_binding() -> Any:
@@ -324,33 +337,50 @@ def apply_project_tag_selection(
     text: str,
     trigger_span: tuple[int, int],
     insertion: str,
-    projects_dir: Path | str | None = None,
-) -> tuple[str, int]:
+    *,
+    mode: CompletionAcceptMode = "replace",
+    catalog: Any | None = None,
+) -> ProjectTagSelection:
     """Apply an accepted completion row to *text* via the core binding (D7).
 
     *insertion* is the row's text verbatim — a project row passes
     ``+<name> `` (or ``#<workflow>:<name> `` when the name is not in the
-    tag grammar) and a PR row passes ``#<workflow>:<patch> ``. The typed
-    trigger is removed and the row lands at the earliest existing
-    workspace target in the trigger's ``---`` segment, or at that
+    tag grammar) and a PR row passes ``#<workflow>:<patch> ``.
+
+    ``replace`` removes the typed trigger and puts the row at the earliest
+    existing workspace target in the trigger's ``---`` segment, or at that
     segment's leading project-tag position when it has no target; every
-    other workspace target in the segment is removed, so picking a
-    project always leaves exactly one. Returns ``(new_text, cursor)``
-    with a Python code-point cursor just past the insertion.
+    other workspace target in the segment is removed, so picking a project
+    always leaves exactly one.
+
+    ``add`` puts the row's tag after the ones already at the start of the
+    segment. It is the same as ``replace`` when there are none.
+
+    The catalog is loaded unless *catalog* is given. Keystroke and render
+    paths pass the warm snapshot from
+    :func:`~sase.project_tags.catalog.peek_project_tag_catalog`.
     """
 
-    from sase.project_tags.catalog import load_project_tag_catalog
     from sase.workspace_provider import get_workflow_names
 
-    catalog = load_project_tag_catalog(projects_dir)
+    if catalog is None:
+        from sase.project_tags.catalog import load_project_tag_catalog
+
+        catalog = load_project_tag_catalog()
     applied = _apply_selection_binding()(
         text,
         trigger_span,
         insertion,
         sorted(get_workflow_names()),
         catalog.wire_targets(),
+        mode,
     )
-    return str(applied["text"]), int(applied["cursor"])
+    return ProjectTagSelection(
+        text=str(applied["text"]),
+        cursor=int(applied["cursor"]),
+        status=applied["status"],
+        message=applied.get("message"),
+    )
 
 
 def _catalog_for_reading(prompt: str) -> Any | None:
@@ -433,6 +463,7 @@ def effective_find_vcs_workflow_tag_with_catalog(
 
 __all__ = [
     "ProjectTagError",
+    "ProjectTagSelection",
     "apply_project_tag_selection",
     "effective_find_vcs_workflow_tag",
     "effective_find_vcs_workflow_tag_with_catalog",

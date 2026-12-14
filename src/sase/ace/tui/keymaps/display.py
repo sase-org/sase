@@ -30,7 +30,7 @@ def key_display_name(textual_key: str) -> str:
     if textual_key in _KEY_DISPLAY:
         return _KEY_DISPLAY[textual_key]
     key_parts = textual_key.split("+")
-    modifiers = {"ctrl": "Ctrl", "shift": "Shift"}
+    modifiers = {"alt": "Alt", "ctrl": "Ctrl", "shift": "Shift"}
     if len(key_parts) > 1 and all(part in modifiers for part in key_parts[:-1]):
         key_name = _KEY_DISPLAY.get(key_parts[-1], key_parts[-1].upper())
         return "+".join([*(modifiers[part] for part in key_parts[:-1]), key_name])
@@ -64,6 +64,6 @@ def footer_key_display(textual_key: str) -> str:
             footer_key_display(alternative) for alternative in alternatives
         )
     name = key_display_name(textual_key)
-    if len(name) == 1 or name.startswith(("Ctrl+", "Shift+")):
+    if len(name) == 1 or name.startswith(("Alt+", "Ctrl+", "Shift+")):
         return name
     return f"<{name.lower()}>"

@@ -14,6 +14,11 @@ from rich.text import Text
 from textual.css.query import NoMatches
 from textual.widgets import Static
 
+from sase.ace.tui.widgets._completion_accept_hints import (
+    NO_ACCEPT_HINTS,
+    CompletionAcceptHints,
+    completion_add_key_label,
+)
 from sase.ace.tui.widgets._prompt_cursor_readout import (
     cursor_readout_cell_width,
     cursor_readout_position,
@@ -108,6 +113,15 @@ def _reserved_panel_rows(
     return border_box + _PANEL_MARGIN_ROWS
 
 
+class PromptCompletionPanel(Static):
+    """The menu above the prompt. It owns the ``prompt_completion`` keymap scope.
+
+    The focused editor handles the keys, since the menu never takes focus.
+    """
+
+    FOOTPRINT_SCOPE = "prompt_completion"
+
+
 class PromptInputBarCompletionMixin(_MixinBase):
     """Completion panel, soft-completion subtitle, and argument hint rendering."""
 
@@ -145,6 +159,7 @@ class PromptInputBarCompletionMixin(_MixinBase):
         artifact_ref_payload_total: int = 0,
         artifact_ref_truncated_payloads: int = 0,
         artifact_ref_files_suppressed: bool = False,
+        accept_hints: CompletionAcceptHints = NO_ACCEPT_HINTS,
         word_ranking_signals: bool = True,
         placeholder_ranking_signals: bool = True,
     ) -> None:
@@ -159,6 +174,8 @@ class PromptInputBarCompletionMixin(_MixinBase):
             group_rule: True when a group rule line is drawn between groups,
                 which claims one of the panel's content lines.
             group_directory: Resolved directory named by an ``@`` group rule.
+            accept_hints: Rows a project or model menu marks as already picked,
+                and the accept keys its border names.
             word_ranking_signals: Whether smart-ranked history-word rows show
                 their score meter, reason chip, and legend.
             placeholder_ranking_signals: Whether smart-ranked saved
@@ -180,7 +197,7 @@ class PromptInputBarCompletionMixin(_MixinBase):
         # padding columns to recover the content size used after layout.
         panel_width = panel.size.width or max(0, self.size.width - 4)
         panel_inner_width = max(0, panel_width - 2)
-        _clear_jinja_panel_classes(panel)
+        _clear_panel_state_classes(panel)
         try:
             app_theme = self.app.current_theme
         except Exception:
@@ -195,6 +212,7 @@ class PromptInputBarCompletionMixin(_MixinBase):
             group_rule=group_rule,
             group_directory=group_directory,
             inner_width=panel_inner_width,
+            accept_hints=accept_hints,
             word_ranking_signals=word_ranking_signals,
             placeholder_ranking_signals=placeholder_ranking_signals,
             jinja_styles=jinja_row_styles(app_theme),
@@ -207,6 +225,12 @@ class PromptInputBarCompletionMixin(_MixinBase):
             group_directory,
         )
 
+        accept_keys = (
+            accept_hints.keys_label(completion_add_key_label(self.app))
+            if accept_hints
+            else ""
+        )
+        panel.set_class(bool(accept_keys), "accept-keys")
         delete_subtitle = completion_delete_subtitle(completion_kind, visible)
         if kinds.history_word and word_ranking_signals:
             panel.border_subtitle = history_word_completion_subtitle(
@@ -241,7 +265,10 @@ class PromptInputBarCompletionMixin(_MixinBase):
                 max(0, panel.size.width - 2),
                 alias_shortcut=kinds.model_alias,
                 explicit_shortcut=kinds.model_explicit,
+                accept_keys=accept_keys,
             )
+        elif kinds.vcs_project:
+            panel.border_subtitle = Text(accept_keys)
         elif kinds.finalizer:
             panel.border_subtitle = finalizer_completion_subtitle(
                 rows,
@@ -296,7 +323,7 @@ class PromptInputBarCompletionMixin(_MixinBase):
         panel.update("")
         panel.border_title = ""
         panel.border_subtitle = ""
-        _clear_jinja_panel_classes(panel)
+        _clear_panel_state_classes(panel)
         panel.add_class("hidden")
         self._completion_visible = False
         self._completion_panel_kind = None
@@ -576,7 +603,7 @@ class PromptInputBarCompletionMixin(_MixinBase):
         panel.border_title = "macro args"
         panel.border_subtitle = "[:] colon  [(] named args"
         panel.update(content)
-        _clear_jinja_panel_classes(panel)
+        _clear_panel_state_classes(panel)
         panel.remove_class("hidden")
         self._completion_visible = True
         self._completion_panel_kind = "macro_arg_hint"
@@ -641,10 +668,11 @@ class PromptInputBarCompletionMixin(_MixinBase):
         self.hide_file_completions()
 
 
-def _clear_jinja_panel_classes(panel: Static) -> None:
+def _clear_panel_state_classes(panel: Static) -> None:
     panel.remove_class("jinja-diagnostics")
     panel.remove_class("jinja-error")
     panel.remove_class("jinja-warning")
+    panel.remove_class("accept-keys")
 
 
 def _content_line_count(content: Text) -> int:

@@ -1,4 +1,4 @@
-{"count": 3765, "rev": "b03d3c2332f4", "schema": "sase.footprint.catalog/1"}
+{"count": 3767, "rev": "96a5a3cf5bb2", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -2548,6 +2548,7 @@
 {"area": "config.ace", "id": "config:ace.keymaps.projects.show_project_repos", "kind": "config", "label": "Show project repos", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.projects.show_project_workspaces", "kind": "config", "label": "Show project workspaces", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.projects.toggle_project_mark", "kind": "config", "label": "Toggle project mark", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.ace", "id": "config:ace.keymaps.prompt_completion.add", "kind": "config", "label": "Add", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.snippets.add_snippet", "kind": "config", "label": "Add snippet", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.snippets.copy_source_path", "kind": "config", "label": "Copy source path", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.snippets.copy_template", "kind": "config", "label": "Copy template", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
@@ -3486,6 +3487,7 @@
 {"area": "tui.projects", "id": "tui:projects.show_project_repos", "kind": "action", "label": "Project Repos", "ns": "tui", "parent": null, "src": null}
 {"area": "tui.projects", "id": "tui:projects.show_project_workspaces", "kind": "action", "label": "Project Workspaces", "ns": "tui", "parent": null, "src": null}
 {"area": "tui.projects", "id": "tui:projects.toggle_project_mark", "kind": "action", "label": "Mark", "ns": "tui", "parent": null, "src": null}
+{"area": "tui.prompt_completion", "id": "tui:prompt_completion.add", "kind": "action", "label": "Add project or model", "ns": "tui", "parent": null, "src": null}
 {"area": "tui.provider_usage", "id": "tui:provider_usage", "kind": "action", "label": "Open Providers · Usage", "ns": "tui", "parent": null, "src": "ace/action:open_provider_usage"}
 {"area": "tui.saved_query", "id": "tui:saved_query.0", "kind": "action", "label": "Load saved query 0", "ns": "tui", "parent": null, "src": null}
 {"area": "tui.saved_query", "id": "tui:saved_query.1", "kind": "action", "label": "Load saved query 1", "ns": "tui", "parent": null, "src": null}

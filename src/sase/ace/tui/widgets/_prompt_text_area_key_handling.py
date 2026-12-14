@@ -15,10 +15,13 @@ from typing import TYPE_CHECKING, Any, cast
 
 from textual.events import Key
 
+from sase.ace.tui._app_watchers_footprint import note_scoped_key
+from sase.ace.tui.keymaps import split_key_alternatives
 from sase.ace.tui.prompt_submission_settings import (
     DEFAULT_PROMPT_SUBMISSION_SETTINGS,
     PromptSubmissionSettings,
 )
+from sase.ace.tui.widgets._completion_accept_hints import completion_add_binding
 from sase.ace.tui.widgets._model_effort_spacer import find_model_effort_spacer
 from sase.ace.tui.widgets._prompt_bullet_editing import plan_prompt_bullet_shift
 from sase.ace.tui.widgets._prompt_ordered_shift_editing import (
@@ -122,6 +125,8 @@ class PromptTextAreaKeyHandlingMixin(
             *,
             retreat: bool,
         ) -> bool: ...
+        def _add_file_completion(self) -> bool: ...
+        def _completion_supports_add(self) -> bool: ...
         def _delete_selected_file_completion(self) -> bool: ...
         def _completion_supports_delete(self) -> bool: ...
         def _enter_normal_mode(self) -> None: ...
@@ -418,6 +423,19 @@ class PromptTextAreaKeyHandlingMixin(
                 event.stop()
                 event.prevent_default()
                 self._accept_file_completion()
+                return
+            # The project and model menus have a second, configurable accept
+            # that keeps the current picks. Everywhere else the same key keeps
+            # its usual job, such as ``Alt+F`` word motion.
+            if self._completion_supports_add() and event.key in split_key_alternatives(
+                completion_add_binding(self.app)
+            ):
+                event.stop()
+                event.prevent_default()
+                self._add_file_completion()
+                bar = self._find_prompt_bar()
+                if bar is not None:
+                    note_scoped_key(bar._completion_panel(), "add")
                 return
             if event.key == "ctrl+d" and self._completion_supports_delete():
                 event.stop()

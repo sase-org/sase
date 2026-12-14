@@ -9,7 +9,7 @@ from .binding_common import (
     ADMIN_CENTER_TASKS_SECTION,
     ADMIN_CENTER_UPDATES_SECTION,
     admin_center_machines_section,
-    PROMPT_INPUT_SECTION,
+    prompt_input_section,
     admin_center_opener_help_label,
     admin_center_projects_section,
     Sections,
@@ -35,7 +35,7 @@ def agents_bindings(km: KeymapRegistry) -> Sections:
     sections.extend(archive_sections(km))
     # Insert custom mode sections before "General".
     sections.extend(custom_mode_sections(km))
-    sections.append(PROMPT_INPUT_SECTION)
+    sections.append(prompt_input_section(km))
     sections.append(memory_panel_section(km))
     sections.append(snippets_panel_section(km))
     sections.append(ADMIN_CENTER_TASKS_SECTION)

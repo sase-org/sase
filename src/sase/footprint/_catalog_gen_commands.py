@@ -144,6 +144,7 @@ def _scope_label_map() -> dict[tuple[str, str], str]:
         ("gate", md._GATE_BINDING_META),
         ("gate", md._GATE_INPUT_PANEL_BINDING_META),
         ("command_line", md._COMMAND_LINE_BINDING_META),
+        ("prompt_completion", md._PROMPT_COMPLETION_BINDING_META),
         ("memory", md._MEMORY_BINDING_META),
         ("snippets", md._SNIPPET_BINDING_META),
     ):

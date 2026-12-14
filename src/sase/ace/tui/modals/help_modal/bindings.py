@@ -6,7 +6,6 @@ from .binding_common import (
     BOX_WIDTH,
     COLUMN_SPLITS,
     CONTENT_WIDTH,
-    PROMPT_INPUT_SECTION,
     TAB_DISPLAY_NAMES,
     Sections,
     TabName,
@@ -14,6 +13,7 @@ from .binding_common import (
     _custom_mode_sections,
     _sk,
     memory_panel_section,
+    prompt_input_section,
     snippets_panel_section,
 )
 from .patches_bindings import cls_bindings
@@ -22,7 +22,6 @@ __all__ = [
     "BOX_WIDTH",
     "COLUMN_SPLITS",
     "CONTENT_WIDTH",
-    "PROMPT_INPUT_SECTION",
     "TAB_DISPLAY_NAMES",
     "Sections",
     "TabName",
@@ -33,5 +32,6 @@ __all__ = [
     "axe_bindings",
     "cls_bindings",
     "memory_panel_section",
+    "prompt_input_section",
     "snippets_panel_section",
 ]

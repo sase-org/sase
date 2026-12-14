@@ -698,6 +698,12 @@ ace:
       block_procs: "p"
       block_remove: "x"
       block_focus_input: "i,a,colon"
+    # Keys for the composer's `+` project menu and `=` / `==` model menus. They
+    # do nothing special anywhere else. Ctrl+F and Ctrl+L stay fixed: they
+    # replace the current project or model with the highlighted row.
+    prompt_completion:
+      # Keep the current ones and add the highlighted row beside them.
+      add: "alt+f"
     # Focused Admin Center Config-hub bindings. The prefix is inactive
     # everywhere else and arms one numbered Config sub-tab selection.
     config:

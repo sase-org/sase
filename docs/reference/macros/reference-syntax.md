@@ -363,7 +363,9 @@ the earliest existing workspace target in the same `---` segment — or at that 
 leading tag position (after frontmatter and `%directive` tokens) when the segment has no
 target yet. Accepting a Patch row places a reference such as `#gh:my_change ` the same
 way. Either way, the other workspace targets in the segment are removed, so the accepted
-prompt keeps exactly one. The helper filters by `PROJECT_NAME`, directory-key project
+prompt keeps exactly one. In sase's TUI, `Alt+F`
+[adds the project instead](../tui/prompt-completion.md#add-a-project-or-model), turning
+`+sase` into `+sase +bob-cli`. The helper filters by `PROJECT_NAME`, directory-key project
 name, project alias, or Patch name prefix. It omits the system-managed `home` project,
 disabled projects, sibling records, non-launchable projects, and projects with no
 detected VCS provider, even though `+home` and disabled-project tags still resolve when

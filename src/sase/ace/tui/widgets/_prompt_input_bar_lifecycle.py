@@ -9,6 +9,9 @@ from textual.app import ComposeResult
 from textual.containers import Vertical
 from textual.widgets import Static
 
+from sase.ace.tui.widgets._prompt_input_bar_completion_panel import (
+    PromptCompletionPanel,
+)
 from sase.ace.tui.widgets.frontmatter_panel import FrontmatterPanel
 from sase.ace.tui.widgets.prompt_stack import PromptStackState
 from sase.ace.tui.widgets.prompt_text_area import PromptTextArea
@@ -64,7 +67,7 @@ class PromptInputBarLifecycleMixin(_MixinBase):
         frontmatter; otherwise the user opens it with ``g=``.
         """
         self._placeholder = self._compute_placeholder()
-        yield Static("", id="prompt-completion", classes="hidden")
+        yield PromptCompletionPanel("", id="prompt-completion", classes="hidden")
         if self._mode == "prompt":
             yield FrontmatterPanel(
                 self._stack.frontmatter,

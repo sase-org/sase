@@ -95,17 +95,27 @@ def model_completion_subtitle(
     *,
     alias_shortcut: bool = False,
     explicit_shortcut: bool = False,
+    accept_keys: str = "",
 ) -> Text:
-    """Return the contextual subtitle for an enriched model menu."""
+    """Return the contextual subtitle for an enriched model menu.
+
+    A shortcut menu previews the directive it writes, or names *accept_keys*
+    when the prompt already has a model to replace or join.
+    """
     if not 0 <= selected_index < len(rows):
         return Text()
     metadata = rows[selected_index].metadata
     if not isinstance(metadata, ModelCompletionMetadata):
         return Text()
-    if alias_shortcut:
-        return _model_alias_completion_subtitle(metadata, inner_width)
-    if explicit_shortcut:
-        return _model_explicit_completion_subtitle(metadata, inner_width)
+    if alias_shortcut or explicit_shortcut:
+        details = (
+            metadata.description
+            if alias_shortcut
+            else _model_explicit_completion_details(metadata)
+        )
+        return _model_shortcut_subtitle(
+            accept_keys or f"Ctrl+F → %m:{metadata.value}", details, inner_width
+        )
     elif metadata.kind == "model":
         subtitle = "[@] model aliases"
     elif metadata.kind == "provider":
@@ -125,61 +135,34 @@ def model_completion_subtitle(
     return text
 
 
-def _model_alias_completion_subtitle(
-    metadata: ModelCompletionMetadata,
+def _model_shortcut_subtitle(
+    lead: str,
+    details: str,
     inner_width: int,
 ) -> Text:
-    preview = Text(f"Ctrl+F → %m:{metadata.value}", no_wrap=True, overflow="ellipsis")
-    if inner_width <= 0:
-        if metadata.description:
-            preview.append(f" · {metadata.description}")
-        return preview
-    if preview.cell_len >= inner_width:
-        preview.truncate(inner_width, overflow="ellipsis")
-        return preview
-    if not metadata.description:
-        return preview
-
-    separator = " · "
-    remaining = inner_width - preview.cell_len
-    separator_width = cell_len(separator)
-    if remaining <= separator_width:
-        return preview
-
-    description = Text(metadata.description, no_wrap=True, overflow="ellipsis")
-    description.truncate(remaining - separator_width, overflow="ellipsis")
-    preview.append(separator)
-    preview.append_text(description)
-    return preview
-
-
-def _model_explicit_completion_subtitle(
-    metadata: ModelCompletionMetadata,
-    inner_width: int,
-) -> Text:
-    preview = Text(f"Ctrl+F → %m:{metadata.value}", no_wrap=True, overflow="ellipsis")
-    details = _model_explicit_completion_details(metadata)
+    """Return what the accept keys do, then as much of *details* as fits."""
+    subtitle = Text(lead, no_wrap=True, overflow="ellipsis")
     if inner_width <= 0:
         if details:
-            preview.append(f" · {details}")
-        return preview
-    if preview.cell_len >= inner_width:
-        preview.truncate(inner_width, overflow="ellipsis")
-        return preview
+            subtitle.append(f" · {details}")
+        return subtitle
+    if subtitle.cell_len >= inner_width:
+        subtitle.truncate(inner_width, overflow="ellipsis")
+        return subtitle
     if not details:
-        return preview
+        return subtitle
 
     separator = " · "
-    remaining = inner_width - preview.cell_len
+    remaining = inner_width - subtitle.cell_len
     separator_width = cell_len(separator)
     if remaining <= separator_width:
-        return preview
+        return subtitle
 
     detail_text = Text(details, no_wrap=True, overflow="ellipsis")
     detail_text.truncate(remaining - separator_width, overflow="ellipsis")
-    preview.append(separator)
-    preview.append_text(detail_text)
-    return preview
+    subtitle.append(separator)
+    subtitle.append_text(detail_text)
+    return subtitle
 
 
 def _model_explicit_completion_details(metadata: ModelCompletionMetadata) -> str:

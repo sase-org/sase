@@ -180,6 +180,7 @@ class PromptTextArea(
         self._model_completion_catalog_request: (
             tuple[str, str | None, str, int, str] | None
         ) = None
+        self._model_menu_entries: tuple[Any, ...] | None = None
         self._active_macro_arg_hint: ActiveMacroArgHint | None = None
         self._pending_macro_completion_spacer: PendingMacroCompletionSpacer | None = (
             None

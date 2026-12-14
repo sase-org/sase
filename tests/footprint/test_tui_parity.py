@@ -44,6 +44,9 @@ from sase.ace.tui.modals.projects_pane import ProjectsPane
 from sase.ace.tui.modals.snippets_panel import SnippetsPane
 from sase.ace.tui.modals.statistics_pane import StatisticsPane
 from sase.ace.tui.modals.tool_runs_pane import ToolRunsPane
+from sase.ace.tui.widgets._prompt_input_bar_completion_panel import (
+    PromptCompletionPanel,
+)
 from sase.ace.tui.widgets.decks.model import DeckId
 from sase.ace.tui.widgets.decks.picker import DeckPick
 from sase.ace.tui.widgets.decks.spec import active_deck_cycle
@@ -128,6 +131,9 @@ def _owned_bindings() -> tuple[tuple[type, str, tuple[Binding, ...]], ...]:
             "projects",
             tuple(build.build_projects_bindings(registry.projects)),
         ),
+        # The focused editor routes this scope, so no Textual binding exists.
+        # ``test_completion_add_key.py`` presses the key on a live menu.
+        (PromptCompletionPanel, "prompt_completion", ()),
         (RepoInventoryPane, "projects", inventory),
         (WorkspaceInventoryPane, "projects", inventory),
         (
@@ -174,6 +180,9 @@ def _recordable_ids() -> set[str]:
         recorder._footprint_record_scoped_key(
             CommandLineScreen.__new__(CommandLineScreen), field
         )
+    recorder._footprint_record_scoped_key(
+        PromptCompletionPanel.__new__(PromptCompletionPanel), "add"
+    )
     for tab in ("agents", "artifacts"):
         recorder.current_tab = tab
         for mode in _BUILTIN_MODES:

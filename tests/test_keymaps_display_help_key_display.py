@@ -50,6 +50,13 @@ def test_key_display_ctrl_keys() -> None:
     assert key_display_name("ctrl+space") == "Ctrl+Space"
 
 
+def test_key_display_alt_keys() -> None:
+    """Alt combos read like Ctrl ones on every display surface."""
+    assert key_display_name("alt+f") == "Alt+F"
+    assert key_display_name("ctrl+alt+f") == "Ctrl+Alt+F"
+    assert footer_key_display("alt+f") == "Alt+F"
+
+
 def test_key_display_nested_modifiers() -> None:
     """Nested modifiers use title-cased names across display surfaces."""
     assert key_display_name("ctrl+shift+o") == "Ctrl+Shift+O"

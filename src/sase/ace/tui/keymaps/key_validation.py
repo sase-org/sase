@@ -143,8 +143,8 @@ def _is_valid_single_key(key: str) -> bool:
     # Known named keys.
     if key in _NAMED_KEYS:
         return True
-    # ctrl+ or shift+ prefix with a valid suffix.
-    if key.startswith(("ctrl+", "shift+")):
+    # alt+, ctrl+, or shift+ prefix with a valid suffix.
+    if key.startswith(("alt+", "ctrl+", "shift+")):
         suffix = key.split("+", 1)[1]
         return _is_valid_single_key(suffix)
     return False

@@ -9,6 +9,7 @@ from sase.ace.tui.keymaps import (
     GateModalKeymaps,
     MemoryPanelKeymaps,
     ProjectsPaneKeymaps,
+    PromptCompletionKeymaps,
     SnippetPanelKeymaps,
     StatisticsPaneKeymaps,
     _BINDING_META,
@@ -18,6 +19,7 @@ from sase.ace.tui.keymaps import (
     load_builtin_gate_defaults,
     load_builtin_memory_defaults,
     load_builtin_projects_defaults,
+    load_builtin_prompt_completion_defaults,
     load_builtin_snippets_defaults,
     load_builtin_statistics_defaults,
     load_keymap_registry,
@@ -280,6 +282,17 @@ def test_default_config_covers_all_command_line_keymaps() -> None:
         "block_focus_input": "i,a,colon",
     }
     assert field_names == set(defaults)
+
+
+def test_default_config_covers_the_prompt_completion_add_key() -> None:
+    """The menu add key ships as Alt+F, beside the fixed Ctrl+F replace key."""
+    from sase.ace.tui.keymaps.metadata import _PROMPT_COMPLETION_BINDING_META
+
+    defaults = load_builtin_prompt_completion_defaults()
+    assert defaults == {"add": "alt+f"}
+    assert PromptCompletionKeymaps(**defaults) == PromptCompletionKeymaps()
+    assert load_keymap_registry({}).prompt_completion == PromptCompletionKeymaps()
+    assert {action for action, _ in _PROMPT_COMPLETION_BINDING_META} == set(defaults)
 
 
 def test_command_line_binding_meta_lists_screen_bound_actions() -> None:

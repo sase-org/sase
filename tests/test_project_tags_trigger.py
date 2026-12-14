@@ -92,13 +92,13 @@ def _patched_workflows() -> object:
 
 def test_apply_selection_inserts_tag_at_leading_position() -> None:
     with _patched_workflows():
-        text, cursor = apply_project_tag_selection("+", (0, 1), "+sase ")
+        text, cursor, *_ = apply_project_tag_selection("+", (0, 1), "+sase ")
     assert (text, cursor) == ("+sase ", len("+sase "))
 
 
 def test_apply_selection_uses_leading_position_without_target() -> None:
     with _patched_workflows():
-        text, cursor = apply_project_tag_selection(
+        text, cursor, *_ = apply_project_tag_selection(
             "Describe this repo. +", (20, 21), "+sase "
         )
     assert text == "+sase Describe this repo. "
@@ -107,7 +107,7 @@ def test_apply_selection_uses_leading_position_without_target() -> None:
 
 def test_apply_selection_replaces_existing_target_in_segment() -> None:
     with _patched_workflows():
-        text, cursor = apply_project_tag_selection(
+        text, cursor, *_ = apply_project_tag_selection(
             "#git:foo Fix bug +", (17, 18), "+sase "
         )
     assert text == "+sase Fix bug "
@@ -116,13 +116,13 @@ def test_apply_selection_replaces_existing_target_in_segment() -> None:
 
 def test_apply_selection_replaces_mid_line_target_and_drops_extra() -> None:
     with _patched_workflows():
-        text, cursor = apply_project_tag_selection(
+        text, cursor, *_ = apply_project_tag_selection(
             "#git:foo #git:baz +", (18, 19), "+sase "
         )
     assert text == "+sase "
     assert cursor == len("+sase ")
     with _patched_workflows():
-        text, cursor = apply_project_tag_selection(
+        text, cursor, *_ = apply_project_tag_selection(
             "Fix #git:foo bug +", (17, 18), "+sase "
         )
     assert text == "Fix +sase bug "
@@ -131,7 +131,9 @@ def test_apply_selection_replaces_mid_line_target_and_drops_extra() -> None:
 
 def test_apply_selection_switches_projects() -> None:
     with _patched_workflows():
-        text, cursor = apply_project_tag_selection("+sase do it +bo", (12, 15), "+bob ")
+        text, cursor, *_ = apply_project_tag_selection(
+            "+sase do it +bo", (12, 15), "+bob "
+        )
     assert text == "+bob do it "
     assert cursor == len("+bob ")
 
@@ -139,7 +141,7 @@ def test_apply_selection_switches_projects() -> None:
 def test_apply_selection_keeps_other_segments() -> None:
     prompt = "#git:foo first\n---\n#git:baz second +"
     with _patched_workflows():
-        text, _ = apply_project_tag_selection(
+        text, *_ = apply_project_tag_selection(
             prompt, (len(prompt) - 1, len(prompt)), "+sase "
         )
     assert text == "#git:foo first\n---\n+sase second "
@@ -147,7 +149,9 @@ def test_apply_selection_keeps_other_segments() -> None:
 
 def test_apply_selection_accepts_pr_ref_spelling() -> None:
     with _patched_workflows():
-        text, cursor = apply_project_tag_selection("Review +sh", (7, 10), "#gh:ship ")
+        text, cursor, *_ = apply_project_tag_selection(
+            "Review +sh", (7, 10), "#gh:ship "
+        )
     assert text == "#gh:ship Review "
     assert cursor == len("#gh:ship ")
 

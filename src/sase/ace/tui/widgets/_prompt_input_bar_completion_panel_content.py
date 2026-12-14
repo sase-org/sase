@@ -9,6 +9,10 @@ from rich.text import Text
 
 from sase.ace.tui.agent_completion import AgentCompletionCandidate
 from sase.ace.tui.models.tribe_display import named_tribe_identity_colors
+from sase.ace.tui.widgets._completion_accept_hints import (
+    NO_ACCEPT_HINTS,
+    CompletionAcceptHints,
+)
 from sase.ace.tui.widgets._prompt_input_bar_completion_panel_kinds import (
     CompletionPanelKinds,
 )
@@ -58,6 +62,8 @@ from sase.ace.tui.widgets.directive_completion import (
 )
 from sase.ace.tui.widgets.file_completion import CompletionCandidate
 
+_INCLUDED_MARK = "✓ "
+
 
 @dataclass(frozen=True)
 class _RowLayout:
@@ -90,6 +96,7 @@ def build_completion_panel_content(
     group_rule: bool,
     group_directory: str,
     inner_width: int,
+    accept_hints: CompletionAcceptHints = NO_ACCEPT_HINTS,
     word_ranking_signals: bool = True,
     placeholder_ranking_signals: bool = True,
     jinja_styles: JinjaRowStyles | None = None,
@@ -106,12 +113,16 @@ def build_completion_panel_content(
             artifact and file groups, claiming one of the panel's lines.
         group_directory: Resolved directory named by an ``@`` group rule.
         inner_width: Content width available inside the panel border.
+        accept_hints: When set, a narrow column marks the rows the prompt
+            already picks.
         word_ranking_signals: Whether history-word rows render their score
             meter and reason chip.
         placeholder_ranking_signals: Whether saved placeholder rows render
             their score meter and reason chip.
     """
     layout = _row_layout(kinds, visible)
+    if accept_hints:
+        inner_width = max(0, inner_width - len(_INCLUDED_MARK))
     content = Text()
     group_rule_drawn = False
     for i, candidate in enumerate(visible):
@@ -131,6 +142,9 @@ def build_completion_panel_content(
             content.append("▸ ", style="bold")
         else:
             content.append("  ")
+        if accept_hints:
+            included = candidate.insertion in accept_hints.included
+            content.append(_INCLUDED_MARK if included else "  ", style="dim")
 
         _append_candidate_row(
             content,

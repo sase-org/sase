@@ -12,6 +12,7 @@ from sase.ace.tui.keymaps.defaults import (
     load_builtin_machines_defaults,
     load_builtin_memory_defaults,
     load_builtin_projects_defaults,
+    load_builtin_prompt_completion_defaults,
     load_builtin_snippets_defaults,
     load_builtin_statistics_defaults,
     load_builtin_tool_runs_defaults,
@@ -23,6 +24,7 @@ from sase.ace.tui.keymaps.app_keymaps import (
     MachinesPaneKeymaps,
     MemoryPanelKeymaps,
     ProjectsPaneKeymaps,
+    PromptCompletionKeymaps,
     SnippetPanelKeymaps,
     StatisticsPaneKeymaps,
     ToolRunsPaneKeymaps,
@@ -40,6 +42,27 @@ log = logging.getLogger(__name__)
 # override that assigns it to a configurable action is reverted so it cannot
 # shadow or be shadowed by that prefix. Snippets is not reserved.
 _NUMBERED_LINK_RESERVED_KEYS = frozenset({"full_stop"})
+
+# The composer gives these keys a fixed meaning while a completion menu is open,
+# such as accept, move, submit, and dismiss, so the add key cannot take them.
+_COMPLETION_MENU_RESERVED_KEYS = frozenset(
+    {
+        "ctrl+c",
+        "ctrl+f",
+        "ctrl+g",
+        "ctrl+k",
+        "ctrl+l",
+        "ctrl+n",
+        "ctrl+p",
+        "ctrl+r",
+        "ctrl+right_square_bracket",
+        "ctrl+s",
+        "down",
+        "enter",
+        "escape",
+        "up",
+    }
+)
 
 
 def _load_scope_keymaps(
@@ -202,6 +225,20 @@ def load_command_line_keymaps(keymaps_cfg: dict[str, Any]) -> CommandLineKeymaps
         scope="command_line",
         dataclass_type=CommandLineKeymaps,
         defaults=load_builtin_command_line_defaults(),
+    )
+
+
+def load_prompt_completion_keymaps(
+    keymaps_cfg: dict[str, Any],
+) -> PromptCompletionKeymaps:
+    """Load and validate the composer's project/model completion-menu scope."""
+
+    return _load_scope_keymaps(
+        keymaps_cfg,
+        scope="prompt_completion",
+        dataclass_type=PromptCompletionKeymaps,
+        defaults=load_builtin_prompt_completion_defaults(),
+        reserved_keys=_COMPLETION_MENU_RESERVED_KEYS,
     )
 
 

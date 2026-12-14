@@ -21,6 +21,7 @@ from sase.ace.tui.widgets._model_shortcut_marker import (
     model_shortcut_context_payload,
     model_shortcut_edit_payload,
 )
+from sase.core.completion_accept import CompletionAcceptMode
 from sase.macro.model_completion import (
     ModelCompletionEntry,
     model_completion_entry_wire_rows,
@@ -134,6 +135,8 @@ def plan_model_alias_completion_edit(
     cursor_location: tuple[int, int],
     entries: Sequence[ModelCompletionEntry],
     selected: CompletionCandidate,
+    *,
+    mode: CompletionAcceptMode = "replace",
 ) -> ModelShortcutPlannedEdit | None:
     """Plan accepting *selected* through the shared Rust edit contract.
 
@@ -142,6 +145,9 @@ def plan_model_alias_completion_edit(
     prompt segment is rewritten with the selected value and any further
     ones are removed. Payloads without ``additional_edits`` keep the
     token-local expansion.
+
+    With ``mode="add"`` the directive keeps its models and takes the selected
+    one as well, as ``%m:%{opus | haiku}``.
     """
     metadata = selected.metadata
     if (
@@ -161,6 +167,7 @@ def plan_model_alias_completion_edit(
         selected.insertion,
         binding_name="model_alias_shortcut_edit",
         marker=MODEL_ALIAS_SHORTCUT_MARKER,
+        mode=mode,
     )
     return parse_model_shortcut_edit_payload(text, payload)
 

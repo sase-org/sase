@@ -286,6 +286,7 @@ class FileCompletionBaseInventoriesMixin(FileCompletionBasePanelMixin):
         """Build shortcut rows, scheduling a cold catalog load when needed."""
         state, entries = self._model_completion_catalog_state()
         if state == "warm" and entries is not None:
+            self._model_menu_entries = entries
             return build_model_alias_completion_candidates(context, entries)
         if state == "unavailable" and retry_unavailable:
             self._remember_model_completion_catalog_request(MODEL_ALIAS_COMPLETION_KIND)
@@ -306,6 +307,7 @@ class FileCompletionBaseInventoriesMixin(FileCompletionBasePanelMixin):
         """Build shortcut rows, scheduling a cold catalog load when needed."""
         state, entries = self._model_completion_catalog_state()
         if state == "warm" and entries is not None:
+            self._model_menu_entries = entries
             return build_model_explicit_completion_candidates(context, entries)
         if state == "unavailable" and retry_unavailable:
             self._remember_model_completion_catalog_request(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from sase.core.completion_accept import CompletionAcceptMode
 from sase.core.rust import require_rust_binding
 
 MODEL_ALIAS_SHORTCUT_MARKER = "="
@@ -57,13 +58,14 @@ def model_shortcut_edit_payload(
     binding_name: str,
     marker: str,
     expected_kind: str | None = None,
+    mode: CompletionAcceptMode = "replace",
 ) -> dict[str, Any] | None:
     """Return a current-marker edit from possibly legacy Rust bindings."""
     if not _token_at_cursor_uses_marker(text, cursor_location, marker=marker):
         return None
 
     binding = require_rust_binding(binding_name)
-    payload: Any = binding(text, position, entries, selected_value)
+    payload: Any = binding(text, position, entries, selected_value, mode)
     if _valid_edit_payload(payload, expected_kind=expected_kind):
         return payload
 
@@ -75,7 +77,7 @@ def model_shortcut_edit_payload(
     )
     if legacy_text is None:
         return None
-    payload = binding(legacy_text, position, entries, selected_value)
+    payload = binding(legacy_text, position, entries, selected_value, mode)
     if _valid_edit_payload(payload, expected_kind=expected_kind):
         return payload
     return None

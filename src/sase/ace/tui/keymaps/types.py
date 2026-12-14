@@ -14,6 +14,7 @@ from sase.ace.tui.keymaps.app_keymaps import (
     MachinesPaneKeymaps,
     MemoryPanelKeymaps,
     ProjectsPaneKeymaps,
+    PromptCompletionKeymaps,
     SnippetPanelKeymaps,
     StatisticsPaneKeymaps,
     ToolRunsPaneKeymaps,
@@ -65,6 +66,7 @@ __all__ = [
     "MemoryPanelKeymaps",
     "ModeKeymaps",
     "ProjectsPaneKeymaps",
+    "PromptCompletionKeymaps",
     "SnippetPanelKeymaps",
     "StatisticsPaneKeymaps",
     "ToolRunsPaneKeymaps",
@@ -116,6 +118,9 @@ class KeymapRegistry:
     memory: MemoryPanelKeymaps = field(default_factory=MemoryPanelKeymaps)
     snippets: SnippetPanelKeymaps = field(default_factory=SnippetPanelKeymaps)
     projects: ProjectsPaneKeymaps = field(default_factory=ProjectsPaneKeymaps)
+    prompt_completion: PromptCompletionKeymaps = field(
+        default_factory=PromptCompletionKeymaps
+    )
     tool_runs: ToolRunsPaneKeymaps = field(default_factory=ToolRunsPaneKeymaps)
     modes: dict[str, ModeKeymaps] = field(default_factory=dict)
     # Card-block actions explicitly bound to [ / ] (tab-state-keys legacy

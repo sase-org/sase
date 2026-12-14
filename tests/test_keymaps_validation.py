@@ -63,6 +63,42 @@ def test_minus_alias_canonicalizes_to_minus() -> None:
     assert canonicalize_key_binding("minus") == "minus"
 
 
+def test_alt_keys_accepted() -> None:
+    """Alt is a modifier like Ctrl and Shift, and still needs a real key."""
+    assert is_valid_key("alt+f")
+    assert is_valid_key("alt+shift+f")
+    assert not is_valid_key("alt+")
+    assert not is_valid_key("alt+not_a_real_key")
+
+
+def test_prompt_completion_add_key_overrides() -> None:
+    """The add key takes any free key, including a printable one or none."""
+    for configured, loaded in (
+        ("alt+a", "alt+a"),
+        ("ctrl+a", "ctrl+a"),
+        ("+", "plus"),
+        ("alt+f, ctrl+a", "alt+f,ctrl+a"),
+        ("unbound", "unbound"),
+    ):
+        reg = load_keymap_registry(
+            {"keymaps": {"prompt_completion": {"add": configured}}}
+        )
+        assert reg.prompt_completion.add == loaded
+
+
+@pytest.mark.parametrize(
+    "key", ["ctrl+f", "ctrl+l", "ctrl+n", "enter", "escape", "alt+a,ctrl+f", "nope"]
+)
+def test_prompt_completion_add_key_cannot_take_a_fixed_menu_key(
+    key: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Taking over accept, move, submit, or dismiss reverts with a warning."""
+    with caplog.at_level(logging.WARNING):
+        reg = load_keymap_registry({"keymaps": {"prompt_completion": {"add": key}}})
+    assert reg.prompt_completion.add == "alt+f"
+    assert any("prompt_completion" in r.getMessage() for r in caplog.records)
+
+
 def test_compound_key_alternatives_accepted() -> None:
     """Comma-separated Textual binding alternatives are valid."""
     assert is_valid_key("colon,semicolon")

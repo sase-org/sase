@@ -484,7 +484,10 @@ syntactically valid `@kind:` payload contexts; disable automatic opening with
 `ace.prompt_completion.auto_artifact_menu: false`. On an un-narrowed bare-`@` menu,
 `Enter` submits the prompt as typed and `Ctrl+F` accepts the highlighted first row. The
 project/Patch picker opens when `+` completes a token at the start of the prompt or
-directly after whitespace, `{`, or `|`, and is also available through manual `Ctrl+T`.
+directly after whitespace, `{`, or `|`, and is also available through manual `Ctrl+T`. In
+this picker and the `=` / `==` menus, `Alt+F`
+[adds the highlighted row](prompt-completion.md#add-a-project-or-model) to the projects
+or models you already have.
 The VCS ref-root menu opens when `:` or `(` completes a known workflow ref trigger such
 as `#gh:` and local candidates exist. The VCS repository menu opens when `/` completes a
 known workflow ref trigger such as `#gh:owner/`; cached rows appear immediately and

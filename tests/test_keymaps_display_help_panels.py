@@ -51,10 +51,30 @@ def test_help_modal_lists_at_reference_completion() -> None:
         assert ("@", "Artifact kinds; Ctrl+T files") in pairs
 
 
+def test_help_modal_lists_the_configured_menu_add_key() -> None:
+    """Help names both accept keys, and drops an unbound add key."""
+
+    def rows(add: str) -> list[set[tuple[str, str]]]:
+        reg = load_keymap_registry({"keymaps": {"prompt_completion": {"add": add}}})
+        return [
+            {pair for _section, bindings in sections for pair in bindings}
+            for sections in (cls_bindings(reg), agents_bindings(reg), axe_bindings(reg))
+        ]
+
+    label = "Add project/model, keep others"
+    for pairs in rows("alt+f"):
+        assert ("Ctrl+F in + = == menus", "Accept, replacing the current") in pairs
+        assert ("Alt+F in + = == menus", label) in pairs
+    for pairs in rows("ctrl+a"):
+        assert ("Ctrl+A in + = == menus", label) in pairs
+    for pairs in rows("unbound"):
+        assert label not in {text for _key, text in pairs}
+
+
 def test_help_modal_no_longer_lists_glossary_panel_section() -> None:
     """The retired Glossary Panel keybinding section no longer builds.
 
-    ``PROMPT_INPUT_SECTION`` still advertises the ``gG`` pane-opening
+    ``prompt_input_section`` still advertises the ``gG`` pane-opening
     shortcut by name (that belongs to the separate pane-deletion effort),
     but the panel's own keybinding section -- built from the now-removed
     ``KeymapRegistry.glossary`` -- must be gone.

@@ -337,6 +337,7 @@ def _scope_dataclass(scope: str) -> Any:
         "memory": "MemoryPanelKeymaps",
         "snippets": "SnippetPanelKeymaps",
         "projects": "ProjectsPaneKeymaps",
+        "prompt_completion": "PromptCompletionKeymaps",
         "tool_runs": "ToolRunsPaneKeymaps",
     }
     return getattr(keymap_types, names[scope])

@@ -4,6 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from sase.ace.tui.widgets._completion_accept_hints import (
+    NO_ACCEPT_HINTS,
+    CompletionAcceptHints,
+    model_accept_hints,
+    project_accept_hints,
+)
 from sase.ace.tui.widgets._file_completion_artifact_candidates import (
     FileCompletionArtifactCandidatesMixin,
 )
@@ -15,12 +21,22 @@ from sase.ace.tui.widgets.artifact_ref_completion import (
 from sase.ace.tui.widgets.file_completion import (
     CompletionCandidate,
     completion_scroll_offset,
+    completion_visible_rows,
+)
+from sase.ace.tui.widgets.model_alias_completion import (
+    MODEL_ALIAS_COMPLETION_KIND,
+    plan_model_alias_completion_edit,
+)
+from sase.ace.tui.widgets.model_explicit_completion import (
+    MODEL_EXPLICIT_COMPLETION_KIND,
+    plan_model_explicit_completion_edit,
 )
 from sase.ace.tui.widgets.next_word_menu import NEXT_WORD_COMPLETION_KIND
 from sase.ace.tui.widgets.prompt_word_completion import (
     WordCompletionResult,
     build_prompt_word_completion_result,
 )
+from sase.ace.tui.widgets.vcs_project_completion import VCS_PROJECT_COMPLETION_KIND
 from sase.ace.tui.widgets.vcs_ref_completion import (
     VCS_REF_COMPLETION_KIND,
     vcs_ref_completion_title,
@@ -29,6 +45,7 @@ from sase.ace.tui.widgets.vcs_repo_completion import (
     VCS_REPO_COMPLETION_KIND,
     vcs_repo_completion_title,
 )
+from sase.project_tags import peek_project_tag_catalog
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -50,6 +67,7 @@ if TYPE_CHECKING:
         PlaceholderCompletionResult,
     )
     from sase.ace.tui.widgets.prompt_completion import PromptCompletionSettings
+    from sase.macro.vcs_project_completion import VcsProjectTrigger
     from sase.macro.vcs_ref_completion import VcsRefTrigger
     from sase.macro.vcs_repo_completion import VcsRepoFetchResult, VcsRepoTrigger
 
@@ -100,6 +118,8 @@ class FileCompletionBasePanelMixin(FileCompletionArtifactCandidatesMixin):
         _model_completion_catalog_available: bool
         _model_completion_catalog_inflight: bool
         _model_completion_catalog_request: tuple[str, str | None, str, int, str] | None
+        # The catalog behind the open ``=`` or ``==`` menu's rows.
+        _model_menu_entries: tuple[Any, ...] | None
         _vim_mode: str
         _artifact_ref_bug_projection: (
             tuple[object, str | None, tuple[ArtifactRefBugCandidate, ...]] | None
@@ -120,6 +140,7 @@ class FileCompletionBasePanelMixin(FileCompletionArtifactCandidatesMixin):
         def _absolute_offset(self, location: tuple[int, int]) -> int: ...
         def _location_from_absolute(self, offset: int) -> tuple[int, int]: ...
         def _clear_macro_arg_hint(self) -> None: ...
+        def _get_vcs_project_trigger(self) -> VcsProjectTrigger | None: ...
         def _get_vcs_ref_trigger(self) -> VcsRefTrigger | None: ...
         def _get_vcs_repo_trigger(self) -> VcsRepoTrigger | None: ...
         def _note_macro_completion_spacer(
@@ -304,10 +325,45 @@ class FileCompletionBasePanelMixin(FileCompletionArtifactCandidatesMixin):
             artifact_ref_payload_total=self._artifact_ref_completion_stats[1],
             artifact_ref_truncated_payloads=self._artifact_ref_completion_stats[2],
             artifact_ref_files_suppressed=self._artifact_ref_files_suppressed,
+            accept_hints=self._completion_accept_hints(
+                rows[
+                    scroll_offset : scroll_offset
+                    + completion_visible_rows(len(rows), group_rule=group_rule)
+                ]
+            ),
             word_ranking_signals=self._prompt_completion_settings().word_ranking_signals,
             placeholder_ranking_signals=(
                 self._prompt_completion_settings().placeholder_ranking_signals
             ),
+        )
+
+    def _completion_accept_hints(
+        self,
+        visible: list[CompletionCandidate],
+    ) -> CompletionAcceptHints:
+        """Ask the planners which rows are picked and what each key would do.
+
+        Reads warm catalogs only, and plans only the rows on screen.
+        """
+        selected = self._file_completion_candidates[self._file_completion_index]
+        if self._completion_kind == VCS_PROJECT_COMPLETION_KIND:
+            trigger = self._get_vcs_project_trigger()
+            catalog = peek_project_tag_catalog()
+            if trigger is None or catalog is None:
+                return NO_ACCEPT_HINTS
+            return project_accept_hints(self.text, trigger, visible, selected, catalog)
+        if self._completion_kind == MODEL_ALIAS_COMPLETION_KIND:
+            plan_edit = plan_model_alias_completion_edit
+        elif self._completion_kind == MODEL_EXPLICIT_COMPLETION_KIND:
+            plan_edit = plan_model_explicit_completion_edit
+        else:
+            return NO_ACCEPT_HINTS
+        # The rows' own entries: reading the catalog again costs a frame.
+        entries = self._model_menu_entries
+        if entries is None:
+            return NO_ACCEPT_HINTS
+        return model_accept_hints(
+            self.text, self.cursor_location, visible, selected, entries, plan_edit
         )
 
     def _completion_group_rule_reserved(self) -> bool:
@@ -348,6 +404,7 @@ class FileCompletionBasePanelMixin(FileCompletionArtifactCandidatesMixin):
         self._vcs_ref_completion_has_namespaces = False
         self._prompt_path_completion_directory_key = None
         self._model_completion_catalog_request = None
+        self._model_menu_entries = None
         self._update_file_completion_panel("")
         if clear_macro_arg_hint:
             self._clear_macro_arg_hint()

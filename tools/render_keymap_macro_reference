@@ -39,6 +39,12 @@ _KEYMAP_GROUPS: tuple[tuple[str, str, str, str], ...] = (
         "_PROJECTS_INVENTORY_BINDING_META",
         "field",
     ),
+    (
+        "Project and model completion menus",
+        "prompt_completion",
+        "_PROMPT_COMPLETION_BINDING_META",
+        "scope",
+    ),
     ("Snippets panel", "snippets", "_SNIPPET_BINDING_META", "scope"),
     ("Statistics pane", "statistics", "_STATISTICS_BINDING_META", "scope"),
     ("Tools pane", "tool_runs", "_TOOL_RUNS_BINDING_META", "field"),

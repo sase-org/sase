@@ -4584,6 +4584,11 @@ PromptInputBar #prompt-completion.hidden {
     display: none;
 }
 
+/* Some themes draw this border too dark to read the replace and add keys. */
+PromptInputBar #prompt-completion.accept-keys {
+    border-subtitle-color: $text-muted;
+}
+
 PromptInputBar #prompt-completion.jinja-diagnostics {
     max-height: 5;
 }

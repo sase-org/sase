@@ -411,6 +411,13 @@ class CommandLineKeymaps:
 
 
 @dataclass
+class PromptCompletionKeymaps:
+    """Actions for the composer's project and model completion menus."""
+
+    add: str = "alt+f"
+
+
+@dataclass
 class GateModalKeymaps:
     """Focused actions shared by plan and custom gate modals."""
 

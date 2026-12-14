@@ -52,6 +52,13 @@ from sase.ace.tui.widgets.vcs_repo_completion import VCS_REPO_COMPLETION_KIND
 _MACRO_ARG_CHAIN_KINDS = frozenset(
     {"macro_arg_value", "macro_arg_agent", "macro_arg_path", "macro_arg_model"}
 )
+_ADD_KINDS = frozenset(
+    {
+        VCS_PROJECT_COMPLETION_KIND,
+        MODEL_ALIAS_COMPLETION_KIND,
+        MODEL_EXPLICIT_COMPLETION_KIND,
+    }
+)
 
 
 class FileCompletionAcceptMixin(FileCompletionAcceptDeleteMixin):
@@ -322,6 +329,21 @@ class FileCompletionAcceptMixin(FileCompletionAcceptDeleteMixin):
             else:
                 self._clear_macro_arg_hint()
         return True
+
+    def _completion_supports_add(self) -> bool:
+        """Return whether the open menu can add a row beside the current picks."""
+        return self._file_completion_active and self._completion_kind in _ADD_KINDS
+
+    def _add_file_completion(self) -> bool:
+        """Add the highlighted project or model to the ones already picked."""
+        if not self._completion_supports_add() or not self._file_completion_candidates:
+            return False
+        selected = self._file_completion_candidates[self._file_completion_index]
+        if self._completion_kind == VCS_PROJECT_COMPLETION_KIND:
+            return self._accept_vcs_project_completion(selected, mode="add")
+        if self._completion_kind == MODEL_ALIAS_COMPLETION_KIND:
+            return self._accept_model_alias_completion(selected, mode="add")
+        return self._accept_model_explicit_completion(selected, mode="add")
 
     def _accept_macro_arg_completion_candidate(
         self,

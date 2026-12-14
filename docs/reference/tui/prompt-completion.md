@@ -35,8 +35,8 @@ token under the cursor:
   syntax) at the earliest existing workspace target in that `---` segment, or at the
   segment's leading tag position when it has none — and a Patch row places
   `#<workflow>:<patch>` the same way. Either way, the other workspace targets in that
-  segment are removed. See
-  [Project Tags](../macros/reference-syntax.md#project-tags).
+  segment are removed. To keep them, [add the project](#add-a-project-or-model) with
+  `Alt+F` instead. See [Project Tags](../macros/reference-syntax.md#project-tags).
 - **VCS ref completion**: When the cursor is inside the root segment of a registered VCS
   workflow ref, such as `#gh:`, `#gh:sa`, or `#git(`, completion lists that provider's
   projects and active PR-sized Patches. Providers can add namespace rows, such as GitHub
@@ -151,7 +151,8 @@ token under the cursor:
   after a colon-form `%m:<model> ` / `%model:<model> ` value and its single trailing
   space (at end of line or before whitespace) replaces the space with `@` and opens the
   effort-level menu (subject to `auto_directive_menu`); undo if you meant a literal `@`
-  reference after the space. `Ctrl+F` and `Ctrl+L` accept the highlighted row; `Enter`
+  reference after the space. `Ctrl+F` and `Ctrl+L` accept the highlighted row in place
+  of the current model, and `Alt+F` [adds it](#add-a-project-or-model) instead; `Enter`
   submits the prompt as typed and dismisses the menu instead of expanding the shortcut.
   No matches dismiss the panel and leave the literal query text intact, so unknown
   equals tokens submit as ordinary prose. These shortcuts do not fire inside inline
@@ -350,10 +351,37 @@ token under the cursor:
 | `Ctrl+F`          | Accept the highlighted completion-menu row; otherwise act like `Right`, including accepting an inline ghost when the rest of the line is blank              |
 | `Ctrl+L`          | Accept the highlighted completion-menu row, or take the whole visible ghost or revealed peek                                                                |
 | `Right`           | Move right; with only whitespace or nothing after the cursor on this line, take the whole inline ghost                                                      |
-| `Alt+F`           | Move one word right; with only whitespace or nothing after the cursor on this line, take one inline ghost word                                              |
+| `Alt+F`           | Add the highlighted project or model beside the current ones; with no such menu, move one word right; with only whitespace or nothing after the cursor on this line, take one inline ghost word                                              |
 | `Enter`           | Submit the prompt as typed; a completion candidate stays unaccepted                                                                                         |
 | `Ctrl+D`          | Delete a highlighted recent file, saved placeholder, history word, or predicted next word                                                                   |
 | `Escape`          | Cancel completion                                                                                                                                           |
+
+### Add a project or model
+
+`Ctrl+F` picks one project or model and drops the rest. In the `+` and `=` / `==` menus,
+`Alt+F` keeps the current ones and adds the highlighted row, so one prompt runs in
+several projects or on several models.
+
+| The prompt has          | Highlighted row | `Alt+F` gives                   |
+| ----------------------- | --------------- | ------------------------------- |
+| `+sase`                 | `bob-cli`       | `+sase +bob-cli`                |
+| `%m:opus`               | `haiku`         | `%m:%{opus \| haiku}`           |
+| `%m:%{opus \| sonnet}`  | `haiku`         | `%m:%{opus \| sonnet \| haiku}` |
+| No project or model yet | `bob-cli`       | `+bob-cli`, the same as `Ctrl+F` |
+
+When there is something to replace, the menu's border names both keys, and a dim `✓`
+marks each row the prompt already picks. An add closes the menu, leaves the cursor ready
+for the next `+`, and undoes in one step. The composer's border then shows
+[how many agents](prompt-input.md#agent-count) will start.
+
+- Adding a row with a `✓` only removes what you typed and says it is already included.
+- Some things cannot sit side by side: a `[PR]` row, a prompt that names a `#gh:` ref, or
+  a `%m(opus, small=haiku)` with named arguments. Then nothing changes, the menu stays
+  open, and a notice gives the reason.
+- Inside a `%{…}` branch, both keys complete the row in place.
+
+To use another key, set `ace.keymaps.prompt_completion.add`. Outside these menus, `Alt+F`
+still moves one word right. The other menu keys are fixed.
 
 ### Next-word prediction
 
