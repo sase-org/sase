@@ -44,7 +44,9 @@ from collections.abc import Callable
 
 from ._directive_extract import extract_prompt_directives as _extract_prompt_directives
 from ._directive_scan import (
+    admission_only_directives,
     has_deferred_start_directive,
+    has_hold_directive,
     has_model_directive,
     has_runner_threshold_directive,
     has_typed_launch_directive,
@@ -68,12 +70,14 @@ __all__ = [
     "HoldFields",
     "PromptDirectives",
     "RetiredDirectiveUsage",
+    "admission_only_directives",
     "apply_fanout_naming",
     "extract_prompt_directives",
     "find_retired_directive_usages",
     "format_hold_directive",
     "has_alt_directive",
     "has_deferred_start_directive",
+    "has_hold_directive",
     "has_model_directive",
     "has_runner_threshold_directive",
     "has_typed_launch_directive",

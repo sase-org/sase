@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from sase.core.wait_dependency_resolution._types import AgentSessionCandidate
 
 #: Receipt keys written by :func:`launched_agent_evidence`.
-PRODUCER_EVIDENCE_KEYS = ("artifacts_dir", "process_identity")
+PRODUCER_EVIDENCE_KEYS = ("artifacts_dir", "pid", "process_identity")
 
 PID_IDENTITY_PREFIX = "pid:"
 
@@ -41,7 +41,7 @@ class AgentSettlement:
 
 def launched_agent_evidence(
     spawned: Iterable[AgentLaunchResult],
-) -> dict[str, str]:
+) -> dict[str, str | int]:
     """Return durable evidence that identifies a just-spawned local agent.
 
     The artifacts directory tells this launch from an older agent with the same
@@ -53,8 +53,9 @@ def launched_agent_evidence(
     if first is None:
         return {}
     pid = int(getattr(first, "pid", 0) or 0)
-    evidence = {
+    evidence: dict[str, str | int] = {
         "artifacts_dir": str(getattr(first, "artifacts_dir", "") or ""),
+        "pid": max(pid, 0),
         "process_identity": process_identity_token(pid) if pid > 0 else "",
     }
     return {key: value for key, value in evidence.items() if value}
@@ -67,30 +68,39 @@ def launched_agent_settlement(
 
     *producer* is the unit's admission state. An agent launched without a name
     is recorded as ``pid:<n>``: its runner may name itself later, and if it
-    exits without recording a result the wait resolves as a failure.
+    exits without recording a result the wait resolves as a failure. So does the
+    wait on a named agent whose runner exits before it records that name, since
+    no lookup by name can ever find it.
     """
     identity = str(producer.get("identity") or "")
     raw_dir = producer.get("artifacts_dir")
     launched_dir = Path(raw_dir) if isinstance(raw_dir, str) and raw_dir else None
     if not identity.startswith(PID_IDENTITY_PREFIX):
-        return named_agent_settlement(identity, launched_dir=launched_dir)
+        settlement = named_agent_settlement(identity, launched_dir=launched_dir)
+        if (
+            settlement is None
+            and launched_dir is not None
+            and _exited_before_recording_name(launched_dir, producer)
+        ):
+            return _exit_settlement(identity, _done_outcome(launched_dir))
+        return settlement
 
     name = _recorded_agent_name(launched_dir)
     if name is not None:
         settlement = named_agent_settlement(name, launched_dir=launched_dir)
         if settlement is not None:
             return settlement
-    if _producer_process_alive(identity, producer.get("process_identity")):
+    if _process_alive(
+        _unnamed_producer_pid(identity), producer.get("process_identity")
+    ):
         return None
     # Read the marker only after the process is gone, so a runner that finished
     # during this check is not mistaken for one that crashed.
     outcome = _done_outcome(launched_dir)
-    if outcome is None:
-        return AgentSettlement(identity, False, "agent exited without a result")
-    if name is not None:
+    if outcome is not None and name is not None:
         # The name lookup owns the answer; its session may still be running.
         return None
-    return AgentSettlement(identity, outcome in WAIT_SUCCESS_OUTCOMES, outcome)
+    return _exit_settlement(identity, outcome)
 
 
 def named_agent_settlement(
@@ -229,14 +239,45 @@ def _done_outcome(launched_dir: Path | None) -> str | None:
     return outcome if isinstance(outcome, str) and outcome else None
 
 
-def _producer_process_alive(identity: str, recorded_process: object) -> bool:
+def _exit_settlement(identity: str, outcome: str | None) -> AgentSettlement:
+    """Settle an agent whose process is gone by the *outcome* it recorded."""
+    if outcome is None:
+        return AgentSettlement(identity, False, "agent exited without a result")
+    return AgentSettlement(identity, outcome in WAIT_SUCCESS_OUTCOMES, outcome)
+
+
+def _exited_before_recording_name(
+    launched_dir: Path, producer: Mapping[str, Any]
+) -> bool:
+    """Return whether a launched runner is gone and never recorded its name."""
+    from sase.core.wait_dependency_resolution import read_json_dict
+
+    # Receipts written before ``pid`` was recorded still have the runner's own
+    # metadata. With neither, nothing proves that the process exited.
+    meta = read_json_dict(launched_dir / "agent_meta.json") or {}
+    pid = producer.get("pid") or meta.get("pid")
+    if not isinstance(pid, int):
+        return False
+    if _process_alive(
+        pid, producer.get("process_identity") or meta.get("process_identity")
+    ):
+        return False
+    # Read the name only after the process is gone, so one recorded during this
+    # check still counts.
+    return _recorded_agent_name(launched_dir) is None
+
+
+def _unnamed_producer_pid(identity: str) -> int:
+    try:
+        return int(identity.removeprefix(PID_IDENTITY_PREFIX))
+    except ValueError:
+        return 0
+
+
+def _process_alive(pid: int, recorded_process: object) -> bool:
     from sase.ace.hooks.processes import is_process_running
     from sase.core.process_identity import pid_is_thread, process_identity_matches
 
-    try:
-        pid = int(identity.removeprefix(PID_IDENTITY_PREFIX))
-    except ValueError:
-        return False
     return (
         pid > 0
         and is_process_running(pid)

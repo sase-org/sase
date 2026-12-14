@@ -98,10 +98,12 @@ def test_an_approved_fan_out_launches_what_the_preview_showed(
     assert result.launched_count == 2
 
 
-def test_one_agent_per_unit_still_uses_typed_admission() -> None:
+def test_one_agent_per_segment_launches_directly() -> None:
+    """Regression: typed admission started a swarm's members one at a time."""
     payload, _preview, _bundle = _request("+sase do x\n---\n+bob-cli do y", max_slots=2)
 
-    assert len(payload["typed_plan"]["units"]) == payload["slot_count"] == 2
+    assert "typed_plan" not in payload
+    assert len(payload["launch_units"]) == payload["slot_count"] == 2
 
 
 def test_typed_prompts_keep_conditions_and_code_visible() -> None:

@@ -303,8 +303,11 @@ project, after macro swarms, `%repeat`, and `%{a | b}` alternations fan out. Tha
 what the request's `max_slots` limits. It reads `at least N agents` when a `$(command)`,
 which previewing never runs, could add more. Clan slots identify their rootless clan
 alongside the model, kind, and planned member name. Press `a` to approve, `r` to reject, and `q` or `Esc` to
-cancel. sase's TUI resolves the same hash-verified command bundle used by mobile and
-remote callbacks, while retaining the older launch-request fallback (see
+cancel. Approving starts every listed agent at once, and one with a `%wait` appears as an
+ordinary WAITING agent. A prompt that needs
+[typed admission](../macros/directive-syntax.md#typed-launch-units), such as one with
+`%if` or `%proc`, instead starts each agent when its waits resolve. sase's TUI resolves
+the same hash-verified command bundle used by mobile and remote callbacks, while retaining the older launch-request fallback (see
 [TUI migration notes](../upgrading/tui.md#hitl-and-launch-request-fallbacks)). The CLI equivalents
 are `sase launch approve <selector>` and `sase launch reject <selector>`. From inside an
 agent, `sase launch request` hands work to a `LAUNCH` gate turn; with

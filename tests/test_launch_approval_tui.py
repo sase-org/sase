@@ -225,8 +225,10 @@ def test_tui_launch_approval_approve_dispatches_stored_request(
         prompt: str,
         *,
         extra_env: dict[str, str] | None = None,
+        launch_units: object = None,
         origin: object = None,
     ) -> list[AgentLaunchResult]:
+        assert launch_units is None
         seen["prompt"] = prompt
         seen["cwd"] = Path.cwd()
         seen["extra_env"] = extra_env
@@ -430,8 +432,10 @@ def test_tui_launch_approval_dispatch_failure_records_failed_response(
         prompt: str,
         *,
         extra_env: dict[str, str] | None = None,
+        launch_units: object = None,
         origin: object = None,
     ) -> list[AgentLaunchResult]:
+        assert launch_units is None
         seen.update(prompt=prompt, extra_env=extra_env, origin=origin)
         raise RuntimeError("launch boom")
 

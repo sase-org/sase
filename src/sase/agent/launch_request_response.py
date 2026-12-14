@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 import os
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sase.agent.launch_preview import LAUNCH_REQUEST_FILE
 from sase.agent.launch_request_types import (
@@ -21,6 +22,9 @@ from sase.agent.launch_request_types import (
     StagedLaunchRequestCreationResult,
 )
 from sase.notification_gates.paths import REQUEST_FILENAME
+
+if TYPE_CHECKING:
+    from sase.agent.launch_guard import LaunchUnitInput
 
 
 def wait_for_launch_approval(
@@ -206,12 +210,15 @@ def dispatch_approved_launch_request(
         from sase.agent.multi_prompt_launcher import MultiPromptPartialLaunchError
         from sase.agent.partial_launch import roll_back_partial_launch
 
+        launch_units = _reviewed_launch_units(data)
         try:
-            results = launcher_mod.launch_agents_from_cwd(
-                prompt,
-                extra_env=extra_env,
-                origin="generated",
-            )
+            with _expanding_as_agent(prompt_authored_by_agent):
+                results = launcher_mod.launch_agents_from_cwd(
+                    prompt,
+                    extra_env=extra_env,
+                    launch_units=launch_units,
+                    origin="generated",
+                )
         except MultiPromptPartialLaunchError as exc:
             # The approver was told this launch is all-or-nothing.
             raise LaunchRequestError(
@@ -224,6 +231,51 @@ def dispatch_approved_launch_request(
         request_id=str(data.get("request_id") or ""),
         results=results,
     )
+
+
+def _reviewed_launch_units(
+    data: Mapping[str, Any],
+) -> tuple[LaunchUnitInput, ...] | None:
+    """Return the segments the approver reviewed, or ``None`` to expand again.
+
+    Requests whose prompt runs a ``$(command)`` store none, and neither do
+    requests made before this field existed.
+    """
+    from sase.agent.launch_guard import (
+        LaunchUnitsPayloadError,
+        parse_launch_units_payload,
+    )
+
+    raw_units = data.get("launch_units")
+    if raw_units is None:
+        return None
+    try:
+        return parse_launch_units_payload(raw_units)
+    except LaunchUnitsPayloadError as exc:
+        raise LaunchRequestError("invalid_request", "launch_units", str(exc)) from exc
+
+
+@contextmanager
+def _expanding_as_agent(authored_by_agent: bool) -> Iterator[None]:
+    """Keep an agent's ``$(command)`` inert while this process launches for it.
+
+    The launcher expands macros here, in the approver's process, whose
+    environment would otherwise mark the prompt as written by a human.
+    """
+    from sase.agent.launch_provenance import PROMPT_AUTHORSHIP_ENV
+
+    if not authored_by_agent:
+        yield
+        return
+    previous = os.environ.get(PROMPT_AUTHORSHIP_ENV)
+    os.environ[PROMPT_AUTHORSHIP_ENV] = "agent"
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop(PROMPT_AUTHORSHIP_ENV, None)
+        else:
+            os.environ[PROMPT_AUTHORSHIP_ENV] = previous
 
 
 def read_launch_request(response_dir: Path) -> dict[str, Any]:

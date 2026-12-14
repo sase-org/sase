@@ -431,6 +431,64 @@ def test_unnamed_agent_reports_the_outcome_it_recorded(
     assert (waited["outcome"], waited["message"]) == ("launched", "completed")
 
 
+@pytest.mark.parametrize("done", [None, "failed"])
+def test_named_agent_that_died_before_recording_its_name_settles(
+    tmp_path: Path, done: str | None
+) -> None:
+    """Regression: a lead crashed at launch, and its dependents waited forever."""
+    launched_dir = add_agent_record("", outcome=done)
+    run, agents, bundle = _agent_chain(
+        tmp_path, _launched_agent(launched_dir, name="builder", pid=DEAD_PID)
+    )
+    assert run().admission_complete
+    assert agents.calls == ["unit-1", "unit-2"]
+    (waited,) = _waited_outcomes(bundle, "unit-2")
+    assert waited["outcome"] == "launch_error"
+    assert waited["message"] == (done or "agent exited without a result")
+    assert waited["identity"] == "builder"
+
+
+def test_named_agent_still_starting_does_not_settle(tmp_path: Path) -> None:
+    launched_dir = add_agent_record("", pid=os.getpid())
+    run, agents, _bundle = _agent_chain(
+        tmp_path, _launched_agent(launched_dir, name="builder", pid=os.getpid())
+    )
+    assert not run().admission_complete
+    assert agents.calls == ["unit-1"]
+
+
+def test_named_agent_that_recorded_its_name_still_owns_its_wait(
+    tmp_path: Path,
+) -> None:
+    """Its process is gone, but a later turn of the session may still run."""
+    launched_dir = add_agent_record("builder", pid=DEAD_PID)
+    run, agents, _bundle = _agent_chain(
+        tmp_path, _launched_agent(launched_dir, name="builder", pid=DEAD_PID)
+    )
+    assert not run().admission_complete
+    assert agents.calls == ["unit-1"]
+
+
+@pytest.mark.parametrize("alive", [True, False])
+def test_receipt_without_a_pid_uses_the_runner_metadata(
+    tmp_path: Path, alive: bool
+) -> None:
+    """A coordinator already running across the upgrade wrote such receipts."""
+    launched_dir = add_agent_record("", pid=os.getpid() if alive else DEAD_PID)
+    run, agents, bundle = _agent_chain(
+        tmp_path, _launched_agent(launched_dir, name="builder", pid=os.getpid())
+    )
+    assert not run().admission_complete
+    receipt = bundle / "launch_admission/units/unit-1.json"
+    recorded = json.loads(receipt.read_text())
+    assert recorded.pop("pid") == os.getpid()
+    del recorded["process_identity"]
+    receipt.write_text(json.dumps(recorded), encoding="utf-8")
+
+    assert run().admission_complete is not alive
+    assert agents.calls == (["unit-1"] if alive else ["unit-1", "unit-2"])
+
+
 def test_remote_producer_still_resolves_at_launch(tmp_path: Path) -> None:
     remote = LaunchUnitWire(
         logical_id="unit-1",

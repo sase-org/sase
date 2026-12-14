@@ -566,8 +566,10 @@ def test_approve_launch_response_dispatches_stored_request(
         prompt: str,
         *,
         extra_env: dict[str, str] | None = None,
+        launch_units: object = None,
         origin: object = None,
     ) -> list[AgentLaunchResult]:
+        assert launch_units is None
         seen["prompt"] = prompt
         seen["cwd"] = Path.cwd()
         seen["extra_env"] = extra_env

@@ -48,10 +48,12 @@ sase launch reject <selector> [-f <feedback>]
 ```
 
 The selector may be a request ID, notification ID, or unique notification prefix.
-Approval verifies the neutral request bundle, revalidates and replans the stored prompt
-in its original working directory, and records host dispatch status in the write-once
-response. A multi-slot launch is all-or-nothing. In-flight requests from the older
-launch-request layout remain answerable during the compatibility window.
+Approval verifies the neutral request bundle, launches the reviewed agents from the
+original working directory, and records host dispatch status in the write-once response.
+Every agent starts at once and does its own waiting, unless the prompt needs
+[typed admission](../macros/directive-syntax.md#typed-launch-units), which starts each
+agent when its waits resolve. A multi-slot launch is all-or-nothing. In-flight requests
+from the older launch-request layout remain answerable during the compatibility window.
 
 For the complete request schema, preview behavior, slot limits, and dispatch rules, see
 [Launch Approval](../tui/agent-workflows.md#launch-approval) and

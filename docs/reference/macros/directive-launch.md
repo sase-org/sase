@@ -227,11 +227,15 @@ armed for epic-follow, and `%wait(planner, target=turn)` skips epic-follow even 
 the default is on. `target=turn` on an `@tribe` is a parse-time error because a tribe
 has no single turn; a clan turn wait fails later, when the wait is bound.
 
-In a typed launch plan (every agent-initiated launch approved through LaunchApproval,
-and user launches containing `%if`/`%proc`), an agent unit's `%wait` with an explicit
-`target=` is not admitted by the coordinator. It stays in that unit's prompt, and the
-launched agent binds it when the unit dispatches. `target=turn` cannot name another
-unit of the same plan. `unit=`/`proc=` cannot share a `%wait` with `target=`. Typed
+In a [typed launch plan](directive-syntax.md#typed-launch-units), an agent unit's `%wait`
+with an explicit `target=` is not admitted by the coordinator. It stays in that unit's
+prompt, and the launched agent binds it when the unit dispatches. Launches containing
+`%if`/`%proc` use a typed plan. So does an approved agent-initiated launch that uses
+`%hold`, `%dispatch`, `%wait(proc=...)`, or `%wait(unit=...)`; any other approved launch
+starts its agents at once, and each does its own waiting as an ordinary WAITING agent.
+
+In a typed plan, `target=turn` cannot name another unit of the same plan, and
+`unit=`/`proc=` cannot share a `%wait` with `target=`. Typed
 `%proc` and `%if` units still reject `target=turn`
 (`wait-target-turn-typed-unsupported`) because their admission path cannot honor a
 pinned turn; `target=session` on those units is a no-op.

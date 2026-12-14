@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from ._directive_types import (
@@ -322,18 +323,55 @@ def has_typed_launch_directive(prompt: str) -> bool:
     """
     if "%if" not in prompt and "%proc" not in prompt:
         return False
+    return any(
+        name in _TYPED_LAUNCH_DIRECTIVES
+        and not (name == "if" and match.group(2) is not None)
+        for name, match, _text in _active_directives(prompt)
+    )
 
-    fenced_blocks: list[str] = []
-    protected = protect_fenced_blocks(prompt, fenced_blocks)
-    disabled_regions: list[str] = []
-    protected = protect_disabled_regions(protected, disabled_regions)
+
+def has_hold_directive(prompt: str) -> bool:
+    """Return whether *prompt* has an active ``%hold`` directive."""
+    return any(name == "hold" for name, _match, _text in _active_directives(prompt))
+
+
+def admission_only_directives(prompt: str) -> tuple[str, ...]:
+    """Return the active directives the ordinary launcher silently ignores.
+
+    Those are ``%dispatch``, ``%wait(proc=...)``, and ``%wait(unit=...)``, named
+    as a user writes them. Only typed admission obeys them.
+    """
+    found: dict[str, None] = {}
+    for name, match, text in _active_directives(prompt):
+        if name == "dispatch":
+            found["%dispatch"] = None
+        elif name == "wait" and match.group(2) is not None:
+            paren_start = match.end() - 1
+            paren_end = find_matching_paren_for_args(text, paren_start)
+            if paren_end is None:
+                continue
+            _agents, named = parse_args(text[paren_start + 1 : paren_end])
+            for key in ("proc", "unit"):
+                if key in named:
+                    found[f"%wait({key}=...)"] = None
+    return tuple(found)
+
+
+def _active_directives(prompt: str) -> Iterator[tuple[str, re.Match[str], str]]:
+    """Yield each live directive's canonical name, match, and scanned text.
+
+    Fenced code, inline literals, and ``%macros_enabled:false`` regions are
+    inert, so they are hidden from the scanned text.
+    """
+    if "%" not in prompt:
+        return
+    protected = protect_disabled_regions(protect_fenced_blocks(prompt, []), [])
     for match in re.finditer(_DIRECTIVE_PATTERN, protected, re.MULTILINE):
-        name = _DIRECTIVE_ALIASES.get(match.group(1), match.group(1))
-        if name == "if" and match.group(2) is not None:
-            continue
-        if name in _TYPED_LAUNCH_DIRECTIVES:
-            return True
-    return False
+        yield (
+            _DIRECTIVE_ALIASES.get(match.group(1), match.group(1)),
+            match,
+            protected,
+        )
 
 
 def _has_wait_directive(prompt: str) -> bool:

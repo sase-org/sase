@@ -29,7 +29,11 @@ def test_create_request_attaches_typed_plan(
         lambda: "2026-10-16T12:00:00.900000Z",
     )
     result = create_launch_approval_request(
-        {"schema_version": 1, "prompt": "Do work", "reason": "cover flag on"}
+        {
+            "schema_version": 1,
+            "prompt": "%hold(pending)\nDo work",
+            "reason": "cover typed plan",
+        }
     )
     written = json.loads(result.request_path.read_text(encoding="utf-8"))["payload"]
     assert written["typed_plan"]["units"][0]["payload"]["kind"] == "agent"
@@ -117,8 +121,10 @@ def test_old_request_without_typed_plan_uses_compat_dispatch(
         prompt: str,
         *,
         extra_env: dict[str, str],
+        launch_units: object = None,
         origin: object = None,
     ) -> list[AgentLaunchResult]:
+        assert launch_units is None
         seen["prompt"] = prompt
         seen["cwd"] = Path.cwd()
         seen["extra_env"] = extra_env

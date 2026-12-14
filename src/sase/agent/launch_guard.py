@@ -9,7 +9,7 @@ raises only :class:`DisabledProviderLaunchError` for a confirmed block.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -132,6 +132,18 @@ def parse_launch_units_payload(value: object) -> tuple[LaunchUnitInput, ...]:
     for index, item in enumerate(value):
         units.append(_parse_launch_unit_entry(index, item))
     return tuple(units)
+
+
+def launch_units_payload(units: Iterable[LaunchUnitInput]) -> list[dict[str, Any]]:
+    """Return the list :func:`parse_launch_units_payload` reads back."""
+    return [
+        {
+            "prompt": unit.prompt,
+            "template_group": unit.template_group,
+            "swarm_macros": list(unit.swarm_macros),
+        }
+        for unit in units
+    ]
 
 
 def plan_launch_units(prompt: str) -> tuple[LaunchUnit, ...]:
@@ -484,6 +496,7 @@ __all__ = [
     "LaunchUnitsPayloadError",
     "blocked_launch_units",
     "guard_launch_units",
+    "launch_units_payload",
     "launch_unit_block_reason",
     "parse_launch_units_payload",
     "plan_launch_units",

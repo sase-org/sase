@@ -205,6 +205,41 @@ def typed_launch_project_display_name(selected_project: str | None) -> str | Non
     return project_display_name_for(selected_project)
 
 
+def needs_typed_admission(expanded_prompt: str, *, fans_out: bool) -> bool:
+    """Return whether an approved request must launch through typed admission.
+
+    Admission starts each segment as a launch of its own, once its waits
+    resolve. That breaks a swarm, whose members share a clan and wait as
+    visible agents, so a request goes there only for what the ordinary launcher
+    cannot do: ``%if``, ``%proc``, ``%dispatch``, ``%wait(proc=...)``,
+    ``%wait(unit=...)``, or arming a ``%hold`` before any agent starts.
+
+    *fans_out* says whether some segment starts several agents. Admission holds
+    one agent per segment, so a fan-out that also uses a directive the ordinary
+    launcher ignores is refused: neither route can launch it as written.
+    """
+    from sase.macro.directives import (
+        admission_only_directives,
+        has_hold_directive,
+        has_typed_launch_directive,
+    )
+
+    if has_typed_launch_directive(expanded_prompt):
+        return True
+    admission_only = admission_only_directives(expanded_prompt)
+    if fans_out:
+        if admission_only:
+            raise LaunchRequestError(
+                "invalid_request",
+                "prompt",
+                f"{' and '.join(admission_only)} cannot be combined with a "
+                "segment that starts several agents, such as %{a | b} or "
+                "%repeat; request one agent per `---` segment instead",
+            )
+        return False
+    return bool(admission_only) or has_hold_directive(expanded_prompt)
+
+
 def prepare_typed_launch_plan(
     expanded_prompt: str,
     *,

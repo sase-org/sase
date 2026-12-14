@@ -65,11 +65,11 @@ launch-plan contract included. Static `%if(should_run=true|false)` segment omiss
 works before typed launch planning. User-initiated sase's TUI and `sase run` submissions
 execute typed directives through durable typed admission without a LaunchApproval gate.
 The frozen plan keeps the complete `%id` and `%clan` identity binding, and keyed
-`{@<id>}` markers resolve once at batch creation. Agent-initiated launches still freeze
-the typed plan for LaunchApproval; after approval, the same admission coordinator
-resolves waits, evaluates `%if::` predicates, and dispatches eligible units — agent
-units through the established agent launch path, and `%proc` units through native
-stand-alone named-proc dispatch; see
+`{@<id>}` markers resolve once at batch creation. Agent-initiated launches that use
+either directive still freeze the typed plan for LaunchApproval; after approval, the
+same admission coordinator resolves waits, evaluates `%if::` predicates, and dispatches
+eligible units — agent units through the established agent launch path, and `%proc`
+units through native stand-alone named-proc dispatch; see
 [Typed launch units](../macros/directive-syntax.md#typed-launch-units).
 
 ### Saved machine preferences

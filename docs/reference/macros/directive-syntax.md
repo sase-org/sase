@@ -406,9 +406,19 @@ Execution depends on who initiated the launch:
   If a wait remains unresolved, the `sase run` / sase's TUI launch proc can finish while
   a detached coordinator continues waiting; the coordinator writes a completion receipt
   and attempts a separate notification when admission settles.
-- Agent-initiated launches still require LaunchApproval. Approval freezes the typed plan
-  and digest before the gate is shown. After approval, the same coordinator admits
-  units.
+- Agent-initiated launches still require LaunchApproval. After approval, the same
+  coordinator admits a prompt that contains `%if`, `%proc`, `%hold`, `%dispatch`,
+  `%wait(proc=...)`, or `%wait(unit=...)` once its macros are expanded; its typed plan
+  and digest are frozen before the gate is shown. Any other approved prompt launches as
+  `sase run` would launch it: every agent starts at once, and one with a `%wait` is an
+  ordinary WAITING agent. Its expanded segments are frozen with the request, so editing a
+  macro swarm before approval does not change the launch. A prompt that runs a
+  `$(command)` is expanded after approval instead.
+
+  Without `%if` or `%proc`, the coordinator takes only prompts that start one agent per
+  `---` segment. A fan-out such as `%{a | b}` with a `%hold` therefore launches directly,
+  and a fan-out with `%dispatch`, `%wait(proc=...)`, or `%wait(unit=...)` fails the
+  request.
 
 For script `%if::`, exit `0` makes the unit eligible, exit `1` skips it, and any other
 exit, signal, timeout, cancellation, or execution failure records a condition error. For
@@ -426,11 +436,10 @@ boundary: the predicate runs with the SASE process's filesystem and network perm
 `%wait(agent=<name>)` is also an alternate spelling of an ordinary agent wait on direct
 launch paths. An agent unit's `%wait` with an explicit `target=` stays in that unit's
 prompt so the launched agent binds it; see [Wait Directive](directive-launch.md).
-Logical-unit and proc-wait admission are active only in the LaunchApproval
-coordinator. There, bare `%wait` targets the preceding unit, `%wait(unit=unit-N)`
-targets an exact logical unit, and `%wait(agent=<name>)` or `%wait(proc=<name-or-id>)`
-targets a matching unit in the same plan when possible, otherwise an existing agent or
-proc. A typed dependency is satisfied when the target settles, not when it launches: a
+Logical-unit and proc-wait admission are active only in the admission coordinator.
+There, bare `%wait` targets the preceding unit, `%wait(unit=unit-N)` targets an exact
+logical unit, and `%wait(agent=<name>)` or `%wait(proc=<name-or-id>)` targets a matching
+unit in the same plan when possible, otherwise an existing agent or proc. A typed dependency is satisfied when the target settles, not when it launches: a
 proc settles at a terminal status, an agent when the last turn of its session finishes,
 and a unit that is skipped, cancelled, or never launches settles at once. A failed
 target still satisfies the wait; its outcome is available in the `%if::` context and

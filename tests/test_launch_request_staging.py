@@ -90,7 +90,9 @@ def test_agent_launch_request_stages(
         "sase.agent.launcher.launch_agents_from_cwd",
         lambda *_a, **_k: spawned.append("spawned"),
     )
-    result, creator_dir = _stage_launch(monkeypatch, tmp_path)
+    result, creator_dir = _stage_launch(
+        monkeypatch, tmp_path, prompt="%hold(pending)\nDo work"
+    )
 
     payload = result.to_dict()
     assert payload["status"] == "staged"
@@ -242,7 +244,9 @@ def test_typed_plan_and_continuation_survive_adoption(
 ) -> None:
     del gate_home
     pytest.importorskip("sase_core_rs")
-    result, creator_dir = _stage_launch(monkeypatch, tmp_path, prompt="Do work")
+    result, creator_dir = _stage_launch(
+        monkeypatch, tmp_path, prompt="%hold(pending)\nDo work"
+    )
     staged = read_staged_handoff(creator_dir)
     assert staged is not None
     staged_plan = staged["payload"]["spec"]["payload"]["typed_plan"]

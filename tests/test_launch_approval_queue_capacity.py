@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from sase.agent.launch_guard import LaunchUnitInput
 from sase.agent.launch_request import create_launch_approval_request
 from sase.agent.launch_request_response import (
     dispatch_approved_launch_request,
@@ -25,6 +26,8 @@ from tests._launch_admission_helpers import agent_result as _agent_result
 
 
 _QUEUE_PROMPT = "%queue(capacity=100)\nDo work"
+# Only a directive such as `%hold` sends an approved request through admission.
+_TYPED_QUEUE_PROMPT = f"%hold(future)\n{_QUEUE_PROMPT}"
 _LEGACY_CAPACITY_KEYS = frozenset({"wait_runners", "wait_runners_explicit"})
 
 
@@ -48,14 +51,43 @@ def _capture_launch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str
     def fake_launch(
         prompt: str,
         extra_env: dict[str, str] | None = None,
+        launch_units: tuple[LaunchUnitInput, ...] | None = None,
         origin: object = None,
     ) -> list[Any]:
         seen["prompt"] = prompt
         seen["extra_env"] = extra_env
+        seen["launch_units"] = launch_units
         return [_agent_result(tmp_path)]
 
     monkeypatch.setattr("sase.agent.launcher.launch_agents_from_cwd", fake_launch)
     return seen
+
+
+def test_ordinary_approved_launch_preserves_canonical_capacity(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("sase_core_rs")
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
+    monkeypatch.chdir(tmp_path)
+    created = create_launch_approval_request(
+        {
+            "schema_version": 1,
+            "prompt": _QUEUE_PROMPT,
+            "reason": "cover LaunchApproval capacity",
+        },
+        source_surface="agent_skill",
+    )
+    assert "typed_plan" not in _payload(created.request_path)
+
+    seen = _capture_launch(tmp_path, monkeypatch)
+    result = dispatch_approved_launch_request(created.response_dir)
+
+    assert result.launched_count == 1
+    (unit,) = seen["launch_units"]
+    assert seen["prompt"] == unit.prompt == _QUEUE_PROMPT
+    extract_result = run_extract(tmp_path / "ordinary-meta", prompt=unit.prompt)
+    _assert_canonical_capacity(extract_result["meta"], explicit=True)
 
 
 def test_agent_skill_typed_launch_preserves_canonical_capacity(
@@ -68,7 +100,7 @@ def test_agent_skill_typed_launch_preserves_canonical_capacity(
     created = create_launch_approval_request(
         {
             "schema_version": 1,
-            "prompt": _QUEUE_PROMPT,
+            "prompt": _TYPED_QUEUE_PROMPT,
             "reason": "cover LaunchApproval capacity",
         },
         source_surface="agent_skill",

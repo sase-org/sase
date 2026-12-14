@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from sase.agent.launch_guard import launch_units_payload
 from sase.agent.launch_preview import (
     build_launch_preview_request,
     render_launch_preview_markdown,
@@ -28,6 +29,7 @@ from sase.agent.launch_request_continuation import (
 from sase.agent.launch_request_planning import (
     build_preview_plan as _build_preview_plan,
     expand_prompt_for_typed_launch as _expand_prompt_for_typed_launch,
+    needs_typed_admission as _needs_typed_admission,
     normalize_request_payload as _normalize_request_payload,
     prepare_typed_launch_plan as _prepare_typed_launch_plan,
     preview_context as _preview_context,
@@ -152,6 +154,10 @@ def create_launch_approval_request(
             display = _typed_launch_project_display_name(selected_project)
             if display:
                 request["selected_project_display"] = display
+    elif slot_plan.exact:
+        # Freeze what the preview shows: a macro may change before approval. A
+        # `$(command)` still has to run, so such a prompt expands at launch.
+        request["launch_units"] = launch_units_payload(slot_plan.units)
 
     gate_spec = _launch_gate_spec(
         request,
@@ -340,18 +346,23 @@ def _launch_shell_gate_spec(spec: dict[str, Any]) -> dict[str, Any]:
 def _typed_plan_payload(prompt: str, *, slot_count: int) -> dict[str, Any] | None:
     """Return the typed plan to admit on approval, or ``None`` to launch directly.
 
-    A typed unit holds one agent: the directives of every ``%{...}`` branch
-    merge into it, and ``%repeat`` is dropped. A prompt that fans out beyond
-    one agent per unit therefore goes to the ordinary launcher, which starts
-    the agents the approver saw. Only ``%if`` and ``%proc`` need typed units.
+    Directives count wherever they come from, so the fully expanded prompt
+    decides. A prompt that launches directly is still planned as a check: a wait
+    cycle or a bad ``target=`` then fails the request, not the approved launch.
     """
     from sase.agent.multi_prompt import split_segments_protecting_fences
-    from sase.macro.directives import has_typed_launch_directive
+    from sase.macro.read_only import read_only_expansion
 
+    with read_only_expansion():
+        expanded = _expand_prompt_for_typed_launch(prompt)
+        fans_out = slot_count != len(split_segments_protecting_fences(expanded))
+        if not _needs_typed_admission(expanded, fans_out=fans_out):
+            # The planner merges a fan-out's branches, which can make valid
+            # branches look like duplicate directives.
+            if not fans_out:
+                _prepare_typed_launch_plan(expanded)
+            return None
     expanded = _expand_prompt_for_typed_launch(prompt)
-    unit_count = len(split_segments_protecting_fences(expanded))
-    if slot_count != unit_count and not has_typed_launch_directive(expanded):
-        return None
     selected_project = _resolve_typed_launch_selected_project(expanded)
     return _prepare_typed_launch_plan(expanded, selected_project=selected_project)
 

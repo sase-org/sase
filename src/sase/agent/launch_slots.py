@@ -33,6 +33,7 @@ if TYPE_CHECKING:
         LaunchFanoutPlanWire,
         LaunchFanoutSlotWire,
     )
+    from sase.agent.launch_guard import LaunchUnitInput
     from sase.macro.models import Macro
     from sase.project_tags import ProjectTagCatalog, ProjectTagTarget
 
@@ -77,6 +78,12 @@ class LaunchSlotPlan:
     """``False`` when the output of a ``$(command)`` could start more agents.
 
     The plan then lists the least that will start.
+    """
+    units: tuple[LaunchUnitInput, ...] = ()
+    """The expanded segments *slots* came from; empty for a typed prompt.
+
+    Launching these instead of the prompt starts what was planned, even if a
+    macro changed in the meantime.
     """
 
     @property
@@ -134,12 +141,18 @@ def plan_launch_slots(prompt: str, *, approval: bool = False) -> LaunchSlotPlan:
             if approval or "%if" in prompt or "%proc" in prompt
             else None
         )
-        kind, slots = _agent_slots(prompt) if typed is None else _typed_slots(typed)
+        units: tuple[LaunchUnitInput, ...] = ()
+        if typed is None:
+            units, local_macros = _expand_units(prompt)
+            kind, slots = _agent_slots(units, local_macros)
+        else:
+            kind, slots = _typed_slots(typed)
         located = _locate_slots(slots)
     return LaunchSlotPlan(
         launch_kind=kind,
         slots=located,
         exact=expansion.skipped_commands == 0,
+        units=units,
     )
 
 
@@ -181,33 +194,48 @@ def plan_segment_slots(
     return slots
 
 
-def _agent_slots(prompt: str) -> tuple[str, list[_LaunchSlot]]:
+def _expand_units(
+    prompt: str,
+) -> tuple[tuple[LaunchUnitInput, ...], dict[str, Macro]]:
+    """Return *prompt*'s segments after swarm expansion, and its local macros."""
+    from sase.agent.launch_guard import LaunchUnitInput
     from sase.agent.macro_swarm import expand_macro_swarms_with_metadata
     from sase.agent.multi_prompt import parse_multi_prompt
+    from sase.project_aliases import canonicalize_project_aliases_in_prompt
+
+    multi = parse_multi_prompt(canonicalize_project_aliases_in_prompt(prompt))
+    units = tuple(
+        LaunchUnitInput(
+            prompt=record.prompt,
+            template_group=record.template_group,
+            swarm_macros=record.swarm_macros,
+        )
+        for record in expand_macro_swarms_with_metadata(
+            multi.segments, multi.local_macros
+        )
+    )
+    return units, multi.local_macros
+
+
+def _agent_slots(
+    units: Sequence[LaunchUnitInput], local_macros: dict[str, Macro]
+) -> tuple[str, list[_LaunchSlot]]:
     from sase.macro._parsing import (
         normalize_default_vcs_workflow,
         normalize_default_vcs_workflow_segment,
     )
-    from sase.project_aliases import canonicalize_project_aliases_in_prompt
 
-    multi = parse_multi_prompt(canonicalize_project_aliases_in_prompt(prompt))
-    segments = [
-        record.prompt
-        for record in expand_macro_swarms_with_metadata(
-            multi.segments, multi.local_macros
-        )
-    ]
-    sole = len(segments) == 1
+    sole = len(units) == 1
     normalize = (
         normalize_default_vcs_workflow
         if sole
         else normalize_default_vcs_workflow_segment
     )
     slots: list[LaunchFanoutSlotWire] = []
-    for segment in segments:
+    for unit in units:
         slots.extend(
             plan_segment_slots(
-                normalize(segment), sole=sole, local_macros=multi.local_macros
+                normalize(unit.prompt), sole=sole, local_macros=local_macros
             )
         )
         _check_size(slots)
@@ -274,7 +302,7 @@ def _typed_slots(expanded: str) -> tuple[str, list[_LaunchSlot]]:
 def _unit_agents(unit: AgentUnitWire) -> list[LaunchFanoutSlotWire]:
     from sase.core.agent_launch_facade import agent_unit_dispatch_prompt
 
-    _kind, slots = _agent_slots(agent_unit_dispatch_prompt(unit))
+    _kind, slots = _agent_slots(*_expand_units(agent_unit_dispatch_prompt(unit)))
     return [slot.fanout for slot in slots]
 
 
