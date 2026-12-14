@@ -420,8 +420,11 @@ def _qualify_prompt_with_workspace(prompt: str, workspace_tag: str) -> str:
         find_vcs_workflow_tag_prepend_offset,
         replace_vcs_workflow_tags,
     )
+    from sase.macro._parsing_vcs_targets import segment_has_project_tag_target
 
-    if extract_vcs_workflow_tag(prompt) is not None:
+    if extract_vcs_workflow_tag(prompt) is not None or segment_has_project_tag_target(
+        prompt
+    ):
         return replace_vcs_workflow_tags(prompt, workspace_tag)
 
     offset = find_vcs_workflow_tag_prepend_offset(prompt)

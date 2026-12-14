@@ -26,6 +26,7 @@ def resolve_ref_from_prompt(
     must not be paired with a later ``claim_workspace`` of that number.
     """
     from sase.project_aliases import canonicalize_project_aliases_in_prompt
+    from sase.project_tags import primary_project_tag_text
     from sase.running_field import get_first_available_axe_workspace
     from sase.workspace_provider import (
         get_ref_patterns,
@@ -34,7 +35,7 @@ def resolve_ref_from_prompt(
     )
     from sase.workspace_provider.utils import ProjectProviderMismatchError
 
-    prompt = canonicalize_project_aliases_in_prompt(prompt)
+    prompt = canonicalize_project_aliases_in_prompt(primary_project_tag_text(prompt))
     patterns = get_ref_patterns()
     pattern = patterns.get(workflow_type)
     if pattern is None:

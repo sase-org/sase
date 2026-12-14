@@ -130,6 +130,12 @@ def test_catalog_load_degrades_to_empty_on_read_failure(
             "project:sase fix +sase",
             None,
         ),
+        ("+sase +other fix parser", "project:sase fix parser", None),
+        (
+            "%m:opus +sase +nosuch fix parser",
+            "project:sase %m:opus fix parser",
+            None,
+        ),
         ("fix parser", "fix parser", None),
         ("", "", None),
         (
@@ -167,6 +173,32 @@ def test_prepare_row_facts_resolves_each_multi_prompt_segment() -> None:
 
     assert facts.segment_project_keys == ["sase", "sase-core"]
     assert facts.segment_raw_refs == ["sase", "sase-core"]
+
+
+def test_row_with_tags_side_by_side_matches_every_project(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Matching needs no tag catalog, so the modal never waits for one."""
+    import sase.project_tags as project_tags_package
+
+    _block_tag_catalog_builds(monkeypatch)
+    monkeypatch.setattr(project_tags_package, "peek_project_tag_catalog", lambda: None)
+    catalog = _catalog(
+        PromptHistoryProjectIdentity(key="gh_acme__widgets", label="widgets"),
+        PromptHistoryProjectIdentity(key="sase"),
+        PromptHistoryProjectIdentity(key="other"),
+    )
+    text = "+widgets +sase fix parser\n---\n#gh:other fix build"
+
+    facts = prepare_prompt_history_row_facts(0, text, text, catalog)
+
+    assert facts.segment_project_keys == ["gh_acme__widgets", "sase", "other"]
+    assert facts.segment_raw_refs == ["widgets", "sase", "other"]
+    for project in ("widgets", "sase", "other"):
+        compiled = catalog.compile_query(f"project:{project} fix")
+        assert filtered_prompt_history_row_indices(compiled, [facts]) == {0}
+    unrelated = catalog.compile_query("project:nosuch fix")
+    assert filtered_prompt_history_row_indices(unrelated, [facts]) == frozenset()
 
 
 def _warm_tag_catalog() -> ProjectTagCatalog:

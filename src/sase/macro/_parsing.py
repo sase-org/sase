@@ -46,6 +46,7 @@ from ._parsing_vcs_tags import (
     extract_project_from_vcs_tag,
     replace_ref_in_vcs_tag,
 )
+from ._parsing_vcs_targets import replace_workspace_targets
 
 
 def _parse_named_arg(token: str) -> tuple[str | None, str]:
@@ -255,13 +256,19 @@ def _get_vcs_replace_pattern() -> re.Pattern[str]:
     return pattern
 
 
-def replace_vcs_workflow_tags(prompt: str, new_vcs_prefix: str) -> str:
-    """Replace all VCS workflow tags in *prompt* with *new_vcs_prefix*."""
-    pattern = _get_vcs_replace_pattern()
-    result, count = pattern.subn(lambda m: f"{m.group(1)}{new_vcs_prefix} ", prompt)
-    if count == 0:
-        return f"{new_vcs_prefix} {prompt}"
-    return result
+def replace_vcs_workflow_tags(
+    prompt: str,
+    new_vcs_prefix: str,
+    *,
+    load_tag_catalog: bool = True,
+) -> str:
+    """Replace the workspace targets in *prompt* with *new_vcs_prefix*."""
+    return replace_workspace_targets(
+        prompt,
+        new_vcs_prefix,
+        line_ref_pattern=_get_vcs_replace_pattern(),
+        load_tag_catalog=load_tag_catalog,
+    )
 
 
 __all__ = [

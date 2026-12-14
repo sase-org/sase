@@ -7,6 +7,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from unittest.mock import patch
 
+import pytest
+
 from sase.ace.tui.widgets._vcs_mru_cycling import (
     _VcsMruCycleEdit,
     _VcsMacroDeleteEdit,
@@ -486,3 +488,47 @@ def test_deletes_tag_target() -> None:
     edit = _delete("+sase fix the bug", catalog=_tag_catalog())
     assert edit.text == "fix the bug"
     assert edit.cursor_offset == len("fix the bug")
+
+
+def test_cycling_replaces_tags_side_by_side_as_one_target() -> None:
+    """A stray second tag would start a second agent."""
+    edit = _cycle(
+        "%auto +sase\n+notes fix the bug",
+        mru=["#gh:sase", "#git:notes"],
+        catalog=_tag_catalog(),
+    )
+    # The ring resumes after the first tag.
+    assert edit.text == "%auto +notes fix the bug"
+    assert edit.mru_index == 1
+
+
+def test_cycling_to_the_empty_stop_clears_every_tag() -> None:
+    edit = _cycle(
+        "+sase +notes fix the bug",
+        current_index=1,
+        mru=["#gh:sase", "#git:notes"],
+        catalog=_tag_catalog(),
+    )
+    assert edit.text == "fix the bug"
+
+
+@pytest.mark.parametrize("catalog", [None, _tag_catalog()])
+def test_unresolved_tags_side_by_side_are_one_target(catalog: object) -> None:
+    edit = _cycle("+zzz +sase fix", mru=["#git:foo"], catalog=catalog)
+    assert edit.text == "#git:foo fix"
+
+
+def test_unknown_tag_that_opens_the_prompt_is_replaced() -> None:
+    """A tag put in front of it would join it."""
+    edit = _cycle("%auto +zzz fix", mru=["#gh:sase"], catalog=_tag_catalog())
+    assert edit.text == "%auto +sase fix"
+
+
+def test_deletes_tags_side_by_side_together() -> None:
+    edit = _delete("+sase +notes fix the bug", catalog=_tag_catalog())
+    assert edit.text == "fix the bug"
+
+
+def test_prepend_goes_after_a_model_alternation() -> None:
+    edit = _cycle("%m:%{opus | sonnet} fix", mru=["#gh:sase"], catalog=_tag_catalog())
+    assert edit.text == "%m:%{opus | sonnet} +sase fix"

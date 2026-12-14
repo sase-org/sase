@@ -9,16 +9,28 @@ from ._parsing_vcs_refs import (
     extract_known_project_vcs_ref,
     normalize_vcs_underscore_refs,
 )
+from ._parsing_vcs_targets import (
+    replace_workspace_targets,
+    segment_has_project_tag_target,
+)
 
 DEFAULT_VCS_WORKFLOW_PREFIX = "#git:home"
 
 _VCS_TAG_PATTERN: re.Pattern[str] | None = None
 _VCS_TAG_EMBEDDED_PATTERN: re.Pattern[str] | None = None
 _VCS_REPLACE_PATTERN: re.Pattern[str] | None = None
-# Keep parenthesized directive arguments together even when they contain spaces.
-# This matcher is intentionally limited to the leading launch-directive prefix;
-# the directive parser still owns full syntax validation.
-_DIRECTIVE_PREFIX_RE = re.compile(r"(%[^\s(]+(?:\((?:[^()]|\([^()]*\))*\))?[\s]+)+")
+# Keep parenthesized directive arguments and alternation values such as
+# ``%m:%{opus | sonnet}`` together even when they contain spaces. A whole
+# ``%{...}`` group is prompt text, so it ends the prefix: a ref inserted after it
+# would land inside one branch. This matcher is intentionally limited to the
+# leading launch-directive prefix; the directive parser still owns full syntax
+# validation.
+_ALTERNATION_VALUE = r"\w+:%\{(?:[^{}]|\{[^{}]*\})*\}"
+_DIRECTIVE_PREFIX_RE = re.compile(
+    rf"(%(?:{_ALTERNATION_VALUE}[^\s(]*"
+    rf"|(?!\{{|{_ALTERNATION_VALUE})[^\s(]+(?:\((?:[^()]|\([^()]*\))*\))?)"
+    r"[\s]+)+"
+)
 # Kept for callers that only need the bare separator pattern (e.g. offset
 # lookups); segment splitting itself goes through ``_prompt_segments``.
 _SEGMENT_SEPARATOR_RE = re.compile(r"^---\s*$", re.MULTILINE)
@@ -97,13 +109,11 @@ def find_vcs_workflow_tag_span(prompt: str) -> tuple[int, int] | None:
 def _prompt_segment_has_vcs_workflow_ref(segment: str) -> bool:
     """Return whether *segment* contains any registered workspace workflow ref.
 
-    A resolvable ``+<project>`` tag counts as a workspace ref, so the
-    default ``#git:home`` prefix is never injected next to a tag (D4).
+    A resolvable ``+<project>`` tag and any tag cluster count as workspace
+    refs, so the default ``#git:home`` prefix is never injected next to a tag
+    (D4).
     """
     from sase.workspace_provider import get_ref_patterns
-
-    if "#" not in segment and "+" not in segment:
-        return False
 
     if "#" in segment:
         normalized = normalize_vcs_underscore_refs(segment)
@@ -112,23 +122,7 @@ def _prompt_segment_has_vcs_workflow_ref(segment: str) -> bool:
             for pattern in get_ref_patterns().values()
         ):
             return True
-
-    if "+" in segment:
-        try:
-            from sase.project_tags import expand_project_tags_report
-
-            report = expand_project_tags_report(segment)
-            raw_tags = report.get("tags")
-            tags = raw_tags if isinstance(raw_tags, list) else []
-            return any(
-                isinstance(tag, dict)
-                and dict(tag.get("resolution", {})).get("kind") == "resolved"
-                and tag.get("replacement") is not None
-                for tag in tags
-            )
-        except Exception:  # noqa: BLE001 - cold catalog means no tag ref.
-            return False
-    return False
+    return segment_has_project_tag_target(segment)
 
 
 def normalize_default_vcs_workflow_segment(
@@ -310,18 +304,29 @@ def _get_vcs_replace_pattern() -> re.Pattern[str]:
     return _VCS_REPLACE_PATTERN
 
 
-def replace_vcs_workflow_tags(prompt: str, new_vcs_prefix: str) -> str:
-    """Replace all VCS workflow tags in *prompt* with *new_vcs_prefix*.
+def replace_vcs_workflow_tags(
+    prompt: str,
+    new_vcs_prefix: str,
+    *,
+    load_tag_catalog: bool = True,
+) -> str:
+    """Replace the workspace targets in *prompt* with *new_vcs_prefix*.
 
-    Handles multi-prompt segments (``---`` separated), directives before VCS
-    tags, and VCS tags that appear at the start of any line. If no VCS tags
-    are found, prepends *new_vcs_prefix* to the prompt.
+    A target is a ``#`` VCS ref, a ``+<project>`` tag, a whole run of tags side
+    by side, or a ``%{+a | +b}`` group that only picks projects. Handles
+    multi-prompt segments (``---`` separated), directives before the target, and
+    ``#`` refs that start any line. If there is no target, prepends
+    *new_vcs_prefix* to the prompt.
+
+    UI-thread callers pass ``load_tag_catalog=False`` to read only the warm
+    catalog snapshot. When that is cold, a tag counts only if it starts a line.
     """
-    pattern = _get_vcs_replace_pattern()
-    result, count = pattern.subn(lambda m: f"{m.group(1)}{new_vcs_prefix} ", prompt)
-    if count == 0:
-        return f"{new_vcs_prefix} {prompt}"
-    return result
+    return replace_workspace_targets(
+        prompt,
+        new_vcs_prefix,
+        line_ref_pattern=_get_vcs_replace_pattern(),
+        load_tag_catalog=load_tag_catalog,
+    )
 
 
 def replace_ref_in_vcs_tag(tag: str, new_ref: str) -> str:

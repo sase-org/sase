@@ -24,7 +24,9 @@ def _current_workspace_target_span(
     with a catalog, the first scanned tag that names a known target; with
     a cold catalog (``None``), the first scanned anchored tag, since
     anchored tags are always intended targets (D3) while unanchored
-    unknowns are plain text. The earliest span wins; a tie keeps the ref.
+    unknowns are plain text. Tags side by side are one target, so cycling never
+    leaves a stray tag that would start a second agent. The earliest span wins;
+    a tie keeps the ref.
     """
     ref_span = None
     if text.strip():
@@ -43,14 +45,19 @@ def _current_project_tag_span(
     text: str,
     catalog: Any | None,
 ) -> tuple[int, int] | None:
-    """Return the span of the first tag that counts as a workspace target."""
+    """Return the span of the first tag that counts as a workspace target.
+
+    The tags that open the prompt always count, known or not: launch requires
+    them to resolve, and a new tag in front of them would join them.
+    """
     if "+" not in text:
         return None
     try:
-        from sase.project_tags import find_project_tags
+        from sase.project_tags import find_project_tag_clusters, find_project_tags
     except Exception:  # noqa: BLE001 - cycling degrades to ref-only.
         return None
     try:
+        clusters = find_project_tag_clusters(text)
         scanned = find_project_tags(text)
     except Exception:  # noqa: BLE001 - cycling degrades to ref-only.
         return None
@@ -72,12 +79,26 @@ def _current_project_tag_span(
             continue
         start, end = raw_start, raw_end
         name, anchored = raw_name, bool(raw_anchored)
+        cluster = next((found for found in clusters if found.start == start), None)
+        if cluster is not None:
+            return (cluster.start, cluster.end)
         if catalog is not None:
-            if _catalog_names_target(catalog, name):
+            if _catalog_names_target(catalog, name) or (
+                anchored and _opens_prompt(text, start)
+            ):
                 return (start, end)
         elif anchored:
             return (start, end)
     return None
+
+
+def _opens_prompt(text: str, start: int) -> bool:
+    """Return whether only whitespace separates *start* from the prefix slot."""
+    return not text[find_vcs_workflow_tag_prepend_offset(text) : start].strip()
+
+
+def _first_tag_or_ref(target: str) -> str:
+    return target.split(maxsplit=1)[0] if target.startswith("+") else target
 
 
 def _catalog_names_target(catalog: Any, name: str) -> bool:
@@ -265,7 +286,8 @@ def _cycle_vcs_mru_text(
     (cold) keeps every entry in its stored form.
     """
     span = None if not text.strip() else _current_workspace_target_span(text, catalog)
-    current_tag = None if span is None else text[span[0] : span[1]]
+    # The first of several tags side by side is where the ring resumes.
+    current_tag = None if span is None else _first_tag_or_ref(text[span[0] : span[1]])
     new_index = _next_vcs_mru_index(
         mru=mru,
         current_index=current_index,

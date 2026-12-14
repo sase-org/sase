@@ -111,6 +111,18 @@ def expand_project_tags_report(
     return {"text": str(expansion["text"]), "tags": list(expansion["tags"])}
 
 
+def scan_project_tags_with_catalog(text: str, catalog: Any) -> list[dict[str, object]]:
+    """Return each tag in *text* with its resolution, using a loaded snapshot.
+
+    The entries are :func:`expand_project_tags_report`'s ``tags``.
+    """
+
+    if "+" not in text:
+        return []
+    expansion = _expand_binding()(text, catalog.wire_targets())
+    return [dict(tag) for tag in expansion["tags"]]
+
+
 def _vcs_ref_span_ranges(text: str) -> list[tuple[int, int]]:
     """Return ``(start, end)`` ranges of VCS workflow refs in *text*."""
 
@@ -449,30 +461,50 @@ def apply_project_tag_selection(
     return str(applied["text"]), int(applied["cursor"])
 
 
+def _catalog_for_reading(prompt: str) -> Any | None:
+    """Load the catalog when *prompt* may hold tags; ``None`` when it cannot."""
+
+    if "+" not in prompt:
+        return None
+    try:
+        return _catalog_wire_targets(None)[0]
+    except Exception:  # noqa: BLE001 - readers fall back to the raw prompt.
+        return None
+
+
+def _expand_primary_tags(prompt: str, catalog: Any | None) -> str:
+    """Expand *prompt*'s tags for reading, keeping the first of a cluster."""
+
+    if catalog is None or "+" not in prompt:
+        return prompt
+    from sase.project_tags.clusters import primary_project_tag_text
+
+    try:
+        return expand_project_tags_with_catalog(
+            primary_project_tag_text(prompt), catalog
+        )
+    except Exception:  # noqa: BLE001 - fall back to the raw prompt.
+        return prompt
+
+
 def effective_vcs_workflow_tag(prompt: str) -> str | None:
-    """Return the leading VCS tag for *prompt*, resolving tags first."""
+    """Return the leading VCS tag for *prompt*, resolving tags first.
 
-    if "+" in prompt:
-        try:
-            prompt = expand_project_tags(prompt)
-        except Exception:  # noqa: BLE001 - fall back to the raw prompt.
-            pass
-    from sase.macro import extract_vcs_workflow_tag
+    When tags sit side by side, the first one is the prompt's project.
+    """
 
-    return extract_vcs_workflow_tag(prompt)
+    return effective_vcs_workflow_tag_with_catalog(prompt, _catalog_for_reading(prompt))
 
 
 def effective_find_vcs_workflow_tag(prompt: str) -> str | None:
-    """Return the first VCS tag in *prompt*, resolving tags first."""
+    """Return the first VCS tag in *prompt*, resolving tags first.
 
-    if "+" in prompt:
-        try:
-            prompt = expand_project_tags(prompt)
-        except Exception:  # noqa: BLE001 - fall back to the raw prompt.
-            pass
-    from sase.macro import find_vcs_workflow_tag
+    When tags sit side by side, the first one is the prompt's project.
+    """
 
-    return find_vcs_workflow_tag(prompt)
+    return effective_find_vcs_workflow_tag_with_catalog(
+        prompt, _catalog_for_reading(prompt)
+    )
 
 
 def effective_vcs_workflow_tag_with_catalog(
@@ -484,14 +516,17 @@ def effective_vcs_workflow_tag_with_catalog(
     tag expansion and falls back to the raw ``#`` extraction.
     """
 
-    if catalog is not None and "+" in prompt:
-        try:
-            prompt = expand_project_tags_with_catalog(prompt, catalog)
-        except Exception:  # noqa: BLE001 - fall back to the raw prompt.
-            pass
     from sase.macro import extract_vcs_workflow_tag
+    from sase.project_tags.clusters import leading_project_tag_cluster
 
-    return extract_vcs_workflow_tag(prompt)
+    if catalog is not None:
+        # The core scanner also sees a cluster behind a ``%{...}`` group, which
+        # the leading-tag pattern below stops at.
+        cluster = leading_project_tag_cluster(prompt, catalog)
+        if cluster is not None:
+            ref = cluster.members[0].ref
+            return None if ref is None else f"{ref} "
+    return extract_vcs_workflow_tag(_expand_primary_tags(prompt, catalog))
 
 
 def effective_find_vcs_workflow_tag_with_catalog(
@@ -499,14 +534,9 @@ def effective_find_vcs_workflow_tag_with_catalog(
 ) -> str | None:
     """Snapshot-only :func:`effective_find_vcs_workflow_tag` (never loads)."""
 
-    if catalog is not None and "+" in prompt:
-        try:
-            prompt = expand_project_tags_with_catalog(prompt, catalog)
-        except Exception:  # noqa: BLE001 - fall back to the raw prompt.
-            pass
     from sase.macro import find_vcs_workflow_tag
 
-    return find_vcs_workflow_tag(prompt)
+    return find_vcs_workflow_tag(_expand_primary_tags(prompt, catalog))
 
 
 __all__ = [
@@ -523,6 +553,7 @@ __all__ = [
     "find_project_tags",
     "known_project_tag_for",
     "project_tag_for",
+    "scan_project_tags_with_catalog",
     "validate_project_tags_for_launch",
     "validate_project_tags_with_catalog",
 ]

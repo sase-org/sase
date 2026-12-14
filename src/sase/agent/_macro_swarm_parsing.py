@@ -19,6 +19,7 @@ from sase.macro._parsing import (
     normalize_vcs_underscore_refs,
 )
 from sase.macro._parsing_args import decode_macro_args
+from sase.macro._parsing_vcs_targets import segment_has_project_tag_target
 from sase.macro.models import Macro
 
 _DIRECTIVE_LINE_RE = re.compile(r"^%[a-zA-Z][a-zA-Z0-9_]*(?:[:(].*)?\s*$")
@@ -286,7 +287,9 @@ def _protected_prompt_for_ref_detection(prompt: str) -> str:
 
 
 def _segment_has_vcs_ref(segment: str) -> bool:
-    """Return whether *segment* contains a real VCS workflow ref."""
+    """Return whether *segment* contains a real VCS workflow ref or tag."""
+    if segment_has_project_tag_target(segment):
+        return True
     if "#" not in segment:
         return False
 

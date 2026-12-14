@@ -286,3 +286,38 @@ def test_copy_unknown_selector_exits_two(
 
     assert exc_info.value.code == 2
     assert "No prompt matches selector" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "+sase fix the flaky launcher test",
+        "+sase +widgets fix the flaky launcher test",
+    ],
+)
+def test_cancelled_prompt_replays_once_under_a_tag_prefix(
+    history_file: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    """The stored tags are replaced, not joined by a second project."""
+    from sase.project_tags import validate_project_tags_for_launch
+    from tests._project_fanout_helpers import patch_fanout_catalog
+
+    patch_fanout_catalog(monkeypatch)
+    _seed(_entry(text, "260603_000000", cancelled=True))
+
+    with patch("sase.main.query_handler.launch_query") as mock_launch:
+        handle_prompt_run(_run_ns(_prompt_id(text), prefix="+bob-cli"))
+
+    replayed = "+bob-cli fix the flaky launcher test"
+    mock_launch.assert_called_once_with(replayed)
+    validate_project_tags_for_launch(replayed)
+
+
+def test_stored_tags_side_by_side_replay_as_typed(history_file: Path) -> None:
+    text = "+sase +widgets fix the flaky launcher test"
+    _seed(_entry(text, "260603_000000", cancelled=True))
+
+    with patch("sase.main.query_handler.launch_query") as mock_launch:
+        handle_prompt_run(_run_ns(_prompt_id(text)))
+
+    mock_launch.assert_called_once_with(text)

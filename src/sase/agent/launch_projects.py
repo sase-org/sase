@@ -94,12 +94,13 @@ def enable_known_project_vcs_refs_for_launch_prompt(prompt: str) -> tuple[str, .
 def extract_known_project_vcs_launch_ref(prompt: str) -> tuple[str, str] | None:
     """Return the first known-project VCS ref based on lifecycle records."""
     from sase.project_aliases import canonicalize_project_aliases_in_prompt
+    from sase.project_tags import primary_project_tag_text
     from sase.macro._parsing import (
         extract_known_project_vcs_ref,
         iter_known_project_vcs_refs,
     )
 
-    prompt = canonicalize_project_aliases_in_prompt(prompt)
+    prompt = canonicalize_project_aliases_in_prompt(primary_project_tag_text(prompt))
     records = _known_launch_records()
     refs = iter_known_project_vcs_refs(prompt, records)
     if refs:

@@ -135,31 +135,15 @@ class PromptBarRequestsMixin:
         def _build_prompt(prompt_text: str) -> str:
             """Replace embedded workspace targets with the current VCS prefix.
 
-            Finds all VCS workflow tags in the prompt (including in
-            multi-prompt segments and after ``%directive`` tokens) and
-            replaces each with *vcs_prefix*.  Project tags expand to
-            their canonical ``#`` form first so tag-form entries reuse
-            across projects the same way.  This handles cross-VCS
-            reuse and avoids tag doubling.
+            This handles cross-VCS reuse and avoids tag doubling. It runs on
+            the UI thread, so it reads only the warm tag catalog.
             """
             if vcs_prefix:
-                if "+" in prompt_text:
-                    from sase.project_tags import (
-                        expand_project_tags_with_catalog,
-                        peek_project_tag_catalog,
-                    )
-
-                    catalog = peek_project_tag_catalog()
-                    if catalog is not None:
-                        try:
-                            prompt_text = expand_project_tags_with_catalog(
-                                prompt_text, catalog
-                            )
-                        except Exception:  # noqa: BLE001 - fall back to raw.
-                            pass
                 from sase.macro import replace_vcs_workflow_tags
 
-                return replace_vcs_workflow_tags(prompt_text, vcs_prefix)
+                return replace_vcs_workflow_tags(
+                    prompt_text, vcs_prefix, load_tag_catalog=False
+                )
             return prompt_text
 
         def on_history_cancel() -> None:

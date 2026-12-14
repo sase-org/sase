@@ -23,7 +23,8 @@ def resolve_prompt_completion_base_dir(prompt: str) -> str | None:
     incomplete or cannot be resolved, ``None`` is returned so callers keep the
     existing CWD-based behavior.  ``+<project>`` tags expand inside
     :func:`~sase.project_aliases.canonicalize_project_aliases_in_prompt`,
-    so tag-form prompts resolve here too.
+    so tag-form prompts resolve here too. When tags sit side by side, the
+    first one picks the directory.
     """
     if "#" not in prompt and "+" not in prompt:
         return None
@@ -56,8 +57,11 @@ def resolve_prompt_completion_base_dir(prompt: str) -> str | None:
 def _normalize_prompt_refs(prompt: str) -> str:
     try:
         from sase.project_aliases import canonicalize_project_aliases_in_prompt
+        from sase.project_tags import primary_project_tag_text
 
-        prompt = canonicalize_project_aliases_in_prompt(prompt)
+        prompt = canonicalize_project_aliases_in_prompt(
+            primary_project_tag_text(prompt)
+        )
     except Exception:
         pass
 

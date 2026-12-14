@@ -101,10 +101,10 @@ usage: sase prompt edit [-h] id [-P VCS_PREFIX]
 
 Options:
 
-| Option                                 | Description                                                                                                                                                                                                                             | Default |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `-h`, `--help`                         | show this help message and exit                                                                                                                                                                                                         | —       |
-| `-P VCS_PREFIX`, `--prefix VCS_PREFIX` | Replace embedded '#' VCS workflow tags with VCS_PREFIX before replay, e.g. reuse a '#gh:sase' prompt under '#gh:bob-cli'. Unexpanded '+<project>' tags are left alone (the prefix is prepended), so retag those prompts by hand instead | —       |
+| Option                                 | Description                                                                                                                                                                                                 | Default |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `-h`, `--help`                         | show this help message and exit                                                                                                                                                                             | —       |
+| `-P VCS_PREFIX`, `--prefix VCS_PREFIX` | Replace the prompt's '#' VCS workflow tags and '+<project>' tags with VCS_PREFIX before replay, e.g. reuse a '#gh:sase' or '+sase' prompt under '+bob-cli'. Several tags side by side become the one prefix | —       |
 
 Arguments:
 
@@ -178,11 +178,11 @@ usage: sase prompt run [-h] id [-e] [-P VCS_PREFIX]
 
 Options:
 
-| Option                                 | Description                                                                                                                                                                                                                             | Default |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `-e`, `--edit`                         | Open the prompt in the editor before launching                                                                                                                                                                                          | `false` |
-| `-h`, `--help`                         | show this help message and exit                                                                                                                                                                                                         | —       |
-| `-P VCS_PREFIX`, `--prefix VCS_PREFIX` | Replace embedded '#' VCS workflow tags with VCS_PREFIX before replay, e.g. reuse a '#gh:sase' prompt under '#gh:bob-cli'. Unexpanded '+<project>' tags are left alone (the prefix is prepended), so retag those prompts by hand instead | —       |
+| Option                                 | Description                                                                                                                                                                                                 | Default |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `-e`, `--edit`                         | Open the prompt in the editor before launching                                                                                                                                                              | `false` |
+| `-h`, `--help`                         | show this help message and exit                                                                                                                                                                             | —       |
+| `-P VCS_PREFIX`, `--prefix VCS_PREFIX` | Replace the prompt's '#' VCS workflow tags and '+<project>' tags with VCS_PREFIX before replay, e.g. reuse a '#gh:sase' or '+sase' prompt under '+bob-cli'. Several tags side by side become the one prefix | —       |
 
 Arguments:
 
@@ -254,14 +254,14 @@ usage: sase prompt select [-h] [-a] [-c] [-e] [-P VCS_PREFIX] [-q QUERY]
 
 Options:
 
-| Option                                 | Description                                                                                                                                                                                                                             | Default |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `-a`, `--all`                          | Include cancelled prompts alongside launched prompts                                                                                                                                                                                    | `false` |
-| `-c`, `--cancelled`                    | Show only cancelled prompts (takes precedence over --all)                                                                                                                                                                               | `false` |
-| `-e`, `--edit`                         | Open the selected prompt in the editor before launching                                                                                                                                                                                 | `false` |
-| `-h`, `--help`                         | show this help message and exit                                                                                                                                                                                                         | —       |
-| `-P VCS_PREFIX`, `--prefix VCS_PREFIX` | Replace embedded '#' VCS workflow tags with VCS_PREFIX before replay, e.g. reuse a '#gh:sase' prompt under '#gh:bob-cli'. Unexpanded '+<project>' tags are left alone (the prefix is prepended), so retag those prompts by hand instead | —       |
-| `-q QUERY`, `--query QUERY`            | Case-insensitive substring filter over candidates before fzf                                                                                                                                                                            | —       |
+| Option                                 | Description                                                                                                                                                                                                 | Default |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `-a`, `--all`                          | Include cancelled prompts alongside launched prompts                                                                                                                                                        | `false` |
+| `-c`, `--cancelled`                    | Show only cancelled prompts (takes precedence over --all)                                                                                                                                                   | `false` |
+| `-e`, `--edit`                         | Open the selected prompt in the editor before launching                                                                                                                                                     | `false` |
+| `-h`, `--help`                         | show this help message and exit                                                                                                                                                                             | —       |
+| `-P VCS_PREFIX`, `--prefix VCS_PREFIX` | Replace the prompt's '#' VCS workflow tags and '+<project>' tags with VCS_PREFIX before replay, e.g. reuse a '#gh:sase' or '+sase' prompt under '+bob-cli'. Several tags side by side become the one prefix | —       |
+| `-q QUERY`, `--query QUERY`            | Case-insensitive substring filter over candidates before fzf                                                                                                                                                | —       |
 
 ## `sase prompt show`
 

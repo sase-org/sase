@@ -190,7 +190,8 @@ def humanize_project_refs_in_prompt(
     ``@agent`` spellings, paren forms, HITL-marked refs, and
     mismatched-provider refs are never tagified, nor are refs outside a
     tag position (``(#gh:sase)``, ``#gh:sase,``) whose tag form would not
-    re-parse. Tagify degrades to today's ``#`` output when the catalog
+    re-parse. Refs side by side stay refs too, because side-by-side tags run
+    the prompt once per project. Tagify degrades to today's ``#`` output when the catalog
     is cold.
     """
     protected, fenced_blocks = _candidate_prompt(prompt)
@@ -255,9 +256,19 @@ def _tagify_project_refs_in_prompt(
         return f"{match.group('context')}{tag}"
 
     try:
-        return pattern.sub(replace, protected)
+        tagged = pattern.sub(replace, protected)
+        if _tag_cluster_size(tagged) > _tag_cluster_size(protected):
+            return protected
+        return tagged
     except Exception:
         return protected
+
+
+def _tag_cluster_size(text: str) -> int:
+    """Return how many tags in *text* sit in a side-by-side cluster."""
+    from sase.project_tags import find_project_tag_clusters
+
+    return sum(len(cluster.members) for cluster in find_project_tag_clusters(text))
 
 
 def _project_tag_targets_for_tagify(

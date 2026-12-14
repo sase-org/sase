@@ -32,7 +32,8 @@ first active workspace reference (e.g. `+sase`) becomes an initial `project:<nam
 filter scope once the project-identity snapshot resolves, with the remaining text
 preserved as a literal search (see Filtering below). A `+<project>` tag counts when it
 names a known project or leads the line, a `#` VCS reference always counts, whichever
-comes first wins, and references inside code spans are skipped. A blank prompt opens
+comes first wins, and references inside code spans are skipped. When tags sit side by
+side, the filter uses the first one. A blank prompt opens
 History with no project filter. Press `,` then `.` (written `,.`) from a main tab, when
 you are not typing in a text field, to open that same unfiltered History tab. `,.` reads
 the most recently launched workspace prefix other than the built-in `#git:home` default.
@@ -97,7 +98,7 @@ name, and registered aliases (including disabled projects and `home`) — never 
 splitting a displayed basename or guessing from a Patch name prefix. A resolved scope
 matches complete project identity (`project:sase` excludes `sase-core` and prose that
 merely mentions "sase"); for a multi-prompt entry, any segment belonging to the project
-is enough. An unknown value still matches a prompt whose own historical reference is
+is enough, and so is any of several tags side by side (`+bob-cli +sase`). An unknown value still matches a prompt whose own historical reference is
 that exact unresolved text, so a deleted or renamed project stays searchable. A label
 shared by more than one project is ambiguous and is reported in the helper line below
 the filter box instead of matching either one silently; an empty or unterminated quoted

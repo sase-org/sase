@@ -12,6 +12,13 @@ from sase.project_tags.catalog import (
     peek_project_tag_catalog as peek_project_tag_catalog,
     peek_project_tag_catalog_signature as peek_project_tag_catalog_signature,
 )
+from sase.project_tags.clusters import (
+    ProjectTagCluster as ProjectTagCluster,
+    ProjectTagClusterMember as ProjectTagClusterMember,
+    find_project_tag_clusters as find_project_tag_clusters,
+    leading_project_tag_cluster as leading_project_tag_cluster,
+    primary_project_tag_text as primary_project_tag_text,
+)
 from sase.project_tags.tags import (
     ProjectTagError as ProjectTagError,
     apply_project_tag_selection as apply_project_tag_selection,
@@ -26,6 +33,7 @@ from sase.project_tags.tags import (
     find_project_tags as find_project_tags,
     known_project_tag_for as known_project_tag_for,
     project_tag_for as project_tag_for,
+    scan_project_tags_with_catalog as scan_project_tags_with_catalog,
     validate_project_tags_for_launch as validate_project_tags_for_launch,
     validate_project_tags_with_catalog as validate_project_tags_with_catalog,
 )
@@ -33,6 +41,8 @@ from sase.project_tags.tags import (
 
 __all__ = [
     "ProjectTagCatalog",
+    "ProjectTagCluster",
+    "ProjectTagClusterMember",
     "ProjectTagError",
     "ProjectTagTarget",
     "apply_project_tag_selection",
@@ -45,14 +55,18 @@ __all__ = [
     "expand_project_tags",
     "expand_project_tags_report",
     "expand_project_tags_with_catalog",
+    "find_project_tag_clusters",
     "find_project_tag_trigger",
     "find_project_tags",
     "is_project_tag_name",
     "known_project_tag_for",
+    "leading_project_tag_cluster",
     "load_project_tag_catalog",
     "peek_project_tag_catalog",
     "peek_project_tag_catalog_signature",
+    "primary_project_tag_text",
     "project_tag_for",
+    "scan_project_tags_with_catalog",
     "validate_project_tags_for_launch",
     "validate_project_tags_with_catalog",
 ]

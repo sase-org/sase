@@ -233,9 +233,15 @@ def get_restartable_prompt_content(
     if body is None:
         return None
 
-    from sase.macro import extract_vcs_workflow_tag, find_vcs_workflow_tag
+    from sase.macro import extract_vcs_workflow_tag
+    from sase.project_tags import (
+        effective_find_vcs_workflow_tag_with_catalog,
+        peek_project_tag_catalog,
+    )
 
-    existing_vcs = extract_vcs_workflow_tag(body) or find_vcs_workflow_tag(body)
+    existing_vcs = extract_vcs_workflow_tag(
+        body
+    ) or effective_find_vcs_workflow_tag_with_catalog(body, peek_project_tag_catalog())
     vcs_tag = existing_vcs or _restart_vcs_tag(agent, agents)
 
     prefixes: list[str] = []

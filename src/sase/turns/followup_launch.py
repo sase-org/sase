@@ -60,9 +60,12 @@ def _vcs_ref_from_prompt(prompt: str) -> tuple[str, str] | None:
     if "+" in prompt:
         # Resolve project tags first so tag-form prompts recover correctly.
         try:
-            from sase.project_tags import expand_project_tags
+            from sase.project_tags import (
+                expand_project_tags,
+                primary_project_tag_text,
+            )
 
-            prompt = expand_project_tags(prompt)
+            prompt = expand_project_tags(primary_project_tag_text(prompt))
         except Exception:  # noqa: BLE001 - fall back to the raw prompt.
             pass
     match = get_embedded_vcs_tag_pattern().search(prompt)

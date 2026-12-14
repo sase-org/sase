@@ -94,9 +94,12 @@ def mobile_prompt_vcs_ref(prompt: str) -> tuple[str, str] | None:
     if "+" in prompt:
         # Resolve project tags first so tag-form prompts attribute correctly.
         try:
-            from sase.project_tags import expand_project_tags
+            from sase.project_tags import (
+                expand_project_tags,
+                primary_project_tag_text,
+            )
 
-            prompt = expand_project_tags(prompt)
+            prompt = expand_project_tags(primary_project_tag_text(prompt))
         except Exception:  # noqa: BLE001 - fall back to the raw prompt.
             pass
     try:

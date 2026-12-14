@@ -58,7 +58,14 @@ def _hints_text(record: PromptHistoryRecord) -> Text:
         return text
 
     parts: list[tuple[str, str]] = []
-    if summary.project_prefix:
+    if summary.project_tags:
+        from sase.project_tag_style import project_column_style
+
+        parts.extend(
+            (tag, project_column_style(tag.removeprefix("+"), fallback="blue"))
+            for tag in summary.project_tags
+        )
+    elif summary.project_prefix:
         ref = summary.project_prefix
         if summary.project_ref_display:
             ref = f"{summary.project_prefix}{summary.project_ref_display}"

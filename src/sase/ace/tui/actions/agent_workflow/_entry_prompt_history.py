@@ -77,7 +77,9 @@ class EntryPromptHistoryMixin:
             if vcs_prefix:
                 from sase.macro import replace_vcs_workflow_tags
 
-                return replace_vcs_workflow_tags(prompt_text, vcs_prefix)
+                return replace_vcs_workflow_tags(
+                    prompt_text, vcs_prefix, load_tag_catalog=False
+                )
             return prompt_text
 
         def _edit_prompt(prompt_text: str) -> None:

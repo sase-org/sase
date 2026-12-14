@@ -34,6 +34,8 @@ class PromptListSummary:
     macros: tuple[str, ...]
     directive_token: str
     clean_preview: str
+    project_tags: tuple[str, ...] = ()
+    """The ``+<project>`` tags of a prompt that leads with several projects."""
 
 
 @dataclass(frozen=True)
@@ -101,8 +103,13 @@ def summarize_prompt_for_list(text: str) -> PromptListSummary:
     """Return compact metadata and cleaned preview text for a history row."""
     scan = _scan_prompt_controls(text)
     workflow_names = known_workflow_names()
-    vcs_tag = _extract_vcs_tag(text)
-    project_prefix, project_ref_display = _project_columns(vcs_tag, workflow_names)
+    project_tags = _leading_cluster_tags(text)
+    if project_tags:
+        project_prefix, project_ref_display = "", " ".join(project_tags)
+    else:
+        project_prefix, project_ref_display = _project_columns(
+            _extract_vcs_tag(text), workflow_names
+        )
 
     return PromptListSummary(
         project_prefix=project_prefix,
@@ -110,6 +117,7 @@ def summarize_prompt_for_list(text: str) -> PromptListSummary:
         macros=_embedded_macro_chips(scan.refs, workflow_names),
         directive_token=_directive_summary_token(scan.directives),
         clean_preview=_clean_preview_from_scan(scan),
+        project_tags=project_tags,
     )
 
 
@@ -128,7 +136,7 @@ def summarize_prompt_for_preview(text: str) -> PromptPreviewSummary:
         pass
 
     return PromptPreviewSummary(
-        vcs_tag=_extract_vcs_tag(text),
+        vcs_tag=" ".join(_leading_cluster_tags(text)) or _extract_vcs_tag(text),
         macros=_embedded_macro_refs(scan.refs, workflow_names),
         directives=_preview_directive_tokens(scan.directives),
     )
@@ -321,15 +329,31 @@ def _project_columns(
     return workflow, ""
 
 
+def _leading_cluster_tags(text: str) -> tuple[str, ...]:
+    """Return the project tags *text* leads with when there are several."""
+    from sase.project_tags import leading_project_tag_cluster, peek_project_tag_catalog
+
+    cluster = leading_project_tag_cluster(text, peek_project_tag_catalog())
+    return () if cluster is None else tuple(member.tag for member in cluster.members)
+
+
 def _extract_vcs_tag(text: str) -> str | None:
     """Extract a leading VCS tag, including known fallback VCS prefixes.
 
     Project tags (``+<project>``) resolve through the tag-aware helper so
     tag-form prompts attribute to the right project.
     """
+    from sase.project_display_names import humanize_vcs_refs_in_text
     from sase.project_tags import effective_vcs_workflow_tag
 
-    return effective_vcs_workflow_tag(text) or _extract_fallback_vcs_tag(text)
+    tag = effective_vcs_workflow_tag(text)
+    if tag is None:
+        return _extract_fallback_vcs_tag(text)
+    if "+" in text:
+        # A tag resolves to a directory key, which no label may show. Callers
+        # parse the result as a ``#`` ref, so it must not become a tag again.
+        tag = humanize_vcs_refs_in_text(tag, project_tags=False)
+    return tag
 
 
 def _extract_fallback_vcs_tag(text: str) -> str | None:

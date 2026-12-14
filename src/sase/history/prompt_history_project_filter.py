@@ -138,6 +138,20 @@ def _quote_qualifier_value(value: str) -> str:
     return f'"{escaped}"'
 
 
+def _segment_active_refs(segment: str) -> tuple[str | None, ...]:
+    """Return the ref text of every project *segment* runs in.
+
+    A segment that leads with tags side by side runs once in each. Any other
+    segment has one active ref, or ``None``.
+    """
+    from sase.project_tags import find_project_tag_clusters
+
+    clusters = find_project_tag_clusters(segment)
+    if clusters:
+        return tuple(member.name for member in clusters[0].members)
+    return (_segment_active_ref(segment),)
+
+
 def _segment_active_ref(segment: str) -> str | None:
     """Return the active (leading, else embedded) VCS ref text for *segment*.
 
@@ -176,12 +190,15 @@ def prepare_prompt_history_row_facts(
 
     Splits *canonical_text* into its multi-prompt segments and resolves each
     segment's active VCS ref (if any) to a canonical project key, so a row
-    matches a ``project:`` constraint when any segment belongs to it. A
-    legacy record with no active ref in any segment has no inferred project
-    and stays reachable unscoped.
+    matches a ``project:`` constraint when any segment belongs to it. A segment
+    that runs in several projects contributes one entry per project. A legacy
+    record with no active ref in any segment has no inferred project and stays
+    reachable unscoped.
     """
     pieces, _separators = split_prompt_segments(canonical_text)
-    segment_raw_refs = [_segment_active_ref(piece) for piece in pieces] or [None]
+    segment_raw_refs = [
+        ref for piece in pieces for ref in _segment_active_refs(piece)
+    ] or [None]
     segment_project_keys = [catalog.resolve_ref(ref) for ref in segment_raw_refs]
     return PromptHistoryRowFacts(
         index=index,
@@ -207,10 +224,13 @@ def _first_project_tag_candidate(
     draft: str,
     catalog: PromptHistoryProjectCatalog,
 ) -> tuple[int, int, str] | None:
-    """Return the first tag ``(start, end, name)`` counting as a target."""
+    """Return the first tag ``(start, end, name)`` counting as a target.
+
+    When tags sit side by side, ``end`` covers all of them.
+    """
     if "+" not in draft:
         return None
-    from sase.project_tags import find_project_tags
+    from sase.project_tags import find_project_tag_clusters, find_project_tags
     from sase.macro._literal_zones import literal_zone_ranges
 
     try:
@@ -241,6 +261,9 @@ def _first_project_tag_candidate(
         if any(zone_start <= start < zone_end for zone_start, zone_end in literal):
             continue
         if anchored or catalog.resolve_ref(name) is not None:
+            for cluster in find_project_tag_clusters(draft):
+                if cluster.start == start:
+                    end = cluster.end
             return (start, end, name)
     return None
 
@@ -254,8 +277,9 @@ def build_prompt_history_seed_from_draft(
     Uses the first active workspace reference recognized anywhere in
     *draft* (skipping inline/fenced code and disabled macro regions),
     consistent with the existing VCS span helper. ``+<project>`` tags count
-    as workspace references alongside ``#`` VCS refs. The draft itself is
-    never mutated; only the derived seed text is returned.
+    as workspace references alongside ``#`` VCS refs. Tags side by side seed
+    the first project, and none of them stay in the query text. The draft
+    itself is never mutated; only the derived seed text is returned.
     """
     vcs_span = find_vcs_workflow_tag_span(draft)
     tag_candidate = _first_project_tag_candidate(draft, catalog)

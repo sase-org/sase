@@ -90,6 +90,15 @@ def _history_project_ref_style(summary: PromptListSummary) -> str:
         return "cyan"
 
 
+def _project_tag_token_style(tag: str, fallback: str) -> str:
+    """Return *tag*'s accent, or *fallback* for dimmed rows and unknown tags."""
+    if "dim" in fallback:
+        return fallback
+    from sase.project_tag_style import project_column_style
+
+    return project_column_style(tag.removeprefix("+"), fallback=fallback)
+
+
 def create_prompt_history_label(
     item: PromptDisplayItem,
     *,
@@ -153,6 +162,19 @@ def _append_project_column(
     project_ref_style: str,
 ) -> None:
     """Append the fixed-width project column to a history row."""
+    if summary.project_tags:
+        tokens = [
+            (tag, _project_tag_token_style(tag, project_ref_style))
+            for tag in summary.project_tags
+        ]
+        fitted = _fit_tag_tokens(tokens, _PROJECT_COL_WIDTH)
+        if fitted[0] != tokens[0]:
+            # A lone overflow count would name no project at all.
+            names = _ellipsize_right(summary.project_ref_display, _PROJECT_COL_WIDTH)
+            fitted = [(names, tokens[0][1])]
+        used = _append_tag_tokens(text, fitted)
+        text.append(" " * (_PROJECT_COL_WIDTH - used))
+        return
     if not summary.project_prefix and not summary.project_ref_display:
         text.append(_PROJECT_PLACEHOLDER, style=metadata_style)
         text.append(" " * (_PROJECT_COL_WIDTH - len(_PROJECT_PLACEHOLDER)))

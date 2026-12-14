@@ -17,7 +17,8 @@ log = logging.getLogger(__name__)
 def submitted_vcs_prompt_prefix(prompt: str) -> str | None:
     """Return ``#<workflow>:<ref>`` for *prompt*'s leading VCS tag, if any.
 
-    Project tags (``+<project>``) resolve through the tag-aware helper.
+    Project tags (``+<project>``) resolve through the tag-aware helper. When
+    tags sit side by side, this is the first one.
     """
     from sase.project_tags import (
         effective_vcs_workflow_tag_with_catalog,
@@ -37,6 +38,20 @@ def submitted_vcs_prompt_prefix(prompt: str) -> str | None:
     if not workflow_type:
         return None
     return f"#{workflow_type}:{ref}"
+
+
+def _submitted_vcs_prompt_prefixes(prompt: str) -> tuple[str, ...]:
+    """Return the prefix of every project *prompt* leads with, in typed order."""
+    from sase.project_tags import (
+        leading_project_tag_cluster,
+        peek_project_tag_catalog,
+    )
+
+    cluster = leading_project_tag_cluster(prompt, peek_project_tag_catalog())
+    if cluster is not None:
+        return cluster.refs
+    prefix = submitted_vcs_prompt_prefix(prompt)
+    return () if prefix is None else (prefix,)
 
 
 def vcs_workflow_type_from_tag(tag: str) -> str | None:
@@ -82,15 +97,17 @@ def record_submit_time_vcs_replay(prompt: str) -> None:
 
     ``record_vcs_macro_usage`` already drops the implicit ``#git:home``
     default and known non-launchable projects, so this is safe to call for
-    every ACE submit including home-mode and bulk fan-out.
+    every ACE submit including home-mode and bulk fan-out. Tags side by side
+    are all recorded, the first one last so it becomes the current project.
     """
-    prefix = submitted_vcs_prompt_prefix(prompt)
-    if prefix is None:
+    prefixes = _submitted_vcs_prompt_prefixes(prompt)
+    if not prefixes:
         return
     try:
         from sase.history.vcs_macro_mru import record_vcs_macro_usage
 
-        record_vcs_macro_usage(prefix)
+        for prefix in reversed(prefixes):
+            record_vcs_macro_usage(prefix)
     except Exception:
         log.debug("Failed to refresh Space replay target", exc_info=True)
 

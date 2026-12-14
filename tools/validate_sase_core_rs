@@ -487,6 +487,7 @@ REQUIRED_BINDINGS = (
     "project_tag_expand",
     "project_tag_trigger",
     "project_tag_apply_selection",
+    "project_tag_clusters",
     "tool_run_claim",
     "tool_run_live_glance",
     "tool_run_briefs",

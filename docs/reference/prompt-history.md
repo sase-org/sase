@@ -304,16 +304,14 @@ sase prompt edit ph_8f3a9c0d12ab -P "#gh:bob-cli"    # adjust details after re-p
 sase prompt run ph_8f3a9c0d12ab -P "+bob-cli"        # a project tag works as the prefix
 ```
 
-`--prefix` replaces `#` workspace refs that start a line (after optional `%directive`
-tokens). When it finds none, it prepends the new prefix instead. Launched prompts are
-stored with any [project tags](macros/reference-syntax.md#project-tags) already expanded
-to their `#<workflow>:<directory-key>` form, so `--prefix` finds and replaces them. A
-cancelled prompt, or one rejected by tag validation, keeps the `+<project>` tags you
-typed. `--prefix` does not replace those tags; it prepends the new prefix, so the replay
-fails with `Only one workspace target is allowed per launch unit`. For those prompts,
-run `sase prompt edit <id>` without `-P` and change the tag by hand. The prompt-history
-picker in sase's TUI expands tags before it swaps the prefix, so it does not have this
-limitation.
+`--prefix` replaces whatever picks the project: a `#` workspace ref, a
+[project tag](macros/reference-syntax.md#project-tags), several tags side by side
+(`+bob-cli +sase`), or a `%{+bob-cli | +sase}` group that only picks projects. Several
+projects become the one new prefix, so the replay starts one agent. In a `---`
+multi-prompt, every segment that has a target is changed. When the prompt has no target
+at all, `--prefix` adds the new prefix at the start. Project names in code spans and
+fences are text, so they stay. The prompt-history picker in sase's TUI swaps prefixes
+the same way.
 
 This is the shared, drift-free implementation behind the `sase run "#vcs:ref ."`
 compatibility path.
