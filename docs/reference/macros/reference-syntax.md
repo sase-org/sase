@@ -277,7 +277,14 @@ a typed `#gh:sase` would have produced.
 sase run '+sase summarize the open TODOs'
 sase run '%model:opus +bob-cli fix the failing test'
 sase run '%{+sase | +bob-cli} audit the README'   # one agent per project
+sase run '+sase +bob-cli audit the README'          # same agents, in tag order
 ```
+
+Two or more project tags separated only by whitespace at the start of a prompt
+segment form a cluster. The full prompt runs once per project, in tag order. A cluster
+may follow frontmatter and leading `%` directives, and each `---` segment is checked
+independently. At launch, a cluster is rewritten to the equivalent `%{#... | #...}`
+project alternation. Plain tag expansion and prompt history keep the text you typed.
 
 **Syntax.** A tag is `+` followed by a name that starts with an ASCII letter and
 continues with letters, digits, `_`, `.`, or `-`, without ending in `.` or `-`. The `+`
@@ -310,16 +317,26 @@ aborts the whole launch:
 | Unknown, anywhere else                              | Left alone as plain text, so `run chmod +x build.sh` still launches.                                                       |
 
 A tag is anchored when it is the first word on its line, ignoring leading whitespace and
-leading `%directive` tokens (`%m:opus +ssae ...` is anchored). A resolved tag counts as
-a workspace target wherever it appears, not only when anchored.
+leading `%directive` tokens (`%m:opus +ssae ...` is anchored). Every tag in a prompt-start
+cluster is anchored, so a typo in any position stops the whole launch. A resolved tag
+counts as a workspace target wherever it appears, not only when anchored.
 
-Each launch unit may name only one workspace target, and tags and `#` workspace refs
-count together. `+sase +bob-cli do x` and `+sase #git:notes do x` both fail with
-`Only one workspace target is allowed per launch unit, ...`. Each `---` segment of a
-[multi-agent prompt](multi-agent-prompts.md#multi-agent-prompts) and each branch of a `%{a | b}` alternative
-is its own unit, which is why the fan-out example above is valid. A segment containing a
-resolvable tag is treated as already having a workspace reference, so the default
-`#git:home` prefix is not added next to it.
+Each final agent may name one workspace target, except that a prompt-start cluster creates
+one agent for each distinct project. `+sase +bob-cli do x` is a two-project launch;
+`+sase +sase do x` is an error because it names the same project twice. Tags and `#`
+workspace refs count together: `+sase #git:notes do x` is an error. Put one project in
+each branch instead, for example `%{+sase | #git:notes} do x`. A tag later in the prose
+still names an extra target and is an error; use backticks to mention it literally.
+Clusters inside an alternative branch are also an error: put each project in its own
+branch, such as `%{+sase | +bob-cli}`. Each `---` segment of a
+[multi-agent prompt](multi-agent-prompts.md#multi-agent-prompts) is checked independently.
+A segment containing a project tag or cluster is treated as already having a workspace
+reference, so the default `#git:home` prefix is not added next to it.
+
+Clusters must be present in the submitted prompt. If an inline macro expands to
+side-by-side project tags, launch planning stops with an error; put the cluster before
+the macro instead. A cluster cannot be used as a follow-up to an existing agent session,
+because a session continues one agent.
 
 Tags resolve against the launching machine's projects. `sase run`, sase's TUI, and
 agent-requested launches (whose LaunchApproval preview reports tag errors) all validate

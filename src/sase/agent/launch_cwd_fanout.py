@@ -223,6 +223,13 @@ def launch_alt_branch_if_applicable(
 ) -> list[AgentLaunchResult] | None:
     """Launch one agent per ``%{a | b}`` alt-split slot, else ``None``."""
     from sase.macro.directives import plan_prompt_fanout_variants
+    from sase.project_tags import (
+        reject_inline_macro_project_tag_clusters,
+        rewrite_project_tag_clusters_for_launch,
+    )
+
+    query = rewrite_project_tag_clusters_for_launch(query)
+    reject_inline_macro_project_tag_clusters(query, extra_macros=local_macros)
 
     alt_plan = plan_prompt_fanout_variants(query)
     if alt_plan is None and "#" in query:

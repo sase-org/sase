@@ -367,7 +367,8 @@ directives stay before the inherited workspace reference, so a prompt like
 segment and prefixes `+sase` onto follow-ups.
 
 When the call site starts by picking several projects, as in
-`%{+bob-cli | +sase} #three_phase(login)`, the whole swarm runs once in each project. See
+`%{+bob-cli | +sase} #three_phase(login)` or `+bob-cli +sase #three_phase(login)`, the
+whole swarm runs once in each project. See
 [One Complete Run per Project](directive-composition.md#one-complete-run-per-project).
 
 #### Rules and Limitations
@@ -380,6 +381,9 @@ When the call site starts by picking several projects, as in
   segment only; text between references and after the last reference is discarded.
 - Ordinary inline macro references inside a macro swarm body remain inline macro
   references; the agent runner expands them later as normal prompt text.
+- A cluster may start a submitted prompt or a generated macro-swarm segment. An inline
+  macro that expands to side-by-side project tags is rejected; place the project tags at
+  the start of the submitted prompt or directly in the swarm segment.
 - `---` inside fenced code blocks in the macro body is not treated as a separator.
 - Recursive fan-out (a macro swarm body whose own segments reference more macro swarms)
   is bounded by a depth cap and will raise if exceeded.

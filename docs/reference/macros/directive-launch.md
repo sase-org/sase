@@ -23,6 +23,20 @@ is pinned once in `agent_meta.json["bare_wait"]` with how it was resolved and
 is never re-resolved on refresh re-execs; the Agents tab shows the pinned
 target in the row, the Wait lane, the prompt inlay, and the WAITING ON roster.
 
+When a prompt starts with two or more project tags separated only by whitespace,
+it launches one agent per project. A bare `%wait` in the next `---` segment still waits
+for only the final project agent. To wait for all of them, assign a base name and list
+the generated project names:
+
+```text
+%id:audit +bob-cli +sase review the change
+---
+%wait:audit.bob_cli,audit.sase summarize both reviews
+```
+
+A project-tag cluster cannot be sent as a follow-up to an existing agent session. A
+session continues one agent, so choose one project for the follow-up.
+
 Agent-name templates contain exactly one marker: either the bare `@` marker or a keyed
 marker written `{@<id>}` or `{@<id>!}`. The marker is not a wildcard; SASE replaces it
 with the next token from the shared auto-name sequence (`0`, `1`, ..., `9`, `a`, ...,

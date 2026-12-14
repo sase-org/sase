@@ -236,6 +236,12 @@ def _expand_macro_swarms_with_metadata(
     group_counter: Iterator[int],
     qualification_counter: Iterator[int],
 ) -> list[_ExpandedMacroSwarmSegment]:
+    from sase.project_tags import rewrite_project_tag_clusters_for_launch
+
+    segments = [
+        rewrite_project_tag_clusters_for_launch(segment) for segment in segments
+    ]
+
     # Fast path: if no segment contains '#', no macro reference is possible.
     if not any("#" in seg for seg in segments):
         return [

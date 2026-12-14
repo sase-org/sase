@@ -143,6 +143,7 @@ def expand_prompt_for_typed_launch(prompt: str) -> str:
     from sase.agent.macro_swarm import expand_macro_swarms_with_metadata
     from sase.agent.project_axis import split_unit_by_project
     from sase.project_aliases import canonicalize_project_aliases_in_prompt
+    from sase.project_tags import reject_project_tag_clusters_after_macro_expansion
     from sase.macro.directives import has_typed_launch_directive
     from sase.macro.processor import (
         LAUNCH_DEFERRED_MACRO_NAMES,
@@ -163,6 +164,7 @@ def expand_prompt_for_typed_launch(prompt: str) -> str:
                 segment,
                 defer_macro_names=LAUNCH_DEFERRED_MACRO_NAMES,
             )
+        reject_project_tag_clusters_after_macro_expansion(segment)
         # Admission records one agent per unit, and a process runs in one
         # project, so a typed segment becomes one unit per project.
         expanded.extend(

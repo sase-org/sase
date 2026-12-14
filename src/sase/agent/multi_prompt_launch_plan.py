@@ -64,6 +64,16 @@ def plan_segment_fanout(
     """Return one segment's launch plan and whether it is a real fan-out."""
     from sase.core.agent_launch_facade import plan_fake_fanout
     from sase.macro.directives import plan_prompt_fanout_variants
+    from sase.project_tags import (
+        reject_inline_macro_project_tag_clusters,
+        rewrite_project_tag_clusters_for_launch,
+    )
+
+    segment = rewrite_project_tag_clusters_for_launch(segment)
+    reject_inline_macro_project_tag_clusters(
+        segment,
+        extra_macros=segment_local_macros or None,
+    )
 
     fanout_plan = (
         preplanned_fanout_plan

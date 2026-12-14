@@ -25,6 +25,12 @@ def _expand_binding() -> Any:
     return require_rust_binding("project_tag_expand")
 
 
+def _errors_binding() -> Any:
+    from sase.core.rust import require_rust_binding
+
+    return require_rust_binding("project_tag_errors")
+
+
 def _trigger_binding() -> Any:
     from sase.core.rust import require_rust_binding
 
@@ -123,74 +129,6 @@ def scan_project_tags_with_catalog(text: str, catalog: Any) -> list[dict[str, ob
     return [dict(tag) for tag in expansion["tags"]]
 
 
-def _vcs_ref_span_ranges(text: str) -> list[tuple[int, int]]:
-    """Return ``(start, end)`` ranges of VCS workflow refs in *text*."""
-
-    from sase.macro import find_vcs_workflow_tag_span
-
-    ranges: list[tuple[int, int]] = []
-    masked = text
-    while True:
-        span = find_vcs_workflow_tag_span(masked)
-        if span is None:
-            return ranges
-        start, end = span
-        ranges.append((start, end))
-        masked = masked[:start] + (" " * (end - start)) + masked[end:]
-
-
-def _alt_group_spans(text: str) -> list[tuple[int, int, list[str]]]:
-    """Return ``(start, end, branches)`` for each top-level ``%{...}`` group.
-
-    Groups come from the core alternation scan (via
-    :func:`sase.macro.alt_inspect.groups`), so literal zones are excluded,
-    ``{...}`` brace text no longer closes the group early, and branches split
-    at the core-reported top-level separators instead of every ``|``.
-    """
-
-    from sase.macro.alt_inspect import groups as _alt_groups
-
-    return [
-        (group.start, group.end, list(group.branches)) for group in _alt_groups(text)
-    ]
-
-
-def _mask_ranges(text: str, ranges: list[tuple[int, int]]) -> str:
-    """Blank *ranges* in *text* with spaces, preserving offsets."""
-
-    chars = list(text)
-    for start, end in ranges:
-        for offset in range(start, min(end, len(chars))):
-            chars[offset] = " "
-    return "".join(chars)
-
-
-def _unit_ranges(text: str) -> list[tuple[int, int]]:
-    """Return ``(start, end)`` ranges of top-level ``---`` launch units."""
-
-    try:
-        from sase.macro._parsing_vcs_tags import split_frontmatter_block
-        from sase.macro._prompt_segments import split_prompt_segments
-    except ImportError:
-        return [(0, len(text))]
-    try:
-        frontmatter, body = split_frontmatter_block(text)
-        pieces, separators = split_prompt_segments(body)
-    except Exception:  # noqa: BLE001 - validation degrades to whole-text.
-        return [(0, len(text))]
-    base = len(frontmatter)
-    ranges: list[tuple[int, int]] = []
-    cursor = base
-    for position, piece in enumerate(pieces):
-        start = cursor
-        end = start + len(piece)
-        ranges.append((start, end))
-        cursor = end
-        if position < len(separators):
-            cursor += len(separators[position])
-    return ranges
-
-
 def _unknown_tag_message(
     text: str, name: str, start: int, suggestions: list[str], known: list[str]
 ) -> str:
@@ -210,16 +148,14 @@ def _unknown_tag_message(
 def validate_project_tags_for_launch(
     text: str,
     projects_dir: Path | str | None = None,
-    *,
-    _alt_depth: int = 0,
 ) -> None:
     """Validate ``+<project>`` tags in *text* for launch (D3).
 
     Raises :class:`ProjectTagError` with the D3 launch-behavior messages.
     Unknown, unanchored tags are plain text and never raise. Alt fan-out
-    branches (``%{a | b}``) and ``---`` segments are future launch units, so
-    the one-target rule applies within each of them, not across the whole
-    text. Short-circuits when ``"+"`` is not in the text.
+    branches (``%{a | b}``) and ``---`` segments are separate launch units.
+    Prompt-start tag clusters are valid unless they repeat a project or conflict
+    with another workspace target. Short-circuits when ``"+"`` is not in the text.
     """
 
     if "+" not in text:
@@ -227,14 +163,12 @@ def validate_project_tags_for_launch(
     from sase.project_tags.catalog import load_project_tag_catalog
 
     catalog = load_project_tag_catalog(projects_dir)
-    validate_project_tags_with_catalog(text, catalog, _alt_depth=_alt_depth)
+    validate_project_tags_with_catalog(text, catalog)
 
 
 def validate_project_tags_with_catalog(
     text: str,
     catalog: Any,
-    *,
-    _alt_depth: int = 0,
 ) -> None:
     """Validate ``+<project>`` tags in *text* against a catalog (D3).
 
@@ -283,66 +217,24 @@ def validate_project_tags_with_catalog(
                 _unknown_tag_message(text, name, int(tag["start"]), suggestions, known)
             )
 
-    # One-target rule (D3): tags and VCS refs count together within each
-    # future launch unit. Alt groups fan out to separate units, so their
-    # contents are masked here and each branch is validated on its own.
-    # The scan reports depths relative to the scanned text, so recursing into
-    # a branch slice re-roots nesting: a nested group is depth 0 in its slice
-    # and validates per branch at the next level.
-    alt_groups = _alt_group_spans(text)
-    alt_ranges = [(start, end) for start, end, _ in alt_groups]
-    masked = _mask_ranges(text, alt_ranges)
-    try:
-        ref_ranges = _vcs_ref_span_ranges(masked) if "#" in masked else []
-    except (ImportError, ValueError):
-        ref_ranges = []
-    except Exception:  # noqa: BLE001 - validation degrades to tag-only.
-        ref_ranges = []
-    in_alt = {
-        offset
-        for start, end in alt_ranges
-        for offset in range(start, min(end, len(text)))
-    }
+    # Tags in alternate branches are independent launch units. Validate each
+    # branch on its own so an unknown tag at the start of a branch stays
+    # anchored even though it is not at the start of the full prompt.
+    from sase.macro.alt_inspect import groups as alt_groups
 
-    def _in_range(offset: int, start: int, end: int) -> bool:
-        return start <= offset < end
-
-    for unit_start, unit_end in _unit_ranges(masked):
-        unit_targets: list[str] = []
-        for tag in tags:
-            if dict(tag["resolution"]).get("kind") != "resolved":
-                continue
-            start = int(tag["start"])
-            if start in in_alt or not _in_range(start, unit_start, unit_end):
-                continue
-            unit_targets.append(f"`+{tag['name']}`")
-            if len(unit_targets) > 1:
-                raise ProjectTagError(
-                    "Only one workspace target is allowed per launch unit, "
-                    f"found {unit_targets[0]} and {unit_targets[1]}"
-                )
-        for start, end in ref_ranges:
-            if not _in_range(start, unit_start, unit_end):
-                continue
-            ref = masked[start:end]
-            if unit_targets:
-                raise ProjectTagError(
-                    "Only one workspace target is allowed per launch unit, "
-                    f"found {unit_targets[0]} and `{ref}`"
-                )
-            unit_targets.append(f"`{ref}`")
-            if len(unit_targets) > 1:
-                raise ProjectTagError(
-                    "Only one workspace target is allowed per launch unit, "
-                    f"found {unit_targets[0]} and {unit_targets[1]}"
-                )
-
-    for _, _, branches in alt_groups:
-        for branch in branches:
+    for group in alt_groups(text):
+        for branch in group.branches:
             if "+" in branch:
-                validate_project_tags_with_catalog(
-                    branch, catalog, _alt_depth=_alt_depth + 1
-                )
+                validate_project_tags_with_catalog(branch, catalog)
+
+    # Core owns the structural workspace-target rules: valid clusters,
+    # duplicate projects, tags beside refs, and targets inside/outside groups.
+    # The tag-specific checks above keep their established messages.
+    from sase.workspace_provider import get_ref_patterns
+
+    errors = _errors_binding()(text, wire_targets, list(get_ref_patterns()))
+    if errors:
+        raise ProjectTagError(str(errors[0]["message"]))
 
 
 def project_tag_for(key_or_ref: str) -> str:

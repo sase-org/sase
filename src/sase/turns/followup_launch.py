@@ -57,6 +57,14 @@ def _vcs_ref_from_prompt(prompt: str) -> tuple[str, str] | None:
     """
     from sase.workspace_provider import get_embedded_vcs_tag_pattern, get_ref_patterns
 
+    from sase.project_tags import find_project_tag_clusters
+
+    if find_project_tag_clusters(prompt):
+        raise ValueError(
+            "A project tag cluster cannot be sent as a follow-up to an existing "
+            "agent session; a follow-up continues one agent. Choose a single project."
+        )
+
     if "+" in prompt:
         # Resolve project tags first so tag-form prompts recover correctly.
         try:
@@ -227,7 +235,10 @@ def launch_turn_followup(
                 original_workspace_dir, original_workspace_num = resolved_pair
 
     prompt = compose_prompt(initial_degraded_reason)
-    vcs_ref = _resolve_turn_followup_vcs_ref(recorded_vcs_ref, prompt)
+    try:
+        vcs_ref = _resolve_turn_followup_vcs_ref(recorded_vcs_ref, prompt)
+    except ValueError as exc:
+        return record_not_launchable(str(exc), prompt)
     _refuse_latched_followup(latch_guard)
 
     try:

@@ -18,6 +18,10 @@ from sase.project_tags.clusters import (
     find_project_tag_clusters as find_project_tag_clusters,
     leading_project_tag_cluster as leading_project_tag_cluster,
     primary_project_tag_text as primary_project_tag_text,
+    reject_inline_macro_project_tag_clusters as reject_inline_macro_project_tag_clusters,
+    reject_project_tag_clusters_after_macro_expansion as reject_project_tag_clusters_after_macro_expansion,
+    rewrite_project_tag_clusters_for_launch as rewrite_project_tag_clusters_for_launch,
+    rewrite_project_tag_clusters_with_catalog as rewrite_project_tag_clusters_with_catalog,
 )
 from sase.project_tags.tags import (
     ProjectTagError as ProjectTagError,
@@ -66,6 +70,10 @@ __all__ = [
     "peek_project_tag_catalog_signature",
     "primary_project_tag_text",
     "project_tag_for",
+    "reject_inline_macro_project_tag_clusters",
+    "reject_project_tag_clusters_after_macro_expansion",
+    "rewrite_project_tag_clusters_for_launch",
+    "rewrite_project_tag_clusters_with_catalog",
     "scan_project_tags_with_catalog",
     "validate_project_tags_for_launch",
     "validate_project_tags_with_catalog",

@@ -63,6 +63,12 @@ def _clusters_binding() -> Any:
     return require_rust_binding("project_tag_clusters")
 
 
+def _rewrite_binding() -> Any:
+    from sase.core.rust import require_rust_binding
+
+    return require_rust_binding("project_tag_rewrite_clusters")
+
+
 def find_project_tag_clusters(
     text: str,
     catalog: ProjectTagCatalog | None = None,
@@ -88,6 +94,71 @@ def find_project_tag_clusters(
         )
         for record in records
     )
+
+
+def rewrite_project_tag_clusters_with_catalog(text: str, catalog: Any) -> str:
+    """Rewrite launchable clusters using a loaded project catalog."""
+    if "+" not in text:
+        return text
+    rewrite = _rewrite_binding()(text, catalog.wire_targets())
+    return str(rewrite["text"])
+
+
+def rewrite_project_tag_clusters_for_launch(text: str) -> str:
+    """Rewrite resolved prompt-start clusters before launch planning."""
+    if not find_project_tag_clusters(text):
+        return text
+    from sase.project_tags.catalog import ensure_project_tag_catalog
+
+    return rewrite_project_tag_clusters_with_catalog(text, ensure_project_tag_catalog())
+
+
+def reject_inline_macro_project_tag_clusters(
+    text: str,
+    *,
+    extra_macros: dict[str, Any] | None = None,
+) -> None:
+    """Reject clusters introduced by inline macro expansion during planning."""
+    if "#" not in text:
+        return
+    from sase.macro.processor import (
+        LAUNCH_DEFERRED_MACRO_NAMES,
+        process_macro_references,
+        prompt_may_reference_macro,
+    )
+
+    if not prompt_may_reference_macro(text, extra_macros):
+        return
+
+    from sase.macro.read_only import active_read_only_expansion, read_only_expansion
+
+    if active_read_only_expansion() is None:
+        with read_only_expansion():
+            expanded = process_macro_references(
+                text,
+                extra_macros=extra_macros,
+                defer_macro_names=LAUNCH_DEFERRED_MACRO_NAMES,
+                raise_on_error=True,
+            )
+    else:
+        expanded = process_macro_references(
+            text,
+            extra_macros=extra_macros,
+            defer_macro_names=LAUNCH_DEFERRED_MACRO_NAMES,
+            raise_on_error=True,
+        )
+    reject_project_tag_clusters_after_macro_expansion(expanded)
+
+
+def reject_project_tag_clusters_after_macro_expansion(text: str) -> None:
+    """Reject a cluster that remains after launch-time macro expansion."""
+    if find_project_tag_clusters(text):
+        from sase.project_tags.tags import ProjectTagError
+
+        raise ProjectTagError(
+            "An inline macro expands to side-by-side project tags. Put the project "
+            "tags at the start of the submitted prompt instead."
+        )
 
 
 def _member(raw: Any, catalog: ProjectTagCatalog | None) -> ProjectTagClusterMember:
@@ -139,4 +210,8 @@ __all__ = [
     "find_project_tag_clusters",
     "leading_project_tag_cluster",
     "primary_project_tag_text",
+    "reject_inline_macro_project_tag_clusters",
+    "reject_project_tag_clusters_after_macro_expansion",
+    "rewrite_project_tag_clusters_for_launch",
+    "rewrite_project_tag_clusters_with_catalog",
 ]

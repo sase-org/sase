@@ -9,6 +9,7 @@ import pytest
 import sase.project_tags.catalog as tag_catalog_module
 from sase.project_tags import (
     ProjectTagCatalog,
+    ProjectTagError,
     effective_find_vcs_workflow_tag,
     effective_vcs_workflow_tag,
     effective_vcs_workflow_tag_with_catalog,
@@ -16,6 +17,8 @@ from sase.project_tags import (
     find_project_tag_clusters,
     leading_project_tag_cluster,
     primary_project_tag_text,
+    reject_inline_macro_project_tag_clusters,
+    rewrite_project_tag_clusters_for_launch,
 )
 from tests._project_fanout_helpers import patch_fanout_catalog
 
@@ -90,6 +93,65 @@ def test_plain_expansion_keeps_a_cluster_as_typed() -> None:
     assert expand_project_tags(text) == "+bob-cli +sase do x\n---\n#gh:sase do y"
 
 
+def test_launch_rewrite_uses_the_existing_project_alternation() -> None:
+    text = "%auto +bob-cli\n+sase do x"
+    rewritten = rewrite_project_tag_clusters_for_launch(text)
+
+    assert rewritten == "%auto %{#gh:gh_bobs-org__bob-cli | #gh:sase} do x"
+    assert rewrite_project_tag_clusters_for_launch(rewritten) == rewritten
+
+
+def test_fanout_planner_accepts_a_typed_cluster() -> None:
+    from sase.macro.directives import plan_prompt_fanout_variants
+
+    plan = plan_prompt_fanout_variants("+bob-cli +sase do x")
+
+    assert plan is not None
+    assert len(plan.slots) == 2
+    assert all("+bob-cli" not in slot.prompt for slot in plan.slots)
+    assert all("+sase" not in slot.prompt for slot in plan.slots)
+    assert "#gh:gh_bobs-org__bob-cli" in plan.slots[0].prompt
+    assert "#gh:sase" in plan.slots[1].prompt
+
+
+def test_inline_macro_cannot_introduce_a_cluster() -> None:
+    from tests._macro_swarm_helpers import xp
+
+    macro = xp("cluster", "+sase +bob do x")
+    with pytest.raises(ProjectTagError, match="inline macro expands"):
+        reject_inline_macro_project_tag_clusters(
+            "#cluster", extra_macros={"cluster": macro}
+        )
+
+    from sase.agent.multi_prompt_launch_plan import plan_segment_fanout
+
+    with pytest.raises(ProjectTagError, match="inline macro expands"):
+        plan_segment_fanout(
+            "#cluster",
+            segment_local_macros={"cluster": macro},
+            preplanned_fanout_plan=None,
+        )
+
+
+def test_swarm_rewrites_clusters_in_each_project_run() -> None:
+    from sase.agent.macro_swarm import expand_macro_swarms_with_metadata
+    from tests._macro_swarm_helpers import patch_catalog, xp
+
+    swarm = {"crew": xp("crew", "Do A\n---\nDo B")}
+    with patch_catalog(swarm):
+        records = expand_macro_swarms_with_metadata(["+bob-cli +sase #crew"])
+
+    assert [record.prompt for record in records] == [
+        "#gh:gh_bobs-org__bob-cli Do A",
+        "#gh:gh_bobs-org__bob-cli Do B",
+        "#gh:sase Do A",
+        "#gh:sase Do B",
+    ]
+    assert records[0].template_group == records[1].template_group
+    assert records[2].template_group == records[3].template_group
+    assert records[0].template_group != records[2].template_group
+
+
 # --- Primary project ---------------------------------------------------------
 
 
@@ -128,7 +190,8 @@ def test_ref_resolution_uses_the_first_tag() -> None:
     prompt = "+bob-cli +sase do x"
     assert extract_vcs_ref(prompt) == expected
     assert mobile_prompt_vcs_ref(prompt) == expected
-    assert _vcs_ref_from_prompt(prompt) == expected
+    with pytest.raises(ValueError, match="cannot be sent as a follow-up"):
+        _vcs_ref_from_prompt(prompt)
 
 
 def test_launch_toast_names_the_first_project() -> None:

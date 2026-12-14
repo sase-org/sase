@@ -378,7 +378,7 @@ def test_unit_guard_skips_segments_without_tags(
     record_failed.assert_not_called()
 
 
-def test_unit_guard_rejects_two_workspace_targets(
+def test_unit_guard_rejects_unrewritten_cluster(
     monkeypatch: pytest.MonkeyPatch, tag_catalog: ProjectTagCatalog
 ) -> None:
     _patch_tag_catalog(monkeypatch, tag_catalog)
@@ -386,8 +386,22 @@ def test_unit_guard_rejects_two_workspace_targets(
     record_failed, error = _guard(["+sase +bob do x"], submitted="+sase +bob do x")
 
     assert isinstance(error, ProjectTagError)
-    assert "Only one workspace target" in str(error)
+    assert "cluster reached a final launch unit" in str(error)
     record_failed.assert_called_once_with("+sase +bob do x", origin=None)
+
+
+def test_unit_guard_fails_closed_on_cluster_with_cold_catalog(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _fail(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("the lexical cluster guard must not load the catalog")
+
+    monkeypatch.setattr("sase.project_tags.catalog.load_project_tag_catalog", _fail)
+    record_failed, error = _guard(["+sase +bob do x"])
+
+    assert isinstance(error, ProjectTagError)
+    assert "cluster reached a final launch unit" in str(error)
+    record_failed.assert_called_once()
 
 
 def test_unit_guard_rejects_disabled_tag(
@@ -460,7 +474,7 @@ def test_unit_guard_rejects_crowded_alt_branch(
     _, error = _guard(["%{+sase +bob | +sase} audit the README"])
 
     assert isinstance(error, ProjectTagError)
-    assert "Only one workspace target" in str(error)
+    assert "cannot sit side by side inside a branch" in str(error)
 
 
 def test_unit_guard_covers_swarm_expanded_segments(
@@ -495,11 +509,11 @@ def test_unit_guard_covers_swarm_expanded_segments(
             bad_segments = [
                 record.prompt for record in expand_macro_swarms_with_metadata(["#crew"])
             ]
-        with pytest.raises(ProjectTagError, match="Only one workspace target"):
-            guard_project_tags_for_launch_units(
-                expanded_segments=bad_segments,
-                recorder=recorder,
-            )
+        assert bad_segments == ["%{#gh:sase | #git:bob} do A", "+bob do B"]
+        guard_project_tags_for_launch_units(
+            expanded_segments=bad_segments,
+            recorder=recorder,
+        )
 
 
 # --- LaunchApproval preview --------------------------------------------------

@@ -44,7 +44,7 @@ __all__ = [
     "test_validate_disabled_tag_errors",
     "test_validate_segments_are_separate_units",
     "test_validate_tag_plus_ref_errors",
-    "test_validate_two_targets_in_one_unit_errors",
+    "test_validate_prompt_start_cluster_and_later_target_error",
     "test_validate_unknown_anchored_suggests",
     "test_validate_unknown_unanchored_is_plain_text",
 ]
@@ -119,11 +119,12 @@ def test_validate_brace_text_does_not_close_alt_group() -> None:
     validate_project_tags_for_launch("%{+sase {fast} | +bob} audit")
 
 
-def test_validate_two_targets_in_one_unit_errors() -> None:
+def test_validate_prompt_start_cluster_and_later_target_error() -> None:
+    validate_project_tags_for_launch("+sase +bob do x")
     with pytest.raises(
-        ProjectTagError, match="Only one workspace target.*`\\+sase` and `\\+bob`"
+        ProjectTagError, match="Put project tags side by side at the start"
     ):
-        validate_project_tags_for_launch("+sase +bob do x")
+        validate_project_tags_for_launch("+sase port it from +bob")
 
 
 def test_validate_segments_are_separate_units() -> None:
@@ -135,7 +136,7 @@ def test_validate_tag_plus_ref_errors() -> None:
 
     if find_vcs_workflow_tag_span("#git:bob ") is None:
         pytest.skip("git workflow provider is not installed")
-    with pytest.raises(ProjectTagError, match="Only one workspace target"):
+    with pytest.raises(ProjectTagError, match="cannot sit beside a project tag"):
         validate_project_tags_for_launch("+sase #git:bob do x")
 
 

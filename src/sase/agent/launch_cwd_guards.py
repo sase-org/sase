@@ -29,6 +29,7 @@ def guard_project_tags_for_launch_units(
     try:
         from sase.project_tags import (
             ProjectTagError,
+            find_project_tag_clusters,
             validate_project_tags_for_launch,
         )
     except ImportError:
@@ -37,6 +38,11 @@ def guard_project_tags_for_launch_units(
         if "+" not in segment:
             continue
         try:
+            if find_project_tag_clusters(segment):
+                raise ProjectTagError(
+                    "A project tag cluster reached a final launch unit without "
+                    "being rewritten. The launch was stopped."
+                )
             validate_project_tags_for_launch(segment)
         except ProjectTagError:
             recorder.record_failed()

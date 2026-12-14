@@ -34,7 +34,7 @@ __all__ = [
     "test_find_project_tag_trigger_rejects_non_triggers",
     "test_validate_with_catalog_allows_unanchored_unknown",
     "test_validate_with_catalog_rejects_disabled",
-    "test_validate_with_catalog_rejects_two_targets",
+    "test_validate_with_catalog_accepts_cluster_and_rejects_duplicate",
     "test_validate_with_catalog_rejects_unknown_anchored",
 ]
 
@@ -175,8 +175,9 @@ def test_validate_with_catalog_allows_unanchored_unknown(
     validate_project_tags_with_catalog("run chmod +x-dependent fix", tag_catalog)
 
 
-def test_validate_with_catalog_rejects_two_targets(
+def test_validate_with_catalog_accepts_cluster_and_rejects_duplicate(
     tag_catalog: ProjectTagCatalog,
 ) -> None:
-    with pytest.raises(ProjectTagError, match="Only one workspace target"):
-        validate_project_tags_with_catalog("+sase +bob", tag_catalog)
+    validate_project_tags_with_catalog("+sase +bob", tag_catalog)
+    with pytest.raises(ProjectTagError, match="names the same project"):
+        validate_project_tags_with_catalog("+sase +SASE", tag_catalog)

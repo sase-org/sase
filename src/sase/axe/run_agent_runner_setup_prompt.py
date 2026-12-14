@@ -109,6 +109,13 @@ def preprocess_prompt_macros(
         if launch_context.macros is not None:
             process_kwargs["macro_catalog"] = launch_context.macros
     prompt = process_macro_references(prompt, **process_kwargs)
+    from sase.project_tags import (
+        reject_project_tag_clusters_after_macro_expansion,
+        validate_project_tags_for_launch,
+    )
+
+    reject_project_tag_clusters_after_macro_expansion(prompt)
+    validate_project_tags_for_launch(prompt)
     return prompt, vcs_tag, raw_resolved_prompt
 
 

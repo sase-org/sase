@@ -172,6 +172,9 @@ def plan_prompt_fanout_variants(
     extra_macros: dict[str, Macro] | None = None,
 ) -> LaunchFanoutPlanWire | None:
     """Return a launch fan-out plan whose slots carry planned child names."""
+    from sase.project_tags import rewrite_project_tag_clusters_for_launch
+
+    prompt = rewrite_project_tag_clusters_for_launch(prompt)
     plan = _plan_prompt_fanout(prompt, extra_macros=extra_macros)
     if plan is None:
         return None

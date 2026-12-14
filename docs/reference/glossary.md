@@ -507,8 +507,10 @@ A project tag is the `+<project>` word naming the [Sase Project](#sase-project) 
 runs in. It resolves by key, name, or alias, case-insensitively, against unique names,
 then expands to the project's VCS macro ref and shares its backend. It is the default
 spelling; `#gh:`/`#git:` remain for Patches, `owner/repo`, `@agent`, and new projects.
-An anchored tag (first word on its line) must resolve. It renders in the project's
-accent, like the chip.
+Two or more project tags separated only by whitespace at the start of a prompt segment
+form a cluster and run the prompt once per project. A tag directly after an anchored tag
+is anchored too and must resolve. Project tags render in the project's accent, like the
+chip.
 
 ## Prompt Composer {#prompt-composer}
 
