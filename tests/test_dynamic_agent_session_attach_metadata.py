@@ -26,8 +26,8 @@ from sase.plan_chain import (
     PLAN_CHAIN_PARENT_TIMESTAMP_FIELD,
 )
 from tests._dynamic_agent_session_attach_helpers import (
-    _artifact_record,
-    _patch_attach_snapshot,
+    artifact_record,
+    patch_attach_snapshot,
     _write_agent_artifact,
 )
 
@@ -68,10 +68,10 @@ def test_agent_session_attach_metadata_matches_runner_followup_and_tui_agent_ses
     )
     member_dir.mkdir(parents=True)
 
-    _patch_attach_snapshot(
+    patch_attach_snapshot(
         monkeypatch,
         [
-            _artifact_record(
+            artifact_record(
                 name="foo",
                 workflow_name="foo",
                 agent_session="foo",

@@ -30,8 +30,8 @@ from sase.agent.names import (
 )
 from sase.macro._exceptions import DirectiveError
 from tests._dynamic_agent_session_attach_helpers import (
-    _artifact_record,
-    _patch_attach_snapshot,
+    artifact_record,
+    patch_attach_snapshot,
 )
 from tests.test_parallel_agent_session_launch import _launch_with_captured_spawns
 
@@ -92,10 +92,10 @@ class TestAgentSessionAttachGeneratedNames:
     def test_attaching_to_a_session_member_parent_uses_the_session_base(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        _patch_attach_snapshot(
+        patch_attach_snapshot(
             monkeypatch,
             [
-                _artifact_record(
+                artifact_record(
                     name="foo--code",
                     agent_session="foo",
                     role_suffix="--code",
@@ -114,10 +114,10 @@ class TestAgentSessionAttachGeneratedNames:
     def test_attaching_to_a_clan_member_parent_stays_terminal(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        _patch_attach_snapshot(
+        patch_attach_snapshot(
             monkeypatch,
             [
-                _artifact_record(
+                artifact_record(
                     name="research.worker",
                     agent_clan="research",
                     agent_clan_generation="20260701010000",
@@ -137,9 +137,9 @@ class TestAgentSessionAttachGeneratedNames:
     def test_legacy_parent_fails_with_an_actionable_error(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        _patch_attach_snapshot(
+        patch_attach_snapshot(
             monkeypatch,
-            [_artifact_record(name="fi--code.f0", agent_session="fi--code.f0")],
+            [artifact_record(name="fi--code.f0", agent_session="fi--code.f0")],
         )
 
         with pytest.raises(AgentSessionAttachError) as exc_info:

@@ -9,7 +9,7 @@ import pytest
 from sase.agent.agent_session_attach import AgentSessionAttachSibling
 
 
-def _artifact_record(
+def artifact_record(
     *,
     name: str = "foo",
     timestamp: str = "20260701010101",
@@ -70,7 +70,7 @@ def _artifact_record(
     )
 
 
-def _patch_attach_snapshot(
+def patch_attach_snapshot(
     monkeypatch: pytest.MonkeyPatch,
     records: list[SimpleNamespace],
     *,
@@ -90,7 +90,7 @@ def _patch_attach_snapshot(
     )
 
 
-def _in_batch_sibling(
+def in_batch_sibling(
     *,
     name: str = "foo",
     agent_session_base_name: str = "foo",
