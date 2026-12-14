@@ -290,7 +290,8 @@ project alternation. Plain tag expansion and prompt history keep the text you ty
 continues with letters, digits, `_`, `.`, or `-`, without ending in `.` or `-`. The `+`
 must sit at the start of the text or directly after whitespace, `{`, or `|`. The name
 must be followed by whitespace, `|`, `}`, or the end of the text. So `C++`, `a+b`,
-`(+sase)`, and `+sase,` are ordinary text. Tags inside fenced code, inline code,
+`(+sase)`, and `+sase,` are ordinary text. Each branch of an alternation is read on its
+own, without its name, so `%{old=+sase|new=+bob-cli}` holds two tags. Tags inside fenced code, inline code,
 disabled macro regions, and the leading YAML frontmatter block are ignored.
 
 **Resolution.** A tag name matches a project's `PROJECT_NAME`, its directory key, or any
@@ -331,12 +332,17 @@ Clusters inside an alternative branch are also an error: put each project in its
 branch, such as `%{+sase | +bob-cli}`. Each `---` segment of a
 [multi-agent prompt](multi-agent-prompts.md#multi-agent-prompts) is checked independently.
 A segment containing a project tag or cluster is treated as already having a workspace
-reference, so the default `#git:home` prefix is not added next to it.
+reference, so the default `#git:home` prefix is not added next to it. If only some
+branches of a group name a project, the agents of the others run in `home`.
 
-Clusters must be present in the submitted prompt. If an inline macro expands to
-side-by-side project tags, launch planning stops with an error; put the cluster before
-the macro instead. A cluster cannot be used as a follow-up to an existing agent session,
-because a session continues one agent.
+An inline macro cannot pick the project, whether it holds one tag or several. A macro
+that expands to `+sase fix it` or `%{+sase | +bob-cli} fix it` stops the launch with an
+error that names the tags; put them at the start of the submitted prompt instead. Text
+that only mentions a tag is fine: prose such as `do it like +bob-cli does`, or a diff
+with a `+import` line, reaches the agent unchanged.
+
+A cluster cannot be used with `%id(..., session=...)`, as a follow-up to an existing
+agent session, or in `sase pipe`, because a session continues one agent.
 
 Tags resolve against the launching machine's projects. `sase run`, sase's TUI, and
 agent-requested launches (whose LaunchApproval preview reports tag errors) all validate

@@ -183,7 +183,9 @@ def _name_copies(
     )
 
     return [
-        copy if suffix is None else append_explicit_name_suffix(copy, suffix)
+        copy
+        if suffix is None
+        else append_explicit_name_suffix(copy, suffix, project_count=len(copies))
         for copy, suffix in zip(copies, project_slot_suffixes(list(slots)), strict=True)
     ]
 

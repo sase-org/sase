@@ -71,7 +71,7 @@ def _border(bar: PromptInputBar) -> str:
         ),
         ("%{a | b} +sase do x", "2 agents", "", ["+sase"]),
         ('%proc("make", cwd=/tmp)', "1 proc", "", []),
-        ('do x\n---\n%proc("make", cwd=/tmp)', "1 agent and 1 proc", "", []),
+        ('do x\n---\n%proc("make", cwd=/tmp)', "1 agent and 1 proc", "", ["+home"]),
     ],
 )
 def test_several_agents_are_totaled_and_explained(

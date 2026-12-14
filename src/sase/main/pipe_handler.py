@@ -220,7 +220,8 @@ def handle_pipe_command(
     """Hand this agent's turn to the next agent-session member.
 
     1. Guard: only inside a sase agent, and only one hand-off per turn
-    2. Reject an empty prompt, a reserved ``--name``, or a chain past the bound
+    2. Reject an empty prompt, side-by-side project tags, a reserved ``--name``,
+       or a chain past the bound
     3. Print the summary
     4. Reserve the handoff slot and stage the pipe handoff before returning
        successfully.
@@ -280,6 +281,13 @@ def _handle_pipe_after_guard(
     """Validate, stage, and print after the one-handoff reservation."""
     if not prompt.strip():
         _fail("prompt must not be empty")
+    from sase.project_tags import find_project_tag_clusters
+
+    if find_project_tag_clusters(prompt):
+        _fail(
+            "side-by-side project tags cannot be piped; the next session member is "
+            "one agent. Choose a single project."
+        )
 
     name_token: str | None = None
     if name is not None and name.strip():

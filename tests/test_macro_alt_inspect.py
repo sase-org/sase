@@ -282,6 +282,37 @@ def test_groups_returns_top_level_brace_groups_with_branches() -> None:
     assert group.branches == ("bar ", " baz")
 
 
+def test_branch_values_drop_names_and_outer_spaces() -> None:
+    text = "é %{old=+bob-cli | x = a=b |+sase} %alt(new= c , d)"
+    brace, paren = alt_inspect.alternations(text)
+
+    assert [(value.name, value.text) for value in brace.values] == [
+        ("old", "+bob-cli"),
+        ("x", "a=b"),
+        (None, "+sase"),
+    ]
+    assert [(value.name, value.text) for value in paren.values] == [
+        ("new", "c"),
+        (None, "d"),
+    ]
+    for value in (*brace.values, *paren.values):
+        assert text.startswith(value.text, value.start)
+
+
+def test_branch_texts_reaches_nested_branches() -> None:
+    text = "go %{fix %{a=x | y} | z} %(b, `%{c | d}`) `%{e | f}`"
+
+    assert alt_inspect.branch_texts(text) == (
+        "fix %{a=x | y}",
+        "x",
+        "y",
+        "z",
+        "b",
+        "`%{c | d}`",
+    )
+    assert alt_inspect.branch_texts("no branches") == ()
+
+
 def test_groups_opener_after_literal_brace() -> None:
     (group,) = alt_inspect.groups("{%{a | b}")
 

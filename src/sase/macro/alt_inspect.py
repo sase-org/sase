@@ -46,8 +46,9 @@ class AltGroup:
     ``start``/``end`` are character offsets covering the whole group
     (``end`` is exclusive, just past the closing delimiter). ``branches``
     holds the raw branch texts split at the core-reported top-level
-    separators, and ``branch_names`` the authored ``name=`` prefixes. ``brace``
-    is true for ``%{...}`` and false for ``%(...)`` / ``%alt(...)``.
+    separators, and ``branch_names`` the authored ``name=`` prefixes.
+    ``values`` is what each branch puts into its agent's prompt. ``brace`` is
+    true for ``%{...}`` and false for ``%(...)`` / ``%alt(...)``.
     """
 
     start: int
@@ -55,6 +56,16 @@ class AltGroup:
     branches: tuple[str, ...]
     branch_names: frozenset[str] = frozenset()
     brace: bool = True
+    values: tuple[_AltValue, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class _AltValue:
+    """One branch without its ``name=`` prefix and surrounding spaces."""
+
+    start: int
+    text: str
+    name: str | None = None
 
 
 def _get_alternation_scan_binding() -> Any:
@@ -120,25 +131,53 @@ def alternations(text: str) -> tuple[AltGroup, ...]:
         close = record["close"]
         if close is None:
             continue
-        opener_end = int(record["opener_end"])
-        previous = opener_end
+        names = [(int(start), int(end)) for start, end in record["branch_names"]]
         branches: list[str] = []
-        for separator in record["separators"]:
-            branches.append(text[previous : int(separator)])
-            previous = int(separator) + 1
-        branches.append(text[previous : int(close)])
+        values: list[_AltValue] = []
+        start = int(record["opener_end"])
+        for end in (*map(int, record["separators"]), int(close)):
+            branches.append(text[start:end])
+            values.append(_branch_value(text, start, end, names))
+            start = end + 1
         found.append(
             AltGroup(
                 start=int(record["marker_start"]),
                 end=int(close) + 1,
                 branches=tuple(branches),
-                branch_names=frozenset(
-                    text[int(start) : int(end)] for start, end in record["branch_names"]
-                ),
+                branch_names=frozenset(text[start:end] for start, end in names),
                 brace=record["form"] == "brace",
+                values=tuple(values),
             )
         )
     return tuple(found)
+
+
+def _branch_value(
+    text: str, start: int, end: int, names: list[tuple[int, int]]
+) -> _AltValue:
+    name = next((span for span in names if start <= span[0] and span[1] <= end), None)
+    if name is not None:
+        start = text.index("=", name[1], end) + 1
+    raw = text[start:end]
+    return _AltValue(
+        start=start + len(raw) - len(raw.lstrip()),
+        text=raw.strip(),
+        name=None if name is None else text[name[0] : name[1]],
+    )
+
+
+def branch_texts(text: str) -> tuple[str, ...]:
+    """Return the value of every branch in *text*, nested ones included.
+
+    A branch starts its own agent, so a scan for text that must begin a prompt
+    or follow a space has to read each one on its own.
+    """
+    return tuple(
+        found
+        for group in alternations(text)
+        for value in group.values
+        for found in (value.text, *branch_texts(value.text))
+    )
 
 
 def _record_spans(record: dict[str, Any]) -> list[AltSpan]:

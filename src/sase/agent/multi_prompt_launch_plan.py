@@ -161,19 +161,20 @@ def prepare_clan_launches(
         LAUNCH_DEFERRED_MACRO_NAMES,
         process_macro_references,
     )
+    from sase.project_tags import reject_project_tag_clusters_after_macro_expansion
 
     effective_segments: list[str] = []
     for segment in segments:
-        segment_macros = local_macros_for_segment(segment, local_macros)
-        effective_segments.append(
-            process_macro_references(
+        if "#" in segment:
+            segment = process_macro_references(
                 segment,
-                extra_macros=segment_macros or None,
+                extra_macros=local_macros_for_segment(segment, local_macros) or None,
                 defer_macro_names=LAUNCH_DEFERRED_MACRO_NAMES,
             )
-            if "#" in segment
-            else segment
-        )
+            # Each segment is checked again when it is planned, but by then the
+            # agents of the segments before it are running.
+            reject_project_tag_clusters_after_macro_expansion(segment)
+        effective_segments.append(segment)
     directives: list[StaticClanDirective | None] = [
         extract_static_clan_directive(segment) for segment in effective_segments
     ]

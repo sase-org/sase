@@ -244,6 +244,10 @@ def test_prefix_replaces_the_whole_target(prompt: str, expected: str) -> None:
         ("%{+sase | +bob-cli} do x", "+home do x"),
         ("%{#gh:sase | #gh:bob-cli} do x", "+home do x"),
         ("+sase %{+bob-cli | +home} do x", "+home do x"),
+        ("%{old=+sase | new=+bob-cli} do x", "+home do x"),
+        ("%{+sase|+bob-cli} do x", "+home do x"),
+        ("%alt(+sase, +bob-cli) do x", "+home do x"),
+        ("%{a=+sase fix | b= test} x", "%{a=+home fix | b= test} x"),
         (
             "%{%m:opus +sase | %m:sonnet +bob-cli} do x",
             "%{%m:opus +home | %m:sonnet +home} do x",
@@ -323,6 +327,29 @@ def test_default_and_inherited_refs_never_precede_a_cluster(prompt: str) -> None
     """Behind a ref the tags would no longer open the prompt, so launch guards
     would read them as plain text.
     """
+    from sase.agent._macro_swarm_parsing import prepend_inherited_vcs_ref
+    from sase.macro import normalize_default_vcs_workflow
+    from sase.macro._parsing import inherit_vcs_workflow_tag
+
+    assert normalize_default_vcs_workflow(prompt) == prompt
+    assert inherit_vcs_workflow_tag(prompt, "#gh:widgets") == prompt
+    assert prepend_inherited_vcs_ref([prompt], "#gh:widgets") == [prompt]
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "%{+bob-cli|+sase} do x",
+        "%{old=+bob-cli | new=+sase} do x",
+        "%{old=#gh:my_pr | new=b} do x",
+        "%{#gh:my_pr|b} do x",
+        "%alt(+bob-cli, +sase) do x",
+        "%{go %{a=+bob-cli | b} | c} do x",
+    ],
+)
+def test_default_and_inherited_refs_never_join_a_target_in_a_branch(
+    prompt: str,
+) -> None:
     from sase.agent._macro_swarm_parsing import prepend_inherited_vcs_ref
     from sase.macro import normalize_default_vcs_workflow
     from sase.macro._parsing import inherit_vcs_workflow_tag

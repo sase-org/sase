@@ -111,18 +111,27 @@ def _prompt_segment_has_vcs_workflow_ref(segment: str) -> bool:
 
     A resolvable ``+<project>`` tag and any tag cluster count as workspace
     refs, so the default ``#git:home`` prefix is never injected next to a tag
-    (D4).
+    (D4). A ref in one ``%{...}`` branch counts too: the branches that name none
+    get theirs once they are agents of their own.
     """
-    from sase.workspace_provider import get_ref_patterns
-
     if "#" in segment:
-        normalized = normalize_vcs_underscore_refs(segment)
-        if any(
-            pattern.search(normalized) is not None
-            for pattern in get_ref_patterns().values()
-        ):
+        from .alt_inspect import branch_texts
+
+        if any(_has_vcs_ref(text) for text in (segment, *branch_texts(segment))):
             return True
     return segment_has_project_tag_target(segment)
+
+
+def _has_vcs_ref(text: str) -> bool:
+    if "#" not in text:
+        return False
+    from sase.workspace_provider import get_ref_patterns
+
+    normalized = normalize_vcs_underscore_refs(text)
+    return any(
+        pattern.search(normalized) is not None
+        for pattern in get_ref_patterns().values()
+    )
 
 
 def normalize_default_vcs_workflow_segment(

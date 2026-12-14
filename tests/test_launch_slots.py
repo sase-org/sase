@@ -3,109 +3,43 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
 from sase.agent.launch_slots import LaunchSlotPlan, plan_launch_slots
-from sase.agent.launch_types import AgentLaunchResult
-from sase.agent.multi_prompt_vcs import SegmentVcsContext
 from sase.macro._exceptions import DirectiveError
 from sase.macro.models import InputArg, InputType, Macro
 from sase.project_tags import ProjectTagError
-from tests._macro_swarm_helpers import patch_catalog, xp
-from tests._multi_prompt_launcher_launch_helpers import spawn_result_with_planned_name
-from tests._project_fanout_helpers import patch_fanout_catalog
+from tests._macro_swarm_helpers import xp
+from tests._stubbed_launch_helpers import (
+    isolate_launch_home,
+    macro_catalog,
+    stubbed_launch,
+)
 
 BOB = "#gh:gh_bobs-org__bob-cli"
 SASE = "#gh:sase"
 
-_CREW = xp(
-    "crew",
-    "%id:{@c}.plan Plan {{ task }}\n---\n%wait:{@c}.plan Build {{ task }}",
-    inputs=[InputArg(name="task", type=InputType.TEXT)],
-)
-_MODELS = xp("models", "%{%m:opus | %m:sonnet} review it")
-
 
 @pytest.fixture(autouse=True)
 def _home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from sase.agent.names import reset_name_registry_caches_for_tests
-
-    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
-    monkeypatch.setenv("SASE_PROMPT_AUTHORSHIP", "human")
-    monkeypatch.delenv("SASE_AGENT", raising=False)
-    monkeypatch.chdir(tmp_path)
-    reset_name_registry_caches_for_tests()
-    patch_fanout_catalog(monkeypatch)
-
-
-@contextmanager
-def _catalog(*macros: Macro) -> Iterator[None]:
-    """Serve *macros* to swarm expansion and to ordinary expansion."""
-    catalog = {macro.name: macro for macro in (_CREW, _MODELS, *macros)}
-    with (
-        patch_catalog(catalog),
-        patch("sase.macro.processor.get_all_macros", return_value=catalog),
-    ):
-        yield
+    isolate_launch_home(monkeypatch, tmp_path)
 
 
 def _plan(prompt: str, *macros: Macro) -> LaunchSlotPlan:
-    with _catalog(*macros):
+    with macro_catalog(*macros):
         return plan_launch_slots(prompt)
 
 
 # --- Matching the launcher -----------------------------------------------------
 
 
-def _home_context(*, prompt: str, **_kwargs: object) -> SegmentVcsContext:
-    """Launch every agent from home, so no test clones or claims a project."""
-    return SegmentVcsContext(
-        cl_name="home",
-        project_file="/tmp/home.sase",
-        project_name="home",
-        is_home_mode=True,
-        vcs_ref=None,
-        history_sort_key="home",
-        update_target="",
-    )
-
-
 @pytest.fixture
 def launched() -> Iterator[list[str]]:
-    """Run real launches up to the spawn, recording each agent's prompt."""
-    prompts: list[str] = []
-
-    def _spawn(**kwargs: object) -> AgentLaunchResult:
-        prompts.append(str(kwargs["prompt"]))
-        return spawn_result_with_planned_name(**kwargs)
-
-    execution = "sase.agent.multi_prompt_launch_execution"
-    with (
-        patch("sase.agent.launcher.spawn_agent_subprocess", side_effect=_spawn),
-        patch(f"{execution}.resolve_segment_vcs_context", _home_context),
-        patch("sase.agent.launch_cwd_single.launch_single_agent", _launch_one),
-        patch("sase.agent.launch_cwd_agents.launch_single_agent", _launch_one),
-        patch(
-            "sase.agent.launch_projects.extract_known_project_vcs_launch_ref",
-            return_value=None,
-        ),
-        patch("sase.history.prompt.add_or_update_prompt"),
-        patch(
-            "sase.main.utils.ensure_project_file_and_get_workspace_num",
-            return_value=(None, None, None),
-        ),
-    ):
+    with stubbed_launch() as prompts:
         yield prompts
-
-
-def _launch_one(query: str, **_kwargs: object) -> list[AgentLaunchResult]:
-    from sase.agent import launcher
-
-    return [launcher.spawn_agent_subprocess(prompt=query)]
 
 
 @pytest.mark.parametrize(
@@ -113,6 +47,19 @@ def _launch_one(query: str, **_kwargs: object) -> list[AgentLaunchResult]:
     [
         ("+sase do x", 1),
         ("%{+bob-cli | +sase} do x", 2),
+        ("+bob-cli +sase do x", 2),
+        ("%auto +bob-cli +sase #pr:foo do x", 2),
+        ("%m:%{opus | sonnet} +bob-cli +sase do x", 4),
+        ("+bob-cli +sase #crew: foo", 4),
+        ("%r:3 +bob-cli +sase do x", 6),
+        ("%id:audit %r:2 +bob-cli +sase %{a | b} do x", 8),
+        ("+bob-cli +sase do x\n---\n+home do y", 3),
+        ("+home do y\n---\n+bob-cli +sase do x\n---\ndo z", 4),
+        ("+sase do it like `+bob-cli` does", 1),
+        ("%{old=+bob-cli | new=+sase} do x", 2),
+        ("%{+bob-cli|+sase} do x", 2),
+        ("%alt(+bob-cli, +sase) do x", 2),
+        ("%{+bob-cli | nothing} do x", 2),
         ("%auto %{+bob-cli | +sase} do x", 2),
         ("%m:%{opus | sonnet} %{+bob-cli | +sase} do x", 4),
         ("%{+bob-cli | +sase} #crew: foo", 4),
@@ -134,7 +81,7 @@ def test_count_is_the_number_of_agents_launched(
 
     plan = _plan(prompt)
     assert plan.exact
-    with _catalog():
+    with macro_catalog():
         results = launch_agents_from_cwd(prompt, origin="generated")
 
     assert plan.agent_count == len(launched) == len(results) == count
@@ -189,6 +136,25 @@ def test_a_patch_is_labeled_by_its_ref() -> None:
 
 def test_prompts_without_a_target_start_in_home() -> None:
     assert _plan("do x").workspaces == ("+home",)
+
+
+def test_a_plain_tag_in_a_swarm_body_labels_its_agent() -> None:
+    crew = xp("pair", "Plan it\n---\n+bob-cli Build it")
+    plan = _plan("+sase #pair", crew)
+
+    assert plan.slots[1].prompt == "+bob-cli Build it"
+    assert [(s.workspace_label, s.workspace_ref) for s in plan.slots] == [
+        ("+sase", SASE),
+        ("+bob-cli", BOB),
+    ]
+
+
+def test_a_typed_unit_without_a_target_starts_in_home() -> None:
+    condition = "%if::\n```bash\ntrue\n```\n"
+    plan = _plan(f'{condition}do x\n---\n%proc("sleep 1", cwd=/tmp)')
+
+    # A process runs where its ``cwd`` says, so it has no project to show.
+    assert [slot.workspace_label for slot in plan.slots] == ["+home", None]
 
 
 def test_fanout_plan_numbers_slots_across_segments() -> None:

@@ -295,12 +295,14 @@ def _segment_has_vcs_ref(segment: str) -> bool:
 
     from sase.workspace_provider import get_ref_patterns
 
-    protected = _protected_prompt_for_ref_detection(segment)
-    normalized = normalize_vcs_underscore_refs(protected)
-    for pattern in get_ref_patterns().values():
-        if pattern.search(normalized) is not None:
+    patterns = get_ref_patterns().values()
+    for text in (segment, *alt_inspect.branch_texts(segment)):
+        protected = _protected_prompt_for_ref_detection(text)
+        normalized = normalize_vcs_underscore_refs(protected)
+        if any(pattern.search(normalized) is not None for pattern in patterns):
             return True
 
+    protected = _protected_prompt_for_ref_detection(segment)
     return extract_known_project_vcs_ref(protected) is not None
 
 

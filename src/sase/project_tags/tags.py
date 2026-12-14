@@ -179,6 +179,21 @@ def validate_project_tags_for_launch(
     validate_project_tags_with_catalog(text, catalog)
 
 
+def check_submitted_project_tags(text: str) -> None:
+    """Raise for a tag problem in a prompt as submitted, before it is planned.
+
+    The same check as :func:`validate_project_tags_for_launch`, except that a
+    catalog that cannot load passes. The unit guard still stops a cluster then.
+    """
+
+    try:
+        validate_project_tags_for_launch(text)
+    except ProjectTagError:
+        raise
+    except Exception:  # noqa: BLE001 - a cold catalog fails open at launch too.
+        return
+
+
 def validate_project_tags_with_catalog(
     text: str,
     catalog: Any,
@@ -233,21 +248,62 @@ def validate_project_tags_with_catalog(
     # Tags in alternate branches are independent launch units. Validate each
     # branch on its own so an unknown tag at the start of a branch stays
     # anchored even though it is not at the start of the full prompt.
-    from sase.macro.alt_inspect import groups as alt_groups
+    from sase.macro.alt_inspect import alternations
 
-    for group in alt_groups(text):
-        for branch in group.branches:
-            if "+" in branch:
-                validate_project_tags_with_catalog(branch, catalog)
+    for group in alternations(text):
+        for value in group.values:
+            if "+" in value.text:
+                validate_project_tags_with_catalog(value.text, catalog)
 
     # Core owns the structural workspace-target rules: valid clusters,
     # duplicate projects, tags beside refs, and targets inside/outside groups.
     # The tag-specific checks above keep their established messages.
-    from sase.workspace_provider import get_ref_patterns
-
-    errors = _errors_binding()(text, wire_targets, list(get_ref_patterns()))
+    errors = workspace_target_errors(spell_out_tag_branches(text), catalog)
     if errors:
         raise ProjectTagError(str(errors[0]["message"]))
+
+
+def workspace_target_errors(text: str, catalog: Any) -> list[dict[str, object]]:
+    """Return core's ``{code, start, end, message}`` for each target problem.
+
+    Pass text through :func:`spell_out_tag_branches` first, or core misses the
+    tags in named and parenthesized branches.
+    """
+
+    if "+" not in text:
+        return []
+    from sase.workspace_provider import get_ref_patterns
+
+    errors = _errors_binding()(text, catalog.wire_targets(), list(get_ref_patterns()))
+    return [dict(error) for error in errors]
+
+
+def spell_out_tag_branches(text: str) -> str:
+    """Write each alternation that holds a ``+`` as ``%{old= a | new= b}``.
+
+    Core finds a tag at the start of the text or after whitespace, ``{``, or
+    ``|``. ``%{old=+bob-cli | new=+sase}`` and ``%alt(+bob-cli, +sase)`` launch
+    in those projects too, so their tags need a space in front to be seen. Use
+    the result for checks only, never to launch or store.
+    """
+
+    if "+" not in text:
+        return text
+    from sase.macro.alt_inspect import alternations
+
+    pieces: list[str] = []
+    pos = 0
+    for group in alternations(text):
+        if "+" not in text[group.start : group.end]:
+            continue
+        branches = (
+            ("" if value.name is None else f"{value.name}= ")
+            + spell_out_tag_branches(value.text)
+            for value in group.values
+        )
+        pieces += text[pos : group.start], f"%{{{' | '.join(branches)}}}"
+        pos = group.end
+    return "".join((*pieces, text[pos:]))
 
 
 def project_tag_for(key_or_ref: str) -> str:
@@ -465,6 +521,7 @@ __all__ = [
     "ProjectTagError",
     "ProjectTagSelection",
     "apply_project_tag_selection",
+    "check_submitted_project_tags",
     "effective_find_vcs_workflow_tag",
     "effective_find_vcs_workflow_tag_with_catalog",
     "effective_vcs_workflow_tag",
@@ -477,6 +534,8 @@ __all__ = [
     "known_project_tag_for",
     "project_tag_for",
     "scan_project_tags_with_catalog",
+    "spell_out_tag_branches",
     "validate_project_tags_for_launch",
     "validate_project_tags_with_catalog",
+    "workspace_target_errors",
 ]

@@ -143,7 +143,10 @@ def expand_prompt_for_typed_launch(prompt: str) -> str:
     from sase.agent.macro_swarm import expand_macro_swarms_with_metadata
     from sase.agent.project_axis import split_unit_by_project
     from sase.project_aliases import canonicalize_project_aliases_in_prompt
-    from sase.project_tags import reject_project_tag_clusters_after_macro_expansion
+    from sase.project_tags import (
+        check_submitted_project_tags,
+        reject_project_tag_clusters_after_macro_expansion,
+    )
     from sase.macro.directives import has_typed_launch_directive
     from sase.macro.processor import (
         LAUNCH_DEFERRED_MACRO_NAMES,
@@ -151,6 +154,7 @@ def expand_prompt_for_typed_launch(prompt: str) -> str:
         prompt_may_reference_macro,
     )
 
+    check_submitted_project_tags(prompt)
     submitted = canonicalize_project_aliases_in_prompt(prompt)
     multi = parse_multi_prompt(submitted)
     expanded_records = expand_macro_swarms_with_metadata(

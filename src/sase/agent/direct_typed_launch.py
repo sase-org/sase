@@ -186,11 +186,12 @@ def dispatch_direct_typed_launch(
     from sase.agent.launch_submission import capture_launch_submitted_at
     from sase.core.agent_launch_facade import sanitize_condition_inputs
     from sase.macro.directives import DirectiveError, has_typed_launch_directive
+    from sase.project_tags import ProjectTagError
 
     launch_submitted_at = capture_launch_submitted_at()
     try:
         expanded_prompt = expand_prompt_for_typed_launch(prompt)
-    except DirectiveError as exc:
+    except (DirectiveError, ProjectTagError) as exc:
         raise LaunchRequestError("invalid_request", "prompt", str(exc)) from exc
     if not has_typed_launch_directive(expanded_prompt):
         return None

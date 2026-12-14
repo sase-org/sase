@@ -100,6 +100,23 @@ def test_pipe_rejects_empty_or_whitespace_prompt(
     assert not (tmp_path / PIPE_PENDING_MARKER).exists()
 
 
+@pytest.mark.parametrize("prompt", ["+bob-cli +sase do x", "%auto +a\n+b do x"])
+def test_pipe_rejects_side_by_side_project_tags(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    prompt: str,
+) -> None:
+    _write_meta(tmp_path)
+
+    assert _run_pipe(monkeypatch, tmp_path, prompt) == 1
+    err = " ".join(capsys.readouterr().err.split())
+    assert "side-by-side project tags cannot be piped" in err
+    assert "Choose a single project" in err
+    assert not (tmp_path / STAGED_HANDOFF_FILENAME).exists()
+    assert not (tmp_path / STAGING_RESERVATION_FILENAME).exists()
+
+
 @pytest.mark.parametrize("token", ["plan", "code", "epic", "commit", "mon", "esc"])
 def test_pipe_rejects_reserved_name_tokens(
     tmp_path: Path,

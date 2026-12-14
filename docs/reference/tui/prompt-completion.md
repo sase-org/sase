@@ -375,9 +375,9 @@ for the next `+`, and undoes in one step. The composer's border then shows
 [how many agents](prompt-input.md#agent-count) will start.
 
 - Adding a row with a `✓` only removes what you typed and says it is already included.
-- Some things cannot sit side by side: a `[PR]` row, a prompt that names a `#gh:` ref, or
-  a `%m(opus, small=haiku)` with named arguments. Then nothing changes, the menu stays
-  open, and a notice gives the reason.
+- Some things cannot sit side by side: a `[PR]` row and a project, a tag and a `#gh:`
+  ref, or a model and a `%m(opus, small=haiku)` with named arguments. Then nothing
+  changes, the menu stays open, and a notice gives the reason.
 - Inside a `%{…}` branch, both keys complete the row in place.
 
 To use another key, set `ace.keymaps.prompt_completion.add`. Outside these menus, `Alt+F`

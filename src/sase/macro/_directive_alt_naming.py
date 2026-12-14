@@ -12,6 +12,7 @@ from ._disabled_regions import (
     protect_disabled_regions,
     unprotect_disabled_regions,
 )
+from ._exceptions import DirectiveError
 from ._fenced_blocks import protect_fenced_blocks, unprotect_fenced_blocks
 from ._parsing import find_matching_paren_for_args, parse_args
 from .effort import split_model_effort
@@ -149,12 +150,13 @@ def _extract_and_strip_name_directive(
     return stripped, raw_value, not raw_value, named_args
 
 
-def append_explicit_name_suffix(prompt: str, suffix: str) -> str:
+def append_explicit_name_suffix(prompt: str, suffix: str, *, project_count: int) -> str:
     """Rename every explicitly named ``%id`` in *prompt* to ``<name>.<suffix>``.
 
     Each directive is rewritten where it stands and keeps its keyword
     arguments. A bare or keyword-only ``%id`` stays as typed: the agent names
-    itself.
+    itself. *prompt* is the copy for one of *project_count* projects, so a
+    ``session=`` in it raises.
     """
     if "%" not in prompt:
         return prompt
@@ -180,6 +182,7 @@ def append_explicit_name_suffix(prompt: str, suffix: str) -> str:
             args = [(match.group(3) or "").strip("`")]
         if not args or not args[0]:
             continue
+        _reject_session_fanout(named_args, f"agents in {project_count} projects")
         directive = _id_directive([f"{args[0]}.{suffix}", *args[1:]], named_args)
         replacements.append((match.start(), end, directive))
 
@@ -187,6 +190,17 @@ def append_explicit_name_suffix(prompt: str, suffix: str) -> str:
         protected = protected[:start] + directive + protected[end:]
     protected = unprotect_disabled_regions(protected, disabled)
     return unprotect_fenced_blocks(protected, fenced)
+
+
+def _reject_session_fanout(named_args: dict[str, str], started: str) -> None:
+    """Raise if an ``%id`` about to be renamed for one of several agents joins a session."""
+    session = named_args.get("session")
+    if session is not None:
+        raise DirectiveError(
+            f"`%id(..., session={session})` continues one agent, but this prompt "
+            f"would start {started}. Drop `session=`, or write a prompt that "
+            "starts one agent."
+        )
 
 
 def runtime_label_for_model(model: str) -> str:
@@ -311,10 +325,10 @@ def apply_fanout_naming_with_metadata(
 
     base: str | None = None
     for sub in sub_prompts:
-        _, value, was_bare, _ = _extract_and_strip_name_directive(sub)
-        if value and not was_bare:
+        _, value, was_bare, named_args = _extract_and_strip_name_directive(sub)
+        _reject_session_fanout(named_args, f"{len(slots)} agents")
+        if base is None and value and not was_bare:
             base = value
-            break
 
     name_generated = base is None
     if not base:

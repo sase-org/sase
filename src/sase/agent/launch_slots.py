@@ -49,7 +49,7 @@ class _LaunchSlot:
     fanout: LaunchFanoutSlotWire
     is_proc: bool = False
     workspace_ref: str | None = None
-    """The ``#<workflow>:<ref>`` it launches in, if its prompt names one."""
+    """The ``#<workflow>:<ref>`` it launches in; ``None`` if a process names none."""
     project: ProjectTagTarget | None = None
     """The project *workspace_ref* names; ``None`` for a Patch or unknown ref."""
     model: str | None = None
@@ -134,7 +134,9 @@ def plan_launch_slots(prompt: str, *, approval: bool = False) -> LaunchSlotPlan:
     Raises the error the launch itself would stop on, such as an unknown
     project tag, a repeated directive, or a macro called with bad arguments.
     """
-    _validate_project_tags(prompt)
+    from sase.project_tags import check_submitted_project_tags
+
+    check_submitted_project_tags(prompt)
     with read_only_expansion() as expansion:
         typed = (
             _expand_typed_prompt(prompt)
@@ -310,7 +312,8 @@ def _selected_project(expanded: str) -> str | None:
     """Return the project typed units default to, without enabling it."""
     from sase.main.utils import ensure_project_file_and_get_workspace_num
 
-    project = _Locator().project(expanded)
+    locator = _Locator()
+    project = locator.project(locator.workspace_ref(expanded, is_proc=True))
     if project is not None and project.key != "home":
         return project.key
     project_file, _workspace_num, project_name = (
@@ -329,11 +332,12 @@ def _locate_slots(slots: Sequence[_LaunchSlot]) -> tuple[_LaunchSlot, ...]:
     return tuple(
         replace(
             slot,
-            workspace_ref=locator.workspace_ref(slot.prompt),
-            project=locator.project(slot.prompt),
+            workspace_ref=ref,
+            project=locator.project(ref),
             model=fanout_slot_model(slot.fanout),
         )
         for slot in slots
+        for ref in (locator.workspace_ref(slot.prompt, is_proc=slot.is_proc),)
     )
 
 
@@ -344,40 +348,41 @@ class _Locator:
         self._catalog: ProjectTagCatalog | None = None
         self._loaded = False
 
-    def workspace_ref(self, prompt: str) -> str | None:
+    def workspace_ref(self, prompt: str, *, is_proc: bool = False) -> str | None:
+        """Return the ref *prompt* launches in; an agent without one starts in home."""
         from sase.macro._directive_alt_project import leading_vcs_tag
+        from sase.macro._parsing import DEFAULT_VCS_WORKFLOW_PREFIX
 
         tag = leading_vcs_tag(prompt)
-        return tag.strip() if tag is not None else None
+        if tag is None and "+" in prompt:
+            # A swarm body keeps its plain ``+<project>`` tags until it starts.
+            tag = leading_vcs_tag(self._expand_tags(prompt))
+        if tag is not None:
+            return tag.strip()
+        return None if is_proc else DEFAULT_VCS_WORKFLOW_PREFIX
 
-    def project(self, prompt: str) -> ProjectTagTarget | None:
+    def project(self, ref: str | None) -> ProjectTagTarget | None:
+        """Return the project *ref* names, or ``None`` for a Patch."""
         from sase.macro._directive_alt_project import project_for_vcs_tag
 
-        tag = self.workspace_ref(prompt)
-        if tag is None:
-            return None
+        catalog = self._load_catalog() if ref is not None else None
+        return None if catalog is None else project_for_vcs_tag(ref, catalog)
+
+    def _expand_tags(self, prompt: str) -> str:
+        from sase.project_tags import expand_project_tags_with_catalog
+
+        catalog = self._load_catalog()
+        if catalog is None:
+            return prompt
+        return expand_project_tags_with_catalog(prompt, catalog)
+
+    def _load_catalog(self) -> ProjectTagCatalog | None:
         if not self._loaded:
             from sase.project_tags import ensure_project_tag_catalog
 
             self._catalog = ensure_project_tag_catalog()
             self._loaded = True
-        if self._catalog is None:
-            return None
-        return project_for_vcs_tag(tag, self._catalog)
-
-
-def _validate_project_tags(prompt: str) -> None:
-    """Raise for a bad ``+<project>`` tag, as the launcher does first."""
-    if "+" not in prompt:
-        return
-    from sase.project_tags import ProjectTagError, validate_project_tags_for_launch
-
-    try:
-        validate_project_tags_for_launch(prompt)
-    except ProjectTagError:
-        raise
-    except Exception:  # noqa: BLE001 - a cold catalog fails open at launch too.
-        return
+        return self._catalog
 
 
 def _check_size(slots: Sequence[object]) -> None:

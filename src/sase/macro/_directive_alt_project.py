@@ -70,6 +70,31 @@ def project_fanout_suffixes(prompts: Sequence[str]) -> list[str | None]:
     ]
 
 
+def locate_fanout_children(prompts: Sequence[str]) -> list[str]:
+    """Return *prompts*, each naming the workspace it launches in.
+
+    The launcher adds the default ``#git:home`` before a prompt fans out, and not
+    at all when some branch names a project. Children of the other branches get
+    it here, so ``%{+bob-cli | nothing}`` starts one agent in each place. Tags
+    that could not be expanded inside a branch, as in ``%{old=+bob-cli | ...}``,
+    are expanded too. Prompts that name no workspace at all are left alone.
+    """
+    from sase.project_aliases import canonicalize_project_aliases_in_prompt
+
+    from ._parsing import normalize_default_vcs_workflow_segment
+
+    # A child with a ref has its target. Any tag left in it is only a mention.
+    located = [
+        canonicalize_project_aliases_in_prompt(prompt)
+        if "+" in prompt and leading_vcs_tag(prompt) is None
+        else prompt
+        for prompt in prompts
+    ]
+    if all(leading_vcs_tag(prompt) is None for prompt in located):
+        return located
+    return [normalize_default_vcs_workflow_segment(prompt) for prompt in located]
+
+
 def leading_vcs_tag(prompt: str) -> str | None:
     """Return the first live ``#<workflow>:<ref>`` in *prompt*."""
     if "#" not in prompt:
@@ -122,6 +147,7 @@ def _target_claims_ref(target: ProjectTagTarget, ref: str) -> bool:
 
 __all__ = [
     "leading_vcs_tag",
+    "locate_fanout_children",
     "project_fanout_suffixes",
     "project_for_vcs_tag",
     "safe_fanout_suffix",

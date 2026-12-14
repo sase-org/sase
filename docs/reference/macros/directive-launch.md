@@ -34,8 +34,10 @@ the generated project names:
 %wait:audit.bob_cli,audit.sase summarize both reviews
 ```
 
-A project-tag cluster cannot be sent as a follow-up to an existing agent session. A
-session continues one agent, so choose one project for the follow-up.
+A session continues one agent, so a project-tag cluster cannot be used with
+`%id(<suffix>, session=<parent>)`, sent as a follow-up to an existing agent session, or
+passed to [`sase pipe`](../cli/pipe.md). Choose one project instead. `session=` also
+rejects any other group that starts several agents, such as `%{a | b}`.
 
 Agent-name templates contain exactly one marker: either the bare `@` marker or a keyed
 marker written `{@<id>}` or `{@<id>!}`. The marker is not a wildcard; SASE replaces it

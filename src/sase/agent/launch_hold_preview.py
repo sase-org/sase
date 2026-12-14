@@ -65,6 +65,7 @@ def _typed_prompt_holds(
         resolve_typed_launch_selected_project,
     )
     from sase.agent.launch_request_types import LaunchRequestError
+    from sase.project_tags import ProjectTagError
 
     try:
         expanded = expand_prompt_for_typed_launch(prompt)
@@ -72,7 +73,7 @@ def _typed_prompt_holds(
         typed_plan = prepare_typed_launch_plan(
             expanded, selected_project=selected_project
         )
-    except (LaunchRequestError, TypeError, ValueError):
+    except (LaunchRequestError, ProjectTagError, TypeError, ValueError):
         return []
     project = typed_plan.get("selected_project")
     project = project if isinstance(project, str) else None

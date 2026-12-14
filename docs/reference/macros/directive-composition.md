@@ -268,6 +268,7 @@ name replaced by `_`, and `#gh:bob-cli` gives the same suffix as `+bob-cli`.
   `audit.cld_opus.bob_cli`, `audit.cld_opus.sase`, `audit.cld_sonnet.bob_cli`, and
   `audit.cld_sonnet.sase`.
 - Named branches keep their names: `%{old=+bob-cli | new=+sase}` uses `old` and `new`.
+- A branch that names no project runs in `home`, as in `%{+bob-cli | Start over.}`.
 - When each branch sets both a project and a different model, as in
   `%{+bob-cli %m:opus | +sase %m:sonnet}`, the [model suffix](#multi-model-fan-out) is
   used.

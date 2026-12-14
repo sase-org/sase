@@ -381,9 +381,11 @@ whole swarm runs once in each project. See
   segment only; text between references and after the last reference is discarded.
 - Ordinary inline macro references inside a macro swarm body remain inline macro
   references; the agent runner expands them later as normal prompt text.
-- A cluster may start a submitted prompt or a generated macro-swarm segment. An inline
-  macro that expands to side-by-side project tags is rejected; place the project tags at
-  the start of the submitted prompt or directly in the swarm segment.
+- A project tag or cluster may start a submitted prompt or a generated macro-swarm
+  segment. An inline macro cannot pick the project, whether it holds one tag or several:
+  the launch stops before any agent starts. Place the tags at the start of the submitted
+  prompt or directly in the swarm segment. Macro text that only mentions a tag, such as
+  prose or a diff, is fine.
 - `---` inside fenced code blocks in the macro body is not treated as a separator.
 - Recursive fan-out (a macro swarm body whose own segments reference more macro swarms)
   is bounded by a depth cap and will raise if exceeded.

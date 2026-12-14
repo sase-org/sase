@@ -9,13 +9,14 @@ the one that is there, because two tags side by side start two agents.
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from ._parsing_vcs_refs import normalize_vcs_underscore_refs
 
 if TYPE_CHECKING:
     from sase.project_tags import ProjectTagCatalog
+
+    from .alt_inspect import AltGroup
 
 _Span = tuple[int, int]
 
@@ -24,9 +25,19 @@ def segment_has_project_tag_target(segment: str) -> bool:
     """Return whether a ``+<project>`` tag picks the project of *segment*.
 
     A cluster always counts. Any other tag counts when it resolves to a project
-    that can launch.
+    that can launch. A tag in one ``%{...}`` branch counts for the whole segment.
     """
     if "+" not in segment:
+        return False
+    from .alt_inspect import branch_texts
+
+    return any(
+        _has_project_tag_target(text) for text in (segment, *branch_texts(segment))
+    )
+
+
+def _has_project_tag_target(text: str) -> bool:
+    if "+" not in text:
         return False
     from sase.project_tags import (
         expand_project_tags_report,
@@ -34,10 +45,10 @@ def segment_has_project_tag_target(segment: str) -> bool:
     )
 
     # Needs no catalog, so a cold one can never hide a cluster.
-    if find_project_tag_clusters(segment):
+    if find_project_tag_clusters(text):
         return True
     try:
-        tags = expand_project_tags_report(segment)["tags"]
+        tags = expand_project_tags_report(text)["tags"]
     except Exception:  # noqa: BLE001 - cold catalog means no tag ref.
         return False
     return isinstance(tags, list) and any(
@@ -136,13 +147,13 @@ def _unit_target_spans(
     targets: list[_Span] = []
     branch_spans: list[_Span] = []
     for group in groups:
-        if _picks_only_projects(group.branches, catalog):
+        if _picks_only_projects(group, catalog):
             targets.append((group.start, group.end))
             continue
-        offset = text.index("{" if group.brace else "(", group.start) + 1
-        for branch in group.branches:
-            branch_spans.extend(_shift(_unit_target_spans(branch, catalog), offset))
-            offset += len(branch) + 1
+        for value in group.values:
+            branch_spans.extend(
+                _shift(_unit_target_spans(value.text, catalog), value.start)
+            )
 
     targets.extend(
         span
@@ -160,19 +171,60 @@ def _unit_target_spans(
     return sorted(branch_spans)
 
 
-def _picks_only_projects(
-    branches: Sequence[str],
-    catalog: ProjectTagCatalog | None,
-) -> bool:
-    """Return whether every branch of a group holds targets and nothing else.
+def _picks_only_projects(group: AltGroup, catalog: ProjectTagCatalog | None) -> bool:
+    """Return whether every branch of *group* holds targets and nothing else.
 
     One branch is not enough: ``%{X}`` means "with and without X".
     """
-    stripped = [branch.strip() for branch in branches]
-    return len(stripped) >= 2 and all(
-        branch and _unit_target_spans(branch, catalog) == [(0, len(branch))]
-        for branch in stripped
+    return len(group.values) >= 2 and all(
+        value.text and _unit_target_spans(value.text, catalog) == [(0, len(value.text))]
+        for value in group.values
     )
+
+
+def opening_project_tag_spans(text: str, catalog: ProjectTagCatalog) -> list[_Span]:
+    """Return the tags that open *text* or one of its branches, in order.
+
+    Only a tag up front picks a project: nothing but directives, whole
+    ``%{...}`` groups, and other targets comes before it. A tag after prose only
+    mentions one. Tags that name no project are left out.
+    """
+    from sase.agent._macro_swarm_parsing import split_leading_directive_prefix
+
+    from .alt_inspect import alternations
+
+    targets = {
+        **{span[0]: (span, False) for span in _ref_target_spans(text)},
+        **{span[0]: (span, True) for span in _resolved_tag_spans(text, catalog)},
+    }
+    spans = [
+        span
+        for group in alternations(text)
+        for value in group.values
+        for span in _shift(opening_project_tag_spans(value.text, catalog), value.start)
+    ]
+    pos = 0
+    while True:
+        body = split_leading_directive_prefix(text[pos:]).body.lstrip()
+        found = targets.get(len(text) - len(body))
+        if found is None:
+            return sorted(spans)
+        span, is_tag = found
+        if is_tag:
+            spans.append(span)
+        pos = span[1]
+
+
+def _resolved_tag_spans(text: str, catalog: ProjectTagCatalog) -> list[_Span]:
+    if "+" not in text:
+        return []
+    from sase.project_tags import scan_project_tags_with_catalog
+
+    return [
+        (int(str(tag["start"])), int(str(tag["end"])))
+        for tag in scan_project_tags_with_catalog(text, catalog)
+        if _is_resolved(tag["resolution"])
+    ]
 
 
 def _tag_target_spans(text: str, catalog: ProjectTagCatalog | None) -> list[_Span]:
@@ -223,6 +275,7 @@ def _shift(spans: list[_Span], offset: int) -> list[_Span]:
 
 
 __all__ = [
+    "opening_project_tag_spans",
     "replace_workspace_targets",
     "segment_has_project_tag_target",
 ]

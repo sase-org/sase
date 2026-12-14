@@ -25,6 +25,7 @@ from ._directive_alt_naming import (
     apply_fanout_naming as apply_fanout_naming,  # compatibility re-export
     apply_fanout_naming_with_metadata,
 )
+from ._directive_alt_project import locate_fanout_children
 from ._directive_types import _DIRECTIVE_ALIASES, _DIRECTIVE_PATTERN
 from ._disabled_regions import protect_disabled_regions
 from ._exceptions import DirectiveError
@@ -183,13 +184,10 @@ def plan_prompt_fanout_variants(
         plan,
         extra_macros=extra_macros,
     )
+    located = locate_fanout_children([named.prompt for named in named_prompts])
     slots = [
-        replace(
-            slot,
-            prompt=named_prompt.prompt,
-            name_generated=named_prompt.name_generated,
-        )
-        for slot, named_prompt in zip(plan.slots, named_prompts, strict=True)
+        replace(slot, prompt=child, name_generated=named.name_generated)
+        for slot, named, child in zip(plan.slots, named_prompts, located, strict=True)
     ]
     plan = replace(plan, slots=slots)
     if plan.launch_kind == "model" and all(slot.model is None for slot in plan.slots):

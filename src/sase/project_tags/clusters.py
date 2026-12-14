@@ -118,7 +118,7 @@ def reject_inline_macro_project_tag_clusters(
     *,
     extra_macros: dict[str, Any] | None = None,
 ) -> None:
-    """Reject clusters introduced by inline macro expansion during planning."""
+    """Expand *text*'s inline macros and reject the project tags they bring in."""
     if "#" not in text:
         return
     from sase.macro.processor import (
@@ -151,14 +151,67 @@ def reject_inline_macro_project_tag_clusters(
 
 
 def reject_project_tag_clusters_after_macro_expansion(text: str) -> None:
-    """Reject a cluster that remains after launch-time macro expansion."""
-    if find_project_tag_clusters(text):
-        from sase.project_tags.tags import ProjectTagError
+    """Raise if an inline macro put project tags where a target goes.
 
-        raise ProjectTagError(
-            "An inline macro expands to side-by-side project tags. Put the project "
-            "tags at the start of the submitted prompt instead."
-        )
+    *text* is a prompt after launch-time macro expansion. Its own target is
+    already a ``#`` ref by then, the default ``#git:home`` included, so a macro's
+    tags come too late to pick the project. Text that only mentions a project,
+    such as prose or a diff with a ``+import`` line, is fine.
+    """
+    if "+" not in text:
+        return
+    clusters = find_project_tag_clusters(text)
+    tags = (
+        tuple(member.tag for member in clusters[0].members)
+        if clusters
+        else _late_project_tags(text)
+    )
+    if not tags:
+        return
+
+    from sase.project_tags.tags import ProjectTagError
+
+    one = len(tags) == 1
+    raise ProjectTagError(
+        f"An inline macro expands to project tag{'' if one else 's'} "
+        f"{', '.join(f'`{tag}`' for tag in tags)}, but a macro cannot pick the "
+        f"project. Put `{' '.join(tags)}` at the start of the submitted prompt "
+        f"instead, or use backticks to only mention {'it' if one else 'them'}."
+    )
+
+
+def _late_project_tags(text: str) -> tuple[str, ...]:
+    """Return the tags in *text* that try to pick a project it already has."""
+    from sase.macro._parsing_vcs_targets import opening_project_tag_spans
+    from sase.macro.alt_inspect import alternations
+    from sase.project_tags.catalog import ensure_project_tag_catalog
+    from sase.project_tags.tags import spell_out_tag_branches, workspace_target_errors
+
+    catalog = ensure_project_tag_catalog()
+    if catalog is None:
+        return ()
+    text = spell_out_tag_branches(text)
+    errors = workspace_target_errors(text, catalog)
+    if not errors:
+        return ()
+
+    # Core reports every second target. Only a tag that opens the prompt or a
+    # branch was meant as one; any other tag is part of the agent's text.
+    opening = opening_project_tag_spans(text, catalog)
+    groups = alternations(text)
+    late: list[tuple[int, int]] = []
+    for error in errors:
+        start, end = int(str(error["start"])), int(str(error["end"]))
+        picked = [span for span in opening if start <= span[0] < end]
+        if error["code"] == "target_inside_and_outside_group":
+            # The error covers the target outside the group.
+            picked = [
+                span
+                for span in opening
+                if any(group.start <= span[0] < group.end for group in groups)
+            ] or picked
+        late += picked
+    return tuple(dict.fromkeys(text[start:end] for start, end in sorted(late)))
 
 
 def _member(raw: Any, catalog: ProjectTagCatalog | None) -> ProjectTagClusterMember:
