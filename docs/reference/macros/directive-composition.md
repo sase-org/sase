@@ -254,6 +254,25 @@ and non-empty branches are untouched. For example:
 This launches `repo.a` with "Describe how this repo works in detail." and `repo.b` with
 "Explain how this repo works.".
 
+### Project Branches
+
+When the branches pick different projects, each child agent is named after the project
+it runs in. For example, `%id:audit %{+bob-cli | +sase} check the README` launches
+`audit.bob_cli` and `audit.sase`. The suffix is the project's name with characters that
+do not fit an agent name replaced by `_`, and `#gh:bob-cli` gives the same suffix as
+`+bob-cli`.
+
+- With another group, the names combine in the order you wrote them:
+  `%id:audit %m:%{opus | sonnet} %{+bob-cli | +sase}` launches
+  `audit.cld_opus.bob_cli`, `audit.cld_opus.sase`, `audit.cld_sonnet.bob_cli`, and
+  `audit.cld_sonnet.sase`.
+- Named branches keep their names: `%{old=+bob-cli | new=+sase}` uses `old` and `new`.
+- When each branch sets both a project and a different model, as in
+  `%{+bob-cli %m:opus | +sase %m:sonnet}`, the [model suffix](#multi-model-fan-out) is
+  used.
+- The group keeps numeric suffixes when any branch is a Patch or an unknown ref, or when
+  two branches would get the same suffix.
+
 ### Single Branch (With/Without Split)
 
 A single-branch alt is treated as a with/without split — it produces two prompts: one

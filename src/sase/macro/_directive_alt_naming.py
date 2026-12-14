@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from ._directive_alt_project import project_fanout_suffixes, safe_fanout_suffix
 from ._directive_types import _DIRECTIVE_ALIASES, _DIRECTIVE_PATTERN
 from ._disabled_regions import (
     protect_disabled_regions,
@@ -243,7 +244,8 @@ def apply_fanout_naming_with_metadata(
     The base name is taken from the first explicit ``%id`` directive found
     across the slots; if none, a resume-derived or auto name is generated once
     and shared.  Multi-model fan-outs preserve the existing runtime/model
-    suffixes unless a named ``%alt`` branch supplies the slot identity.
+    suffixes unless a named ``%alt`` branch supplies the slot identity, and an
+    alternation that picks the project names its children by project.
     """
     slots = list(plan.slots)
     sub_prompts = [slot.prompt for slot in slots]
@@ -336,75 +338,109 @@ def _fanout_suffixes(
     label_models_per_sub: list[str | None],
     distinct_label_models: list[str],
 ) -> list[str | None]:
+    """Return each slot's suffix: its ``alt_id`` with model and project names.
+
+    Each axis renames only its own ``alt_id`` component, so the two compose in
+    source order. A renaming that leaves two slots with the same suffix is
+    dropped for the whole group.
+    """
     model_suffix_for = _model_suffixes(
         models_per_sub=models_per_sub,
         label_models_per_sub=label_models_per_sub,
         distinct_label_models=distinct_label_models,
     )
     component_lists = [slot.alt_id.split(".") if slot.alt_id else [] for slot in slots]
-    model_axis = _detect_model_axis(component_lists, label_models_per_sub)
+    model_axis = _detect_axis(component_lists, label_models_per_sub)
 
-    suffixes: list[str | None] = []
+    by_model: list[list[str]] = []
     for slot, label_model, components in zip(
         slots,
         label_models_per_sub,
         component_lists,
         strict=True,
     ):
-        alt_suffix = _safe_fanout_suffix(slot.alt_id)
+        renamed = list(components)
         if (
-            label_model is not None
-            and len(distinct_label_models) >= 2
+            model_axis is not None
             and label_model in model_suffix_for
+            and not _alt_id_has_named_component(slot.alt_id)
         ):
-            if _alt_id_has_named_component(slot.alt_id):
-                suffixes.append(alt_suffix)
-            elif model_axis is not None and model_axis < len(components):
-                model_components = list(components)
-                model_components[model_axis] = model_suffix_for[label_model]
-                suffixes.append(_safe_fanout_suffix(".".join(model_components)))
-            else:
-                suffixes.append(alt_suffix)
-        else:
-            suffixes.append(alt_suffix)
+            renamed[model_axis] = model_suffix_for[label_model]
+        by_model.append(renamed)
 
+    project_suffixes = project_fanout_suffixes([slot.prompt for slot in slots])
+    project_axis = _detect_project_axis(component_lists, project_suffixes)
+    # A component that sets both the project and the model is named by model.
+    if project_axis is not None and project_axis != model_axis:
+        by_project = [
+            _rename_unnamed_component(components, project_axis, project_suffix)
+            for components, project_suffix in zip(
+                by_model, project_suffixes, strict=True
+            )
+        ]
+        suffixes = _join_suffix_components(by_project)
+        if not _has_duplicate_suffixes(suffixes):
+            return suffixes
+
+    suffixes = _join_suffix_components(by_model)
     if _has_duplicate_suffixes(suffixes):
-        suffixes = [_safe_fanout_suffix(slot.alt_id) for slot in slots]
+        suffixes = _join_suffix_components(component_lists)
     return suffixes
 
 
-def _detect_model_axis(
+def _join_suffix_components(component_lists: list[list[str]]) -> list[str | None]:
+    return [safe_fanout_suffix(".".join(components)) for components in component_lists]
+
+
+def _rename_unnamed_component(
+    components: list[str],
+    index: int,
+    name: str | None,
+) -> list[str]:
+    """Replace the number at *index* with *name*; an authored branch id stays."""
+    if name is None or _alt_id_has_named_component(components[index]):
+        return components
+    return [*components[:index], name, *components[index + 1 :]]
+
+
+def _detect_axis(
     component_lists: list[list[str]],
-    label_models_per_sub: list[str | None],
+    values: list[str | None],
 ) -> int | None:
+    """Return the one ``alt_id`` component that alone decides each slot's value."""
     max_component_count = max(
         (len(components) for components in component_lists), default=0
     )
     candidates: list[int] = []
     for index in range(max_component_count):
-        component_models: dict[str, str | None] = {}
+        component_values: dict[str, str | None] = {}
         valid = True
-        for components, label_model in zip(
-            component_lists,
-            label_models_per_sub,
-            strict=True,
-        ):
+        for components, value in zip(component_lists, values, strict=True):
             if index >= len(components) or not components[index]:
                 valid = False
                 break
-            component = components[index]
-            previous = component_models.setdefault(component, label_model)
-            if previous != label_model:
+            previous = component_values.setdefault(components[index], value)
+            if previous != value:
                 valid = False
                 break
         if not valid:
             continue
-        models = {model for model in component_models.values() if model is not None}
-        if len(models) >= 2:
+        distinct = {value for value in component_values.values() if value is not None}
+        if len(distinct) >= 2:
             candidates.append(index)
     if len(candidates) == 1:
         return candidates[0]
     return None
+
+
+def _detect_project_axis(
+    component_lists: list[list[str]],
+    project_suffixes: list[str | None],
+) -> int | None:
+    """Return the project axis, or ``None`` if any slot has no known project."""
+    if any(suffix is None for suffix in project_suffixes):
+        return None
+    return _detect_axis(component_lists, project_suffixes)
 
 
 def _has_duplicate_suffixes(suffixes: list[str | None]) -> bool:
@@ -444,7 +480,7 @@ def _model_suffixes(
                     raw_for_label[m],
                     suffix_value,
                 )
-            suffix_for[m] = _safe_fanout_suffix(f"{r}-{short}") or r
+            suffix_for[m] = safe_fanout_suffix(f"{r}-{short}") or r
         else:
             suffix_for[m] = r
     # Aliases can collide (two distinct models mapped to the same short
@@ -459,7 +495,7 @@ def _model_suffixes(
                     raw_for_label[m],
                     suffix_value,
                 )
-                suffix_for[m] = _safe_fanout_suffix(f"{r}-{disambiguator}") or r
+                suffix_for[m] = safe_fanout_suffix(f"{r}-{disambiguator}") or r
     return suffix_for
 
 
@@ -467,11 +503,3 @@ def _alt_id_has_named_component(alt_id: str | None) -> bool:
     if not alt_id:
         return False
     return any(not part.isdigit() for part in alt_id.split(".") if part)
-
-
-def _safe_fanout_suffix(alt_id: str | None) -> str | None:
-    if not alt_id:
-        return None
-    suffix = re.sub(r"[^A-Za-z0-9_.]+", "_", alt_id.strip().replace("-", "_"))
-    suffix = re.sub(r"\.+", ".", suffix).strip("._-")
-    return suffix or None
