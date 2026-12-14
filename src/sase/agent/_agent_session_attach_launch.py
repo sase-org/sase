@@ -247,7 +247,6 @@ def build_agent_session_attach_sibling_from_spawn(
     artifact_timestamp = _candidates.artifacts_timestamp_from_launch_timestamp(
         request.timestamp
     )
-    base = agent_session_base_name or agent_session_base(name) or name
     from sase.llm_provider.launch_alias_overrides import SASE_MODEL_ALIAS_OVERRIDES_ENV
 
     raw_overrides = (request.extra_env or {}).get(SASE_MODEL_ALIAS_OVERRIDES_ENV, "")
@@ -258,6 +257,12 @@ def build_agent_session_attach_sibling_from_spawn(
 
     raw_clan = (request.extra_env or {}).get(CLAN_MEMBERSHIP_ENV, "")
     clan_plan = decode_clan_membership_plan(raw_clan) if raw_clan else None
+    agent_clan = None if clan_plan is None else clan_plan.clan_name
+    base = (
+        agent_session_base_name
+        or agent_session_base(name, agent_clan=agent_clan)
+        or name
+    )
     return _types.AgentSessionAttachSibling(
         name=name,
         agent_session_base_name=base,
@@ -277,7 +282,7 @@ def build_agent_session_attach_sibling_from_spawn(
         agent_session_root_role_suffix=_prompt_agent_session_root_role_suffix(
             request.prompt
         ),
-        agent_clan=None if clan_plan is None else clan_plan.clan_name,
+        agent_clan=agent_clan,
         agent_clan_generation=None if clan_plan is None else clan_plan.generation,
         model_alias_overrides=(
             _decode_model_alias_overrides(raw_overrides)

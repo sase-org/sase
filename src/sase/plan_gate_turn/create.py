@@ -440,8 +440,11 @@ def _plan_lane(
     raw_agent_session = agent_session_value(source_meta)
     if isinstance(raw_agent_session, str) and raw_agent_session:
         return raw_agent_session
+    agent_clan = source_meta.get("agent_clan")
     for candidate in (source_plan_agent_name, agent_name):
-        lane = agent_session_base(candidate) if candidate else None
+        lane = (
+            agent_session_base(candidate, agent_clan=agent_clan) if candidate else None
+        )
         if lane:
             return lane
         if candidate:

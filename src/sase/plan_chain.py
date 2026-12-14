@@ -500,7 +500,12 @@ def _split_agent_session_name(
         head, sep, tail = name.rpartition(separator)
         if not sep or not head or not tail:
             continue
-        suffix = canonical_plan_chain_suffix(f"{sep}{tail}")
+        if separator == ".":
+            # ``<clan>.<N>`` is a clan member's own name (an epic phase agent,
+            # for example), never feedback round N of ``<clan>``.
+            suffix = _LEGACY_DOTTED_SUFFIX_MAP.get(f"{sep}{tail}")
+        else:
+            suffix = canonical_plan_chain_suffix(f"{sep}{tail}")
         if suffix is None and separator == AGENT_SESSION_SEPARATOR:
             suffix = f"{separator}{tail}" if _TOKEN_RE.match(tail) else None
         if suffix is not None:
@@ -509,9 +514,24 @@ def _split_agent_session_name(
 
 
 def agent_session_base(
-    name: object, *, include_legacy_dash: bool = False
+    name: object,
+    *,
+    include_legacy_dash: bool = False,
+    agent_clan: object = None,
 ) -> str | None:
-    """Return the base agent-session name for a known agent-session member name."""
+    """Return the base agent-session name for a known agent-session member name.
+
+    *agent_clan* is the clan recorded for the agent, when the caller has it. A
+    clan member's dotted name is its own name, so ``<clan>.plan`` has no session
+    base even though the same spelling without a clan is a legacy planner name.
+    """
+    if (
+        isinstance(agent_clan, str)
+        and agent_clan
+        and isinstance(name, str)
+        and AGENT_SESSION_SEPARATOR not in name
+    ):
+        return None
     split = _split_agent_session_name(name, include_legacy_dash=include_legacy_dash)
     return split[0] if split is not None else None
 

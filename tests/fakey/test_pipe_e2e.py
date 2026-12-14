@@ -47,14 +47,15 @@ def _hanging_success(reply: str, barrier: FakeyBarrier) -> dict[str, object]:
     }
 
 
-def _write_parent_meta(harness: FakeyRetryHarness) -> None:
+def _write_parent_meta(harness: FakeyRetryHarness, **extra: object) -> None:
     meta = {
-        "name": "fakey-e2e",
+        "name": harness.agent_name,
         "pid": 4242,
         "model": "fakey-large",
         "llm_provider": "fakey",
         "workspace_dir": str(harness.workspace),
         "workspace_num": 1,
+        **extra,
     }
     (harness.artifacts / "agent_meta.json").write_text(
         json.dumps(meta, indent=2), encoding="utf-8"
@@ -152,8 +153,9 @@ def _run_until_hang(
     barrier: FakeyBarrier,
     monkeypatch: pytest.MonkeyPatch,
     attempts: list[dict[str, object]],
+    **parent_meta: object,
 ) -> Any:
-    _write_parent_meta(harness)
+    _write_parent_meta(harness, **parent_meta)
     harness.use_scenario(monkeypatch, attempts)
     handle = harness.run_in_background("Exercise the pipe hand-off.")
     barrier.wait_until_started()
@@ -215,6 +217,44 @@ def test_default_pipe_creates_agent_session_member_with_fork_and_shared_workspac
     assert len(agent_session_rows) >= 2
     workspaces = {row.workspace_dir for row in agent_session_rows if row.workspace_dir}
     assert workspaces == {str(harness.workspace)}
+
+
+def test_numbered_clan_member_pipes_to_its_own_successor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An epic phase agent named ``<epic>.8`` is not a member of ``<epic>``."""
+    member = "fakey-e2e.8"
+    harness = FakeyRetryHarness(
+        tmp_path,
+        monkeypatch,
+        expose_to_agent_loader=True,
+        agent_name=member,
+    )
+    parent_hang = harness.barrier("parent")
+    handle = _run_until_hang(
+        harness,
+        parent_hang,
+        monkeypatch,
+        [
+            _hanging_success("phase agent waiting to pipe", parent_hang),
+            successful_attempt("successor finished"),
+        ],
+        agent_clan="fakey-e2e",
+        agent_clan_generation="20260710110000",
+    )
+    try:
+        assert _pipe(monkeypatch, harness.artifacts, "continue the phase") == 0
+        parent_hang.open()
+        result = handle.finish(timeout=_SUCCESSOR_RUN_FINISH_TIMEOUT)
+    finally:
+        parent_hang.open()
+        runner_signals.reset_killed()
+
+    assert result.success is True
+    successor_meta = _read_meta(_wait_for_named_agent(harness, f"{member}--1"))
+    assert successor_meta["piped_from"] == member
+    assert successor_meta["agent_session"] == member
+    assert _read_meta(harness.artifacts)["agent_session"] == member
 
 
 def test_fresh_named_model_pipe_skips_fork_and_records_model(

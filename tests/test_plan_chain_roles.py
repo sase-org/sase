@@ -141,6 +141,39 @@ def test_legacy_suffixes_canonicalize_to_double_dash_suffixes() -> None:
     assert plan_chain_feedback_round("-10") == 10
 
 
+@pytest.mark.parametrize("name", ["sase-1x4.7", "sase-1x4.11.3", "epic.12"])
+def test_numbered_dotted_names_are_not_session_members(name: str) -> None:
+    assert agent_session_base(name) is None
+    assert agent_session_base(name, include_legacy_dash=True) is None
+    assert not is_agent_session_member(name)
+
+
+@pytest.mark.parametrize("token", ["plan", "code", "epic", "commit"])
+def test_legacy_dotted_role_names_keep_their_session_base(token: str) -> None:
+    assert agent_session_base(f"foo.{token}") == "foo"
+    assert agent_session_base(f"foo.{token}", agent_clan=None) == "foo"
+    assert agent_session_base(f"foo.{token}", agent_clan="") == "foo"
+
+
+@pytest.mark.parametrize("token", ["plan", "code", "epic", "commit", "8"])
+def test_clan_member_dotted_name_is_its_own_name(token: str) -> None:
+    assert agent_session_base(f"research.6h.{token}", agent_clan="research.6h") is None
+
+
+@pytest.mark.parametrize("agent_clan", [None, "bob-cli-xt"])
+def test_explicit_session_suffix_resolves_with_and_without_a_clan(
+    agent_clan: str | None,
+) -> None:
+    assert (
+        agent_session_base("bob-cli-xt.8--plan", agent_clan=agent_clan)
+        == "bob-cli-xt.8"
+    )
+    assert (
+        agent_session_base("research.6h.plan--esc", agent_clan=agent_clan)
+        == "research.6h.plan"
+    )
+
+
 def test_historical_canonical_q_suffix_remains_readable_as_custom_token() -> None:
     assert canonical_plan_chain_suffix("--q") == "--q"
     assert agent_session_suffix_token("--q") == "q"

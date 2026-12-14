@@ -153,7 +153,7 @@ def _exec_ctx_for_origin(
     agent_name = (
         session.strip()
         if isinstance(session, str) and session.strip()
-        else agent_session_base(name) or name
+        else agent_session_base(name, agent_clan=meta.get("agent_clan")) or name
     )
     workspace_num = meta.get("workspace_num")
     return AgentExecContext(

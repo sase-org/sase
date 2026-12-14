@@ -197,7 +197,8 @@ def _handle_questions_handoff(
     lane = (
         meta_agent_session
         if isinstance(meta_agent_session, str) and meta_agent_session
-        else agent_session_base(creator_agent) or creator_agent
+        else agent_session_base(creator_agent, agent_clan=base_meta.get("agent_clan"))
+        or creator_agent
     )
 
     staged_questions_value = (

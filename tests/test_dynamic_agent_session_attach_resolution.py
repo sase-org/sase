@@ -10,10 +10,17 @@ from sase.agent._agent_session_attach_candidates import agent_session_sase_plan
 from sase.agent.agent_session_attach import (
     AgentSessionAttachDirective,
     AgentSessionAttachError,
+    build_agent_session_attach_sibling_from_spawn,
     prepare_agent_session_attach_launch,
     resolve_agent_session_attach_plan,
 )
+from sase.agent.clan_membership import (
+    CLAN_MEMBERSHIP_ENV,
+    ClanMembershipPlan,
+    encode_clan_membership_plan,
+)
 from sase.agent.launch_executor import LaunchExecutionContext
+from sase.agent.launch_executor_types import LaunchSpawnRequest
 from sase.core.agent_identity_facade import AgentIdentitySnapshot, AgentOwnerIdentity
 from sase.workspace_provider.registry import record_workspace
 from sase.workspace_provider.store import WorkspaceStore
@@ -234,14 +241,27 @@ def test_agent_session_attach_reserves_original_plan_parent_slot(
     assert plan.parent_agent_session_role_suffix == "--plan"
 
 
+# Dotted member names a session-suffix parser could mistake for a role or a
+# feedback round of the clan itself.
+_CLAN_MEMBER_NAMES = (
+    "research.worker",
+    "research.2",
+    "research.8",
+    "research.11.3",
+    "research.plan",
+)
+
+
+@pytest.mark.parametrize("member", _CLAN_MEMBER_NAMES)
 def test_agent_session_attach_inherits_parent_clan_identity(
     monkeypatch: pytest.MonkeyPatch,
+    member: str,
 ) -> None:
     _patch_attach_snapshot(
         monkeypatch,
         [
             _artifact_record(
-                name="research.worker",
+                name=member,
                 agent_clan="research",
                 agent_clan_generation="20260701010000",
             )
@@ -249,14 +269,58 @@ def test_agent_session_attach_inherits_parent_clan_identity(
     )
 
     plan = resolve_agent_session_attach_plan(
-        AgentSessionAttachDirective(parent="research.worker", suffix="reviewer"),
+        AgentSessionAttachDirective(parent=member, suffix="reviewer"),
         project_name="sase",
     )
 
     assert plan.parent_agent_clan == "research"
     assert plan.parent_agent_clan_generation == "20260701010000"
-    assert plan.parent_agent_session_member_name == "research.worker--0"
-    assert plan.agent_name == "research.worker--reviewer"
+    assert plan.parent_base == member
+    assert plan.parent_needs_rename is True
+    assert plan.parent_agent_session_member_name == f"{member}--0"
+    assert plan.agent_name == f"{member}--reviewer"
+
+
+@pytest.mark.parametrize("member", _CLAN_MEMBER_NAMES)
+def test_agent_session_attach_keeps_in_batch_clan_member_name(
+    monkeypatch: pytest.MonkeyPatch,
+    member: str,
+) -> None:
+    _patch_attach_snapshot(monkeypatch, [])
+    sibling = build_agent_session_attach_sibling_from_spawn(
+        LaunchSpawnRequest(
+            cl_name="feature",
+            project_file="/tmp/sase.sase",
+            project_name="sase",
+            workspace_dir="/tmp/sase_8",
+            workspace_num=8,
+            workflow_name="ace(run)-260701_010202",
+            prompt="Work",
+            timestamp="260701_010202",
+            update_target="",
+            extra_env={
+                CLAN_MEMBERSHIP_ENV: encode_clan_membership_plan(
+                    ClanMembershipPlan(
+                        clan_name="research", generation="20260701010000"
+                    )
+                )
+            },
+        ),
+        member,
+    )
+    assert sibling is not None
+
+    plan = resolve_agent_session_attach_plan(
+        AgentSessionAttachDirective(parent=member, suffix="reviewer"),
+        project_name="sase",
+        pending_agent_session_parents=[sibling],
+    )
+
+    assert sibling.agent_session_base_name == member
+    assert plan.parent_agent_clan == "research"
+    assert plan.parent_base == member
+    assert plan.parent_agent_session_member_name == f"{member}--0"
+    assert plan.agent_name == f"{member}--reviewer"
 
 
 def test_agent_session_attach_resolves_in_batch_parent_without_artifact_meta(

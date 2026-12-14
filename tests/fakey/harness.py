@@ -113,8 +113,10 @@ class FakeyRetryHarness:
         expose_to_agent_loader: bool = False,
         artifacts_timestamp: str = "20260710120000",
         is_home_mode: bool = False,
+        agent_name: str = "fakey-e2e",
     ) -> None:
         self.repo_root = Path.cwd()
+        self.agent_name = agent_name
         self.root = tmp_path
         self.home = tmp_path / "sase-home"
         monkeypatch.setattr(socket, "gethostname", lambda: "sase-visual")
@@ -234,7 +236,7 @@ class FakeyRetryHarness:
             artifacts_dir=str(self.artifacts),
             artifacts_timestamp=self.artifacts_timestamp,
             vcs_tag=None,
-            agent_name="fakey-e2e",
+            agent_name=self.agent_name,
             agent_model="fakey-large",
             agent_llm_provider="fakey",
             agent_vcs_provider=None,
@@ -246,7 +248,7 @@ class FakeyRetryHarness:
     def seed_running_agent(self, *, started_at: datetime) -> None:
         """Publish the same active-agent markers consumed by the real loader."""
         meta = {
-            "name": "fakey-e2e",
+            "name": self.agent_name,
             "pid": os.getpid(),
             "model": "fakey-large",
             "llm_provider": "fakey",

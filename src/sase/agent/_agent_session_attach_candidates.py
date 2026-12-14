@@ -148,7 +148,8 @@ def agent_session_base_from_record(record: Any, parent_name: str) -> str:
         return meta.agent_session
     from sase.plan_chain import agent_session_base
 
-    return agent_session_base(parent_name) or parent_name
+    agent_clan = None if meta is None else getattr(meta, "agent_clan", None)
+    return agent_session_base(parent_name, agent_clan=agent_clan) or parent_name
 
 
 def known_agent_session_suffixes(records: list[Any], parent_base: str) -> list[str]:

@@ -9,6 +9,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from sase.bead.epic_launch import build_epic_launch_argv, start_epic_launch_monitor
 from sase.dev_update.code_swap_lock import (
     guarded_exec_argv,
@@ -200,15 +202,17 @@ def test_start_epic_launch_monitor_uses_explicit_agent_session_lane(
     assert request.lane == "auth"
 
 
+@pytest.mark.parametrize("name", ["sase-m6.6", "sase-m6.6--plan"])
 def test_start_epic_launch_monitor_parses_name_when_group_metadata_is_absent(
     tmp_path: Path,
+    name: str,
 ) -> None:
     request = start_epic_launch_monitor_request(
         tmp_path,
-        agent_meta={"name": "sase-m6.6"},
+        agent_meta={"name": name},
     )
 
-    assert request.lane == "sase-m6"
+    assert request.lane == "sase-m6.6"
 
 
 def test_start_epic_launch_monitor_falls_back_to_leased_proc_when_lane_missing(

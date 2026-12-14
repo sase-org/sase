@@ -97,7 +97,9 @@ def _question_parent(
 
     creator = run_metadata.get("name") or ctx.agent_name or ""
     lane = (
-        agent_session_value(run_metadata) or agent_session_base(str(creator)) or creator
+        agent_session_value(run_metadata)
+        or agent_session_base(str(creator), agent_clan=run_metadata.get("agent_clan"))
+        or creator
     )
     return resolve_question_chain_parent(
         ctx.project_name,
