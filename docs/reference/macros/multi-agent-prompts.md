@@ -366,6 +366,10 @@ directives stay before the inherited workspace reference, so a prompt like
 `%id:abq +sase #three_phase(login)` keeps `%id:abq` attached to the first generated
 segment and prefixes `+sase` onto follow-ups.
 
+When the call site starts by picking several projects, as in
+`%{+bob-cli | +sase} #three_phase(login)`, the whole swarm runs once in each project. See
+[One Complete Run per Project](directive-composition.md#one-complete-run-per-project).
+
 #### Rules and Limitations
 
 - A sole macro swarm reference replaces the whole segment with its generated segments.

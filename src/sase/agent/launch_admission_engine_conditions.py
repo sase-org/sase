@@ -10,6 +10,7 @@ from sase.agent.launch_admission_engine_helpers import unit_by_logical_id
 from sase.agent.launch_admission_runtime import (
     ConditionEvaluator,
     evaluate_launch_condition,
+    resolve_unit_project,
 )
 from sase.agent.launch_admission_store import UNITS_DIRNAME
 from sase.agent.launch_condition_workspace import (
@@ -51,18 +52,19 @@ class AdmissionConditionMixin:
         logical_id = str(action.get("logical_id") or "")
         waited = list(action.get("waited_outcomes") or [])
         unit = unit_by_logical_id(self.plan, logical_id)
-        context = self._condition_context(unit.logical_id, waited)
+        context = self._condition_context(unit, waited)
         work_dir = Path(str(context["work_dir"]))
         lease_acquired = False
-        if self._uses_condition_workspace(unit):
+        project = context["selected_project"]
+        if self._uses_condition_workspace(unit, project):
             try:
                 lease = acquire_condition_workspace(
-                    project=str(self.plan.selected_project),
+                    project=str(project),
                     request_id=self.request_id,
                     plan_digest=self.plan.content_digest,
                     logical_id=unit.logical_id,
                     work_dir=work_dir,
-                    project_file=self.project_file,
+                    project_file=context["project_file"],
                 )
             except ConditionWorkspaceUnavailable:
                 return "blocked"
@@ -107,7 +109,7 @@ class AdmissionConditionMixin:
         return evaluator(
             unit,
             waited,
-            context or self._condition_context(unit.logical_id, waited),
+            context or self._condition_context(unit, waited),
         )
 
     def _recover_condition(self, logical_id: str) -> tuple[str, str | None] | None:
@@ -124,15 +126,20 @@ class AdmissionConditionMixin:
 
     def _condition_context(
         self,
-        logical_id: str,
+        unit: LaunchUnitWire,
         waited: list[dict[str, Any]],
     ) -> dict[str, Any]:
+        logical_id = unit.logical_id
+        project = resolve_unit_project(unit, self.plan.selected_project)
         return {
             "logical_unit": logical_id,
             "request_id": self.request_id,
             "plan_digest": self.plan.content_digest,
-            "project_file": self.project_file,
-            "selected_project": self.plan.selected_project,
+            # The request's project file belongs to the plan's project only.
+            "project_file": (
+                self.project_file if project == self.plan.selected_project else None
+            ),
+            "selected_project": project,
             "waited_outcomes": waited,
             "safe_inputs": dict(self.safe_inputs),
             "source_cwd": self.source_cwd,
@@ -142,12 +149,13 @@ class AdmissionConditionMixin:
             "supervise": self.condition_evaluator is None,
         }
 
-    def _uses_condition_workspace(self, unit: LaunchUnitWire) -> bool:
+    def _uses_condition_workspace(
+        self, unit: LaunchUnitWire, project: str | None
+    ) -> bool:
         if self.condition_evaluator is not None:
             return False
         if unit.condition is None:
             return False
-        project = self.plan.selected_project
         return isinstance(project, str) and bool(project.strip())
 
 

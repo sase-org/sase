@@ -5,8 +5,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from sase.macro import alt_inspect
 from sase.macro._disabled_regions import protect_disabled_regions
-from sase.macro._fenced_blocks import protect_fenced_blocks
+from sase.macro._fenced_blocks import fenced_block_ranges, protect_fenced_blocks
 from sase.macro._literal_zones import literal_zone_ranges
 from sase.macro._parsing import (
     MacroReference,
@@ -44,6 +45,8 @@ class _LeadingDirectiveSplit:
     directives: list[str]
     prefix: str
     body: str
+    alternations: tuple[alt_inspect.AltGroup, ...] = ()
+    """Whole ``%{...}`` groups inside ``prefix``, not ``%m:%{...}`` values."""
 
 
 def _directive_tokens(text: str) -> list[str]:
@@ -51,26 +54,49 @@ def _directive_tokens(text: str) -> list[str]:
     return re.findall(r"%\S+", text)
 
 
-def _directive_run_end(segment: str, pos: int) -> int | None:
+def _directive_run_end(
+    segment: str,
+    pos: int,
+    alternations: tuple[alt_inspect.AltGroup, ...],
+) -> int | None:
     """Return the offset just past the ``%directive`` run starting at *pos*.
 
-    Deliberately byte-identical to ``_DIRECTIVE_PREFIX_RE`` except for how
-    parenthesized argument lists are delimited: they are resolved with
-    :func:`find_matching_paren_for_args` instead of a paren-naive regex, so a
-    directive whose argument list spans multiple physical lines (e.g. a
-    wrapped ``%clan(...)``) is still consumed as a single run instead of
-    being split mid-argument-list.
+    Deliberately byte-identical to ``_DIRECTIVE_PREFIX_RE`` except that text a
+    directive owns is never split:
+
+    * Parenthesized argument lists are resolved with
+      :func:`find_matching_paren_for_args` instead of a paren-naive regex, so
+      a directive whose argument list spans multiple physical lines (e.g. a
+      wrapped ``%clan(...)``) is still consumed as a single run.
+    * An alternation is consumed whole, both as a value
+      (``%m:%{opus | sonnet}``) and on its own (``%{%m:opus | %m:sonnet}``).
+    * The fence after ``%if::`` or ``%proc(...)::`` belongs to the directive.
     """
     token_match = re.match(r"%[^\s(]+", segment[pos:])
     if token_match is None:
         return None
     end = pos + token_match.end()
 
-    if end < len(segment) and segment[end] == "(":
+    alternation = next((alt for alt in alternations if pos <= alt.start < end), None)
+    if alternation is not None:
+        end = alternation.end
+        if alternation.start > pos:
+            # The rest of the value, as in ``%m:%{opus | sonnet}@high``.
+            rest = re.match(r"[^\s(]*", segment[end:])
+            assert rest is not None
+            end += rest.end()
+        if end == len(segment):
+            return end
+    elif end < len(segment) and segment[end] == "(":
         paren_end = find_matching_paren_for_args(segment, end)
         if paren_end is None:
             return None
         end = paren_end + 1
+        if segment.startswith("::", end):
+            end += 2
+
+    if alternation is None and segment.startswith("::", end - 2):
+        end = _owned_fence_end(segment, end)
 
     ws_match = re.match(r"[^\S\n]*\n|[^\S\n]+", segment[end:])
     if ws_match is None:
@@ -82,7 +108,15 @@ def _directive_run_end(segment: str, pos: int) -> int | None:
     return end + indent_match.end()
 
 
-def _split_leading_directive_prefix(segment: str) -> _LeadingDirectiveSplit:
+def _owned_fence_end(segment: str, pos: int) -> int:
+    """Return the end of the fence a ``::`` directive ending at *pos* owns."""
+    for start, end in fenced_block_ranges(segment):
+        if start >= pos:
+            return end if not segment[pos:start].strip() else pos
+    return pos
+
+
+def split_leading_directive_prefix(segment: str) -> _LeadingDirectiveSplit:
     """Split leading whitespace/directives from the prompt body.
 
     This mirrors the parser's same-line directive prefix handling while also
@@ -95,17 +129,23 @@ def _split_leading_directive_prefix(segment: str) -> _LeadingDirectiveSplit:
     prefix = leading_ws_match.group(0)
     pos = leading_ws_match.end()
     directives: list[str] = []
+    all_alternations = alt_inspect.groups(segment)
+    alternations: list[alt_inspect.AltGroup] = []
 
     while pos < len(segment):
-        directive_end = _directive_run_end(segment, pos)
+        directive_end = _directive_run_end(segment, pos, all_alternations)
         if directive_end is not None:
+            alternations.extend(alt for alt in all_alternations if alt.start == pos)
             directive_prefix = segment[pos:directive_end]
             prefix += directive_prefix
             directives.extend(_directive_tokens(directive_prefix))
             pos = directive_end
-            if segment[pos:].lstrip(" \t").startswith("%"):
-                continue
-            break
+            gap_match = re.match(r"\s*(?=%)", segment[pos:])
+            if gap_match is None:
+                break
+            prefix += gap_match.group(0)
+            pos += gap_match.end()
+            continue
 
         line_end = segment.find("\n", pos)
         line = segment[pos:] if line_end == -1 else segment[pos : line_end + 1]
@@ -124,7 +164,10 @@ def _split_leading_directive_prefix(segment: str) -> _LeadingDirectiveSplit:
         break
 
     return _LeadingDirectiveSplit(
-        directives=directives, prefix=prefix, body=segment[pos:]
+        directives=directives,
+        prefix=prefix,
+        body=segment[pos:],
+        alternations=tuple(alternations),
     )
 
 
@@ -135,7 +178,7 @@ def _split_leading_directives(segment: str) -> tuple[list[str], str]:
     prefixes.  The returned body keeps legacy stripped semantics for callers
     that use it for reference detection.
     """
-    split = _split_leading_directive_prefix(segment)
+    split = split_leading_directive_prefix(segment)
     return split.directives, split.body.strip()
 
 
@@ -230,6 +273,11 @@ def _strip_leading_vcs_ref(body: str) -> tuple[str, str] | None:
     return _strip_leading_known_project_vcs_ref(body)
 
 
+def is_single_vcs_ref(text: str) -> bool:
+    """Return whether *text* is one leading VCS ref and nothing else."""
+    return _strip_leading_vcs_ref(f"{text} _") == (text, "_")
+
+
 def _protected_prompt_for_ref_detection(prompt: str) -> str:
     fenced_blocks: list[str] = []
     protected = protect_fenced_blocks(prompt, fenced_blocks)
@@ -268,7 +316,7 @@ def prepend_inherited_vcs_ref(
 
 def _prefix_segment_vcs_ref(segment: str, vcs_ref_text: str) -> str:
     """Prefix *segment* with *vcs_ref_text* after any generated directives."""
-    split = _split_leading_directive_prefix(segment)
+    split = split_leading_directive_prefix(segment)
     if not split.body:
         return f"{split.prefix}{vcs_ref_text}"
     return f"{split.prefix}{vcs_ref_text} {split.body}"
@@ -292,7 +340,7 @@ def extract_top_level_macro_reference(
     trailing whitespace, what remains is exactly one ``#name`` or ``#!name``
     (optionally with args) and nothing else, and ``name`` is in *available*.
     """
-    directive_split = _split_leading_directive_prefix(segment)
+    directive_split = split_leading_directive_prefix(segment)
     directives, body = directive_split.directives, directive_split.body.strip()
     if not body:
         return None

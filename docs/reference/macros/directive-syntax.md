@@ -484,7 +484,9 @@ the capacity message and `receipt.json` summarizes unit outcomes.
 In project context `workspace` defaults to `true` and an optional relative `cwd` is
 resolved beneath the leased checkout; `workspace="false"` opts out and requires an
 ordinary `cwd`. Outside project context no lease is taken and an explicit `cwd` is
-required — `workspace="true"` without a selected project is a hard error. `%id:<name>` /
+required — `workspace="true"` without a selected project is a hard error. A unit that names
+its own project, as in `+bob-cli %proc("just check")`, runs its condition and process
+there even when the rest of the plan uses another project. `%id:<name>` /
 `%id(<name>)` becomes the proc's optional bare `proc_name` (validated independently of
 the agent-session `--` naming convention); the canonical proc id is always allocated by
 the proc store. Stop/kill is routed through the native proc-stop path and is responsive

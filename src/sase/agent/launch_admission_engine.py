@@ -18,6 +18,7 @@ from sase.agent.launch_admission_runtime import (
     call_proc_dispatcher,
     dispatch_agent_unit,
     dispatch_proc_unit,
+    resolve_unit_project,
     resolve_wait_facts,
     stop_proc_identity,
 )
@@ -430,7 +431,7 @@ class AdmissionEngine(AdmissionConditionMixin):
             unit,
             admission_dir=self.admission_dir,
             request_id=self.request_id,
-            selected_project=self.plan.selected_project,
+            selected_project=resolve_unit_project(unit, self.plan.selected_project),
             requested_at=requested_at,
             eligible_since=self._proc_capacity_eligible_since.get(unit.logical_id),
             now=now_dt,
@@ -450,7 +451,7 @@ class AdmissionEngine(AdmissionConditionMixin):
         return {
             "logical_unit": unit.logical_id,
             "request_id": self.request_id,
-            "selected_project": self.plan.selected_project,
+            "selected_project": resolve_unit_project(unit, self.plan.selected_project),
             "source_cwd": self.source_cwd,
             "admission_dir": str(self.admission_dir),
             "work_dir": str(self.admission_dir / UNITS_DIRNAME / unit.logical_id),

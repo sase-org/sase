@@ -40,17 +40,21 @@ class AltSpan:
 
 
 @dataclass(frozen=True, slots=True)
-class _AltGroup:
-    """A top-level closed ``%{...}`` group with its branch texts.
+class AltGroup:
+    """A top-level closed alternation with its branch texts.
 
     ``start``/``end`` are character offsets covering the whole group
-    (``end`` is exclusive, just past the closing brace). ``branches`` holds
-    the raw branch texts split at the core-reported top-level separators.
+    (``end`` is exclusive, just past the closing delimiter). ``branches``
+    holds the raw branch texts split at the core-reported top-level
+    separators, and ``branch_names`` the authored ``name=`` prefixes. ``brace``
+    is true for ``%{...}`` and false for ``%(...)`` / ``%alt(...)``.
     """
 
     start: int
     end: int
     branches: tuple[str, ...]
+    branch_names: frozenset[str] = frozenset()
+    brace: bool = True
 
 
 def _get_alternation_scan_binding() -> Any:
@@ -91,18 +95,27 @@ def tokenize(text: str) -> list[AltSpan]:
     return spans
 
 
-def groups(text: str) -> tuple[_AltGroup, ...]:
+def groups(text: str) -> tuple[AltGroup, ...]:
     """Return top-level closed ``%{...}`` groups with their branch texts.
 
     Shares the same cached scan records as :func:`tokenize`, so grouping never
     costs an extra FFI scan. Alternation-free text returns ``()`` without
     crossing FFI.
     """
+    return tuple(group for group in alternations(text) if group.brace)
+
+
+def alternations(text: str) -> tuple[AltGroup, ...]:
+    """Return every top-level closed alternation, in source order.
+
+    Like :func:`groups`, but also includes the ``%(...)`` and ``%alt(...)``
+    forms.
+    """
     if not _has_alt_marker(text):
         return ()
-    found: list[_AltGroup] = []
+    found: list[AltGroup] = []
     for record in _cached_records(text):
-        if record["form"] != "brace" or record["depth"] != 0:
+        if record["depth"] != 0:
             continue
         close = record["close"]
         if close is None:
@@ -115,7 +128,15 @@ def groups(text: str) -> tuple[_AltGroup, ...]:
             previous = int(separator) + 1
         branches.append(text[previous : int(close)])
         found.append(
-            _AltGroup(int(record["marker_start"]), int(close) + 1, tuple(branches))
+            AltGroup(
+                start=int(record["marker_start"]),
+                end=int(close) + 1,
+                branches=tuple(branches),
+                branch_names=frozenset(
+                    text[int(start) : int(end)] for start, end in record["branch_names"]
+                ),
+                brace=record["form"] == "brace",
+            )
         )
     return tuple(found)
 

@@ -358,6 +358,43 @@ def resolve_agent_unit_project(
     return None
 
 
+def resolve_proc_unit_project(
+    proc: ProcUnitWire,
+    selected_project: str | None,
+) -> str | None:
+    """Return the project a ``%proc`` unit runs in."""
+    project = proc.selected_project or selected_project
+    if project and "/" in project:
+        # The planner copies an ``owner/repo`` ref as typed.
+        from sase.agent.launch_cwd_common import resolve_known_project_vcs_launch_ref
+
+        known = resolve_known_project_vcs_launch_ref(f"#gh:{project}")
+        if known is not None:
+            return known.ref
+    return project
+
+
+def resolve_unit_project(
+    unit: LaunchUnitWire,
+    selected_project: str | None,
+) -> str | None:
+    """Return the project *unit* is admitted in, or ``None`` outside projects.
+
+    One plan can hold units for several projects, so a unit's own workspace
+    ref wins over the plan-wide *selected_project*.
+    """
+    payload = unit.payload
+    if isinstance(payload, ProcUnitWire):
+        return resolve_proc_unit_project(payload, selected_project)
+    if isinstance(payload, AgentUnitWire) and payload.workspace_reference:
+        from sase.macro._parsing import DEFAULT_VCS_WORKFLOW_PREFIX
+
+        if payload.workspace_reference == DEFAULT_VCS_WORKFLOW_PREFIX:
+            return None
+        return resolve_agent_unit_project(payload, None) or selected_project
+    return selected_project
+
+
 def _remote_dispatch_workdir(
     agent: AgentUnitWire,
     source_cwd: str | None,

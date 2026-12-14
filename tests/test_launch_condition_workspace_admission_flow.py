@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -380,3 +381,86 @@ def test_stale_source_checkout_skips_after_prepared_lease_sees_upstream(
     assert marker["settled"] is True
     leased_target = Path(marker["checkout_dir"]) / "target.py"
     assert leased_target.read_text(encoding="utf-8").count("\n") == 1
+
+
+def test_each_condition_runs_in_its_own_units_project(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """One plan can hold units for several projects."""
+    pytest.importorskip("sase_core_rs")
+    leases: list[tuple[str, object]] = []
+    checked: list[tuple[str, object]] = []
+
+    def fake_acquire(project: str, *, workflow: str, holder: str, **kwargs: Any) -> Any:
+        leases.append((project, kwargs.get("project_file")))
+        checkout = tmp_path / f"checkout-{project}"
+        checkout.mkdir(exist_ok=True)
+        return fake_operational_lease(
+            checkout, project=project, workflow=f"lease({workflow})", holder=holder
+        )
+
+    def fake_supervise(
+        request: dict[str, Any], _work_dir: Path, context: Any
+    ) -> tuple[str, str | None]:
+        checked.append((Path(request["cwd"]).name, context["selected_project"]))
+        return "skipped", "predicate exited 1"
+
+    def resolve_known(reference: str) -> Any:
+        project = {"#gh:sase": "sase", "#gh:bob-cli": "bob-cli"}.get(reference)
+        return None if project is None else SimpleNamespace(ref=project)
+
+    monkeypatch.setattr(
+        "sase.agent.launch_condition_workspace.acquire_operational_lease", fake_acquire
+    )
+    monkeypatch.setattr(
+        "sase.agent.launch_condition_workspace.release_operational_lease",
+        lambda _policy: None,
+    )
+    monkeypatch.setattr(
+        "sase.agent.launch_condition_runtime._supervise_request", fake_supervise
+    )
+    monkeypatch.setattr(
+        "sase.agent.launch_cwd_common.resolve_known_project_vcs_launch_ref",
+        resolve_known,
+    )
+    references = ["#gh:sase", "#gh:bob-cli", "#git:home", None]
+    units = [
+        LaunchUnitWire(
+            logical_id=f"unit-{index + 1}",
+            source_order=index,
+            payload=AgentUnitWire(prompt="Do work", workspace_reference=reference),
+            condition=LaunchConditionWire(code=_code()),
+        )
+        for index, reference in enumerate(references)
+    ]
+    source_cwd = tmp_path / "source"
+    source_cwd.mkdir()
+    response_dir = tmp_path / "bundle"
+    response_dir.mkdir()
+
+    progress = dispatch_typed_launch_request(
+        response_dir,
+        {
+            "request_id": "req-projects",
+            "typed_plan": agent_launch_wire_to_json_dict(_plan(*units)),
+            "dispatch": {"cwd": str(source_cwd), "prompt": "Do work"},
+            "project_file": "/projects/sase.sase",
+        },
+        spawn_coordinator=False,
+    )
+
+    assert progress.summary is not None
+    assert progress.summary.skipped == 4
+    assert leases == [
+        ("sase", "/projects/sase.sase"),
+        # The request's project file belongs to the plan's project only.
+        ("bob-cli", None),
+        ("sase", "/projects/sase.sase"),
+    ]
+    assert checked == [
+        ("checkout-sase", "sase"),
+        ("checkout-bob-cli", "bob-cli"),
+        # Home has no numbered workspace, so the source directory is used.
+        ("source", None),
+        ("checkout-sase", "sase"),
+    ]

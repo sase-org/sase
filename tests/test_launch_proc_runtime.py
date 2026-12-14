@@ -6,6 +6,7 @@ import os
 import stat
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -269,6 +270,51 @@ def test_proc_dispatch_rebinds_launch_hold_and_settlement_releases_it(
     finished = wait_for_proc(identity, timeout=10)
     assert finished.status == "success", finished.message
     assert list_agent_holds_without_liveness() == []
+
+
+@pytest.mark.parametrize(
+    ("unit_project", "expected"),
+    [
+        (None, "sase"),
+        ("bob-cli", "bob-cli"),
+        ("bobs-org/bob-cli", "gh_bobs-org__bob-cli"),
+        ("unknown/repo", "unknown/repo"),
+    ],
+    ids=["plan-project", "own-project", "owner-repo", "unknown-repo"],
+)
+def test_proc_is_submitted_for_its_own_project(
+    unit_project: str | None,
+    expected: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A plan can hold procs for several projects."""
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / "home"))
+    submitted: list[str | None] = []
+
+    def fake_submit(request: Any, **_kwargs: Any) -> Proc:
+        submitted.append(request.project)
+        return _proc_row(proc_id="proc-own-project")
+
+    monkeypatch.setattr(
+        "sase.agent.launch_proc_runtime.submit_proc_request", fake_submit
+    )
+    monkeypatch.setattr(
+        "sase.agent.launch_cwd_common.resolve_known_project_vcs_launch_ref",
+        lambda ref: (
+            SimpleNamespace(ref="gh_bobs-org__bob-cli")
+            if ref == "#gh:bobs-org/bob-cli"
+            else None
+        ),
+    )
+
+    dispatch_proc_unit(
+        _proc_unit("true", workspace=True, selected_project=unit_project),
+        "fp-own-project",
+        {"selected_project": "sase", "source_cwd": str(tmp_path)},
+    )
+
+    assert submitted == [expected]
 
 
 def test_proc_dispatch_releases_launch_hold_when_rebind_fails(

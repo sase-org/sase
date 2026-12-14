@@ -135,7 +135,12 @@ def launch_repeat_branch_if_applicable(
     recursive_launch: Callable[..., list[AgentLaunchResult]],
     recorder: LaunchHistoryRecorder,
 ) -> list[AgentLaunchResult] | None:
-    """Spawn N independent agents when ``%r:N`` is present, else ``None``."""
+    """Spawn N independent agents when ``%r:N`` is present, else ``None``.
+
+    A prompt that starts by picking several projects gets one chain per
+    project, so each round waits only for the previous round of its own.
+    """
+    from sase.agent.project_axis import split_unit_by_project
     from sase.agent.repeat_launcher import (
         REPEAT_ITERATION_ENV,
         REPEAT_NAME_ENV,
@@ -152,14 +157,18 @@ def launch_repeat_branch_if_applicable(
         return None
     slot_results: list[AgentLaunchResult] = []
     try:
-        repeat_timestamps = reserve_launch_timestamp_batch(repeat_count)
+        chains = split_unit_by_project(query)
+        repeat_timestamps = reserve_launch_timestamp_batch(repeat_count * len(chains))
         repeat_specs: list[RepeatAgentSpec] = []
 
-        spawn_repeat_batch(
-            query,
-            base_spawn_fn=repeat_specs.append,
-            timestamps=repeat_timestamps,
-        )
+        for index, chain in enumerate(chains):
+            first_slot = index * repeat_count
+            spawn_repeat_batch(
+                chain,
+                base_spawn_fn=repeat_specs.append,
+                timestamps=repeat_timestamps[first_slot : first_slot + repeat_count],
+                taken_names=[spec.name for spec in repeat_specs],
+            )
 
         from sase.agent.launch_validation import validate_launch_name_requests
 

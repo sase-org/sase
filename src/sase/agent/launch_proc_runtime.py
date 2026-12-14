@@ -223,14 +223,17 @@ def _submit_unit(
     fingerprint: str,
     context: Mapping[str, Any],
 ) -> Proc:
+    from sase.agent.launch_admission_runtime import resolve_proc_unit_project
+
     payload = unit.payload
     assert isinstance(payload, ProcUnitWire)
     source_cwd = _source_cwd(context)
     declared_cwd = payload.cwd
     workspace = bool(payload.workspace)
-    selected_project = payload.selected_project or context.get("selected_project")
-    if selected_project is not None:
-        selected_project = str(selected_project)
+    plan_project = context.get("selected_project")
+    selected_project = resolve_proc_unit_project(
+        payload, None if plan_project is None else str(plan_project)
+    )
     validate_proc_workspace_intent(workspace, selected_project, declared_cwd)
     validate_standalone_named_proc_name(payload.proc_name)
     if not workspace:

@@ -13,7 +13,7 @@ env vars and/or an injected ``%i:<base>.<k>`` line.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 
 from sase.agent.names import (
@@ -23,6 +23,7 @@ from sase.agent.names import (
 )
 from sase.agent.names import (
     agent_name_allocation_lock,
+    allocate_auto_names,
     allocate_resume_names,
     allocate_wait_names,
     single_wait_agent_name,
@@ -128,6 +129,7 @@ def spawn_repeat_batch(
     base_spawn_fn: Callable[[RepeatAgentSpec], None],
     sleep_between: float = 1.0,
     timestamps: list[str] | None = None,
+    taken_names: Collection[str] = (),
 ) -> list[RepeatAgentSpec]:
     """Resolve names + call *base_spawn_fn* once per repeat slot.
 
@@ -140,6 +142,9 @@ def spawn_repeat_batch(
     their prompt so each agent blocks until its predecessor completes —
     turning the fan-out into a sequential chain coordinated at the agent
     level, not in the launcher.
+
+    *taken_names* holds slot names already planned for other batches of the
+    same launch. No registry knows them yet, so generated names skip them here.
 
     Raises :class:`NameCollisionError` if an explicit base name collides
     with a currently-active agent.
@@ -166,7 +171,10 @@ def spawn_repeat_batch(
     )
     if resume_target is not None:
         with agent_name_allocation_lock():
-            names = allocate_resume_names(resume_target, count)
+            names = _untaken_names(
+                allocate_resume_names(resume_target, count + len(taken_names)),
+                taken_names,
+            )
     else:
         wait_target = (
             None
@@ -177,9 +185,18 @@ def spawn_repeat_batch(
             wait_target = None
         if wait_target is not None:
             with agent_name_allocation_lock():
-                names = allocate_wait_names(wait_target, count)
+                names = _untaken_names(
+                    allocate_wait_names(wait_target, count + len(taken_names)),
+                    taken_names,
+                )
         else:
-            base = reserve_repeat_name_base(explicit_base, count)
+            if explicit_base is None and taken_names:
+                taken_bases = {name.rpartition(".")[0] for name in taken_names}
+                base = _untaken_names(
+                    allocate_auto_names(1 + len(taken_bases)), taken_bases
+                )[0]
+            else:
+                base = reserve_repeat_name_base(explicit_base, count)
             names = [f"{base}.{k}" for k in range(1, count + 1)]
 
     specs = [
@@ -216,6 +233,10 @@ def spawn_repeat_batch(
 
     timer.finish(outcome="ok")
     return specs
+
+
+def _untaken_names(candidates: list[str], taken: Collection[str]) -> list[str]:
+    return [name for name in candidates if name not in taken]
 
 
 def _repeat_id_directive(name: str, bead_id: str | None) -> str:

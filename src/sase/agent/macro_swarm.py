@@ -26,6 +26,10 @@ from sase.agent._macro_swarm_parsing import (
     macro_swarm_references,
 )
 from sase.agent._macro_swarm_rendering import render_macro_swarm
+from sase.agent.project_axis import (
+    reject_previous_agent_reference,
+    split_segment_by_project,
+)
 from sase.macro._parsing import MacroReference, MacroReferenceMarker
 from sase.macro.loader import get_all_macros
 from sase.macro.models import Macro
@@ -185,6 +189,9 @@ def expand_macro_swarms_with_metadata(
           reference fans out in document order.  Leading prose attaches to the
           first generated segment; inter-reference and trailing prose is
           discarded.
+        * If the segment starts with an alternation that picks the project
+          (``%{+bob-cli | +sase}``), each project gets its own complete
+          expansion, with its own template groups.
         * Otherwise, the segment is passed through unchanged.
 
     Recursion: each sub-segment is fed back through this function with
@@ -196,6 +203,8 @@ def expand_macro_swarms_with_metadata(
         _MacroSwarmUsageError: A segment uses the standalone marker for
             an ordinary embeddable macro.
         ValueError: Recursive expansion exceeded *max_depth*.
+        DirectiveError: A swarm that runs once per project starts with a bare
+            ``%wait`` or ``#fork``.
 
     ``group_counter`` and ``qualification_counter`` let callers that expand
     segments one call at a time (e.g. per-segment ``segment_extra_env``
@@ -245,6 +254,28 @@ def _expand_macro_swarms_with_metadata(
 
     expanded: list[_ExpandedMacroSwarmSegment] = []
     for segment in segments:
+        project_copies = (
+            split_segment_by_project(segment)
+            if macro_swarm_references(segment, swarm_names)
+            else None
+        )
+        if project_copies is not None:
+            for copy in project_copies:
+                # No shared template group: each project's swarm allocates its
+                # own names, and therefore its own clan.
+                records = _expand_macro_swarms_with_metadata(
+                    [copy],
+                    local_macros=local_macros,
+                    max_depth=max_depth,
+                    strict_segment_check=strict_segment_check,
+                    swarm_macros=swarm_macros,
+                    group_counter=group_counter,
+                    qualification_counter=qualification_counter,
+                )
+                if records:
+                    reject_previous_agent_reference(records[0].prompt)
+                expanded.extend(records)
+            continue
         call = _extract_top_level_macro_reference(segment, available)
         if call is not None and call.name in swarm_names:
             if max_depth <= 0:

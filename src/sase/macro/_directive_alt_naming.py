@@ -148,6 +148,46 @@ def _extract_and_strip_name_directive(
     return stripped, raw_value, not raw_value, named_args
 
 
+def append_explicit_name_suffix(prompt: str, suffix: str) -> str:
+    """Rename every explicitly named ``%id`` in *prompt* to ``<name>.<suffix>``.
+
+    Each directive is rewritten where it stands and keeps its keyword
+    arguments. A bare or keyword-only ``%id`` stays as typed: the agent names
+    itself.
+    """
+    if "%" not in prompt:
+        return prompt
+
+    fenced: list[str] = []
+    protected = protect_fenced_blocks(prompt, fenced)
+    disabled: list[str] = []
+    protected = protect_disabled_regions(protected, disabled)
+
+    replacements: list[tuple[int, int, str]] = []
+    for match in re.finditer(_DIRECTIVE_PATTERN, protected, re.MULTILINE):
+        if _DIRECTIVE_ALIASES.get(match.group(1), match.group(1)) != "id":
+            continue
+        end = match.end()
+        named_args: dict[str, str] = {}
+        if match.group(2) is not None:
+            paren_end = find_matching_paren_for_args(protected, match.end() - 1)
+            if paren_end is None:
+                continue
+            args, named_args = parse_args(protected[match.end() : paren_end])
+            end = paren_end + 1
+        else:
+            args = [(match.group(3) or "").strip("`")]
+        if not args or not args[0]:
+            continue
+        directive = _id_directive([f"{args[0]}.{suffix}", *args[1:]], named_args)
+        replacements.append((match.start(), end, directive))
+
+    for start, end, directive in reversed(replacements):
+        protected = protected[:start] + directive + protected[end:]
+    protected = unprotect_disabled_regions(protected, disabled)
+    return unprotect_fenced_blocks(protected, fenced)
+
+
 def runtime_label_for_model(model: str) -> str:
     """Resolve through the compatibility facade so existing patches keep working."""
     from ._directive_alt import (
@@ -201,15 +241,15 @@ def _inject_name_directive(
     named_args: dict[str, str],
 ) -> str:
     """Prepend a concrete ``%id`` line while preserving keyword arguments."""
-    if not named_args:
-        directive = f"%id:{name}"
-    else:
-        parts = [_format_id_arg(name)]
-        parts.extend(
-            f"{key}={_format_id_arg(value)}" for key, value in named_args.items()
-        )
-        directive = f"%id({', '.join(parts)})"
-    return f"{directive}\n{prompt}"
+    return f"{_id_directive([name], named_args)}\n{prompt}"
+
+
+def _id_directive(positional_args: list[str], named_args: dict[str, str]) -> str:
+    if not named_args and len(positional_args) == 1:
+        return f"%id:{positional_args[0]}"
+    parts = [_format_id_arg(value) for value in positional_args]
+    parts.extend(f"{key}={_format_id_arg(value)}" for key, value in named_args.items())
+    return f"%id({', '.join(parts)})"
 
 
 def _format_id_arg(value: str) -> str:
@@ -329,6 +369,23 @@ def _slot_model_value(slot: LaunchFanoutSlotWire) -> str | None:
     if slot.model is not None:
         return _strip_model_alias_prefix(slot.model)
     return _extract_first_model_value(slot.prompt)
+
+
+def project_slot_suffixes(
+    slots: list[LaunchFanoutSlotWire],
+) -> list[str | None]:
+    """Return the suffix of each slot when slots differ only in their project.
+
+    These are the suffixes the same branches get as an ordinary fan-out: an
+    authored branch name, else the project's name, else the branch number.
+    """
+    no_models: list[str | None] = [None] * len(slots)
+    return _fanout_suffixes(
+        slots,
+        models_per_sub=no_models,
+        label_models_per_sub=no_models,
+        distinct_label_models=[],
+    )
 
 
 def _fanout_suffixes(

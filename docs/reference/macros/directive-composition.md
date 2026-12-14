@@ -273,6 +273,34 @@ do not fit an agent name replaced by `_`, and `#gh:bob-cli` gives the same suffi
 - The group keeps numeric suffixes when any branch is a Patch or an unknown ref, or when
   two branches would get the same suffix.
 
+### One Complete Run per Project
+
+Project branches normally fan out like any other group: their agents share one base name,
+and they wait on the same agents. Some prompts must instead run completely in each
+project. SASE does this when the prompt starts with a project group and also has one of
+these:
+
+| The prompt also has            | What launches                                                        |
+| ------------------------------ | -------------------------------------------------------------------- |
+| A [macro swarm][macro-swarms]  | One complete swarm per project, each with its own clan               |
+| [`%repeat`](#repeat-directive) | One chain per project, waiting only on its own earlier iterations    |
+| `%if::` or `%proc`             | One unit per project, with its condition and process in that project |
+
+For example, `%{+bob-cli | +sase} #research_swarm: foo` launches two research swarms, and
+`%r:2 %id:audit %{+bob-cli | +sase} check the README` launches `audit.bob_cli.1`,
+`audit.bob_cli.2`, `audit.sase.1`, and `audit.sase.2`.
+
+- Only directives and other `%{...}` groups may come before the project group, and each
+  of its branches must be exactly one project tag or workspace ref. A branch with more in
+  it, such as `%{+bob-cli %m:opus | +sase}`, fans out normally.
+- An explicit `%id:audit` becomes `audit.<project>` in each run, with the suffixes
+  described above. Without one, each run names itself.
+- A bare `%wait` or `#fork` in the first agent of a run is a launch error, because the
+  second project would use the first project's agent. Name the agent: `%wait:<name>` or
+  `#fork:<name>`.
+
+[macro-swarms]: multi-agent-prompts.md#macro-swarms-library-defined-fan-out
+
 ### Single Branch (With/Without Split)
 
 A single-branch alt is treated as a with/without split — it produces two prompts: one
