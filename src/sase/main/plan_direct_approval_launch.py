@@ -74,9 +74,17 @@ def launch_coder_once(
         SASE_AGENT_PINNED_WORKSPACE_FALLBACK,
     )
 
+    from sase.axe.commit_expectation_stamp import (
+        SOURCE_ROLE_CODE,
+        commit_expectation_launch_env,
+    )
+
     extra_env: dict[str, str] = {
         "SASE_PLAN": str(local_plan),
         SASE_AGENT_PINNED_WORKSPACE_FALLBACK: "pool",
+        # Every ladder rung (session, standalone, transient retry) is a
+        # role ``code`` coder, even when it cannot join the planner's session.
+        **commit_expectation_launch_env(SOURCE_ROLE_CODE),
     }
     if project_name is not None and placement is not None:
         extra_env.update(

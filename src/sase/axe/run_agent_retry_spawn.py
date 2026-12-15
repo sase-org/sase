@@ -249,6 +249,27 @@ def _build_resume_prompt(handoff: RetryHandoff) -> str:
     return "\n\n".join(p for p in parts if p)
 
 
+def _commit_expectation_retry_env(
+    artifacts_dir: str, agent_name: str | None
+) -> dict[str, str]:
+    """Carry a stamped failing agent's assignment to its retry child."""
+    from sase.axe.commit_expectation_stamp import (
+        continuation_commit_expectation_env,
+    )
+
+    try:
+        meta = json.loads(
+            (Path(artifacts_dir) / "agent_meta.json").read_text(encoding="utf-8")
+        )
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return {}
+    if not isinstance(meta, dict):
+        return {}
+    return continuation_commit_expectation_env(
+        meta, predecessor=agent_name or meta.get("name")
+    )
+
+
 def spawn_retry_agent(
     *,
     ctx: AgentExecContext,
@@ -294,6 +315,11 @@ def spawn_retry_agent(
         ENV_RETRY_ATTEMPT: str(handoff.retry_attempt),
         ENV_RETRY_CHAIN_ROOT_TIMESTAMP: handoff.chain_root_timestamp,
     }
+    extra_env.update(
+        _commit_expectation_retry_env(
+            state.current_artifacts_dir or ctx.artifacts_dir, ctx.agent_name
+        )
+    )
     from sase.agent.launch_provenance import (
         PROMPT_AUTHORSHIP_ENV,
         PROMPT_ORIGIN_ENV,

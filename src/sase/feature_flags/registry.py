@@ -25,6 +25,7 @@ class FeatureFlag(StrEnum):
     artifacts_files_pane = "artifacts_files_pane"
     claude_explicit_instructions = "claude_explicit_instructions"
     codex_explicit_instructions = "codex_explicit_instructions"
+    expected_commit_policy = "expected_commit_policy"
     grok_explicit_instructions = "grok_explicit_instructions"
     local_config_command_trust = "local_config_command_trust"
     muse_explicit_instructions = "muse_explicit_instructions"
@@ -66,6 +67,16 @@ _FEATURE_FLAG_DEFINITIONS: dict[FeatureFlag, FeatureFlagDefinition] = {
             "suppress SASE native instruction duplicates."
         ),
         bead="sase-1ks",
+    ),
+    FeatureFlag.expected_commit_policy: FeatureFlagDefinition(
+        key=FeatureFlag.expected_commit_policy,
+        kind="beta",
+        description=(
+            "Stamp a commit_expectation launch fact on coder, phase-worker, and "
+            "task-worker launches and settle whether each session committed or "
+            "explained why not."
+        ),
+        bead="sase-1yv",
     ),
     FeatureFlag.grok_explicit_instructions: FeatureFlagDefinition(
         key=FeatureFlag.grok_explicit_instructions,

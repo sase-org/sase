@@ -3,6 +3,11 @@
 from __future__ import annotations
 
 from sase.agent.launch_validation import INTERNAL_AGENT_NAME_BYPASS_ENV
+from sase.axe.commit_expectation_stamp import (
+    SOURCE_WORK_PHASE_BEAD,
+    SOURCE_WORK_TASK_BEAD,
+    commit_expectation_launch_env,
+)
 from sase.bead.work_plan import EpicWorkPlan
 from sase.bead.work_types import (
     EPIC_CLAN_SUMMARY_SCRIPT,
@@ -29,7 +34,9 @@ def epic_work_segment_env(
     ``SASE_BEAD_ID`` remains the commit-attribution value for the child. The
     narrowly scoped epic fields are consumed while the child's
     ``agent_meta.json`` marker is written, giving ACE a plan/role association
-    without overloading ``SASE_PLAN`` or consulting bead storage.
+    without overloading ``SASE_PLAN`` or consulting bead storage. Phase
+    segments also carry the expected-commit launch request (flag-gated); the
+    land segment never does.
     """
     envs: list[dict[str, str]] = []
     for wave in plan.waves:
@@ -43,6 +50,7 @@ def epic_work_segment_env(
                 plan_snapshot=plan_snapshot,
                 phase_bead_id=assignment.bead_id,
             )
+            env.update(commit_expectation_launch_env(SOURCE_WORK_PHASE_BEAD))
             if not envs:
                 env[SASE_EPIC_CLAN_SUMMARY_SCRIPT_ENV] = EPIC_CLAN_SUMMARY_SCRIPT
             envs.append(env)
@@ -65,6 +73,7 @@ def task_work_segment_env(bead_id: str) -> tuple[dict[str, str], ...]:
         {
             SASE_BEAD_ID_ENV: bead_id,
             INTERNAL_AGENT_NAME_BYPASS_ENV: "1",
+            **commit_expectation_launch_env(SOURCE_WORK_TASK_BEAD),
         },
     )
 

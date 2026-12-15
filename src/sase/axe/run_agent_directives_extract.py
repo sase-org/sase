@@ -12,6 +12,7 @@ import json
 import os
 from typing import Any
 
+from sase.axe.commit_expectation_stamp import consume_commit_expectation_request
 from sase.axe.run_agent_directive_clans import record_clan_attributes_at_launch
 from sase.axe.run_agent_directive_identity import (
     prepare_agent_name_request,
@@ -67,6 +68,7 @@ def extract_directives_and_write_meta(
     epic_clan_summary_script = consume_epic_clan_summary_script_from_env()
     launch_environment.pop(SASE_EPIC_CLAN_SUMMARY_SCRIPT_ENV, None)
     epic_work_metadata = epic_work_metadata_from_env()
+    commit_expectation_request = consume_commit_expectation_request()
 
     # Parse user-prompt frontmatter to extract local macros.
     from sase.agent.multi_prompt import parse_multi_prompt
@@ -225,6 +227,7 @@ def extract_directives_and_write_meta(
         vcs_ref=vcs_ref,
         wait_for_epics_of=wait_for_epics_of,
         bare_wait=bare_wait_for_meta,
+        commit_expectation_request=commit_expectation_request,
     )
     identity = resolve_agent_identity(
         name_request,

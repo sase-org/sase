@@ -83,6 +83,10 @@ def execute_agent_restart(
     try:
         from sase.env_contracts import SASE_LAUNCH_SUBMITTED_AT_ENV
 
+        from sase.axe.commit_expectation_stamp import (
+            relaunch_commit_expectation_env,
+        )
+
         restart_segment_envs = [
             None
             if env is None
@@ -93,6 +97,13 @@ def execute_agent_restart(
             }
             for env in plan.force_reuse_plan.segment_envs
         ]
+        # A restarted stamped agent (e.g. a phase relaunched by its bead-ID
+        # name) is stamped again from its recorded launch identity.
+        commit_env = relaunch_commit_expectation_env(plan.meta)
+        if commit_env:
+            restart_segment_envs = [
+                {**(env or {}), **commit_env} for env in restart_segment_envs
+            ] or [dict(commit_env)]
         with contextlib.chdir(Path.home()):
             results = launch_agents_from_cwd(
                 plan.force_reuse_plan.rewritten_prompt,

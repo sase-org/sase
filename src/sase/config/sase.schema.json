@@ -6395,6 +6395,11 @@
           "default": true,
           "deprecated": true
         },
+        "expected_commit_policy": {
+          "type": "boolean",
+          "description": "Stamp a commit_expectation launch fact on coder, phase-worker, and task-worker launches and settle whether each session committed or explained why not.",
+          "default": false
+        },
         "grok_explicit_instructions": {
           "type": "boolean",
           "description": "Deliver Grok instruction bundles through --rules",

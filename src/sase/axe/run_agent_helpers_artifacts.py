@@ -12,6 +12,7 @@ from typing import Any
 
 from sase.artifacts import create_artifacts_directory
 from sase.axe.agent_meta import write_agent_meta_atomic
+from sase.axe.commit_expectation_stamp import apply_followup_commit_expectation
 from sase.axe.runner_boot_meta import (
     copy_runner_boot_meta,
     restamp_hijack_capability,
@@ -26,6 +27,7 @@ from sase.plan_chain import (
     PLAN_CHAIN_PARENT_TIMESTAMP_FIELD,
     agent_session_base,
     agent_session_role_for_suffix,
+    agent_session_role_value,
     agent_session_value,
     canonical_plan_chain_suffix,
     is_plan_chain_artifact_meta,
@@ -348,6 +350,14 @@ def create_followup_artifacts(
             if value or (isinstance(value, bool) and value is not None):
                 followup_meta[key] = value
     _inherit_autonomy_record(followup_meta, base_meta, relationships)
+    apply_followup_commit_expectation(
+        followup_meta,
+        base_meta,
+        agent_session_role=agent_session_role_value(followup_meta),
+        predecessor=(
+            _clean_metadata_name(base_meta.get("name")) or prev_artifacts_timestamp
+        ),
+    )
 
     write_agent_meta_atomic(new_artifacts_dir, followup_meta, update_index=False)
 

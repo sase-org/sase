@@ -94,6 +94,10 @@ def preserved_agent_metadata(artifacts_dir: str) -> dict[str, Any]:
         isinstance(item, dict) for item in lifecycle_phases
     ):
         preserved["lifecycle_phases"] = lifecycle_phases
+    # A runner re-exec continues the same assignment: keep its stamp.
+    from sase.axe.commit_expectation_stamp import preserved_commit_expectation
+
+    preserved.update(preserved_commit_expectation(existing_meta))
     batch_predecessor_context = existing_meta.get("batch_predecessor_context")
     if isinstance(batch_predecessor_context, dict):
         preserved["batch_predecessor_context"] = dict(batch_predecessor_context)

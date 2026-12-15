@@ -85,6 +85,9 @@ def snapshot_attempt(
     - ``continuation/``
     - ``finalizer_result.json``
     - ``finalizers/progress.jsonl`` (the controller journal)
+    - ``no_commit_reason.json`` (a ``failed`` attempt of a commit-expectation
+      stamped agent: its ``NO_COMMIT_REASON`` output variable, which is then
+      cleared from the live metadata before the retry runs)
 
     ``finalizer_result.lock`` and per-instance ``finalizers/<instance_id>/``
     artifacts stay in the root. Missing source files are tolerated (meta is
@@ -132,6 +135,15 @@ def snapshot_attempt(
     meta_path = tmp_dir / ATTEMPT_META_FILENAME
     with open(meta_path, "w", encoding="utf-8") as f:
         json.dump(asdict(meta), f, indent=2)
+
+    if status == "failed":
+        # A retry follows: the failed attempt's NO_COMMIT_REASON must never
+        # satisfy it. No-op unless the agent is commit-expectation stamped.
+        from sase.axe.commit_expectation_stamp import (
+            archive_and_clear_no_commit_reason,
+        )
+
+        archive_and_clear_no_commit_reason(artifacts_dir, tmp_dir)
 
     os.rename(tmp_dir, final_dir)
 

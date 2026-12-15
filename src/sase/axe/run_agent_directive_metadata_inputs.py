@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from sase.axe.commit_expectation_stamp import CommitExpectationRequest
 from sase.bead.work import (
     SASE_EPIC_BEAD_ID_ENV,
     SASE_EPIC_CLAN_TRIBE_ENV,
@@ -53,3 +54,4 @@ class AgentMetadataInputs:
     vcs_ref: tuple[str, str] | None = None
     wait_for_epics_of: list[str] | None = None
     bare_wait: dict[str, Any] | None = None
+    commit_expectation_request: CommitExpectationRequest | None = None

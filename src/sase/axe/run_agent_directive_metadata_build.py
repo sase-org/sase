@@ -213,7 +213,52 @@ def build_agent_meta(
             clan_membership_plan=clan_membership_plan,
         )
     _qualify_agent_identity_metadata(agent_meta)
+    _apply_commit_expectation(agent_meta, inputs, agent_session_attach_plan)
     return agent_meta
+
+
+def _apply_commit_expectation(
+    agent_meta: dict[str, Any],
+    inputs: AgentMetadataInputs,
+    agent_session_attach_plan: AgentSessionAttachLaunchPlan | None,
+) -> None:
+    """Stamp the expected-commit launch fact once the session role is final."""
+    from sase.axe.commit_expectation_stamp import (
+        apply_launch_commit_expectation,
+        commit_expectation_policy_enabled,
+    )
+    from sase.plan_chain import agent_session_role_value
+
+    if not commit_expectation_policy_enabled():
+        return
+    predecessor_meta: dict[str, Any] | None = None
+    if agent_session_attach_plan is not None and getattr(
+        agent_session_attach_plan, "host_composed", False
+    ):
+        # Repository responsibility follows the starter, not the attach
+        # parent used for naming, so the stamp does too.
+        predecessor_dir = (
+            getattr(agent_session_attach_plan, "predecessor_artifacts_dir", None)
+            or agent_session_attach_plan.parent_artifacts_dir
+        )
+        predecessor_meta = _read_agent_meta(predecessor_dir)
+    apply_launch_commit_expectation(
+        agent_meta,
+        request=inputs.commit_expectation_request,
+        agent_session_role=agent_session_role_value(agent_meta),
+        host_composed_predecessor_meta=predecessor_meta,
+    )
+
+
+def _read_agent_meta(artifacts_dir: str) -> dict[str, Any] | None:
+    try:
+        with open(
+            os.path.join(artifacts_dir, "agent_meta.json"), encoding="utf-8"
+        ) as f:
+            data = json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def _apply_recovery_lineage_metadata(agent_meta: dict[str, Any]) -> None:
