@@ -169,3 +169,26 @@ chain. `STOP` affects only repeat-chain continuation; ordinary `%wait` consumers
 as a normal variable. See
 [Repeat Directive](../macros/directive-composition.md#repeat-directive) in the macro
 reference for the full cascade semantics.
+
+## Reserved `NO_COMMIT_REASON` {#no-commit-reason}
+
+`NO_COMMIT_REASON` is a reserved output variable. It explains a missing commit when the
+host expects one. The host stamps that expectation at launch for coders, phase workers,
+and task workers when `expected_commit_policy` is on. An agent cannot opt out. Its value
+is `<kind>: <detail>`. `<kind>` is one of `already_done`, `no_change_needed`,
+`non_repository_work`, `delegated`, `blocked`, or `incomplete`. `<detail>` must be
+concrete: at least 16 characters after trimming, and not a placeholder such as `n/a`,
+`none`, or `done`. The host validates the reason when the assignment settles. A
+qualifying commit or upheld deferral always outranks it, and a retry never inherits a
+failed attempt's reason. `blocked`, `incomplete`, and a missing or invalid reason are
+flagged loudly. The other kinds settle quietly. Agents record a reason only as the last
+step of the ladder that `sase final context` shows in its `commit_expectation` advisory,
+after fixing in-turn or gating has been ruled out:
+
+```bash
+sase var set NO_COMMIT_REASON='already_done: sase-1ab.3 landed the same fix in 4f2c9e1'
+sase var set NO_COMMIT_REASON='blocked: just check needs the sase-core pin bump first'
+```
+
+`no_change_needed: none` (placeholder), `done: fixed it` (unknown kind), and
+`incomplete: wip` (too short) are rejected.

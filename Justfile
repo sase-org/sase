@@ -592,9 +592,7 @@ _lint-patch-stitch-terminology: _setup
 # sase-1x4.3 exports the escalation facts and core facade consumed by
 # question-escalation in sase-1x4.4; drop these guards when that phase lands.
 # The escalation lineage reader is already consumed by hijack ranking.
-# sase-1yu.1 (core-projection) exports the commit-expectation adapter in
-# sase.finalizers.commit_expectation_core; agent guidance (sase-1yu.6)
-# validates the live NO_COMMIT_REASON. sase-1yu.3 (settlement) exports the
+# sase-1yu.3 (settlement) exports the
 # persisted-record reader in sase.finalizers.commit_expectation_settlement,
 # which the TUI chip (sase-1yu.4) and the notification/receipt/CLI surfaces
 # (sase-1yu.5) consume. Drop each row once that phase lands its consumer.
@@ -608,8 +606,6 @@ _lint-symvision *args: _setup
         --exclude-decorator builtin_chop \
         --epic-symbol 'sase-1yu.4(CommitExpectationRecord)' \
         --epic-symbol 'sase-1yu.4(read_commit_expectation_record)' \
-        --epic-symbol 'sase-1yu.6(NoCommitReasonCheck)' \
-        --epic-symbol 'sase-1yu.6(parse_no_commit_reason)' \
         {{ args }}
 
 # Check Python file line counts (private, extracted for per-stage wrapping)

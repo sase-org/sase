@@ -413,6 +413,33 @@ def _ledger_path(project: str | None, assignment_id: str) -> Path | None:
     return directory / f"{assignment_id}.json"
 
 
+def recorded_assignment_turn_dirs(
+    artifacts_dir: str | Path,
+    assignment_id: str,
+) -> tuple[str, ...]:
+    """Return the turns the assignment ledger registered so far; never raises.
+
+    Read-only: unlike settlement it creates no ledger directory and takes no
+    lock, so the live ``sase final context`` advisory can call it cheaply.
+    """
+    try:
+        project = project_name_for_artifacts_dir(artifacts_dir)
+        if not project or not _SAFE_ASSIGNMENT_ID.match(assignment_id):
+            return ()
+        from sase.core.paths import sase_projects_dir
+
+        path = (
+            sase_projects_dir()
+            / project
+            / COMMIT_EXPECTATION_LEDGER_DIRNAME
+            / f"{assignment_id}.json"
+        )
+        return tuple(_read_ledger(path, assignment_id)["turns"])
+    except Exception:  # noqa: BLE001 - the ledger only widens the turn walk.
+        _LOGGER.debug("could not read commit expectation ledger", exc_info=True)
+        return ()
+
+
 def _read_ledger(path: Path, assignment_id: str) -> dict[str, Any]:
     empty: dict[str, Any] = {
         "schema_version": SETTLEMENT_SCHEMA_VERSION,
@@ -507,6 +534,7 @@ __all__ = [
     "COMMIT_EXPECTATION_STATUS_FILENAME",
     "CommitExpectationRecord",
     "read_commit_expectation_record",
+    "recorded_assignment_turn_dirs",
     "settle_agent_turn_commit_expectation",
     "settle_monitor_turn_commit_expectation",
 ]

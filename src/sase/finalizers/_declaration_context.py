@@ -191,6 +191,9 @@ def build_live_context(
             host_records=host_records,
             absorbed_raw_commits=absorbed,
             prepared_coverage=prepared_coverage,
+            commit_expectation=_commit_expectation_advisory(
+                root, dirty_state=dirty_state, handoff=handoff
+            ),
         ),
         context=context,
         host_records=host_records,
@@ -282,6 +285,25 @@ def _unscanned_writes_entries(root: Path) -> list[dict[str, object]]:
     return [dict(entry) for entry in entries]
 
 
+def _commit_expectation_advisory(
+    root: Path,
+    *,
+    dirty_state: DirtyState,
+    handoff: FinalizerHandoffWire | None,
+) -> dict[str, Any] | None:
+    """Return the live commit-expectation advisory block; never raises."""
+
+    from sase.finalizers.commit_expectation_advisory import (
+        build_commit_expectation_advisory,
+    )
+
+    return build_commit_expectation_advisory(
+        root,
+        pending_commit_repo_kinds=[repo.kind for repo in dirty_state.repos],
+        handoff_staged=handoff is not None,
+    )
+
+
 def _assigned_bead_context(
     dirty_state: DirtyState,
     obligations: list[FinalizerObligationWire],
@@ -320,6 +342,7 @@ def _context_payload(
     host_records: tuple[HostRepositoryRecord, ...],
     absorbed_raw_commits: tuple[AbsorbedRawCommits, ...] = (),
     prepared_coverage: PreparedStarterCoverage | None = None,
+    commit_expectation: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     requirement_by_id = {item.instance_id: item for item in context.requirements}
     selected = []
@@ -336,7 +359,7 @@ def _context_payload(
                 "policy": finalizer_wire_to_json_dict(entry.policy),
             }
         )
-    return {
+    payload: dict[str, Any] = {
         "schema_version": 1,
         "issued_at": now_iso(),
         "context": finalizer_wire_to_json_dict(context),
@@ -352,3 +375,12 @@ def _context_payload(
         ),
         "manifest_template": manifest_template(context),
     }
+    # Advisory only: outside the context wire, so it never changes the
+    # context digest or ``submission_required``.
+    if commit_expectation is not None:
+        from sase.finalizers.commit_expectation_advisory import (
+            COMMIT_EXPECTATION_ADVISORY_FIELD,
+        )
+
+        payload[COMMIT_EXPECTATION_ADVISORY_FIELD] = commit_expectation
+    return payload

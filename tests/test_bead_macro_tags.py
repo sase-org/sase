@@ -151,6 +151,7 @@ def test_builtin_phase_and_land_prompts_capture_follow_ups() -> None:
 
     assert "sase bead note {{ bead_id }} 'PROPOSED FOLLOW-UP:" in phase_body
     assert "collect every `PROPOSED FOLLOW-UP:` note entry" in land_body
+    assert "audit every `NO COMMIT (<kind>): <detail>` child note" in land_body
     assert "review the epic bead's own notes" in land_body
     assert "review every child note" in land_body
     assert "Unresolved issues caused by this epic remain epic work" in land_body

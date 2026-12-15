@@ -160,7 +160,30 @@ def format_context_pretty(payload: Mapping[str, Any]) -> str:
                     else ""
                 )
                 lines.append(f"    - {item.get('repo', '<unknown>')}: {summaries}")
+    lines.extend(_commit_expectation_lines(payload.get("commit_expectation")))
     return "\n".join(lines)
+
+
+def _commit_expectation_lines(advisory: object) -> list[str]:
+    """Render the live commit-expectation advisory, when present."""
+
+    if not isinstance(advisory, Mapping):
+        return []
+    satisfied = "satisfied" if advisory.get("satisfied") else "unsatisfied"
+    lines = [
+        "",
+        f"Commit expectation: {advisory.get('status', '<unknown>')} ({satisfied})",
+        f"  Why: {advisory.get('why', '<unknown>')}",
+        f"  Action: {advisory.get('action', '<unknown>')}",
+    ]
+    warnings = advisory.get("warnings")
+    if isinstance(warnings, list):
+        lines.extend(f"  Warning: {warning}" for warning in warnings)
+    ladder = advisory.get("ladder")
+    if isinstance(ladder, list) and ladder:
+        lines.append("  Ladder:")
+        lines.extend(f"    {index}. {step}" for index, step in enumerate(ladder, 1))
+    return lines
 
 
 __all__ = ["format_context_pretty"]

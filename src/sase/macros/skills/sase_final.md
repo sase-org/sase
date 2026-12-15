@@ -47,6 +47,8 @@ through this skill, including handoff turns: stage the handoff first, then finis
   default.
 - In a recovery turn, build the commit message from the host's evidence brief rather
   than assuming no work happened.
+- If context carries a `commit_expectation` block with `satisfied: false`, follow its
+  `action` before returning, even when no payloads are required.
 - If context says no payloads are required, return after reading it. After a `Staged`
   prepared start (`omitted_submission_default: prepared_completion`), this means end the
   turn without submitting.
