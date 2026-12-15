@@ -21,8 +21,12 @@ feedback modes, AND-group submit metadata, input/result schemas, and hashes for 
 request and owned resources. Commands are argv arrays executed without a shell. Every
 command resource must start with a `#!` interpreter line (for example `#!/bin/sh`), or
 be a native executable; `sase gate create` rejects other content with `invalid_command`.
-A gate may also declare repeatable, non-terminal **actions** the reviewer can run any
-number of times without answering the gate; see [Gate actions](#gate-actions) below.
+Commands run with the bundle as their working directory. On Linux a command is exec'd
+through its hash-verified descriptor, so `$0` is `/proc/self/fd/N`, and sibling
+resources are addressed as `commands/<name>`; `sase gate create` rejects `$0`-relative
+lookups such as `dirname "$0"` with `invalid_command`. A gate may also declare
+repeatable, non-terminal **actions** the reviewer can run any number of times without
+answering the gate; see [Gate actions](#gate-actions) below.
 
 Manual creation succeeds only after the bundle, notification row, and pending-action
 registration are durable. A partial failure is compensated, and retries are idempotent

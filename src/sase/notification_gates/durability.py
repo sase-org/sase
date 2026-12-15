@@ -7,6 +7,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import stat
 import tempfile
 import time
@@ -18,6 +19,20 @@ from typing import Any
 from sase.core.atomic_temp import reap_stale_atomic_temps
 from sase.notification_gates.models import GateError, GateResource
 from sase.notification_gates.paths import open_regular_nofollow, owned_resource_path
+
+_SELF_VALUE = r"(?:\$0|\$\{0\}|\$BASH_SOURCE\b|\$\{BASH_SOURCE(?:\[0\])?\})"
+_SELF_LOCATION_RE = re.compile(
+    rf"(?<![\w-])dirname\s+(?:--\s+)?\"?{_SELF_VALUE}"
+    r"|\$\{(?:0|BASH_SOURCE(?:\[0\])?)%"
+    r"|\$\{?0(?::[A-Za-z])*:h\b"
+)
+"""Script text that derives a directory from the command's own path.
+
+Gate commands are exec'd through their hash-verified descriptor, so on Linux
+``$0`` (and ``$BASH_SOURCE``) is ``/proc/self/fd/N``, never the resource path:
+``dirname "$0"``, ``${0%/*}``, and zsh ``${0:h}`` all yield ``/proc/self/fd``.
+Sibling resources must be reached relative to the bundle working directory.
+"""
 
 
 def canonical_json_bytes(value: object) -> bytes:
@@ -138,6 +153,8 @@ def materialize_resource(
             "command resources run without a shell and must start with a '#!' "
             "interpreter line (for example '#!/bin/sh') or be a native executable",
         )
+    if resource.executable and content.startswith(b"#!"):
+        _reject_self_location(resource.path, content)
     mode = 0o700 if resource.executable else 0o600
     fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
     try:
@@ -155,6 +172,25 @@ def materialize_resource(
 def _has_exec_header(content: bytes) -> bool:
     """Report whether *content* can start without a shell (shebang or ELF)."""
     return content.startswith(b"#!") or content.startswith(b"\x7fELF")
+
+
+def _reject_self_location(resource_path: str, content: bytes) -> None:
+    """Reject a script that derives a directory from its own ``$0`` path."""
+    for number, line in enumerate(
+        content.decode("utf-8", errors="replace").splitlines(), start=1
+    ):
+        if line.lstrip().startswith("#"):
+            continue
+        if _SELF_LOCATION_RE.search(line):
+            raise GateError(
+                "invalid_command",
+                resource_path,
+                f"line {number} derives a directory from the script's own path, "
+                "but gate commands run as /proc/self/fd/N on Linux, so $0 never "
+                "names the resource; reach sibling resources as commands/<name> "
+                "relative to the gate bundle working directory (save $PWD first "
+                "if the script changes directory)",
+            )
 
 
 def _read_source(path: Path) -> bytes:

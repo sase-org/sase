@@ -79,6 +79,63 @@ def test_streamed_owned_command_runs_where_proc_is_absent(tmp_path: Path) -> Non
     assert lines == [("stdout", '{"answer":"yes"}')]
 
 
+def _sibling_bundle(root: Path) -> tuple[Path, str]:
+    """Write ``commands/outer``, which runs its sibling ``commands/inner``."""
+    commands = root / "commands"
+    commands.mkdir(parents=True, exist_ok=True)
+    (commands / "inner").write_text(
+        "#!/bin/sh\nprintf '{\"sibling\":true}\\n'\n", encoding="utf-8"
+    )
+    outer = commands / "outer"
+    outer.write_text("#!/bin/sh\nexec sh commands/inner\n", encoding="utf-8")
+    outer.chmod(0o700)
+    return root, hashlib.sha256(outer.read_bytes()).hexdigest()
+
+
+def test_sibling_resource_resolves_from_the_bundle_working_directory(
+    request: pytest.FixtureRequest, tmp_path: Path
+) -> None:
+    """``commands/<name>`` reaches a sibling with or without ``/proc``.
+
+    The documented contract: the bundle is the working directory, so a
+    bundle-relative path works no matter which argv[0] the command was exec'd as.
+    """
+    bundle, digest = _sibling_bundle(tmp_path / "bundle")
+
+    def run_outer() -> bytes:
+        completed = run_owned_command(
+            bundle, ("commands/outer",), expected_hash=digest, input_data={}
+        )
+        assert completed.returncode == 0, completed.stderr.decode()
+        return completed.stdout
+
+    with_proc = run_outer()
+    request.getfixturevalue("without_proc")
+    without = run_outer()
+
+    assert json.loads(with_proc) == {"sibling": True}
+    assert without == with_proc
+
+
+@pytest.mark.skipif(
+    not command_runner._PROC_FD_DIR.is_dir(), reason="needs /proc/self/fd"
+)
+def test_dollar_zero_is_the_descriptor_path_where_proc_exists(
+    tmp_path: Path,
+) -> None:
+    """``$0`` never names the resource on Linux, as the gate docs now state."""
+    bundle, digest = _command_bundle(
+        tmp_path / "bundle", "#!/bin/sh\nprintf '%s\\n' \"$0\"\n"
+    )
+
+    completed = run_owned_command(
+        bundle, ("commands/proceed",), expected_hash=digest, input_data={}
+    )
+
+    assert completed.returncode == 0, completed.stderr.decode()
+    assert completed.stdout.decode().startswith("/proc/self/fd/")
+
+
 def test_python_gate_command_script_reexecs_as_python_with_quoted_interpreter(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
