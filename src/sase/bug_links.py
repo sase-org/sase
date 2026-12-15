@@ -8,6 +8,10 @@ from urllib.parse import SplitResult, urlsplit
 _PROJECT_REF_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 _ISSUE_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 _GITHUB_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+# RFC 3986 scheme syntax.  Matched directly rather than through ``urlsplit`` so
+# ``name:digits`` is classified the same way on every Python version.
+_URL_SCHEME_RE = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*):")
+_WEB_URL_SCHEMES = frozenset({"http", "https"})
 
 
 def normalize_external_ref(value: str | int | None, *, project: str) -> str:
@@ -16,6 +20,10 @@ def normalize_external_ref(value: str | int | None, *, project: str) -> str:
     Blank, projectless, or malformed inputs return ``""``.  Explicit project
     namespaces in ``bug:<project>#<issue>`` or ``<project>#<issue>`` override
     the supplied project; bare numbers and ``#number`` use the supplied project.
+    Only ``http``/``https`` URLs are parsed as bug URLs (GitHub issue and pull
+    request URLs carry their own project); a value with any other explicit
+    scheme, such as a ``bob:`` task locator, is a foreign identity and
+    returns ``""``.
     """
     raw = "" if value is None else str(value).strip()
     if not raw:
@@ -35,8 +43,14 @@ def normalize_external_ref(value: str | int | None, *, project: str) -> str:
 
 
 def _split_external_ref(value: str) -> tuple[str, str]:
-    parsed = urlsplit(value)
-    if parsed.scheme and (parsed.netloc or parsed.path):
+    scheme_match = _URL_SCHEME_RE.match(value)
+    if scheme_match is not None:
+        # Only web URLs can name a bug; ``bob:`` and other schemes are foreign.
+        if scheme_match.group(1).casefold() not in _WEB_URL_SCHEMES:
+            return "", ""
+        parsed = urlsplit(value)
+        if not (parsed.netloc or parsed.path):
+            return "", ""
         return _split_external_url(parsed)
 
     if "#" in value:

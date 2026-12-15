@@ -233,7 +233,9 @@ def _attach_external_ref(
     fields: dict[str, Any] = {}
     if tuple(refs) != tuple(issue.refs):
         fields["refs"] = list(refs)
-    if not normalize_external_ref(issue.external_ref, project=project_key):
+    # Only claim an empty slot: a foreign identity such as a ``bob:`` locator
+    # is not a mirrored bug, but it still owns the bead's ``external_ref``.
+    if not issue.external_ref.strip():
         fields["external_ref"] = canonical
     if not fields:
         return issue
