@@ -6,6 +6,7 @@ from sase.plan_chain import (
     agent_session_value,
 )
 
+import json
 import time
 from pathlib import Path
 from typing import Any
@@ -132,6 +133,9 @@ def launch_gate_followup_agent(
             predecessor_artifacts_dir=predecessor_dir,
             predecessor_name=predecessor_name,
             vcs_ref=vcs_ref,
+            extra_env=_coder_commit_expectation_env(
+                gate_artifacts_dir, policy.role or starter_role
+            ),
             spawn_fn=spawn_agent_subprocess,
             latch_guard=latch_guard,
         )
@@ -427,6 +431,36 @@ def _append_raw_prompt_degraded_warning(prompt: str, reason: str | None) -> str:
     if not reason:
         return prompt
     return f"{prompt.rstrip()}\n\nWARNING (degraded workspace): {reason}"
+
+
+def _coder_commit_expectation_env(
+    artifacts_dir: str, role: str | None
+) -> dict[str, str] | None:
+    """Return a coder's launch request recorded on its plan gate turn.
+
+    The plan kind records an approved tale's ``expect_commit: false`` opt-out
+    on the gate turn while rebuilding the coder prompt; any other coder keeps
+    its role-derived stamp.
+    """
+    from sase.axe.commit_expectation_stamp import (
+        CODER_AGENT_SESSION_ROLE,
+        COMMIT_EXPECTATION_REQUEST_FIELD,
+        recorded_commit_expectation_env,
+    )
+
+    if role != CODER_AGENT_SESSION_ROLE:
+        return None
+    try:
+        with open(Path(artifacts_dir) / "agent_meta.json", encoding="utf-8") as f:
+            meta = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(meta, dict):
+        return None
+    return (
+        recorded_commit_expectation_env(meta.get(COMMIT_EXPECTATION_REQUEST_FIELD))
+        or None
+    )
 
 
 def _clean_str(value: object) -> str | None:

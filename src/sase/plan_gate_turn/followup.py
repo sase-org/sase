@@ -208,7 +208,22 @@ def _accepted_tale_next_action(
             "approved tale successor preparation produced no coder prompt"
         )
     record_workflow_metadata(artifacts_dir, prepared.successor.relationships)
+    _record_commit_expectation_request(artifacts_dir, prepared.successor.relationships)
     return prepared.successor.prompt
+
+
+def _record_commit_expectation_request(
+    artifacts_dir: str, relationships: Mapping[str, Any]
+) -> None:
+    """Keep an opted-out tale's launch request for the gate's coder launch."""
+    from sase.axe.commit_expectation_stamp import COMMIT_EXPECTATION_REQUEST_FIELD
+
+    request = relationships.get(COMMIT_EXPECTATION_REQUEST_FIELD)
+    if not request:
+        return
+    from sase.axe.run_agent_helpers_artifacts import update_meta_field
+
+    update_meta_field(artifacts_dir, COMMIT_EXPECTATION_REQUEST_FIELD, request)
 
 
 def _rebuild_exec_inputs(

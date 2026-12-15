@@ -67,6 +67,7 @@ def launch_coder_once(
     *,
     project_name: str | None = None,
     placement: CoderPlacement | None = None,
+    plan_ref: str | None = None,
 ) -> object:
     """Launch one coder exactly as the historical direct-approval path did."""
     from sase.agent.launch_cwd import launch_agents_from_cwd
@@ -74,17 +75,15 @@ def launch_coder_once(
         SASE_AGENT_PINNED_WORKSPACE_FALLBACK,
     )
 
-    from sase.axe.commit_expectation_stamp import (
-        SOURCE_ROLE_CODE,
-        commit_expectation_launch_env,
-    )
+    from sase.axe.commit_expectation_plan import tale_coder_commit_expectation_env
 
     extra_env: dict[str, str] = {
         "SASE_PLAN": str(local_plan),
         SASE_AGENT_PINNED_WORKSPACE_FALLBACK: "pool",
         # Every ladder rung (session, standalone, transient retry) is a
-        # role ``code`` coder, even when it cannot join the planner's session.
-        **commit_expectation_launch_env(SOURCE_ROLE_CODE),
+        # role ``code`` coder, even when it cannot join the planner's session;
+        # only the approved tale's ``expect_commit: false`` makes it optional.
+        **tale_coder_commit_expectation_env(local_plan, plan_ref=plan_ref),
     }
     if project_name is not None and placement is not None:
         extra_env.update(
@@ -127,6 +126,7 @@ def launch_coder_with_fallbacks(
             launch_plan,
             project_name=plan.project,
             placement=placement,
+            plan_ref=plan_argument,
         )
 
     # 1. Precheck: the only cheap unlaunchable-machine signal.

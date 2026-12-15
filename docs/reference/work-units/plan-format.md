@@ -62,6 +62,18 @@ phases, cannot repeat, and cannot refer to the phase itself. Optional phase fiel
 for a phase that only exercises or observes a SASE agent feature and does no
 consequential work, use `size: xsmall` instead of a cheap model override.
 
+Every tale coder and epic phase agent is expected to land a commit. A tale, or a single
+epic phase, may set the optional boolean `expect_commit: false` (default `true`; an epic
+has no top-level `expect_commit`) when its work only runs commands or verifies state, so
+ending without a commit is the intended outcome. Say why in the tale body or the phase
+`description`. Never use it to excuse work that might turn out to be unnecessary: an
+agent that finds nothing to change reports that itself with a typed
+[`NO_COMMIT_REASON`](../agents/output-variables.md#no-commit-reason). With
+`expected_commit_policy` on, an opted-out phase worker or tale coder is launched with an
+optional commit expectation: a commit still settles as met, and finishing without one
+settles quietly as optional instead of asking for a reason. The field is copied from the
+approved plan onto the phase bead and the coder launch, and the agent cannot change it.
+
 ```yaml
 ---
 tier: epic

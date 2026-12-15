@@ -40,6 +40,12 @@ SASE derives your plan's links from the artifacts you read this turn; use
    - Tale frontmatter must declare `size: xsmall | small | medium`.
    - Epic frontmatter must omit top-level `size`; each epic phase declares its own
      `size`.
+   - Every tale coder and epic phase agent is expected to land a commit. Set
+     `expect_commit: false` (on the tale, or on one phase) only when that work just runs
+     commands or verifies state, so ending without a commit is the intended outcome, and
+     say why in the tale body or the phase `description`. Never use it for work that
+     might turn out to be unnecessary: an agent that finds nothing to change reports
+     that itself with a typed `NO_COMMIT_REASON`.
 
 4. **Plan Decisions**: embed reviewer choices instead of asking now when you can. Ask
    now with `/sase_questions` only when the answer changes the tier, size, phase graph,

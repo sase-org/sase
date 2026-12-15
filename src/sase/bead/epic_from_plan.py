@@ -180,6 +180,9 @@ def create_and_launch_epic_from_plan(
                     or generated_phase_description(plan_ref, phase_spec.id),
                     model=phase_spec.model or "",
                     size=phase_spec.size,
+                    # Only an approved plan's ``expect_commit: false`` opts a
+                    # phase out; the field is sent only when it does.
+                    expect_commit=None if phase_spec.expect_commit else False,
                     creation_reason=(
                         f"Epic plan {plan_ref} defines phase {phase_spec.id} "
                         "as one work unit"

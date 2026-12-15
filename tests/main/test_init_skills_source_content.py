@@ -76,6 +76,16 @@ def test_sase_plan_skill_mentions_artifact_read_derivation() -> None:
     ) in flat
 
 
+def test_sase_plan_skill_teaches_the_commit_opt_out() -> None:
+    src = get_sase_package_skills_dir() / "sase_plan.md"
+    flat = collapse_whitespace(src.read_text(encoding="utf-8"))
+
+    assert "`expect_commit: false`" in flat
+    assert "only when that work just runs commands or verifies state" in flat
+    assert "say why in the tale body or the phase `description`" in flat
+    assert "typed `NO_COMMIT_REASON`" in flat
+
+
 def test_sase_questions_skill_documents_copy_schema_and_authoring_rules() -> None:
     src = get_sase_package_skills_dir() / "sase_questions.md"
     front_matter, body = parse_yaml_front_matter(src.read_text(encoding="utf-8"))

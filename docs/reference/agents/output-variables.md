@@ -174,8 +174,11 @@ reference for the full cascade semantics.
 
 `NO_COMMIT_REASON` is a reserved output variable. It explains a missing commit when the
 host expects one. The host stamps that expectation at launch for coders, phase workers,
-and task workers when `expected_commit_policy` is on. An agent cannot opt out. Its value
-is `<kind>: <detail>`. `<kind>` is one of `already_done`, `no_change_needed`,
+and task workers when `expected_commit_policy` is on. An agent cannot opt itself out;
+only an approved plan's
+[`expect_commit: false`](../work-units/plan-format.md#plan-frontmatter-schema-and-validation)
+makes the expectation optional, and then no reason is ever requested. The variable's
+value is `<kind>: <detail>`. `<kind>` is one of `already_done`, `no_change_needed`,
 `non_repository_work`, `delegated`, `blocked`, or `incomplete`. `<detail>` must be
 concrete: at least 16 characters after trimming, and not a placeholder such as `n/a`,
 `none`, or `done`. The host validates the reason when the assignment settles. A

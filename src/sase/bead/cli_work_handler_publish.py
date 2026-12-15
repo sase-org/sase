@@ -170,6 +170,9 @@ def publish_epic_work_graph_and_launch(
                     plan_ref=issue.design,
                     plan_snapshot=plan_snapshot,
                     launch_names=selection.launch_names,
+                    phase_plan_ids=_opted_out_phase_plan_ids(
+                        proj, plan, selection.launch_names
+                    ),
                 )
             results = launch_bead_work_agents(
                 query,
@@ -220,6 +223,37 @@ def publish_epic_work_graph_and_launch(
         preserved_agent_names=selection.preserved_names,
         workspace_num=results[0].workspace_num,
     )
+
+
+def _opted_out_phase_plan_ids(
+    proj: BeadProject,
+    plan: Any,
+    launch_names: frozenset[str],
+) -> dict[str, str]:
+    """Map each launched ``expect_commit: false`` phase bead to its plan phase ID.
+
+    The ID only labels the optional stamp's ``plan:<ref>#<phase>`` source, so
+    an unreadable bead or an unrecognized description falls back to the
+    phase bead ID instead of failing the launch.
+    """
+    from sase.axe.commit_expectation_plan import phase_plan_id
+    from sase.axe.commit_expectation_stamp import commit_expectation_policy_enabled
+
+    if not commit_expectation_policy_enabled():
+        return {}
+    phase_ids: dict[str, str] = {}
+    for wave in plan.waves:
+        for assignment in wave:
+            if assignment.expect_commit or assignment.agent_name not in launch_names:
+                continue
+            try:
+                description = proj.show(assignment.bead_id).description
+            except (KeyError, ValueError):
+                continue
+            phase_id = phase_plan_id(description)
+            if phase_id:
+                phase_ids[assignment.bead_id] = phase_id
+    return phase_ids
 
 
 def _pre_publication_bead_still_matches(

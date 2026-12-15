@@ -12,6 +12,9 @@ The decision comes from launch identity only: the agent-session role the host
 assigned, or a host-only launch request (:data:`SASE_COMMIT_EXPECTATION_ENV`)
 that ``sase bead work`` and the direct-approval coder ladder put in the child
 environment. Prompt text, size, and the finalizer plan never decide it.
+Only an approved plan's ``expect_commit: false`` turns ``mode`` into
+``optional`` (``source: plan:<ref>#<phase>`` or ``plan:<ref>``); see
+:mod:`sase.axe.commit_expectation_plan`.
 
 The stamp is always a non-empty object, never a bare boolean, so the
 truthy-only metadata copy loops carry it even when ``mode`` is ``optional``.
@@ -40,6 +43,10 @@ from sase.macro.tags import MacroTag
 _logger = logging.getLogger(__name__)
 
 COMMIT_EXPECTATION_FIELD = "commit_expectation"
+# Host-recorded launch request carried by an accepted-plan successor's
+# relationships (and the plan gate turn's metadata) when an approved tale
+# opts out with ``expect_commit: false``.
+COMMIT_EXPECTATION_REQUEST_FIELD = "commit_expectation_request"
 SASE_COMMIT_EXPECTATION_ENV = "SASE_COMMIT_EXPECTATION"
 NO_COMMIT_REASON_VARIABLE = "NO_COMMIT_REASON"
 NO_COMMIT_REASON_ARCHIVE_FILENAME = "no_commit_reason.json"
@@ -205,6 +212,28 @@ def _decode_commit_expectation_request(
     )
 
 
+def recorded_commit_expectation_request(
+    value: object,
+) -> CommitExpectationRequest | None:
+    """Decode a host-recorded ``{mode, source}`` request, or ``None``.
+
+    A recorded request always starts a new assignment, so any recorded
+    assignment fields are ignored.
+    """
+    if not isinstance(value, Mapping):
+        return None
+    payload = {key: value.get(key) for key in ("mode", "source")}
+    return _decode_commit_expectation_request(json.dumps(payload))
+
+
+def recorded_commit_expectation_env(value: object) -> dict[str, str]:
+    """Return the launch env for a host-recorded request (empty when absent)."""
+    request = recorded_commit_expectation_request(value)
+    if request is None:
+        return {}
+    return commit_expectation_launch_env(request.source, mode=request.mode)
+
+
 def consume_commit_expectation_request(
     environ: MutableMapping[str, str] | None = None,
 ) -> CommitExpectationRequest | None:
@@ -270,12 +299,14 @@ def apply_followup_commit_expectation(
     *,
     agent_session_role: object,
     predecessor: str | None,
+    request: CommitExpectationRequest | None = None,
 ) -> None:
     """Stamp an in-process follow-up's metadata in place.
 
     In-process follow-ups always continue the predecessor's assignment, so a
-    stamped predecessor wins; otherwise a role ``code`` follow-up (the
-    accepted-plan coder) starts a new ``role:code`` assignment.
+    stamped predecessor wins; otherwise a host *request* (an approved tale's
+    ``expect_commit: false`` opt-out) stamps, and a role ``code`` follow-up
+    (the accepted-plan coder) starts a new ``role:code`` assignment.
     """
     if not commit_expectation_policy_enabled():
         return
@@ -285,6 +316,9 @@ def apply_followup_commit_expectation(
     )
     if inherited is not None:
         followup_meta[COMMIT_EXPECTATION_FIELD] = inherited
+        return
+    if request is not None:
+        followup_meta[COMMIT_EXPECTATION_FIELD] = _stamp_from_request(request)
         return
     if agent_session_role == CODER_AGENT_SESSION_ROLE:
         followup_meta[COMMIT_EXPECTATION_FIELD] = _new_commit_expectation(
@@ -406,6 +440,7 @@ def archive_and_clear_no_commit_reason(
 __all__ = [
     "CODER_AGENT_SESSION_ROLE",
     "COMMIT_EXPECTATION_FIELD",
+    "COMMIT_EXPECTATION_REQUEST_FIELD",
     "CommitExpectationRequest",
     "MODE_OPTIONAL",
     "MODE_REQUIRED",
@@ -424,5 +459,7 @@ __all__ = [
     "consume_commit_expectation_request",
     "continuation_commit_expectation_env",
     "preserved_commit_expectation",
+    "recorded_commit_expectation_env",
+    "recorded_commit_expectation_request",
     "relaunch_commit_expectation_env",
 ]

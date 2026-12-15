@@ -12,7 +12,11 @@ from typing import Any
 
 from sase.artifacts import create_artifacts_directory
 from sase.axe.agent_meta import write_agent_meta_atomic
-from sase.axe.commit_expectation_stamp import apply_followup_commit_expectation
+from sase.axe.commit_expectation_stamp import (
+    COMMIT_EXPECTATION_REQUEST_FIELD,
+    apply_followup_commit_expectation,
+    recorded_commit_expectation_request,
+)
 from sase.axe.runner_boot_meta import (
     copy_runner_boot_meta,
     restamp_hijack_capability,
@@ -345,6 +349,8 @@ def create_followup_artifacts(
                 "plan",
                 "autonomy",
                 "autonomy_explicit_selection",
+                # A launch request stamps below; it is never metadata.
+                COMMIT_EXPECTATION_REQUEST_FIELD,
             ):
                 continue
             if value or (isinstance(value, bool) and value is not None):
@@ -356,6 +362,9 @@ def create_followup_artifacts(
         agent_session_role=agent_session_role_value(followup_meta),
         predecessor=(
             _clean_metadata_name(base_meta.get("name")) or prev_artifacts_timestamp
+        ),
+        request=recorded_commit_expectation_request(
+            (relationships or {}).get(COMMIT_EXPECTATION_REQUEST_FIELD)
         ),
     )
 

@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from sase.axe.commit_expectation_plan import tale_commit_expectation_request
+from sase.axe.commit_expectation_stamp import COMMIT_EXPECTATION_REQUEST_FIELD
 from sase.axe.run_agent_exec_names import exec_turn_name
 from sase.axe.run_agent_exec_plan import record_workflow_metadata
 from sase.axe.run_agent_exec_plan_accept_models import (
@@ -639,6 +641,11 @@ def prepare_accepted_plan_successor(
                 "patch_name": ctx.cl_name,
                 "changespec_name": ctx.cl_name,
                 "source_plan_agent_name": source_plan_agent_name,
+                # Only the approved tale's ``expect_commit: false`` makes the
+                # coder's commit expectation optional (``None`` otherwise).
+                COMMIT_EXPECTATION_REQUEST_FIELD: tale_commit_expectation_request(
+                    followup_plan_file, plan_ref=coder_plan_ref
+                ),
                 # Persist the live ``auto_approve_*`` keys verbatim: the
                 # follow-up allowlist copies only ``approve`` from base_meta.
                 **plan_successor_auto_relationships(seeded_meta),

@@ -104,6 +104,7 @@ def execute_direct_approval(plan: DirectApprovalPlan) -> DirectApprovalOutcome:
                     launch_plan,
                     project_name=plan.project,
                     placement=placement,
+                    plan_ref=plan_ref or str(local_plan),
                 )
             ),
         )
@@ -480,6 +481,7 @@ def execute_coder_recovery(plan: DirectApprovalPlan) -> DirectApprovalOutcome:
                         launch_plan,
                         project_name=plan.project,
                         placement=placement,
+                        plan_ref=plan.predicted_plan_ref or str(local_plan),
                     )
                 ),
             )
