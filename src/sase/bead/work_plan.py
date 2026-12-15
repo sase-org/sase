@@ -29,6 +29,7 @@ class _PhaseAssignment:
     wave: int
     model: str = ""
     size: PhaseSize | None = None
+    expect_commit: bool = True
 
 
 @dataclass(frozen=True)
@@ -149,6 +150,7 @@ def _plan_from_payload(payload: dict[str, Any]) -> EpicWorkPlan:
                         if assignment.get("size")
                         else None
                     ),
+                    expect_commit=assignment.get("expect_commit") is not False,
                 )
                 for assignment in wave
             )
@@ -192,6 +194,7 @@ def _issue_to_wire_dict(issue: Issue) -> dict[str, object]:
         "design": issue.design,
         "model": issue.model,
         "size": issue.size.value if issue.size else None,
+        **({} if issue.expect_commit else {"expect_commit": False}),
         "is_ready_to_work": issue.is_ready_to_work,
         "changespec_name": issue.changespec_name,
         "changespec_bug_id": issue.changespec_bug_id,

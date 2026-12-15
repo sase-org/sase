@@ -61,6 +61,7 @@ class ValidatedPlanPhase:
     description: str | None
     size: str
     model: str | None
+    expect_commit: bool = True
 
 
 @dataclass(frozen=True)
@@ -120,6 +121,8 @@ class _ValidatedPlan:
     decision_callouts: tuple[_PlanDecisionCallout, ...] = ()
     decided_by: str | None = None
     decided_via: str | None = None
+    # Tale-only: an epic opts out per phase, never at the top level.
+    expect_commit: bool = True
 
 
 @dataclass(frozen=True)
@@ -289,6 +292,7 @@ def _validated_plan_from_dict(payload: dict[str, Any]) -> _ValidatedPlan:
         ),
         decided_by=_optional_str(payload.get("decided_by")),
         decided_via=_optional_str(payload.get("decided_via")),
+        expect_commit=payload.get("expect_commit") is not False,
     )
 
 
@@ -339,6 +343,7 @@ def _validated_phase_from_dict(payload: dict[str, Any]) -> ValidatedPlanPhase:
         description=_optional_str(payload.get("description")),
         size=str(payload["size"]),
         model=_optional_str(payload.get("model")),
+        expect_commit=payload.get("expect_commit") is not False,
     )
 
 

@@ -58,6 +58,11 @@ Every tale must declare `size`. Read `sase/memory/sase_sizes.md` with the `/sase
 that note owns the size meanings, plan-first behavior, and model routing rules. Set `model` explicitly only when the
 user's prompt requested a specific model.
 
+The coder is expected to land a commit. Set the optional `expect_commit: false` only when the tale just runs commands
+or verifies state, so finishing without a commit is its intended outcome, and say why in the plan body. Never use it to
+excuse work that might turn out to be unnecessary: a coder that finds nothing to change reports that itself with a
+typed `NO_COMMIT_REASON`.
+
 """
     + PLAN_HEADER_BLOCK_NOTE
     + "\n\n"
@@ -106,6 +111,12 @@ and model routing rules.
 A phase's `model` is optional. Set it explicitly only when the user's prompt requested a specific model. For a phase
 with no requested model, omit it so size-derived routing can choose the default. The optional top-level `model` selects
 the tale follow-up or the epic's land agent.
+
+Every phase agent is expected to land a commit. Set a phase's optional `expect_commit: false` only when that phase just
+runs commands or verifies state, so finishing without a commit is its intended outcome, and say why in its
+`description`. Never use it to excuse work that might turn out to be unnecessary: a phase agent that finds nothing to
+change reports that itself with a typed `NO_COMMIT_REASON`. The field is per phase; an epic has no top-level
+`expect_commit`.
 
 """
     + PLAN_HEADER_BLOCK_NOTE

@@ -384,6 +384,9 @@ class Issue:
     task_type_fields: dict[str, str] = field(default_factory=dict)
     dependencies: list[Dependency] = field(default_factory=list)
     creation_reason: str = ""
+    # Only an epic plan's ``expect_commit: false`` phase clears this; every
+    # record without the key (all pre-feature beads) keeps the default.
+    expect_commit: bool = True
 
     @property
     def patch_name(self) -> str:
@@ -426,6 +429,7 @@ class Issue:
         - A task issue has a parent_id
         - A non-plan issue carries plan-only metadata
         - A plan issue carries phase/task size metadata
+        - A non-phase issue opts out of the commit expectation
         - A non-task issue has ready or snoozed status
         - Snooze metadata and snoozed status disagree
         """
@@ -455,6 +459,8 @@ class Issue:
             raise ValueError("Only plan issues can be marked is_ready_to_work")
         if self.issue_type == IssueType.PLAN and self.size is not None:
             raise ValueError("Only phase and task issues can carry size metadata")
+        if not self.expect_commit and self.issue_type != IssueType.PHASE:
+            raise ValueError("Only phase issues can opt out of the commit expectation")
         if self.issue_type != IssueType.PLAN and (
             self.changespec_name or self.changespec_bug_id
         ):

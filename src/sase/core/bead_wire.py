@@ -167,6 +167,7 @@ def issue_from_dict(data: dict[str, Any]) -> Issue:
             if data.get("creation_reason") is None
             else str(data.get("creation_reason", ""))
         ),
+        expect_commit=data.get("expect_commit") is not False,
         dependencies=[
             Dependency(
                 issue_id=str(dep["issue_id"]),

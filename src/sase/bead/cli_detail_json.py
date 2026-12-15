@@ -229,6 +229,8 @@ def issue_to_wire_dict(issue: Issue) -> dict[str, object]:
         "issue_type": issue.issue_type.value,
         "tier": issue.tier.value if issue.tier else None,
         "size": issue.size.value if issue.size else None,
+        # Matches the core wire: only a phase's opt-out is ever written.
+        **({} if issue.expect_commit else {"expect_commit": False}),
         "parent_id": issue.parent_id,
         "owner": issue.owner,
         "assignee": issue.assignee,

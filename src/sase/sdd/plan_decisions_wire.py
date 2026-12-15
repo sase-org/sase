@@ -21,6 +21,11 @@ def validated_to_wire_dict(validation_plan: Any) -> dict[str, Any]:
             "description": phase.description,
             "size": phase.size,
             "model": phase.model,
+            **(
+                {}
+                if getattr(phase, "expect_commit", True)
+                else {"expect_commit": False}
+            ),
         }
         for phase in getattr(validation_plan, "phases", ())
     ]
@@ -76,6 +81,11 @@ def validated_to_wire_dict(validation_plan: Any) -> dict[str, Any]:
         "size": getattr(validation_plan, "size", None),
         "model": getattr(validation_plan, "model", None),
         "title": getattr(validation_plan, "title", ""),
+        **(
+            {}
+            if getattr(validation_plan, "expect_commit", True)
+            else {"expect_commit": False}
+        ),
         "phases": phases,
         "patch": getattr(validation_plan, "patch", None),
         "bug_id": getattr(validation_plan, "bug_id", None),

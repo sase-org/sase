@@ -16,6 +16,7 @@ from sase.main.plan_explain import (
     TALE_PLAN_EXPLANATION,
 )
 from sase.main.plan_validate_handler import handle_plan_validate_command
+from sase.sdd.plan_decisions_wire import validated_to_wire_dict
 from sase.sdd.plan_validate import (
     PlanDiagnosticSeverity,
     plan_frontmatter_schema,
@@ -97,6 +98,7 @@ def test_facade_rehydrates_valid_tale_and_ordered_schema() -> None:
         "title",
         "goal",
         "size",
+        "expect_commit",
         "model",
         "decisions",
         "decisions.<id>.ask",
@@ -235,6 +237,64 @@ def test_facade_rehydrates_normalized_epic_phases() -> None:
     assert [phase.size for phase in result.plan.phases] == ["medium", "large"]
     assert result.plan.phases[1].depends_on == ("core",)
     assert result.plan.phases[1].description is None
+
+
+def test_facade_rehydrates_the_phase_and_tale_commit_opt_out() -> None:
+    opted_out_epic = VALID_EPIC.replace(
+        "    size: large\n",
+        "    size: large\n    expect_commit: false\n",
+    )
+    epic = validate_plan(opted_out_epic, "epic")
+    assert epic.ok
+    assert epic.plan is not None
+    assert [phase.expect_commit for phase in epic.plan.phases] == [True, False]
+    assert epic.plan.expect_commit is True
+    wire = validated_to_wire_dict(epic.plan)
+    assert "expect_commit" not in wire
+    assert "expect_commit" not in wire["phases"][0]
+    assert wire["phases"][1]["expect_commit"] is False
+
+    tale = validate_plan(
+        VALID_TALE.replace("size: small\n", "size: small\nexpect_commit: false\n"),
+        "tale",
+    )
+    assert tale.ok
+    assert tale.plan is not None
+    assert tale.plan.expect_commit is False
+    assert validated_to_wire_dict(tale.plan)["expect_commit"] is False
+
+    default = validate_plan(VALID_EPIC, "epic")
+    assert default.plan is not None
+    assert all(phase.expect_commit for phase in default.plan.phases)
+
+    invalid = validate_plan(
+        VALID_EPIC.replace(
+            "    size: large\n", "    size: large\n    expect_commit: 'no'\n"
+        ),
+        "epic",
+    )
+    assert not invalid.ok
+    errors = [diagnostic for diagnostic in invalid.diagnostics if diagnostic.is_error]
+    assert [(error.code, error.field_path) for error in errors] == [
+        ("expect-commit-invalid", "phases[1].expect_commit")
+    ]
+
+    epic_fields = {field.name: field for field in plan_frontmatter_schema("epic")}
+    phase_field = epic_fields["phases[].expect_commit"]
+    assert phase_field.field_type == "boolean (default true)"
+    assert phase_field.required is False
+    assert "NO_COMMIT_REASON" in phase_field.description
+    assert "expect_commit" not in epic_fields
+
+
+def test_explain_teaches_the_commit_opt_out_for_both_tiers() -> None:
+    for explanation in (TALE_PLAN_EXPLANATION, EPIC_PLAN_EXPLANATION):
+        assert "`expect_commit: false`" in explanation
+        assert "runs commands" in explanation
+        assert "verifies state" in explanation
+        assert "NO_COMMIT_REASON" in explanation
+    assert "say why in the plan body" in TALE_PLAN_EXPLANATION
+    assert "say why in its\n`description`" in EPIC_PLAN_EXPLANATION
 
 
 def test_facade_surfaces_proposed_by() -> None:

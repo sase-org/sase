@@ -61,6 +61,7 @@ def create(
     task_type: str = "",
     task_type_fields: dict[str, str] | None = None,
     creation_reason: str | None = None,
+    expect_commit: bool | None = None,
     now: str | None = None,
 ) -> tuple[Issue, dict[str, Any]]:
     _guard_bead_store_write(beads_dir, "create")
@@ -99,6 +100,9 @@ def create(
             "task_type": task_type or None,
             "task_type_fields": dict(task_type_fields or {}),
             "creation_reason": creation_reason,
+            # Sent only when set, so a request keeps its released shape
+            # unless a plan phase actually opts out.
+            **({} if expect_commit is None else {"expect_commit": expect_commit}),
             "now": now,
         },
     )
