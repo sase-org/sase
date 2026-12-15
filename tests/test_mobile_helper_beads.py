@@ -82,7 +82,8 @@ def test_beads_list_bridge_uses_only_first_canonical_project_store(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "sase.bead.prefix_policy.infer_project_name_from_cwd", lambda: None
+        "sase.bead.prefix_policy.infer_project_name_from_cwd",
+        lambda *_args, **_kwargs: None,
     )
     alpha_dir, alpha_epic, _, _ = seed_bead_project(tmp_path / "alpha")
     sibling_dir, sibling_epic, _, _ = seed_bead_project(tmp_path / "alpha_101")
@@ -106,7 +107,8 @@ def test_beads_list_bridge_all_known_projects_ignores_orphan_bead_dirs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "sase.bead.prefix_policy.infer_project_name_from_cwd", lambda: None
+        "sase.bead.prefix_policy.infer_project_name_from_cwd",
+        lambda *_args, **_kwargs: None,
     )
     alpha_dir, alpha_epic, _, _ = seed_bead_project(tmp_path / "alpha")
     sibling_dir, sibling_epic, _, _ = seed_bead_project(tmp_path / "alpha_101")
@@ -414,7 +416,8 @@ def test_beads_show_bridge_does_not_search_extra_project_stores(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "sase.bead.prefix_policy.infer_project_name_from_cwd", lambda: None
+        "sase.bead.prefix_policy.infer_project_name_from_cwd",
+        lambda *_args, **_kwargs: None,
     )
     alpha_dir, _, _, _ = seed_bead_project(tmp_path / "alpha")
     sibling_dir, sibling_epic, _, _ = seed_bead_project(tmp_path / "alpha_101")

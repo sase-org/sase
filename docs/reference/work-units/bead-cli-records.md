@@ -285,12 +285,16 @@ Initialize the bead store for the current project. In effective in-tree SDD mode
 uses the root of the `--beads` repository once the store record names that sidecar, and
 `beads/` in the `--plans` repository until then.
 
-A newly initialized store's default `issue_prefix` is the project's `PROJECT_NAME`
-display name (falling back to the internal ProjectSpec key, then the git remote's repo
-name, then the directory name) rather than the raw ProjectSpec key. Stores created
-before this change that already leaked the key are forward-repaired automatically before
-their next top-level bead is minted. Use `sase bead doctor --fix-issue-prefix` to repair
-one on demand before creating another bead (see
+A newly initialized store's default `issue_prefix` is the owning project's
+`PROJECT_NAME` display name (falling back to its internal ProjectSpec key) rather than
+the raw ProjectSpec key. The owning project is the project of the invoking checkout,
+then the project whose workspace holds the store. With neither, the prefix falls back to
+the git remote's repo name when it is a safe prefix, then the directory name. A store
+with no `config.json`, such as a freshly seeded beads sidecar, gets this default
+persisted before its first top-level bead is minted. Stores created before this change
+that already leaked the key are forward-repaired automatically before their next
+top-level bead is minted. Use `sase bead doctor --fix-issue-prefix` to repair one on
+demand before creating another bead (see
 [`sase bead doctor`](bead-cli-query.md#sase-bead-doctor)).
 
 ## `sase bead onboard`

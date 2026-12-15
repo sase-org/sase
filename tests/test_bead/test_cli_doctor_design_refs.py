@@ -42,7 +42,7 @@ def test_doctor_warns_about_leaked_key_prefix(
 
     monkeypatch.setattr(
         "sase.bead.prefix_policy.infer_project_name_from_cwd",
-        lambda: "gh_bobs-org__bob-cli",
+        lambda *_args, **_kwargs: "gh_bobs-org__bob-cli",
     )
     monkeypatch.setattr(
         "sase.project_display_names.project_display_name_for",
@@ -84,7 +84,7 @@ def test_fix_issue_prefix_rewrites_config_and_preserves_existing_ids(
 
     monkeypatch.setattr(
         "sase.bead.prefix_policy.infer_project_name_from_cwd",
-        lambda: "gh_bobs-org__bob-cli",
+        lambda *_args, **_kwargs: "gh_bobs-org__bob-cli",
     )
     monkeypatch.setattr(
         "sase.project_display_names.project_display_name_for",

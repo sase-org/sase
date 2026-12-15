@@ -22,6 +22,7 @@ class BeadProjectMutationCrudMixin:
 
     beads_dir: Path
     _current_time: Callable[[], str]
+    _ensure_store_config: Callable[[], None]
     _last_prefix_repair: tuple[str, str] | None
     _record_mutation_outcome: Callable[[dict[str, object]], None]
     _refresh_config_after_mutation: Callable[[], None]
@@ -68,6 +69,7 @@ class BeadProjectMutationCrudMixin:
         # load (and reports a missing parent exactly as the old caller-side
         # pre-resolve did), so no pre-read happens here.
         if parent_id is None:
+            self._ensure_store_config()
             self._repair_stale_key_prefix()
         issue, outcome = rust_beads.create(
             self.beads_dir,

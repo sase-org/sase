@@ -60,7 +60,8 @@ def test_detect_prefix_uses_project_name_from_cwd(tmp_path, monkeypatch):
     root.mkdir(parents=True)
 
     monkeypatch.setattr(
-        "sase.bead.prefix_policy.infer_project_name_from_cwd", lambda: "yserve"
+        "sase.bead.prefix_policy.infer_project_name_from_cwd",
+        lambda *_args, **_kwargs: "yserve",
     )
     monkeypatch.setattr(
         "sase.project_display_names.project_display_name_for",
@@ -74,7 +75,7 @@ def test_detect_prefix_uses_project_display_name_when_key_differs(
 ):
     monkeypatch.setattr(
         "sase.bead.prefix_policy.infer_project_name_from_cwd",
-        lambda: "gh_bobs-org__bob-cli",
+        lambda *_args, **_kwargs: "gh_bobs-org__bob-cli",
     )
     monkeypatch.setattr(
         "sase.project_display_names.project_display_name_for",
@@ -86,7 +87,7 @@ def test_detect_prefix_uses_project_display_name_when_key_differs(
 def test_detect_prefix_falls_back_to_key_for_unsafe_label(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "sase.bead.prefix_policy.infer_project_name_from_cwd",
-        lambda: "bob-cli-key",
+        lambda *_args, **_kwargs: "bob-cli-key",
     )
     monkeypatch.setattr(
         "sase.project_display_names.project_display_name_for",
@@ -99,7 +100,8 @@ def test_detect_prefix_falls_through_to_directory_name_without_project(
     tmp_path, monkeypatch
 ):
     monkeypatch.setattr(
-        "sase.bead.prefix_policy.infer_project_name_from_cwd", lambda: None
+        "sase.bead.prefix_policy.infer_project_name_from_cwd",
+        lambda *_args, **_kwargs: None,
     )
     root = tmp_path / "my-repo"
     root.mkdir()
@@ -115,7 +117,7 @@ def test_init_beads_end_to_end_uses_project_display_name_prefix(tmp_path, monkey
     """
     monkeypatch.setattr(
         "sase.bead.prefix_policy.infer_project_name_from_cwd",
-        lambda: "gh_bobs-org__bob-cli",
+        lambda *_args, **_kwargs: "gh_bobs-org__bob-cli",
     )
     monkeypatch.setattr(
         "sase.project_display_names.project_display_name_for",

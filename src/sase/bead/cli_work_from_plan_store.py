@@ -24,7 +24,7 @@ from sase.bead.cli_common import (
     init_beads,
     resolve_beads_location,
 )
-from sase.bead.cli_location import resolve_workspace_anchor
+from sase.bead.cli_location import bead_store_exists, resolve_workspace_anchor
 from sase.bead.project import BEADS_DIRNAME
 from sase.sdd.store import SDD_STORAGE_IN_TREE, SddStore
 
@@ -92,7 +92,7 @@ def resolve_plan_file_context(
                 beads_dirname=beads_dirname,
             )
 
-    if not dry_run and not location.beads_dir.is_dir():
+    if not dry_run and not bead_store_exists(location.root, location.beads_dirname):
         init_beads(location.root, location.beads_dirname)
 
     store = location.store
@@ -118,7 +118,7 @@ def _context_from_parent_bead_route(
             "was discovered through a checkout-local .sase/sdd-store.json "
             "record and is available for reads only."
         )
-    if not dry_run and not location.beads_dir.is_dir():
+    if not dry_run and not bead_store_exists(location.root, location.beads_dirname):
         init_beads(location.root, location.beads_dirname)
 
     store = location.store

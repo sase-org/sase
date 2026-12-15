@@ -10,8 +10,9 @@ import subprocess
 
 import pytest
 
+from sase.bead.cli_location import BeadsLocation
 from sase.bead.cli_work_from_plan import PlanFileWorkError, work_from_plan_file
-from sase.bead.project import BeadProject
+from sase.bead.project import BEADS_DIRNAME_ROOT, BeadProject
 from sase.sdd.store import SddStore
 from tests.test_bead.cli_work_from_plan_helpers import EPIC_PLAN, write_plan_update
 
@@ -381,3 +382,65 @@ def test_plan_file_rejects_preserved_archive_identity_mismatch(
     assert str(source) in message
     assert str(archived) in message
     assert excinfo.value.resume_command == f"sase bead work {archived} --yes"
+
+
+def _configless_sidecar_location(tmp_path: Path) -> BeadsLocation:
+    """A seeded beads sidecar: the root-layout directory exists, no config."""
+    sidecar = tmp_path / "beads-sidecar"
+    sidecar.mkdir()
+    (sidecar / "README.md").write_text("# Beads\n", encoding="utf-8")
+    store = SddStore(storage="sidecar_repos", sdd_dir=sidecar, repo_root=sidecar)
+    return BeadsLocation(
+        root=sidecar,
+        beads_dirname=BEADS_DIRNAME_ROOT,
+        storage=store.storage,
+        store=store,
+    )
+
+
+def _record_init_beads(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Path, str]]:
+    calls: list[tuple[Path, str]] = []
+    monkeypatch.setattr(
+        "sase.bead.cli_work_from_plan_store.init_beads",
+        lambda root, beads_dirname: calls.append((root, beads_dirname)),
+    )
+    return calls
+
+
+def test_plan_file_context_initializes_configless_sidecar(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase.bead.cli_work_from_plan_store import resolve_plan_file_context
+
+    location = _configless_sidecar_location(tmp_path)
+    monkeypatch.setattr(
+        "sase.bead.cli_work_from_plan_store.resolve_beads_location",
+        lambda _cwd, *, materialize: location,
+    )
+    calls = _record_init_beads(monkeypatch)
+
+    resolve_plan_file_context(dry_run=False)
+
+    assert calls == [(tmp_path / "beads-sidecar", ".")]
+
+
+def test_parent_bead_route_initializes_configless_sidecar(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase.bead.cli_work_from_plan_store import resolve_plan_file_context
+    from sase.bead.operation_context import BeadOperationContext
+
+    location = _configless_sidecar_location(tmp_path)
+    calls = _record_init_beads(monkeypatch)
+    context = BeadOperationContext(
+        invocation_cwd=tmp_path,
+        location=location,
+        primary_workspace=tmp_path,
+    )
+
+    resolve_plan_file_context(dry_run=False, bead_context=context)
+    resolve_plan_file_context(dry_run=True, bead_context=context)
+
+    assert calls == [(tmp_path / "beads-sidecar", ".")]

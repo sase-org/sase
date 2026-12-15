@@ -1,10 +1,22 @@
 """Issue-prefix derivation policy for bead stores.
 
-Resolution is deliberately keyed off the process CWD, not ``root_dir``:
-sidecar bead stores materialize under ``~/.sase/...`` or
-``<workspace>/sase/repos/beads``, whose own path says nothing about the
-owning project, while cwd-based project inference still resolves correctly.
-Do not "fix" this to use ``root_dir``-based inference instead.
+The owning project is resolved in this order:
+
+1. The process CWD. Sidecar bead stores materialize under ``~/.sase/...``,
+   whose path says nothing about the owning project, while cwd-based
+   project inference still resolves the invoking checkout's project. Do not
+   "fix" this to use ``root_dir``-based inference instead: the cwd step must
+   stay first.
+2. The store path itself, only when the cwd names no project. Gate, bundle,
+   and host processes often run from a cwd outside every checkout, yet a
+   store under ``<workspace>/sase/repos/beads`` still sits inside the owning
+   project's workspace. This is a fallback, not a replacement: a hidden
+   ``~/.sase/...`` store resolves nothing here.
+3. The store's git remote repo name, but only when it is a safe prefix. A
+   sidecar remote such as ``dev--beads`` is rejected rather than trimmed:
+   labels come from ``PROJECT_NAME``, never from provider naming
+   conventions.
+4. The store directory name.
 """
 
 from __future__ import annotations
@@ -36,9 +48,21 @@ def _is_safe_bead_prefix(prefix: str) -> bool:
     return True
 
 
+def _owning_project_key(store_path: Path) -> str | None:
+    """Return the ProjectSpec key that owns the bead store at *store_path*.
+
+    The process cwd wins; the store path is consulted only when the cwd
+    names no project (see the module docstring for why the order matters).
+    """
+    key = infer_project_name_from_cwd()
+    if key:
+        return key
+    return infer_project_name_from_cwd(str(store_path))
+
+
 def default_issue_prefix(root_dir: Path) -> str:
     """Return the default issue prefix for a bead store rooted at *root_dir*."""
-    key = infer_project_name_from_cwd()
+    key = _owning_project_key(root_dir)
     if key:
         from sase.project_display_names import project_display_name_for
 
@@ -62,7 +86,8 @@ def default_issue_prefix(root_dir: Path) -> str:
             name = url.rstrip("/").rsplit("/", 1)[-1]
             if name.endswith(".git"):
                 name = name[:-4]
-            return name
+            if _is_safe_bead_prefix(name):
+                return name
     except FileNotFoundError:
         pass
     return root_dir.resolve().name
@@ -81,7 +106,7 @@ def stale_key_prefix_report(beads_dir: Path) -> tuple[str, str] | None:
     if not isinstance(stored, str) or not stored:
         return None
 
-    key = infer_project_name_from_cwd()
+    key = _owning_project_key(beads_dir)
     if key is None or stored != key:
         return None
 

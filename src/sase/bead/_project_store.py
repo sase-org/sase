@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from sase.bead.config import load_config, save_config
+from sase.bead.config import get_default_config, load_config, save_config
 from sase.bead.ids import IdGenerator, max_top_level_counter
 from sase.bead.sync import (
     bead_state_is_clean,
@@ -16,6 +16,7 @@ from sase.bead.sync import (
 class BeadProjectStoreMixin:
     """Sync and config-refresh methods for ``BeadProject``."""
 
+    root_dir: Path
     beads_dir: Path
     _config: dict[str, object]
     _id_gen: IdGenerator
@@ -53,6 +54,20 @@ class BeadProjectStoreMixin:
         """Persist the ID counter to config."""
         self._config["next_counter"] = self._id_gen.counter
         save_config(self.beads_dir, self._config)
+
+    def _ensure_store_config(self) -> None:
+        """Persist the project-derived config before a store's first mint.
+
+        A seeded-but-empty store (a fresh beads sidecar) has no
+        ``config.json``; the Rust create binding would otherwise fall back to
+        its generic ``beads`` prefix and persist it. An existing file is never
+        touched, so a stored (even deliberately custom) prefix survives.
+        Concurrent first mints write identical content, so no lock is needed.
+        """
+        if (self.beads_dir / "config.json").exists():
+            return
+        save_config(self.beads_dir, get_default_config(self.root_dir))
+        self._refresh_config_after_mutation()
 
     def _repair_stale_key_prefix(self) -> None:
         """Forward-repair a leaked ProjectSpec-key issue prefix before minting."""

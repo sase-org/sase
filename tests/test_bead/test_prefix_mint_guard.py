@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import subprocess
 
 import pytest
 
@@ -11,11 +12,13 @@ from sase.bead import cli_admin, cli_crud
 from sase.bead.cli_work_from_plan import work_from_plan_file
 from sase.bead.config import load_config, save_config
 from sase.bead.model import BeadTier, IssueType
-from sase.bead.project import BeadProject
+from sase.bead.project import BEADS_DIRNAME_ROOT, BeadProject
 from tests.test_bead.cli_work_from_plan_helpers import EPIC_PLAN, write_plan_update
 
 KEY_PREFIX = "gh_bobs-org__bob-cli"
 PROJECT_NAME = "bob-cli"
+DEV_KEY = "gh_bbugyi200__dev"
+DEV_LABEL = "dev"
 
 
 def test_top_level_create_repairs_key_prefix_before_minting(
@@ -76,6 +79,69 @@ def test_custom_prefix_create_is_untouched(
         assert project.last_prefix_repair is None
 
     assert load_config(beads_dir)["issue_prefix"] == "beads"
+
+
+def test_first_mint_in_seeded_sidecar_persists_project_prefix(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regression: a seeded beads sidecar's first epic minted ``beads-1``.
+
+    The sidecar seed writes no ``config.json``, so the Rust create binding
+    fell back to its generic ``beads`` prefix and persisted it.
+    """
+    root = _seed_configless_sidecar(tmp_path / "beads")
+    _stub_dev_project(monkeypatch)
+
+    with BeadProject(root, beads_dirname=BEADS_DIRNAME_ROOT) as project:
+        issue = project.create("First epic", IssueType.PLAN)
+        assert issue.id == "dev-1"
+
+    config = load_config(root)
+    assert config["issue_prefix"] == DEV_LABEL
+    assert config["next_counter"] == 2
+
+
+def test_first_mint_keeps_existing_custom_store_config(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = _seed_configless_sidecar(tmp_path / "beads")
+    save_config(root, {"issue_prefix": "beads", "next_counter": 4, "owner": ""})
+    _stub_dev_project(monkeypatch)
+    ensured: list[Path] = []
+    monkeypatch.setattr(
+        "sase.bead._project_store.save_config",
+        lambda beads_dir, _config: ensured.append(beads_dir),
+    )
+
+    with BeadProject(root, beads_dirname=BEADS_DIRNAME_ROOT) as project:
+        issue = project.create("Custom prefix", IssueType.PLAN)
+        assert issue.id == "beads-4"
+
+    assert ensured == []
+    assert load_config(root)["issue_prefix"] == "beads"
+
+
+def test_child_create_writes_no_store_config(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = _seed_configless_sidecar(tmp_path / "beads")
+    _stub_dev_project(monkeypatch)
+    with BeadProject(root, beads_dirname=BEADS_DIRNAME_ROOT) as project:
+        parent = project.create("Parent", IssueType.PLAN)
+    ensured: list[Path] = []
+    monkeypatch.setattr(
+        "sase.bead._project_store.save_config",
+        lambda beads_dir, _config: ensured.append(beads_dir),
+    )
+
+    with BeadProject(root, beads_dirname=BEADS_DIRNAME_ROOT) as project:
+        child = project.create("Child", IssueType.PHASE, parent_id=parent.id)
+        assert child.id == "dev-1.1"
+
+    assert ensured == []
 
 
 def test_doctor_prefix_warning_disappears_after_auto_repair(
@@ -192,10 +258,30 @@ def _seed_key_prefixed_top_level_beads(
     return tuple(ids)
 
 
+def _seed_configless_sidecar(root: Path) -> Path:
+    """Mirror ``Initialize SASE beads sidecar``: a git repo with no config."""
+    root.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    (root / "README.md").write_text("# Beads\n", encoding="utf-8")
+    assert not (root / "config.json").exists()
+    return root
+
+
+def _stub_dev_project(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "sase.bead.prefix_policy.infer_project_name_from_cwd",
+        lambda *_args, **_kwargs: DEV_KEY,
+    )
+    monkeypatch.setattr(
+        "sase.project_display_names.project_display_name_for",
+        lambda key, *_args, **_kwargs: DEV_LABEL if key == DEV_KEY else key,
+    )
+
+
 def _stub_bob_cli_project(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "sase.bead.prefix_policy.infer_project_name_from_cwd",
-        lambda: KEY_PREFIX,
+        lambda *_args, **_kwargs: KEY_PREFIX,
     )
     monkeypatch.setattr(
         "sase.project_display_names.project_display_name_for",
