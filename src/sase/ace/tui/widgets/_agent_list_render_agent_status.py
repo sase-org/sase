@@ -178,6 +178,25 @@ def _append_tool_run_chip(
     text.append(f" {chip_text}", style=chip_style)
 
 
+def _append_commit_expectation_chip(text: Text, agent: Agent) -> None:
+    """Append the ``⊘ no commit`` chip from the warm settled record.
+
+    Amber for loud statuses, dim for neutral explained kinds and
+    ``optional_none``; nothing for ``met``, ``pending``, or unstamped rows.
+    Pure in-memory read: the loader already parsed the record off-thread.
+    """
+    if agent.is_clan_container:
+        return
+    from ..models.agent_commit_expectation import row_commit_expectation
+
+    view = row_commit_expectation(agent)
+    if view is None:
+        return
+    label = view.chip_label
+    if label:
+        text.append(f" {label}", style=view.style)
+
+
 def append_queued_status_extras(text: Text, agent: Agent) -> None:
     """Append admission rank, legacy slot occupancy, priority, and hold extras."""
     wait_agent = wait_display_agent(agent)
@@ -494,6 +513,7 @@ def append_agent_row_status(
     if cause_span is None:
         _append_finalizer_chip(text, agent)
     _append_tool_run_chip(text, agent, now=now)
+    _append_commit_expectation_chip(text, agent)
     if agent.is_monitor and (
         agent.monitor_followup_error
         or agent.monitor_followup_outcome == _MONITOR_FOLLOWUP_DEGRADED_OUTCOME

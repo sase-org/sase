@@ -61,6 +61,7 @@ def enrich_agent_from_meta(
 
     if not artifacts_dir:
         agent.workspace_retention = None
+        agent.commit_expectation = None
         agent.refresh_raw_presented_agent_name()
         return
 
@@ -94,6 +95,13 @@ def enrich_agent_from_meta(
         agent.refresh_raw_presented_agent_name()
         return
     data = canonicalize_agent_tribe_metadata(dict(data))
+    # Only a stamped turn can carry a settled record; skip the read otherwise.
+    if data.get("commit_expectation"):
+        from ..agent_commit_expectation import load_agent_commit_expectation
+
+        agent.commit_expectation = load_agent_commit_expectation(artifacts_dir)
+    else:
+        agent.commit_expectation = None
     for field_name in ("process_identity", "runner_claim_owner_key"):
         value = data.get(field_name)
         if isinstance(value, str):

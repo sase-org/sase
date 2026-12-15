@@ -390,6 +390,10 @@ def build_agent_compact_lines(
     if retention_callout is not None:
         compact.append("\n")
         compact.append_text(retention_callout)
+    commit_callout = build_commit_expectation_header_callout(agent)
+    if commit_callout is not None:
+        compact.append("\n")
+        compact.append_text(commit_callout)
     hijack_callout = build_hijack_header_callout(agent)
     if hijack_callout is not None:
         compact.append("\n")
@@ -420,6 +424,25 @@ def build_hijack_header_callout(agent: Agent) -> Text | None:
         line.append(f" · {detail.strip()}", style=f"bold {HIJACKED_COLOR}")
     line.append(" · ⏎ recover", style=f"bold {HIJACKED_COLOR}")
     return line
+
+
+def build_commit_expectation_header_callout(agent: Agent) -> Text | None:
+    """Render the settled ``NO COMMIT (<kind>): <detail>`` line, if any.
+
+    Reads only the warm record the loader attached; silent for ``met``,
+    ``pending``, unstamped rows, and with the policy flag off.
+    """
+    from ...models.agent_commit_expectation import row_commit_expectation
+
+    if agent.is_clan_container:
+        return None
+    view = row_commit_expectation(agent)
+    if view is None:
+        return None
+    line = view.detail_line
+    if not line:
+        return None
+    return Text(line, style=view.style)
 
 
 def _workspace_retention_header_callout(agent: Agent) -> Text | None:

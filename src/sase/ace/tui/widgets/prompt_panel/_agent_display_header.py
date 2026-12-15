@@ -52,7 +52,10 @@ from ._helpers import (
     append_section_heading,
 )
 from ._identity_header import identity_kind_for_agent
-from ._identity_header_compact import build_hijack_header_callout
+from ._identity_header_compact import (
+    build_commit_expectation_header_callout,
+    build_hijack_header_callout,
+)
 
 if TYPE_CHECKING:
     from sase.ace.tui._agent_completion_wait_models import AgentWaitStatusMaps
@@ -237,6 +240,11 @@ def build_header_text(
         if hijack_callout is not None:
             append_major_section_divider(identity_text)
             identity_text.append_text(hijack_callout)
+        commit_callout = build_commit_expectation_header_callout(agent)
+        if commit_callout is not None:
+            append_major_section_divider(identity_text)
+            identity_text.append_text(commit_callout)
+            identity_text.append("\n")
         retention = getattr(agent, "workspace_retention", None)
         if retention is not None:
             append_major_section_divider(identity_text)
@@ -270,6 +278,11 @@ def build_header_text(
             session_model_summary=session_model_summary,
             session_turn_rows=session_turn_rows,
         )
+        commit_callout = build_commit_expectation_header_callout(agent)
+        if commit_callout is not None:
+            append_major_section_divider(header_text)
+            header_text.append_text(commit_callout)
+            header_text.append("\n")
     meta_fields = metadata.meta_fields
     page_section = metadata.page_section
     wait_section = metadata.wait_section

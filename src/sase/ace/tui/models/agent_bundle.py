@@ -54,6 +54,9 @@ _RUNTIME_ONLY_BUNDLE_FIELDS = (
             # Warm presentation state; meta enrichment reloads it from the
             # authoritative on-disk retention record, which cleanup resolves.
             "workspace_retention",
+            # Warm presentation state; meta enrichment reloads it from the
+            # settled commit_expectation_status.json record.
+            "commit_expectation",
             "diff_has_real_edits",
             "live_file_change_hint",
             "linked_file_change_hint",

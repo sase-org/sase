@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from .agent_types import AgentType
 
 if TYPE_CHECKING:
+    from .agent_commit_expectation import AgentCommitExpectation
     from .agent_workspace_retention import AgentWorkspaceRetention
 
 
@@ -83,6 +84,12 @@ class AgentStateCoreFields:
 
     # Loaded terminal retention details for the selected agent's workspace.
     workspace_retention: AgentWorkspaceRetention | None = field(
+        default=None, compare=False, repr=False
+    )
+
+    # Loaded settled commit-expectation record for this turn (Agents-row chip
+    # and prompt-panel detail line); None when unstamped or the flag is off.
+    commit_expectation: AgentCommitExpectation | None = field(
         default=None, compare=False, repr=False
     )
 

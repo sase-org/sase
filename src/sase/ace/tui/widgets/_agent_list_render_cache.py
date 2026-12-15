@@ -88,6 +88,13 @@ def _finalizer_summary_token(agent: Agent) -> tuple[Any, ...] | None:
     return finalizer_summary_token(agent)
 
 
+def _commit_expectation_token(agent: Agent) -> tuple[Any, ...] | None:
+    """Own settled-record token; session rows fold members via recursion."""
+    from ..models.agent_commit_expectation import commit_expectation_token
+
+    return commit_expectation_token(agent)
+
+
 def _bare_wait_token(wait_agent: Agent) -> tuple[str | None, ...] | None:
     """Cache token for the immutable bare-wait provenance record."""
     record = getattr(wait_agent, "bare_wait", None)
@@ -310,6 +317,7 @@ def _runtime_signature(
         agent.using_fallback,
         agent.fallback_model,
         _finalizer_summary_token(agent),
+        _commit_expectation_token(agent),
         _tool_run_chip_token(agent, now),
         _quantize_now(now) if time_sensitive else None,
     )

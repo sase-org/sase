@@ -89,11 +89,12 @@ def enrich_agent_from_meta_wire(
         return
 
     agent.runner_slot_yielded = pending_question is not None
+    from ..agent_commit_expectation import load_agent_commit_expectation
     from ..agent_workspace_retention import load_agent_workspace_retention
 
-    agent.workspace_retention = load_agent_workspace_retention(
-        agent.get_artifacts_dir()
-    )
+    artifacts_dir = agent.get_artifacts_dir()
+    agent.workspace_retention = load_agent_workspace_retention(artifacts_dir)
+    agent.commit_expectation = load_agent_commit_expectation(artifacts_dir)
     agent.process_identity = meta.process_identity
     agent.runner_claim_owner_key = meta.runner_claim_owner_key
 
