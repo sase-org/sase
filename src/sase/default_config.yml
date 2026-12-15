@@ -2037,8 +2037,8 @@ llm_provider:
   #     xsmall: "claude/claude-haiku-5-5 | codex/gpt-6-luna@medium"
   #     small: "claude/sonnet@low | codex/gpt-6-luna@high"
   #     medium: "claude/sonnet@medium | codex/gpt-6-luna@xhigh | 3 grok/grok-4.6@high"
-  #     large: "claude/opus@high | codex/gpt-6.1-sol@xhigh | grok/grok-4.7@xhigh"
-  #     xlarge: "claude/opus@xhigh || codex/gpt-6.1-sol@xhigh || grok/grok-4.7@xhigh"
+  #     large: "claude/opus@high | codex/gpt-6.3-astra@xhigh | grok/grok-4.7@xhigh"
+  #     xlarge: "claude/opus@xhigh || codex/gpt-6.3-astra@xhigh || grok/grok-4.7@xhigh"
   #   custom:
   #     blogger:
   #       model: claude/opus

@@ -61,7 +61,7 @@ matters when diagnosing a render failure or an oversized bundle.
 
 | Tier    | Model               |
 | ------- | ------------------- |
-| `large` | `gpt-6.1-sol`       |
+| `large` | `gpt-6.3-astra`     |
 | `small` | `codex-mini-latest` |
 
 <!-- END GENERATED: model-tiers-codex -->

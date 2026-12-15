@@ -245,7 +245,8 @@ def test_model_short_alias_map_contains_agy_entries() -> None:
 def test_model_short_alias_map_contains_codex_entries() -> None:
     """The aggregated alias map carries the codex plugin's entries."""
     aliases = model_short_alias_map()
-    assert aliases.get("gpt-6-astra") == "astra"
+    assert aliases.get("gpt-6.3-astra") == "astra"
+    assert aliases.get("gpt-6-astra") == "gpt6astra"
     assert aliases.get("gpt-6.1-sol") == "gpt61sol"
     assert aliases.get("gpt-6-luna") == "gpt6luna"
     assert aliases.get("codex-mini-latest") == "mini"
