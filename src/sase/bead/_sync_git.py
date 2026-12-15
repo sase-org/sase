@@ -351,7 +351,8 @@ def _commit_bead_state(
         from sase.bead._stream_integrity import prepare_event_streams_for_commit
 
         prepared = prepare_event_streams_for_commit(repo_root, commit_files)
-        if prepared.restored_paths:
+        seeded = _seed_bead_pages(beads_dir, repo_root, commit_files)
+        if prepared.restored_paths or seeded:
             worktree_files, staged_files = _bead_state_change_sets(beads_dir, repo_root)
             commit_files = _union_preserving_order(worktree_files, staged_files)
             if gitignore_updated and ".gitignore" not in commit_files:
@@ -400,6 +401,24 @@ def _commit_bead_state(
             op=f"{op_prefix}.commit",
         )
     return True
+
+
+def _seed_bead_pages(
+    beads_dir: Path,
+    repo_root: Path,
+    commit_files: list[str],
+) -> tuple[Path, ...]:
+    """Seed pages for beads this commit births, inside the same commit.
+
+    Only a store that owns its whole repository (a split beads sidecar)
+    can hold pages, and then ``commit_files`` are already beads-relative.
+    Seeding is best-effort and never raises.
+    """
+    if beads_dir.resolve() != repo_root.resolve():
+        return ()
+    from sase.bead_pages.seeding import seed_missing_bead_pages
+
+    return seed_missing_bead_pages(beads_dir, changed_paths=commit_files)
 
 
 def commit_recovery_records(

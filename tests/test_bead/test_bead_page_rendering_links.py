@@ -7,7 +7,11 @@ from sase.bead.model import BeadLink, Issue, IssueType, Status
 from sase.bead.project import BeadProject
 from sase.bead_pages.associations import BeadAssociationIndex
 from sase.bead_pages.rendering import render_bead_page
-from tests.test_bead.bead_page_rendering_test_helpers import ReferenceLinks, View
+from tests.test_bead.bead_page_rendering_test_helpers import (
+    GOLDEN_DIR,
+    ReferenceLinks,
+    View,
+)
 
 
 def _linked_pair() -> tuple[View, Issue, Issue]:
@@ -93,3 +97,117 @@ def test_bead_page_renders_links_and_second_refresh_does_not_drop_them() -> None
     assert "bead:sase-ct" in first
     assert "shares the ACE-TUI flake root cause" in first
     assert "https://example.test/beads/sase-ct.md" in first
+
+
+class _CountingLinks(ReferenceLinks):
+    """A reference resolver that records every ref the renderer asks about."""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    def plan_url(self, plan_ref: str) -> str | None:
+        self.asked.append(plan_ref)
+        return super().plan_url(plan_ref)
+
+    def bead_url(self, bead_id: str) -> str | None:
+        self.asked.append(f"bead:{bead_id}")
+        return super().bead_url(bead_id)
+
+    def agent_url(self, agent_name: str) -> str | None:
+        self.asked.append(f"agent:{agent_name}")
+        return super().agent_url(agent_name)
+
+
+def _crowded_store() -> tuple[View, Issue]:
+    """One page's curated and automatic rows among many unrelated links."""
+
+    page = Issue(
+        "sase-pg",
+        "Page under test",
+        issue_type=IssueType.PLAN,
+        status=Status.OPEN,
+        links=[
+            BeadLink(
+                target_ref="bead:sase-nb",
+                relation="related",
+                description="curated neighbor",
+                origin="manual",
+            ),
+            BeadLink(
+                target_ref="plan:202612/page.md",
+                relation="related",
+                description="curated plan",
+                origin="manual",
+            ),
+            BeadLink(
+                target_ref="agent:alice.athena.sase-pg",
+                relation="read",
+                description="automatic reader",
+                origin="read",
+                direction="in",
+            ),
+        ],
+    )
+    neighbor = Issue("sase-nb", "Neighbor", issue_type=IssueType.PLAN)
+    referrer = Issue(
+        "sase-rf",
+        "Referrer",
+        issue_type=IssueType.PLAN,
+        links=[
+            BeadLink(
+                target_ref="bead:sase-pg",
+                relation="related",
+                description="automatic referrer",
+                origin="prompt_ref",
+            )
+        ],
+    )
+    unrelated = tuple(
+        Issue(
+            f"sase-u{index}",
+            f"Unrelated {index}",
+            issue_type=IssueType.PLAN,
+            links=[
+                BeadLink(
+                    target_ref=f"plan:202612/unrelated_{index}.md",
+                    relation="related",
+                    description="elsewhere",
+                    origin="manual",
+                ),
+                BeadLink(
+                    target_ref=f"bead:sase-u{index + 1}",
+                    relation="related",
+                    description="elsewhere",
+                    origin="derived",
+                ),
+            ],
+        )
+        for index in range(200)
+    )
+    return View((page, neighbor, referrer, *unrelated)), page
+
+
+def test_link_urls_resolve_only_the_rendered_page_rows() -> None:
+    view, page = _crowded_store()
+    links = _CountingLinks()
+
+    rendered = render_bead_page(
+        cast(BeadProject, view),
+        page,
+        BeadAssociationIndex(MappingProxyType({})),
+        link_resolver=links,
+    )
+
+    row_refs = {
+        "agent:alice.athena.sase-pg",
+        "bead:sase-pg",
+        "bead:sase-nb",
+        "bead:sase-rf",
+        "plan:202612/page.md",
+    }
+    # Identity rendering may consult the resolver for the page's own plan;
+    # the managed link tables must never resolve another bead's rows.
+    assert set(links.asked) <= row_refs
+    assert not any("unrelated" in ref or "sase-u" in ref for ref in links.asked)
+    # Byte-identical to the renderer that resolved every ref in the store.
+    assert rendered == (GOLDEN_DIR / "linked_rows.txt").read_text(encoding="utf-8")

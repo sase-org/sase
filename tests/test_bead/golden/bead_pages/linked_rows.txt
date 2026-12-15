@@ -1,0 +1,41 @@
+# Bead: sase-pg — Page under test
+
+[Bead Pages](../README.md) / sase-pg
+
+**Status:** ○ open · **Type:** ▸ plan
+
+<!-- sase:links:start -->
+
+## Links
+
+| Relation | Artifact | Why |
+| --- | --- | --- |
+| related | [bead:sase-nb][1] | curated neighbor |
+| related | [plan:202612/page.md][2] | curated plan |
+
+_Plus 2 automatic references — see [Referenced By](#referenced-by)._
+
+[1]: https://example.test/beads/sase-nb.md
+[2]: https://example.test/plans/202612/page.md
+
+<!-- sase:links:end -->
+
+## Lineage
+
+```mermaid
+flowchart TD
+    n0["sase-pg: Page under test [open]"]
+```
+
+<!-- sase:referenced-by:start -->
+
+## Referenced By
+
+| Relation | Artifact | Why | Uses |
+| --- | --- | --- | ---: |
+| read-by | agent:alice.athena.sase-pg | automatic reader | 1 |
+| related | [bead:sase-rf][1] | automatic referrer | 1 |
+
+[1]: https://example.test/beads/sase-rf.md
+
+<!-- sase:referenced-by:end -->

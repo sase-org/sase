@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+from typing import Any
+
 from sase.agents_sync.rendering_markdown import page_bytes
 from sase.bead.cli_detail import IssueDetail, resolve_issue_detail
 from sase.bead.model import Issue
@@ -28,6 +31,7 @@ from sase.bead_pages.rendering_tables import (
     render_dependencies,
     render_phases,
 )
+from sase.sdd.artifact_link_beads import rows_touching_bead
 
 
 def render_bead_page(
@@ -82,12 +86,14 @@ def _render_bead_page_from_detail(
     rest.extend(render_agents(issue, associations.agents))
     rest.extend(render_commits(issue, associations.commits))
     document = "\n".join([*identity, *rest]).rstrip() + "\n"
+    # Compute this page's link rows once; the tables only ever look up URLs
+    # for these rows' endpoints, so resolving anything else is wasted work.
+    rows = rows_touching_bead(tuple(all_issues), issue.id, extra_rows=extra_link_rows)
     return apply_bead_page_link_tables(
         document,
         issue,
-        tuple(all_issues),
-        extra_rows=extra_link_rows,
-        link_urls=_link_urls(tuple(all_issues), extra_link_rows, link_resolver),
+        rows=rows,
+        link_urls=_link_urls(rows, link_resolver),
         identity_line_count=len(identity),
     )
 
@@ -135,19 +141,16 @@ def render_bead_page_detail_bytes(
 
 
 def _link_urls(
-    all_issues: tuple[Issue, ...],
-    extra_rows: tuple[dict[str, object], ...],
+    rows: Sequence[Mapping[str, Any]],
     link_resolver: PlanLinkResolver | None,
 ) -> dict[str, str]:
+    """Resolve hosted URLs for the endpoints of one page's link rows only."""
+
     urls: dict[str, str] = {}
     if link_resolver is None:
         return urls
     refs: set[str] = set()
-    for issue in all_issues:
-        for link in issue.links:
-            refs.add(link.target_ref)
-        refs.add(f"bead:{issue.id}")
-    for row in extra_rows:
+    for row in rows:
         refs.add(str(row.get("source_ref") or ""))
         refs.add(str(row.get("target_ref") or ""))
     for ref in refs:

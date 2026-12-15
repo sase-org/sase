@@ -5,9 +5,13 @@ from __future__ import annotations
 import logging
 import os
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from sase.llm_provider.commit_finalizer_git import normalize_path
 from sase.llm_provider.commit_finalizer_types import BeadStateSyncOutcome
+
+if TYPE_CHECKING:
+    from sase.sdd.store import SddStore
 
 _logger = logging.getLogger(__name__)
 
@@ -198,6 +202,7 @@ def _auto_commit_bead_state(
 
         if bead_state_is_clean(beads_root):
             return None, None, None
+        _seed_leftover_bead_pages(store, beads_root, project_dir)
         committed = commit_sdd_store_files(
             store,
             "chore(beads): sync bead state",
@@ -233,6 +238,38 @@ def _auto_commit_bead_state(
             exc_info=True,
         )
         return beads_root, detail, kind
+
+
+def _seed_leftover_bead_pages(
+    store: SddStore, beads_root: Path, project_dir: str
+) -> None:
+    """Seed pages for beads the leftover state births, under the store lock.
+
+    The sync commit below takes the lock itself; a page another writer
+    commits first is still the right page, so the seed holds the lock only
+    while it writes. Best-effort: a busy lock or a seeding error skips it.
+    """
+
+    if store.beads_dir is None:
+        return
+    try:
+        from sase.sdd._git_contention import store_git_write_lock
+
+        from sase.bead_pages.seeding import seed_missing_bead_pages
+
+        with store_git_write_lock(
+            beads_root,
+            op="finalizer.bead_pages.seed",
+            mutates_worktree=True,
+        ) as acquired:
+            if acquired:
+                seed_missing_bead_pages(
+                    beads_root,
+                    store=store,
+                    primary_root=project_dir,
+                )
+    except Exception:
+        _logger.warning("Skipping bead-page seeding during finalization", exc_info=True)
 
 
 def _unpublished_bead_state_error(beads_root: Path) -> str | None:

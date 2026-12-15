@@ -18,8 +18,10 @@ An artifact reference such as `@bead:<bead-id>` addresses that generated page di
 The payload is the exact bead ID, with no prefix-less shorthand and no `#L`, `#page=`,
 or `#t=` fragment support. Addressing is lexical and offline: SASE derives the page path
 from the ID without reading `issues.jsonl`, then reports the page missing if it has not
-yet been published. Run `sase bead pages refresh --write` to publish or repair bead
-pages before sharing durable `@bead:` refs.
+yet been published. A page is seeded in the same beads-sidecar commit that creates its
+bead, so a new bead's page exists once that commit is pushed. Run
+`sase bead pages refresh --write` to backfill or repair pages for beads that predate
+seeding.
 
 Pages are generated projections, not hand-maintained state. They are rebuilt from the
 canonical bead event store plus the primary repository's commit history, and they link
@@ -43,19 +45,24 @@ sase bead pages refresh --json          # machine-readable report
 sase bead pages url beads-1.2           # print the hosted URL for one bead
 ```
 
-Per-commit publication refreshes the committed bead's lineage after a `create_commit` or
-`create_pull_request` workflow that carries `SASE_BEAD=`. The shared `pages/README.md`
-roster is owned by `sase bead pages refresh`, so regular commits avoid rewriting a file
-every active agent could touch. `sase bead show <id>` prints a `PAGE` section when the
-local sidecar remote and branch resolve to a hosted URL; `--format json` includes
-`page_url` in the same case. Its `CREATED BY` section similarly links agent-created
-beads to the corresponding hosted agents-sidecar page. An epic agent clan's summary
-panel also shows its epic bead's hosted page URL when one resolves; run
-`sase plan links refresh` to repair a plan whose `BEAD` bullet predates hosted links.
-Epic clan summaries place the label and complete URL on one logical line, with no
-SASE-authored break or whitespace inside the address. A panel too narrow for the
-composed row moves the whole address to the next row flush-left, so terminal URL
-matchers and copy/paste always see the complete target.
+A seed page is rendered from the bead store alone: it carries the bead's identity,
+prose, links, lineage, and dependencies, but no associated agents or commits. Seeding
+never overwrites an existing page. Agent, commit, and phase associations are filled in
+by the first `SASE_BEAD=` commit for that lineage or by
+`sase bead pages refresh --write`. Per-commit publication refreshes the committed bead's
+lineage after a `create_commit` or `create_pull_request` workflow that carries
+`SASE_BEAD=`. A seeded page keeps the bead's birth-time status until one of those
+refreshes it. The shared `pages/README.md` roster is owned by `sase bead pages refresh`,
+so neither seeding nor regular commits rewrite a file every active agent could touch.
+`sase bead show <id>` prints a `PAGE` section when the local sidecar remote and branch
+resolve to a hosted URL; `--format json` includes `page_url` in the same case. Its
+`CREATED BY` section similarly links agent-created beads to the corresponding hosted
+agents-sidecar page. An epic agent clan's summary panel also shows its epic bead's
+hosted page URL when one resolves; run `sase plan links refresh` to repair a plan whose
+`BEAD` bullet predates hosted links. Epic clan summaries place the label and complete
+URL on one logical line, with no SASE-authored break or whitespace inside the address. A
+panel too narrow for the composed row moves the whole address to the next row
+flush-left, so terminal URL matchers and copy/paste always see the complete target.
 
 ## Related
 

@@ -7,7 +7,6 @@ from typing import Any
 
 from sase.bead.model import Issue
 from sase.core.rust import require_rust_binding
-from sase.sdd.artifact_link_beads import rows_touching_bead
 from sase.sdd.artifact_link_origins import (
     ARTIFACT_LINK_AUTOMATIC_ORIGINS,
     ARTIFACT_LINK_CURATED_ORIGINS,
@@ -30,20 +29,23 @@ _REFERENCED_BY_COLUMNS = (
 def apply_bead_page_link_tables(
     document: str,
     issue: Issue,
-    all_issues: Sequence[Issue],
     *,
-    extra_rows: Sequence[Mapping[str, Any]] = (),
+    rows: Sequence[Mapping[str, Any]],
     link_urls: Mapping[str, str] | None = None,
     identity_line_count: int,
 ) -> str:
-    """Write the managed link tables from event/store truth, never from Markdown."""
+    """Write the managed link tables from event/store truth, never from Markdown.
+
+    *rows* are the rows touching *issue* (``rows_touching_bead``); callers
+    compute them once so the same rows drive both hosted-URL resolution and
+    the tables, and *link_urls* only needs entries for those rows' endpoints.
+    """
 
     stripped = str(require_rust_binding("links_block_remove")(document))
     stripped = str(require_rust_binding("referenced_by_block_remove")(stripped))
     if not stripped.endswith("\n"):
         stripped += "\n"
 
-    rows = rows_touching_bead(all_issues, issue.id, extra_rows=extra_rows)
     curated = [
         row
         for row in rows

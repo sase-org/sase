@@ -313,6 +313,12 @@ def auto_commit_bead_store(
             operation_context = ownership_context_for_commit(bead_context)
         if operation_context is not None:
             commit_kwargs["operation_context"] = operation_context
+        if already_locked and location.store is not None:
+            # Under the mutation's store lock and before the change set is
+            # computed, so a new bead's page lands in this same commit.
+            from sase.bead_pages.seeding import seed_missing_bead_pages
+
+            seed_missing_bead_pages(location.beads_dir, store=location.store)
         commit_paths: list[Any] = [location.beads_dir]
         if _migrate_projection_off_track(location) and (
             Path(location.beads_dir).resolve() != Path(location.root).resolve()
