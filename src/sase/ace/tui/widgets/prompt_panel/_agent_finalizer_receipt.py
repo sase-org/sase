@@ -8,6 +8,7 @@ here so ``toobig`` stays green.
 
 from __future__ import annotations
 
+import os
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -17,11 +18,15 @@ from sase.core.time import parse_local
 from sase.finalizers.view_vocabulary import (
     FINAL_DECK_ACCENT,
     FINAL_GLYPH,
+    WARNING_COLOR,
     instance_style,
 )
 
 if TYPE_CHECKING:
     from sase.ace.tui.models.agent import Agent
+    from sase.finalizers.commit_expectation_settlement import (
+        CommitExpectationRecord,
+    )
 
 #: Divider label for the receipt block.
 RECEIPT_LABEL = "FINAL"
@@ -147,11 +152,62 @@ def finalizer_receipt_text(phase: Agent) -> Text | None:
             )
         if status not in ("success",):
             trouble = True
+    _append_commit_expectation_line(receipt, phase)
     if trouble:
         receipt.append("             p n  open FINAL deck\n", style="dim")
     if not receipt.plain.endswith("\n"):
         receipt.append("\n")
     return receipt
+
+
+def _append_commit_expectation_line(receipt: Text, phase: Agent) -> None:
+    """Append the turn's no-commit outcome under its finalizer lines.
+
+    Only loud (amber) and neutral (dim) outcomes render: a turn that met its
+    expectation, handed it to a successor, or was never stamped adds
+    nothing. The record is read through the stat-keyed artifact-file cache,
+    the same path the Reply phase uses for its own response files.
+    """
+    record = _commit_expectation_record(phase)
+    if record is None:
+        return
+    from sase.finalizers.commit_expectation_surfaces import (
+        TONE_LOUD,
+        TONE_QUIET,
+        commit_expectation_line,
+        commit_expectation_tone,
+    )
+
+    tone = commit_expectation_tone(record)
+    if tone == TONE_QUIET:
+        return
+    text = commit_expectation_line(record)
+    if record.status.status not in ("explained", "unexplained", "optional_none"):
+        text = f"commit expectation {text}"
+    if tone == TONE_LOUD:
+        receipt.append(f"  ⚠ {text}\n", style=f"bold {WARNING_COLOR}")
+    else:
+        receipt.append(f"  ○ {text}\n", style="dim")
+
+
+def _commit_expectation_record(phase: Agent) -> CommitExpectationRecord | None:
+    from sase.finalizers.commit_expectation_surfaces import (
+        commit_expectation_enabled,
+    )
+
+    artifacts_dir = phase.artifacts_dir
+    if not artifacts_dir or not commit_expectation_enabled():
+        return None
+    from sase.agent.artifact_files_cache import get_global_cache
+    from sase.finalizers.commit_expectation_settlement import (
+        COMMIT_EXPECTATION_STATUS_FILENAME,
+        commit_expectation_record_from_payload,
+    )
+
+    payload = get_global_cache().read_json(
+        os.path.join(artifacts_dir, COMMIT_EXPECTATION_STATUS_FILENAME)
+    )
+    return commit_expectation_record_from_payload(payload)
 
 
 def append_finalizer_receipt(parts: list[object], phase: Agent) -> None:

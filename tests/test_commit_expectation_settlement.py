@@ -37,6 +37,15 @@ def policy_on(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         yield
 
 
+@pytest.fixture(autouse=True)
+def _no_publication(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep settlement tests off the notification and bead-note channels.
+
+    tests/test_commit_expectation_publish.py covers publication itself.
+    """
+    monkeypatch.setattr(settlement, "_publish_settled_outcome", lambda _root: None)
+
+
 @pytest.fixture
 def workspace(tmp_path: Path) -> Path:
     path = tmp_path / "ws"

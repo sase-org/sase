@@ -6,7 +6,7 @@ from collections.abc import Mapping
 import json
 import os
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from rich.console import Console
 from rich.text import Text
@@ -31,6 +31,12 @@ from sase.finalizers.view_vocabulary import (
     SUCCESS_COLOR,
     WARNING_COLOR,
 )
+
+
+if TYPE_CHECKING:
+    from sase.finalizers.commit_expectation_settlement import (
+        CommitExpectationRecord,
+    )
 
 
 class _FinalStatusError(Exception):
@@ -90,12 +96,59 @@ def handle_final_status(
     if not isinstance(payload, Mapping):
         print_error(console, "sase final status: run view returned an invalid payload")
         return 1
+    commit_expectation = _commit_expectation_for_targets(targets)
     if format_name == "json":
-        print(json.dumps(dict(payload), indent=2, sort_keys=True))
+        document = dict(payload)
+        if commit_expectation is not None:
+            from sase.finalizers.commit_expectation_surfaces import (
+                commit_expectation_json,
+            )
+
+            record_dir, record = commit_expectation
+            document["commit_expectation"] = commit_expectation_json(
+                record, artifacts_dir=record_dir
+            )
+        print(json.dumps(document, indent=2, sort_keys=True))
         return 0
     view = finalizer_node_view_from_dict(dict(payload))
-    _render_status_pretty(view, label=label, console=console or Console())
+    _render_status_pretty(
+        view,
+        label=label,
+        console=console or Console(),
+        commit_expectation=commit_expectation,
+    )
     return 0
+
+
+def _commit_expectation_for_targets(
+    targets: list[RunTarget],
+) -> tuple[Path, CommitExpectationRecord] | None:
+    """Return the newest commit-expectation settlement among *targets*.
+
+    Members are tried newest first, and each resolves through its
+    assignment ledger, so a session root or a handed-off turn still shows
+    the verdict its successor settled. ``None`` with the flag off.
+    """
+    from sase.finalizers.commit_expectation_surfaces import (
+        commit_expectation_enabled,
+    )
+
+    if not commit_expectation_enabled():
+        return None
+    from sase.finalizers.commit_expectation_settlement import (
+        latest_commit_expectation_record,
+    )
+
+    for target in reversed(targets):
+        if not target.artifacts_dir:
+            continue
+        try:
+            found = latest_commit_expectation_record(target.artifacts_dir)
+        except Exception:  # noqa: BLE001 - the run view must still render.
+            continue
+        if found is not None:
+            return found
+    return None
 
 
 def _resolve_status_targets(
@@ -207,7 +260,11 @@ def _artifacts_dir_has_finalizer_data(directory: str) -> bool:
 
 
 def _render_status_pretty(
-    view: FinalizerNodeView, *, label: str, console: Console
+    view: FinalizerNodeView,
+    *,
+    label: str,
+    console: Console,
+    commit_expectation: tuple[Path, CommitExpectationRecord] | None = None,
 ) -> None:
     """Render a node view in the shared glance vocabulary."""
 
@@ -217,6 +274,8 @@ def _render_status_pretty(
     header.append(" · ")
     header.append(_styled_status_text(view.glyph, view.status))
     console.print(header)
+    if commit_expectation is not None:
+        console.print(_commit_expectation_text(*commit_expectation))
     if view.instances:
         # Node instances are the selected set in DAG order; configured-but-
         # unselected instances arrive separately in ``view.unselected``.
@@ -351,6 +410,32 @@ def _render_status_run_instance(
     if instance.deferral is not None:
         paths = ", ".join(instance.deferral.paths)
         console.print(Text(f"    deferred: {instance.deferral.reason} ({paths})"))
+
+
+def _commit_expectation_text(record_dir: Path, record: CommitExpectationRecord) -> Text:
+    """Return the ``COMMIT EXPECTATION`` line in its tone color."""
+
+    from sase.finalizers.commit_expectation_surfaces import (
+        TONE_LOUD,
+        TONE_NEUTRAL,
+        commit_expectation_line,
+        commit_expectation_tone,
+    )
+
+    tone = commit_expectation_tone(record)
+    if tone == TONE_LOUD:
+        style: str | None = WARNING_COLOR
+    elif tone == TONE_NEUTRAL:
+        style = "dim"
+    elif record.status.status == "met":
+        style = SUCCESS_COLOR
+    else:
+        style = None
+    line = Text("COMMIT EXPECTATION · ", style="bold")
+    line.append(commit_expectation_line(record), style=style)
+    if record_dir.name:
+        line.append(f" · settled by {record_dir.name}", style="dim")
+    return line
 
 
 def _instance_suffixes(instance: RunViewRunInstance) -> list[str]:

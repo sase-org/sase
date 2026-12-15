@@ -87,6 +87,8 @@ def handle_agents_show(args: argparse.Namespace) -> None:
         if done.get("outcome"):
             body.append("Outcome: ", style="bold")
             body.append(f"{done['outcome']}\n")
+    _append_commit_expectation_field(body, artifacts_dir)
+    if done:
         _append_hijack_section(body, agent, done)
 
     from sase.legacy_xprompt_names import resolve_raw_prompt_path
@@ -114,6 +116,43 @@ def handle_agents_show(args: argparse.Namespace) -> None:
         body.append(f"tail -f {artifacts_dir}/live_reply.md\n")
 
     Console().print(Panel(body, title=f"Agent: {name}", border_style="cyan"))
+
+
+def _append_commit_expectation_field(body: Text, artifacts_dir: Path) -> None:
+    """Append the settled ``Commit expectation:`` line for a stamped agent."""
+    from sase.finalizers.commit_expectation_surfaces import (
+        COMMIT_EXPECTATION_LABEL,
+        TONE_LOUD,
+        TONE_NEUTRAL,
+        commit_expectation_enabled,
+        commit_expectation_line,
+        commit_expectation_tone,
+    )
+
+    if not commit_expectation_enabled():
+        return
+    from sase.finalizers.commit_expectation_settlement import (
+        latest_commit_expectation_record,
+    )
+
+    try:
+        found = latest_commit_expectation_record(artifacts_dir)
+    except Exception:  # noqa: BLE001 - the detail panel must still render.
+        return
+    if found is None:
+        return
+    _record_dir, record = found
+    tone = commit_expectation_tone(record)
+    style: str | None = None
+    if tone == TONE_LOUD:
+        style = "bold #FFAF5F"
+    elif tone == TONE_NEUTRAL:
+        style = "dim"
+    elif record.status.status == "met":
+        style = "green"
+    body.append(f"{COMMIT_EXPECTATION_LABEL}: ", style="bold")
+    body.append(commit_expectation_line(record), style=style)
+    body.append("\n")
 
 
 def _append_hijack_section(body: Text, agent: object, done: dict[str, object]) -> None:

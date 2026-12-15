@@ -67,6 +67,7 @@ _LOGGER = logging.getLogger(__name__)
 COMMIT_EXPECTATION_STATUS_FILENAME = "commit_expectation_status.json"
 COMMIT_EXPECTATION_ERROR_FILENAME = "commit_expectation_error.json"
 COMMIT_EXPECTATION_LEDGER_DIRNAME = "commit_expectation"
+LEDGER_PUBLISHED_FIELD = "published"
 SETTLEMENT_FIELD = "settlement"
 SETTLEMENT_SCHEMA_VERSION = 1
 _LEDGER_LOCK_TIMEOUT_SECONDS = 10.0
@@ -112,14 +113,28 @@ def read_commit_expectation_record(
                 encoding="utf-8"
             )
         )
-        if not isinstance(payload, dict):
-            return None
-        settlement = payload.get(SETTLEMENT_FIELD)
-        block = settlement if isinstance(settlement, Mapping) else {}
+    except (OSError, ValueError, UnicodeDecodeError):
+        return None
+    return commit_expectation_record_from_payload(payload)
+
+
+def commit_expectation_record_from_payload(
+    payload: object,
+) -> CommitExpectationRecord | None:
+    """Rehydrate an already-parsed ``commit_expectation_status.json`` payload.
+
+    Lets callers that own a cached JSON reader (the TUI's artifact-file
+    cache) skip a second disk read. A malformed payload reads as ``None``.
+    """
+    if not isinstance(payload, Mapping):
+        return None
+    settlement = payload.get(SETTLEMENT_FIELD)
+    block = settlement if isinstance(settlement, Mapping) else {}
+    try:
         status = commit_expectation_status_from_dict(
             {key: value for key, value in payload.items() if key != SETTLEMENT_FIELD}
         )
-    except (OSError, ValueError, KeyError, TypeError, UnicodeDecodeError):
+    except (ValueError, KeyError, TypeError):
         return None
     return CommitExpectationRecord(
         status=status,
@@ -163,7 +178,7 @@ def _settle_commit_expectation(
             and existing.status.status != _PENDING_STATUS
         ):
             return existing.status
-        return _settle_stamped(
+        status = _settle_stamped(
             root,
             meta,
             stamp,
@@ -172,12 +187,29 @@ def _settle_commit_expectation(
             extra_turn_dirs=tuple(str(item) for item in extra_turn_dirs),
             bead_reader=bead_reader,
         )
+        if status.status != _PENDING_STATUS:
+            _publish_settled_outcome(root)
+        return status
     except Exception as exc:  # noqa: BLE001 - warn-only: never block a commit.
         _LOGGER.warning(
             "commit expectation settlement failed for %s", artifacts_dir, exc_info=True
         )
         _record_error(artifacts_dir, exc)
         return None
+
+
+def _publish_settled_outcome(root: Path) -> None:
+    """Send the settled record's notification and bead note; never raises."""
+    try:
+        from sase.finalizers.commit_expectation_publish import (
+            publish_commit_expectation_outcome,
+        )
+
+        publish_commit_expectation_outcome(root)
+    except Exception:  # noqa: BLE001 - publication is advisory.
+        _LOGGER.warning(
+            "commit expectation publication failed for %s", root, exc_info=True
+        )
 
 
 def settle_agent_turn_commit_expectation(
@@ -446,6 +478,7 @@ def _read_ledger(path: Path, assignment_id: str) -> dict[str, Any]:
         "assignment_id": assignment_id,
         "turns": [],
         "settlements": [],
+        LEDGER_PUBLISHED_FIELD: {},
     }
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -459,6 +492,13 @@ def _read_ledger(path: Path, assignment_id: str) -> dict[str, Any]:
         empty["settlements"] = [
             dict(item) for item in settlements if isinstance(item, Mapping)
         ]
+    published = payload.get(LEDGER_PUBLISHED_FIELD)
+    if isinstance(published, Mapping):
+        empty[LEDGER_PUBLISHED_FIELD] = {
+            str(channel): dict(entry)
+            for channel, entry in published.items()
+            if isinstance(entry, Mapping)
+        }
     return empty
 
 
@@ -491,6 +531,133 @@ def _write_ledger(
     from sase.finalizers.artifacts import write_json_atomic
 
     write_json_atomic(path, ledger)
+
+
+def claim_commit_expectation_publication(
+    record: CommitExpectationRecord,
+    channel: str,
+    *,
+    artifacts_dir: str | Path,
+) -> bool:
+    """Reserve *channel*'s one publication for the record's assignment.
+
+    Returns ``True`` exactly once per ``(assignment, channel)``: the claim
+    is written to the assignment ledger under its lock before anything is
+    delivered, so receipt replays, retries, monitor resumes, and marker
+    copies never publish twice. Without a ledger (no project or an unsafe
+    assignment id) nothing can be deduplicated, so nothing is claimed.
+    """
+    if not record.assignment_id:
+        return False
+    ledger_path = _ledger_path(record.project, record.assignment_id)
+    if ledger_path is None:
+        return False
+    from sase.finalizers.artifacts import write_json_atomic
+    from sase.memory.locks import locked_file
+
+    with locked_file(
+        ledger_path.with_suffix(".lock"),
+        fcntl.LOCK_EX,
+        timeout=_LEDGER_LOCK_TIMEOUT_SECONDS,
+    ):
+        ledger = _read_ledger(ledger_path, record.assignment_id)
+        published = ledger[LEDGER_PUBLISHED_FIELD]
+        if channel in published:
+            return False
+        published[channel] = {
+            "artifacts_dir": str(artifacts_dir),
+            "status": record.status.status,
+            "claimed_at": _now_iso(),
+        }
+        write_json_atomic(ledger_path, ledger)
+    return True
+
+
+def record_commit_expectation_publication(
+    record: CommitExpectationRecord,
+    channel: str,
+    *,
+    error: str | None = None,
+) -> None:
+    """Stamp a claimed publication's delivery outcome; never raises."""
+    try:
+        if not record.assignment_id:
+            return
+        ledger_path = _ledger_path(record.project, record.assignment_id)
+        if ledger_path is None:
+            return
+        from sase.finalizers.artifacts import write_json_atomic
+        from sase.memory.locks import locked_file
+
+        with locked_file(
+            ledger_path.with_suffix(".lock"),
+            fcntl.LOCK_EX,
+            timeout=_LEDGER_LOCK_TIMEOUT_SECONDS,
+        ):
+            ledger = _read_ledger(ledger_path, record.assignment_id)
+            entry = ledger[LEDGER_PUBLISHED_FIELD].get(channel)
+            if entry is None:
+                return
+            entry["delivered"] = error is None
+            entry["finished_at"] = _now_iso()
+            if error is not None:
+                entry["error"] = error
+            write_json_atomic(ledger_path, ledger)
+    except Exception:  # noqa: BLE001 - bookkeeping only.
+        _LOGGER.debug("could not record %s publication outcome", channel, exc_info=True)
+
+
+def latest_commit_expectation_record(
+    artifacts_dir: str | Path,
+) -> tuple[Path, CommitExpectationRecord] | None:
+    """Return the newest settlement of the assignment stamped on *artifacts_dir*.
+
+    A session root or an early turn usually holds only a ``pending`` record
+    (or none) because a later member settled the assignment. The
+    assignment ledger names every settled turn in order, so the last one
+    that still holds a matching record wins; otherwise the turn's own
+    record is returned. ``None`` when nothing was ever settled.
+    """
+    root = Path(artifacts_dir)
+    own = read_commit_expectation_record(root)
+    assignment_id = own.assignment_id if own is not None else None
+    project = own.project if own is not None else None
+    if assignment_id is None:
+        stamp = coerce_commit_expectation(
+            read_agent_meta(root).get(COMMIT_EXPECTATION_FIELD)
+        )
+        if stamp is not None:
+            assignment_id = str(stamp["assignment_id"])
+            project = project_name_for_artifacts_dir(root)
+    if assignment_id is not None:
+        ledger_path = _ledger_path_if_exists(project, assignment_id)
+        if ledger_path is not None:
+            ledger = _read_ledger(ledger_path, assignment_id)
+            for entry in reversed(ledger["settlements"]):
+                candidate_dir = _str_or_none(entry.get("artifacts_dir"))
+                if candidate_dir is None:
+                    continue
+                candidate = read_commit_expectation_record(candidate_dir)
+                if candidate is not None and candidate.assignment_id == assignment_id:
+                    return Path(candidate_dir), candidate
+    if own is None:
+        return None
+    return root, own
+
+
+def _ledger_path_if_exists(project: str | None, assignment_id: str) -> Path | None:
+    """Return the ledger path for a read without creating its directory."""
+    if not project or not _SAFE_ASSIGNMENT_ID.match(assignment_id):
+        return None
+    from sase.core.paths import sase_projects_dir
+
+    path = (
+        sase_projects_dir()
+        / project
+        / COMMIT_EXPECTATION_LEDGER_DIRNAME
+        / f"{assignment_id}.json"
+    )
+    return path if path.is_file() else None
 
 
 def _record_error(artifacts_dir: str | Path, exc: BaseException) -> None:
@@ -533,7 +700,11 @@ __all__ = [
     "COMMIT_EXPECTATION_LEDGER_DIRNAME",
     "COMMIT_EXPECTATION_STATUS_FILENAME",
     "CommitExpectationRecord",
+    "claim_commit_expectation_publication",
+    "commit_expectation_record_from_payload",
+    "latest_commit_expectation_record",
     "read_commit_expectation_record",
+    "record_commit_expectation_publication",
     "recorded_assignment_turn_dirs",
     "settle_agent_turn_commit_expectation",
     "settle_monitor_turn_commit_expectation",

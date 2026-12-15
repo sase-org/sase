@@ -18,6 +18,7 @@ from sase.bead._sync_git import (
     bead_store_write_lock as bead_store_write_lock,
     commit_bead_claim as commit_bead_claim,
     commit_bead_claim_reconciliation as commit_bead_claim_reconciliation,
+    commit_commit_expectation_note as commit_commit_expectation_note,
     commit_failed_close_recovery as commit_failed_close_recovery,
     commit_recovery_records as commit_recovery_records,
     commit_bead_claim_release as commit_bead_claim_release,

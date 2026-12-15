@@ -148,7 +148,7 @@ Arguments:
 usage: sase final status [-h] [<agent>] [-d <dir>] [-f {pretty,json}]
 ```
 
-Project the finalizer run view for one agent turn and print it. The view reconciles the sealed plan, the controller progress journal, operation records, steps, and typed evidence through the shared projection, so this output agrees with the Agents tab's FINAL deck. Pretty output is colored in the shared state vocabulary; JSON output is the projection response verbatim.
+Project the finalizer run view for one agent turn and print it. The view reconciles the sealed plan, the controller progress journal, operation records, steps, and typed evidence through the shared projection, so this output agrees with the Agents tab's FINAL deck. Pretty output is colored in the shared state vocabulary; JSON output is the projection response verbatim. When the expected_commit_policy flag is on and the agent's assignment has settled its commit expectation, pretty output adds a COMMIT EXPECTATION line and JSON output adds a top-level commit_expectation block.
 
 Options:
 

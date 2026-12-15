@@ -461,6 +461,26 @@ def commit_failed_close_recovery(
     )
 
 
+def commit_commit_expectation_note(
+    beads_dir: Path,
+    bead_id: str,
+    *,
+    already_locked: bool = False,
+    mutation_origin: str = "user",
+    operation_context: OperationContext | None = None,
+) -> bool:
+    """Commit a host-written ``NO COMMIT`` note for post-lock publication."""
+    return _commit_bead_state(
+        beads_dir,
+        message=f"chore(beads): note no-commit outcome on {bead_id}",
+        auto_commit_type="beads",
+        op_prefix="bead.commit_expectation_note",
+        already_locked=already_locked,
+        mutation_origin=mutation_origin,
+        operation_context=operation_context,
+    )
+
+
 def bead_state_is_clean(beads_dir: Path) -> bool:
     """Return whether the bead store has no tracked or untracked git changes."""
     if not beads_dir.exists():

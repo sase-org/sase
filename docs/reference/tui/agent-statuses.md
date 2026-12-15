@@ -522,15 +522,15 @@ same signal as an activity chip (`⊛ finalizing · <id> · <label>`, or `⊛ de
 while the declaration turn runs). A clan whose lone running member is finalizing also
 reads `FINALIZING`, while the `⊛` chip stays on the member row.
 
-**In context: the ⊛ FINAL receipt.** Each turn's Reply phase ends with a short `⊛ FINAL`
+**In context: the ⊛ FINAL receipt.** Each turn's Reply phase ends with a `⊛ FINAL`
 receipt: one line per finalizer instance with its state glyph, per-instance detail (step
 or op label, `attempt n/m` when retries are budgeted, failure reason or headline), and
 duration. Success lines stay quiet; success with warnings gains a dim `⚠N` suffix
 (detail lives in FINAL, never on the row), and failed or refused instances add a dim
-reason line. When anything needs attention the receipt ends with a
-`p n  open FINAL deck` hint. There is no receipt before finalization begins (the
-`planned` phase), none for turns skipped by a plan handoff, and none for legacy runs
-with no finalizer summary.
+reason line. No-commit [outcomes](../agents/commit-expectation.md) add a line.
+When anything needs attention, it ends with a `p n  open FINAL deck` hint. No
+receipt appears before finalization (the `planned` phase), for turns skipped by a plan
+handoff, or for legacy runs without a finalizer summary.
 
 **To diagnose: the ⊛ FINAL deck.** Press `p n` (`p N` opens it in the other panel) or
 cycle with `Ctrl+N` / `Ctrl+P`. The deck accent is rose `#FF87D7`; the count noun is

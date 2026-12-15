@@ -304,6 +304,7 @@ nav:
               - Agent-initiated launches: reference/agents/agent-launches.md
               - Agent holds: reference/agents/agent-holds.md
               - Agent output variables: reference/agents/output-variables.md
+              - Commit expectation outcomes: reference/agents/commit-expectation.md
           - Workspace and initialization:
               - Workspaces: reference/agents/workspaces.md
               - Initialization: reference/agents/initialization.md
