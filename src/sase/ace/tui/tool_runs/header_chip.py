@@ -13,6 +13,13 @@ a point-in-time snapshot, never a ticking relative age):
   plus ``+N`` when other labels exist;
 - live elapsed turns amber past the reference typical; settled times are
   absolute ``HH:MM``, never relative.
+
+Chip/field invariant: the collapsed chip and the expanded ``Tool runs``
+field render each run through the same per-run renderers
+(:func:`_render_live` and :func:`_render_settled`), so expanding the header
+never hides a fact the chip shows. Every field entry's text is exactly that
+run's chip text (with no ``+N``) followed by
+`` · {short_id}{handoff_suffix}``.
 """
 
 from __future__ import annotations
@@ -22,7 +29,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from sase.tool.view_vocabulary import (
-    SILENT_GLYPH,
     TOOL_RUN_ACCENT,
     WARNING_COLOR,
     header_chip_text,
@@ -55,11 +61,22 @@ class _HeaderRunChoice:
 
 @dataclass(frozen=True)
 class _ToolRunsFieldEntry:
-    """One per-label entry of the expanded ``Tool runs`` field."""
+    """One per-label entry of the expanded ``Tool runs`` field.
 
-    text: str
+    ``body`` is the run's chip text verbatim and ``tail`` is
+    `` · {short_id}{handoff_suffix}``; ``text`` is their concatenation.
+    """
+
+    body: str
+    tail: str
     style: str
     run_id: str
+
+    @property
+    def text(self) -> str:
+        """Return the full entry text (chip text plus id tail)."""
+
+        return f"{self.body}{self.tail}"
 
 
 def _run_created_ts(run: Any) -> int:
@@ -67,10 +84,6 @@ def _run_created_ts(run: Any) -> int:
         return int(getattr(run, "created_ts", 0) or 0)
     except (TypeError, ValueError):
         return 0
-
-
-def _is_live_state(run: Any) -> bool:
-    return str(getattr(run, "state", "")) in {"created", "running"}
 
 
 def _last_activity_ts(run: Any) -> float:
@@ -120,26 +133,31 @@ def _live_choice(
     primary = ordered[0]
     label = str(getattr(primary, "label", "") or "")
     extra = len([name for name in labels if name != label])
-    run_id = str(getattr(primary, "run_id", ""))
-    waiting = run_waiting_ahead(primary)
-    if waiting is None and is_silent(
-        _last_activity_ts(primary), now_ts, silent_after_s
-    ):
-        text = header_chip_text(
-            label,
-            "running",
-            silent_age_s=max(0.0, now_ts - _last_activity_ts(primary)),
-            extra_labels=extra,
-        )
-        return _HeaderRunChoice(
-            run_id=run_id,
-            label=label,
-            text=text,
-            style=FAILURE_STYLE,
-            extra_labels=extra,
-        )
+    return _render_live(
+        primary, now_ts=now_ts, silent_after_s=silent_after_s, extra_labels=extra
+    )
+
+
+def _render_live(
+    run: Any,
+    *,
+    now_ts: float,
+    silent_after_s: int,
+    extra_labels: int = 0,
+) -> _HeaderRunChoice:
+    """Render one live run's chip text and style (waiting, silent, or running).
+
+    Waiting is checked before silence: a run queued for an admission slot
+    is never shown as silent.
+    """
+
+    label = str(getattr(run, "label", "") or "")
+    run_id = str(getattr(run, "run_id", ""))
+    current_stage = getattr(run, "current_stage", None)
+    stage = getattr(current_stage, "description", None) or None
+    waiting = run_waiting_ahead(run)
     if waiting is not None:
-        admission = getattr(primary, "admission", None)
+        admission = getattr(run, "admission", None)
         text = header_chip_text(
             label,
             "waiting",
@@ -147,40 +165,57 @@ def _live_choice(
             waiting_key=(
                 str(getattr(admission, "key", "") or "") if admission else None
             ),
-            extra_labels=extra,
+            extra_labels=extra_labels,
         )
         return _HeaderRunChoice(
             run_id=run_id,
             label=label,
             text=text,
             style=style_for_bucket("waiting").color,
-            extra_labels=extra,
+            extra_labels=extra_labels,
         )
-    elapsed = _elapsed_s(primary, now_ts)
-    typical_ms = getattr(primary, "typical_ms", None)
+    if is_silent(_last_activity_ts(run), now_ts, silent_after_s):
+        text = header_chip_text(
+            label,
+            "running",
+            stage=stage,
+            silent_age_s=max(0.0, now_ts - _last_activity_ts(run)),
+            extra_labels=extra_labels,
+        )
+        return _HeaderRunChoice(
+            run_id=run_id,
+            label=label,
+            text=text,
+            style=FAILURE_STYLE,
+            extra_labels=extra_labels,
+        )
+    elapsed = _elapsed_s(run, now_ts)
+    typical_ms = getattr(run, "typical_ms", None)
     try:
         typical_ms = int(typical_ms) if typical_ms is not None else None
     except (TypeError, ValueError):
         typical_ms = None
-    current_stage = getattr(primary, "current_stage", None)
-    stage = getattr(current_stage, "description", None) or None
     text = header_chip_text(
         label,
         "running",
-        state=str(getattr(primary, "state", "running") or "running"),
-        stop_requested=bool(getattr(primary, "stop_requested", False)),
+        state=str(getattr(run, "state", "running") or "running"),
+        stop_requested=bool(getattr(run, "stop_requested", False)),
         stage=stage,
-        stages_done=int(getattr(primary, "stages_done", 0) or 0),
-        stages_expected=getattr(primary, "stages_expected", None),
+        stages_done=int(getattr(run, "stages_done", 0) or 0),
+        stages_expected=getattr(run, "stages_expected", None),
         elapsed_s=elapsed,
         typical_ms=typical_ms,
-        extra_labels=extra,
+        extra_labels=extra_labels,
     )
     style = LIVE_STYLE
     if typical_ms is not None and elapsed * 1000 > typical_ms:
         style = AMBER_STYLE
     return _HeaderRunChoice(
-        run_id=run_id, label=label, text=text, style=style, extra_labels=extra
+        run_id=run_id,
+        label=label,
+        text=text,
+        style=style,
+        extra_labels=extra_labels,
     )
 
 
@@ -279,6 +314,30 @@ def _select_header_run(
     return _settled_choice(briefs, labels, now_ts=now_ts, silent_after_s=silent_after_s)
 
 
+def _merged_live_runs(
+    snapshot_runs: tuple[Any, ...] | list[Any],
+    summary: ToolRunNodeSummary | None,
+    selector: Any,
+) -> tuple[Any, ...]:
+    """Overlay the glance snapshot onto ``summary.live`` (overlay wins).
+
+    Live facts come from the glance snapshot so they move without a summary
+    reload; runs only the summary still lists are kept, and duplicate run
+    ids are dropped in favor of the overlay row.
+    """
+
+    from sase.ace.tui.tool_runs.summaries import node_live_runs as _overlay
+
+    overlay = _overlay(tuple(snapshot_runs or ()), selector)
+    summary_live: tuple[Any, ...] = tuple(getattr(summary, "live", ()) or ())
+    overlay_ids = {str(getattr(run, "run_id", "")) for run in overlay}
+    return tuple(overlay) + tuple(
+        run
+        for run in summary_live
+        if str(getattr(run, "run_id", "")) not in overlay_ids
+    )
+
+
 def header_chip_for_node(
     agent: object,
     summary: ToolRunNodeSummary | None,
@@ -294,7 +353,6 @@ def header_chip_for_node(
     snapshot so the chip moves without a summary reload.
     """
 
-    from sase.ace.tui.tool_runs.summaries import node_live_runs as _overlay
     from sase.ace.tui.tool_runs.summaries import selector_for_agent
 
     if getattr(agent, "fleet_origin_alias", None):
@@ -305,14 +363,7 @@ def header_chip_for_node(
     if selector is None:
         return None
     now = float(now_ts) if now_ts is not None else time.time()
-    overlay = _overlay(tuple(snapshot_runs or ()), selector)
-    summary_live: tuple[Any, ...] = tuple(getattr(summary, "live", ()) or ())
-    overlay_ids = {str(getattr(run, "run_id", "")) for run in overlay}
-    live = tuple(overlay) + tuple(
-        run
-        for run in summary_live
-        if str(getattr(run, "run_id", "")) not in overlay_ids
-    )
+    live = _merged_live_runs(snapshot_runs, summary, selector)
     briefs: tuple[Any, ...] = tuple(getattr(summary, "latest_by_tool", ()) or ())
     if not briefs and summary is not None:
         briefs = tuple(getattr(summary, "runs", ()) or ())
@@ -357,9 +408,13 @@ def tool_runs_field_entries(
     snapshot_silent_after_s: int = 60,
     now_ts: float | None = None,
 ) -> tuple[_ToolRunsFieldEntry, ...]:
-    """Return one expanded-field entry per label, live winning per label."""
+    """Return one expanded-field entry per label, live winning per label.
 
-    from sase.ace.tui.tool_runs.summaries import node_live_runs as _overlay
+    Each entry reuses the chip's per-run renderer, so its text is the run's
+    chip text (no ``+N``) plus `` · {short_id}{handoff_suffix}``. Live
+    labels come first, then settled-only labels.
+    """
+
     from sase.ace.tui.tool_runs.summaries import selector_for_agent
 
     if getattr(agent, "fleet_origin_alias", None):
@@ -371,7 +426,7 @@ def tool_runs_field_entries(
         return ()
     now = float(now_ts) if now_ts is not None else time.time()
     silent_after_s = int(snapshot_silent_after_s or 60)
-    overlay = _overlay(tuple(snapshot_runs or ()), selector)
+    live = _merged_live_runs(snapshot_runs, summary, selector)
     settled: tuple[Any, ...] = ()
     if summary is not None:
         settled = tuple(getattr(summary, "latest_by_tool", ()) or ()) or tuple(
@@ -383,7 +438,7 @@ def tool_runs_field_entries(
         if label and label not in by_label:
             by_label[label] = brief
     live_by_label: dict[str, Any] = {}
-    for run in _order_live(overlay, now, silent_after_s):
+    for run in _order_live(live, now, silent_after_s):
         label = str(getattr(run, "label", "") or "")
         if label and label not in live_by_label:
             live_by_label[label] = run
@@ -392,103 +447,22 @@ def tool_runs_field_entries(
         *live_by_label,
         *[name for name in by_label if name not in live_by_label],
     ):
-        suffix = ""
         if label in live_by_label:
             run = live_by_label[label]
-            run_id = str(getattr(run, "run_id", ""))
-            suffix = _handoff_suffix(run, selector)
-            if is_silent(_last_activity_ts(run), now, silent_after_s):
-                text = (
-                    f"{label} {SILENT_GLYPH} silent "
-                    f"{_age_word(max(0.0, now - _last_activity_ts(run)))}"
-                    f" {_short_id(run_id)}{suffix}"
-                )
-                entries.append(
-                    _ToolRunsFieldEntry(text=text, style=FAILURE_STYLE, run_id=run_id)
-                )
-                continue
-            progress = _live_progress(run, now)
-            text = f"{label} {progress} {_short_id(run_id)}{suffix}"
-            style = LIVE_STYLE
-            typical_ms = getattr(run, "typical_ms", None)
-            try:
-                typical_ms = int(typical_ms) if typical_ms is not None else None
-            except (TypeError, ValueError):
-                typical_ms = None
-            if typical_ms is not None and _elapsed_s(run, now) * 1000 > typical_ms:
-                style = AMBER_STYLE
-            entries.append(_ToolRunsFieldEntry(text=text, style=style, run_id=run_id))
-            continue
-        brief = by_label[label]
-        run_id = str(getattr(brief, "run_id", ""))
-        suffix = _handoff_suffix(brief, selector)
-        fragment = _settled_fragment(brief)
-        text = f"{label} {fragment} {_short_id(run_id)}{suffix}"
+            choice = _render_live(run, now_ts=now, silent_after_s=silent_after_s)
+        else:
+            run = by_label[label]
+            choice = _render_settled(run)
+        tail = f" · {_short_id(choice.run_id)}{_handoff_suffix(run, selector)}"
         entries.append(
             _ToolRunsFieldEntry(
-                text=text,
-                style=style_for_bucket(_brief_bucket(brief)).color,
-                run_id=run_id,
+                body=choice.text,
+                tail=tail,
+                style=choice.style,
+                run_id=choice.run_id,
             )
         )
     return tuple(entries)
-
-
-def _age_word(seconds: float) -> str:
-    from sase.tool.view_vocabulary import format_age
-
-    return format_age(seconds)
-
-
-def _live_progress(run: Any, now_ts: float) -> str:
-    from sase.tool.view_vocabulary import format_age
-
-    if str(getattr(run, "state", "")) == "created" and not bool(
-        getattr(run, "stop_requested", False)
-    ):
-        return "starting"
-    if bool(getattr(run, "stop_requested", False)):
-        return "stopping"
-    expected = getattr(run, "stages_expected", None)
-    try:
-        done = int(getattr(run, "stages_done", 0) or 0)
-    except (TypeError, ValueError):
-        done = 0
-    in_flight = bool(getattr(run, "current_stage", None)) or _is_live_state(run)
-    position = done + 1 if in_flight else done
-    if expected is not None and int(expected) > 0 and 1 <= position <= int(expected):
-        return f"{position}/{expected}"
-    return format_age(_elapsed_s(run, now_ts))
-
-
-def _settled_fragment(brief: Any) -> str:
-    bucket = _brief_bucket(brief)
-    style = style_for_bucket(bucket)
-    verdict = getattr(brief, "verdict", None)
-    new = int(getattr(verdict, "new", 0) or 0) if verdict is not None else 0
-    known = int(getattr(verdict, "known", 0) or 0) if verdict is not None else 0
-    unknown = int(getattr(verdict, "unknown", 0) or 0) if verdict is not None else 0
-    if bucket == "new_failures":
-        rest = f"{new} NEW"
-        if known:
-            rest += f" · {known} KNOWN"
-        return f"{style.glyph} {rest}"
-    if bucket == "known_only":
-        return f"{style.glyph} known only · {known} KNOWN"
-    if bucket == "undetermined":
-        if _is_untriaged(verdict):
-            return f"{style.glyph} untriaged"
-        return f"{style.glyph} {unknown} UNKNOWN"
-    if bucket == "pass":
-        return f"{style.glyph}"
-    cause = getattr(brief, "terminal_cause", None)
-    if bucket == "killed":
-        return f"{style.glyph} killed · {cause or 'signal'}"
-    if bucket == "stopped":
-        return f"{style.glyph} stopped"
-    if bucket == "lost":
-        return f"{style.glyph} lost · {cause}" if cause else f"{style.glyph} lost"
-    return f"{style.glyph} {style.word}"
 
 
 def header_run_id_for_agent(app: object, agent: Agent) -> str | None:

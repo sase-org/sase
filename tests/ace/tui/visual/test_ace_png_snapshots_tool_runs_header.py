@@ -1,9 +1,10 @@
 """ACE PNG snapshots for ToolRun header chips (epic sase-1bt, cutover).
 
 Panel-local header summaries are pre-seeded so these snapshots exercise the
-compact identity-header render without depending on async worker timing. The
-summary loader and detail surfaces have separate tests; generation is not
-approval, so inspect every new PNG.
+compact identity-header render, plus one expanded ``Tool runs:`` field,
+without depending on async worker timing. The summary loader and detail
+surfaces have separate tests; generation is not approval, so inspect every
+new PNG.
 """
 
 from __future__ import annotations
@@ -15,6 +16,8 @@ import pytest
 from sase.ace.testing import AcePage
 from sase.ace.tui.bead_touches import BeadTouchEntry
 from sase.ace.tui.models.agent import Agent
+from sase.ace.tui.widgets.agent_detail import AgentDetail
+from sase.ace.tui.widgets.agent_header_panel import AgentHeaderPanel
 from sase.ace.tui.widgets.decks.model import DeckId
 from sase.ace.tui.widgets.prompt_panel import _agent_display_header_summary_cache
 from sase.ace.tui.widgets.prompt_panel._agent_display_header_summary import (
@@ -22,7 +25,7 @@ from sase.ace.tui.widgets.prompt_panel._agent_display_header_summary import (
     cache_detail_header_summary,
 )
 from sase.ace.tui.widgets.prompt_panel._agent_display_state import DetailHeaderSummary
-from sase.core.tool_run import ToolRunGlance, ToolRunNodeSummary
+from sase.core.tool_run import ToolRunGlance, ToolRunGlanceStage, ToolRunNodeSummary
 from tests.ace.tui.visual._ace_png_snapshot_helpers import (
     patches,
     patch_startup_loaders,
@@ -244,3 +247,110 @@ async def test_tool_runs_header_chips_png_snapshots(
             ace_png_visual.assert_page_png(
                 page, snapshot_name, title=f"ACE tool run header chip ({name})"
             )
+
+
+_EXPANDED_AGENT = "tr-h-expanded"
+
+
+async def test_tool_runs_header_expanded_field_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Expanded header: the live entry keeps ``/ typ``; one entry per line."""
+
+    monkeypatch.setattr(
+        _agent_display_header_summary_cache,
+        "time",
+        SimpleNamespace(monotonic=lambda: 0.0),
+    )
+    pin_tool_run_clocks(monkeypatch)
+    agents = [tool_run_agent(_EXPANDED_AGENT)]
+    patch_startup_loaders(monkeypatch, agents=agents)
+    live = tool_run_glance(
+        "6cbe7e43" * 4,
+        agent=_EXPANDED_AGENT,
+        created_ts=TOOL_RUN_EPOCH_INT - 656,
+        stages_done=20,
+        stages_expected=21,
+        typical_ms=1_260_000,
+        current_stage=ToolRunGlanceStage(
+            description="test (scoped)",
+            started_ms=(TOOL_RUN_EPOCH_INT - 120) * 1000,
+        ),
+    )
+    settled = tool_run_brief(
+        "81ef0cb1" * 4,
+        label="test",
+        bucket="pass",
+        agent=_EXPANDED_AGENT,
+        settled_ts=TOOL_RUN_EPOCH_INT - 81,
+    )
+    summary = tool_run_summary(f"agent:{_EXPANDED_AGENT}", (settled,), live=(live,))
+    seed_tool_run_surfaces(
+        monkeypatch,
+        glances=[live],
+        summaries={f"agent:{_EXPANDED_AGENT}": summary},
+    )
+
+    async with AcePage(query='"visual"', patches=patches(), size=(120, 40)) as page:
+        await wait_for_startup(page)
+        await page.press("shift+tab")
+        await page.expect_state("tab", "agents")
+        await page.expect_state("agent_count", 1)
+        prompt_panel = page.app.query_one("#agent-prompt-panel")
+        detail = page.app.query_one("#agent-detail-panel", AgentDetail)
+        await select_agent(page, _EXPANDED_AGENT)
+        await wait_for_visual_idle(page)
+        selected = page.app._get_selected_agent()
+        if selected is None or selected.agent_name != _EXPANDED_AGENT:
+            raise AssertionError(f"selected agent is not {_EXPANDED_AGENT!r}")
+        cache_detail_header_summary(
+            prompt_panel,
+            selected,
+            DetailHeaderSummary(
+                tool_run_summary=summary,
+                bead_touch_entries=(BeadTouchEntry(bead_id=_EXPANDED_AGENT, own=True),),
+                ready_lanes=ALL_DETAIL_CONTEXT_LANES,
+            ),
+        )
+        detail.update_display(selected)
+        detail.set_deck_preferred_card(0, "context", DeckId.MAIN)
+        detail.show_deck(0, DeckId.MAIN)
+        await wait_for_state(
+            page,
+            lambda: (
+                detail.deck_area.panel(0).deck is DeckId.MAIN
+                and detail._main_deck_document.subject == detail.metadata_identity
+                and detail.deck_area.panel(0).main_view.active_card_id == "context"
+            ),
+            description="selected agent Main Context document is current",
+        )
+        await wait_for_visual_idle(page)
+
+        def expanded_header_text() -> str:
+            header = getattr(prompt_panel, "_identity_last_published", None)
+            expanded = getattr(header, "expanded", None)
+            return str(getattr(expanded, "plain", ""))
+
+        await wait_for_state(
+            page,
+            lambda: "/ typ" in expanded_header_text(),
+            description="expanded Tool runs field carries the live typical",
+        )
+        assert detail.toggle_header_expanded() is True
+        await wait_for_visual_idle(page)
+        header_panel = detail.query_one("#agent-header-panel", AgentHeaderPanel)
+        header_panel.scroll_to(y=header_panel.max_scroll_y, animate=False)
+        await wait_for_visual_idle(page)
+
+        field_text = expanded_header_text()
+        assert (
+            "Tool runs: ⚒ check · test (scoped) 21/21 · 10m56s / typ 21m00s"
+            " · 6cbe7e43" in field_text
+        ), field_text
+        assert "\n           ⚒ test ✓ 4m12s · " in field_text, field_text
+        ace_png_visual.assert_page_png(
+            page,
+            "tool_runs_header_expanded_120x40",
+            title="ACE tool run expanded header Tool runs field",
+        )

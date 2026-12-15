@@ -208,6 +208,9 @@ def append_tool_runs_field(
 
     Pure render of the ``tool-runs`` lane plus the in-memory glance
     overlay; live runs win per label. Remote and clan rows never show it.
+    Each entry is the run's header chip text plus its short id, so entries
+    carry their own ``·`` separators; the first sits on the ``Tool runs:``
+    line and each further entry gets its own line under a hanging indent.
     """
 
     from ...tool_runs.header_chip import tool_runs_field_entries
@@ -225,11 +228,14 @@ def append_tool_runs_field(
     )
     if not entries:
         return
-    text.append("Tool runs: ", style="bold #87D7FF")
+    label = "Tool runs: "
+    text.append(label, style="bold #87D7FF")
+    indent = " " * len(label)
     for index, entry in enumerate(entries):
         if index:
-            text.append(" · ", style="dim")
-        text.append(entry.text, style=entry.style)
+            text.append(f"\n{indent}")
+        text.append(entry.body, style=entry.style)
+        text.append(entry.tail, style="dim")
     text.append("\n")
 
 

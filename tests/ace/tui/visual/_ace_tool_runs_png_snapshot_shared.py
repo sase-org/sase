@@ -22,6 +22,7 @@ from sase.core.tool_run import (
     ToolRunAdmissionView,
     ToolRunBrief,
     ToolRunGlance,
+    ToolRunGlanceStage,
     ToolRunNodeSummary,
 )
 from sase.core.tool_run import ToolRunVerdictSummary
@@ -187,6 +188,7 @@ def tool_run_glance(
     stop_requested: bool = False,
     typical_ms: int | None = 253000,
     admission: ToolRunAdmissionView | None = None,
+    current_stage: ToolRunGlanceStage | None = None,
 ) -> ToolRunGlance:
     if last_activity_ts is None:
         last_activity_ts = int(local_now_ts()) - 3
@@ -203,7 +205,7 @@ def tool_run_glance(
         owner_id=owner_id,
         parent_run_id=parent_run_id,
         running_ts=created_ts,
-        current_stage=None,
+        current_stage=current_stage,
         stages_expected=stages_expected,
         typical_ms=typical_ms,
         admission=admission,

@@ -138,8 +138,10 @@ The selected node's header chip answers "did its latest check add NEW failures?"
 glance: a live run wins over settled history (silent first), otherwise the most severe
 settled run per label wins, with `+N` when other tool labels exist. Live elapsed turns
 amber past the run's typical duration; settled times are absolute (`16:21`), never
-relative. The expanded `Tool runs` field lists each run with its verdict line, and `%r`
-(copy mode) copies the focused run's id.
+relative. The expanded `Tool runs` field (`d`) shows one line per tool label: the same
+text the chip shows for that run, then its short id and any handoff annotation. Live
+entries show elapsed `/ typ`, and a run waiting for a slot reads "waiting", never silent.
+`%r` (copy mode) copies the focused run's id.
 
 ### To diagnose: the `⚒ Runs` card
 

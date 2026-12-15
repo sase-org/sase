@@ -18,121 +18,14 @@ from sase.ace.tui.tool_runs.summaries import (
     resolve_tool_run_summary,
     selector_for_agent,
 )
-from sase.core.tool_run import (
-    ToolRunBrief,
-    ToolRunGlance,
-    ToolRunNodeSummary,
-    ToolRunVerdictSummary,
+from sase.tool.view_vocabulary import format_settled_ts
+from tests.ace.tui._tool_runs_header_fixtures import (
+    NOW,
+    make_brief,
+    make_glance,
+    make_node,
+    make_summary,
 )
-
-_NOW = 2000.0
-
-
-def _verdict(bucket: str, **counts: Any) -> ToolRunVerdictSummary:
-    return ToolRunVerdictSummary(
-        bucket=bucket,
-        new=int(counts.get("new", 0)),
-        known=int(counts.get("known", 0)),
-        unknown=int(counts.get("unknown", 0)),
-        reasons=tuple(counts.get("reasons", ())),
-    )
-
-
-def _brief(
-    run_id: str,
-    label: str = "check",
-    bucket: str = "pass",
-    *,
-    state: str = "succeeded",
-    created_ts: int = 1000,
-    settled_ts: int | None = 1500,
-    duration_ms: int | None = 241000,
-    agent: str | None = "0t9--code",
-    owner_kind: str | None = None,
-    owner_id: str | None = None,
-    terminal_cause: str | None = None,
-    **counts: Any,
-) -> ToolRunBrief:
-    return ToolRunBrief(
-        run_id=run_id,
-        label=label,
-        state=state,
-        created_ts=created_ts,
-        verdict=_verdict(bucket, **counts),
-        settled_ts=settled_ts,
-        duration_ms=duration_ms,
-        agent=agent,
-        owner_kind=owner_kind,
-        owner_id=owner_id,
-        terminal_cause=terminal_cause,
-    )
-
-
-def _glance(
-    run_id: str,
-    *,
-    agent: str | None = "0t9--code",
-    owner_kind: str | None = None,
-    owner_id: str | None = None,
-    state: str = "running",
-    label: str = "check",
-    created_ts: int = 1000,
-    last_activity_ts: int = 1990,
-    stages_done: int = 6,
-    stages_expected: int | None = 11,
-    parent_run_id: str | None = None,
-    stop_requested: bool = False,
-    typical_ms: int | None = None,
-) -> ToolRunGlance:
-    return ToolRunGlance(
-        run_id=run_id,
-        label=label,
-        state=state,
-        created_ts=created_ts,
-        last_activity_ts=last_activity_ts,
-        stages_done=stages_done,
-        stop_requested=stop_requested,
-        agent=agent,
-        owner_kind=owner_kind,
-        owner_id=owner_id,
-        parent_run_id=parent_run_id,
-        running_ts=created_ts,
-        current_stage=None,
-        stages_expected=stages_expected,
-        typical_ms=typical_ms,
-    )
-
-
-def _node(agent_name: str = "0t9--code", **over: Any) -> SimpleNamespace:
-    fields: dict[str, Any] = {
-        "agent_name": agent_name,
-        "monitor_id": None,
-        "proc_id": None,
-        "is_monitor": False,
-        "is_named_proc": False,
-        "is_agent_session_container_row": False,
-        "followup_agents": [],
-        "runtime_children": [],
-        "agent_session_reference_name": None,
-        "fleet_origin_alias": None,
-        "is_clan_container": False,
-        "start_time": None,
-    }
-    fields.update(over)
-    return SimpleNamespace(**fields)
-
-
-def _summary(
-    briefs: tuple[ToolRunBrief, ...] = (),
-    live: tuple[ToolRunGlance, ...] = (),
-) -> ToolRunNodeSummary:
-    return ToolRunNodeSummary(
-        key="agent:0t9--code",
-        total_runs=len(briefs),
-        live=live,
-        latest_by_tool=briefs,
-        runs=briefs,
-    )
 
 
 def test_chip_per_bucket() -> None:
@@ -149,9 +42,11 @@ def test_chip_per_bucket() -> None:
         counts: dict[str, Any] = {"new": 3, "known": 1, "unknown": 2}
         terminal = "signal" if bucket == "killed" else None
         rendered = header_chip_for_node(
-            _node(),
-            _summary((_brief("r1", bucket=bucket, terminal_cause=terminal, **counts),)),
-            now_ts=_NOW,
+            make_node(),
+            make_summary(
+                (make_brief("r1", bucket=bucket, terminal_cause=terminal, **counts),)
+            ),
+            now_ts=NOW,
         )
         assert rendered is not None, bucket
         text, _style, run_id = rendered
@@ -163,18 +58,20 @@ def test_chip_per_bucket() -> None:
 
 def test_untriaged_chip() -> None:
     rendered = header_chip_for_node(
-        _node(),
-        _summary((_brief("r1", bucket="undetermined", reasons=("not_triaged",)),)),
-        now_ts=_NOW,
+        make_node(),
+        make_summary(
+            (make_brief("r1", bucket="undetermined", reasons=("not_triaged",)),)
+        ),
+        now_ts=NOW,
     )
     assert rendered is not None
     assert "? untriaged" in rendered[0]
 
 
 def test_live_chip_progress_typical_and_amber() -> None:
-    run = _glance("live1", stages_done=6, stages_expected=11, typical_ms=253000)
+    run = make_glance("live1", stages_done=6, stages_expected=11, typical_ms=253000)
     rendered = header_chip_for_node(
-        _node(), None, snapshot_runs=[run], now_ts=133.0 + 1000
+        make_node(), None, snapshot_runs=[run], now_ts=133.0 + 1000
     )
     assert rendered is not None
     text, style, run_id = rendered
@@ -183,39 +80,43 @@ def test_live_chip_progress_typical_and_amber() -> None:
     assert style == "bold #87D7FF", style
     assert run_id == "live1"
 
-    old = _glance("live2", stages_done=1, stages_expected=None, typical_ms=240000)
-    rendered = header_chip_for_node(_node(), None, snapshot_runs=[old], now_ts=1600.0)
+    old = make_glance("live2", stages_done=1, stages_expected=None, typical_ms=240000)
+    rendered = header_chip_for_node(
+        make_node(), None, snapshot_runs=[old], now_ts=1600.0
+    )
     assert rendered is not None
     assert rendered[1] == "bold #FFAF5F", rendered  # elapsed past typical turns amber
 
 
 def test_silent_chip_and_starting_stopping() -> None:
-    silent = _glance("s1", last_activity_ts=500)
-    rendered = header_chip_for_node(_node(), None, snapshot_runs=[silent], now_ts=_NOW)
+    silent = make_glance("s1", last_activity_ts=500)
+    rendered = header_chip_for_node(
+        make_node(), None, snapshot_runs=[silent], now_ts=NOW
+    )
     assert rendered is not None
     assert rendered[0].startswith("⚒⚠"), rendered[0]
     assert "silent" in rendered[0]
     assert rendered[1] == "bold #FF5F5F"
 
-    starting = _glance("s2", state="created")
+    starting = make_glance("s2", state="created")
     rendered = header_chip_for_node(
-        _node(), None, snapshot_runs=[starting], now_ts=_NOW
+        make_node(), None, snapshot_runs=[starting], now_ts=NOW
     )
     assert rendered is not None and "starting" in rendered[0]
 
-    stopping = _glance("s3", stop_requested=True)
+    stopping = make_glance("s3", stop_requested=True)
     rendered = header_chip_for_node(
-        _node(), None, snapshot_runs=[stopping], now_ts=_NOW
+        make_node(), None, snapshot_runs=[stopping], now_ts=NOW
     )
     assert rendered is not None and "stopping" in rendered[0]
 
 
 def test_multi_label_severity_and_plus_n() -> None:
     briefs = (
-        _brief("p1", label="test", bucket="pass"),
-        _brief("n1", label="check", bucket="new_failures", new=3, known=1),
+        make_brief("p1", label="test", bucket="pass"),
+        make_brief("n1", label="check", bucket="new_failures", new=3, known=1),
     )
-    rendered = header_chip_for_node(_node(), _summary(briefs), now_ts=_NOW)
+    rendered = header_chip_for_node(make_node(), make_summary(briefs), now_ts=NOW)
     assert rendered is not None
     assert "✗ 3 NEW" in rendered[0], rendered[0]
     assert rendered[0].endswith("+1"), rendered[0]
@@ -223,21 +124,23 @@ def test_multi_label_severity_and_plus_n() -> None:
 
 
 def test_live_outranks_settled_and_silent_outranks_live() -> None:
-    settled = _summary((_brief("old", bucket="new_failures", new=5),))
-    live = _glance("live1", created_ts=1500, last_activity_ts=1990)
-    rendered = header_chip_for_node(_node(), settled, snapshot_runs=[live], now_ts=_NOW)
+    settled = make_summary((make_brief("old", bucket="new_failures", new=5),))
+    live = make_glance("live1", created_ts=1500, last_activity_ts=1990)
+    rendered = header_chip_for_node(
+        make_node(), settled, snapshot_runs=[live], now_ts=NOW
+    )
     assert rendered is not None and rendered[2] == "live1"
 
-    quiet = _glance("live2", created_ts=1400, last_activity_ts=1995)
-    loud = _glance("live3", created_ts=1500, last_activity_ts=500)
+    quiet = make_glance("live2", created_ts=1400, last_activity_ts=1995)
+    loud = make_glance("live3", created_ts=1500, last_activity_ts=500)
     rendered = header_chip_for_node(
-        _node(), None, snapshot_runs=[quiet, loud], now_ts=_NOW
+        make_node(), None, snapshot_runs=[quiet, loud], now_ts=NOW
     )
     assert rendered is not None and rendered[2] == "live3"
 
 
 def test_session_selector_unions_members_and_container_name() -> None:
-    agent = _node(
+    agent = make_node(
         "sess",
         is_agent_session_container_row=True,
         followup_agents=[SimpleNamespace(agent_name="m1")],
@@ -248,82 +151,82 @@ def test_session_selector_unions_members_and_container_name() -> None:
     assert selector is not None
     assert set(selector.agents) == {"m1", "m2", "sess"}
 
-    stranger = _glance("z", agent="other")
-    member = _glance("a", agent="m1")
-    own = _glance("b", agent="sess")
-    dup = _glance("a", agent="m1")
-    child = _glance("c", agent="m1", parent_run_id="a")
+    stranger = make_glance("z", agent="other")
+    member = make_glance("a", agent="m1")
+    own = make_glance("b", agent="sess")
+    dup = make_glance("a", agent="m1")
+    child = make_glance("c", agent="m1", parent_run_id="a")
     matched = node_live_runs([stranger, member, own, dup, child], selector)
     assert [run.run_id for run in matched] == ["a", "b"]
 
 
 def test_since_ts_guards_reused_names() -> None:
-    agent = _node("x")
+    agent = make_node("x")
     selector = selector_for_agent(agent)
     assert selector is not None
     import dataclasses
 
     selector = dataclasses.replace(selector, since_ts=1500)
-    old = _glance("old", agent="x", created_ts=1000)
-    new = _glance("new", agent="x", created_ts=1600)
+    old = make_glance("old", agent="x", created_ts=1000)
+    new = make_glance("new", agent="x", created_ts=1600)
     assert node_live_runs([old, new], selector) == (new,)
 
 
 def test_monitor_selector_and_starter_annotation() -> None:
-    agent = _node("starter", is_monitor=True, monitor_id="m1")
+    agent = make_node("starter", is_monitor=True, monitor_id="m1")
     selector = selector_for_agent(agent)
     assert selector is not None
     assert selector.owners == (("monitor", "m1"),)
 
-    owned = _brief(
+    owned = make_brief(
         "mrun1",
         bucket="pass",
         agent="starter",
         owner_kind="monitor",
         owner_id="m1",
     )
-    overlay = _glance("mrun1", agent="starter", owner_kind="monitor", owner_id="m1")
+    overlay = make_glance("mrun1", agent="starter", owner_kind="monitor", owner_id="m1")
     entries = tool_runs_field_entries(
-        agent, _summary((owned,)), snapshot_runs=[overlay], now_ts=_NOW
+        agent, make_summary((owned,)), snapshot_runs=[overlay], now_ts=NOW
     )
     assert len(entries) == 1
     assert entries[0].text.endswith(" · starter"), entries[0].text
 
-    turn = _node("starter")
-    handed = _brief(
+    turn = make_node("starter")
+    handed = make_brief(
         "hrun1", bucket="pass", agent="starter", owner_kind="monitor", owner_id="m1"
     )
-    entries = tool_runs_field_entries(turn, _summary((handed,)), now_ts=_NOW)
+    entries = tool_runs_field_entries(turn, make_summary((handed,)), now_ts=NOW)
     assert entries[0].text.endswith(" → monitor m1"), entries[0].text
 
 
 def test_remote_and_clan_have_no_chip_or_field() -> None:
-    remote = _node("x", fleet_origin_alias="far")
-    clan = _node("x", is_clan_container=True)
-    run = _glance("a", agent="x")
-    brief = _summary((_brief("b1", bucket="pass"),))
-    assert header_chip_for_node(remote, brief, snapshot_runs=[run], now_ts=_NOW) is None
-    assert header_chip_for_node(clan, brief, snapshot_runs=[run], now_ts=_NOW) is None
-    assert (
-        tool_runs_field_entries(remote, brief, snapshot_runs=[run], now_ts=_NOW) == ()
-    )
-    assert tool_runs_field_entries(clan, brief, snapshot_runs=[run], now_ts=_NOW) == ()
+    remote = make_node("x", fleet_origin_alias="far")
+    clan = make_node("x", is_clan_container=True)
+    run = make_glance("a", agent="x")
+    brief = make_summary((make_brief("b1", bucket="pass"),))
+    assert header_chip_for_node(remote, brief, snapshot_runs=[run], now_ts=NOW) is None
+    assert header_chip_for_node(clan, brief, snapshot_runs=[run], now_ts=NOW) is None
+    assert tool_runs_field_entries(remote, brief, snapshot_runs=[run], now_ts=NOW) == ()
+    assert tool_runs_field_entries(clan, brief, snapshot_runs=[run], now_ts=NOW) == ()
     assert selector_for_agent(remote) is None
     assert selector_for_agent(clan) is None
 
 
 def test_field_entries_format_per_label() -> None:
     briefs = (
-        _brief(
+        make_brief(
             "6c3d5107" + "0" * 24, label="check", bucket="new_failures", new=3, known=1
         ),
-        _brief("81ef0cb1" + "0" * 24, label="test", bucket="pass"),
+        make_brief("81ef0cb1" + "0" * 24, label="test", bucket="pass"),
     )
-    entries = tool_runs_field_entries(_node(), _summary(briefs), now_ts=_NOW)
+    entries = tool_runs_field_entries(make_node(), make_summary(briefs), now_ts=NOW)
+    settled = format_settled_ts(1500)
     assert [entry.text for entry in entries] == [
-        "check ✗ 3 NEW · 1 KNOWN 6c3d5107",
-        "test ✓ 81ef0cb1",
+        f"⚒ check ✗ 3 NEW · 1 KNOWN · 4m01s · {settled} · 6c3d5107",
+        f"⚒ test ✓ 4m01s · {settled} · 81ef0cb1",
     ]
+    assert [entry.tail for entry in entries] == [" · 6c3d5107", " · 81ef0cb1"]
     assert entries[0].run_id == "6c3d5107" + "0" * 24
 
 
@@ -348,20 +251,20 @@ def test_lru_hit_avoids_reload_and_stale_load_rejected(monkeypatch) -> None:
         )
 
     monkeypatch.setattr(core_tool_run, "tool_run_node_summaries", _fake)
-    first = resolve_tool_run_summary(_node("x"), store_token="t1")
+    first = resolve_tool_run_summary(make_node("x"), store_token="t1")
     assert first is not None
     assert len(calls) == 1
     assert calls[0]["nodes"][0]["agents"] == ["x"]
-    second = resolve_tool_run_summary(_node("x"), store_token="t1")
+    second = resolve_tool_run_summary(make_node("x"), store_token="t1")
     assert second is first
     assert len(calls) == 1
     stale = resolve_tool_run_summary(
-        _node("x"), store_token="t2", is_current=lambda: False
+        make_node("x"), store_token="t2", is_current=lambda: False
     )
     assert stale is None  # j/k moved on mid-load: never published
     assert len(calls) == 2
     # The stale load still cached under its token for the next selection.
-    assert resolve_tool_run_summary(_node("x"), store_token="t2") is not None
+    assert resolve_tool_run_summary(make_node("x"), store_token="t2") is not None
     assert len(calls) == 2
 
 
@@ -393,7 +296,7 @@ def test_header_run_id_for_agent_copies_full_id(monkeypatch) -> None:
     import sase.ace.tui.tool_runs.header_chip as header_chip_module
 
     full_id = "6c3d5107" + "f" * 24
-    summary = _summary((_brief(full_id, bucket="new_failures", new=1),))
+    summary = make_summary((make_brief(full_id, bucket="new_failures", new=1),))
     panels = {"prompt": SimpleNamespace()}
 
     class _Detail:
@@ -411,8 +314,8 @@ def test_header_run_id_for_agent_copies_full_id(monkeypatch) -> None:
         "get_cached_detail_header_summary",
         lambda _widget, _agent: SimpleNamespace(tool_run_summary=summary),
     )
-    assert header_run_id_for_agent(_App(), _node()) == full_id
-    assert header_chip_module.header_run_id_for_agent(None, _node()) is None
+    assert header_run_id_for_agent(_App(), make_node()) == full_id
+    assert header_chip_module.header_run_id_for_agent(None, make_node()) is None
 
 
 def test_compact_header_renders_chip_through_real_builder() -> None:
@@ -428,8 +331,8 @@ def test_compact_header_renders_chip_through_real_builder() -> None:
 
     agent = make_agent(agent_name="0t9--code")
     summary = DetailHeaderSummary(
-        tool_run_summary=_summary(
-            (_brief("n1", bucket="new_failures", new=3, known=1),)
+        tool_run_summary=make_summary(
+            (make_brief("n1", bucket="new_failures", new=3, known=1),)
         )
     )
     compact = build_agent_compact_lines(agent=agent, summary=summary)
@@ -451,10 +354,10 @@ def test_expanded_metadata_renders_tool_runs_field() -> None:
 
     agent = make_agent(agent_name="0t9--code")
     summary = DetailHeaderSummary(
-        tool_run_summary=_summary(
+        tool_run_summary=make_summary(
             (
-                _brief("6c3d5107" + "0" * 24, label="check", bucket="pass"),
-                _brief("81ef0cb1" + "0" * 24, label="test", bucket="pass"),
+                make_brief("6c3d5107" + "0" * 24, label="check", bucket="pass"),
+                make_brief("81ef0cb1" + "0" * 24, label="test", bucket="pass"),
             )
         )
     )
@@ -468,8 +371,13 @@ def test_expanded_metadata_renders_tool_runs_field() -> None:
         agent_status_buckets=None,
         cached_bead_display=lambda _agent: None,
     )
-    assert "Tool runs: " in text.plain, text.plain
-    assert "check ✓ 6c3d5107" in text.plain, text.plain
+    settled = format_settled_ts(1500)
+    assert f"Tool runs: ⚒ check ✓ 4m01s · {settled} · 6c3d5107\n" in text.plain, (
+        text.plain
+    )
+    assert f"\n           ⚒ test ✓ 4m01s · {settled} · 81ef0cb1\n" in text.plain, (
+        text.plain
+    )
 
 
 def test_tool_runs_lane_resolves_through_header_summary(monkeypatch) -> None:
@@ -478,7 +386,7 @@ def test_tool_runs_lane_resolves_through_header_summary(monkeypatch) -> None:
     import sase.ace.tui.tool_runs.summaries as summaries_module
 
     agent = make_agent(agent_name="lane-agent")
-    summary = _summary((_brief("lane1", bucket="pass"),))
+    summary = make_summary((make_brief("lane1", bucket="pass"),))
     monkeypatch.setattr(
         summaries_module, "resolve_tool_run_summary", lambda _agent, **_kw: summary
     )
