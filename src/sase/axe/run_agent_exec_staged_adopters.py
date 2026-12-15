@@ -33,11 +33,14 @@ def _is_current_in_process_member(
     """Return whether *run_metadata* names the runner's current member.
 
     Pipe, plan-coder, and question successors continue inside the same runner
-    through ``continue_as_successor``: ``ctx.agent_name`` stays the session
-    base while ``state.current_role_suffix`` and ``state.current_artifacts_dir``
+    through ``continue_as_successor``: ``ctx.agent_name`` stays the runner
+    name while ``state.current_role_suffix`` and ``state.current_artifacts_dir``
     move to the member. A later staged handoff then persists that member
-    identity, which must adopt without a kill-based fallback.
+    identity, which must adopt without a kill-based fallback. Members compose
+    on the loop's session, which differs from ``ctx.agent_name`` for a runner
+    launched into an existing session (``<session>--code``).
     """
+    from sase.axe.run_agent_exec_names import exec_session_name
     from sase.plan_chain import (
         agent_session_value,
         canonical_plan_chain_suffix,
@@ -47,7 +50,7 @@ def _is_current_in_process_member(
     ctx = continuation.ctx
     state = continuation.state
     persisted_name = run_metadata.get("name")
-    base = ctx.agent_name
+    base = exec_session_name(ctx)
     suffix = getattr(state, "current_role_suffix", None)
     if not isinstance(persisted_name, str) or not persisted_name:
         return False

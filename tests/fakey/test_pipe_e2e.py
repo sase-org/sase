@@ -8,6 +8,7 @@ Fakey runs as a real subprocess.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -255,6 +256,91 @@ def test_numbered_clan_member_pipes_to_its_own_successor(
     assert successor_meta["piped_from"] == member
     assert successor_meta["agent_session"] == member
     assert _read_meta(harness.artifacts)["agent_session"] == member
+
+
+def test_launched_session_member_pipes_to_a_session_successor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A coder launched as ``<session>--code`` pipes to ``<session>--plan1``."""
+    session = "fakey-e2e"
+    member = f"{session}--code"
+    root_timestamp = "20260710110000"
+    harness = FakeyRetryHarness(
+        tmp_path,
+        monkeypatch,
+        expose_to_agent_loader=True,
+        agent_name=member,
+    )
+    root_dir = harness.artifacts.parent / root_timestamp
+    root_dir.mkdir(parents=True)
+    (root_dir / "agent_meta.json").write_text(
+        json.dumps(
+            {
+                "name": f"{session}--plan",
+                "workflow_name": session,
+                "agent_session": session,
+                "agent_session_role": "root",
+                "role_suffix": "--plan",
+                "plan_chain_root": True,
+                "model": "fakey-large",
+                "llm_provider": "fakey",
+                "workspace_dir": str(harness.workspace),
+                "workspace_num": 1,
+            }
+        ),
+        encoding="utf-8",
+    )
+    (root_dir / "done.json").write_text(
+        json.dumps({"outcome": "completed"}), encoding="utf-8"
+    )
+    member_meta: dict[str, object] = {
+        "workflow_name": session,
+        "agent_session": session,
+        "agent_session_role": "code",
+        "role_suffix": "--code",
+        "parent_timestamp": root_timestamp,
+        "plan_chain_parent_timestamp": root_timestamp,
+    }
+    # A separately launched member's runner context carries its launch
+    # metadata, including the session it was attached to.
+    launch_context = harness.context
+    monkeypatch.setattr(
+        harness,
+        "context",
+        lambda: replace(launch_context(), agent_meta={"name": member, **member_meta}),
+    )
+    parent_hang = harness.barrier("parent")
+    handle = _run_until_hang(
+        harness,
+        parent_hang,
+        monkeypatch,
+        [
+            _hanging_success("coder waiting to pipe", parent_hang),
+            successful_attempt("planner successor finished"),
+        ],
+        **member_meta,
+    )
+    try:
+        assert (
+            _pipe(monkeypatch, harness.artifacts, "plan the next step", name="plan1")
+            == 0
+        )
+        parent_hang.open()
+        result = handle.finish(timeout=_SUCCESSOR_RUN_FINISH_TIMEOUT)
+    finally:
+        parent_hang.open()
+        runner_signals.reset_killed()
+
+    assert result.success is True
+    successor_meta = _read_meta(_wait_for_named_agent(harness, f"{session}--plan1"))
+    assert successor_meta["agent_session"] == session
+    assert successor_meta["piped_from"] == member
+    parent_meta = _read_meta(harness.artifacts)
+    assert parent_meta["name"] == member
+    assert parent_meta["agent_session"] == session
+    names = {_read_meta(path).get("name") for path in _artifact_dirs(harness)}
+    assert f"{member}--plan1" not in names
+    assert f"{member}--plan" not in names
 
 
 def test_fresh_named_model_pipe_skips_fork_and_records_model(

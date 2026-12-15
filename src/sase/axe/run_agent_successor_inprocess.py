@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from sase.artifacts import convert_timestamp_to_artifacts_format
 from sase.axe._run_agent_successor_shared import resolved_suffix
+from sase.axe.run_agent_exec_names import exec_session_name
 from sase.axe.run_agent_exec_plan_artifacts import store_followup_prompt_artifact
 from sase.axe.run_agent_helpers import (
     create_followup_artifacts,
@@ -80,21 +81,27 @@ def continue_as_inprocess_successor(
     )
 
     suffix = resolved_suffix(ctx, request)
+    # Successors join the loop's session. For a member launched into an
+    # existing session that is not ``ctx.agent_name`` (``<session>--code``).
+    session_name = exec_session_name(ctx)
     successor_name = (
-        plan_chain_agent_name(ctx.agent_name, suffix) if ctx.agent_name else suffix
+        plan_chain_agent_name(session_name, suffix) if session_name else suffix
     )
     if request.before_state_change is not None:
         request.before_state_change(suffix, successor_name)
 
     mark_lifecycle_phase(state.current_artifacts_dir, "handoff")
     state.agent_step += 1
-    if state.agent_step == 2 and ctx.agent_name:
+    if state.agent_step == 2 and session_name:
+        # Promoting an existing member with its own session name is the
+        # idempotent "already a member of this session" case, so the launched
+        # member keeps its name instead of nesting a new session under it.
         if request.promote_role_suffix is None:
-            promote_fn(ctx.artifacts_dir, ctx.agent_name)
+            promote_fn(ctx.artifacts_dir, session_name)
         else:
             promote_fn(
                 ctx.artifacts_dir,
-                ctx.agent_name,
+                session_name,
                 role_suffix=request.promote_role_suffix,
             )
 
@@ -115,8 +122,8 @@ def continue_as_inprocess_successor(
         relationships["autonomy_explicit_selection"] = explicit_selection
     create_kwargs: dict[str, Any] = {
         "workspace_num": ctx.workspace_num,
-        "agent_name_override": successor_name if ctx.agent_name else None,
-        "workflow_name": ctx.agent_name,
+        "agent_name_override": successor_name if session_name else None,
+        "workflow_name": session_name,
         "relationships": relationships,
         "prev_artifacts_dir": state.current_artifacts_dir,
     }

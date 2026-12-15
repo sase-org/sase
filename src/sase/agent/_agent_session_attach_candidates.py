@@ -256,15 +256,25 @@ def resolution_error_message(
     directive: _types.AgentSessionAttachDirective,
     result: dict[str, Any],
     project_name: str,
+    *,
+    records: list[Any] | tuple[Any, ...] = (),
 ) -> str:
     kind = result.get("kind")
     candidates = [dict(candidate) for candidate in result.get("candidates", [])]
     if kind == "absent":
-        return (
+        message = (
             f"Cannot attach session member with %i({directive.suffix}, "
             f"session={directive.parent}): parent agent '{directive.parent}' was not "
             f"found in project '{project_name}'."
         )
+        member_session = _member_session_for_parent(records, directive.parent)
+        if member_session is not None:
+            message += (
+                f" '{directive.parent}' is a member of agent session "
+                f"'{member_session}'; use session={member_session} to attach "
+                "to that session."
+            )
+        return message
     if kind == "dismissed":
         return (
             f"Cannot attach session member to dismissed parent '{directive.parent}'. "
@@ -279,6 +289,40 @@ def resolution_error_message(
             "dismissing or reviving duplicates."
         )
     return f"Cannot attach session member to '{directive.parent}': {kind or 'unknown'}."
+
+
+def _member_session_for_parent(
+    records: list[Any] | tuple[Any, ...],
+    parent: str,
+) -> str | None:
+    """Return the session of the newest record named *parent*, if it is a member.
+
+    Attach only targets session roots, so naming an existing member as the
+    parent resolves ``absent``. The hint points at the member's session.
+    """
+    if not records or not parent:
+        return None
+    from sase.core.agent_identity_facade import (
+        current_owner_agent_name_key,
+        current_owner_agent_name_lookup_candidates,
+    )
+
+    spellings = set(current_owner_agent_name_lookup_candidates(parent))
+    parent_key = current_owner_agent_name_key(parent)
+    matches = [
+        record
+        for record in records
+        if record.agent_meta is not None and record.agent_meta.name in spellings
+    ]
+    if not matches:
+        return None
+    newest = max(matches, key=lambda record: str(record.timestamp or ""))
+    session = newest.agent_meta.agent_session
+    if not isinstance(session, str) or not session:
+        return None
+    if current_owner_agent_name_key(session) == parent_key:
+        return None
+    return session
 
 
 def _candidate_label(candidate: dict[str, Any]) -> str:

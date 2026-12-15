@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sase.axe._run_agent_successor_shared import read_successor_json
+from sase.axe.run_agent_exec_names import exec_session_name
 from sase.plan_chain import plan_chain_agent_name
 
 if TYPE_CHECKING:
@@ -37,8 +38,9 @@ def build_staged_successor_identity(
         successor_prompt_digest,
     )
 
+    session_name = exec_session_name(ctx)
     successor_name = (
-        plan_chain_agent_name(ctx.agent_name, suffix) if ctx.agent_name else suffix
+        plan_chain_agent_name(session_name, suffix) if session_name else suffix
     )
     launch_identity = f"{staged_id}:{timestamp}"
     relationships = dict(request.relationships)
@@ -53,7 +55,7 @@ def build_staged_successor_identity(
     destination = launch_artifacts_dir(ctx.project_name, timestamp)
 
     attach_plan: dict[str, Any] | None = None
-    if ctx.agent_name:
+    if session_name:
         from dataclasses import replace as dataclass_replace
 
         from sase.agent._agent_session_attach_resolution import (
@@ -62,7 +64,7 @@ def build_staged_successor_identity(
         from sase.agent._agent_session_attach_types import AgentSessionAttachDirective
 
         resolved = resolve_agent_session_attach_plan(
-            AgentSessionAttachDirective(parent=ctx.agent_name, suffix=suffix),
+            AgentSessionAttachDirective(parent=session_name, suffix=suffix),
             project_name=ctx.project_name,
         )
         if resolved.agent_name != successor_name:
@@ -139,7 +141,7 @@ def build_staged_successor_identity(
         "cl_name": ctx.cl_name,
         "update_target": ctx.update_target,
         "history_sort_key": ctx.cl_name,
-        "workflow_name": ctx.agent_name,
+        "workflow_name": session_name,
         "origin_artifacts_timestamp": ctx.artifacts_timestamp,
         "model": model,
         "provider": provider,

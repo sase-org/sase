@@ -10,10 +10,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from sase.axe.run_agent_exec_plan import (
-    agent_name_for_suffix,
-    record_workflow_metadata,
-)
+from sase.axe.run_agent_exec_names import exec_turn_name
+from sase.axe.run_agent_exec_plan import record_workflow_metadata
 from sase.axe.run_agent_exec_plan_artifacts import store_followup_prompt_artifact
 from sase.axe.run_agent_helpers import (
     assemble_question_followup_prompt,
@@ -435,7 +433,7 @@ def _save_questions_chat(
         state,
         base_meta,
     )
-    agent = agent_name_for_suffix(ctx, interrupted_suffix)
+    agent = exec_turn_name(ctx, state, interrupted_suffix)
     extras = format_extra_sections(state.current_artifacts_dir)
     sections = [
         section
@@ -491,7 +489,7 @@ def _continue_after_auto_answered_question(
     from sase.history.chat_extras import format_extra_sections
 
     _q_suffix = interrupted_suffix
-    _q_agent = agent_name_for_suffix(ctx, _q_suffix)
+    _q_agent = exec_turn_name(ctx, state, _q_suffix)
     _q_extra = format_extra_sections(state.current_artifacts_dir)
     response_content = provider_response
     sections = [

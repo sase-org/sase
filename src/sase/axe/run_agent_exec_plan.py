@@ -24,24 +24,16 @@ from sase.axe.run_agent_helpers import (
     update_meta_suffix,
     update_step_marker_chat_path,
 )
+from sase.axe.run_agent_exec_names import exec_turn_name
 from sase.axe.run_agent_successor import SuccessorRequest, continue_as_successor
 from sase.axe.runner_lifecycle_phase import mark_lifecycle_phase
-from sase.plan_chain import (
-    PLAN_CHAIN_PLAN_SUFFIX,
-    plan_chain_agent_name,
-)
+from sase.plan_chain import PLAN_CHAIN_PLAN_SUFFIX
 
 if TYPE_CHECKING:
     from sase.axe.run_agent_exec import AgentExecContext, LoopState
 
 _store_followup_prompt_artifact = store_followup_prompt_artifact
 _write_plan_path_artifact = write_plan_path_artifact
-
-
-def agent_name_for_suffix(ctx: AgentExecContext, suffix: str | None) -> str | None:
-    if not ctx.agent_name or not suffix:
-        return None
-    return plan_chain_agent_name(ctx.agent_name, suffix)
 
 
 def _state_reserved_suffixes(state: LoopState, *extra: str | None) -> tuple[str, ...]:
@@ -283,7 +275,7 @@ def _save_planner_chat(
 
     plan_response = format_plan_as_response(plan_file)
     _planner_suffix = state.current_role_suffix or PLAN_CHAIN_PLAN_SUFFIX
-    planner_agent = agent_name_for_suffix(ctx, _planner_suffix)
+    planner_agent = exec_turn_name(ctx, state, _planner_suffix)
     _planner_extra = format_extra_sections(state.current_artifacts_dir)
     response_content = planner_response
     sections = [
@@ -379,9 +371,7 @@ def _continue_after_plan_result(
         feedback_seeded_meta = live_plan_successor_meta(
             state.current_artifacts_dir, ctx.agent_meta
         )
-        planner_agent = agent_name_for_suffix(
-            ctx, state.current_role_suffix or PLAN_CHAIN_PLAN_SUFFIX
-        )
+        planner_agent = exec_turn_name(ctx, state)
         successor_name = continue_as_successor(
             ctx,
             state,

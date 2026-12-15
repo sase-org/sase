@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from sase.axe.run_agent_exec_names import exec_session_name
 from sase.plan_chain import allocate_agent_session_child_suffix
 
 if TYPE_CHECKING:
@@ -32,9 +33,10 @@ def resolved_suffix(
     if request.suffix is not None:
         return request.suffix
     assert request.suffix_template is not None
-    if ctx.agent_name:
+    session_name = exec_session_name(ctx)
+    if session_name:
         return allocate_agent_session_child_suffix(
-            ctx.agent_name,
+            session_name,
             request.suffix_template,
             extra_reserved_suffixes=request.extra_reserved_suffixes,
         )

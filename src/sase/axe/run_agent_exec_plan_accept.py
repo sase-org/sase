@@ -9,10 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from sase.axe.run_agent_exec_plan import (
-    agent_name_for_suffix,
-    record_workflow_metadata,
-)
+from sase.axe.run_agent_exec_names import exec_turn_name
+from sase.axe.run_agent_exec_plan import record_workflow_metadata
 from sase.axe.run_agent_exec_plan_accept_models import (
     FollowupModel as _FollowupModel,
     custom_coder_prompt_model as _custom_coder_prompt_model,
@@ -61,10 +59,7 @@ from sase.axe.run_agent_helpers import (
 from sase.core.agent_artifact_index_lifecycle import (
     update_agent_artifact_index_for_marker_mutation,
 )
-from sase.plan_chain import (
-    PLAN_CHAIN_CODER_SUFFIX,
-    PLAN_CHAIN_PLAN_SUFFIX,
-)
+from sase.plan_chain import PLAN_CHAIN_CODER_SUFFIX
 from sase.sdd.plan_decision_handoff import EpicDecisionContext
 
 if TYPE_CHECKING:
@@ -288,9 +283,7 @@ def prepare_accepted_plan_successor(
         "plan_action",
         _accepted_plan_action_for_meta(plan_result),
     )
-    source_plan_agent_name = agent_name_for_suffix(
-        ctx, state.current_role_suffix or PLAN_CHAIN_PLAN_SUFFIX
-    )
+    source_plan_agent_name = exec_turn_name(ctx, state)
 
     # The planner always owns its prompt archive entry. For epics, the canonical
     # ``sase bead work`` command exclusively owns the plan file itself.

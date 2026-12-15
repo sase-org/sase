@@ -6,6 +6,7 @@ import json
 import os
 from typing import Any
 
+from sase.axe.run_agent_exec_names import exec_session_name
 from sase.axe.run_agent_exec_retry import RetryTracker
 from sase.axe.run_agent_exec_types import AgentExecContext, LoopState
 from sase.plan_chain import (
@@ -18,10 +19,13 @@ from sase.plan_chain import (
 def final_done_agent_name(ctx: AgentExecContext, state: LoopState) -> str | None:
     if state.agent_step <= 1 or not ctx.agent_name:
         return ctx.agent_name
+    # Later turns are session members; a member launched into an existing
+    # session must not nest them under its own name.
+    session_name = exec_session_name(ctx) or ctx.agent_name
     plan_chain_suffix = canonical_plan_chain_suffix(state.current_role_suffix)
     if plan_chain_suffix is not None:
-        return plan_chain_agent_name(ctx.agent_name, plan_chain_suffix)
-    return f"{ctx.agent_name}.{state.agent_step}"
+        return plan_chain_agent_name(session_name, plan_chain_suffix)
+    return f"{session_name}.{state.agent_step}"
 
 
 def link_saved_chats(state: LoopState, saved_path: str) -> None:

@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from sase.axe.run_agent_exec_names import exec_launch_member_suffix, exec_turn_name
 from sase.axe.run_agent_helpers_artifacts import update_meta_fields
 from sase.gate_turn.store import list_gate_turns
 from sase.gate_turn.transaction import GateTurnCreation, create_gate_turn
@@ -16,6 +17,7 @@ from sase.plan_chain import (
     PLAN_CHAIN_PLAN_SUFFIX,
     agent_session_base,
     agent_session_value,
+    canonical_plan_chain_suffix,
 )
 
 if TYPE_CHECKING:
@@ -243,8 +245,8 @@ def _shell_context_inputs(
     state: LoopState,
 ) -> dict[str, Any]:
     """Resolve the planner identity and replan parent one plan gate records."""
-    source_role_suffix = state.current_role_suffix or PLAN_CHAIN_PLAN_SUFFIX
-    source_plan_agent_name = _agent_name_for_suffix(ctx.agent_name, source_role_suffix)
+    source_role_suffix = _source_role_suffix(ctx, state)
+    source_plan_agent_name = exec_turn_name(ctx, state, source_role_suffix)
     source_meta = _read_meta(state.current_artifacts_dir)
     lane = _plan_lane(source_meta, source_plan_agent_name, ctx.agent_name)
     return {
@@ -452,12 +454,18 @@ def _plan_lane(
     return ""
 
 
-def _agent_name_for_suffix(agent_name: str | None, suffix: str | None) -> str | None:
-    if not agent_name or not suffix:
-        return None
-    from sase.plan_chain import plan_chain_agent_name
+def _source_role_suffix(ctx: AgentExecContext, state: LoopState) -> str:
+    """Return the planner turn's role suffix.
 
-    return plan_chain_agent_name(agent_name, suffix)
+    A planner launched as its own process into an existing session (such as
+    ``<session>--plan1``) is still on its launch turn, so its suffix is the one
+    in its launched name. Recording it lets the approval follow-up rebuild the
+    same planner name instead of ``<session>--plan``.
+    """
+    if state.current_role_suffix:
+        return state.current_role_suffix
+    member_suffix = canonical_plan_chain_suffix(exec_launch_member_suffix(ctx))
+    return member_suffix or PLAN_CHAIN_PLAN_SUFFIX
 
 
 def _read_meta(artifacts_dir: str) -> dict[str, Any]:

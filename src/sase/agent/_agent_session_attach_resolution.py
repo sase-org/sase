@@ -63,7 +63,12 @@ def resolve_agent_session_attach_plan(
     kind = result.get("kind")
     if kind not in {"resolved", "running"}:
         raise _types.AgentSessionAttachError(
-            _candidates.resolution_error_message(directive, result, project_name)
+            _candidates.resolution_error_message(
+                directive,
+                result,
+                project_name,
+                records=snapshot.records,
+            )
         )
 
     parent = dict(result.get("parent") or {})

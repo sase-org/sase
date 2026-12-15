@@ -25,6 +25,7 @@ from sase.axe._run_agent_exec_pipe_shared import (
     resolve_pipe_model,
     text,
 )
+from sase.axe.run_agent_exec_names import exec_session_name
 from sase.axe.run_agent_successor import FollowupModel
 from sase.core.agent_launch_facade import reserve_launch_timestamp_batch
 from sase.llm_provider.config import format_model_directive_value
@@ -96,13 +97,16 @@ def prepare_staged_pipe_successor(
     if not isinstance(piped_prompt, str):
         piped_prompt = ""
     current_depth = pipe_depth(pipe_data, base_meta)
+    # A member launched into an existing session (``<session>--code``) pipes
+    # to ``<session>--<token>``, never to ``<session>--code--<token>``.
+    session_name = exec_session_name(ctx)
 
     if name_token:
         suffix = f"--{name_token}"
         pipe_role = name_token
-    elif ctx.agent_name:
+    elif session_name:
         suffix = allocate_agent_session_child_suffix(
-            ctx.agent_name,
+            session_name,
             "--@",
             extra_reserved_suffixes=tuple(
                 saved_suffix
@@ -118,7 +122,7 @@ def prepare_staged_pipe_successor(
         pipe_role = "feedback"
 
     successor_name = (
-        plan_chain_agent_name(ctx.agent_name, suffix) if ctx.agent_name else suffix
+        plan_chain_agent_name(session_name, suffix) if session_name else suffix
     )
     followup_model = resolve_pipe_model(model_spec) if model_spec else None
     successor_prompt = build_pipe_successor_prompt(
@@ -143,14 +147,14 @@ def prepare_staged_pipe_successor(
 
     successor_artifacts_dir = launch_artifacts_dir(ctx.project_name, timestamp)
     attach_plan: dict[str, Any] | None = None
-    if ctx.agent_name:
+    if session_name:
         from sase.agent._agent_session_attach_resolution import (
             resolve_agent_session_attach_plan,
         )
         from sase.agent._agent_session_attach_types import AgentSessionAttachDirective
 
         resolved = resolve_agent_session_attach_plan(
-            AgentSessionAttachDirective(parent=ctx.agent_name, suffix=suffix),
+            AgentSessionAttachDirective(parent=session_name, suffix=suffix),
             project_name=ctx.project_name,
         )
         if resolved.agent_name != successor_name:
@@ -255,7 +259,7 @@ def prepare_staged_pipe_successor(
         "cl_name": ctx.cl_name,
         "update_target": ctx.update_target,
         "history_sort_key": ctx.cl_name,
-        "workflow_name": ctx.agent_name,
+        "workflow_name": session_name,
         "origin_artifacts_timestamp": ctx.artifacts_timestamp,
         "model": effective_model,
         "provider": effective_provider,

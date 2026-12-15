@@ -215,7 +215,13 @@ def _rebuild_exec_inputs(
     artifacts_dir: str, meta: Mapping[str, Any]
 ) -> tuple[Any, Any]:
     from sase.axe.run_agent_exec_types import AgentExecContext, LoopState
-    from sase.plan_chain import PLAN_CHAIN_PLAN_SUFFIX, agent_session_base
+    from sase.plan_chain import (
+        AGENT_SESSION_KEY,
+        AGENT_SESSION_SEPARATOR,
+        PLAN_CHAIN_PLAN_SUFFIX,
+        agent_session_base,
+        agent_session_value,
+    )
 
     source_agent = _str(
         _meta_get(
@@ -270,6 +276,18 @@ def _rebuild_exec_inputs(
         value = _meta_get(meta, new_key, legacy_key)
         if isinstance(value, str) and value:
             base_meta.setdefault(key, value)
+    # A planner launched into an existing session (``<session>--1``) records
+    # its own member name as the runner name. The session-name helpers need
+    # the recorded agent session to compose on ``<session>``; fall back to the
+    # gate's own lane if the snapshot predates that field.
+    gate_lane = _str(agent_session_value(meta))
+    if (
+        agent_name
+        and gate_lane
+        and _str(agent_session_value(base_meta)) is None
+        and agent_name.startswith(f"{gate_lane}{AGENT_SESSION_SEPARATOR}")
+    ):
+        base_meta[AGENT_SESSION_KEY] = gate_lane
 
     ctx = AgentExecContext(
         cl_name=_str(meta.get("patch_name")) or _str(meta.get("changespec_name")) or "",
