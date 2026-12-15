@@ -18,8 +18,9 @@ from sase.external_mirror.issues import (
 #: Degradations that are surfaced as actionable failures, matching the
 #: doctor-visible auth/rate-limit categories. ``auth_error`` also covers a
 #: credential failure preparing the write-stage workspace lease. Every other
-#: degradation (backoff, unsupported provider, no canonical store, an
-#: unavailable lease) stays a quiet no_op.
+#: degradation (backoff, unsupported provider, a missing workspace directory,
+#: no canonical store, an unavailable lease) stays a quiet no_op whose detail
+#: is logged as a warning.
 _CHECK_ERROR_REASONS = frozenset({"auth_error", "rate_limited"})
 
 

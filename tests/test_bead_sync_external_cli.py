@@ -67,6 +67,11 @@ def _install_provider(monkeypatch: pytest.MonkeyPatch, provider: object) -> None
     monkeypatch.setattr(
         "sase.external_mirror.issues.supports_issue_listing", lambda _cwd: True
     )
+    # The fake workspace path never exists on disk; the provider is faked.
+    monkeypatch.setattr(
+        "sase.external_mirror.issues.workspace_not_found_detail",
+        lambda _workspace_dir, *, project: None,
+    )
 
 
 def _namespace(
@@ -307,3 +312,59 @@ def test_all_degraded_projects_exit_non_zero(
         handle_bead_sync_external(_namespace())
 
     assert exc_info.value.code != 0
+
+
+def test_missing_workspace_reports_degraded_without_a_traceback(
+    bead_store: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    from sase.external_mirror.state import mirror_state_document_path
+
+    del bead_store
+    missing = tmp_path / "workspaces" / "bob-sase"
+    monkeypatch.setattr(
+        "sase.bead.cli_sync_external.list_project_records",
+        lambda *a, **k: [
+            _record(project_name="bob-sase", workspace_dir=str(missing)),
+        ],
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        handle_bead_sync_external(_namespace())
+
+    assert exc_info.value.code != 0
+    # Rich wraps the long detail line; compare whitespace-normalized text.
+    out = " ".join(capsys.readouterr().out.split())
+    assert "degraded=workspace_not_found" in out
+    assert "sase project disable bob-sase" in out
+    assert not mirror_state_document_path("issues", "bob-sase").exists()
+
+
+def test_workspace_without_vcs_reports_unsupported_provider(
+    bead_store: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    del bead_store
+    monkeypatch.setattr("sase.external_mirror.issues.supports_issue_listing", _no_vcs)
+    plain = tmp_path / "plain-dir"
+    plain.mkdir()
+    monkeypatch.setattr(
+        "sase.bead.cli_sync_external.list_project_records",
+        lambda *a, **k: [_record(project_name="sase", workspace_dir=str(plain))],
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        handle_bead_sync_external(_namespace())
+
+    assert exc_info.value.code != 0
+    assert "degraded=unsupported_provider" in capsys.readouterr().out
+
+
+def _no_vcs(workspace_dir: str) -> bool:
+    from sase.vcs_provider import VCSProviderNotFoundError
+
+    raise VCSProviderNotFoundError(workspace_dir)

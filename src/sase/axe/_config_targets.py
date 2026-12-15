@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from copy import deepcopy
+import json
 import threading
 import time
 from typing import Any
@@ -174,12 +175,86 @@ def project_target_rows() -> list[dict[str, Any]]:
         return rows
 
 
+def project_targets_fingerprint(rows: Iterable[Mapping[str, Any]]) -> str:
+    """Return an order-independent fingerprint of project target rows.
+
+    The fingerprint is canonical JSON (sorted keys, rows sorted by
+    ``project``) rather than a hash, so a routine that sees it drift can name
+    the projects that changed (:func:`describe_project_target_drift`).
+    Every row field participates; ``launchable`` depends only on enablement
+    and whether the workspace directory exists, so it is stable between real
+    project changes.
+    """
+    canonical = sorted(
+        (_canonical_target_row(row) for row in rows),
+        key=lambda row: (
+            str(row.get("project", "")),
+            json.dumps(row, sort_keys=True),
+        ),
+    )
+    return json.dumps(canonical, sort_keys=True, separators=(",", ":"))
+
+
+def describe_project_target_drift(
+    baseline: str, rows: Iterable[Mapping[str, Any]]
+) -> str:
+    """Name the projects added, removed, or changed since *baseline*."""
+    try:
+        decoded = json.loads(baseline)
+    except ValueError:
+        decoded = []
+    before = _target_rows_by_project(decoded if isinstance(decoded, list) else [])
+    after = _target_rows_by_project(rows)
+    added = sorted(_target_label(after[key]) for key in after.keys() - before.keys())
+    removed = sorted(_target_label(before[key]) for key in before.keys() - after.keys())
+    changed = sorted(
+        _target_label(after[key])
+        for key in after.keys() & before.keys()
+        if after[key] != before[key]
+    )
+    parts = [
+        f"{label}: {', '.join(names)}"
+        for label, names in (
+            ("added", added),
+            ("removed", removed),
+            ("changed", changed),
+        )
+        if names
+    ]
+    return "; ".join(parts) or "project rows changed"
+
+
+def _canonical_target_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    """Return *row* as plain JSON data so fingerprints compare structurally."""
+    canonical = json.loads(json.dumps(dict(row), sort_keys=True, default=str))
+    return canonical if isinstance(canonical, dict) else {}
+
+
+def _target_rows_by_project(rows: Iterable[object]) -> dict[str, dict[str, Any]]:
+    result: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        canonical = _canonical_target_row(row)
+        key = str(canonical.get("project") or canonical.get("name") or "")
+        result[key] = canonical
+    return result
+
+
+def _target_label(row: Mapping[str, Any]) -> str:
+    return str(row.get("name") or row.get("project") or "?")
+
+
+def _uses_project_source(for_each: object) -> bool:
+    return isinstance(for_each, dict) and for_each.get("source") == "projects"
+
+
 def _target_source_rows(
     for_each: object,
     *,
     project_target_rows: ProjectTargetRowsLoader,
 ) -> list[dict[str, Any]]:
-    if not isinstance(for_each, dict) or for_each.get("source") != "projects":
+    if not _uses_project_source(for_each):
         return []
     try:
         return project_target_rows()
@@ -390,11 +465,21 @@ def parse_lumberjacks(
     """
     provenance = provenance or {}
     exact_chop_provenance = exact_chop_provenance or {}
+    loaded_rows: list[list[dict[str, Any]]] = []
+
+    def _rows_once() -> list[dict[str, Any]]:
+        # One parse sees one consistent project snapshot, so every
+        # project-sourced job expands (and fingerprints) the same rows.
+        if not loaded_rows:
+            loaded_rows.append(deepcopy(project_target_rows()))
+        return deepcopy(loaded_rows[0])
+
     result: dict[str, LumberjackConfig] = {}
     for name, cfg in raw.items():
         if not isinstance(cfg, dict):
             continue
         routine_origin = (routine_origins or {}).get(name)
+        uses_project_rows = False
         raw_chops = cfg.get("chops", [])
         chops: list[ChopConfig] = []
         lumberjack_env = _normalize_env(cfg.get("env"))
@@ -472,6 +557,7 @@ def parse_lumberjacks(
                     ]
                 }
             else:
+                uses_project_rows = uses_project_rows or _uses_project_source(for_each)
                 try:
                     expansion = expand_chop_targets(
                         {
@@ -480,7 +566,7 @@ def parse_lumberjacks(
                             "for_each": deepcopy(for_each),
                             "source_rows": _target_source_rows(
                                 for_each,
-                                project_target_rows=project_target_rows,
+                                project_target_rows=_rows_once,
                             ),
                         }
                     )
@@ -553,5 +639,8 @@ def parse_lumberjacks(
             declared_by=routine_origin.declared_by
             if routine_origin is not None
             else "",
+            project_targets_fingerprint=(
+                project_targets_fingerprint(_rows_once()) if uses_project_rows else None
+            ),
         )
     return result

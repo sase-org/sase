@@ -204,18 +204,24 @@ def test_lumberjack_restart_backoff_resets_after_healthy_run(
     assert state.alert_sent is False
 
 
-def test_routine_stopped_by_a_code_swap_respawns_at_once_without_a_failure(
+def test_routine_requesting_a_clean_restart_respawns_at_once_without_a_failure(
     temp_state_dir: Path,
     axe_config: AxeConfig,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    from sase.axe.chop_swap_guard import ROUTINE_SWAP_RESTART_EXIT_CODE
+    """A code swap and a project-target drift both exit with this status."""
+    from sase.axe.chop_swap_guard import ROUTINE_CLEAN_RESTART_EXIT_CODE
 
     orch = Orchestrator(axe_config)
     proc = MagicMock()
-    proc.poll.return_value = ROUTINE_SWAP_RESTART_EXIT_CODE
+    proc.poll.return_value = ROUTINE_CLEAN_RESTART_EXIT_CODE
     orch._record_lumberjack_started("hooks", proc, now=0)
 
     orch._poll_lumberjack("hooks", now=5)
+    assert (
+        "Routine 'hooks' requested a clean restart; restarting it"
+        in capsys.readouterr().err
+    )
     state = orch._restart_state("hooks")
     assert state.restart_at == 5
     assert state.consecutive_failures == 0

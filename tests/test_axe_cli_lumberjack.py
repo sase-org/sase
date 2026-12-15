@@ -203,14 +203,22 @@ def test_handle_axe_lumberjack_status_with_running(
 
 
 @pytest.mark.parametrize(
-    ("swap_restart_requested", "expected_code"),
-    [(False, 0), (True, 75)],
+    ("restart_reason", "expected_code"),
+    [
+        (None, 0),
+        ("A code swap completed under this routine; restarting it on the new code", 75),
+        (
+            "Project targets changed (added: sase-bob; removed: bob-sase); "
+            "restarting to re-expand jobs",
+            75,
+        ),
+    ],
 )
-def test_handle_axe_lumberjack_run_exits_for_a_swap_restart(
-    swap_restart_requested: bool,
+def test_handle_axe_lumberjack_run_exits_for_a_clean_restart(
+    restart_reason: str | None,
     expected_code: int,
 ) -> None:
-    from sase.axe.chop_swap_guard import ROUTINE_SWAP_RESTART_EXIT_CODE
+    from sase.axe.chop_swap_guard import ROUTINE_CLEAN_RESTART_EXIT_CODE
     from sase.axe.cli import handle_axe_lumberjack_run
 
     config = AxeConfig(
@@ -225,7 +233,7 @@ def test_handle_axe_lumberjack_run_exits_for_a_swap_restart(
     )
     routine = MagicMock()
     routine.run.return_value = True
-    routine.swap_restart_requested = swap_restart_requested
+    routine.restart_reason = restart_reason
 
     with (
         patch("sase.axe.cli.load_axe_config", return_value=config),
@@ -234,5 +242,5 @@ def test_handle_axe_lumberjack_run_exits_for_a_swap_restart(
     ):
         handle_axe_lumberjack_run(argparse.Namespace(lumberjack_name="hooks"))
 
-    assert ROUTINE_SWAP_RESTART_EXIT_CODE == 75
+    assert ROUTINE_CLEAN_RESTART_EXIT_CODE == 75
     assert exc_info.value.code == expected_code

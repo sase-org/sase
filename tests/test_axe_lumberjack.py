@@ -2,12 +2,18 @@
 
 import os
 from pathlib import Path
+from typing import Any
+from unittest.mock import patch
 
 import pytest
 from rich.text import Text
 
-from sase.axe.config import AxeConfig, LumberjackConfig
+from sase.axe._config_targets import project_targets_fingerprint
+from sase.axe.chop_runner_types import ChopRunOutcome
+from sase.axe.config import AxeConfig, ChopConfig, LumberjackConfig
 from sase.axe.lumberjack import Lumberjack
+from sase.axe.routine_cadence import read_last_tick_at
+from sase.axe.state import lumberjack_state_dir
 from tests._project_display_case import ProjectDisplayCase
 
 pytest_plugins = ("tests._axe_lumberjack_fixtures",)
@@ -164,7 +170,7 @@ def test_tick_holds_job_starts_while_a_code_swap_is_live(
     lumberjack._run_tick()
 
     assert lumberjack._running is True
-    assert lumberjack.swap_restart_requested is False
+    assert lumberjack.restart_reason is None
 
 
 def test_tick_after_a_completed_swap_stops_the_routine_for_a_restart(
@@ -187,7 +193,8 @@ def test_tick_after_a_completed_swap_stops_the_routine_for_a_restart(
     lumberjack._run_tick()
 
     assert lumberjack._running is False
-    assert lumberjack.swap_restart_requested is True
+    assert lumberjack.restart_reason is not None
+    assert "code swap completed" in lumberjack.restart_reason
 
 
 def test_real_swap_guard_stops_the_routine_after_a_real_swap(
@@ -209,7 +216,146 @@ def test_real_swap_guard_stops_the_routine_after_a_real_swap(
     with code_swap_writer_lock() as lock:
         assert lock.acquired
         assert lumberjack._held_for_code_swap() is True
-        assert lumberjack.swap_restart_requested is False
+        assert lumberjack.restart_reason is None
 
     assert lumberjack._held_for_code_swap() is True
-    assert lumberjack.swap_restart_requested is True
+    assert lumberjack.restart_reason is not None
+
+
+# --- project-target drift ----------------------------------------------------
+
+_RUN_CHOP = "sase.axe._lumberjack_chop.run_configured_chop_once"
+_PROJECT_ROWS = "sase.axe._lumberjack_core.project_target_rows"
+
+
+def _stub_success(**kwargs: Any) -> ChopRunOutcome:
+    return ChopRunOutcome(
+        lumberjack_name=kwargs["lumberjack_name"],
+        chop_name=kwargs["chop"].name,
+        status="success",
+    )
+
+
+def _project_row(name: str) -> dict[str, object]:
+    return {
+        "name": name,
+        "project": name,
+        "vcs": "gh",
+        "workspace": f"gh:bobs-org/{name}",
+        "workspace_dir": f"/workspaces/{name}",
+        "enabled": True,
+        "launchable": True,
+    }
+
+
+def _project_sourced_routine(
+    rows: list[dict[str, object]], axe_config: AxeConfig
+) -> Lumberjack:
+    config = LumberjackConfig(
+        name="external_mirror",
+        description="Mirror external trackers",
+        interval=900,
+        chops=[
+            ChopConfig(name=f"external_issue_mirror[{row['name']}]", description="")
+            for row in rows
+        ],
+        project_targets_fingerprint=project_targets_fingerprint(rows),
+    )
+    return Lumberjack("external_mirror", config, axe_config)
+
+
+def _routine_log(temp_state_dir: Path, name: str) -> str:
+    """Return the routine's log text with console line wraps collapsed."""
+    log_path = temp_state_dir / "lumberjacks" / name / "logs" / "output.log"
+    plain = Text.from_ansi(log_path.read_text(encoding="utf-8")).plain
+    return " ".join(plain.split())
+
+
+def test_tick_restarts_the_routine_when_project_targets_drift(
+    temp_state_dir: Path,
+    axe_config: AxeConfig,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lumberjack = _project_sourced_routine([_project_row("bob-sase")], axe_config)
+    monkeypatch.setattr(_PROJECT_ROWS, lambda: [_project_row("sase-bob")])
+    monkeypatch.setattr(
+        lumberjack,
+        "_recover_pending_batches",
+        lambda: pytest.fail("a drifted routine must not start any work"),
+    )
+
+    with patch(_RUN_CHOP) as run_chop:
+        lumberjack._run_tick()
+
+    run_chop.assert_not_called()
+    assert lumberjack._running is False
+    assert lumberjack.restart_reason == (
+        "Project targets changed (added: sase-bob; removed: bob-sase); "
+        "restarting to re-expand jobs"
+    )
+    assert lumberjack.restart_reason in _routine_log(temp_state_dir, "external_mirror")
+    # The skipped tick leaves the cadence alone, so the restart ticks at once.
+    assert not (lumberjack_state_dir("external_mirror") / "cadence.json").exists()
+
+
+def test_tick_runs_normally_when_project_targets_are_unchanged(
+    temp_state_dir: Path,
+    axe_config: AxeConfig,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del temp_state_dir
+    rows = [_project_row("sase"), _project_row("sase-core")]
+    lumberjack = _project_sourced_routine(rows, axe_config)
+    monkeypatch.setattr(_PROJECT_ROWS, lambda: list(reversed(rows)))
+
+    with patch(_RUN_CHOP, side_effect=_stub_success) as run_chop:
+        lumberjack._run_tick()
+
+    assert run_chop.call_count == 2
+    assert lumberjack._running is True
+    assert lumberjack.restart_reason is None
+    assert read_last_tick_at("external_mirror") is not None
+
+
+def test_tick_keeps_its_expansion_when_project_rows_fail_to_load(
+    temp_state_dir: Path,
+    axe_config: AxeConfig,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lumberjack = _project_sourced_routine([_project_row("sase")], axe_config)
+
+    def _unreadable() -> list[dict[str, object]]:
+        raise OSError("projects directory is unreadable")
+
+    monkeypatch.setattr(_PROJECT_ROWS, _unreadable)
+
+    with patch(_RUN_CHOP, side_effect=_stub_success) as run_chop:
+        lumberjack._run_tick()
+
+    assert run_chop.call_count == 1
+    assert lumberjack._running is True
+    assert lumberjack.restart_reason is None
+    rendered = _routine_log(temp_state_dir, "external_mirror")
+    assert "Could not re-check project targets" in rendered
+    assert "projects directory is unreadable" in rendered
+
+
+def test_routine_without_project_sourced_jobs_never_loads_project_rows(
+    temp_state_dir: Path,
+    lumberjack_config: LumberjackConfig,
+    axe_config: AxeConfig,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del temp_state_dir
+    assert lumberjack_config.project_targets_fingerprint is None
+    monkeypatch.setattr(
+        _PROJECT_ROWS,
+        lambda: pytest.fail("a routine without project jobs must not load rows"),
+    )
+    lumberjack = Lumberjack("test_lumberjack", lumberjack_config, axe_config)
+
+    with patch(_RUN_CHOP, side_effect=_stub_success) as run_chop:
+        lumberjack._run_tick()
+
+    assert run_chop.call_count == 1
+    assert lumberjack.restart_reason is None

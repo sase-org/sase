@@ -113,6 +113,8 @@ def _render_reports(
         if report.degraded:
             line += f"  [yellow]degraded={escape(report.degraded)}[/yellow]"
         console.print(line)
+        if report.degraded_detail:
+            console.print(f"  {escape(report.degraded_detail)}")
         if dry_run:
             for ref in report.created_refs:
                 console.print(f"  [green]would create[/green] {escape(ref)}")

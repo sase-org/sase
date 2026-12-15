@@ -264,6 +264,11 @@ class LumberjackConfig:
     # built without a composition; the real load path always fills these.
     source: AxeDeclaringSource = "user"
     declared_by: str = ""
+    #: Canonical fingerprint of the project rows that produced this routine's
+    #: ``for_each: {source: projects}`` expansion, or ``None`` when no enabled
+    #: job is project-sourced. A running routine compares it against current
+    #: rows each tick and restarts on drift (see ``project_targets_fingerprint``).
+    project_targets_fingerprint: str | None = None
 
     @property
     def chop_names(self) -> list[str]:

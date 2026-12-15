@@ -522,6 +522,14 @@ cap does not advance its watermark, so a large first backlog converges over seve
 exponential backoff (capped at one hour) keeps one unreachable tracker from stalling
 every pass.
 
+Neither job fails on a project whose local workspace is unusable. A missing workspace
+directory (for example, a renamed or moved repo whose project is still enabled) is a
+quiet `no_op` with reason `workspace_not_found`; the warning it logs names the path and
+the fix: correct the project's `WORKSPACE_DIR`, or run `sase project disable <project>`.
+A workspace with no VCS reports `unsupported_provider` (issues) or
+`pull_requests_unsupported` (PRs). Neither case writes backoff state, and
+`sase bead sync-external` prints the same reason and detail.
+
 When an issue linked by `external_ref` closes or reopens upstream, the mirror closes or
 reopens the mirrored bead and appends one attributed note. It leaves status unchanged
 and appends the note only when the local bead merely references the issue with a `bug:`

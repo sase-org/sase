@@ -62,6 +62,11 @@ def install_provider(
         "sase.external_mirror.issues.supports_issue_listing",
         lambda _cwd: listing_supported,
     )
+    # The fake workspace path never exists on disk; the provider is faked.
+    monkeypatch.setattr(
+        "sase.external_mirror.issues.workspace_not_found_detail",
+        lambda _workspace_dir, *, project: None,
+    )
 
 
 def run_mirror(

@@ -634,3 +634,28 @@ def test_sase_owned_patch_is_never_refreshed(monkeypatch, tmp_path):
     patches = parse_project_file(active_file)
     assert [patch.status for patch in patches] == ["Mailed"]
     assert [patch.pr_origin for patch in patches] == ["sase"]
+
+
+def test_workspace_without_vcs_is_unsupported_without_backoff(monkeypatch, tmp_path):
+    from sase.vcs_provider import VCSProviderNotFoundError
+
+    def _no_provider(workspace_dir: str) -> bool:
+        raise VCSProviderNotFoundError(workspace_dir)
+
+    monkeypatch.setattr(
+        "sase.external_mirror.pr_sync.supports_pull_requests", _no_provider
+    )
+    provider = _Provider([_pr(1, "2026-08-02T00:00:00Z")])
+
+    report = sync_external_pull_requests(
+        project_key="proj",
+        workspace_dir=str(tmp_path),
+        state_dir=tmp_path,
+        provider=provider,
+        now=datetime(2026, 8, 3, tzinfo=UTC),
+    )
+
+    assert report.reason() == "pull_requests_unsupported"
+    assert report.errors == 0
+    assert provider.limits == []
+    assert read_backoff_state(tmp_path, KIND) == {}

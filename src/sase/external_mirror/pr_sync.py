@@ -49,6 +49,7 @@ from sase.external_mirror.state import (
 from sase.vcs_provider import (
     PullRequestListState,
     PullRequestWire,
+    VCSProviderNotFoundError,
     supports_pull_requests,
 )
 
@@ -86,7 +87,13 @@ def sync_external_pull_requests(
     isolation.
     """
     report = MirrorReport()
-    if not supports_pull_requests(workspace_dir):
+    try:
+        pull_requests_supported = supports_pull_requests(workspace_dir)
+    except VCSProviderNotFoundError:
+        # No VCS at the workspace is a local setup problem, not a provider
+        # failure, so it never earns backoff.
+        pull_requests_supported = False
+    if not pull_requests_supported:
         report.noop_reason = "pull_requests_unsupported"
         return report
 

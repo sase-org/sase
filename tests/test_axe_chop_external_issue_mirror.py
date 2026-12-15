@@ -88,6 +88,11 @@ def _install_provider(
         "sase.external_mirror.issues.supports_issue_listing",
         lambda _cwd: listing_supported,
     )
+    # The fake workspace path never exists on disk; the provider is faked.
+    monkeypatch.setattr(
+        "sase.external_mirror.issues.workspace_not_found_detail",
+        lambda _workspace_dir, *, project: None,
+    )
 
 
 def _run_chop(
@@ -308,3 +313,69 @@ def test_mirror_chop_reports_unavailable_lease_as_quiet_no_op(
 
     assert result["status"] == "no_op"
     assert result["reason"] == "lease_unavailable"
+
+
+def test_mirror_chop_reports_missing_workspace_as_quiet_no_op(
+    bead_store: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from sase.external_mirror.auth import read_tracker_probes
+    from sase.external_mirror.state import mirror_state_document_path
+
+    del bead_store
+    monkeypatch.setattr(
+        "sase.external_mirror.issues.supports_issue_listing",
+        lambda _cwd: pytest.fail("a missing workspace must not probe a provider"),
+    )
+    missing = tmp_path / "workspaces" / "bob-sase"
+
+    result = _run_chop(
+        tmp_path,
+        target={
+            "name": "bob-sase",
+            "project": "gh_bobs-org__bob-sase",
+            "workspace_dir": str(missing),
+        },
+    )
+
+    assert result["status"] == "no_op"
+    assert result["reason"] == "workspace_not_found"
+    err = capsys.readouterr().err
+    assert str(missing) in err
+    assert "sase project disable bob-sase" in err
+    assert "Traceback" not in err
+    probe = read_tracker_probes()["gh_bobs-org__bob-sase"]
+    assert probe.outcome == "unsupported"
+    assert str(missing) in probe.detail
+    # A local setup problem never earns tracker backoff.
+    assert not mirror_state_document_path("issues", "gh_bobs-org__bob-sase").exists()
+
+
+def test_mirror_chop_reports_workspace_without_vcs_as_unsupported(
+    bead_store: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from sase.external_mirror.state import mirror_state_document_path
+
+    del bead_store
+    monkeypatch.setattr("sase.external_mirror.issues.supports_issue_listing", _no_vcs)
+    plain = tmp_path / "plain-dir"
+    plain.mkdir()
+
+    result = _run_chop(
+        tmp_path,
+        target={"name": "sase", "project": "sase", "workspace_dir": str(plain)},
+    )
+
+    assert result["status"] == "no_op"
+    assert result["reason"] == "unsupported_provider"
+    assert not mirror_state_document_path("issues", "sase").exists()
+
+
+def _no_vcs(workspace_dir: str) -> bool:
+    from sase.vcs_provider import VCSProviderNotFoundError
+
+    raise VCSProviderNotFoundError(workspace_dir)

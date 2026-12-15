@@ -38,7 +38,12 @@ if TYPE_CHECKING:
 from sase.bead.store_locator import canonical_beads_dir_for_project
 from sase.bug_links import normalize_external_ref
 from sase.core import bead_read_facade
-from sase.vcs_provider import IssueWire, get_vcs_provider, supports_issue_listing
+from sase.vcs_provider import (
+    IssueWire,
+    VCSProviderNotFoundError,
+    get_vcs_provider,
+    supports_issue_listing,
+)
 from sase.workspace_provider.lease import OperationalLeaseError
 
 from ._issue_apply import apply_issue_mirror
@@ -68,6 +73,7 @@ from .state import (
     read_mirror_state,
     write_mirror_state,
 )
+from .workspace import WORKSPACE_NOT_FOUND, workspace_not_found_detail
 
 MIRROR_KIND = "issues"
 
@@ -117,7 +123,41 @@ def run_issue_mirror_for_project(
             project=project_key, display_name=display_name, degraded="backoff"
         )
 
-    if not supports_issue_listing(workspace_dir):
+    # A missing workspace or one with no VCS is a local setup problem, not a
+    # tracker failure: report it without touching the backoff state.
+    workspace_problem = workspace_not_found_detail(workspace_dir, project=display_name)
+    if workspace_problem is not None:
+        record_tracker_probe(
+            project_key,
+            outcome="unsupported",
+            source=source,
+            detail=workspace_problem,
+            now=current_time,
+        )
+        return MirrorReport(
+            project=project_key,
+            display_name=display_name,
+            degraded=WORKSPACE_NOT_FOUND,
+            degraded_detail=workspace_problem,
+        )
+
+    try:
+        listing_supported = supports_issue_listing(workspace_dir)
+    except VCSProviderNotFoundError as error:
+        record_tracker_probe(
+            project_key,
+            outcome="unsupported",
+            source=source,
+            detail=str(error),
+            now=current_time,
+        )
+        return MirrorReport(
+            project=project_key,
+            display_name=display_name,
+            degraded="unsupported_provider",
+            degraded_detail=str(error),
+        )
+    if not listing_supported:
         record_tracker_probe(
             project_key, outcome="unsupported", source=source, now=current_time
         )

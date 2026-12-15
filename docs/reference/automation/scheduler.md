@@ -179,9 +179,19 @@ jobs concurrently. Ticks are kept cheap and bounded:
   each tick that reaches job dispatch started, in `cadence.json` in its state directory.
   After a restart, whether of the service host, the scheduler, or a code swap, it waits
   until that tick plus one interval instead of re-running every job at once. A tick
-  skipped for maintenance or held for a code swap does not count. Shorter routines still
-  tick at start. `sase axe routine run ROUTINE -t/--tick-now` forces the first tick, and
+  skipped for maintenance, held for a code swap, or stopped because the routine's
+  project-sourced fan-out changed does not count, so a project-target restart, like a
+  code-swap restart, does not skip a due tick. Shorter routines still tick at start.
+  `sase axe routine run ROUTINE -t/--tick-now` forces the first tick, and
   `sase axe job run` is unaffected.
+- **Project fan-out drift.** A job's
+  [`for_each: {source: projects}`](scheduler-jobs.md#triggers-guards-dedupe-and-targets)
+  fan-out is expanded when its routine starts. At the start of every tick, before any
+  job runs, a routine with such a job re-reads the enabled projects. When a project was
+  added, disabled, renamed, or moved, it logs which projects changed (for example,
+  `Project targets changed (added: sase-bob; removed: bob-sase)`) and exits for a clean
+  restart, with no backoff and no failure record, so the restarted routine re-expands
+  its jobs. A failed re-read keeps the current expansion.
 
 - **Patch files only where read.** A routine serializes `all_changespecs.json` and
   `filtered_changespecs.json` only when an enabled job reads them: a job with a `patch`

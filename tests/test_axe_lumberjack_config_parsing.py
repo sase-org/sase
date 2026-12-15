@@ -450,3 +450,153 @@ def test_parse_lumberjacks_per_chop_timeout() -> None:
     result = _parse_lumberjacks(raw)
     assert result["hooks"].chops[0].timeout == 10
     assert result["hooks"].chops[1].timeout is None
+
+
+# --- project-target fingerprints ---------------------------------------------
+
+
+def _project_row(
+    name: str,
+    *,
+    workspace_dir: str | None = None,
+    launchable: bool = True,
+) -> dict[str, object]:
+    return {
+        "name": name,
+        "project": name,
+        "vcs": "gh",
+        "workspace": f"gh:bobs-org/{name}",
+        "workspace_dir": workspace_dir or f"/workspaces/{name}",
+        "enabled": True,
+        "launchable": launchable,
+    }
+
+
+def _routines_with_project_jobs(*, mirror_enabled: bool = True) -> dict[str, object]:
+    return {
+        "external_mirror": {
+            "description": "Mirror external trackers",
+            "interval": 900,
+            "chops": {
+                "external_issue_mirror": {
+                    "description": "Mirror issues",
+                    "enabled": mirror_enabled,
+                    "for_each": {"source": "projects"},
+                },
+                "external_pr_mirror": {
+                    "description": "Mirror pull requests",
+                    "enabled": mirror_enabled,
+                    "for_each": {"source": "projects"},
+                },
+            },
+        },
+        "checks": {
+            "description": "Run checks",
+            "interval": 300,
+            "chops": {"hook_checks": {"description": "Check hooks"}},
+        },
+    }
+
+
+def _fingerprint_for(rows: list[dict[str, object]]) -> str | None:
+    from sase.axe._config_targets import parse_lumberjacks
+
+    parsed = parse_lumberjacks(
+        _routines_with_project_jobs(), project_target_rows=lambda: rows
+    )
+    return parsed["external_mirror"].project_targets_fingerprint
+
+
+def test_project_targets_fingerprint_is_none_without_project_sourced_jobs() -> None:
+    from sase.axe._config_targets import parse_lumberjacks
+
+    parsed = parse_lumberjacks(
+        _routines_with_project_jobs(mirror_enabled=False),
+        project_target_rows=lambda: pytest.fail("no enabled job reads projects"),
+    )
+
+    assert parsed["external_mirror"].project_targets_fingerprint is None
+    assert parsed["checks"].project_targets_fingerprint is None
+
+
+def test_project_targets_fingerprint_is_set_from_one_row_load_per_parse() -> None:
+    from sase.axe._config_targets import (
+        parse_lumberjacks,
+        project_targets_fingerprint,
+    )
+
+    rows = [_project_row("sase"), _project_row("bob-sase")]
+    calls: list[int] = []
+
+    def _loader() -> list[dict[str, object]]:
+        calls.append(1)
+        return rows
+
+    parsed = parse_lumberjacks(
+        _routines_with_project_jobs(), project_target_rows=_loader
+    )
+
+    assert len(calls) == 1
+    mirror = parsed["external_mirror"]
+    assert mirror.project_targets_fingerprint == project_targets_fingerprint(rows)
+    assert sorted(mirror.chop_names) == [
+        "external_issue_mirror[bob-sase]",
+        "external_issue_mirror[sase]",
+        "external_pr_mirror[bob-sase]",
+        "external_pr_mirror[sase]",
+    ]
+    assert parsed["checks"].project_targets_fingerprint is None
+
+
+def test_project_targets_fingerprint_ignores_row_order() -> None:
+    rows = [_project_row("sase"), _project_row("bob-sase"), _project_row("zed")]
+
+    assert _fingerprint_for(rows) == _fingerprint_for(list(reversed(rows)))
+
+
+@pytest.mark.parametrize(
+    ("changed_rows", "expected_drift"),
+    [
+        ([_project_row("sase")], "removed: bob-sase"),
+        (
+            [_project_row("sase"), _project_row("bob-sase"), _project_row("sase-bob")],
+            "added: sase-bob",
+        ),
+        (
+            [
+                _project_row("sase"),
+                _project_row("bob-sase", workspace_dir="/moved/bob-sase"),
+            ],
+            "changed: bob-sase",
+        ),
+        (
+            [_project_row("sase"), _project_row("bob-sase", launchable=False)],
+            "changed: bob-sase",
+        ),
+    ],
+    ids=["disabled", "added", "moved", "not-launchable"],
+)
+def test_project_targets_fingerprint_changes_with_project_state(
+    changed_rows: list[dict[str, object]], expected_drift: str
+) -> None:
+    from sase.axe._config_targets import describe_project_target_drift
+
+    baseline = _fingerprint_for([_project_row("sase"), _project_row("bob-sase")])
+    assert baseline is not None
+
+    assert _fingerprint_for(changed_rows) != baseline
+    assert describe_project_target_drift(baseline, changed_rows) == expected_drift
+
+
+def test_project_target_drift_names_a_rename_as_added_and_removed() -> None:
+    from sase.axe._config_targets import (
+        describe_project_target_drift,
+        project_targets_fingerprint,
+    )
+
+    baseline = project_targets_fingerprint([_project_row("bob-sase")])
+
+    assert (
+        describe_project_target_drift(baseline, [_project_row("sase-bob")])
+        == "added: sase-bob; removed: bob-sase"
+    )

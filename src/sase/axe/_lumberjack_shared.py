@@ -69,7 +69,7 @@ class LumberjackBase:
     _running: bool
     _swap_guard: Callable[[], bool] | None
     _swap_hold_logged: bool
-    swap_restart_requested: bool
+    restart_reason: str | None
     _stop_signal: ChopStopSignal
     _metrics: LumberjackMetrics
     _axe_metrics: AxeMetrics
@@ -84,6 +84,9 @@ class LumberjackBase:
     def _flush_log_to_file(self) -> None: ...
 
     def _held_for_code_swap(self) -> bool:
+        raise NotImplementedError
+
+    def _restart_for_project_target_drift(self) -> bool:
         raise NotImplementedError
 
     def _run_tick(self) -> None: ...

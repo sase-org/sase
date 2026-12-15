@@ -12,7 +12,11 @@ from sase.external_mirror.budget import LANE_CHOP_TIMEOUT_SECONDS
 from sase.external_mirror.pr_sync import KIND, sync_external_pull_requests
 from sase.external_mirror.report import MirrorReport
 from sase.external_mirror.state import pr_mirror_state_dir, read_backoff_state
-from sase.vcs_provider import get_vcs_provider
+from sase.external_mirror.workspace import (
+    WORKSPACE_NOT_FOUND,
+    workspace_not_found_detail,
+)
+from sase.vcs_provider import VCSProviderNotFoundError, get_vcs_provider
 
 #: Derived from ``LANE_CHOP_TIMEOUT_SECONDS``, the ``external_mirror`` lane's
 #: configured ``chop_timeout``, matching this chop's own explicit ``timeout``.
@@ -61,10 +65,37 @@ def _run(runtime: BuiltinChopRuntime) -> ChopResultBuilder:
     if entry is not None and now < entry.next_attempt_at:
         return runtime.emit_summary(MirrorReport().summary_fields(), reason="backoff")
 
-    provider = get_vcs_provider(workspace_dir.strip())
+    # A missing workspace or one with no VCS is a local setup problem: a quiet
+    # no_op that names the cause, never a traceback or a backoff entry.
+    project_key = project.strip()
+    workspace = workspace_dir.strip()
+    display_name = (
+        project_label.strip()
+        if isinstance(project_label, str) and project_label.strip()
+        else project_key
+    )
+    workspace_problem = workspace_not_found_detail(workspace, project=display_name)
+    if workspace_problem is not None:
+        runtime.log.warning(
+            f"external_pr_mirror[{project_key}] degraded "
+            f"({WORKSPACE_NOT_FOUND}): {workspace_problem}"
+        )
+        return runtime.emit_summary(
+            MirrorReport().summary_fields(), reason=WORKSPACE_NOT_FOUND
+        )
+    try:
+        provider = get_vcs_provider(workspace)
+    except VCSProviderNotFoundError as error:
+        runtime.log.warning(
+            f"external_pr_mirror[{project_key}] degraded "
+            f"(pull_requests_unsupported): {error}"
+        )
+        return runtime.emit_summary(
+            MirrorReport().summary_fields(), reason="pull_requests_unsupported"
+        )
     report = sync_external_pull_requests(
-        project_key=project.strip(),
-        workspace_dir=workspace_dir.strip(),
+        project_key=project_key,
+        workspace_dir=workspace,
         state_dir=state_dir,
         provider=provider,
         now=now,

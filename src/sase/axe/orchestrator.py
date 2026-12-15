@@ -35,7 +35,7 @@ from sase.supervision import (
 )
 
 from . import state as axe_state
-from .chop_swap_guard import ROUTINE_SWAP_RESTART_EXIT_CODE
+from .chop_swap_guard import ROUTINE_CLEAN_RESTART_EXIT_CODE
 from .config import AxeConfig
 from .lifecycle_journal import append_lifecycle_event
 from .lock import acquire_axe_lifetime_lock, read_lock_holder_pid
@@ -195,15 +195,15 @@ class Orchestrator:
 
         return state.backoff_seconds
 
-    def _restart_after_code_swap(self, name: str, *, now: float) -> None:
-        """Respawn a routine that stopped to pick up swapped code.
+    def _restart_cleanly(self, name: str, *, now: float) -> None:
+        """Respawn a routine that exited on purpose to be restarted.
 
-        It exited on purpose once a code swap completed under it, so this is a
-        clean restart: no backoff, no failure record, no crash-loop count.
+        It stopped itself (a code swap completed under it, or its project
+        fan-out drifted; its own log names which), so this is a clean restart:
+        no backoff, no failure record, no crash-loop count.
         """
         print(
-            f"Routine '{name}' stopped after a code swap; restarting it on the "
-            "new code",
+            f"Routine '{name}' requested a clean restart; restarting it",
             file=sys.stderr,
         )
         self._restart_state(name).restart_at = now
@@ -294,8 +294,8 @@ class Orchestrator:
             ret = proc.poll()
             if ret is None:
                 return
-            if ret == ROUTINE_SWAP_RESTART_EXIT_CODE:
-                self._restart_after_code_swap(name, now=now)
+            if ret == ROUTINE_CLEAN_RESTART_EXIT_CODE:
+                self._restart_cleanly(name, now=now)
                 return
             self._schedule_lumberjack_restart(
                 name,

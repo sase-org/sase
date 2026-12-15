@@ -24,6 +24,10 @@ class LumberjackTickMixin(LumberjackBase):
         """Execute one tick: refresh patches, serialize context, invoke chop scripts."""
         if self._held_for_code_swap():
             return
+        # Before recovery, dispatch, and the cadence write, so the restarted
+        # routine's first tick is due at once.
+        if self._restart_for_project_target_drift():
+            return
         tick_started_at = time.time()
         from sase.project_display_names import refresh_project_display_snapshot
 

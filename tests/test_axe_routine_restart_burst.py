@@ -414,7 +414,7 @@ def routine_cli() -> Iterator[MagicMock]:
     )
     routine = MagicMock()
     routine.run.return_value = True
-    routine.swap_restart_requested = False
+    routine.restart_reason = None
     with (
         patch("sase.axe.cli.load_axe_config", return_value=config),
         patch("sase.axe.lumberjack.Lumberjack", return_value=routine),

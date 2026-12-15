@@ -20,6 +20,11 @@ from .check_cycles import CheckCycleRunner
 from .chop_script_context import ChopScriptContext
 from .chop_stop_signal import ChopStopSignal
 from .config import AxeConfig, ChopConfig, LumberjackConfig
+from ._config_targets import (
+    describe_project_target_drift,
+    project_target_rows,
+    project_targets_fingerprint,
+)
 from .patch_filtering import filter_axe_candidate_patches
 from .routine_cadence import first_tick_delay, persists_cadence, read_last_tick_at
 from .spawn_rate import spawn_rate_window_seconds
@@ -82,7 +87,8 @@ class _LumberjackCoreMixin(LumberjackBase):
         # Set by run(): turns true once this routine outlived a code swap.
         self._swap_guard: Callable[[], bool] | None = None
         self._swap_hold_logged = False
-        self.swap_restart_requested = False
+        # Why this routine stopped for a clean supervisor restart, or None.
+        self.restart_reason: str | None = None
         self._stop_signal = ChopStopSignal()
         self._metrics = LumberjackMetrics()
         self._axe_metrics = AxeMetrics()
@@ -150,12 +156,46 @@ class _LumberjackCoreMixin(LumberjackBase):
                     style="yellow",
                 )
             return True
-        self._log(
+        self._request_clean_restart(
             "A code swap completed under this routine; restarting it on the new code"
         )
-        self.swap_restart_requested = True
-        self._running = False
         return True
+
+    def _restart_for_project_target_drift(self) -> bool:
+        """Whether this tick must stop because the project fan-out drifted.
+
+        ``for_each: {source: projects}`` is expanded once, when the routine
+        loads its config. Once the enabled project rows no longer match the
+        rows that expansion used (a project was added, disabled, renamed, or
+        moved), the routine stops so its supervisor restarts it with a fresh
+        expansion. A failed re-read keeps the current expansion: a transient
+        error must never crash the routine or make it restart-loop.
+        """
+        baseline = self.config.project_targets_fingerprint
+        if baseline is None:
+            return False
+        try:
+            rows = project_target_rows()
+        except Exception as exc:  # noqa: BLE001 - keep the current expansion.
+            self._log(
+                f"Could not re-check project targets ({exc}); "
+                "keeping the current job expansion",
+                style="yellow",
+            )
+            return False
+        if project_targets_fingerprint(rows) == baseline:
+            return False
+        drift = describe_project_target_drift(baseline, rows)
+        self._request_clean_restart(
+            f"Project targets changed ({drift}); restarting to re-expand jobs"
+        )
+        return True
+
+    def _request_clean_restart(self, reason: str) -> None:
+        """Stop the loop so the supervisor respawns this routine at once."""
+        self._log(reason)
+        self.restart_reason = reason
+        self._running = False
 
     def _dispatch_order(self, chops: list[ChopConfig]) -> list[ChopConfig]:
         """Order *chops* longest last-observed wall time first."""
