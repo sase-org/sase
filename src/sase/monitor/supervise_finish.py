@@ -43,6 +43,7 @@ from .settlement import (
     finalize_monitor_workflow_state,
     project_name_from_artifacts_dir,
     settle_claim_and_followup_under_lane_lock,
+    settle_monitor_commit_expectation,
     touch_monitor_refresh_pulse,
 )
 
@@ -154,6 +155,7 @@ def finish_monitor(
     if getattr(followup_settlement, "hijack_handled", False):
         if getattr(followup_settlement, "hijack_settled", False):
             finalize_monitor_workflow_state(artifacts_dir)
+            settle_monitor_commit_expectation(artifacts_dir, hijacked=True)
             touch_monitor_refresh_pulse(project_name)
             publish_deferred_monitor_completion(
                 artifacts_dir,
@@ -239,6 +241,7 @@ def finish_monitor(
     stamp_turn_finished_at(done_marker)
     write_done_marker_and_update_index(artifacts_dir, done_marker)
     finalize_monitor_workflow_state(artifacts_dir)
+    settle_monitor_commit_expectation(artifacts_dir)
 
     touch_monitor_refresh_pulse(project_name)
     publish_deferred_monitor_completion(

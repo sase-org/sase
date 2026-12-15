@@ -35,6 +35,7 @@ from .settlement import (
     project_name_from_artifacts_dir,
     settle_claim_and_followup,
     settle_interrupted_launch,
+    settle_monitor_commit_expectation,
     touch_monitor_refresh_pulse,
 )
 
@@ -270,6 +271,7 @@ def settle_monitor_followup(state: dict[str, Any]) -> None:
     stamp_turn_finished_at(done_marker)
     write_done_marker_and_update_index(artifacts_dir, done_marker)
     finalize_monitor_workflow_state(artifacts_dir)
+    settle_monitor_commit_expectation(artifacts_dir)
     touch_monitor_refresh_pulse(project_name)
     publish_deferred_monitor_completion(
         artifacts_dir,

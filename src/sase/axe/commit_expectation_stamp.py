@@ -119,7 +119,7 @@ def _new_commit_expectation(
     }
 
 
-def _coerce_commit_expectation(value: object) -> dict[str, Any] | None:
+def coerce_commit_expectation(value: object) -> dict[str, Any] | None:
     """Return a normalized stamp, or ``None`` when *value* is not one."""
     if not isinstance(value, Mapping):
         return None
@@ -143,7 +143,7 @@ def _inherit_commit_expectation(
     predecessor: str | None,
 ) -> dict[str, Any] | None:
     """Return the same-assignment stamp a follow-up of *value* carries."""
-    stamp = _coerce_commit_expectation(value)
+    stamp = coerce_commit_expectation(value)
     if stamp is None:
         return None
     stamp["inherited_from"] = _clean_str(predecessor) or stamp["inherited_from"]
@@ -247,7 +247,7 @@ def apply_launch_commit_expectation(
     """
     if not commit_expectation_policy_enabled():
         return
-    if _coerce_commit_expectation(agent_meta.get(COMMIT_EXPECTATION_FIELD)):
+    if coerce_commit_expectation(agent_meta.get(COMMIT_EXPECTATION_FIELD)):
         return
     if host_composed_predecessor_meta is not None:
         inherited = _inherit_commit_expectation(
@@ -296,7 +296,7 @@ def preserved_commit_expectation(existing_meta: Mapping[str, Any]) -> dict[str, 
     """Return the stamp a runner re-exec must keep, keyed for metadata merge."""
     if not commit_expectation_policy_enabled():
         return {}
-    stamp = _coerce_commit_expectation(existing_meta.get(COMMIT_EXPECTATION_FIELD))
+    stamp = coerce_commit_expectation(existing_meta.get(COMMIT_EXPECTATION_FIELD))
     return {COMMIT_EXPECTATION_FIELD: stamp} if stamp is not None else {}
 
 
@@ -307,7 +307,7 @@ def relaunch_commit_expectation_env(meta: Mapping[str, Any]) -> dict[str, str]:
     bead-ID name) is a new attempt: it keeps the source and mode but starts a
     new assignment, so nothing from the old run can satisfy it.
     """
-    stamp = _coerce_commit_expectation(meta.get(COMMIT_EXPECTATION_FIELD))
+    stamp = coerce_commit_expectation(meta.get(COMMIT_EXPECTATION_FIELD))
     if stamp is None:
         return {}
     return commit_expectation_launch_env(stamp["source"], mode=stamp["mode"])
@@ -323,7 +323,7 @@ def continuation_commit_expectation_env(
     The child continues the failing agent's assignment, so commits from
     earlier turns of the same assignment still count.
     """
-    stamp = _coerce_commit_expectation(meta.get(COMMIT_EXPECTATION_FIELD))
+    stamp = coerce_commit_expectation(meta.get(COMMIT_EXPECTATION_FIELD))
     if stamp is None:
         return {}
     return commit_expectation_launch_env(
@@ -358,7 +358,7 @@ def archive_and_clear_no_commit_reason(
             return False
         root = Path(artifacts_dir)
         meta = _read_meta(root)
-        if _coerce_commit_expectation(meta.get(COMMIT_EXPECTATION_FIELD)) is None:
+        if coerce_commit_expectation(meta.get(COMMIT_EXPECTATION_FIELD)) is None:
             return False
         variables = meta.get(_OUTPUT_VARIABLES_FIELD)
         if (
@@ -418,6 +418,7 @@ __all__ = [
     "apply_followup_commit_expectation",
     "apply_launch_commit_expectation",
     "archive_and_clear_no_commit_reason",
+    "coerce_commit_expectation",
     "commit_expectation_launch_env",
     "commit_expectation_policy_enabled",
     "consume_commit_expectation_request",

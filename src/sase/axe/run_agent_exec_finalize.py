@@ -170,6 +170,34 @@ def _ring_enqueued_publication_after_done(
         )
 
 
+def _settle_commit_expectation(ctx: AgentExecContext, state: LoopState) -> None:
+    """Settle the turn's commit expectation once its outcome is final.
+
+    Warn-only: the settlement never raises and never changes the outcome.
+    """
+    try:
+        from sase.finalizers.commit_expectation_settlement import (
+            settle_agent_turn_commit_expectation,
+        )
+
+        extra = (
+            (ctx.artifacts_dir,)
+            if ctx.artifacts_dir and ctx.artifacts_dir != state.current_artifacts_dir
+            else ()
+        )
+        settle_agent_turn_commit_expectation(
+            state.current_artifacts_dir,
+            loop_outcome=state.loop_outcome,
+            extra_turn_dirs=extra,
+        )
+    except Exception:  # noqa: BLE001 - settlement never fails a finished run.
+        _LOGGER.warning(
+            "could not settle commit expectation for %s",
+            state.current_artifacts_dir,
+            exc_info=True,
+        )
+
+
 def _restore_execution_env(state: LoopState) -> None:
     os.environ.pop("SASE_ARTIFACTS_DIR", None)
     os.environ.pop("SASE_PLAN", None)
@@ -527,6 +555,8 @@ def finalize_loop(
             ctx.artifacts_dir,
             _root_done_marker(ctx.artifacts_dir, done_marker),
         )
+
+    _settle_commit_expectation(ctx, state)
 
     _ring_enqueued_publication_after_done(
         ctx,

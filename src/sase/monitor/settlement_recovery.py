@@ -64,6 +64,7 @@ from .settlement import (
     refuse_followup,
     settle_claim_and_followup,
     settle_interrupted_launch,
+    settle_monitor_commit_expectation,
     touch_monitor_refresh_pulse,
 )
 
@@ -279,6 +280,7 @@ def close_out_settlement(
 ) -> None:
     """Run the last settlement steps, which are all safe to repeat."""
     finalize_monitor_workflow_state(artifacts_dir)
+    settle_monitor_commit_expectation(artifacts_dir, hijacked=hijack_id is not None)
     touch_monitor_refresh_pulse(project_name)
     outcome = {"monitor_state": monitor_state, "settled_at": settled_at}
     if hijack_id is not None:

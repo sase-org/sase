@@ -23,7 +23,7 @@ from sase.axe.commit_expectation_stamp import (
     SOURCE_WORK_PHASE_BEAD,
     SOURCE_WORK_TASK_BEAD,
     CommitExpectationRequest,
-    _coerce_commit_expectation,
+    coerce_commit_expectation,
     commit_expectation_launch_env,
     consume_commit_expectation_request,
     _decode_commit_expectation_request,
@@ -157,7 +157,7 @@ def test_new_stamp_is_a_truthy_object_with_a_fresh_assignment() -> None:
     # A false-looking opt-out is still truthy, so the truthy-only follow-up
     # copy loops carry it.
     assert bool(second)
-    assert _coerce_commit_expectation(second) == second
+    assert coerce_commit_expectation(second) == second
 
 
 @pytest.mark.parametrize(
@@ -174,7 +174,7 @@ def test_new_stamp_is_a_truthy_object_with_a_fresh_assignment() -> None:
     ],
 )
 def test_coerce_rejects_malformed_stamps(value: object) -> None:
-    assert _coerce_commit_expectation(value) is None
+    assert coerce_commit_expectation(value) is None
 
 
 def test_inherit_keeps_assignment_and_records_predecessor() -> None:
