@@ -35,6 +35,9 @@ if TYPE_CHECKING:
 
 _TRIAGE_BUDGET_SECONDS = 5.0
 _TRIAGE_GATHERER_SECONDS = 1.0
+# Reserved slice for gather_owner_candidates, started concurrently so a slow
+# earlier gatherer cannot starve it (sase-1zd). Cold lookups measured 0.5–1.45 s.
+_TRIAGE_OWNER_GATHERER_SECONDS = 3.0
 _TRIAGE_OUTPUT_BYTES = 256 * 1024
 
 _DECISION_RECORD_MIN_SECONDS = 0.3
@@ -74,19 +77,32 @@ def settle_failure_triage(
     extra_args = ""
     if isinstance(fingerprint_before, dict):
         extra_args = str(fingerprint_before.get("extra_args_digest") or "")
-    ancestry, ancestry_notes = (
-        _gather_triage("ancestry", lambda: gather_ancestry(root, base), deadline)
-        if base
-        else ([], ["triage ancestry unavailable: base head missing"])
+    # Start every gatherer before joining any of them. Owner-candidate lookup
+    # goes first so it always receives its reserved slice even when ancestry,
+    # the flake baseline, or selection records run long.
+    owner_job = _start_triage_gather(
+        "owner candidates",
+        lambda: gather_owner_candidates(root),
+        deadline,
+        cap=_TRIAGE_OWNER_GATHERER_SECONDS,
     )
-    flake_baseline, baseline_notes = (
-        _gather_triage(
-            "flake baseline", lambda: gather_flake_baseline(root, base), deadline
+    if base:
+        ancestry_job = _start_triage_gather(
+            "ancestry",
+            lambda: gather_ancestry(root, base),
+            deadline,
+            cap=_TRIAGE_GATHERER_SECONDS,
         )
-        if base
-        else ([], ["triage flake baseline unavailable: base head missing"])
-    )
-    selection, selection_notes = _gather_triage(
+        baseline_job = _start_triage_gather(
+            "flake baseline",
+            lambda: gather_flake_baseline(root, base),
+            deadline,
+            cap=_TRIAGE_GATHERER_SECONDS,
+        )
+    else:
+        ancestry_job = None
+        baseline_job = None
+    selection_job = _start_triage_gather(
         "selection records",
         lambda: gather_selection_records(
             project,
@@ -96,10 +112,18 @@ def settle_failure_triage(
             project_root=root,
         ),
         deadline,
+        cap=_TRIAGE_GATHERER_SECONDS,
     )
-    owners, owner_notes = _gather_triage(
-        "owner candidates", lambda: gather_owner_candidates(root), deadline
-    )
+    if ancestry_job is None or baseline_job is None:
+        ancestry: list[str] = []
+        ancestry_notes = ["triage ancestry unavailable: base head missing"]
+        flake_baseline: list[dict[str, Any]] = []
+        baseline_notes = ["triage flake baseline unavailable: base head missing"]
+    else:
+        ancestry, ancestry_notes = _join_triage_gather(ancestry_job)
+        flake_baseline, baseline_notes = _join_triage_gather(baseline_job)
+    selection, selection_notes = _join_triage_gather(selection_job)
+    owners, owner_notes = _join_triage_gather(owner_job)
     diagnostics.extend(
         str(note)
         for notes in (ancestry_notes, baseline_notes, selection_notes, owner_notes)
@@ -393,14 +417,37 @@ def _persist_continuation_decisions(
     return refreshed, notes
 
 
-def _gather_triage(
-    name: str, callback: Callable[[], tuple[Any, list[str]]], deadline: float
-) -> tuple[Any, list[str]]:
-    """Await one optional gatherer only within its slice of the total budget."""
+class _TriageGatherJob:
+    """One in-flight optional gatherer, joined exactly once."""
 
-    remaining = min(_TRIAGE_GATHERER_SECONDS, deadline - time.monotonic())
+    def __init__(
+        self,
+        name: str,
+        *,
+        result: queue.Queue[object] | None = None,
+        expires_at: float = 0.0,
+        skipped: list[str] | None = None,
+    ) -> None:
+        self.name = name
+        self.result = result
+        self.expires_at = expires_at
+        self.skipped = skipped
+
+
+def _start_triage_gather(
+    name: str,
+    callback: Callable[[], tuple[Any, list[str]]],
+    deadline: float,
+    *,
+    cap: float,
+) -> _TriageGatherJob:
+    """Start one optional gatherer; the caller joins it within *cap* seconds."""
+
+    remaining = min(cap, deadline - time.monotonic())
     if remaining <= 0:
-        return [], [f"triage {name} skipped: budget exhausted"]
+        return _TriageGatherJob(
+            name, skipped=[f"triage {name} skipped: budget exhausted"]
+        )
     result: queue.Queue[object] = queue.Queue(maxsize=1)
 
     def run() -> None:
@@ -409,16 +456,30 @@ def _gather_triage(
         except Exception as exc:  # noqa: BLE001 - gatherers are optional evidence.
             result.put(exc)
 
+    expires_at = time.monotonic() + remaining
     thread = threading.Thread(target=run, daemon=True, name=f"sase-triage-{name}")
     thread.start()
+    return _TriageGatherJob(name, result=result, expires_at=expires_at)
+
+
+def _join_triage_gather(job: _TriageGatherJob) -> tuple[Any, list[str]]:
+    """Await a gatherer started by ``_start_triage_gather``."""
+
+    if job.skipped is not None:
+        return [], job.skipped
+    if job.result is None:
+        return [], [f"triage {job.name} skipped: budget exhausted"]
+    timeout = job.expires_at - time.monotonic()
     try:
-        value = result.get(timeout=remaining)
+        value = (
+            job.result.get_nowait() if timeout <= 0 else job.result.get(timeout=timeout)
+        )
     except queue.Empty:
-        return [], [f"triage {name} timed out"]
+        return [], [f"triage {job.name} timed out"]
     if isinstance(value, Exception):
-        return [], [f"triage {name} failed: {value}"]
+        return [], [f"triage {job.name} failed: {value}"]
     if not isinstance(value, tuple) or len(value) != 2:
-        return [], [f"triage {name} returned malformed evidence"]
+        return [], [f"triage {job.name} returned malformed evidence"]
     items, diagnostics = value
     return items, _string_items(diagnostics)
 

@@ -153,6 +153,25 @@ def test_agent_launch_scratch_from_other_processes_is_ignored(
     assert find_leaked_entries(baseline, final) == {}
 
 
+def test_bob_sase_packaging_scratch_from_other_processes_is_ignored(
+    tmp_path: Path,
+) -> None:
+    baseline: dict[Path, frozenset[str]] = {tmp_path: frozenset()}
+    final = {
+        tmp_path: frozenset(
+            {
+                "bob-sase-dist.42di",
+                "bob-sase-gate",
+                "bob-sase-smoke.yZoi",
+                "bob-sase-venv",
+                "bob-sase-venv-master",
+            }
+        )
+    }
+
+    assert find_leaked_entries(baseline, final) == {}
+
+
 def test_snapshot_reports_entry_names(tmp_path: Path) -> None:
     (tmp_path / "leaked.sase.lock").touch()
     (tmp_path / "nested").mkdir()

@@ -6,12 +6,13 @@ import importlib
 import json
 import subprocess
 import sys
+import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 import yaml
@@ -68,10 +69,11 @@ def test_gatherer_timeout_stores_diagnostic_and_keeps_exit_code(
     home(monkeypatch, tmp_path)
     root = _project(tmp_path, "sh -c 'echo boom; exit 9'")
     monkeypatch.chdir(root)
+    monkeypatch.setattr("sase.tool.executor_triage._TRIAGE_OWNER_GATHERER_SECONDS", 1.0)
 
     def _slow(_root: Path, *, now_ts: int | None = None) -> tuple[list[Any], list[str]]:
         del now_ts
-        time.sleep(1.5)  # sase-test-wait: exceed 1.0s owner-candidate gatherer slice
+        time.sleep(1.5)  # sase-test-wait: exceed the patched 1.0s owner-candidate slice
         return [], []
 
     monkeypatch.setattr("sase.tool.executor_triage.gather_owner_candidates", _slow)
@@ -82,6 +84,91 @@ def test_gatherer_timeout_stores_diagnostic_and_keeps_exit_code(
     facts = shown.get("run_facts") or {}
     diagnostics.extend(facts.get("diagnostics") or [])
     assert any("timed out" in str(note) for note in diagnostics), shown
+
+
+def test_slow_earlier_gatherer_cannot_starve_owner_matching(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Owner lookup overlaps a slow ancestry gatherer and still reaches settle."""
+    from sase.tool import executor_triage
+
+    home(monkeypatch, tmp_path)
+    ancestry_started = threading.Event()
+    owner_started = threading.Event()
+    overlapped = threading.Event()
+    owners = [
+        {
+            "id": "fx-owner",
+            "title": "Owner of the fixture failure",
+            "status": "open",
+            "location": NODE,
+        }
+    ]
+    captured: dict[str, Any] = {}
+
+    def _slow_ancestry(
+        *_args: object, **_kwargs: object
+    ) -> tuple[list[Any], list[str]]:
+        ancestry_started.set()
+        if owner_started.wait(timeout=2.0):
+            overlapped.set()
+        return [], []
+
+    def _owners(
+        _root: Path, *, now_ts: int | None = None
+    ) -> tuple[list[Any], list[str]]:
+        del now_ts
+        owner_started.set()
+        ancestry_started.wait(timeout=2.0)
+        return owners, []
+
+    def _empty(*_args: object, **_kwargs: object) -> tuple[list[Any], list[str]]:
+        return [], []
+
+    def settle(request: dict[str, Any], *, busy_timeout_ms: int) -> dict[str, Any]:
+        del busy_timeout_ms
+        captured["request"] = request
+        return {"triaged": True}
+
+    monkeypatch.setattr(executor_triage, "gather_ancestry", _slow_ancestry)
+    monkeypatch.setattr(executor_triage, "gather_flake_baseline", _empty)
+    monkeypatch.setattr(executor_triage, "gather_selection_records", _empty)
+    monkeypatch.setattr(executor_triage, "gather_owner_candidates", _owners)
+    monkeypatch.setattr(executor_triage, "tool_run_triage_settle", settle)
+    monkeypatch.setattr(executor_triage, "tool_run_triage_show", lambda *_a, **_k: {})
+    monkeypatch.setattr(
+        executor_triage, "_persist_triage_diagnostics", lambda *_a, **_k: []
+    )
+    monkeypatch.setattr(
+        executor_triage,
+        "_persist_continuation_decisions",
+        lambda _ctx, _ingestor, triage, _deadline: (triage, []),
+    )
+    monkeypatch.setattr(executor_triage, "_failed_stage_inputs", lambda *_args: [])
+    ctx = SimpleNamespace(
+        run_id="run-1",
+        events_path=tmp_path / "events.jsonl",
+        stdout_path=None,
+        stderr_path=None,
+        continuation_mode="never",
+        resolved=SimpleNamespace(
+            adhoc=False,
+            tool_name="check",
+            cwd=str(tmp_path),
+            resolved_project_identity=lambda: "fixture",
+        ),
+    )
+
+    result = executor_triage.settle_failure_triage(
+        ctx=ctx,
+        fingerprint_before={"repos": [{"head": "base"}]},
+        ingestor=None,
+        state="failed",
+    )
+
+    assert result is not None
+    assert overlapped.is_set(), "owner gatherer did not overlap a slow earlier gatherer"
+    assert captured["request"]["owner_candidates"] == owners
 
 
 def _shown_diagnostics(run_id: str) -> list[str]:
@@ -418,7 +505,17 @@ def test_executor_triage_passes_remaining_deadline_to_store(
     )
     monkeypatch.setattr(executor_triage, "_failed_stage_inputs", lambda *_args: [])
 
-    def gather(*_args: object) -> tuple[list[Any], list[str]]:
+    def start(
+        name: str,
+        callback: object,
+        deadline: float,
+        *,
+        cap: float,
+    ) -> object:
+        del name, callback, deadline, cap
+        return object()
+
+    def join(_job: object) -> tuple[list[Any], list[str]]:
         now[0] += 0.5
         return [], []
 
@@ -427,7 +524,8 @@ def test_executor_triage_passes_remaining_deadline_to_store(
         now[0] += 0.125
         return {"triaged": True}
 
-    monkeypatch.setattr(executor_triage, "_gather_triage", gather)
+    monkeypatch.setattr(executor_triage, "_start_triage_gather", start)
+    monkeypatch.setattr(executor_triage, "_join_triage_gather", join)
     settle_call = Mock(side_effect=settle)
     show = Mock(return_value={})
     monkeypatch.setattr(executor_triage, "tool_run_triage_settle", settle_call)

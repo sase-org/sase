@@ -45,6 +45,11 @@ FOREIGN_ENTRY_PATTERNS: tuple[str, ...] = (
     # get_sase_managed_tmpdir() sandboxes its root under pytest.
     "ace-profiles",
     "ace_profile_*",
+    # Concurrent bob-sase packaging on this host writes dist, venv, gate, and
+    # smoke scratch into the shared managed temp root (bob-sase-dist.*,
+    # bob-sase-gate, bob-sase-smoke.*, bob-sase-venv*). The sase suite never
+    # creates these names.
+    "bob-sase-*",
     "check.log",
     "chezmoi-deploy-locks",  # see "ace_profile_*"
     "claude-*",
