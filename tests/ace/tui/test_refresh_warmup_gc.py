@@ -328,12 +328,12 @@ def _finalizer_inventory_applied(app: object) -> bool:
 async def _await_startup_workers(page: AcePage, *, timeout: float = 8.0) -> None:
     """Drain one-shot owner workers that exist before SAVEALL sampling.
 
-    Prompt mount starts a ``prompt-finalizers`` thread worker when AceApp
-    exposes no ``finalizer_inventory``. The mount lands after page entry
-    and the result's delivery lags worker completion, so wait for the
-    applied inventory (not just no running worker) plus any other
-    already-running one-shot worker, so app startup residue is not
-    mistaken for per-tick garbage.
+    Prompt mount starts a ``prompt-finalizers`` async worker (catalog build
+    via ``asyncio.to_thread``) when AceApp exposes no ``finalizer_inventory``.
+    The mount lands after page entry and the result's delivery lags worker
+    completion, so wait for the applied inventory (not just no running
+    worker) plus any other already-running one-shot worker, so app startup
+    residue is not mistaken for per-tick garbage.
     """
     app = page.app
     deadline = time.monotonic() + timeout

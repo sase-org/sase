@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
 from sase.ace.tui.widgets._file_completion_worker_results import (
@@ -112,11 +113,16 @@ class FileCompletionDirectiveInventoryWorkerMixin(
                 available=True,
             )
 
+        async def run() -> FinalizerInventoryWorkerResult:
+            # Textual 8 thread workers set active_worker on the pooled thread
+            # without resetting it. An async worker plus to_thread copies that
+            # binding for the call and restores the pool context even on error.
+            return await asyncio.to_thread(task)
+
         self.run_worker(
-            task,
+            run,
             name="prompt-finalizers",
             group="prompt-finalizers",
-            thread=True,
         )
 
     def _apply_finalizer_inventory_result(
