@@ -118,9 +118,9 @@ class CleanupProcMixin:
     def _resurface_failed_cleanup_members(self, completion: object) -> None:
         """Clear tombstones and dismissal state for resurfaced identities.
 
-        The durable proc reports member stops/cancels that never settled via
-        ``resurface_identities``; their rows must come back on the next
-        refresh instead of staying tombstoned.
+        The durable proc reports protected gate skips and member stops/cancels
+        that never settled via ``resurface_identities``; those rows must come
+        back on the next refresh instead of staying tombstoned.
         """
         identities = _resurface_identities_from_completion(completion)
         if not identities:

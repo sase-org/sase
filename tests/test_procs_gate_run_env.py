@@ -89,3 +89,55 @@ def test_unmarked_proc_supervisor_keeps_the_submitter_scratch_key() -> None:
 
     assert env[SASE_LAUNCH_SCRATCH_KEY_ENV] == "submitting-agent-key"
     assert SASE_GATE_RUN_ID_ENV not in env
+
+
+@pytest.mark.parametrize("turn_backed", [True, False])
+def test_sudo_finalize_turn_backed_proc_marks_supervisor_and_child(
+    monkeypatch: pytest.MonkeyPatch,
+    turn_backed: bool,
+) -> None:
+    from sase.sudo import detach
+    from sase.sudo.detach_approve import _submit_finalize_proc
+
+    captured: list[ProcSubmitRequest] = []
+    monkeypatch.setattr(
+        "sase.sudo.detach_approve.find_gate_turn_by_gate_id",
+        lambda *_args: SimpleNamespace(project_name="fixture") if turn_backed else None,
+    )
+    monkeypatch.setattr(
+        detach,
+        "submit_proc_request",
+        lambda request: captured.append(request) or _proc(),
+    )
+    monkeypatch.setattr(detach, "runner_timeout_seconds", lambda _manifest: 30)
+    state = SimpleNamespace(
+        gate_id="sudo-gate-1",
+        handoff_dir="/tmp/handoff",
+        manifest_sha256="digest",
+        selected_command_ids=("cmd-1",),
+    )
+
+    _submit_finalize_proc(
+        SimpleNamespace(request_id="sudo-gate-1"),
+        {"commands": []},
+        state=state,
+        handshake={},
+        feedback=None,
+        retry=None,
+    )
+
+    request = captured[0]
+    if turn_backed:
+        assert request.env is not None
+        assert request.env[SASE_GATE_RUN_ID_ENV] == "sudo-gate-1"
+        assert SASE_LAUNCH_SCRATCH_KEY_ENV not in request.env
+        child = _child_environment(_proc(), request.env)
+        assert child[SASE_GATE_RUN_ID_ENV] == "sudo-gate-1"
+        assert SASE_LAUNCH_SCRATCH_KEY_ENV not in child
+        sidecar = proc_request_sidecar_path("proc-1")
+        write_json_atomic(sidecar, {"env": request.env})
+        supervisor = _supervisor_env("proc-1")
+        assert supervisor[SASE_GATE_RUN_ID_ENV] == "sudo-gate-1"
+        assert SASE_LAUNCH_SCRATCH_KEY_ENV not in supervisor
+    else:
+        assert request.env is None

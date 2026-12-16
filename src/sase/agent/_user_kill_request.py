@@ -6,6 +6,7 @@ import os
 import signal
 import threading
 import time
+from collections.abc import Mapping
 from pathlib import Path
 
 from sase.agent._user_kill_intent import (
@@ -27,6 +28,7 @@ from sase.agent._user_kill_types import (
 )
 from sase.agent.gate_kill_guard import GateKillGuard, load_gate_kill_guard
 from sase.agent.process_tree import (
+    ProcessRow,
     children_file_descendants,
     descendants_of,
     process_is_running,
@@ -43,6 +45,8 @@ def _signal_immediately(
     artifacts_dir: str | Path | None,
     marker_path: str | None,
     killpg: Killpg,
+    guard: GateKillGuard | None = None,
+    table: Mapping[int, ProcessRow] | None = None,
 ) -> AgentTerminationResult:
     """Send the interactive stage's single SIGTERM to the agent's group.
 
@@ -57,22 +61,32 @@ def _signal_immediately(
         )
         record_user_kill_result(marker_path, result)
         return result
-    guard = load_gate_kill_guard(None, artifacts_dir=artifacts_dir)
+    guard = guard or load_gate_kill_guard(None, artifacts_dir=artifacts_dir)
     if guard.protects(pid):
         result = gate_protected_result(pid, marker_path=marker_path)
         record_user_kill_result(marker_path, result)
         return result
-    protected = _protected_near(pid, guard)
+    protected, table = _protected_near(pid, guard, table=table)
     member_result: AgentTerminationResult | None = None
     try:
         if protected:
             member_result = _signal_members(
-                pid, marker_path=marker_path, protected=protected
+                pid,
+                marker_path=marker_path,
+                protected=protected,
+                table=table,
+                guard=guard,
             )
         else:
             killpg(pgid, signal.SIGTERM)
     except ProcessLookupError:
-        member_result = _signal_members(pid, marker_path=marker_path)
+        member_result = _signal_members(
+            pid,
+            marker_path=marker_path,
+            protected=protected,
+            table=table,
+            guard=guard,
+        )
     except PermissionError as exc:
         result = AgentTerminationResult(
             False,
@@ -93,21 +107,27 @@ def _signal_immediately(
     return initial
 
 
-def _protected_near(pid: int, guard: GateKillGuard) -> frozenset[int]:
-    """Gate-owned pids below *pid* (its group lives there), which must stay alive.
+def _protected_near(
+    pid: int,
+    guard: GateKillGuard,
+    *,
+    table: Mapping[int, ProcessRow] | None = None,
+) -> tuple[frozenset[int], Mapping[int, ProcessRow]]:
+    """Return protected members and the process snapshot used to find them.
 
-    The interactive stage runs on ACE's UI thread, so it walks only the
-    agent's own tree through ``/proc`` children files and scans every process
-    only where the kernel lacks them. A group member that was reparented away
-    from the tree is left to the durable stage.
+    A group signal reaches reparented siblings as well as descendants, so the
+    safety check and a possible per-PID fallback must use one process-table
+    snapshot. ``GateKillGuard`` caches each ownership result for this pass.
     """
-    candidates = children_file_descendants(pid)
-    if candidates is None:
+    if table is None:
         table = read_process_table()
-        candidates = [
-            member for member, row in table.items() if member != pid and row.pgid == pid
-        ] + descendants_of([pid], table)
-    return frozenset(member for member in candidates if guard.protects(member))
+    group = [member for member, row in table.items() if row.pgid == pid]
+    descendants = (
+        descendants_of([pid], table) if table else children_file_descendants(pid) or []
+    )
+    candidates = [*group, *descendants]
+    protected = frozenset(member for member in candidates if guard.protects(member))
+    return protected, table
 
 
 def _signal_members(
@@ -115,6 +135,8 @@ def _signal_members(
     *,
     marker_path: str | None,
     protected: frozenset[int] = frozenset(),
+    table: Mapping[int, ProcessRow] | None = None,
+    guard: GateKillGuard | None = None,
 ) -> AgentTerminationResult:
     """SIGTERM a pid one member at a time: itself, its group, and its tree.
 
@@ -129,7 +151,13 @@ def _signal_members(
         return AgentTerminationResult(
             True, "already_stopped", pid, pid, marker_path=marker_path
         )
-    table = read_process_table()
+    table = table or read_process_table()
+    if guard is not None:
+        protected = protected | frozenset(
+            member
+            for member, row in table.items()
+            if row.pgid == pid and guard.protects(member)
+        )
     skip = protected | (shielded_pids(table) - {pid})
     group = [
         member
@@ -205,6 +233,11 @@ def request_user_kill(
     ``wait=False`` form verifies anything, so callers must hand the rest to a
     durable stage.
     """
+    table = read_process_table()
+    guard = load_gate_kill_guard(table, artifacts_dir=artifacts_dir)
+    if guard.protects(pid):
+        return gate_protected_result(pid, marker_path=None)
+
     marker_path = write_user_kill_intent(
         artifacts_dir,
         pid=pid,
@@ -231,6 +264,8 @@ def request_user_kill(
         artifacts_dir=artifacts_dir,
         marker_path=str(marker_path) if marker_path is not None else None,
         killpg=killpg,
+        guard=guard,
+        table=table,
     )
     if background and result.success and result.status == "killed":
         escalate_user_kill_in_background(

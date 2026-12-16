@@ -233,9 +233,43 @@ class AgentCleanupPanelMixin:
         cleanup_targets = [
             agent for agent in cleanup_targets if not agent.is_clan_container
         ]
-        plan = plan_agent_cleanup(agents_to_cleanup_targets(cleanup_targets), request)  # type: ignore[arg-type]
+        from sase.core.agent_cleanup_wire import (
+            CLEANUP_SCOPE_CUSTOM_SELECTION,
+            CLEANUP_SCOPE_TRIBE,
+        )
+
+        scope = getattr(request, "scope", None)
+        if scope == CLEANUP_SCOPE_CUSTOM_SELECTION:
+            selected = set(getattr(request, "identities", ()))
+            cleanup_targets = [
+                agent
+                for agent in cleanup_targets
+                if agent_to_cleanup_target(agent).identity in selected
+            ]
+        elif scope == CLEANUP_SCOPE_TRIBE:
+            selected_tribes = {
+                str(value).casefold()
+                for value in (getattr(request, "tribes", ()) or ())
+            }
+            tribe = getattr(request, "tribe", None)
+            if isinstance(tribe, str) and tribe:
+                selected_tribes.add(tribe.casefold())
+            from ...models.agent_panels import effective_tribe_per_agent
+
+            effective_tribes = effective_tribe_per_agent(cleanup_targets)
+            cleanup_targets = [
+                agent
+                for agent, effective in zip(
+                    cleanup_targets, effective_tribes, strict=True
+                )
+                if effective.casefold() in selected_tribes
+            ]
+        from ._marking_kill import partition_live_decision_gates
+
+        planner_targets, live_gates = partition_live_decision_gates(cleanup_targets)
+        plan = plan_agent_cleanup(agents_to_cleanup_targets(planner_targets), request)  # type: ignore[arg-type]
         by_wire_identity = {
-            agent_to_cleanup_target(agent).identity: agent for agent in cleanup_targets
+            agent_to_cleanup_target(agent).identity: agent for agent in planner_targets
         }
         killable = [
             by_wire_identity[item.identity]
@@ -247,7 +281,7 @@ class AgentCleanupPanelMixin:
             for item in plan.dismiss_items
             if item.identity in by_wire_identity
         ]
-        if not killable and not dismissable:
+        if not killable and not dismissable and not live_gates:
             self.notify("No selected agents can be cleaned up", severity="warning")  # type: ignore[attr-defined]
             return
         containers = list(clan_containers or [])
@@ -274,7 +308,7 @@ class AgentCleanupPanelMixin:
             )
 
         self._present_bulk_kill_modal(  # type: ignore[attr-defined]
-            [*killable, *dismissable],
+            [*killable, *dismissable, *live_gates],
             header=header,
             on_confirm=_on_confirm if containers else None,
         )

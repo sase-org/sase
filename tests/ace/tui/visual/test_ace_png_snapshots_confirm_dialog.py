@@ -130,3 +130,32 @@ async def test_confirm_dialog_kill_all_escalated_png_snapshot(
             "confirm_dialog_kill_all_escalated_120x40",
             title="ACE escalated kill-all confirmation dialog",
         )
+
+
+async def test_confirm_dialog_kill_all_gate_cleanup_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patch_startup_loaders(monkeypatch)
+
+    async with AcePage(query='"visual"', patches=patches()) as page:
+        await wait_for_startup(page)
+        await page.press(page.artifacts_digit("patches"))
+        await page.expect_state("artifacts_subtab", "patches")
+
+        page.app.push_screen(
+            ConfirmKillAllModal(
+                "Kill: 1 sase agent\n"
+                "  visual.worker\n"
+                "Cancel 1 gate\n"
+                "Skipping 1 gate with a running decision"
+            )
+        )
+        await page.expect_modal("ConfirmKillAllModal")
+        await wait_for_visual_idle(page)
+
+        ace_png_visual.assert_page_png(
+            page,
+            "confirm_dialog_kill_all_gate_cleanup_120x40",
+            title="ACE kill-all gate cleanup confirmation dialog",
+        )

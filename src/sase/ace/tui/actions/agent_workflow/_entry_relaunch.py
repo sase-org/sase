@@ -275,6 +275,15 @@ class EntryRelaunchMixin:
             if on_initiated is not None:
                 on_initiated(False)
             return
+        from ..agents._marking_kill import gate_decision_is_live
+
+        if gate_decision_is_live(agent):
+            self.notify(  # type: ignore[attr-defined]
+                "Gate is waiting for a decision", severity="warning"
+            )
+            if on_initiated is not None:
+                on_initiated(False)
+            return
         if relaunch_operation is None:
             relaunch_operation = RelaunchOperation(
                 f"kill-and-edit {agent.display_name}"
@@ -317,6 +326,13 @@ class EntryRelaunchMixin:
                 self.notify(  # type: ignore[attr-defined]
                     "Selected agent is no longer available; nothing killed",
                     severity="warning",
+                )
+                if on_initiated is not None:
+                    on_initiated(False)
+                return
+            if gate_decision_is_live(current):
+                self.notify(  # type: ignore[attr-defined]
+                    "Gate is waiting for a decision", severity="warning"
                 )
                 if on_initiated is not None:
                     on_initiated(False)
@@ -373,6 +389,7 @@ class EntryRelaunchMixin:
             open_relaunch_cleanup_barrier,
             settle_relaunch_cleanup_barrier,
         )
+        from ..agents._marking_kill import gate_decision_is_live
 
         # Capture agent info before killing (agent is removed from _agents on kill)
         agent_project_file = agent.project_file
@@ -451,6 +468,13 @@ class EntryRelaunchMixin:
                 self.notify(  # type: ignore[attr-defined]
                     "Selected agent is no longer available; nothing killed",
                     severity="warning",
+                )
+                if on_initiated is not None:
+                    on_initiated(False)
+                return
+            if gate_decision_is_live(current):
+                self.notify(  # type: ignore[attr-defined]
+                    "Gate is waiting for a decision", severity="warning"
                 )
                 if on_initiated is not None:
                     on_initiated(False)

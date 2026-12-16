@@ -153,7 +153,11 @@ def load_gate_kill_guard(
 ) -> GateKillGuard:
     """Build the guard for a kill whose target is *artifacts_dir*."""
     try:
-        holders = (holders_fn or _load_gate_decision_holders)()
+        holders = (
+            holders_fn()
+            if holders_fn is not None
+            else _load_gate_decision_holders(table)
+        )
     except Exception:
         holders = {}
     return GateKillGuard(
@@ -173,21 +177,70 @@ def gate_member_gate_id(artifacts_dir: str | Path | None) -> str | None:
     return gate_id if isinstance(gate_id, str) and gate_id else None
 
 
-def _load_gate_decision_holders() -> dict[int, str]:
+def _load_gate_decision_holders(
+    table: Mapping[int, ProcessRow] | None = None,
+) -> dict[int, str]:
     """Map every live recorded gate decision-run pid to its gate id.
 
     Reads each project's ``ace-gate`` RUNNING claims and the claimed gate
-    member's meta. Cheap: one project-file read per project plus one meta
-    read per live gate claim.
+    member's meta for legacy claims. Current decisions also have one PID-keyed
+    home record, so a release-policy gate is found without a RUNNING claim.
+    PID records are checked only for processes in this snapshot and every hit
+    is revalidated against its member and boot-aware identity.
     """
-    from sase.core.agent_artifact_paths import (
-        ACE_RUN_WORKFLOW_DIR,
-        resolve_agent_artifact_timestamp_path,
-    )
+    from sase.core.agent_artifact_paths import ACE_RUN_WORKFLOW_DIR
+    from sase.gate_turn.log import gate_decision_pid_record_path
     from sase.gate_turn.claims import GATE_WORKSPACE_CLAIM_WORKFLOW
     from sase.running_field import get_claimed_workspaces
 
+    if table is None:
+        from sase.agent.process_tree import read_process_table
+
+        table = read_process_table()
+
     holders: dict[int, str] = {}
+    record_dir = gate_decision_pid_record_path(0).parent
+    try:
+        record_paths = list(record_dir.glob("*.json"))
+    except OSError:
+        record_paths = []
+    for record_path in record_paths:
+        try:
+            pid = int(record_path.stem)
+        except ValueError:
+            continue
+        if pid not in table:
+            try:
+                record_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            continue
+        try:
+            with open(record_path, encoding="utf-8") as handle:
+                record = json.load(handle)
+        except (OSError, ValueError):
+            continue
+        artifacts_dir = (
+            record.get("artifacts_dir") if isinstance(record, dict) else None
+        )
+        meta = _read_meta(artifacts_dir) if isinstance(artifacts_dir, str) else None
+        if (
+            meta is not None
+            and _is_live_gate_member(meta)
+            and _optional_pid(record.get("pid")) == pid
+            and record.get("gate_id") == meta.get("gate_id")
+            and record.get("identity") == meta.get("gate_decision_identity")
+            and live_gate_decision_pid(meta) == pid
+        ):
+            holders[pid] = str(meta["gate_id"])
+        else:
+            try:
+                record_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    from sase.core.agent_artifact_paths import resolve_agent_artifact_timestamp_path
+
     for project_name, project_file in _project_files():
         try:
             claims = get_claimed_workspaces(project_file)

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
 from ._marking_navigation import AgentMarkNavigationMixin
@@ -53,6 +53,24 @@ def partition_live_decision_gates(
     for agent in agents:
         (live if gate_decision_is_live(agent) else others).append(agent)
     return others, live
+
+
+def filter_live_decision_gate_pairs(
+    agents: Sequence[Agent], values: Sequence[object]
+) -> tuple[list[Agent], list[object], list[Agent]]:
+    """Keep parallel values paired with rows while dropping live gates."""
+    if len(agents) != len(values):
+        raise ValueError("agent/value pairs must have matching lengths")
+    kept_agents: list[Agent] = []
+    kept_values: list[object] = []
+    live_gates: list[Agent] = []
+    for agent, value in zip(agents, values, strict=True):
+        if gate_decision_is_live(agent):
+            live_gates.append(agent)
+        else:
+            kept_agents.append(agent)
+            kept_values.append(value)
+    return kept_agents, kept_values, live_gates
 
 
 def live_decision_gate_skip_line(count: int) -> str:
@@ -146,6 +164,14 @@ class AgentMarkedKillMixin(AgentMarkNavigationMixin):
             self.notify("No marked agents remain", severity="warning")  # type: ignore[attr-defined]
             return
 
+        marked_agents, live_gates = partition_live_decision_gates(marked_agents)
+        if live_gates:
+            self.notify(  # type: ignore[attr-defined]
+                live_decision_gate_skip_line(len(live_gates)), severity="warning"
+            )
+        if not marked_agents:
+            return
+
         from ..agent_workflow._entry_relaunch import (
             prepare_kill_edit_agent_prompt,
             resolve_agent_identity,
@@ -162,16 +188,30 @@ class AgentMarkedKillMixin(AgentMarkNavigationMixin):
             ]
 
         def on_prompts_resolved(resolved: list[str | None]) -> None:
-            current_agents = [
+            current_candidates = [
                 resolve_agent_identity(self, identity) for identity in identities
             ]
-            if any(agent is None for agent in current_agents):
+            if any(agent is None for agent in current_candidates):
                 self.notify(  # type: ignore[attr-defined]
                     "A marked agent is no longer available; nothing killed",
                     severity="warning",
                 )
                 return
-            missing = sum(prompt is None for prompt in resolved)
+            resolved_agents = [
+                agent for agent in current_candidates if agent is not None
+            ]
+            present_agents, resolved_values, became_live = (
+                filter_live_decision_gate_pairs(resolved_agents, resolved)
+            )
+            if became_live:
+                self.notify(  # type: ignore[attr-defined]
+                    live_decision_gate_skip_line(len(became_live)),
+                    severity="warning",
+                )
+            if not present_agents:
+                return
+            identities_now = tuple(agent.identity for agent in present_agents)
+            missing = sum(prompt is None for prompt in resolved_values)
             if missing:
                 suffix = "s" if missing != 1 else ""
                 self.notify(  # type: ignore[attr-defined]
@@ -180,12 +220,7 @@ class AgentMarkedKillMixin(AgentMarkNavigationMixin):
                 )
                 return
 
-            prompts = [prompt for prompt in resolved if prompt is not None]
-            present_agents = [agent for agent in current_agents if agent is not None]
-            first = present_agents[0]
-            operation = RelaunchOperation(
-                f"bulk kill-and-edit {len(present_agents)} agent(s)"
-            )
+            prompts = [prompt for prompt in resolved_values if prompt is not None]
 
             def on_confirm(
                 _killable: list[Agent],
@@ -193,23 +228,45 @@ class AgentMarkedKillMixin(AgentMarkNavigationMixin):
                 _proc_stops: list[Agent] | None = None,
                 _gate_cancels: list[Agent] | None = None,
             ) -> None:
-                confirmed_agents = [
-                    resolve_agent_identity(self, identity) for identity in identities
+                confirmed_candidates = [
+                    resolve_agent_identity(self, identity)
+                    for identity in identities_now
                 ]
-                if any(agent is None for agent in confirmed_agents):
+                if any(agent is None for agent in confirmed_candidates):
                     self.notify(  # type: ignore[attr-defined]
                         "A marked agent is no longer available; nothing killed",
                         severity="warning",
                     )
                     return
+                present_confirmed = [
+                    agent for agent in confirmed_candidates if agent is not None
+                ]
                 from ._core import DISMISSABLE_STATUSES
                 from sase.procs import ACTIVE_PROC_STATUSES
 
-                exact_agents = [
-                    agent
-                    for agent in confirmed_agents
-                    if agent is not None and not gate_decision_is_live(agent)
+                exact_agents, confirmed_prompts, newly_live = (
+                    filter_live_decision_gate_pairs(present_confirmed, prompts)
+                )
+                if newly_live:
+                    self.notify(  # type: ignore[attr-defined]
+                        live_decision_gate_skip_line(len(newly_live)),
+                        severity="warning",
+                    )
+                if not exact_agents:
+                    return
+                exact_prompts = [
+                    prompt for prompt in confirmed_prompts if isinstance(prompt, str)
                 ]
+                if len(exact_prompts) != len(exact_agents):
+                    self.notify(  # type: ignore[attr-defined]
+                        "A marked agent is missing a prompt; nothing killed",
+                        severity="warning",
+                    )
+                    return
+                exact_first = exact_agents[0]
+                exact_operation = RelaunchOperation(
+                    f"bulk kill-and-edit {len(exact_agents)} agent(s)"
+                )
                 proc_stops = [
                     agent
                     for agent in exact_agents
@@ -253,11 +310,11 @@ class AgentMarkedKillMixin(AgentMarkNavigationMixin):
                         else "typed"
                     )
                     self._edit_and_relaunch_agents_bulk(  # type: ignore[attr-defined]
-                        prompts,
-                        first.project_file,
-                        first.cl_name,
-                        first.is_project_agent,
-                        relaunch_operation=operation,
+                        exact_prompts,
+                        exact_first.project_file,
+                        exact_first.cl_name,
+                        exact_first.is_project_agent,
+                        relaunch_operation=exact_operation,
                         prompt_origin=bulk_origin,
                     )
 
@@ -269,7 +326,7 @@ class AgentMarkedKillMixin(AgentMarkNavigationMixin):
                 barrier = open_relaunch_cleanup_barrier(
                     self,
                     f"bulk kill-and-edit {len(exact_agents)} agent(s)",
-                    operation=operation,
+                    operation=exact_operation,
                 )
                 settle = lambda: settle_relaunch_cleanup_barrier(self, barrier)  # noqa: E731
                 if proc_stops or gate_cancels:
@@ -290,7 +347,9 @@ class AgentMarkedKillMixin(AgentMarkNavigationMixin):
                 mount_prompt_stack()
 
             self._present_bulk_kill_modal(
-                present_agents, on_confirm=on_confirm, marked_total=len(present_agents)
+                [*present_agents, *live_gates, *became_live],
+                on_confirm=on_confirm,
+                marked_total=(len(present_agents) + len(live_gates) + len(became_live)),
             )
 
         schedule_relaunch_prompt_resolution(

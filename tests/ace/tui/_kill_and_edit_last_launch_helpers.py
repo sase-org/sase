@@ -33,6 +33,10 @@ class _FakeAgent:
     artifacts_dir_value: str | None = None
     agent_type: AgentType = AgentType.RUNNING
     workspace_num: int | None = None
+    is_gate: bool = False
+    gate_state: str = "answered"
+    gate_execution_active: bool = False
+    stop_time: object | None = None
 
     @property
     def identity(self) -> AgentIdentity:

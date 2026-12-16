@@ -96,6 +96,7 @@ class AgentKillFlowMixin:
         attempted: set[AgentIdentity] = set()
         successful_targets: list[Agent] = []
         failed_targets: list[Agent] = []
+        skipped_targets: list[Agent] = []
         for target in kill_targets:
             if target.identity in attempted:
                 continue
@@ -104,10 +105,16 @@ class AgentKillFlowMixin:
             if target_kind == "monitor":
                 successful_targets.append(target)
                 continue
-            if target.pid is None or self._kill_agent_process_group(target):  # type: ignore[attr-defined]
+            if target.pid is None:
                 successful_targets.append(target)
-            else:
+                continue
+            outcome = self._kill_agent_process_group(target)  # type: ignore[attr-defined]
+            if outcome is True or outcome == "signalled":
+                successful_targets.append(target)
+            elif outcome is False or outcome == "failed":
                 failed_targets.append(target)
+            else:
+                skipped_targets.append(target)
         if failed_targets:
             names = ", ".join(target.display_name for target in failed_targets)
             self.notify(  # type: ignore[attr-defined]
@@ -118,9 +125,12 @@ class AgentKillFlowMixin:
             if on_settled is not None:
                 on_settled()
             return False
-        self._notify_killed_agent(agent, kind)  # type: ignore[attr-defined]
+        for target in successful_targets:
+            self._notify_killed_agent(  # type: ignore[attr-defined]
+                target, kill_kinds.get(target.identity, kind)
+            )
 
-        if failed_targets:
+        if failed_targets or skipped_targets:
             # Do not let a failed clan member inherit the parent plan's
             # optimistic removal.  Keep only confirmed targets plus their
             # workflow children, which share the successful parent removal.
@@ -270,6 +280,7 @@ class AgentKillFlowMixin:
         seen_ids: set[AgentIdentity] = set()
         kill_items: list[BulkKillItem] = []
         failed_ids: set[AgentIdentity] = set()
+        skipped_ids: set[AgentIdentity] = set()
 
         for planned_kill in cleanup_plan.kill_items:
             agent = by_identity.get(agent_identity_from_wire(planned_kill.identity))
@@ -279,8 +290,12 @@ class AgentKillFlowMixin:
                 continue
             kind = cast(KillKind, planned_kill.kind)
             if kind != "monitor" and agent.pid is not None:
-                if not self._kill_agent_process_group(agent):  # type: ignore[attr-defined]
+                outcome = self._kill_agent_process_group(agent)  # type: ignore[attr-defined]
+                if outcome is False or outcome == "failed":
                     failed_ids.add(agent.identity)
+                    continue
+                if outcome is None or outcome == "skipped":
+                    skipped_ids.add(agent.identity)
                     continue
             identities = self._collect_immediate_kill_identities(agent)  # type: ignore[attr-defined]
             seen_ids.update(identities)
@@ -305,19 +320,23 @@ class AgentKillFlowMixin:
             if a.identity in live_ids
             and a.identity not in seen_ids
             and a.identity not in failed_ids
+            and a.identity not in skipped_ids
         ]
-        if failed_ids:
+        if failed_ids or skipped_ids:
             cleanup_plan = killing_compat._plan_bulk_kill_cleanup_side_effects(
                 [item.agent for item in kill_items] + dismiss_candidates,
                 agents_with_children_snapshot,
             )
-        dismissed_ids = dismissed_identities_from_plan(cleanup_plan) - failed_ids
+        dismissed_ids = (
+            dismissed_identities_from_plan(cleanup_plan) - failed_ids - skipped_ids
+        )
         # Union with the confirmed modal set so a planner miss cannot leave a
         # row on screen. Rows contributed only by the union get index-only
         # dismissal; the plan remains the source of truth for richer side
         # effects (bundle saves, artifact deletes, workspace releases,
         # notification dismissals).
         dismissed_ids |= self._collect_dismissal_identities(dismiss_candidates)  # type: ignore[attr-defined]
+        dismissed_ids.difference_update(skipped_ids)
         recent_group = build_recent_dismissed_agent_group(
             agents_for_recent_group(dismissed_ids, agents_with_children_snapshot)
         )

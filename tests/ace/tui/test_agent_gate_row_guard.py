@@ -241,6 +241,60 @@ def test_marked_selection_of_only_live_gates_warns_without_modal() -> None:
     _assert_gate_untouched(app, gate)
 
 
+def test_real_kill_mixin_keeps_a_row_when_immediate_signal_is_gate_protected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase.ace.tui.actions.agents._kill_processes import AgentKillProcessMixin
+
+    row = _running("alpha.looks-ordinary", pid=_HOLDER_PID)
+
+    class RealKillApp(_App):
+        def _kill_agent_process_group(self, agent: Agent) -> Any:
+            return AgentKillProcessMixin._kill_agent_process_group(self, agent)
+
+    app = RealKillApp([row])
+    monkeypatch.setattr(
+        "sase.ace.tui.actions.agents._killing.request_user_kill",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            success=True, status="gate_protected", error="running gate decision"
+        ),
+    )
+
+    app.action_kill_agent()
+
+    assert row.identity in {agent.identity for agent in app._agents_with_children}
+    assert row.identity not in app._explicit_removals
+    assert app.cleanup_payloads == []
+    assert not any(
+        message.startswith("Killed") for message, _severity in app.notifications
+    )
+
+
+def test_focused_kill_and_edit_refuses_a_live_gate_before_prompt_work() -> None:
+    from sase.ace.tui.actions.agent_workflow._entry_relaunch import (
+        EntryRelaunchMixin,
+    )
+
+    gate = _settling_gate()
+
+    class RelaunchApp(EntryRelaunchMixin):
+        def __init__(self) -> None:
+            self._agents = [gate]
+            self._agents_with_children = [gate]
+            self.notifications: list[tuple[str, str | None]] = []
+
+        def notify(self, message: str, *, severity: str | None = None) -> None:
+            self.notifications.append((message, severity))
+
+    app = RelaunchApp()
+    initiated: list[bool] = []
+
+    app._kill_and_edit_agent(target=gate, on_initiated=initiated.append)
+
+    assert app.notifications == [("Gate is waiting for a decision", "warning")]
+    assert initiated == [False]
+
+
 # -- tribe / custom (planner-backed) ---------------------------------------
 
 
@@ -274,6 +328,55 @@ def test_tribe_cleanup_skips_settling_gate() -> None:
     description = _description(app)
     assert _GATE_SKIP_LINE in description
     assert app.signaled == [_WORKER_PID]
+    _assert_gate_untouched(app, gate)
+
+
+def test_multi_tribe_preview_excludes_live_gates_but_keeps_scoped_skip_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase.core.agent_cleanup_facade import plan_agent_cleanup as real_plan
+
+    worker = _running("alpha.worker", pid=_WORKER_PID, suffix="20260823121000")
+    worker.tribe = "deploy"
+    gate = _settling_gate()
+    gate.tribe = "release"
+    app = _App([worker, gate])
+    app.auto_confirm = False
+    planner_inputs: list[list[Any]] = []
+
+    def record_plan(targets, request):
+        planner_inputs.append(list(targets))
+        return real_plan(targets, request)
+
+    monkeypatch.setattr(
+        "sase.core.agent_cleanup_facade.plan_agent_cleanup", record_plan
+    )
+
+    app._present_multi_tribe_cleanup(("deploy", "release"))
+
+    assert all(
+        not (
+            target.identity.cl_name == gate.cl_name
+            and target.identity.raw_suffix == gate.raw_suffix
+        )
+        for targets in planner_inputs
+        for target in targets
+    )
+    assert _GATE_SKIP_LINE in _description(app)
+    assert app.signaled == []
+    _assert_gate_untouched(app, gate)
+
+
+def test_multi_tribe_live_gate_only_warns_without_a_modal() -> None:
+    gate = _settling_gate()
+    gate.tribe = "release"
+    app = _App([gate])
+
+    app._present_multi_tribe_cleanup(("release",))
+
+    assert app.pushed == []
+    assert app.cleanup_payloads == []
+    assert (_GATE_SKIP_LINE, "warning") in app.notifications
     _assert_gate_untouched(app, gate)
 
 
@@ -345,6 +448,29 @@ def test_kill_all_of_only_live_gates_warns_without_modal() -> None:
     assert app.cleanup_payloads == []
     assert (_GATE_SKIP_LINE, "warning") in app.notifications
     _assert_gate_untouched(app, gate)
+
+
+def test_kill_all_routes_pending_gates_to_cancel_with_or_without_a_pid() -> None:
+    pending_pidless = _gate(state="pending", pid=None)
+    pending_pid = _gate(state="pending", pid=_HOLDER_PID)
+    pending_pid.raw_suffix = "20260823140000"
+    pending_pid.gate_id = "gate-with-pid"
+    app = _App([pending_pidless, pending_pid])
+
+    with patch(
+        "sase.ace.tui.actions.agents._agent_tabs.bulk_scope_label_for_owner",
+        return_value=None,
+    ):
+        app._kill_and_dismiss_all_agents_global()
+
+    description = _description(app)
+    assert "Cancel 2 gates" in description
+    assert app.signaled == []
+    payload = _payload(app)
+    assert [agent.gate_id for agent in agents_from_json(payload["gate_cancels"])] == [
+        pending_pidless.gate_id,
+        pending_pid.gate_id,
+    ]
 
 
 def test_live_gate_claim_contributes_no_row() -> None:
@@ -443,3 +569,74 @@ def test_mixed_batch_terminates_ordinary_rows_durably(monkeypatch: Any) -> None:
 
     assert ok is True, message
     assert terminated == [[worker.identity]]
+
+
+def test_durable_gate_skip_restores_the_optimistic_row_and_keeps_side_effects(
+    monkeypatch: Any,
+) -> None:
+    import sase.ace.tui.actions.agents._kill_transactions as transactions
+    import sase.ace.tui.actions.agents._killing as killing
+    from sase.ace.tui.actions.agents._cleanup_procs import CleanupProcMixin
+    from sase.ace.tui.actions.agents._kill_termination import Survivor
+    from sase.agent._user_kill_types import AgentTerminationResult
+    from sase.ops.commands._agent_cleanup import apply_cleanup_payload_for_result
+
+    worker = _running("alpha.gate-transition", pid=_WORKER_PID)
+    app = _App([worker])
+    assert app._do_bulk_kill_agents([worker])
+    payload = _payload(app)
+    assert worker.identity in app._explicit_removals
+    assert worker.identity in app._dismissed_agents
+
+    persisted: list[tuple[Any, ...]] = []
+    dismissed_notifications: list[list[Agent]] = []
+    monkeypatch.setattr(
+        transactions,
+        "terminate_agents",
+        lambda agents: [
+            Survivor(
+                worker,
+                AgentTerminationResult(
+                    True, "gate_protected", _WORKER_PID, _WORKER_PID
+                ),
+            )
+        ],
+    )
+    monkeypatch.setattr(transactions, "add_dismissed_batch", lambda _added: None)
+    monkeypatch.setattr(
+        killing,
+        "dismiss_notifications_for_agents",
+        lambda agents: dismissed_notifications.append(list(agents)),
+    )
+    monkeypatch.setattr(
+        killing,
+        "persist_bulk_kill_side_effects",
+        lambda *args, **_kwargs: persisted.append(args),
+    )
+
+    ok, message, completion_payload = apply_cleanup_payload_for_result(payload)
+
+    assert ok is True, message
+    assert completion_payload["severity"] == "warning"
+    assert completion_payload["resurface_identities"]
+    assert dismissed_notifications == []
+    assert len(persisted) == 1
+    assert persisted[0][0] == []  # no kill item reaches side-effect persistence
+    assert persisted[0][1] == []
+    assert persisted[0][2] == set()
+
+    refreshes: list[str] = []
+    app._schedule_agents_async_refresh = lambda *, source: refreshes.append(source)
+    CleanupProcMixin._on_cleanup_proc_complete(
+        app,
+        SimpleNamespace(
+            payload=completion_payload,
+            message=message,
+            success=True,
+        ),
+    )
+
+    assert worker.identity not in app._explicit_removals
+    assert worker.identity not in app._dismissed_agents
+    assert refreshes == ["kill_error_recovery"]
+    assert (message, "warning") in app.notifications

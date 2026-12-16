@@ -269,13 +269,13 @@ Bundles accepted before receipts existed have no `decision_receipt.json`. They k
 working: labels come from `agent_meta.json` and `response.json` as before, and they
 finish through the historical `response.json` path.
 
-An accepted decision whose execution has not finished is protected from cleanup.
-`sase gate cancel` leaves that turn as it is, the `gate_turn_reclaim` housekeeping job
-never settles it as lost or timed out, and `sase gate show` reports it in an
-**Acceptance** block. A receipt whose attempt failed partway, or whose owner died, is
-superseded by the next submission instead of blocking it. sase's TUI submits gate
-decisions, including plan and epic approvals, as a tracked `sase gate answer` proc, so
-an accepted decision keeps running after the modal closes.
+Accepted unfinished decisions are protected from cleanup: `sase gate cancel` leaves them
+unchanged, `gate_turn_reclaim` will not mark them lost or timed out, and
+`sase gate show` displays an **Acceptance** block. A receipt whose attempt failed
+partway, or whose owner died, is superseded by the next submission instead of blocking
+it. sase's TUI submits gate decisions, including plan and epic approvals, as a tracked
+`sase gate answer` proc, so an accepted decision keeps running after the modal closes.
+Stop accepted execution with `sase agent kill -n <session>--gate`.
 
 In-flight gates from earlier layouts still finish through `response.json`. Telegram
 receiver adoption requires no config edit beyond enablement: the plugin declares a

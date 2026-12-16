@@ -41,7 +41,7 @@ def apply_cleanup_payload_for_result(
     action = str(payload.get("action") or "cleanup")
     transaction = str(payload.get("transaction") or action)
     try:
-        _apply_cleanup_payload(payload)
+        skipped = _apply_cleanup_payload(payload)
     except Exception as exc:
         refresh_source, refresh_notifications = _CLEANUP_ERROR_RECOVERY.get(
             transaction, (f"{action}_error_recovery", False)
@@ -59,6 +59,20 @@ def apply_cleanup_payload_for_result(
 
             result["resurface_identities"] = json_identities(resurface)
         return (False, f"{action.capitalize()} cleanup failed: {exc}", result)
+    if skipped:
+        from sase.ace.tui.actions.cleanup_payload import json_identities
+
+        return (
+            True,
+            f"Skipped {len(skipped)} gate decision protected from cleanup",
+            {
+                "action": action,
+                "notify": True,
+                "severity": "warning",
+                "schedule_agents_refresh_source": "kill_error_recovery",
+                "resurface_identities": json_identities(skipped),
+            },
+        )
     return (
         True,
         str(payload.get("message") or f"Persisted {action}"),
@@ -81,7 +95,7 @@ def run_persist_cleanup(
     return apply_cleanup_payload_for_result(dict(request.payload))
 
 
-def _apply_cleanup_payload(payload: Mapping[str, Any]) -> None:
+def _apply_cleanup_payload(payload: Mapping[str, Any]) -> set[tuple[Any, ...]]:
     from sase.ace.tui.actions.cleanup_payload import (
         agent_from_json,
         agents_from_json,
@@ -110,7 +124,7 @@ def _apply_cleanup_payload(payload: Mapping[str, Any]) -> None:
 
         agent_payload = payload.get("agent")
         if isinstance(agent_payload, dict):
-            persist_single_kill_transaction(
+            return persist_single_kill_transaction(
                 agent_from_json(agent_payload),
                 str(payload.get("kind") or "running"),  # type: ignore[arg-type]
                 agents_with_children,
@@ -118,7 +132,7 @@ def _apply_cleanup_payload(payload: Mapping[str, Any]) -> None:
                 cleanup_plan,
                 agents_from_json(payload.get("related_agents")),
             )
-        return
+        return set()
     if transaction == "bulk_kill":
         from sase.ace.tui.actions.agents._kill_persistence import BulkKillItem
         from sase.ace.tui.actions.agents._kill_transactions import (
@@ -136,7 +150,7 @@ def _apply_cleanup_payload(payload: Mapping[str, Any]) -> None:
                     identities=identities_from_json(item.get("identities")),
                 )
             )
-        persist_bulk_kill_transaction(
+        return persist_bulk_kill_transaction(
             kill_items,
             agents_from_json(payload.get("dismissable")),
             added,
@@ -146,7 +160,6 @@ def _apply_cleanup_payload(payload: Mapping[str, Any]) -> None:
             agents_from_json(payload.get("proc_stops")),
             agents_from_json(payload.get("gate_cancels")),
         )
-        return
     if transaction == "single_dismiss":
         from sase.ace.tui.actions.agents._dismissing import (
             persist_single_dismiss_transaction,
@@ -161,7 +174,7 @@ def _apply_cleanup_payload(payload: Mapping[str, Any]) -> None:
                 added,
                 recent_group,
             )
-        return
+        return set()
     if transaction == "bulk_dismiss":
         from sase.ace.tui.actions.agents._dismissing import (
             persist_bulk_dismiss_transaction,
@@ -174,7 +187,7 @@ def _apply_cleanup_payload(payload: Mapping[str, Any]) -> None:
             added,
             recent_group,
         )
-        return
+        return set()
     if transaction == "save":
         from sase.ace.tui.actions.agents._marking import (
             persist_marked_agent_group_save,
@@ -190,7 +203,7 @@ def _apply_cleanup_payload(payload: Mapping[str, Any]) -> None:
                 if isinstance(payload.get("group_name"), str)
                 else None,
             )
-        return
+        return set()
     if added:
         from sase.ace.dismissed_agents import add_dismissed_agents
         from sase.core.agent_artifact_index_lifecycle import (
@@ -204,6 +217,7 @@ def _apply_cleanup_payload(payload: Mapping[str, Any]) -> None:
         )
 
         persist_cleanup_side_effect_intents(cleanup_plan, agents_with_children)
+    return set()
 
 
 def _cleanup_plan_from_payload(raw: object) -> Any:

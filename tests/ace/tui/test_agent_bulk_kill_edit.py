@@ -45,6 +45,10 @@ class _FakeAgent:
     agent_session_parallel: bool = False
     role_suffix: str | None = None
     phase_bead_id: str | None = None
+    is_gate: bool = False
+    gate_state: str = "answered"
+    gate_execution_active: bool = False
+    stop_time: datetime | None = None
 
     @property
     def identity(self) -> AgentIdentity:
@@ -243,6 +247,96 @@ def test_bulk_kill_and_edit_mounts_panes_in_mark_order() -> None:
         "%id:!done\nWork done",
         "%id:!run\nWork run",
     ]
+
+
+def test_marked_edit_skips_a_gate_that_becomes_live_before_prompt_validation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = _FakeAgent(
+        cl_name="worker",
+        raw_suffix="20240101120000",
+        raw_prompt="Work worker",
+        agent_name="worker",
+        status="RUNNING",
+        pid=111,
+    )
+    gate = _FakeAgent(
+        cl_name="gate",
+        raw_suffix="20240101130000",
+        raw_prompt=None,
+        agent_name="gate",
+        status="WAITING",
+        pid=222,
+        is_gate=True,
+        gate_state="pending",
+    )
+    app = _FakeBulkEditApp([worker, gate])
+    _mark_in_order(app, worker, gate)
+
+    def resolve_then_mark_live(owner, resolver, on_complete, **_kwargs) -> None:
+        resolved = resolver()
+        gate.gate_state = "settling"
+        on_complete(resolved)
+
+    monkeypatch.setattr(
+        "sase.ace.tui.actions.agent_workflow._entry_relaunch."
+        "schedule_relaunch_prompt_resolution",
+        resolve_then_mark_live,
+    )
+
+    app._bulk_kill_marked_agents_and_edit()
+
+    assert len(app.pushed_modals) == 1
+    assert "Skipping 1 gate with a running decision" in str(
+        app.pushed_modals[0].agent_description
+    )
+    assert app.notifications == [("Skipping 1 gate with a running decision", "warning")]
+    _confirm(app)
+
+    assert app.bulk_kill_calls == [([worker], [])]
+    assert app.edit_calls[0]["prompts"] == ["Work worker"]
+
+
+def test_marked_edit_rechecks_live_gate_and_keeps_its_prompt_pairing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = _FakeAgent(
+        cl_name="worker",
+        raw_suffix="20240101120000",
+        raw_prompt="Work worker",
+        agent_name="worker",
+        status="RUNNING",
+        pid=111,
+    )
+    gate = _FakeAgent(
+        cl_name="gate",
+        raw_suffix="20240101130000",
+        raw_prompt="Gate prompt",
+        agent_name="gate",
+        status="WAITING",
+        pid=222,
+        is_gate=True,
+        gate_state="pending",
+    )
+    app = _FakeBulkEditApp([worker, gate])
+    _mark_in_order(app, worker, gate)
+    monkeypatch.setattr(
+        "sase.ace.tui.actions.agent_workflow._entry_relaunch."
+        "schedule_relaunch_prompt_resolution",
+        lambda owner, resolver, on_complete, **_kwargs: on_complete(resolver()),
+    )
+
+    app._bulk_kill_marked_agents_and_edit()
+    gate.gate_state = "settling"
+    gate.gate_execution_active = True
+    _confirm(app)
+
+    assert app.bulk_kill_calls == [([worker], [])]
+    assert app.edit_calls[0]["prompts"] == ["Work worker"]
+    assert app.notifications[-1] == (
+        "Skipping 1 gate with a running decision",
+        "warning",
+    )
 
 
 async def test_bulk_waiting_agents_mount_forced_artifact_prompts(

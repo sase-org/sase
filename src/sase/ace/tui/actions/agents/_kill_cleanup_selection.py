@@ -125,6 +125,7 @@ class AgentCleanupSelectionMixin:
 
     def _present_multi_tribe_cleanup(self, tribes: tuple[str, ...]) -> None:
         from sase.core.agent_cleanup_facade import (
+            agent_to_cleanup_target,
             agents_to_cleanup_targets,
             plan_agent_cleanup,
         )
@@ -138,7 +139,10 @@ class AgentCleanupSelectionMixin:
         )
 
         cleanup_targets = self._agent_cleanup_current_scope_targets()  # type: ignore[attr-defined]
-        target_wires = agents_to_cleanup_targets(cleanup_targets)
+        from ._marking_kill import partition_live_decision_gates
+
+        planner_targets, live_gates = partition_live_decision_gates(cleanup_targets)
+        target_wires = agents_to_cleanup_targets(planner_targets)
         seen: set[AgentCleanupIdentityWire] = set()
         identities: list[AgentCleanupIdentityWire] = []
         for tribe in tribes:
@@ -155,6 +159,20 @@ class AgentCleanupSelectionMixin:
                     continue
                 seen.add(identity)
                 identities.append(identity)
+
+        from ...models.agent_panels import effective_tribe_per_agent
+
+        selected_tribes = {tribe.casefold() for tribe in tribes}
+        for agent, effective_tribe in zip(
+            cleanup_targets,
+            effective_tribe_per_agent(cleanup_targets),
+            strict=True,
+        ):
+            if agent in live_gates and effective_tribe.casefold() in selected_tribes:
+                identity = agent_to_cleanup_target(agent).identity
+                if identity not in seen:
+                    seen.add(identity)
+                    identities.append(identity)
 
         request = AgentCleanupRequestWire(
             schema_version=AGENT_CLEANUP_WIRE_SCHEMA_VERSION,
@@ -226,5 +244,6 @@ class AgentCleanupSelectionMixin:
         self._present_planned_cleanup(  # type: ignore[attr-defined]
             request,
             header=_custom_cleanup_header(self),
+            targets=selected_agents,
             clan_containers=selected_containers,
         )

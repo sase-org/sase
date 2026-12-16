@@ -163,7 +163,7 @@ def test_kill_of_a_row_whose_pid_is_a_decision_holder_is_a_skip(
     tree = launch_gate_tree(tmp_path, reap, creator_key=scratch_key, gate_id=None)
     monkeypatch.setattr(
         "sase.agent.gate_kill_guard._load_gate_decision_holders",
-        lambda: {tree.decision: GATE_ID},
+        lambda _table=None: {tree.decision: GATE_ID},
     )
     project_dir = tmp_path / ".sase" / "projects" / "myproj"
     agent_dir = project_dir / "artifacts" / "ace-run" / "20260510130000"

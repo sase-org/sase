@@ -56,6 +56,7 @@ class AgentKillAllActionsMixin:
         )
 
         from ._marking_kill import (
+            gate_is_waiting,
             live_decision_gate_skip_line,
             partition_live_decision_gates,
         )
@@ -65,6 +66,9 @@ class AgentKillAllActionsMixin:
         # alone: its row pid is the decision run, never a kill target.
         others, live_gates = partition_live_decision_gates(others)
         skip_line = live_decision_gate_skip_line(len(live_gates)) if live_gates else ""
+        pending_gates = [agent for agent in others if gate_is_waiting(agent)]
+        pending_ids = {agent.identity for agent in pending_gates}
+        others = [agent for agent in others if agent.identity not in pending_ids]
         killable = [
             a
             for a in others
@@ -76,7 +80,7 @@ class AgentKillAllActionsMixin:
             if a.status in DISMISSABLE_STATUSES and a.raw_suffix is not None
         ]
 
-        if not killable and not dismissable and not named_procs:
+        if not killable and not dismissable and not named_procs and not pending_gates:
             if remote_agents:
                 return
             self.notify(skip_line or empty_message, severity="warning")  # type: ignore[attr-defined]
@@ -104,6 +108,9 @@ class AgentKillAllActionsMixin:
             )
         if named_procs:
             desc_parts.append(f"Dismiss {named_proc_count_phrase(len(named_procs))}")
+        if pending_gates:
+            noun = "gate" if len(pending_gates) == 1 else "gates"
+            desc_parts.append(f"Cancel {len(pending_gates)} {noun}")
         if skip_line:
             desc_parts.append(skip_line)
         agent_description = "\n".join(desc_parts)
@@ -123,8 +130,10 @@ class AgentKillAllActionsMixin:
                     severity="error",
                 )
                 return
-            if killable or dismissable:
-                self._do_bulk_kill_agents(killable, dismissable)  # type: ignore[attr-defined]
+            if killable or dismissable or pending_gates:
+                self._do_bulk_kill_agents(  # type: ignore[attr-defined]
+                    killable, dismissable, [], pending_gates
+                )
             if named_procs:
                 self._dismiss_named_proc_rows(named_procs)  # type: ignore[attr-defined]
 

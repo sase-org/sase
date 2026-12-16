@@ -76,7 +76,7 @@ def persist_single_kill_transaction(
     related_agents: list[Agent],
     *,
     register_expected_deletion: Callable[[str | None], None] | None = None,
-) -> None:
+) -> set[AgentIdentity]:
     """Persist all side effects for one optimistic kill operation.
 
     Order matters. The dismissal and notification side effects go first so
@@ -90,11 +90,6 @@ def persist_single_kill_transaction(
     dismissed index, so concurrent cleanup procs never overwrite each other.
     """
     killing_compat = _killing_compat_module()
-    dismissed = add_dismissed_batch(added)
-    if dismissed is not None:
-        killing_compat.sync_dismissed_agent_artifact_index(dismissed)
-    killing_compat.dismiss_notifications_for_agents(related_agents)
-
     targets = single_kill_targets(
         agent, kind, cleanup_plan, agents_with_children_snapshot
     )
@@ -110,12 +105,22 @@ def persist_single_kill_transaction(
             ),
         ]
     )
+    skipped = {
+        s.agent.identity for s in survivors if s.result.status == "gate_protected"
+    }
     survivor_rows = survivor_agents(survivors)
+    added = set(added) - skipped
+    dismissed = add_dismissed_batch(added)
+    if dismissed is not None:
+        killing_compat.sync_dismissed_agent_artifact_index(dismissed)
+    killing_compat.dismiss_notifications_for_agents(
+        [row for row in related_agents if row.identity not in skipped]
+    )
     survivor_identities = {row.identity for row in survivor_rows}
-    if agent.identity not in survivor_identities:
-        effects_plan = withhold_agent_side_effects(
-            cleanup_plan, survivor_rows, agents_with_children_snapshot
-        )
+    effects_plan = withhold_agent_side_effects(
+        cleanup_plan, survivor_rows, agents_with_children_snapshot
+    )
+    if agent.identity not in skipped and agent.identity not in survivor_identities:
         args: list[object] = [agent, kind, agents_with_children_snapshot]
         if effects_plan is not None:
             args.append(effects_plan)
@@ -125,9 +130,26 @@ def persist_single_kill_transaction(
             killing_compat.persist_kill_side_effects(
                 *args, register_expected_deletion=register_expected_deletion
             )
-    if survivors:
-        error: AgentSurvivorsError = survivors_error(survivors)
+    elif skipped:
+        successful_items = [
+            BulkKillItem(target, target_kind, {target.identity})
+            for target, target_kind in targets
+            if target.identity not in survivor_identities and target_kind != "monitor"
+        ]
+        if successful_items:
+            killing_compat.persist_bulk_kill_side_effects(
+                successful_items,
+                [],
+                added,
+                agents_with_children_snapshot,
+                effects_plan,
+                publish_dismissal=False,
+            )
+    failures = [s for s in survivors if s.result.status != "gate_protected"]
+    if failures:
+        error: AgentSurvivorsError = survivors_error(failures)
         raise error
+    return skipped
 
 
 def persist_bulk_kill_transaction(
@@ -141,7 +163,7 @@ def persist_bulk_kill_transaction(
     gate_cancels: list[Agent] | None = None,
     *,
     register_expected_deletion: Callable[[str | None], None] | None = None,
-) -> None:
+) -> set[AgentIdentity]:
     """Persist all side effects for one optimistic bulk kill/dismiss operation.
 
     Follows the same order as :func:`persist_single_kill_transaction`:
@@ -152,16 +174,6 @@ def persist_bulk_kill_transaction(
     *added* is this operation's identities, merged into the dismissed index.
     """
     killing_compat = _killing_compat_module()
-    dismissed = add_dismissed_batch(added)
-    if dismissed is not None:
-        try:
-            killing_compat.sync_dismissed_agent_artifact_index(dismissed)
-        except Exception:
-            pass
-    dismissed_rows = [item.agent for item in kill_items] + list(dismissable)
-    if dismissed_rows:
-        killing_compat.dismiss_notifications_for_agents(dismissed_rows)
-
     _execute_member_stop_intents(proc_stops, gate_cancels)
 
     kill_agents = [item.agent for item in kill_items if item.kind != "monitor"]
@@ -174,6 +186,11 @@ def persist_bulk_kill_transaction(
             ),
         ]
     )
+    skipped_ids = {
+        survivor.agent.identity
+        for survivor in survivors
+        if survivor.result.status == "gate_protected"
+    }
     survivor_rows = survivor_agents(survivors)
     if survivor_rows:
         survivor_identities = {row.identity for row in survivor_rows}
@@ -189,6 +206,18 @@ def persist_bulk_kill_transaction(
             cleanup_plan, survivor_rows, agents_with_children_snapshot
         )
 
+    added = set(added) - skipped_ids
+    dismissed = add_dismissed_batch(added)
+    if dismissed is not None:
+        try:
+            killing_compat.sync_dismissed_agent_artifact_index(dismissed)
+        except Exception:
+            pass
+    dismissed_rows = [item.agent for item in kill_items] + list(dismissable)
+    dismissed_rows = [row for row in dismissed_rows if row.identity not in skipped_ids]
+    if dismissed_rows:
+        killing_compat.dismiss_notifications_for_agents(dismissed_rows)
+
     args: list[object] = [
         kill_items,
         dismissable,
@@ -201,9 +230,11 @@ def persist_bulk_kill_transaction(
     if register_expected_deletion is not None:
         kwargs["register_expected_deletion"] = register_expected_deletion
     killing_compat.persist_bulk_kill_side_effects(*args, **kwargs)
-    if survivors:
-        error: AgentSurvivorsError = survivors_error(survivors)
+    failures = [s for s in survivors if s.result.status != "gate_protected"]
+    if failures:
+        error: AgentSurvivorsError = survivors_error(failures)
         raise error
+    return skipped_ids
 
 
 def _execute_member_stop_intents(

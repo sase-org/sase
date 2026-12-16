@@ -146,29 +146,28 @@ rest runs in a durable `sase agent persist-cleanup` proc, which keeps going if y
 the TUI. It publishes the dismissal first, then finds the agent's whole process set: the
 runner's process group and session, its `ppid` descendants, and every process that
 inherited the agent's launch scratch key (recorded as `launch_scratch_key` in
-`agent_meta.json`), including ones that started their own session. It sends SIGTERM,
-waits at least six seconds so a `sase tool run` wrapper can finish its own five-second
-escalation, sends SIGKILL to whatever remains, and verifies every process is gone. Only
+`agent_meta.json`), including ones started in their own session. Before group signaling,
+the TUI checks its members and spares any running gate decision. The durable proc sends
+SIGTERM, waits six seconds for a `sase tool run` wrapper's five-second escalation, sends
+SIGKILL to what remains, and verifies every process is gone. Only
 then does it release the workspace claim and delete workflow artifacts. A registered
 proc or monitor supervisor found in the set is stopped through its own stop, so its
-record settles. A dismissed row that is not success-terminal (for example a `FAILED` row
-in retry backoff) is terminated the same way when its recorded runner is still alive.
-
-If a process survives SIGKILL, the row stays dismissed, the workspace claim and
-artifacts are kept, and an error toast names the surviving PIDs. `sase agent kill NAME`
-runs the same termination in the foreground.
+record settles. Nonterminal dismissed rows with live runners (such as `FAILED` retry
+rows) are terminated too. If a process survives SIGKILL, its row stays dismissed, its
+claim and artifacts remain, and an error toast names the PID. Gate skips restore the row
+and keep its claim and artifacts. `sase agent kill NAME` does the same in the foreground.
 
 `x` on a running monitor, an active named proc, or a pending gate removes its row at
 once. A running monitor takes the ordinary kill confirmation; the durable proc stops it
 first. An active named proc or pending gate asks for confirmation, then hides its row
 while the durable bulk transaction stops the proc or cancels the gate. Clan, panel,
-group, and marked cleanups include them, naming any member they cannot cover. A gate
-whose decision started executing under the cancel returns with an error toast.
+group, and marked cleanups include them. Cancellation is refused once a decision is
+accepted and executing.
 
 `x` never kills, cancels, or dismisses a gate whose decision is running (settling or
-executing). Focused `x` warns "Gate is waiting for a decision"; bulk cleanups, kill-all
-included, skip it with `Skipping N gate(s) with a running decision` and clean up the
-rest, or only warn when nothing else is selected.
+executing). Focused `x` warns "Gate is waiting for a decision"; bulk cleanups including
+kill-all skip it with `Skipping N gate(s) with a running decision` and clean up the rest,
+or only warn when nothing else is selected.
 
 ### Hijack a running agent and recover its work
 

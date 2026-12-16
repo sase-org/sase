@@ -147,8 +147,8 @@ def test_single_kill_publishes_then_terminates_then_persists(
         agent, "running", [agent], {agent.identity}, None, [agent]
     )
 
-    assert recorder.names() == ["save", "sync", "notify", "terminate", "effects"]
-    assert recorder.events[3] == ("terminate", 111)
+    assert recorder.names() == ["terminate", "save", "sync", "notify", "effects"]
+    assert recorder.events[0] == ("terminate", 111)
 
 
 def test_single_kill_terminates_every_planned_target_but_not_monitors(
@@ -188,9 +188,9 @@ def test_survivor_keeps_its_workspace_claim_and_the_error_names_it(
         )
 
     assert "112" in str(excinfo.value)
-    # The dismissal was published and the notifications dismissed, but no
-    # workspace release or artifact deletion ran for the survivor.
-    assert recorder.names() == ["save", "sync", "notify", "terminate"]
+    # Termination is checked before dismissal publication, and no workspace
+    # release or artifact deletion ran for the survivor.
+    assert recorder.names() == ["terminate", "save", "sync", "notify"]
 
 
 def test_survivor_among_planned_targets_only_withholds_that_row(
@@ -277,13 +277,19 @@ def test_bulk_kill_persists_the_verified_and_reports_the_survivors(
             None,
         )
 
-    assert recorder.names()[:4] == ["save", "sync", "notify", "terminate"]
+    assert recorder.names()[:5] == [
+        "terminate",
+        "terminate",
+        "save",
+        "sync",
+        "notify",
+    ]
     assert recorder.terminated() == [111, 222]
     args, kwargs = next(e[1:] for e in recorder.events if e[0] == "bulk_effects")
     assert args[0] == [ok_item, monitor_item]
     assert kwargs == {"publish_dismissal": False}
     assert "223" in str(excinfo.value)
-    # The dismissal was saved exactly once, before any process was signalled.
+    # The dismissal is saved once, after every process was checked.
     assert recorder.names().count("save") == 1
 
 
@@ -510,7 +516,7 @@ def test_immediate_stage_only_sends_sigterm(tmp_path: Path) -> None:
         f"{_KILLING}.request_user_kill",
         return_value=SimpleNamespace(success=True, status="killed", error=None),
     ) as request_kill:
-        assert app._kill_agent_process_group(agent) is True  # type: ignore[attr-defined]
+        assert app._kill_agent_process_group(agent) == "signalled"  # type: ignore[attr-defined]
 
     assert request_kill.call_args.kwargs["wait"] is False
     assert request_kill.call_args.kwargs["background"] is False

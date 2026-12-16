@@ -25,7 +25,7 @@ def test_kill_process_group_process_already_dead() -> None:
         "sase.ace.tui.actions.agents._killing.os.killpg", side_effect=ProcessLookupError
     ):
         result = app._kill_process_group(12345)
-        assert result is True  # Still considered success
+        assert result == "signalled"  # Already-stopped remains a successful outcome.
 
 
 def test_kill_process_group_permission_error() -> None:
@@ -45,7 +45,7 @@ def test_kill_process_group_permission_error() -> None:
         "sase.ace.tui.actions.agents._killing.os.killpg", side_effect=PermissionError
     ):
         result = app._kill_process_group(12345)
-        assert result is False  # Permission error is a failure
+        assert result == "failed"
         assert len(app._notifications) == 1
         assert "Permission denied" in app._notifications[0][0]
         assert app._notifications[0][1] == "error"
@@ -74,7 +74,7 @@ def test_kill_process_group_uses_user_kill_helper() -> None:
             return_value=SimpleNamespace(success=True, status="killed"),
         ) as request,
     ):
-        assert app._kill_process_group(12345) is True
+        assert app._kill_process_group(12345) == "signalled"
 
     request.assert_called_once()
 
@@ -96,7 +96,7 @@ def test_kill_process_group_reports_a_gate_protected_pid_as_a_skip() -> None:
         "sase.ace.tui.actions.agents._killing.request_user_kill",
         return_value=SimpleNamespace(success=True, status="gate_protected"),
     ):
-        assert app._kill_process_group(12345) is True
+        assert app._kill_process_group(12345) == "skipped"
 
     assert app._notifications == [
         ("Skipped PID 12345: it belongs to a running gate decision", "warning")

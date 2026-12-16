@@ -95,8 +95,9 @@ agent-initiated launch flows use this model, as can custom `sase gate create --t
 requests. See
 [Command-backed interaction gates](../automation/notification-gates.md#command-backed-interaction-gates-1).
 Killing the session or any non-gate member never signals that decision run, its option
-command, or a follow-up still parented to it. Only `sase agent kill -n <session>--gate`
-(or the gate row's own cancel) stops a running decision. See
+command, or a follow-up still parented to it. Cancel stops a pending gate; once
+execution is accepted, cancellation is refused. Stop that decision with
+`sase agent kill -n <session>--gate`. See
 [sase agent kill](../cli/agent.md#sase-agent-kill) and the Agents-tab
 [kill](../tui/agents-tab.md#x-how-a-kill-is-carried-out) section.
 

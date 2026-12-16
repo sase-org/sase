@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from ._kill_persistence import KillKind
 
 if TYPE_CHECKING:
     from ...models import Agent
+
+KillProcessOutcome = Literal["signalled", "skipped", "failed"]
 
 
 class AgentKillProcessMixin:
@@ -25,15 +27,15 @@ class AgentKillProcessMixin:
         *,
         artifacts_dir: str | None = None,
         reason: str | None = None,
-    ) -> bool:
+    ) -> KillProcessOutcome:
         """Send the immediate SIGTERM to an agent and record the kill intent.
 
         Args:
             pid: Process ID to signal.
 
         Returns:
-            True if the signal was sent or the process was already dead, False
-            on error.
+            ``signalled`` when sent or already stopped, ``skipped`` when the
+            gate guard refused it, and ``failed`` on an error.
         """
         from . import _killing as killing_compat
 
@@ -52,25 +54,25 @@ class AgentKillProcessMixin:
                 f"Skipped PID {pid}: it belongs to a running gate decision",
                 severity="warning",
             )
-            return True
+            return "skipped"
         if result.success:
-            return True
+            return "signalled"
         if result.status == "permission_denied":
             self.notify(  # type: ignore[attr-defined]
                 f"Permission denied killing PID {pid}", severity="error"
             )
-            return False
+            return "failed"
         if result.status == "already_stopped":
-            return True
+            return "signalled"
         self.notify(  # type: ignore[attr-defined]
             f"Failed killing PID {pid}: {result.error or result.status}",
             severity="error",
         )
-        return False
+        return "failed"
 
-    def _kill_agent_process_group(self, agent: Agent) -> bool:
+    def _kill_agent_process_group(self, agent: Agent) -> KillProcessOutcome:
         if agent.pid is None:
-            return True
+            return "signalled"
         artifacts_dir = agent.artifacts_dir or agent.get_artifacts_dir()
         return self._kill_process_group(
             agent.pid,

@@ -312,6 +312,12 @@ def _submit_finalize_proc(
         payload["remote"] = dict(remote)
     payload_digest = operation_payload_digest(payload)
     shell = find_gate_turn_by_gate_id(None, state.gate_id)
+    env: dict[str, str] | None = None
+    if shell is not None:
+        from sase.agent.env_hygiene import mark_gate_run_env
+
+        env = {}
+        mark_gate_run_env(env, state.gate_id)
     try:
         proc = facade.submit_proc_request(
             ProcSubmitRequest(
@@ -321,6 +327,7 @@ def _submit_finalize_proc(
                 origin=SUDO_ANSWER_DETACH_ORIGIN,
                 project=None if shell is None else shell.project_name,
                 proc_role="gate",
+                env=env,
                 timeout_seconds=_proc_timeout_seconds(manifest),
                 operation=SUDO_FINALIZE,
                 operation_payload=payload,

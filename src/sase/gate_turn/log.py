@@ -9,6 +9,7 @@ from sase.plan_chain import (
 import json
 import os
 import subprocess
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -78,8 +79,9 @@ def bind_gate_turn_execution_callbacks(
     ``on_command_start`` writes a ``$ commands/cleanup``-style header so an AND
     branch's multiple commands read as one attributable stream;
     ``on_output_line`` appends each line, tagging stderr; ``on_process_state``
-    records the running command's pid so ``sase gate`` can report and
-    interrupt a runaway approved command.
+    records the running command pid while the decision-run identity remains
+    available for guard checks. Cancel applies only before execution is accepted;
+    stop an accepted decision with an explicit kill of its gate member.
     """
 
     def on_command_start(
@@ -180,6 +182,54 @@ def _write_gate_turn_execution_meta(
 ) -> None:
     meta.update(fields)
     update_meta_fields(artifacts_dir, fields)
+    if "gate_decision_pid" in fields and "gate_decision_identity" in fields:
+        _record_gate_decision_pid(artifacts_dir, meta)
+
+
+def gate_decision_pid_record_path(pid: int) -> Path:
+    """Return the bounded home index entry for one decision process."""
+    from sase.core.paths import sase_home
+
+    return sase_home() / "gate_decision_pids" / f"{pid}.json"
+
+
+def _record_gate_decision_pid(artifacts_dir: str, meta: dict[str, Any]) -> None:
+    pid = meta.get("gate_decision_pid")
+    identity = meta.get("gate_decision_identity")
+    gate_id = meta.get("gate_id")
+    if (
+        isinstance(pid, bool)
+        or not isinstance(pid, int)
+        or pid <= 1
+        or not isinstance(identity, str)
+        or not isinstance(gate_id, str)
+        or not gate_id
+    ):
+        return
+    path = gate_decision_pid_record_path(pid)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        with open(temporary, "w", encoding="utf-8") as handle:
+            json.dump(
+                {
+                    "pid": pid,
+                    "identity": identity,
+                    "gate_id": gate_id,
+                    "artifacts_dir": str(Path(artifacts_dir).resolve()),
+                },
+                handle,
+                sort_keys=True,
+            )
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    finally:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _claim_gate_turn_execution_capacity(artifacts_dir: str) -> None:

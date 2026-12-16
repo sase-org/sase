@@ -346,6 +346,150 @@ def test_resolved_multi_match_delegates_to_bulk_set(
     assert app.revealed == [agents[0].identity]
 
 
+def test_resolved_live_gate_is_skipped_before_single_last_launch_dispatch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase.ace.tui.actions.agent_workflow._launch_records import (
+        LaunchRecordState,
+        latest_live_launch_record,
+    )
+
+    app = _DispatchApp()
+    record = push_launch_record(
+        app, proc_ids=("p1",), prompt="p", context=_context("live-gate")
+    )
+    assert record is not None
+    stamp_launch_record_results(app, "p1", (_matchable_result("proj", "1"),))
+    gate = _FakeAgent("gate")
+    gate.is_gate = True
+    gate.gate_state = "settling"
+    app._agents_with_children = [gate]
+    monkeypatch.setattr(
+        "sase.ace.tui.actions.agent_workflow._kill_last_launch."
+        "_matched_agents_for_record",
+        lambda _record, _agents: [gate],
+    )
+
+    app._kill_and_edit_last_launch()
+
+    assert app.single_targets == []
+    assert app.set_targets == []
+    assert app.notifications == [("Skipping 1 gate with a running decision", "warning")]
+    assert record.state is LaunchRecordState.RESOLVED
+    assert latest_live_launch_record(app) is record
+
+
+class _LastLaunchSetApp(KillAndEditLastLaunchMixin):
+    def __init__(self, agents: list[_FakeAgent]) -> None:
+        self._agents_with_children = list(agents)
+        self.notifications: list[tuple[str, str | None]] = []
+        self.modal_agents: list[_FakeAgent] = []
+        self.confirm: Callable[..., None] | None = None
+        self.kill_calls: list[tuple[list[_FakeAgent], list[_FakeAgent]]] = []
+        self.bulk_edit_calls: list[list[str]] = []
+
+    def notify(self, message: str, *, severity: str | None = None) -> None:
+        self.notifications.append((message, severity))
+
+    def _present_bulk_kill_modal(self, agents, *, on_confirm, on_cancel=None) -> None:
+        self.modal_agents = list(agents)
+        self.confirm = on_confirm
+
+    def _do_bulk_kill_agents(
+        self,
+        killable,
+        dismissable=None,
+        proc_stops=None,
+        gate_cancels=None,
+        *,
+        on_settled=None,
+    ) -> bool:
+        self.kill_calls.append((list(killable), list(dismissable or ())))
+        if on_settled is not None:
+            on_settled()
+        return True
+
+    def _edit_and_relaunch_agents_bulk(
+        self, prompts, _project_file, _cl_name, _is_project_agent, **_kwargs
+    ) -> None:
+        self.bulk_edit_calls.append(list(prompts))
+
+
+def _last_launch_set_pair() -> tuple[_FakeAgent, _FakeAgent]:
+    worker = _FakeAgent(
+        "worker",
+        raw_prompt="Work worker",
+        status="RUNNING",
+        pid=111,
+        cl_name="worker",
+    )
+    gate = _FakeAgent(
+        "gate",
+        raw_prompt=None,
+        status="WAITING",
+        pid=222,
+        cl_name="gate",
+        is_gate=True,
+        gate_state="pending",
+    )
+    return worker, gate
+
+
+def test_last_launch_set_skips_gate_that_became_live_before_prompt_validation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker, gate = _last_launch_set_pair()
+    app = _LastLaunchSetApp([worker, gate])
+
+    def resolve_then_mark_live(owner, resolver, on_complete, **_kwargs) -> None:
+        resolved = resolver()
+        gate.gate_state = "settling"
+        on_complete(resolved)
+
+    monkeypatch.setattr(
+        "sase.ace.tui.actions.agent_workflow._kill_last_launch."
+        "schedule_relaunch_prompt_resolution",
+        resolve_then_mark_live,
+    )
+
+    app._kill_and_edit_last_launch_set([worker, gate])
+
+    assert [agent.identity for agent in app.modal_agents] == [
+        worker.identity,
+        gate.identity,
+    ]
+    assert app.notifications == [("Skipping 1 gate with a running decision", "warning")]
+    assert app.confirm is not None
+    app.confirm([], [])
+    assert app.kill_calls == [([worker], [])]
+    assert app.bulk_edit_calls == [["Work worker"]]
+
+
+def test_last_launch_set_rechecks_gate_before_kill_and_keeps_prompt_pairing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker, gate = _last_launch_set_pair()
+    gate.raw_prompt = "Gate prompt"
+    app = _LastLaunchSetApp([worker, gate])
+    monkeypatch.setattr(
+        "sase.ace.tui.actions.agent_workflow._kill_last_launch."
+        "schedule_relaunch_prompt_resolution",
+        lambda owner, resolver, on_complete, **_kwargs: on_complete(resolver()),
+    )
+
+    app._kill_and_edit_last_launch_set([worker, gate])
+    gate.gate_state = "settling"
+    assert app.confirm is not None
+    app.confirm([], [])
+
+    assert app.kill_calls == [([worker], [])]
+    assert app.bulk_edit_calls == [["Work worker"]]
+    assert app.notifications[-1] == (
+        "Skipping 1 gate with a running decision",
+        "warning",
+    )
+
+
 def test_unresolved_newest_target_stays_pinned(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -121,6 +121,19 @@ class KillAndEditLastLaunchMixin:
                 )
                 return
             matched = list(resolved.agents)
+            from ..agents._marking_kill import (
+                live_decision_gate_skip_line,
+                partition_live_decision_gates,
+            )
+
+            matched, live_gates = partition_live_decision_gates(matched)
+            if live_gates:
+                self.notify(  # type: ignore[attr-defined]
+                    live_decision_gate_skip_line(len(live_gates)),
+                    severity="warning",
+                )
+            if not matched and live_gates:
+                return
             if not matched:
                 if resolved.handled_count:
                     consume_launch_record(record)
@@ -156,6 +169,7 @@ class KillAndEditLastLaunchMixin:
             else:
                 self._kill_and_edit_last_launch_set(
                     matched,
+                    skipped_gates=live_gates,
                     on_initiated=finish,
                     relaunch_operation=operation,
                 )
@@ -318,6 +332,7 @@ class KillAndEditLastLaunchMixin:
         self,
         agents: list[Agent],
         *,
+        skipped_gates: Sequence[Agent] = (),
         on_initiated: Callable[[bool], None] | None = None,
         relaunch_operation: RelaunchOperation | None = None,
     ) -> None:
@@ -355,17 +370,37 @@ class KillAndEditLastLaunchMixin:
             ]
 
         def on_prompts_resolved(resolved: list[str | None]) -> None:
-            current_agents = [
+            current_candidates = [
                 resolve_agent_identity(self, identity) for identity in identities
             ]
-            if any(agent is None for agent in current_agents):
+            if any(agent is None for agent in current_candidates):
                 self.notify(  # type: ignore[attr-defined]
                     "A launched agent is no longer available; nothing killed",
                     severity="warning",
                 )
                 finish(False)
                 return
-            missing = sum(prompt is None for prompt in resolved)
+            resolved_agents = [
+                agent for agent in current_candidates if agent is not None
+            ]
+            from ..agents._marking_kill import (
+                filter_live_decision_gate_pairs,
+                live_decision_gate_skip_line,
+            )
+
+            present_agents, resolved_values, became_live = (
+                filter_live_decision_gate_pairs(resolved_agents, resolved)
+            )
+            if became_live:
+                self.notify(  # type: ignore[attr-defined]
+                    live_decision_gate_skip_line(len(became_live)),
+                    severity="warning",
+                )
+            if not present_agents:
+                finish(False)
+                return
+            identities_now = tuple(agent.identity for agent in present_agents)
+            missing = sum(prompt is None for prompt in resolved_values)
             if missing:
                 suffix = "s" if missing != 1 else ""
                 self.notify(  # type: ignore[attr-defined]
@@ -376,9 +411,7 @@ class KillAndEditLastLaunchMixin:
                 finish(False)
                 return
 
-            prompts = [prompt for prompt in resolved if prompt is not None]
-            present_agents = [agent for agent in current_agents if agent is not None]
-            first = present_agents[0]
+            prompts = [prompt for prompt in resolved_values if prompt is not None]
 
             def on_confirm(
                 _killable: list[Agent],
@@ -386,28 +419,50 @@ class KillAndEditLastLaunchMixin:
                 _proc_stops: list[Agent] | None = None,
                 _gate_cancels: list[Agent] | None = None,
             ) -> None:
-                confirmed_agents = [
-                    resolve_agent_identity(self, identity) for identity in identities
+                confirmed_candidates = [
+                    resolve_agent_identity(self, identity)
+                    for identity in identities_now
                 ]
-                if any(agent is None for agent in confirmed_agents):
+                if any(agent is None for agent in confirmed_candidates):
                     self.notify(  # type: ignore[attr-defined]
                         "A launched agent is no longer available; nothing killed",
                         severity="warning",
                     )
                     finish(False)
                     return
+                present_confirmed = [
+                    agent for agent in confirmed_candidates if agent is not None
+                ]
                 from ..agents._core import DISMISSABLE_STATUSES
                 from ..agents._marking_kill import (
-                    gate_decision_is_live,
+                    filter_live_decision_gate_pairs,
                     gate_is_waiting,
+                    live_decision_gate_skip_line,
                 )
                 from sase.procs import ACTIVE_PROC_STATUSES
 
-                exact_agents = [
-                    agent
-                    for agent in confirmed_agents
-                    if agent is not None and not gate_decision_is_live(agent)
+                exact_agents, confirmed_prompts, newly_live = (
+                    filter_live_decision_gate_pairs(present_confirmed, prompts)
+                )
+                if newly_live:
+                    self.notify(  # type: ignore[attr-defined]
+                        live_decision_gate_skip_line(len(newly_live)),
+                        severity="warning",
+                    )
+                if not exact_agents:
+                    finish(False)
+                    return
+                exact_prompts = [
+                    prompt for prompt in confirmed_prompts if isinstance(prompt, str)
                 ]
+                if len(exact_prompts) != len(exact_agents):
+                    self.notify(  # type: ignore[attr-defined]
+                        "A launched agent is missing a prompt; nothing killed",
+                        severity="warning",
+                    )
+                    finish(False)
+                    return
+                exact_first = exact_agents[0]
                 proc_stops = [
                     agent
                     for agent in exact_agents
@@ -439,10 +494,10 @@ class KillAndEditLastLaunchMixin:
 
                 def mount_prompt_stack() -> None:
                     self._edit_and_relaunch_agents_bulk(  # type: ignore[attr-defined]
-                        prompts,
-                        first.project_file,
-                        first.cl_name,
-                        first.is_project_agent,
+                        exact_prompts,
+                        exact_first.project_file,
+                        exact_first.cl_name,
+                        exact_first.is_project_agent,
                         relaunch_operation=relaunch_operation,
                     )
 
@@ -479,7 +534,7 @@ class KillAndEditLastLaunchMixin:
                 mount_prompt_stack()
 
             self._present_bulk_kill_modal(  # type: ignore[attr-defined]
-                present_agents,
+                [*present_agents, *skipped_gates, *became_live],
                 on_confirm=on_confirm,
                 on_cancel=lambda: finish(False),
             )

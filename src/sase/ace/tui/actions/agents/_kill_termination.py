@@ -21,6 +21,8 @@ from sase.agent.user_kill import (
     ensure_user_kill_intent,
     live_verified_agent_pid,
 )
+from sase.agent._user_kill_tree import gate_protected_result
+from sase.agent.gate_kill_guard import load_gate_kill_guard
 from sase.core.agent_cleanup_wire import DISMISSABLE_STATUSES
 
 from ._dismiss_cleanup import agent_wire_identity, wire_identity_key
@@ -54,6 +56,8 @@ def _terminate_one(agent: Agent) -> AgentTerminationResult:
     pid = agent.pid
     assert pid is not None
     artifacts_dir = agent.artifacts_dir or agent.get_artifacts_dir()
+    if load_gate_kill_guard(None, artifacts_dir=artifacts_dir).protects(pid):
+        return gate_protected_result(pid, marker_path=None)
     marker = ensure_user_kill_intent(
         artifacts_dir, pid=pid, source=_CLEANUP_SOURCE, reason=agent.display_name
     )
@@ -86,7 +90,7 @@ def terminate_agents(agents: Iterable[Agent]) -> list[Survivor]:
     return [
         Survivor(agent, result)
         for agent, result in zip(ordered, results, strict=True)
-        if not result.success
+        if not result.success or result.status == "gate_protected"
     ]
 
 
@@ -175,6 +179,7 @@ def withhold_agent_side_effects(
 
 def survivors_error(survivors: Sequence[Survivor]) -> AgentSurvivorsError:
     """Build the transaction failure naming every survivor pid."""
+    survivors = [s for s in survivors if s.result.status != "gate_protected"]
     pids = sorted(
         {pid for survivor in survivors for pid in survivor.result.survivors}
         | {
