@@ -25,7 +25,7 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from sase.env_contracts import SASE_LAUNCH_SCRATCH_KEY_ENV
+from sase.env_contracts import SASE_GATE_RUN_ID_ENV, SASE_LAUNCH_SCRATCH_KEY_ENV
 
 PROC_ROOT = Path("/proc")
 
@@ -117,19 +117,58 @@ def process_is_running(pid: int) -> bool:
     return True
 
 
-def _environ_has_launch_key(pid: int, scratch_key: str) -> bool:
-    """Whether *pid* was launched with ``SASE_LAUNCH_SCRATCH_KEY=<scratch_key>``.
+@dataclass(frozen=True)
+class _ProcessEnvironFacts:
+    """The SASE ownership variables one process was started with."""
 
-    ``/proc/<pid>/environ`` is the environment the process started with, which
-    is exactly what descendants inherit. Unreadable environments (another
-    user's process, a process that just exited) never match.
+    launch_scratch_key: str | None = None
+    gate_run_id: str | None = None
+
+
+_NO_ENVIRON_FACTS = _ProcessEnvironFacts()
+_LAUNCH_KEY_PREFIX = f"{SASE_LAUNCH_SCRATCH_KEY_ENV}=".encode()
+_GATE_RUN_PREFIX = f"{SASE_GATE_RUN_ID_ENV}=".encode()
+
+
+class ProcessEnvironCache:
+    """Read each process's ``/proc/<pid>/environ`` at most once.
+
+    ``/proc/<pid>/environ`` is the environment the process started with,
+    which is exactly what descendants inherit. Unreadable environments
+    (another user's process, a process that just exited) carry no facts.
     """
+
+    def __init__(self) -> None:
+        self._facts: dict[int, _ProcessEnvironFacts] = {}
+
+    def facts(self, pid: int) -> _ProcessEnvironFacts:
+        cached = self._facts.get(pid)
+        if cached is None:
+            cached = _read_environ_facts(pid)
+            self._facts[pid] = cached
+        return cached
+
+
+def _read_environ_facts(pid: int) -> _ProcessEnvironFacts:
     try:
         data = (PROC_ROOT / str(pid) / "environ").read_bytes()
     except OSError:
-        return False
-    needle = f"{SASE_LAUNCH_SCRATCH_KEY_ENV}={scratch_key}".encode()
-    return needle in data.split(b"\0")
+        return _NO_ENVIRON_FACTS
+    launch_key: str | None = None
+    gate_run_id: str | None = None
+    for entry in data.split(b"\0"):
+        if entry.startswith(_LAUNCH_KEY_PREFIX):
+            launch_key = _decoded_value(entry, _LAUNCH_KEY_PREFIX)
+        elif entry.startswith(_GATE_RUN_PREFIX):
+            gate_run_id = _decoded_value(entry, _GATE_RUN_PREFIX)
+    if launch_key is None and gate_run_id is None:
+        return _NO_ENVIRON_FACTS
+    return _ProcessEnvironFacts(launch_scratch_key=launch_key, gate_run_id=gate_run_id)
+
+
+def _decoded_value(entry: bytes, prefix: bytes) -> str | None:
+    value = entry[len(prefix) :].decode("utf-8", errors="replace")
+    return value or None
 
 
 def shielded_pids(
@@ -183,6 +222,50 @@ def descendants_of(
     return found
 
 
+def children_file_descendants(pid: int) -> list[int] | None:
+    """Return *pid*'s ``ppid`` descendants without scanning every process.
+
+    Walks ``/proc/<pid>/task/<tid>/children``, which costs time proportional
+    to the tree instead of the host. Returns ``None`` when the root's children
+    cannot be read (no ``/proc``, a kernel without ``CONFIG_PROC_CHILDREN``,
+    or a root that is gone), so callers fall back to :func:`read_process_table`.
+    """
+    root_children = _read_children(pid)
+    if root_children is None:
+        return None
+    found: list[int] = []
+    seen = {pid}
+    queue = deque(root_children)
+    while queue:
+        child = queue.popleft()
+        if child in seen:
+            continue
+        seen.add(child)
+        found.append(child)
+        queue.extend(_read_children(child) or ())
+    return found
+
+
+def _read_children(pid: int) -> list[int] | None:
+    task_dir = PROC_ROOT / str(pid) / "task"
+    try:
+        tids = os.listdir(task_dir)
+    except OSError:
+        return None
+    children: list[int] = []
+    for tid in tids:
+        try:
+            text = (task_dir / tid / "children").read_text(encoding="ascii")
+        except FileNotFoundError:
+            if (task_dir / tid).exists():
+                return None  # the kernel has no children files
+            continue  # the thread exited
+        except OSError:
+            continue
+        children.extend(int(part) for part in text.split() if part.isdigit())
+    return children
+
+
 def discover_strong_members(
     root_pid: int,
     table: Mapping[int, ProcessRow],
@@ -190,6 +273,7 @@ def discover_strong_members(
     scratch_key: str | None,
     trust_root_pid: bool,
     shielded: Collection[int],
+    environ: ProcessEnvironCache | None = None,
 ) -> dict[int, str]:
     """Map pid -> reason for processes in the agent's group, session, or scratch.
 
@@ -198,6 +282,7 @@ def discover_strong_members(
     in which case the recycled process and its group say nothing about the
     agent and only the launch scratch key can identify its processes.
     """
+    environ = environ or ProcessEnvironCache()
     found: dict[int, str] = {}
     for row in table.values():
         pid = row.pid
@@ -213,7 +298,7 @@ def discover_strong_members(
             if row.sid == root_pid:
                 found[pid] = REASON_SESSION
                 continue
-        if scratch_key and _environ_has_launch_key(pid, scratch_key):
+        if scratch_key and environ.facts(pid).launch_scratch_key == scratch_key:
             found[pid] = REASON_SCRATCH_KEY
     return found
 
@@ -245,6 +330,8 @@ def discover_weak_members(
 
 
 __all__ = [
+    "ProcessEnvironCache",
+    "children_file_descendants",
     "ProcessRow",
     "REASON_DESCENDANT",
     "REASON_GROUP",

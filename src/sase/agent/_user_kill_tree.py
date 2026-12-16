@@ -26,6 +26,13 @@ from sase.agent._user_kill_types import (
     SleepFn,
     TimeFn,
 )
+from sase.agent.gate_kill_guard import (
+    GATE_PROTECTED_STATUS,
+    GateHoldersFn,
+    GateKillGuard,
+    gate_member_gate_id,
+    load_gate_kill_guard,
+)
 from sase.agent.process_registry import (
     ProcessRegistry,
     RegisteredSupervisor,
@@ -35,6 +42,7 @@ from sase.agent.process_tree import (
     REASON_DESCENDANT,
     REASON_GROUP,
     REASON_RUNNER,
+    ProcessEnvironCache,
     ProcessRow,
     discover_strong_members,
     discover_weak_members,
@@ -74,8 +82,10 @@ class _TreeTermination:
         monotonic_fn: TimeFn,
         poll_interval: float,
         registry_fn: RegistryFn,
+        gate_holders_fn: GateHoldersFn | None = None,
     ) -> None:
         self.pid = pid
+        self.artifacts_dir = artifacts_dir
         self.scratch_key = scratch_key
         self.protected_pids = frozenset(protected_pids)
         self._killpg = killpg
@@ -91,7 +101,40 @@ class _TreeTermination:
         self.supervisors: dict[int, RegisteredSupervisor] = {}
         self._stopped_supervisors: set[str] = set()
         self._group_shielded = False
+        self._gate_holders_fn = gate_holders_fn
+        self._gate_guard: GateKillGuard | None = None
+        self._gate_shielded_pids: frozenset[int] = frozenset()
         self.root_state = self._classify_root(artifacts_dir)
+
+    def gate_guard(
+        self,
+        table: dict[int, ProcessRow] | None,
+        environ: ProcessEnvironCache | None = None,
+    ) -> GateKillGuard:
+        """Gate ownership against *table*; holders and target are read once."""
+        previous = self._gate_guard
+        if previous is None:
+            guard = load_gate_kill_guard(
+                table,
+                artifacts_dir=self.artifacts_dir,
+                holders_fn=self._gate_holders_fn,
+                environ=environ,
+            )
+        else:
+            guard = GateKillGuard(
+                table,
+                holders=previous.holders,
+                target_gate_id=previous.target_gate_id,
+                environ=environ,
+            )
+        self._gate_guard = guard
+        return guard
+
+    def root_is_gate_protected(self) -> bool:
+        """Whether the root pid belongs to a gate this kill does not target."""
+        if self.root_state != "live":
+            return False
+        return self.gate_guard(None).protects(self.pid)
 
     def _classify_root(self, artifacts_dir: str | Path | None) -> str:
         """``live``, ``gone`` (no such process), or ``recycled`` (pid reused)."""
@@ -127,7 +170,11 @@ class _TreeTermination:
             found = {self.pid: REASON_RUNNER} if self.root_state == "live" else {}
             discovered = found
         else:
-            shielded = shielded_pids(table, extra=self.protected_pids)
+            environ = ProcessEnvironCache()
+            shielded = shielded_pids(
+                table,
+                extra=self.protected_pids | self._gate_shielded(table, environ),
+            )
             self._group_shielded = any(
                 row.pgid == self.pid for pid, row in table.items() if pid in shielded
             )
@@ -138,6 +185,7 @@ class _TreeTermination:
                     scratch_key=self.scratch_key,
                     trust_root_pid=self._trust_root_pid,
                     shielded=shielded,
+                    environ=environ,
                 )
             )
             discovered.update(self._weak_members(table, discovered, shielded))
@@ -151,6 +199,22 @@ class _TreeTermination:
                 new_targets.append(target)
         self._bind_supervisors(new_targets, table)
         return new_targets
+
+    def _gate_shielded(
+        self, table: dict[int, ProcessRow], environ: ProcessEnvironCache
+    ) -> frozenset[int]:
+        """Gate-owned pids this kill must never signal.
+
+        A kill that targets a gate member also leaves alone every separately
+        launched agent below the decision run: a follow-up agent is stopped
+        only by selecting its own row.
+        """
+        guard = self.gate_guard(table, environ)
+        protected = guard.protected_pids()
+        if guard.target_gate_id is not None:
+            protected |= guard.separate_launches_below(self.pid)
+        self._gate_shielded_pids = protected - {self.pid}
+        return self._gate_shielded_pids
 
     def _weak_members(
         self,
@@ -204,7 +268,14 @@ class _TreeTermination:
                 owned_ids.add(row.pgid)
             for supervisor in registry.supervisors:
                 if owned_ids & supervisor.pids:
-                    self.supervisors[target.pid] = supervisor
+                    if supervisor.pids & self._gate_shielded_pids:
+                        # A supervisor fronting a gate's decision run (one
+                        # started before decision runs were marked) would
+                        # stop the decision through its canonical stop or
+                        # its own SIGTERM handling: leave it alone.
+                        del self.targets[target.pid]
+                    else:
+                        self.supervisors[target.pid] = supervisor
                     break
 
     def alive(self, target: _Target) -> bool:
@@ -373,6 +444,7 @@ def terminate_agent_processes(
     sleep_fn: SleepFn = time.sleep,
     monotonic_fn: TimeFn = time.monotonic,
     registry_fn: RegistryFn | None = None,
+    gate_holders_fn: GateHoldersFn | None = None,
 ) -> AgentTerminationResult:
     """Terminate an agent's whole process set and verify that it is dead.
 
@@ -390,12 +462,16 @@ def terminate_agent_processes(
     one. A runner pid that is not a group leader is signalled directly with its
     tree; it is never reported ``already_stopped`` because ``killpg`` found no
     such group.
+
+    Gate-owned processes (:mod:`sase.agent.gate_kill_guard`) are never
+    signalled unless *artifacts_dir* is their gate's member. A gate-owned root
+    pid signals nothing and returns status ``gate_protected``.
     """
     marker_str = _default_marker_path(artifacts_dir, marker_path)
     termination = _TreeTermination(
         pid,
         artifacts_dir=artifacts_dir,
-        scratch_key=scratch_key or read_recorded_scratch_key(artifacts_dir),
+        scratch_key=scratch_key or _recorded_scratch_key(artifacts_dir),
         protected_pids=protected_pids,
         killpg=killpg,
         kill=kill,
@@ -403,7 +479,12 @@ def terminate_agent_processes(
         monotonic_fn=monotonic_fn,
         poll_interval=poll_interval,
         registry_fn=registry_fn or read_process_registry,
+        gate_holders_fn=gate_holders_fn,
     )
+    if termination.root_is_gate_protected():
+        result = gate_protected_result(pid, marker_path=marker_str)
+        record_user_kill_result(marker_str, result)
+        return result
     termination.discover()
     result = _run_termination(
         termination,
@@ -413,6 +494,31 @@ def terminate_agent_processes(
     )
     record_user_kill_result(marker_str, result)
     return result
+
+
+def gate_protected_result(
+    pid: int, *, marker_path: str | None
+) -> AgentTerminationResult:
+    """The skip result for a kill whose root pid belongs to another gate."""
+    return AgentTerminationResult(
+        True,
+        GATE_PROTECTED_STATUS,
+        pid,
+        pid,
+        marker_path=marker_path,
+        error=f"PID {pid} belongs to a running gate decision; stop it from its gate",
+    )
+
+
+def _recorded_scratch_key(artifacts_dir: str | Path | None) -> str | None:
+    """The target's recorded launch scratch key; a gate member has none.
+
+    A gate member created before gates stopped inheriting the key still
+    records its creator's, which would sweep the creator's processes.
+    """
+    if gate_member_gate_id(artifacts_dir) is not None:
+        return None
+    return read_recorded_scratch_key(artifacts_dir)
 
 
 def _run_termination(
@@ -483,5 +589,6 @@ def _run_termination(
 
 
 __all__ = [
+    "gate_protected_result",
     "terminate_agent_processes",
 ]

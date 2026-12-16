@@ -46,6 +46,13 @@ class AgentKillProcessMixin:
             background=False,
             killpg=killing_compat.os.killpg,
         )
+        if result.status == "gate_protected":
+            # Nothing was signalled on purpose: report a skip, not a failure.
+            self.notify(  # type: ignore[attr-defined]
+                f"Skipped PID {pid}: it belongs to a running gate decision",
+                severity="warning",
+            )
+            return True
         if result.success:
             return True
         if result.status == "permission_denied":

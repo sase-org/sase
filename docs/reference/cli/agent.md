@@ -684,6 +684,8 @@ Options:
 usage: sase agent kill [-h] -n NAME
 ```
 
+SIGTERM the named agent and verify that its whole process set is dead. Processes a gate turn owns (its decision run, the option command it runs, and a follow-up still parented to it) are never signalled unless NAME is that gate member (<session>--gate). Killing a gate member cancels a pending gate without signalling anything, and stops only the decision run of a live one. A kill whose process belongs to a running gate decision signals nothing and is reported as a skip (exit 0). Exit 2 means the kill failed.
+
 Options:
 
 | Option                   | Description                          | Default |

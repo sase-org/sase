@@ -106,6 +106,12 @@ def kill_located_agent(
     lookup: SIGTERM plus verified death when a pid is live, otherwise stale
     waiting/running marker cleanup. ``reason`` is recorded on the user-kill
     intent when a live process is signalled.
+
+    A gate-turn member never resolves to its ``ace-gate`` claim's pid (the
+    creator's while the gate is pending): a pending gate is cancelled through
+    its own cancel path, and a live decision is stopped through the gate's
+    recorded decision run. A kill whose pid turns out to belong to another
+    gate's decision signals nothing and reports ``gate_protected``.
     """
     name = agent.name
     stopped_monitors, monitor_error = _stop_live_monitors_for_named_agent(name, agent)
@@ -133,8 +139,17 @@ def kill_located_agent(
     # Find PID
     pid: int | None = None
     cl_name: str | None = None
+    gate_meta = _gate_member_meta(artifacts_path)
 
-    if is_home:
+    if gate_meta is not None:
+        gate_target = _gate_member_kill_target(
+            name, agent, gate_meta, project_name, timestamp
+        )
+        if isinstance(gate_target, _KillResult):
+            return gate_target
+        pid = gate_target
+        cl_name = _read_cl_name_from_artifacts(artifacts_path)
+    elif is_home:
         # Home mode: read PID from running.json
         pid = _read_pid_from_running_marker(artifacts_path)
         cl_name = _read_cl_name_from_meta(artifacts_path)
@@ -197,6 +212,19 @@ def kill_located_agent(
             source=source,
             wait=True,
         )
+    if kill_result.status == "gate_protected":
+        # Nothing was signalled: keep every claim, marker, and notification.
+        return _KillResult(
+            False,
+            f"Skipped agent '{name}': PID {pid} belongs to a running gate "
+            "decision; stop it from its gate row",
+            reason="gate_protected",
+            status="gate_protected",
+            pid=pid,
+            artifacts_dir=agent.artifacts_dir,
+            project=project_name,
+            timestamp=timestamp,
+        )
     if not kill_result.success and kill_result.status == "permission_denied":
         return _KillResult(
             False,
@@ -257,6 +285,106 @@ def kill_located_agent(
         artifacts_dir=agent.artifacts_dir,
         project=project_name,
         timestamp=timestamp,
+    )
+
+
+GATE_KILL_CANCEL_REASON = "cancelled via sase agent kill"
+
+
+def _gate_member_meta(artifacts_path: Path) -> dict[str, object] | None:
+    """Return the meta of a gate-turn member, or ``None`` for any other agent."""
+    meta = _read_agent_meta(artifacts_path)
+    if meta is None or agent_session_role_value(meta) != "gate":
+        return None
+    gate_id = meta.get("gate_id")
+    return meta if isinstance(gate_id, str) and gate_id else None
+
+
+def _gate_member_kill_target(
+    name: str,
+    agent: NamedAgent,
+    meta: dict[str, object],
+    project_name: str,
+    timestamp: str,
+) -> int | _KillResult:
+    """Return the decision-run pid to stop, or the finished gate outcome.
+
+    Only a process the gate owns may be signalled: its own decision run
+    (started with the gate-run marker) or, for a decision running inside a
+    shared process such as ACE, the live option command. Anything else goes
+    through the gate's cancel path, which never signals a process.
+    """
+    from sase.agent.gate_kill_guard import (
+        environ_gate_run_id,
+        live_gate_decision_pid,
+    )
+
+    gate_id = str(meta["gate_id"])
+    decision_pid = live_gate_decision_pid(meta)
+    if decision_pid is not None and environ_gate_run_id(decision_pid) == gate_id:
+        return decision_pid
+    if meta.get("gate_state") == "settling":
+        command_pid = _live_gate_command_pid(meta)
+        if command_pid is not None and environ_gate_run_id(command_pid) == gate_id:
+            return command_pid
+    return _cancel_gate_member(name, agent, project_name, timestamp)
+
+
+def _live_gate_command_pid(meta: dict[str, object]) -> int | None:
+    from sase.core.process_identity import process_identity_token
+
+    pid = _valid_pid(meta.get("pid"))
+    recorded = meta.get("process_identity")
+    if pid is None or not isinstance(recorded, str) or ":" not in recorded:
+        return None
+    return pid if process_identity_token(pid) == recorded else None
+
+
+def _cancel_gate_member(
+    name: str, agent: NamedAgent, project_name: str, timestamp: str
+) -> _KillResult:
+    """Cancel a gate with no live decision; nothing is signalled."""
+    from sase.gate_turn.cancel import cancel_gate_turn
+    from sase.gate_turn.store import read_gate_turn_marker
+
+    def outcome(
+        success: bool, message: str, status: str, *, changed: bool = False
+    ) -> _KillResult:
+        return _KillResult(
+            success,
+            message,
+            reason=None if success else status,
+            status=status,
+            changed=changed,
+            artifacts_dir=agent.artifacts_dir,
+            project=project_name,
+            timestamp=timestamp,
+        )
+
+    record = read_gate_turn_marker(project_name, agent.artifacts_dir)
+    if record is None:
+        return outcome(False, f"Could not read gate turn '{name}'", "gate_unreadable")
+    if record.is_terminal:
+        return outcome(
+            False, f"Gate '{name}' already {record.gate_state}", "already_completed"
+        )
+    try:
+        result = cancel_gate_turn(record, reason=GATE_KILL_CANCEL_REASON)
+    except Exception as exc:
+        return outcome(
+            False, f"Could not cancel gate '{name}': {exc}", "gate_cancel_failed"
+        )
+    if not result.is_terminal:
+        return outcome(
+            False,
+            f"Gate '{name}' is executing an accepted decision; it was not cancelled",
+            "gate_settling",
+        )
+    return outcome(
+        True,
+        f"Cancelled gate '{name}' ({result.gate_state}); no process was signalled",
+        "gate_cancelled",
+        changed=True,
     )
 
 

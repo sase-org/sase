@@ -227,7 +227,17 @@ def target_identity_is_verified(
 ) -> bool:
     if pid_is_thread(pid):
         return False
-    return process_identity_matches(pid, _read_recorded_process_identity(artifacts_dir))
+    if process_identity_matches(pid, _read_recorded_process_identity(artifacts_dir)):
+        return True
+    # A gate member's ``process_identity`` follows its running option command;
+    # its decision run is recorded separately and is just as much the gate's.
+    decision = _read_agent_meta_field(artifacts_dir, "gate_decision_identity")
+    return (
+        _read_agent_meta_field(artifacts_dir, "gate_decision_pid") == pid
+        and isinstance(decision, str)
+        and ":" in decision
+        and process_identity_token(pid) == decision
+    )
 
 
 def live_verified_agent_pid(pid: int, *, artifacts_dir: str | Path | None) -> bool:

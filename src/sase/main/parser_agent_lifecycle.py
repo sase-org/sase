@@ -266,6 +266,16 @@ def register_agent_kill_parser(agents_sub: argparse._SubParsersAction) -> None:
     kill_parser = agents_sub.add_parser(
         "kill",
         help="SIGTERM a running agent by name",
+        description=(
+            "SIGTERM the named agent and verify that its whole process set is "
+            "dead. Processes a gate turn owns (its decision run, the option "
+            "command it runs, and a follow-up still parented to it) are never "
+            "signalled unless NAME is that gate member (<session>--gate). "
+            "Killing a gate member cancels a pending gate without signalling "
+            "anything, and stops only the decision run of a live one. A kill "
+            "whose process belongs to a running gate decision signals nothing "
+            "and is reported as a skip (exit 0). Exit 2 means the kill failed."
+        ),
     )
     kill_parser.add_argument(
         "-n",

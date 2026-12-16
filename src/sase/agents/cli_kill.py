@@ -38,7 +38,8 @@ def handle_agents_kill(args: argparse.Namespace) -> None:
         sys.exit(2)
     result = kill_named_agent(name)
 
-    if result.success:
+    if result.success or result.status == "gate_protected":
+        # A gate-owned process is skipped on purpose, not a failed kill.
         print(result.message)
         sys.exit(0)
 

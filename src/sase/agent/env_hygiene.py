@@ -49,11 +49,31 @@ def scrub_executor_ownership_env(env: MutableMapping[str, str]) -> None:
     """Remove ambient executor-ownership variables from *env*.
 
     An agent is a new ownership root: nothing its shell runs was captured
-    by an ancestor monitor, proc, or tool run. Drops ``SASE_TOOL_*``,
-    ``SASE_MONITOR_*``, and ``SASE_PROC_*``. Kept separate from
-    :func:`scrub_agent_identity_env`, which also runs inside monitor and
-    proc supervisors where those owner variables are set on purpose.
+    by an ancestor monitor, proc, tool run, or gate decision run. Drops
+    ``SASE_TOOL_*``, ``SASE_MONITOR_*``, ``SASE_PROC_*``, and the gate-run
+    marker, so a follow-up agent a gate launches is never itself gate-owned.
+    Kept separate from :func:`scrub_agent_identity_env`, which also runs
+    inside monitor and proc supervisors where those owner variables are set
+    on purpose.
     """
+    from sase.env_contracts import SASE_GATE_RUN_ID_ENV
+
     for key in list(env):
         if key.startswith(("SASE_TOOL_", "SASE_MONITOR_", "SASE_PROC_")):
             env.pop(key, None)
+    env.pop(SASE_GATE_RUN_ID_ENV, None)
+
+
+def mark_gate_run_env(env: MutableMapping[str, str], gate_id: str) -> None:
+    """Mark *env* as owned by *gate_id*'s decision run.
+
+    The marker makes the process (and everything that inherits its
+    environment) immune to kills that do not target that gate. The launch
+    scratch key is dropped at the same time: a decision run must never carry
+    the identity of the agent that created the gate or answered it, or that
+    agent's kill would sweep it.
+    """
+    from sase.env_contracts import SASE_GATE_RUN_ID_ENV, SASE_LAUNCH_SCRATCH_KEY_ENV
+
+    env[SASE_GATE_RUN_ID_ENV] = gate_id
+    env.pop(SASE_LAUNCH_SCRATCH_KEY_ENV, None)

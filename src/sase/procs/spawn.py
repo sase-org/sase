@@ -13,14 +13,21 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
-from sase.agent.env_hygiene import scrub_agent_identity_env, scrub_chop_context_env
+from sase.agent.env_hygiene import (
+    mark_gate_run_env,
+    scrub_agent_identity_env,
+    scrub_chop_context_env,
+)
+from sase.env_contracts import SASE_GATE_RUN_ID_ENV
 from sase.detach_scope import detach_scope
 
 from .identity import supervisor_is_alive
 from .runtime import (
     proc_go_path,
+    proc_request_sidecar_path,
     proc_runtime_dir,
     proc_started_path,
+    read_json_object,
     start_ack_timeout_seconds,
     write_json_atomic,
 )
@@ -47,7 +54,7 @@ class DetachedSupervisor:
 
 def spawn_detached_supervisor(proc_id: str) -> DetachedSupervisor:
     """Start the bootstrap and return the reparented supervisor grandchild."""
-    env = _supervisor_env()
+    env = _supervisor_env(proc_id)
     supervisor_log = _open_supervisor_log(proc_id)
     stdout: int | BinaryIO = supervisor_log or subprocess.DEVNULL
     try:
@@ -104,12 +111,28 @@ def write_launch_barrier(proc_id: str, *, request_fingerprint: str) -> None:
     )
 
 
-def _supervisor_env() -> dict[str, str]:
+def _supervisor_env(proc_id: str | None = None) -> dict[str, str]:
     env = os.environ.copy()
     scrub_agent_identity_env(env)
     scrub_chop_context_env(env)
     env.pop("SASE_ARTIFACTS_DIR", None)
+    gate_run_id = _requested_gate_run_id(proc_id) if proc_id else None
+    if gate_run_id:
+        # A gate decision-run proc is gate-owned end to end: its supervisor
+        # must not carry the submitter's launch scratch key either, or the
+        # submitter's kill would stop the decision through the proc store.
+        mark_gate_run_env(env, gate_run_id)
     return env
+
+
+def _requested_gate_run_id(proc_id: str) -> str | None:
+    """Return the gate-run marker the proc's request overlay asks for."""
+    request = read_json_object(proc_request_sidecar_path(proc_id))
+    overlay = request.get("env")
+    if not isinstance(overlay, dict):
+        return None
+    value = overlay.get(SASE_GATE_RUN_ID_ENV)
+    return value if isinstance(value, str) and value else None
 
 
 def _spawn_bootstrap(

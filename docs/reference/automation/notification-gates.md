@@ -444,6 +444,10 @@ already submitted or submission fails, reclaim sends one notification with the r
 command. An agent that creates a gate turn must end its turn rather than call
 `sase gate wait`; direct waiting remains available to non-agent scripts.
 
+Killing any other row never signals a gate's decision run, its option commands, or a
+follow-up still parented to it. Only `sase agent kill -n <session>--gate` stops a
+running decision.
+
 ### Gate inputs
 
 An option's command reads its input as **stdin JSON**, never as command arguments —

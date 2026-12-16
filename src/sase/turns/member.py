@@ -67,6 +67,11 @@ def create_agent_session_turn_member(
     for key in inherited_metadata_fields:
         if _has_metadata_value(base_meta.get(key)):
             meta[key] = base_meta[key]
+    if agent_session_role == "gate":
+        # A gate has no process of its own. Carrying the creator's launch
+        # scratch key would make any termination rooted at the gate sweep
+        # every process the creator launched.
+        meta.pop(_LAUNCH_SCRATCH_KEY_META_FIELD, None)
     if metadata:
         meta.update(metadata)
 
@@ -76,6 +81,9 @@ def create_agent_session_turn_member(
         index_updater=update_agent_artifact_index_for_marker_mutation,
     )
     return artifacts_dir
+
+
+_LAUNCH_SCRATCH_KEY_META_FIELD = "launch_scratch_key"
 
 
 def _has_metadata_value(value: Any) -> bool:

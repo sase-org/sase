@@ -12,7 +12,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
 
-from sase.agent.env_hygiene import scrub_agent_identity_env, scrub_chop_context_env
+from sase.agent.env_hygiene import (
+    mark_gate_run_env,
+    scrub_agent_identity_env,
+    scrub_chop_context_env,
+)
+from sase.env_contracts import SASE_GATE_RUN_ID_ENV
 from sase.logs.pipe import BoundedLogPipe
 
 from .identity import supervisor_identity_token
@@ -406,6 +411,10 @@ def _child_environment(proc: Proc, overlay: dict[str, Any] | None) -> dict[str, 
         for key, value in overlay.items():
             if isinstance(key, str) and isinstance(value, str):
                 env[key] = value
+    gate_run_id = overlay.get(SASE_GATE_RUN_ID_ENV) if overlay is not None else None
+    if isinstance(gate_run_id, str) and gate_run_id:
+        # A gate decision run never carries a launch scratch key.
+        mark_gate_run_env(env, gate_run_id)
     env["SASE_PROC_ID"] = proc.proc_id
     env["SASE_PROC_LOG_PATH"] = proc.log_path
     env["SASE_PROC_SESSION_ID"] = proc.session_id or ""

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import NoReturn
 
 from sase.core.process_identity import current_boot_time_utc
+from sase.env_contracts import SASE_GATE_RUN_ID_ENV
 
 from .identity import (
     supervisor_from_previous_boot,
@@ -458,12 +459,37 @@ def _with_operation_paths(
     env.setdefault(REQUEST_ENV, request_path)
     env.setdefault(RESULT_ENV, result_path)
     env.setdefault(OPERATION_ENV, request.operation or "")
+    gate_run_id = _gate_answer_run_id(request)
+    if gate_run_id is not None:
+        env.setdefault(SASE_GATE_RUN_ID_ENV, gate_run_id)
     return replace(
         request,
         request_path=request_path,
         result_path=result_path,
         env=env,
     )
+
+
+def _gate_answer_run_id(request: ProcSubmitRequest) -> str | None:
+    """Return the gate id a ``gate.answer`` proc decides, if it names one.
+
+    Every SASE path that runs a gate decision as a proc (the detached
+    ``sase gate answer``, ACE's ``--no-detach`` submissions, and the
+    handoff-reconcile auto-resume) submits ``sase gate answer --id <id>``
+    under the ``gate.answer`` operation. Marking it here, once, makes every
+    such decision run gate-owned without each caller remembering to.
+    """
+    from sase.ops.names import GATE_ANSWER
+
+    if request.operation != GATE_ANSWER:
+        return None
+    argv = [str(part) for part in request.argv]
+    for index, part in enumerate(argv):
+        if part in ("--id", "-i") and index + 1 < len(argv) and argv[index + 1]:
+            return argv[index + 1]
+        if part.startswith("--id=") and len(part) > len("--id="):
+            return part[len("--id=") :]
+    return None
 
 
 def _write_operation_request(request: ProcSubmitRequest) -> None:

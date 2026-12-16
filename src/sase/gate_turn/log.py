@@ -153,10 +153,24 @@ def _is_real_pending_gate_turn(meta: dict[str, Any]) -> bool:
 
 
 def _gate_turn_process_identity_fields() -> dict[str, Any]:
+    """Stamp this process as the gate's live process and its decision run.
+
+    ``pid``/``process_identity`` track whatever the gate is running right now
+    and are overwritten with each option command's pid. The
+    ``gate_decision_*`` pair is never overwritten by ``on_process_state``, so
+    kill paths can still recognize the decision run itself and refuse to
+    signal it unless the kill targets this gate.
+    """
     from sase.core.process_identity import process_identity_token
 
     pid = os.getpid()
-    return {"pid": pid, "process_identity": process_identity_token(pid)}
+    identity = process_identity_token(pid)
+    return {
+        "pid": pid,
+        "process_identity": identity,
+        "gate_decision_pid": pid,
+        "gate_decision_identity": identity,
+    }
 
 
 def _write_gate_turn_execution_meta(

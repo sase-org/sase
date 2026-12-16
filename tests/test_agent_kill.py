@@ -79,6 +79,30 @@ def test_kill_process_group_uses_user_kill_helper() -> None:
     request.assert_called_once()
 
 
+def test_kill_process_group_reports_a_gate_protected_pid_as_a_skip() -> None:
+    """A gate-owned pid is skipped with a warning, not reported as a failure."""
+    from sase.ace.tui.actions.agents import AgentsMixin
+
+    class MockApp(AgentsMixin):
+        def __init__(self) -> None:
+            self._notifications: list[tuple[str, str]] = []
+
+        def notify(self, msg: str, severity: str = "information") -> None:
+            self._notifications.append((msg, severity))
+
+    app = MockApp()
+
+    with patch(
+        "sase.ace.tui.actions.agents._killing.request_user_kill",
+        return_value=SimpleNamespace(success=True, status="gate_protected"),
+    ):
+        assert app._kill_process_group(12345) is True
+
+    assert app._notifications == [
+        ("Skipped PID 12345: it belongs to a running gate decision", "warning")
+    ]
+
+
 def test_no_legacy_sync_kill_handlers_referenced() -> None:
     """Removed per-type kill methods are unreachable from AgentKillingMixin's MRO."""
     from sase.ace.tui.actions.agents._killing import AgentKillingMixin

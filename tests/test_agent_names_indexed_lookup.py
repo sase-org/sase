@@ -207,6 +207,50 @@ class TestIndexedNamedLookupParity:
         assert result.artifacts_dir == str(child)
         assert not result.is_done
 
+    def test_session_name_never_resolves_to_a_live_gate_member(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``sase agent kill <session>`` cannot pick a live gate member.
+
+        Only the exact ``<session>--gate`` name resolves to it, which is the
+        explicit gate kill the gate kill guard allows.
+        """
+        root = _make_agent(
+            tmp_path,
+            "proj",
+            "run1",
+            "lane",
+            agent_session="lane",
+            done=True,
+            outcome="completed",
+        )
+        gate = _make_agent(
+            tmp_path,
+            "proj",
+            "run2",
+            "lane--gate",
+            workflow_name="lane",
+            parent_timestamp="run1",
+            agent_session="lane",
+            role_suffix="--gate",
+            pid=os.getpid(),
+            extra_meta={
+                "agent_session_role": "gate",
+                "turn_kind": "gate",
+                "gate_id": "gate-lookup-1",
+                "gate_state": "settling",
+            },
+        )
+        _patched_indexed(monkeypatch)
+        with patch.object(Path, "home", return_value=tmp_path):
+            _rebuild_artifact_index()
+            by_session = find_named_agent("lane")
+            by_exact = find_named_agent("lane--gate")
+        assert by_session is not None
+        assert by_session.artifacts_dir == str(root)
+        assert by_exact is not None
+        assert by_exact.artifacts_dir == str(gate)
+
     def test_incomplete_artifact_recovery_raises_instead_of_proving_miss(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

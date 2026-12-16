@@ -13,7 +13,10 @@ from sase.agent._user_kill_intent import (
     target_identity_is_verified,
     write_user_kill_intent,
 )
-from sase.agent._user_kill_tree import terminate_agent_processes
+from sase.agent._user_kill_tree import (
+    gate_protected_result,
+    terminate_agent_processes,
+)
 from sase.agent._user_kill_types import (
     DEFAULT_TERMINATE_GRACE_SECONDS,
     POLL_INTERVAL_SECONDS,
@@ -22,10 +25,13 @@ from sase.agent._user_kill_types import (
     SleepFn,
     TimeFn,
 )
+from sase.agent.gate_kill_guard import GateKillGuard, load_gate_kill_guard
 from sase.agent.process_tree import (
+    children_file_descendants,
     descendants_of,
     process_is_running,
     read_process_table,
+    shielded_pids,
 )
 
 _IMMEDIATE_ESCALATION_GRACE_SECONDS = 0.5
@@ -38,7 +44,12 @@ def _signal_immediately(
     marker_path: str | None,
     killpg: Killpg,
 ) -> AgentTerminationResult:
-    """Send the interactive stage's single SIGTERM to the agent's group."""
+    """Send the interactive stage's single SIGTERM to the agent's group.
+
+    A gate-owned root signals nothing (``gate_protected``). When gate-owned
+    processes share the root's group, the group is signalled member by member
+    so they are left alone.
+    """
     pgid = pid
     if not target_identity_is_verified(pid, artifacts_dir=artifacts_dir):
         result = AgentTerminationResult(
@@ -46,13 +57,22 @@ def _signal_immediately(
         )
         record_user_kill_result(marker_path, result)
         return result
+    guard = load_gate_kill_guard(None, artifacts_dir=artifacts_dir)
+    if guard.protects(pid):
+        result = gate_protected_result(pid, marker_path=marker_path)
+        record_user_kill_result(marker_path, result)
+        return result
+    protected = _protected_near(pid, guard)
+    member_result: AgentTerminationResult | None = None
     try:
-        killpg(pgid, signal.SIGTERM)
+        if protected:
+            member_result = _signal_members(
+                pid, marker_path=marker_path, protected=protected
+            )
+        else:
+            killpg(pgid, signal.SIGTERM)
     except ProcessLookupError:
-        result = _signal_non_leader(pid, marker_path=marker_path)
-        if result.status != "killed":
-            record_user_kill_result(marker_path, result)
-            return result
+        member_result = _signal_members(pid, marker_path=marker_path)
     except PermissionError as exc:
         result = AgentTerminationResult(
             False,
@@ -64,25 +84,60 @@ def _signal_immediately(
         )
         record_user_kill_result(marker_path, result)
         return result
+    if member_result is not None and member_result.status != "killed":
+        record_user_kill_result(marker_path, member_result)
+        return member_result
 
     initial = AgentTerminationResult(True, "killed", pid, pgid, marker_path=marker_path)
     record_user_kill_result(marker_path, initial)
     return initial
 
 
-def _signal_non_leader(pid: int, *, marker_path: str | None) -> AgentTerminationResult:
-    """SIGTERM a pid that has no process group of its own, plus its tree.
+def _protected_near(pid: int, guard: GateKillGuard) -> frozenset[int]:
+    """Gate-owned pids below *pid* (its group lives there), which must stay alive.
 
-    ``killpg`` on such a pid raises ``ProcessLookupError`` even though the
-    process is alive, so the pid is re-checked before the group failure is
-    believed.
+    The interactive stage runs on ACE's UI thread, so it walks only the
+    agent's own tree through ``/proc`` children files and scans every process
+    only where the kernel lacks them. A group member that was reparented away
+    from the tree is left to the durable stage.
+    """
+    candidates = children_file_descendants(pid)
+    if candidates is None:
+        table = read_process_table()
+        candidates = [
+            member for member, row in table.items() if member != pid and row.pgid == pid
+        ] + descendants_of([pid], table)
+    return frozenset(member for member in candidates if guard.protects(member))
+
+
+def _signal_members(
+    pid: int,
+    *,
+    marker_path: str | None,
+    protected: frozenset[int] = frozenset(),
+) -> AgentTerminationResult:
+    """SIGTERM a pid one member at a time: itself, its group, and its tree.
+
+    Used when ``killpg`` cannot be: a pid with no process group of its own
+    makes ``killpg`` raise ``ProcessLookupError`` even though the process is
+    alive (so the pid is re-checked before the group failure is believed),
+    and a group that shares members with a gate must not be signalled as a
+    whole. *protected* pids, everything below them, and the calling process
+    and its ancestors are skipped.
     """
     if not process_is_running(pid):
         return AgentTerminationResult(
             True, "already_stopped", pid, pid, marker_path=marker_path
         )
-    tree = [pid, *descendants_of([pid], read_process_table())]
-    for target in tree:
+    table = read_process_table()
+    skip = protected | (shielded_pids(table) - {pid})
+    group = [
+        member
+        for member, row in table.items()
+        if row.pgid == pid and member != pid and member not in skip
+    ]
+    tree = [pid, *group, *descendants_of([pid, *group], table, skip=skip)]
+    for target in dict.fromkeys(tree):
         try:
             os.kill(target, signal.SIGTERM)
         except ProcessLookupError:

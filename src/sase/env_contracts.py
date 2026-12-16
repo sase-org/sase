@@ -15,6 +15,11 @@ SASE_HOST_PATH_SNAPSHOT_ENV = "SASE_HOST_PATH_SNAPSHOT"
 #: the instruction shadow boundary (E2); restored afterwards.
 SASE_INSTRUCTIONS_FILE_ENV = "SASE_INSTRUCTIONS_FILE"
 SASE_LAUNCH_SCRATCH_KEY_ENV = "SASE_LAUNCH_SCRATCH_KEY"
+#: Gate id of the gate turn whose decision run owns this process. Set on every
+#: decision-run launch SASE spawns and on turn-backed option commands, and
+#: stripped on every agent launch. Kill paths never signal a process carrying
+#: it (or anything below it) unless the kill targets that gate.
+SASE_GATE_RUN_ID_ENV = "SASE_GATE_RUN_ID"
 SASE_LAUNCH_SUBMITTED_AT_ENV = "SASE_LAUNCH_SUBMITTED_AT"
 SASE_WORKSPACE_DIR_ENV_VARS: tuple[str, ...] = ("SASE_GIT_WORKSPACE_DIR",)
 #: Set to ``0`` to keep every dependency or time wait in the full runner process

@@ -1,6 +1,7 @@
 """Tests for shared process-boundary environment hygiene."""
 
 from sase.agent.env_hygiene import (
+    mark_gate_run_env,
     scrub_agent_identity_env,
     scrub_chop_context_env,
     scrub_executor_ownership_env,
@@ -11,7 +12,11 @@ from sase.agent.launch_spawn import _remove_inherited_agent_identity_env
 from sase.agent.launch_spawn import _remove_inherited_executor_ownership_env
 from sase.agent.launch_spawn import _remove_inherited_sase_plan_env
 from sase.agent.launch_spawn import _remove_inherited_launch_submission_env
-from sase.env_contracts import SASE_HOST_PATH_SNAPSHOT_ENV
+from sase.env_contracts import (
+    SASE_GATE_RUN_ID_ENV,
+    SASE_HOST_PATH_SNAPSHOT_ENV,
+    SASE_LAUNCH_SCRATCH_KEY_ENV,
+)
 
 
 def test_scrub_agent_identity_env_removes_complete_identity_family() -> None:
@@ -126,6 +131,23 @@ def test_scrub_executor_ownership_env_removes_tool_monitor_proc() -> None:
         "SASE_AGENT_NAME": "keep",
         "OTHER": "keep",
     }
+
+
+def test_agent_launch_env_never_carries_the_gate_run_marker() -> None:
+    """A follow-up or ``sase run`` launch is never itself gate-owned."""
+    env = {SASE_GATE_RUN_ID_ENV: "gate-1", "OTHER": "keep"}
+
+    _remove_inherited_executor_ownership_env(env)
+
+    assert env == {"OTHER": "keep"}
+
+
+def test_mark_gate_run_env_sets_marker_and_drops_launch_scratch_key() -> None:
+    env = {SASE_LAUNCH_SCRATCH_KEY_ENV: "creator-key", "OTHER": "keep"}
+
+    mark_gate_run_env(env, "gate-1")
+
+    assert env == {SASE_GATE_RUN_ID_ENV: "gate-1", "OTHER": "keep"}
 
 
 def test_scrub_proc_operation_sidecar_env_removes_only_the_trio() -> None:

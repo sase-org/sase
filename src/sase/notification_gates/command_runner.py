@@ -75,9 +75,7 @@ def run_owned_command(
             command_env = {**os.environ}
             scrub_proc_operation_sidecar_env(command_env)
             command_env[GATE_COMMAND_ENV] = "1"
-            inherited = _gate_inherited_workspace_dir(bundle_path)
-            if inherited is not None:
-                command_env[GATE_WORKSPACE_ENV] = str(inherited)
+            _apply_gate_turn_command_env(bundle_path, command_env)
             if on_output_line is not None:
                 return _run_command_streaming(
                     argv,
@@ -116,22 +114,47 @@ def run_owned_command(
         os.close(command_fd)
 
 
-def _gate_inherited_workspace_dir(bundle_path: Path) -> Path | None:
-    """Return the checkout an ``inherit`` gate turn inherits, if resolvable.
+def _apply_gate_turn_command_env(bundle_path: Path, env: dict[str, str]) -> None:
+    """Add the gate-turn contract to a turn-backed command's environment.
 
-    Reuses the existing gate-turn lookup from the bundle's request id; any
-    failure (no turn, ``release`` policy, missing meta, non-directory value)
-    returns ``None`` so the caller falls back to the primary workspace.
+    A turn-backed command is gate-owned: it carries the gate-run marker and
+    never the launch scratch key of whichever agent answered or created the
+    gate, so killing that agent cannot reach it. An ``inherit`` turn also
+    exports its inherited checkout. A bundle with no gate turn (an ordinary
+    gate) gets neither.
     """
+    record = _gate_turn_for_bundle(bundle_path)
+    if record is None:
+        return
+    from sase.agent.env_hygiene import mark_gate_run_env
+
+    # The turn was found by this id: a bundle's request id is its gate id.
+    mark_gate_run_env(env, bundle_path.name)
+    inherited = _gate_inherited_workspace_dir(record)
+    if inherited is not None:
+        env[GATE_WORKSPACE_ENV] = str(inherited)
+
+
+def _gate_turn_for_bundle(bundle_path: Path) -> Any | None:
+    """Return the gate turn backing *bundle_path*, or ``None`` on any miss."""
     try:
         request_id = bundle_path.name
         if not request_id:
             return None
         from sase.gate_turn.store import find_gate_turn_by_gate_id
 
-        record = find_gate_turn_by_gate_id(None, request_id)
-        if record is None:
-            return None
+        return find_gate_turn_by_gate_id(None, request_id)
+    except Exception:
+        return None
+
+
+def _gate_inherited_workspace_dir(record: Any) -> Path | None:
+    """Return the checkout an ``inherit`` gate turn inherits, if resolvable.
+
+    Any failure (``release`` policy, missing meta, non-directory value)
+    returns ``None`` so the caller falls back to the primary workspace.
+    """
+    try:
         if record.workspace_policy != "inherit":
             return None
         artifacts = Path(record.artifacts_dir).expanduser()

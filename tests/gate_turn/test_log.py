@@ -265,6 +265,38 @@ def test_unclaimed_execution_still_records_the_running_command_pid(
         process.wait()
 
 
+@pytest.mark.parametrize("slot_free", [True, False])
+def test_decision_run_identity_survives_the_option_command_pid(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    slot_free: bool,
+) -> None:
+    """Kill paths still recognize the decision run after ``pid`` moves on."""
+    import os
+
+    from sase.core.process_identity import process_identity_token
+
+    directory = _pending_gate_dir(tmp_path)
+    monkeypatch.setattr(
+        run_agent_wait_slots,
+        "try_claim_runner_slot_without_parking",
+        lambda *_args, claim, **_kwargs: claim() if slot_free else None,
+    )
+
+    callbacks = bind_gate_turn_execution_callbacks(str(directory))
+    callbacks.on_command_start("option", "cleanup", "Cleanup", ("commands/cleanup",))
+    process = subprocess.Popen(["true"])
+    try:
+        callbacks.on_process_state(process, True)
+        meta = json.loads((directory / "agent_meta.json").read_text(encoding="utf-8"))
+    finally:
+        process.wait()
+
+    assert meta["pid"] == process.pid
+    assert meta["gate_decision_pid"] == os.getpid()
+    assert meta["gate_decision_identity"] == process_identity_token(os.getpid())
+
+
 def _patch_real_claim_scan(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
