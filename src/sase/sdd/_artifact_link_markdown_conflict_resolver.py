@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, cast
 
 from sase.bead.conflict_resolver_git import (
     git_add,
@@ -138,7 +137,6 @@ def _prepare_markdown_merge(repo_root: Path, path: str) -> _PreparedMarkdownMerg
             current,
             artifact_id=artifact_ref,
             rows=rows,
-            store=cast(Any, store.sdd_store or _ProjectionStoreAdapter(store)),
             resolver=resolver,
         )
     except Exception as exc:  # noqa: BLE001 - fail closed and leave stages intact.
@@ -177,36 +175,8 @@ def _has_managed_block(text: str) -> bool:
 
 
 class _NullHostedLinkResolver:
-    def agent_url(self, _agent_name: str) -> None:
+    def artifact_url(self, _artifact_ref: str) -> None:
         return None
-
-    def bead_url(self, _bead_id: str) -> None:
-        return None
-
-    def commit_url(self, _sha: str) -> None:
-        return None
-
-    def plan_url(self, _plan_ref: str) -> None:
-        return None
-
-    def blob_url_for_repository(
-        self,
-        _repo_root: Path,
-        _branch: str,
-        _repo_relpath: str,
-    ) -> None:
-        return None
-
-
-class _ProjectionStoreAdapter:
-    def __init__(self, store: Any) -> None:
-        self._store = store
-
-    def repo_root_for_kind(self, kind: str) -> Path:
-        root = self._store.sidecar_roots.get(kind)
-        if root is None:
-            raise KeyError(kind)
-        return Path(root)
 
 
 __all__ = [

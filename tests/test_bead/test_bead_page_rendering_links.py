@@ -1,12 +1,21 @@
 from __future__ import annotations
 
+from pathlib import Path
 from types import MappingProxyType
 from typing import cast
+
+import pytest
 
 from sase.bead.model import BeadLink, Issue, IssueType, Status
 from sase.bead.project import BeadProject
 from sase.bead_pages.associations import BeadAssociationIndex
 from sase.bead_pages.rendering import render_bead_page
+from tests.sdd._hosted_artifact_link_helpers import (
+    CORE_COMMIT,
+    RESEARCH_BLOB,
+    hosted_sidecars,
+    stub_stitch_repositories,
+)
 from tests.test_bead.bead_page_rendering_test_helpers import (
     GOLDEN_DIR,
     ReferenceLinks,
@@ -211,3 +220,55 @@ def test_link_urls_resolve_only_the_rendered_page_rows() -> None:
     assert not any("unrelated" in ref or "sase-u" in ref for ref in links.asked)
     # Byte-identical to the renderer that resolved every ref in the store.
     assert rendered == (GOLDEN_DIR / "linked_rows.txt").read_text(encoding="utf-8")
+
+
+def test_research_and_stitch_rows_link_through_the_shared_dispatch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sidecars = hosted_sidecars(tmp_path, research_cloned=False)
+    stub_stitch_repositories(monkeypatch, sidecars)
+    sha = "abcdef1234567"
+    page = Issue(
+        "sase-pg",
+        "Page under test",
+        issue_type=IssueType.PLAN,
+        status=Status.OPEN,
+        links=[
+            BeadLink(
+                target_ref="research:202612/r/r__final.md",
+                relation="derives-from",
+                description="research behind this bead",
+                origin="manual",
+            ),
+            BeadLink(
+                target_ref=f"stitch:sase-core@{sha}",
+                relation="related",
+                description="landed in sase-core",
+                origin="manual",
+            ),
+        ],
+        refs=[
+            "research:202612/r/r__notes.md",
+            "file:explicit:0123456789abcdef01234567",
+        ],
+    )
+
+    rendered = render_bead_page(
+        cast(BeadProject, View((page,))),
+        page,
+        BeadAssociationIndex(MappingProxyType({})),
+        link_resolver=sidecars.resolver,
+    )
+
+    assert "[research:202612/r/r__final.md][" in rendered
+    assert f"{RESEARCH_BLOB}/202612/r/r__final.md" in rendered
+    assert f"[stitch:sase-core@{sha}][" in rendered
+    # The stitch links into its own repository, not the primary checkout's.
+    assert f"{CORE_COMMIT}/{sha}" in rendered
+    # The References section shares the dispatch and its plain-text fallback.
+    assert (
+        f"- [research:202612/r/r\\_\\_notes.md]({RESEARCH_BLOB}/202612/r/r__notes.md)"
+        in rendered
+    )
+    assert "- file:explicit:0123456789abcdef01234567" in rendered

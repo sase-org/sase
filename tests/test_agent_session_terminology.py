@@ -81,6 +81,7 @@ _FAMILY_IDENTIFIER_ALLOWLIST = {
     Path("src/sase/agents_sync/inventory.py"),
     # Sidecar families/ permanent-redirect stubs for historical footer links.
     Path("src/sase/sase_agent.py"),
+    Path("src/sase/sdd/hosted_artifact_links.py"),
     Path("src/sase/sdd/hosted_links.py"),
     Path("src/sase/agents_sync/rendering.py"),
     # Removed legacy workflow kind: rejected with a migration error.

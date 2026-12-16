@@ -12,15 +12,21 @@ from sase.artifact_cli._link_health_constants import (
 )
 from sase.artifact_cli._link_health_tables import markdown_path_for
 from sase.core.rust import require_rust_binding
-from sase.sdd._artifact_link_projection import safety_body
-from sase.sdd.artifact_link_origins import ARTIFACT_LINK_CURATED_ORIGINS
+from sase.sdd._artifact_link_projection import links_table_for, safety_body
+from sase.sdd.artifact_link_origins import ARTIFACT_LINK_AUTOMATIC_ORIGINS
 from sase.sdd.artifact_link_store import ArtifactLinkStore
+from sase.sdd.referenced_by_index import document_has_referenced_by_block
 
 
 def rebuild_existing_projections(
     store: ArtifactLinkStore, rows: list[dict[str, Any]]
 ) -> None:
-    """Rewrite existing Links tables from truth. Never parse Markdown for state."""
+    """Rewrite existing Links tables from truth. Never parse Markdown for state.
+
+    Tables get the same rows, order, cap, and hyperlinks as the live
+    renderer. Only documents that already carry a Links block are touched,
+    and a Referenced By block is never added.
+    """
 
     by_ref: dict[str, list[dict[str, Any]]] = {}
     for row in rows:
@@ -29,7 +35,7 @@ def rebuild_existing_projections(
             if ref:
                 by_ref.setdefault(ref, []).append(row)
     upsert = require_rust_binding("links_block_upsert")
-    label = require_rust_binding("artifact_relation_label")
+    resolver: Any = None
     for artifact_ref, touching in by_ref.items():
         path = markdown_path_for(store, artifact_ref)
         if path is None or not path.is_file():
@@ -40,41 +46,26 @@ def rebuild_existing_projections(
             continue
         if LINKS_START not in text:
             continue
-        table_rows = []
-        for row in touching:
-            origin = str(row.get("origin") or "")
-            if origin not in ARTIFACT_LINK_CURATED_ORIGINS:
-                continue
-            source = str(row.get("source_ref") or "")
-            target = str(row.get("target_ref") or "")
-            this_is_source = source == artifact_ref
-            peer = target if this_is_source else source
-            relation = str(row.get("relation") or "")
-            try:
-                shown = str(label(relation, this_is_source))
-            except (TypeError, ValueError):
-                shown = relation
-            table_rows.append(
-                {
-                    "values": {
-                        "relation": shown,
-                        "artifact": peer,
-                        "why": str(row.get("description") or ""),
-                    },
-                    "link_targets": {},
-                }
+        # The pointer targets the document's own Referenced By block, so it
+        # is only rendered where that block already exists.
+        automatic_count = (
+            sum(
+                1
+                for row in touching
+                if str(row.get("origin") or "") in ARTIFACT_LINK_AUTOMATIC_ORIGINS
             )
-        table = {
-            "schema_version": 1,
-            "columns": [
-                {"key": "relation", "label": "Relation", "numeric": False},
-                {"key": "artifact", "label": "Artifact", "numeric": False},
-                {"key": "why", "label": "Why", "numeric": False},
-            ],
-            "rows": table_rows,
-            "omitted": 0,
-        }
+            if document_has_referenced_by_block(text)
+            else 0
+        )
+        if resolver is None:
+            resolver = _link_resolver(store)
         try:
+            table = links_table_for(
+                artifact_ref,
+                touching,
+                resolver=resolver,
+                automatic_count=automatic_count,
+            )
             updated = str(upsert(text, table))
         except (TypeError, ValueError):
             continue
@@ -84,6 +75,19 @@ def rebuild_existing_projections(
             continue
         if updated != text:
             path.write_text(updated, encoding="utf-8")
+
+
+def _link_resolver(store: ArtifactLinkStore) -> Any:
+    if store.sdd_store is None:
+        return _NullLinkResolver()
+    from sase.sdd.hosted_links import hosted_link_resolver
+
+    return hosted_link_resolver(store.sdd_store)
+
+
+class _NullLinkResolver:
+    def artifact_url(self, _artifact_ref: str) -> None:
+        return None
 
 
 def _has_unmatched_managed_marker(text: str) -> bool:

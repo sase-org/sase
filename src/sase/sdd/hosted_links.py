@@ -1,4 +1,4 @@
-"""Best-effort hosted GitHub URLs for plans, agents, commits, and beads.
+"""Best-effort hosted GitHub URLs for plans, agents, commits, beads, and docs.
 
 Resolution composes the existing remote sanitizers, sidecar target
 resolution, and agent link targets rather than re-deriving any of them. It is
@@ -22,6 +22,7 @@ from sase.sdd.checkout_anchor import resolve_checkout_anchor
 if TYPE_CHECKING:
     from sase.agents_sync.git import GitRunner
     from sase.core.agent_identity_facade import AgentIdentitySnapshot
+    from sase.sdd.hosted_artifact_links import HostedArtifactLinks
     from sase.sdd.store import SddStore
 
 _BRANCH_OP = "sdd.hosted_links.branch"
@@ -104,6 +105,7 @@ class HostedLinkResolver:
         self._identity_resolved = False
         self._agents_sidecar_path: Path | None = None
         self._reserved_agent_session_names: frozenset[str] | None = None
+        self._artifact_links: HostedArtifactLinks | None = None
 
     def snapshot_agent_name_registry(self) -> None:
         """Refresh agent-session name state once for a batch of agent-link lookups.
@@ -124,6 +126,26 @@ class HostedLinkResolver:
             raise
         except Exception:
             self._reserved_agent_session_names = frozenset()
+
+    def artifact_url(self, artifact_ref: str) -> str | None:
+        """Return the hosted page URL for any artifact ref a Links table renders.
+
+        Plans, research and other sidecar documents, beads, agents, and
+        stitches (as commits) resolve; ``file:``, patch, goal, and job refs
+        have no hosted page and return ``None``. Every Links / Referenced By
+        renderer goes through this one dispatch so a row renders the same
+        bytes from any workspace or machine.
+        """
+
+        if self._artifact_links is None:
+            from sase.sdd.hosted_artifact_links import HostedArtifactLinks
+
+            self._artifact_links = HostedArtifactLinks(
+                self,
+                self._store,
+                git_runner=self._git_runner,
+            )
+        return self._artifact_links.url(artifact_ref)
 
     def plan_url(self, plan_ref: str) -> str | None:
         """Return the plans sidecar blob URL for *plan_ref*."""
@@ -182,6 +204,13 @@ class HostedLinkResolver:
             return None
         try:
             local_name = normalize_owned_agent_name(agent_name, snapshot)
+        except TimeoutError:
+            raise
+        except Exception:
+            # Agents under a known foreign owner root (another machine's
+            # agents in the shared sidecar) link to that owner's page.
+            return self._foreign_agent_url(agent_name, snapshot, coordinates)
+        try:
             parsed = parse_agent_session_name(local_name, snapshot)
             if parsed.kind is AgentSessionNameKind.MEMBER:
                 link_target = agent_link_target(local_name, owner, snapshot)
@@ -206,6 +235,35 @@ class HostedLinkResolver:
         except TimeoutError:
             raise
         except Exception:
+            return None
+        return github_blob_url(
+            coordinates.remote_url,
+            provider=coordinates.provider,
+            branch=coordinates.branch,
+            path=path,
+        )
+
+    def _foreign_agent_url(
+        self,
+        agent_name: str,
+        snapshot: AgentIdentitySnapshot | None,
+        coordinates: _RemoteCoordinates,
+    ) -> str | None:
+        from sase.sdd.hosted_artifact_links import foreign_agent_page_path
+
+        if snapshot is None or coordinates.branch is None:
+            return None
+        try:
+            path = foreign_agent_page_path(
+                agent_name,
+                snapshot,
+                agents_sidecar=self._agents_sidecar_path,
+            )
+        except TimeoutError:
+            raise
+        except Exception:
+            return None
+        if path is None:
             return None
         return github_blob_url(
             coordinates.remote_url,

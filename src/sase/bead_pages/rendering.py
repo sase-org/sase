@@ -161,6 +161,11 @@ def _link_urls(
 
 
 def _url_for_ref(link_resolver: PlanLinkResolver, ref: str) -> str | None:
+    artifact_url = getattr(link_resolver, "artifact_url", None)
+    if callable(artifact_url):
+        # The shared dispatch also links research/sidecar documents and
+        # resolves each stitch against its own repository.
+        return artifact_url(ref)
     kind, _sep, rest = ref.partition(":")
     bead_url = getattr(link_resolver, "bead_url", None)
     plan_url = getattr(link_resolver, "plan_url", None)

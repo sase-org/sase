@@ -54,6 +54,11 @@ class PlanLinkResolver(Protocol):
 
 
 @runtime_checkable
+class _ArtifactLinkResolver(Protocol):
+    def artifact_url(self, artifact_ref: str) -> str | None: ...
+
+
+@runtime_checkable
 class _AgentLinkResolver(Protocol):
     def agent_url(self, agent_name: str) -> str | None: ...
 
@@ -499,6 +504,11 @@ def _reference_url(reference: str, resolver: PlanLinkResolver | None) -> str | N
 
     if resolver is None:
         return None
+    if isinstance(resolver, _ArtifactLinkResolver):
+        try:
+            return resolver.artifact_url(reference)
+        except Exception:
+            return None
     from sase.artifact_ref_operations import parse_artifact_ref
 
     try:

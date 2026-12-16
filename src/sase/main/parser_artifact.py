@@ -137,8 +137,9 @@ def register_artifact_parser(subparsers: argparse._SubParsersAction) -> None:
             "                              materialize from any checkout\n\n"
             "Also reports dangling link rows, stale Links tables, missing\n"
             "companions, and rendered blocks whose links/ JSON is not in\n"
-            "HEAD. --fix rebuilds the aggregate and projections from truth;\n"
-            "it never parses Markdown for state."
+            "HEAD. --fix rebuilds the aggregate and re-renders existing Links\n"
+            "tables, hyperlinks included, from durable rows; it never parses\n"
+            "Markdown for state."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -146,7 +147,10 @@ def register_artifact_parser(subparsers: argparse._SubParsersAction) -> None:
         "-f",
         "--fix",
         action="store_true",
-        help="Backfill missing enrichment fields before inspecting",
+        help=(
+            "Backfill missing enrichment fields, then re-render existing Links "
+            "tables and their hyperlinks from durable rows"
+        ),
     )
     doctor_parser.add_argument(
         "-v",

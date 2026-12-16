@@ -5821,7 +5821,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "d6890d0b28ab1a04",
+            "description_digest": "2973bc399381b9aa",
             "hidden": false,
             "mutex_groups": [],
             "name": "doctor",

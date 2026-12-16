@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, cast
 
 from sase.agents_sync.referenced_by_outbox_models import ReferencedByOutboxItem
 from sase.core.rust import require_rust_binding
@@ -18,10 +18,6 @@ from sase.sdd.artifact_link_origins import (
 from sase.sdd.artifact_link_store import (
     ARTIFACT_LINK_ROW_SCHEMA_VERSION,
 )
-from sase.sdd.hosted_links import resolve_hosted_branch
-
-if TYPE_CHECKING:
-    from sase.sdd.store import SddStore
 
 _MAX_RENDERED_ROWS = 50
 
@@ -113,29 +109,24 @@ def render_artifact_link_projection(
     *,
     artifact_id: str,
     rows: Sequence[Mapping[str, Any]],
-    store: SddStore,
     resolver: Any,
     companion: bool = False,
 ) -> str:
     """Render curated and automatic link rows into managed blocks."""
 
-    links_rows = _table_rows_for_origins(
-        artifact_id,
-        rows,
-        origins=ARTIFACT_LINK_CURATED_ORIGINS,
-        store=store,
-        resolver=resolver,
-        include_uses=False,
-    )
     automatic_rows = _table_rows_for_origins(
         artifact_id,
         rows,
         origins=ARTIFACT_LINK_AUTOMATIC_ORIGINS,
-        store=store,
         resolver=resolver,
         include_uses=True,
     )
-    links_table = _links_table(links_rows, automatic_count=len(automatic_rows))
+    links_table = links_table_for(
+        artifact_id,
+        rows,
+        resolver=resolver,
+        automatic_count=len(automatic_rows),
+    )
     if companion:
         return _render_companion_projection(
             current,
@@ -186,12 +177,34 @@ def _managed_block(name: str, body: str) -> str:
     return f"<!-- sase:{name}:start -->\n\n{body}\n\n<!-- sase:{name}:end -->"
 
 
+def links_table_for(
+    artifact_id: str,
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    resolver: Any,
+    automatic_count: int,
+) -> dict[str, object]:
+    """Build *artifact_id*'s curated Links table from durable link rows.
+
+    Rows are sorted, capped, and hyperlinked exactly as the live renderer
+    does; ``automatic_count`` > 0 adds the Referenced By pointer.
+    """
+
+    curated_rows = _table_rows_for_origins(
+        artifact_id,
+        rows,
+        origins=ARTIFACT_LINK_CURATED_ORIGINS,
+        resolver=resolver,
+        include_uses=False,
+    )
+    return _links_table(curated_rows, automatic_count=automatic_count)
+
+
 def _table_rows_for_origins(
     artifact_id: str,
     rows: Sequence[Mapping[str, Any]],
     *,
     origins: frozenset[str],
-    store: SddStore,
     resolver: Any,
     include_uses: bool,
 ) -> tuple[dict[str, object], ...]:
@@ -202,7 +215,6 @@ def _table_rows_for_origins(
         projected = _project_row(
             artifact_id,
             row,
-            store=store,
             resolver=resolver,
             include_uses=include_uses,
         )
@@ -221,7 +233,6 @@ def _project_row(
     artifact_id: str,
     row: Mapping[str, Any],
     *,
-    store: SddStore,
     resolver: Any,
     include_uses: bool,
 ) -> dict[str, object] | None:
@@ -249,7 +260,7 @@ def _project_row(
     if include_uses:
         values["uses"] = str(row.get("uses") or "0")
     link_targets: dict[str, str] = {}
-    url = _artifact_url(other, store=store, resolver=resolver)
+    url = resolver.artifact_url(other)
     if url:
         link_targets["artifact"] = url
     return {"values": values, "link_targets": link_targets}
@@ -303,43 +314,6 @@ def _cap_rows(
 ) -> tuple[tuple[Mapping[str, object], ...], int]:
     kept = tuple(rows[:_MAX_RENDERED_ROWS])
     return kept, max(0, len(rows) - len(kept))
-
-
-def _artifact_url(artifact_ref: str, *, store: SddStore, resolver: Any) -> str | None:
-    kind, separator, value = artifact_ref.partition(":")
-    if not separator:
-        return None
-    if kind == "agent":
-        return resolver.agent_url(value)
-    if kind == "bead":
-        return resolver.bead_url(value)
-    if kind == "commit":
-        return resolver.commit_url(value)
-    if kind == "plan":
-        return resolver.plan_url(artifact_ref)
-    if kind == "stitch":
-        return resolver.commit_url(value)
-    return _document_url(kind, value, store=store, resolver=resolver)
-
-
-def _document_url(
-    kind: str,
-    repo_relpath: str,
-    *,
-    store: SddStore,
-    resolver: Any,
-) -> str | None:
-    try:
-        repo_root = store.repo_root_for_kind(kind).expanduser().resolve(strict=False)
-    except Exception:
-        return None
-    branch = resolve_hosted_branch(repo_root)
-    if branch is None:
-        return None
-    try:
-        return resolver.blob_url_for_repository(repo_root, branch, repo_relpath)
-    except Exception:
-        return None
 
 
 def _strip_managed_link_blocks(text: str) -> str:

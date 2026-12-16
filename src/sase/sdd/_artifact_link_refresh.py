@@ -56,7 +56,6 @@ def preview_artifact_link_projection_file(
         current,
         artifact_id=artifact_id,
         rows=rows,
-        store=store,
         resolver=resolver,
         companion=is_companion,
     )
@@ -136,7 +135,6 @@ def refresh_artifact_links_locked(
                 current,
                 artifact_id=artifact_id,
                 rows=preview_rows,
-                store=store,
                 resolver=resolver,
                 companion=is_companion,
             )
@@ -185,7 +183,6 @@ def refresh_artifact_links_locked(
                     current,
                     artifact_id=artifact_id,
                     rows=written_rows,
-                    store=store,
                     resolver=resolver,
                     companion=is_companion,
                 )

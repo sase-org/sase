@@ -159,6 +159,16 @@ Patches use generated pages, so agents should update their underlying stores wit
 commands and never hand-edit those generated pages. Stitches have no page of their own;
 links to a stitch render on the other artifact.
 
+The Artifact cell of every Links and Referenced By row links to the artifact's hosted
+page when one exists: plans, research and other sidecar documents, beads, agents
+(including agents another machine owns), and stitches, which link to their commit in the
+stitch's own repository. Sidecar document links use the sidecar's recorded remote and
+its default branch, so a row renders the same link from every workspace and machine,
+whether or not that workspace cloned the sidecar. `file:`, Patch, goal, and job refs
+have no hosted page and stay plain text. `sase artifact doctor --fix` re-renders
+existing Links tables with these links (see
+[Health and recovery](#health-and-recovery)).
+
 <a id="browsing-links-in-ace"></a>
 
 ## Browsing links in sase's TUI
@@ -291,10 +301,11 @@ current top-level doctor report still counts an orphaned tombstone as unhealthy 
 exits 1 while it is present.
 
 `sase artifact doctor --fix` rebuilds the aggregate and managed projections from durable
-truth, repairs references whose files can be followed through Git rename history, and
-performs the ordinary artifact-index enrichment pass. It does not infer graph state by
-parsing hand-authored Markdown, run the legacy-index import, or fabricate missing
-events.
+truth (re-rendering existing Links tables, hyperlinks included, without adding a
+Referenced By block to a document that lacks one), repairs references whose files can be
+followed through Git rename history, and performs the ordinary artifact-index enrichment
+pass. It does not infer graph state by parsing hand-authored Markdown, run the
+legacy-index import, or fabricate missing events.
 
 The project-level `sase doctor -C project.artifact_link_cutover` check reports
 incomplete or inconsistent cutover markers and any post-import `links/` tree changes.

@@ -74,15 +74,15 @@ Options:
 usage: sase artifact doctor [-h] [-f] [-v]
 ```
 
-Inspect, repair, and verify the artifact index. Exits 1 when the index is unhealthy. Byte-free version-control-backed rows are healthy, not missing: VCS reference rows how many rows carry provenance instead of stored bytes Incomplete VCS provenance rows with a partial vcs_repo / vcs_sha / vcs_relpath triple Unresolvable VCS references rows --verify could not materialize from any checkout Also reports dangling link rows, stale Links tables, missing companions, and rendered blocks whose links/ JSON is not in HEAD. --fix rebuilds the aggregate and projections from truth; it never parses Markdown for state.
+Inspect, repair, and verify the artifact index. Exits 1 when the index is unhealthy. Byte-free version-control-backed rows are healthy, not missing: VCS reference rows how many rows carry provenance instead of stored bytes Incomplete VCS provenance rows with a partial vcs_repo / vcs_sha / vcs_relpath triple Unresolvable VCS references rows --verify could not materialize from any checkout Also reports dangling link rows, stale Links tables, missing companions, and rendered blocks whose links/ JSON is not in HEAD. --fix rebuilds the aggregate and re-renders existing Links tables, hyperlinks included, from durable rows; it never parses Markdown for state.
 
 Options:
 
-| Option           | Description                                                                          | Default |
-| ---------------- | ------------------------------------------------------------------------------------ | ------- |
-| `-f`, `--fix`    | Backfill missing enrichment fields before inspecting                                 | `false` |
-| `-h`, `--help`   | show this help message and exit                                                      | —       |
-| `-v`, `--verify` | Re-hash live stored files and materialize VCS-backed rows to verify recorded digests | `false` |
+| Option           | Description                                                                                                     | Default |
+| ---------------- | --------------------------------------------------------------------------------------------------------------- | ------- |
+| `-f`, `--fix`    | Backfill missing enrichment fields, then re-render existing Links tables and their hyperlinks from durable rows | `false` |
+| `-h`, `--help`   | show this help message and exit                                                                                 | —       |
+| `-v`, `--verify` | Re-hash live stored files and materialize VCS-backed rows to verify recorded digests                            | `false` |
 
 ## `sase artifact link`
 
