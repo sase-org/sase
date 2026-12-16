@@ -17,7 +17,7 @@ _PROC_ROOT = Path("/proc")
 _SUBPROCESS_POPEN = subprocess.Popen
 
 
-def _current_boot_id() -> str:
+def current_boot_id() -> str:
     """Return the current kernel boot id, or ``""`` when unavailable."""
     try:
         return (
@@ -39,7 +39,7 @@ def process_identity_token(pid: int) -> str:
         if _can_use_darwin_fallback():
             start_ticks = _darwin_process_start_ticks(pid)
             if start_ticks is not None:
-                return f"{_current_boot_id()}:{start_ticks}"
+                return f"{current_boot_id()}:{start_ticks}"
         return ""
     close_paren = stat.rfind(")")
     if close_paren < 0:
@@ -50,7 +50,7 @@ def process_identity_token(pid: int) -> str:
         start_ticks = int(fields[19])
     except (IndexError, ValueError):
         return ""
-    return f"{_current_boot_id()}:{start_ticks}"
+    return f"{current_boot_id()}:{start_ticks}"
 
 
 def _recorded_identity_is_verifiable(recorded: object) -> bool:
@@ -83,12 +83,22 @@ def process_identity_matches(pid: int, recorded: object) -> bool:
     return current == recorded
 
 
+def identity_boot_id(recorded: object) -> str | None:
+    """Return the boot ID part of a recorded identity token, or ``None``.
+
+    ``None`` covers a missing or malformed token and the legacy shape whose
+    boot-ID component is empty.
+    """
+    if not _recorded_identity_is_verifiable(recorded):
+        return None
+    boot_id = str(recorded).partition(":")[0].strip()
+    return boot_id or None
+
+
 def identity_from_previous_boot(recorded: object) -> bool:
     """Return whether a recorded identity token names a previous kernel boot."""
-    if not _recorded_identity_is_verifiable(recorded):
-        return False
-    boot_id = str(recorded).partition(":")[0]
-    current = _current_boot_id()
+    boot_id = identity_boot_id(recorded)
+    current = current_boot_id()
     return bool(boot_id and current and boot_id != current)
 
 
@@ -188,7 +198,9 @@ def _run_text_command(argv: list[str]) -> tuple[int, str] | None:
 
 
 __all__ = [
+    "current_boot_id",
     "current_boot_time_utc",
+    "identity_boot_id",
     "identity_from_previous_boot",
     "pid_is_thread",
     "process_identity_matches",

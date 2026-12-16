@@ -592,10 +592,11 @@ _lint-patch-stitch-terminology: _setup
 # sase-1x4.3 exports the escalation facts and core facade consumed by
 # question-escalation in sase-1x4.4; drop these guards when that phase lands.
 # The escalation lineage reader is already consumed by hijack ranking.
-# sase-1yx.2.1.1.1.1 (core-reducer) exports the epic re-arm facade. Fact
-# collection and the launch guard (sase-1yx.2.1.1.1.2) consume the evaluator,
-# report, and verdict; crash notices (sase-1yx.2.1.1.1.4) consume the crashed
-# slot. Drop each row once that phase lands its production consumer.
+# sase-1yx.2.1.1.1.1 (core-reducer) exports the epic re-arm facade; crash
+# notices (sase-1yx.2.1.1.1.4) consume the crashed slot. rearm-submit
+# (sase-1yx.2.1.1.1.2) exports fact collection, slot identity, evaluation, and
+# the durable re-arm submission that the epic_rearm job (sase-1yx.2.1.1.1.3)
+# consumes. Drop each row once that phase lands its production consumer.
 # Never put a comment
 # line inside the continued command below: just joins the lines, so the comment
 # would swallow every later argument.
@@ -604,9 +605,10 @@ _lint-symvision *args: _setup
     SASE_SYMVISION_BEAD_STATUS_ONLY=1 BD_COMMAND=tools/sase_bead {{ venv_bin }}/symvision src/sase \
         --exclude-decorator gate_command_entrypoint \
         --exclude-decorator builtin_chop \
-        --epic-symbol 'sase-1yx.2.1.1.1.2(evaluate_epic_rearm)' \
-        --epic-symbol 'sase-1yx.2.1.1.1.2(EpicRearmReport)' \
-        --epic-symbol 'sase-1yx.2.1.1.1.2(EpicRearmVerdict)' \
+        --epic-symbol 'sase-1yx.2.1.1.1.3(collect_epic_rearm_facts)' \
+        --epic-symbol 'sase-1yx.2.1.1.1.3(epic_slot_identity)' \
+        --epic-symbol 'sase-1yx.2.1.1.1.3(evaluate_rearm)' \
+        --epic-symbol 'sase-1yx.2.1.1.1.3(submit_rearm_launch)' \
         --epic-symbol 'sase-1yx.2.1.1.1.4(EpicRearmCrashedSlot)' \
         {{ args }}
 

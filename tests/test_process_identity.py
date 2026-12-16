@@ -90,3 +90,23 @@ def test_identity_from_previous_boot_compares_recorded_boot_id(
 
     assert process_identity.identity_from_previous_boot("boot-a:111")
     assert not process_identity.identity_from_previous_boot("boot-b:111")
+
+
+def test_current_boot_id_reads_the_kernel_boot_id(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    root = tmp_path / "proc"
+    _write_proc_entry(root, 1234, boot_id="boot-b\n")
+    monkeypatch.setattr(process_identity, "_PROC_ROOT", root)
+
+    assert process_identity.current_boot_id() == "boot-b"
+    assert process_identity.process_identity_token(1234) == "boot-b:123"
+
+
+def test_identity_boot_id_returns_the_recorded_boot_component() -> None:
+    assert process_identity.identity_boot_id("boot-a:111") == "boot-a"
+    # The legacy shape recorded start ticks with no readable boot ID.
+    assert process_identity.identity_boot_id(":111") is None
+    for malformed in (None, "", "boot-a", "boot-a:ticks", 42):
+        assert process_identity.identity_boot_id(malformed) is None

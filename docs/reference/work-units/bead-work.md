@@ -155,6 +155,23 @@ does not write files, create beads, reserve names, or launch agents. `--json` pr
 stable object for scripting; successful human output always ends with a grep-friendly
 `Epic: <id>` line used by approval hosts.
 
+Scheduler recovery procs run this same `sase bead work <epic_id> --yes-to-all` path with
+an execution-time guard carried in an environment variable. Inside the epic launch lock,
+before any readiness, preclaim, cleanup, or launch step, bead work rechecks the guard
+and exits with an error, changing nothing, when it refuses:
+
+- **Zombie recovery** (`SASE_RECOVERY_CLOSE_TOKEN`, submitted by
+  [`epic_liveness`](../automation/scheduler-default-routines.md#waits-10-second-interval))
+  passes only while the epic is still an eligible zombie with the claimed close token.
+- **Re-arm** (`SASE_RECOVERY_REARM_BOOT_ID`) relaunches the epic waiters a reboot
+  killed, under their original names. It passes only while the claimed boot is still the
+  current boot and the epic still qualifies: it is open, no agent of the epic is alive,
+  and a waiter that died with a previous boot remains.
+
+A run that carries both variables refuses. Each guard refuses once the other kind's
+launch has a live owner, so the two never both launch one epic. Manual runs set neither
+variable.
+
 Once an epic bead exists, the shared launch path:
 
 1. Validates that `<epic_id>` resolves to an issue of type `plan` with `tier=epic`. If

@@ -1,13 +1,22 @@
-"""Idempotent land-only recovery submission for zombie epics.
+"""Idempotent recovery submission for zombie and reboot-killed epics.
 
 This module consumes the published recovery-claim permit from
 :mod:`sase.bead.recovery` without changing its identity or cutoff rules, and
 submits one stable proc per ``(project, epic, close-token)`` event through an
 operational lease with origin ``axe``. The proc executes the normal bead-work
-launch path (``sase bead work <epic-id> --yes-to-all``) with a recovery-only
-expected-close-token guard, so a child reopened after scheduling aborts before
-any cleanup or agent spawn, and a retry with all phases closed launches only
-the land agent.
+launch path (``sase bead work <epic-id> --yes-to-all``) with an execution-time
+guard, so an epic that stopped qualifying after scheduling aborts before any
+cleanup or agent spawn.
+
+Two kinds of event share the claim, replay, consumed, and conflict handling:
+
+- **Zombie recovery** (:func:`submit_recovery_launch`) keys the claim by the
+  zombie close token and guards with :func:`check_recovery_close_token`. A
+  retry with all phases closed launches only the land agent.
+- **Re-arm** (:func:`submit_rearm_launch`) keys the claim by
+  ``rearm:<boot_id>``, so it fires at most once per epic per boot, and guards
+  with :func:`sase.bead.epic_rearm.check_rearm_guard`. It relaunches the
+  epic's waiters that a reboot killed, under their original names.
 
 Crash replay never mints a new proc identity: the proc id, request
 fingerprint, and concurrency keys are pure functions of the claim key, so a
@@ -40,10 +49,22 @@ into a :class:`RecoveryLaunchGuard`. Manual runs never set it, so normal
 bead-work behavior is unchanged.
 """
 
+SASE_RECOVERY_REARM_BOOT_ID_ENV = "SASE_RECOVERY_REARM_BOOT_ID"
+"""Env carrier for the re-arm guard: the boot ID the re-arm was claimed for.
+
+The re-arm proc sets this instead of :data:`SASE_RECOVERY_CLOSE_TOKEN_ENV`.
+A run that carries both refuses to launch.
+"""
+
+RECOVERY_GUARD_KIND_ZOMBIE = "zombie"
+RECOVERY_GUARD_KIND_REARM = "rearm"
+
 RECOVERY_PROC_ORIGIN = "axe"
 RECOVERY_LEASE_WORKFLOW = "epic-recovery"
 RECOVERY_LEASE_HOLDER = "epic-recovery"
 RECOVERY_PROC_TAGS = ("epic-recovery",)
+REARM_PROC_TAGS = ("epic-recovery", "epic-rearm")
+REARM_CLOSE_TOKEN_PREFIX = "rearm:"
 
 OUTCOME_SUBMITTED = "submitted"
 OUTCOME_REPLAYED = "replayed"
@@ -55,26 +76,34 @@ REASON_PROC_TERMINAL = "proc_already_terminal"
 REASON_SUBMIT_CONFLICT = "submit_conflict"
 REASON_UNSUPPORTED_CORE = "unsupported_core_binding"
 REASON_PROC_LOOKUP_FAILED = "proc_lookup_failed"
+REASON_NO_BOOT_ID = "no_boot_id"
 
 _ACTIVE_STATUSES = ACTIVE_PROC_STATUSES
 
 
 class RecoveryGuardError(RuntimeError):
-    """A recovery-only close-token guard refused submission or launch."""
+    """A recovery or re-arm guard refused submission or launch."""
 
 
 @dataclass(frozen=True, slots=True)
 class RecoveryLaunchGuard:
-    """Execution-time guard for one recovery launch.
+    """Execution-time guard for one recovery or re-arm launch.
 
-    ``project`` is the durable project identity and ``expected_close_token``
-    is the close event the recovery claim was published for. The guard passes
-    only while the shared zombie predicate still reports the epic as an
-    eligible zombie with that exact token.
+    ``project`` is the durable project identity. ``kind`` picks the check:
+
+    - ``zombie``: ``expected_close_token`` is the close event the recovery
+      claim was published for. The guard passes only while the shared zombie
+      predicate still reports the epic as an eligible zombie with that exact
+      token.
+    - ``rearm``: ``rearm_boot_id`` is the boot the re-arm was claimed for. The
+      guard passes only while that is still the current boot and the re-arm
+      reducer, in guard mode, still returns ``rearm`` for the epic.
     """
 
     project: str
-    expected_close_token: str
+    expected_close_token: str = ""
+    kind: str = RECOVERY_GUARD_KIND_ZOMBIE
+    rearm_boot_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +157,30 @@ def _recovery_concurrency_keys(
 ) -> tuple[str, ...]:
     """Return the concurrency keys serializing one recovery event."""
     return (f"epic-recovery:{project_id}:{epic_id}:{close_token}",)
+
+
+def _rearm_close_token(boot_id: str) -> str:
+    """Return the claim close token for re-arming an epic in *boot_id*."""
+    return f"{REARM_CLOSE_TOKEN_PREFIX}{boot_id}"
+
+
+def _rearm_proc_id(project_id: str, epic_id: str, boot_id: str) -> str:
+    """Return the deterministic proc id for one (epic, boot) re-arm."""
+    key = recovery_claim_key(project_id, epic_id, _rearm_close_token(boot_id))
+    return f"epic-rearm-{key}"
+
+
+def _rearm_request_fingerprint(project_id: str, epic_id: str, boot_id: str) -> str:
+    """Return the deterministic request fingerprint for one re-arm."""
+    key = recovery_claim_key(project_id, epic_id, _rearm_close_token(boot_id))
+    return f"epic-rearm:{key}"
+
+
+def _rearm_concurrency_keys(
+    project_id: str, epic_id: str, boot_id: str
+) -> tuple[str, ...]:
+    """Return the concurrency keys serializing one (epic, boot) re-arm."""
+    return (f"epic-rearm:{project_id}:{epic_id}:{boot_id}",)
 
 
 def _recovery_claim_request(
@@ -195,24 +248,74 @@ def _recovery_proc_request(
     )
 
 
-def recovery_guard_from_env(project: str | None) -> RecoveryLaunchGuard | None:
-    """Build the execution-time guard from the proc env carrier.
+def _rearm_proc_request(
+    *,
+    project: str,
+    epic_id: str,
+    boot_id: str,
+    proc_id: str = "",
+    request_fingerprint: str = "",
+) -> ProcSubmitRequest:
+    """Build the stable leased proc request for one (epic, boot) re-arm.
 
-    Returns ``None`` for ordinary runs that never set the carrier, so manual
-    bead-work behavior is unchanged. A set carrier without a project identity
-    fails closed instead of launching unguarded.
+    The argv is the same ``sase bead work <epic> --yes-to-all`` that zombie
+    recovery runs, so bead work relaunches the dead waiters under their
+    original forced-reuse names. Only the guard carrier differs.
+    """
+    from sase.dev_update.code_swap_lock import guarded_exec_argv
+
+    resolved_proc_id = proc_id or _rearm_proc_id(project, epic_id, boot_id)
+    resolved_fingerprint = request_fingerprint or _rearm_request_fingerprint(
+        project, epic_id, boot_id
+    )
+    logical_argv = ["sase", "bead", "work", epic_id, "--yes-to-all"]
+    return ProcSubmitRequest(
+        argv=guarded_exec_argv(logical_argv),
+        command=logical_argv,
+        label=f"Epic re-arm · {epic_id}",
+        cwd=".",
+        origin=RECOVERY_PROC_ORIGIN,
+        project=project,
+        proc_id=resolved_proc_id,
+        concurrency_keys=list(_rearm_concurrency_keys(project, epic_id, boot_id)),
+        request_fingerprint=resolved_fingerprint,
+        tags=list(REARM_PROC_TAGS),
+        env={SASE_RECOVERY_REARM_BOOT_ID_ENV: boot_id},
+    )
+
+
+def recovery_guard_from_env(project: str | None) -> RecoveryLaunchGuard | None:
+    """Build the execution-time guard from the proc env carriers.
+
+    Returns ``None`` for ordinary runs that set neither carrier, so manual
+    bead-work behavior is unchanged. Both carriers set at once, or a set
+    carrier without a project identity, fail closed instead of launching
+    unguarded.
     """
     token = os.environ.get(SASE_RECOVERY_CLOSE_TOKEN_ENV, "").strip()
-    if not token:
+    boot_id = os.environ.get(SASE_RECOVERY_REARM_BOOT_ID_ENV, "").strip()
+    if not token and not boot_id:
         return None
-    if not (project or "").strip():
+    if token and boot_id:
         raise RecoveryGuardError(
-            "recovery close-token guard is set but the project identity is "
+            f"both {SASE_RECOVERY_CLOSE_TOKEN_ENV} and "
+            f"{SASE_RECOVERY_REARM_BOOT_ID_ENV} are set; refusing the launch "
+            "instead of guessing which guard applies"
+        )
+    resolved_project = (project or "").strip()
+    if not resolved_project:
+        carrier = "recovery close-token" if token else "re-arm boot"
+        raise RecoveryGuardError(
+            f"{carrier} guard is set but the project identity is "
             "unknown; refusing the launch instead of running unguarded"
         )
-    return RecoveryLaunchGuard(
-        project=(project or "").strip(), expected_close_token=token
-    )
+    if boot_id:
+        return RecoveryLaunchGuard(
+            project=resolved_project,
+            kind=RECOVERY_GUARD_KIND_REARM,
+            rearm_boot_id=boot_id,
+        )
+    return RecoveryLaunchGuard(project=resolved_project, expected_close_token=token)
 
 
 def check_recovery_close_token(
@@ -282,15 +385,18 @@ def _aborted(
 
 def _submit_with_permit(
     *,
-    project: str,
-    epic_id: str,
-    close_token: str,
     claim: RecoveryClaim,
+    verify: Callable[[], object],
+    build_request: Callable[[RecoveryClaim], ProcSubmitRequest],
     lookup_proc: Callable[[str], Proc | None] | None = None,
-    load_report: Callable[[str], ZombieReport] | None = None,
     submit_proc: Callable[[ProcSubmitRequest], Proc] | None = None,
 ) -> RecoverySubmission:
-    """Guard, then submit or replay the stable proc for a permitted claim."""
+    """Guard, then submit or replay the stable proc for a permitted claim.
+
+    An existing active row replays and an existing terminal row stays
+    consumed, both before *verify* runs. Only a missing row is verified:
+    *verify* raises :class:`RecoveryGuardError` to abort the submission.
+    """
     lookup = lookup_proc or get_proc
     try:
         existing = lookup(claim.proc_id)
@@ -318,9 +424,7 @@ def _submit_with_permit(
             claim=claim,
         )
     try:
-        check_recovery_close_token(
-            project, epic_id, close_token, load_report=load_report
-        )
+        verify()
     except RecoveryGuardError as exc:
         return _aborted(
             proc_id=claim.proc_id,
@@ -328,13 +432,7 @@ def _submit_with_permit(
             claim=claim,
             diagnostic=str(exc),
         )
-    request = _recovery_proc_request(
-        project=project,
-        epic_id=epic_id,
-        close_token=close_token,
-        proc_id=claim.proc_id,
-        request_fingerprint=claim.request_fingerprint,
-    )
+    request = build_request(claim)
     submit = submit_proc or _lease_and_submit
     try:
         proc = submit(request)
@@ -398,15 +496,59 @@ def _lease_and_submit(request: ProcSubmitRequest) -> Proc:
     return submit_via_lease(request, lease)
 
 
+type _PublishClaim = Callable[[str, Mapping[str, Any]], RecoveryPublicationResult]
+
+
+def _publish_then_submit(
+    project: str,
+    epic_id: str,
+    *,
+    close_token: str,
+    proc_id: str,
+    request_fingerprint: str,
+    owner_machine: str,
+    publish_claim: _PublishClaim | None,
+    verify: Callable[[], object],
+    build_request: Callable[[RecoveryClaim], ProcSubmitRequest],
+    lookup_proc: Callable[[str], Proc | None] | None,
+    submit_proc: Callable[[ProcSubmitRequest], Proc] | None,
+) -> RecoverySubmission:
+    """Publish one claim, require its launch permit, then guard and submit."""
+    publish = publish_claim or publish_recovery_claim
+    permit = publish(
+        project,
+        _recovery_claim_request(
+            project=project,
+            epic_id=epic_id,
+            close_token=close_token,
+            owner_machine=owner_machine or default_owner_machine(),
+            proc_id=proc_id,
+            request_fingerprint=request_fingerprint,
+        ),
+    )
+    if not permit.launch_permit or permit.claim is None:
+        return _aborted(
+            proc_id=proc_id,
+            reason=f"no_launch_permit:{permit.reason}",
+            claim=permit.claim,
+            diagnostic=permit.diagnostic,
+        )
+    return _submit_with_permit(
+        claim=permit.claim,
+        verify=verify,
+        build_request=build_request,
+        lookup_proc=lookup_proc,
+        submit_proc=submit_proc,
+    )
+
+
 def submit_recovery_launch(
     project: str,
     epic_id: str,
     *,
     close_token: str,
     owner_machine: str = "",
-    publish_claim: (
-        Callable[[str, Mapping[str, Any]], RecoveryPublicationResult] | None
-    ) = None,
+    publish_claim: _PublishClaim | None = None,
     lookup_proc: Callable[[str], Proc | None] | None = None,
     load_report: Callable[[str], ZombieReport] | None = None,
     submit_proc: Callable[[ProcSubmitRequest], Proc] | None = None,
@@ -430,32 +572,86 @@ def submit_recovery_launch(
             proc_id="",
             diagnostic=str(exc),
         )
-    publish = publish_claim or publish_recovery_claim
-    permit = publish(
+    return _publish_then_submit(
         project,
-        _recovery_claim_request(
+        epic_id,
+        close_token=close_token,
+        proc_id=proc_id,
+        request_fingerprint=fingerprint,
+        owner_machine=owner_machine,
+        publish_claim=publish_claim,
+        verify=lambda: check_recovery_close_token(
+            project, epic_id, close_token, load_report=load_report
+        ),
+        build_request=lambda claim: _recovery_proc_request(
             project=project,
             epic_id=epic_id,
             close_token=close_token,
-            owner_machine=owner_machine or default_owner_machine(),
-            proc_id=proc_id,
-            request_fingerprint=fingerprint,
+            proc_id=claim.proc_id,
+            request_fingerprint=claim.request_fingerprint,
         ),
-    )
-    if not permit.launch_permit or permit.claim is None:
-        return _aborted(
-            proc_id=proc_id,
-            reason=f"no_launch_permit:{permit.reason}",
-            claim=permit.claim,
-            diagnostic=permit.diagnostic,
-        )
-    return _submit_with_permit(
-        project=project,
-        epic_id=epic_id,
-        close_token=close_token,
-        claim=permit.claim,
         lookup_proc=lookup_proc,
-        load_report=load_report,
+        submit_proc=submit_proc,
+    )
+
+
+def _default_rearm_verify(project: str, epic_id: str, boot_id: str) -> object:
+    from sase.bead.epic_rearm import check_rearm_guard
+
+    return check_rearm_guard(project, epic_id, boot_id)
+
+
+def submit_rearm_launch(
+    project: str,
+    epic_id: str,
+    *,
+    boot_id: str,
+    owner_machine: str = "",
+    publish_claim: _PublishClaim | None = None,
+    lookup_proc: Callable[[str], Proc | None] | None = None,
+    verify: Callable[[str, str, str], object] | None = None,
+    submit_proc: Callable[[ProcSubmitRequest], Proc] | None = None,
+) -> RecoverySubmission:
+    """Publish the (epic, boot) re-arm claim, then submit or replay its proc.
+
+    The claim's close token is ``rearm:<boot_id>``, so a second call for the
+    same epic and boot never submits again: it replays the active row or
+    returns the consumed terminal row. Immediately before a fresh submission
+    *verify* (default :func:`sase.bead.epic_rearm.check_rearm_guard`)
+    re-checks the epic and raises :class:`RecoveryGuardError` to abort. The
+    submitted proc carries ``SASE_RECOVERY_REARM_BOOT_ID`` so bead work runs
+    the same guard again before any cleanup or launch.
+    """
+    resolved_boot = (boot_id or "").strip()
+    if not resolved_boot:
+        return _aborted(
+            proc_id="",
+            reason=REASON_NO_BOOT_ID,
+            diagnostic="re-arm needs the current boot ID; none was given",
+        )
+    try:
+        proc_id = _rearm_proc_id(project, epic_id, resolved_boot)
+        fingerprint = _rearm_request_fingerprint(project, epic_id, resolved_boot)
+    except RuntimeError as exc:
+        return _aborted(proc_id="", reason=REASON_UNSUPPORTED_CORE, diagnostic=str(exc))
+    check = verify or _default_rearm_verify
+    return _publish_then_submit(
+        project,
+        epic_id,
+        close_token=_rearm_close_token(resolved_boot),
+        proc_id=proc_id,
+        request_fingerprint=fingerprint,
+        owner_machine=owner_machine,
+        publish_claim=publish_claim,
+        verify=lambda: check(project, epic_id, resolved_boot),
+        build_request=lambda claim: _rearm_proc_request(
+            project=project,
+            epic_id=epic_id,
+            boot_id=resolved_boot,
+            proc_id=claim.proc_id,
+            request_fingerprint=claim.request_fingerprint,
+        ),
+        lookup_proc=lookup_proc,
         submit_proc=submit_proc,
     )
 
@@ -465,21 +661,28 @@ __all__ = [
     "OUTCOME_CONSUMED",
     "OUTCOME_REPLAYED",
     "OUTCOME_SUBMITTED",
+    "REARM_CLOSE_TOKEN_PREFIX",
+    "REARM_PROC_TAGS",
+    "REASON_NO_BOOT_ID",
     "REASON_PROC_ACTIVE",
     "REASON_PROC_LOOKUP_FAILED",
     "REASON_PROC_TERMINAL",
     "REASON_SUBMIT_CONFLICT",
     "REASON_UNSUPPORTED_CORE",
+    "RECOVERY_GUARD_KIND_REARM",
+    "RECOVERY_GUARD_KIND_ZOMBIE",
     "RECOVERY_LEASE_HOLDER",
     "RECOVERY_LEASE_WORKFLOW",
     "RECOVERY_PROC_ORIGIN",
     "RECOVERY_PROC_TAGS",
     "SASE_RECOVERY_CLOSE_TOKEN_ENV",
+    "SASE_RECOVERY_REARM_BOOT_ID_ENV",
     "RecoveryGuardError",
     "RecoveryLaunchGuard",
     "RecoverySubmission",
     "check_recovery_close_token",
     "default_owner_machine",
     "recovery_guard_from_env",
+    "submit_rearm_launch",
     "submit_recovery_launch",
 ]

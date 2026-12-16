@@ -82,11 +82,16 @@ def launch_epic_bead_work(
     epic approval. It raises :class:`BeadWorkError` instead of terminating the
     process so host-side callers can roll back newly-created epic beads.
 
-    When *recovery_guard* is set, the shared zombie predicate is rechecked
-    before any readiness, preclaim, cleanup, or launch mutation: a reopened
-    child, a new owner, or a changed close token aborts with
-    :class:`BeadWorkError` instead of launching phase workers. Manual runs
-    never set the guard, so their behavior is unchanged.
+    When *recovery_guard* is set, its check runs before any readiness,
+    preclaim, cleanup, or launch mutation, and a refusal aborts with
+    :class:`BeadWorkError` instead of launching phase workers:
+
+    - A zombie-recovery guard rechecks the shared zombie predicate, so a
+      reopened child, a new owner, or a changed close token refuses.
+    - A re-arm guard rechecks the epic re-arm reducer in guard mode, so a
+      changed boot, a live owner, or an epic no longer eligible refuses.
+
+    Manual runs never set the guard, so their behavior is unchanged.
     """
     if timer is None:
         owned_timer = make_bead_work_timer(epic_id, dry_run=dry_run)
@@ -138,16 +143,32 @@ def launch_epic_bead_work(
     if recovery_guard is not None:
         with timer.stage("recovery_guard"):
             from sase.bead.recovery_submit import (
+                RECOVERY_GUARD_KIND_REARM,
+                RECOVERY_GUARD_KIND_ZOMBIE,
                 RecoveryGuardError,
                 check_recovery_close_token,
             )
 
             try:
-                check_recovery_close_token(
-                    recovery_guard.project,
-                    epic_id,
-                    recovery_guard.expected_close_token,
-                )
+                if recovery_guard.kind == RECOVERY_GUARD_KIND_REARM:
+                    from sase.bead.epic_rearm import check_rearm_guard
+
+                    check_rearm_guard(
+                        recovery_guard.project,
+                        epic_id,
+                        recovery_guard.rearm_boot_id,
+                    )
+                elif recovery_guard.kind == RECOVERY_GUARD_KIND_ZOMBIE:
+                    check_recovery_close_token(
+                        recovery_guard.project,
+                        epic_id,
+                        recovery_guard.expected_close_token,
+                    )
+                else:
+                    raise RecoveryGuardError(
+                        f"recovery guard for {epic_id} has unknown kind "
+                        f"{recovery_guard.kind!r}; refusing the launch"
+                    )
             except RecoveryGuardError as e:
                 raise BeadWorkError(str(e)) from e
     with timer.stage("work_plan_build"):
