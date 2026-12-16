@@ -300,6 +300,7 @@ nav:
               - Agent clans: reference/agents/agent-clans.md
               - Escalation outcomes: reference/agents/escalation-outcomes.md
               - Agent sessions: reference/agents/agent-sessions.md
+              - Host completion: reference/agents/host-completion.md
               - Agent tribes: reference/agents/agent-tribes.md
               - Agent-initiated launches: reference/agents/agent-launches.md
               - Agent holds: reference/agents/agent-holds.md

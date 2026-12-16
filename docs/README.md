@@ -55,6 +55,7 @@
 - [Commit expectation outcomes](reference/agents/commit-expectation.md) — Look up where a commit-expected agent's settled outcome appears and how loud it is.
 - [Escalation outcomes](reference/agents/escalation-outcomes.md) — Read per-trigger escalation outcomes from the durable incident ledger.
 - [Agent hood synchronization](reference/agents/hood-sync.md) — Look up shared hood privacy, layouts, publication, browsing, and recovery.
+- [Host completion](reference/agents/host-completion.md) — Read the host-owned completion verdict for a named agent session.
 - [Agents and workspaces](reference/agents/index.md) — Look up agent sessions, initialization, synchronization, and workspace behavior.
 - [Initialization](reference/agents/initialization.md) — Look up project initialization commands and the files they manage.
 - [Machine initialization](reference/agents/machine-initialization.md) — Look up remote machine enrollment through SASE initialization.

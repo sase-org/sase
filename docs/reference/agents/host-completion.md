@@ -1,0 +1,43 @@
+---
+title: Host completion
+description: Read the host-owned completion verdict for a named agent session.
+---
+
+# Host completion
+
+Plugins that need to decide whether an agent run is ready for review should use
+`sase.agent.host_completion.lookup(name)`. The host reads the session's artifact records
+and returns one immutable `HostCompletion` value:
+
+```python
+from sase.agent.host_completion import lookup
+
+completion = lookup("worker-name")
+if completion is None:
+    # No matching agent session exists.
+    ...
+elif completion.verdict == "settled":
+    # Host finalizers finished and no gate is waiting.
+    ...
+```
+
+The returned value carries `outcome`, `finalizer_status`, `commits`, `artifacts`,
+`host`, `model`, `launched_at`, `ended_at`, and `latest_turn` alongside `verdict`.
+`lookup` returns `None` only when the name is absent. An unreadable artifact or
+incomplete indexed session history returns `verdict="unknown"`; plugins must not
+interpret that as completion.
+
+The verdicts are:
+
+- `running` — the latest session turn is still running.
+- `needs_you` — a pending gate or question needs a response.
+- `settled` — the latest turn completed, the finalizer result and summary agree on
+  successful settlement, every finalizer succeeded, and no gate is pending. A typed
+  deferral from the built-in commit finalizer is allowed.
+- `finalizer_failed` — the agent turn completed, but its finalizer failed or refused.
+- `failed` — the host recorded `failed`, `killed`, `timeout`, or `lost` as the outcome.
+- `unknown` — the available records cannot prove another verdict.
+
+Session history includes plan-chain names such as `<name>--1` and staged monitor or gate
+turns. The newest artifact timestamp determines the verdict, so an earlier `monitored`
+or `gated` outcome does not hide a later successor's completion.

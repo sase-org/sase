@@ -12,6 +12,7 @@ Reference pages describe agent sessions, setup, workspace storage, and shared ho
 
 - [Agent clans](agent-clans.md) — parallel agent groups.
 - [Agent sessions](agent-sessions.md) — sequential chains of agent turns.
+- [Host completion](host-completion.md) — stable completion verdicts for agent plugins.
 - [Agent tribes](agent-tribes.md) — user-managed agent groups.
 - [Agent-initiated launches](agent-launches.md) — sessions started by an agent.
 - [Agent holds](agent-holds.md) — admission barriers for agents and undispatched procs.

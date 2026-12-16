@@ -57,6 +57,7 @@
 - [Commit expectation outcomes](https://sase.sh/reference/agents/commit-expectation/) — Look up where a commit-expected agent's settled outcome appears and how loud it is.
 - [Escalation outcomes](https://sase.sh/reference/agents/escalation-outcomes/) — Read per-trigger escalation outcomes from the durable incident ledger.
 - [Agent hood synchronization](https://sase.sh/reference/agents/hood-sync/) — Look up shared hood privacy, layouts, publication, browsing, and recovery.
+- [Host completion](https://sase.sh/reference/agents/host-completion/) — Read the host-owned completion verdict for a named agent session.
 - [Agents and workspaces](https://sase.sh/reference/agents/) — Look up agent sessions, initialization, synchronization, and workspace behavior.
 - [Initialization](https://sase.sh/reference/agents/initialization/) — Look up project initialization commands and the files they manage.
 - [Machine initialization](https://sase.sh/reference/agents/machine-initialization/) — Look up remote machine enrollment through SASE initialization.
