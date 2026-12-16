@@ -210,13 +210,16 @@ def test_run_host_registers_for_its_lifetime_and_removes_on_exit(
         "sase.service.host_state.load_service_config", lambda: _compose({})
     )
     seen: list[_ServiceHostRegistryEntry] = []
+    stopper_errors: list[AssertionError] = []
 
     def _stopper() -> None:
-        try:
-            assert _wait_for(lambda: bool(_live_service_hosts()), timeout=10)
-            seen.extend(_live_service_hosts())
-        finally:
-            os.kill(os.getpid(), signal.SIGTERM)
+        # The host installs its SIGTERM handler before publishing its registry
+        # entry, so only signal after this wait confirms it is ready.
+        if not _wait_for(lambda: bool(_live_service_hosts()), timeout=10):
+            stopper_errors.append(AssertionError("service host did not register"))
+            return
+        seen.extend(_live_service_hosts())
+        os.kill(os.getpid(), signal.SIGTERM)
 
     with _preserved_host_globals():
         stopper = threading.Thread(target=_stopper, daemon=True)
@@ -224,6 +227,8 @@ def test_run_host_registers_for_its_lifetime_and_removes_on_exit(
         assert run_host(_ServiceHost(), 30.0) == 0
         stopper.join(timeout=15)
 
+    assert not stopper.is_alive()
+    assert not stopper_errors, str(stopper_errors)
     assert [(h.pid, h.sase_home, h.unit, h.agent_name) for h in seen] == [
         (os.getpid(), str(home), "sase.service", "launcher-agent")
     ]
