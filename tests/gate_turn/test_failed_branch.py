@@ -253,7 +253,7 @@ def test_reclaim_launches_a_declared_timeout_branch_on_timeout(
         "branches": {"timeout": {"prompt": "Handle the unanswered cleanup."}},
     }
     request_id = "timeout-branch-reclaim"
-    spec = gate_spec(request_id, turn=turn)
+    spec = gate_spec(request_id, turn=turn, timeout=60.0)
     gate = create_gate(spec)
     artifacts_dir = make_gate_turn_member(request_id, gate.bundle_path, turn=turn)
     envelope, _adapter = load_and_verify_bundle(gate.bundle_path)

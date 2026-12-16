@@ -40,6 +40,11 @@ def publish_question_gate(
         stored = claim.get("gate_id")
         if isinstance(stored, str) and stored.strip():
             stored_gate = stored.strip()
+        # A claimed retry attempt owns creation from here on: the original
+        # id names a failed-unpublished member the transaction refuses.
+        attempt = claim.get("attempt_gate_id")
+        if isinstance(attempt, str) and attempt.strip():
+            stored_gate = attempt.strip()
     maybe_write_fallback_intent(
         origin,
         incident=incident,

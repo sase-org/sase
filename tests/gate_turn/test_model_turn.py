@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from sase.gate_turn.store import find_gate_turn_by_gate_id, list_gate_turns
-from sase.gate_turn.transaction import create_gate_turn
+from sase.gate_turn.transaction import GateTurnCreation, create_gate_turn
 from sase.main.gate_handler import handle_gate_command
 from sase.main.parser_gate import register_gate_parser
 from sase.notification_gates.durability import request_sha256
@@ -19,7 +19,6 @@ from sase.notification_gates.hashing import load_and_verify_bundle
 from sase.notification_gates.model_turn import (
     DEFAULT_GATE_TURN_PENDING_STATUS,
     DEFAULT_GATE_TURN_SETTLED_STATUS,
-    GATE_TURN_DEFAULT_TIMEOUT_SECONDS,
     GATE_TURN_STATUS_ELLIPSIS,
 )
 from sase.notification_gates.models import GateError, GateSpec
@@ -31,13 +30,13 @@ from tests.monitor._fixtures import make_starter_agent, write_project_file
 __all__ = ["sandbox_home"]
 
 
-def test_turn_block_defaults_timeout_and_statuses() -> None:
+def test_turn_block_omitted_timeout_waits_forever() -> None:
     raw = gate_spec(request_id="shell-defaults")
     raw["shell"] = {}
 
     spec = GateSpec.from_mapping(raw)
 
-    assert spec.gate_timeout_seconds == GATE_TURN_DEFAULT_TIMEOUT_SECONDS
+    assert spec.gate_timeout_seconds is None
     assert spec.shell is not None
     assert spec.shell.pending_status == DEFAULT_GATE_TURN_PENDING_STATUS
     assert spec.shell.settled_status == DEFAULT_GATE_TURN_SETTLED_STATUS
@@ -130,6 +129,62 @@ def test_turn_survives_durable_envelope_and_request_hash(
     assert envelope["turn"]["workspace"] == "release"
     assert envelope["turn"]["next"]["fork"] == "turn"
     assert request_sha256(envelope) == result.hashes["request"]
+
+
+def test_omitted_turn_timeout_waits_past_24h_while_explicit_fires(
+    gate_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Omitted turn timeouts persist None and never expire; explicit ones fire."""
+    del gate_home
+    import sase.gate_turn._reclaim_pending as reclaim_mod
+
+    project = "turn-timeout-semantics"
+    write_project_file(project)
+    creator_dir = make_starter_agent(
+        project,
+        "20260812120000",
+        "lane",
+        agent_session="lane",
+        agent_session_role="root",
+    )
+    monkeypatch.setenv("SASE_AGENT_NAME", "lane")
+    monkeypatch.setenv("SASE_ARTIFACTS_DIR", creator_dir)
+    monkeypatch.setenv("SASE_AGENT", "1")
+    # This end-to-end creation is never a host finalizer turn: drop the outer
+    # agent's flag so the test is hermetic under agent-driven verification.
+    monkeypatch.delenv("SASE_FINALIZER_OWNED_TURN", raising=False)
+
+    def _create(request_id: str, timeout: float | None) -> GateTurnCreation:
+        raw = gate_spec(request_id=request_id, timeout=timeout)
+        raw["turn"] = {"next": {"fork": "session"}}
+        return create_gate_turn(raw)
+
+    omitted = _create("shell-omitted-timeout", None)
+    explicit = _create("shell-explicit-timeout", 60.0)
+
+    assert omitted.record.timeout_seconds is None
+    assert explicit.record.timeout_seconds == 60.0
+    omitted_envelope, _ = load_and_verify_bundle(omitted.gate.bundle_path)
+    assert omitted_envelope["gate_timeout_seconds"] is None
+    explicit_envelope, _ = load_and_verify_bundle(explicit.gate.bundle_path)
+    assert explicit_envelope["gate_timeout_seconds"] == 60.0
+
+    created = float(omitted_envelope["created_at_unix"])
+    later = created + 25 * 60 * 60
+    fresh_omitted = find_gate_turn_by_gate_id(project, "shell-omitted-timeout")
+    assert fresh_omitted is not None
+    assert fresh_omitted.timeout_seconds is None
+    assert reclaim_mod._reclaim_one(fresh_omitted, now=later, grace_seconds=60) is None
+
+    fresh_explicit = find_gate_turn_by_gate_id(project, "shell-explicit-timeout")
+    assert fresh_explicit is not None
+    # Just past the 60 s deadline but inside the reclaim grace window, the
+    # explicit timeout fires instead of lingering pending.
+    assert (
+        reclaim_mod._reclaim_one(fresh_explicit, now=created + 120, grace_seconds=3600)
+        == "timeout"
+    )
 
 
 def test_turn_block_derives_gate_turn_continuation_mode() -> None:

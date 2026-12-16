@@ -30,7 +30,7 @@ def create_gate_turn_member(
     label: str,
     reason: str,
     creator_agent: str | None,
-    timeout_seconds: float,
+    timeout_seconds: float | None,
     request_fingerprint: str | None,
     turn: GateTurnSpec,
 ) -> str:

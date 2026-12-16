@@ -60,6 +60,7 @@ def gate_spec(
     *,
     turn: dict[str, Any] | None,
     failing_options: tuple[str, ...] = (),
+    timeout: float | None = None,
 ) -> dict[str, object] | GateSpec:
     """Return a two-option custom gate spec.
 
@@ -102,6 +103,8 @@ def gate_spec(
             for option_id in ("cleanup", "reject")
         ],
     }
+    if timeout is not None:
+        spec["gate_timeout_seconds"] = timeout
     if turn is not None:
         spec["turn"] = turn
         # These tests establish the gate-turn row themselves with

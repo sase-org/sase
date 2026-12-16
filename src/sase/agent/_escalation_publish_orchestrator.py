@@ -14,6 +14,13 @@ from sase.agent._escalation_publish_incident import (
 from sase.agent._escalation_publish_notification import publish_notification
 from sase.agent._escalation_publish_plan import publish_plan_gate
 from sase.agent._escalation_publish_question import publish_question_gate
+from sase.agent._escalation_publish_retry import (
+    MAX_BOUNDARY_GATE_RETRIES,
+    is_failed_unpublished_gate_turn,
+    is_failed_unpublished_member,
+    publish_inbox_fallback,
+    retry_gate_id,
+)
 from sase.agent._escalation_publish_types import PublishedBoundary
 from sase.agent.escalation_ledger import (
     boundary_gate_id,
@@ -83,33 +90,172 @@ def publish_withheld_boundary(
             claim = update_publishing_claim(incident_id, gate_artifacts_dir=gate_dir)
             mark_boundary_published(incident_id)
             return _already_published(claim, kind=kind, gate_id=gate_id)
-    if kind == "plan":
-        return publish_plan_gate(
-            incident,
-            incident_id=incident_id,
-            gate_id=gate_id,
-            headline=headline,
-            origin=origin,
-            ctx=ctx,
-            state=state,
-            response=response,
-            staged_id=staged_id,
-            approval_context=approval_context,
-            existing_claim=existing_claim,
+        adopted = _adopt_retry_attempt_gate(
+            existing_claim, origin=origin, ctx=ctx, state=state
         )
-    return publish_question_gate(
+        if adopted is not None:
+            attempt_id, gate_dir = adopted
+            claim = update_publishing_claim(
+                incident_id, gate_artifacts_dir=gate_dir
+            ) or dict(existing_claim)
+            mark_boundary_published(incident_id)
+            return _already_published_attempt(
+                claim, kind=kind, gate_id=attempt_id, gate_dir=gate_dir
+            )
+    if kind == "plan":
+
+        def _publish(
+            claim: Mapping[str, Any] | None,
+        ) -> PublishedBoundary | None:
+            return publish_plan_gate(
+                incident,
+                incident_id=incident_id,
+                gate_id=gate_id,
+                headline=headline,
+                origin=origin,
+                ctx=ctx,
+                state=state,
+                response=response,
+                staged_id=staged_id,
+                approval_context=approval_context,
+                existing_claim=claim,
+            )
+
+    else:
+
+        def _publish(
+            claim: Mapping[str, Any] | None,
+        ) -> PublishedBoundary | None:
+            return publish_question_gate(
+                incident,
+                incident_id=incident_id,
+                gate_id=gate_id,
+                headline=headline,
+                origin=origin,
+                ctx=ctx,
+                state=state,
+                response=response,
+                staged_id=staged_id,
+                approval_context=approval_context,
+                existing_claim=claim,
+            )
+
+    try:
+        return _publish(existing_claim)
+    except BaseException as exc:
+        if not is_failed_unpublished_gate_turn(exc):
+            raise
+    return _claim_retry_and_republish(
         incident,
+        _publish,
         incident_id=incident_id,
         gate_id=gate_id,
         headline=headline,
         origin=origin,
-        ctx=ctx,
-        state=state,
-        response=response,
-        staged_id=staged_id,
-        approval_context=approval_context,
-        existing_claim=existing_claim,
+        now=now,
+        kind=kind,
     )
+
+
+def _adopt_retry_attempt_gate(
+    claim: Mapping[str, Any],
+    *,
+    origin: str,
+    ctx: Any | None,
+    state: Any | None,
+) -> tuple[str, str] | None:
+    """Adopt a published retry-attempt gate claimed by an earlier pass."""
+    attempt_id = claim.get("attempt_gate_id")
+    if not isinstance(attempt_id, str) or not attempt_id.strip():
+        return None
+    gate_dir = adopt_existing_gate(
+        attempt_id.strip(), origin=origin, claim=claim, ctx=ctx, state=state
+    )
+    if gate_dir is None:
+        return None
+    return attempt_id.strip(), gate_dir
+
+
+def _already_published_attempt(
+    claim: Mapping[str, Any] | None,
+    *,
+    kind: str,
+    gate_id: str,
+    gate_dir: str,
+) -> PublishedBoundary:
+    """Describe a retry-attempt gate an earlier pass already made visible."""
+
+    def _stored(key: str) -> str | None:
+        value = claim.get(key) if isinstance(claim, Mapping) else None
+        return value.strip() if isinstance(value, str) and value.strip() else None
+
+    stored_kind = _stored("kind") or kind
+    return PublishedBoundary(
+        kind=stored_kind,
+        gate_id=gate_id,
+        gate_artifacts_dir=gate_dir,
+        archived_plan_path=_stored("archived_plan_path"),
+        outcome=None if stored_kind == "notification" else "gated",
+        created=False,
+    )
+
+
+def _claim_retry_and_republish(
+    incident: Mapping[str, Any],
+    publish: Any,
+    *,
+    incident_id: str,
+    gate_id: str,
+    headline: str,
+    origin: str,
+    now: float,
+    kind: str,
+) -> PublishedBoundary | None:
+    """Claim the next bounded retry attempt and republish under its id.
+
+    The incident gate id names a failed-unpublished member the
+    transaction refuses to reuse. The next attempt id is claimed on the
+    incident's publishing claim, so a crash between the claim and a
+    visible gate reuses the same id instead of claiming another row.
+    When retries are exhausted, the withheld decision goes to the human
+    inbox instead.
+    """
+    from sase.gate_turn.store import find_gate_turn_by_gate_id
+    from sase.turns.settlement import project_name_from_artifacts_dir
+
+    claim = publishing_claim_for(incident_id) or {}
+    raw_attempt = claim.get("attempt_index")
+    attempt = (
+        raw_attempt
+        if isinstance(raw_attempt, int)
+        and not isinstance(raw_attempt, bool)
+        and raw_attempt > 0
+        else 0
+    )
+    active = claim.get("attempt_gate_id")
+    if isinstance(active, str) and active.strip():
+        member = find_gate_turn_by_gate_id(
+            project_name_from_artifacts_dir(origin), active.strip()
+        )
+        if member is not None and not is_failed_unpublished_member(member):
+            return publish(publishing_claim_for(incident_id))
+    attempt += 1
+    if attempt > MAX_BOUNDARY_GATE_RETRIES:
+        return publish_inbox_fallback(
+            incident,
+            incident_id=incident_id,
+            gate_id=gate_id,
+            headline=headline,
+            now=now,
+            kind=kind,
+            attempts=1 + MAX_BOUNDARY_GATE_RETRIES,
+        )
+    update_publishing_claim(
+        incident_id,
+        attempt_index=attempt,
+        attempt_gate_id=retry_gate_id(incident_id, attempt),
+    )
+    return publish(publishing_claim_for(incident_id))
 
 
 def _already_published(

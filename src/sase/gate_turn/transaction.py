@@ -181,7 +181,7 @@ def publish_gate_turn(
             creator_agent=creator.meta.get("name")
             if isinstance(creator.meta.get("name"), str)
             else creator.target_name,
-            timeout_seconds=spec.gate_timeout_seconds or 0.0,
+            timeout_seconds=spec.gate_timeout_seconds,
             request_fingerprint=None,
             turn=turn,
         )

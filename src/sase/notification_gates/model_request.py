@@ -14,7 +14,6 @@ from sase.notification_gates.model_options import (
     normalize_primary_branch,
 )
 from sase.notification_gates.model_turn import (
-    GATE_TURN_DEFAULT_TIMEOUT_SECONDS,
     GateTurnSpec,
     subset_branches_allowed,
 )
@@ -332,8 +331,6 @@ class GateSpec:
             if turn_data is not None
             else None
         )
-        if shell is not None and timeout is None:
-            timeout = GATE_TURN_DEFAULT_TIMEOUT_SECONDS
         if shell is not None:
             if continuation is None:
                 # A turn block without an explicit mode keeps the turn: every

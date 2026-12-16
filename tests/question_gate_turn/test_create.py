@@ -11,10 +11,7 @@ import pytest
 from sase.gate_turn.member import create_gate_turn_member
 from sase.gate_turn.transaction import GateTurnCreation
 from sase.main.qa_markdown import QARound
-from sase.notification_gates.model_turn import (
-    GATE_TURN_DEFAULT_TIMEOUT_SECONDS,
-    GateTurnSpec,
-)
+from sase.notification_gates.model_turn import GateTurnSpec
 from sase.notification_gates.models import GateSpec
 from sase.notification_gates.service import create_gate
 from sase.question_gate_turn.create import (
@@ -88,7 +85,7 @@ def test_turn_block_is_accepted_by_gate_turn_spec() -> None:
     assert set(parsed.branches) == {"submit", "timeout", "stopped", "failed"}
 
 
-def test_default_timeout_is_24_hours() -> None:
+def test_omitted_timeout_waits_forever() -> None:
     spec = _question_gate_turn_spec(
         _questions(),
         session_id="round-1",
@@ -99,7 +96,7 @@ def test_default_timeout_is_24_hours() -> None:
 
     built = GateSpec.from_mapping(spec)
 
-    assert built.gate_timeout_seconds == GATE_TURN_DEFAULT_TIMEOUT_SECONDS
+    assert built.gate_timeout_seconds is None
 
 
 def _create_via_fake_transaction(

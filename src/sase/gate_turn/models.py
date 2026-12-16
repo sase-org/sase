@@ -61,7 +61,7 @@ class GateTurnRecord:
     creator_agent: str | None
     bundle_path: str | None
     notification_id: str | None
-    timeout_seconds: float
+    timeout_seconds: float | None
     request_fingerprint: str | None
     workspace_policy: str
     next_action: str | None = None
@@ -159,7 +159,13 @@ class GateTurnRecord:
             creator_agent=gate.creator_agent if gate is not None else None,
             bundle_path=gate.bundle_path if gate is not None else None,
             notification_id=gate.notification_id if gate is not None else None,
-            timeout_seconds=shell.timeout_seconds or 0.0,
+            timeout_seconds=(
+                float(shell.timeout_seconds)
+                if isinstance(shell.timeout_seconds, (int, float))
+                and not isinstance(shell.timeout_seconds, bool)
+                and shell.timeout_seconds
+                else None
+            ),
             request_fingerprint=shell.request_fingerprint,
             workspace_policy=(
                 (gate.workspace_policy if gate is not None else None) or "inherit"
