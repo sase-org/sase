@@ -13,7 +13,7 @@ Reference for `sase bead`. Run `sase bead --help` for the exact output on this c
 
 ```text
 usage: sase bead [-h]
-                 {+1,apply-status,attach,attachment,blocked,close,create,dep,doctor,epic-symbols,export,history,init,list,note,onboard,open,pages,read,ready,ref,resolve-conflicts,rm,search,show,snooze,stats,sync,sync-external,task-type,touched,update,work,zombies} ...
+                 {+1,apply-status,approved-launch,attach,attachment,blocked,close,create,dep,doctor,epic-symbols,export,history,init,list,note,onboard,open,pages,read,ready,ref,resolve-conflicts,rm,search,show,snooze,stats,sync,sync-external,task-type,touched,update,work,zombies} ...
 ```
 
 Bare `sase bead` defaults to `sase bead list`.
@@ -30,6 +30,7 @@ Subcommands:
 | ----------------------------- | -------------------------------------------------------------------------------- |
 | `sase bead +1`                | Corroborate an existing task with independent evidence                           |
 | `sase bead apply-status`      | Set one bead's status through the bead store mutation path                       |
+| `sase bead approved-launch`   | Inspect and control approved-launch admission                                    |
 | `sase bead attach`            | Attach file snapshots to a bead note                                             |
 | `sase bead attachment`        | List, open, path, prune, publish, purge, push, or unpublish attachment snapshots |
 | `sase bead blocked`           | Show blocked issues                                                              |
@@ -115,6 +116,166 @@ Arguments:
 | --------- | ------------------------- |
 | `bead_id` | Full or shorthand bead id |
 | `status`  | New bead status           |
+
+## `sase bead approved-launch`
+
+```text
+usage: sase bead approved-launch [-h]
+                                 {dry-run,grant,pause,resolve,resume,revoke,status} ...
+```
+
+Inspect and control host-local approved-launch admission: the grants a bridge job records, the source reports it files, and the TaskTriage tick that admits granted task beads under core caps. Grant, revoke, pause, resume, and resolve are human verbs and refuse inside an agent run; status and dry-run only read.
+
+Options:
+
+| Option         | Description                     | Default |
+| -------------- | ------------------------------- | ------- |
+| `-h`, `--help` | show this help message and exit | —       |
+
+Subcommands:
+
+| Subcommand                          | Summary                                                |
+| ----------------------------------- | ------------------------------------------------------ |
+| `sase bead approved-launch dry-run` | Evaluate admission without submitting                  |
+| `sase bead approved-launch grant`   | Grant one bead an approved launch (human only)         |
+| `sase bead approved-launch pause`   | Pause admission (human only)                           |
+| `sase bead approved-launch resolve` | Resolve one stuck reservation by hand (human only)     |
+| `sase bead approved-launch resume`  | Resume admission (human only)                          |
+| `sase bead approved-launch revoke`  | Revoke one grant before it launches (human only)       |
+| `sase bead approved-launch status`  | Show the journal: pause state, grants, reports, counts |
+
+### `sase bead approved-launch dry-run`
+
+```text
+usage: sase bead approved-launch dry-run [-h] [-j]
+```
+
+Print the admission decision for every granted bead without mutating the journal and without submitting any launch. Rollout-3's live check uses this command.
+
+Options:
+
+| Option         | Description                     | Default |
+| -------------- | ------------------------------- | ------- |
+| `-h`, `--help` | show this help message and exit | —       |
+| `-j`, `--json` | Emit machine-readable JSON      | `false` |
+
+### `sase bead approved-launch grant`
+
+```text
+usage: sase bead approved-launch grant [-h] BEAD-ID -r REQUEST-ID -g N
+                                       -v SOURCE [-b IDENTITY] [-P PROJECT]
+                                       [-j]
+```
+
+Record one approved-launch grant for a task bead. An exact retry returns the prior row; a second grant for the same project and request with a different bead or generation is refused as a collision. Refuses inside an agent run.
+
+Options:
+
+| Option                                     | Description                                                                            | Default |
+| ------------------------------------------ | -------------------------------------------------------------------------------------- | ------- |
+| `-b IDENTITY`, `--by IDENTITY`             | Grant provenance (default: human:<local username>; the bridge passes its own identity) | —       |
+| `-g N`, `--generation N`                   | Generation the granted launch carries (required)                                       | —       |
+| `-h`, `--help`                             | show this help message and exit                                                        | —       |
+| `-j`, `--json`                             | Emit machine-readable JSON                                                             | `false` |
+| `-P PROJECT`, `--project PROJECT`          | Project the grant belongs to, by key, name, or alias (default: current project)        | —       |
+| `-r REQUEST-ID`, `--request-id REQUEST-ID` | Bridge request this grant answers (for example a claim id) (required)                  | —       |
+| `-v SOURCE`, `--via SOURCE`                | Source tag filing this grant (for example bob-tag) (required)                          | —       |
+
+Arguments:
+
+| Argument  | Description                |
+| --------- | -------------------------- |
+| `bead_id` | Task bead the grant admits |
+
+### `sase bead approved-launch pause`
+
+```text
+usage: sase bead approved-launch pause [-h] REASON [-j]
+```
+
+Pause approved-launch admission durably. Granted beads hold with `paused` until a human resumes. Refuses inside an agent run.
+
+Options:
+
+| Option         | Description                     | Default |
+| -------------- | ------------------------------- | ------- |
+| `-h`, `--help` | show this help message and exit | —       |
+| `-j`, `--json` | Emit machine-readable JSON      | `false` |
+
+Arguments:
+
+| Argument | Description              |
+| -------- | ------------------------ |
+| `reason` | Why admission is pausing |
+
+### `sase bead approved-launch resolve`
+
+```text
+usage: sase bead approved-launch resolve [-h] BEAD-ID [-l] [-j]
+```
+
+Resolve one reservation whose submit acknowledgement is unknown. With --launched the reservation is marked launched from its proven launch; otherwise it is released so the next pass re-evaluates the grant. Refuses inside an agent run.
+
+Options:
+
+| Option             | Description                                           | Default |
+| ------------------ | ----------------------------------------------------- | ------- |
+| `-h`, `--help`     | show this help message and exit                       | —       |
+| `-j`, `--json`     | Emit machine-readable JSON                            | `false` |
+| `-l`, `--launched` | Mark the reservation launched instead of releasing it | `false` |
+
+Arguments:
+
+| Argument  | Description                        |
+| --------- | ---------------------------------- |
+| `bead_id` | Bead whose reservation is resolved |
+
+### `sase bead approved-launch resume`
+
+```text
+usage: sase bead approved-launch resume [-h] [-j]
+```
+
+Resume approved-launch admission after a pause. Refuses inside an agent run.
+
+Options:
+
+| Option         | Description                     | Default |
+| -------------- | ------------------------------- | ------- |
+| `-h`, `--help` | show this help message and exit | —       |
+| `-j`, `--json` | Emit machine-readable JSON      | `false` |
+
+### `sase bead approved-launch revoke`
+
+```text
+usage: sase bead approved-launch revoke [-h] -r REQUEST-ID [-P PROJECT] [-j]
+```
+
+Revoke the grant for one project and request before it launches. Refuses inside an agent run.
+
+Options:
+
+| Option                                     | Description                                                                     | Default |
+| ------------------------------------------ | ------------------------------------------------------------------------------- | ------- |
+| `-h`, `--help`                             | show this help message and exit                                                 | —       |
+| `-j`, `--json`                             | Emit machine-readable JSON                                                      | `false` |
+| `-P PROJECT`, `--project PROJECT`          | Project the grant belongs to, by key, name, or alias (default: current project) | —       |
+| `-r REQUEST-ID`, `--request-id REQUEST-ID` | Bridge request whose grant is revoked (required)                                | —       |
+
+### `sase bead approved-launch status`
+
+```text
+usage: sase bead approved-launch status [-h] [-j]
+```
+
+Show the host-local journal snapshot: whether admission is paused, every grant and source report, open reservations, and per-day admitted counts.
+
+Options:
+
+| Option         | Description                     | Default |
+| -------------- | ------------------------------- | ------- |
+| `-h`, `--help` | show this help message and exit | —       |
+| `-j`, `--json` | Emit machine-readable JSON      | `false` |
 
 ## `sase bead attach`
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from sase.bead import cli_basic, cli_common, cli_work
+from sase.bead.cli_approved_launch import handle_bead_approved_launch
 from sase.bead.cli_attach import handle_bead_attach
 from sase.bead.cli_attachment import handle_bead_attachment
 from sase.bead.cli_basic import (
@@ -76,6 +77,7 @@ __all__ = [
     "_resolve_patch_launch_context",
     "_rollback_work_launch",
     "_status_icon",
+    "handle_bead_approved_launch",
     "handle_bead_attach",
     "handle_bead_attachment",
     "handle_bead_blocked",

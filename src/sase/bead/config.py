@@ -316,6 +316,100 @@ def get_task_triage_settled_bundle_reap_cap() -> int:
     return value
 
 
+DEFAULT_APPROVED_LAUNCH_DAILY_CAP = 12
+DEFAULT_APPROVED_LAUNCH_TICK_CAP = 5
+DEFAULT_APPROVED_LAUNCH_UNREVIEWED_HOLD = 8
+DEFAULT_APPROVED_LAUNCH_REPORT_MAX_AGE_SECONDS = 600
+
+_DURATION_SUFFIX_SECONDS = {"s": 1, "m": 60, "h": 3600}
+
+
+def _approved_launch_config() -> dict[str, object]:
+    """Return the merged ``bead.approved_launch`` config section, or ``{}``."""
+    try:
+        merged: object = load_merged_config()
+    except Exception:
+        return {}
+    if not isinstance(merged, dict):
+        return {}
+    bead_config = merged.get("bead", {})
+    if not isinstance(bead_config, dict):
+        return {}
+    approved_launch = bead_config.get("approved_launch", {})
+    if not isinstance(approved_launch, dict):
+        return {}
+    return approved_launch
+
+
+def _approved_launch_count(key: str, default: int) -> int:
+    """Return one ``bead.approved_launch`` count, failing open to *default*."""
+    value = _approved_launch_config().get(key, default)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        return default
+    return value
+
+
+def get_approved_launch_daily_cap() -> int:
+    """Return the per-New-York-day approved-launch admission cap.
+
+    Missing or malformed values fall back to the shipped default. Booleans are
+    rejected explicitly because ``bool`` is a subclass of ``int`` in Python.
+    """
+    return _approved_launch_count("daily_cap", DEFAULT_APPROVED_LAUNCH_DAILY_CAP)
+
+
+def get_approved_launch_tick_cap() -> int:
+    """Return the per-pass approved-launch admission cap.
+
+    Missing or malformed values fall back to the shipped default. Booleans are
+    rejected explicitly because ``bool`` is a subclass of ``int`` in Python.
+    """
+    return _approved_launch_count("tick_cap", DEFAULT_APPROVED_LAUNCH_TICK_CAP)
+
+
+def get_approved_launch_unreviewed_hold() -> int:
+    """Return the unreviewed backlog that holds a source's grants.
+
+    Missing or malformed values fall back to the shipped default. Booleans are
+    rejected explicitly because ``bool`` is a subclass of ``int`` in Python.
+    """
+    return _approved_launch_count(
+        "unreviewed_hold", DEFAULT_APPROVED_LAUNCH_UNREVIEWED_HOLD
+    )
+
+
+def get_approved_launch_report_max_age_seconds() -> int:
+    """Return how long, in seconds, a source report stays fresh.
+
+    Accepts bare seconds or ``s``/``m``/``h`` suffixed values (``600``,
+    ``600s``, ``10m``, ``1h``). Missing, malformed, or non-positive values
+    fall back to the shipped default.
+    """
+    value = _approved_launch_config().get(
+        "report_max_age", DEFAULT_APPROVED_LAUNCH_REPORT_MAX_AGE_SECONDS
+    )
+    if isinstance(value, bool):
+        return DEFAULT_APPROVED_LAUNCH_REPORT_MAX_AGE_SECONDS
+    if isinstance(value, int):
+        return value if value >= 1 else DEFAULT_APPROVED_LAUNCH_REPORT_MAX_AGE_SECONDS
+    if isinstance(value, float):
+        return (
+            int(value) if value >= 1 else DEFAULT_APPROVED_LAUNCH_REPORT_MAX_AGE_SECONDS
+        )
+    if isinstance(value, str):
+        text = value.strip()
+        suffix = text[-1:] if text else ""
+        digits = text[:-1] if suffix in _DURATION_SUFFIX_SECONDS else text
+        try:
+            amount = float(digits)
+        except ValueError:
+            return DEFAULT_APPROVED_LAUNCH_REPORT_MAX_AGE_SECONDS
+        seconds = amount * _DURATION_SUFFIX_SECONDS.get(suffix, 1)
+        if seconds >= 1:
+            return int(seconds)
+    return DEFAULT_APPROVED_LAUNCH_REPORT_MAX_AGE_SECONDS
+
+
 def _git_user_email() -> str:
     """Get the current git user email, or empty string."""
     try:

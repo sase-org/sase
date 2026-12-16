@@ -5334,6 +5334,36 @@
             }
           }
         },
+        "approved_launch": {
+          "type": "object",
+          "description": "Host-local approved-launch admission, evaluated on the bead_task_triage tick when the approved_launch beta flag is on.",
+          "additionalProperties": false,
+          "properties": {
+            "daily_cap": {
+              "type": "integer",
+              "description": "Task beads admitted per New York day.",
+              "default": 12,
+              "minimum": 1
+            },
+            "tick_cap": {
+              "type": "integer",
+              "description": "Task beads admitted per TaskTriage pass.",
+              "default": 5,
+              "minimum": 1
+            },
+            "unreviewed_hold": {
+              "type": "integer",
+              "description": "Unreviewed returns a source may carry before its grants hold.",
+              "default": 8,
+              "minimum": 1
+            },
+            "report_max_age": {
+              "type": "string",
+              "description": "How long a source report stays fresh (600, 600s, 10m, 1h).",
+              "default": "10m"
+            }
+          }
+        },
         "push_after_commit": {
           "type": "boolean",
           "description": "When true, run `git push` after `sase bead work` commits bead state (event streams; the issues.jsonl export is never committed). Push failures only warn; the local commit is preserved.",
@@ -6372,6 +6402,11 @@
         "type": "boolean"
       },
       "properties": {
+        "approved_launch": {
+          "type": "boolean",
+          "description": "The TaskTriage tick admits granted task beads under core caps.",
+          "default": false
+        },
         "artifacts_agent_pane_retired": {
           "type": "boolean",
           "description": "Artifacts has no Agent sub-tab: Stitch becomes digit 1 and agent history lives in the Agents tab Archive.",

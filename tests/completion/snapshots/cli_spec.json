@@ -9598,6 +9598,567 @@
           {
             "aliases": [],
             "default_child": null,
+            "description_digest": "bd7164410a16bbe5",
+            "hidden": false,
+            "mutex_groups": [],
+            "name": "approved-launch",
+            "options": [
+              {
+                "choices": null,
+                "default": null,
+                "dest": "help",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-h",
+                  "--help"
+                ],
+                "takes_value": false,
+                "value_hint": null
+              }
+            ],
+            "path": [
+              "bead",
+              "approved-launch"
+            ],
+            "positionals": [],
+            "run_policy": [],
+            "stdin": false,
+            "subcommands": [
+              {
+                "aliases": [],
+                "default_child": null,
+                "description_digest": "5ee88719f9576379",
+                "hidden": false,
+                "mutex_groups": [],
+                "name": "dry-run",
+                "options": [
+                  {
+                    "choices": null,
+                    "default": null,
+                    "dest": "help",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": null,
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-h",
+                      "--help"
+                    ],
+                    "takes_value": false,
+                    "value_hint": null
+                  },
+                  {
+                    "choices": null,
+                    "default": "False",
+                    "dest": "json",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": null,
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-j",
+                      "--json"
+                    ],
+                    "takes_value": false,
+                    "value_hint": null
+                  }
+                ],
+                "path": [
+                  "bead",
+                  "approved-launch",
+                  "dry-run"
+                ],
+                "positionals": [],
+                "run_policy": [],
+                "stdin": false,
+                "subcommands": [],
+                "writes": false
+              },
+              {
+                "aliases": [],
+                "default_child": null,
+                "description_digest": "9306ee6f9e381459",
+                "hidden": false,
+                "mutex_groups": [],
+                "name": "grant",
+                "options": [
+                  {
+                    "choices": null,
+                    "default": null,
+                    "dest": "help",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": null,
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-h",
+                      "--help"
+                    ],
+                    "takes_value": false,
+                    "value_hint": null
+                  },
+                  {
+                    "choices": null,
+                    "default": null,
+                    "dest": "request_id",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": "REQUEST-ID",
+                    "repeatable": false,
+                    "required": true,
+                    "strings": [
+                      "-r",
+                      "--request-id"
+                    ],
+                    "takes_value": true,
+                    "value_hint": "text"
+                  },
+                  {
+                    "choices": null,
+                    "default": null,
+                    "dest": "generation",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": "N",
+                    "repeatable": false,
+                    "required": true,
+                    "strings": [
+                      "-g",
+                      "--generation"
+                    ],
+                    "takes_value": true,
+                    "value_hint": "int"
+                  },
+                  {
+                    "choices": null,
+                    "default": null,
+                    "dest": "via",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": "SOURCE",
+                    "repeatable": false,
+                    "required": true,
+                    "strings": [
+                      "-v",
+                      "--via"
+                    ],
+                    "takes_value": true,
+                    "value_hint": "text"
+                  },
+                  {
+                    "choices": null,
+                    "default": null,
+                    "dest": "by",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": "IDENTITY",
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-b",
+                      "--by"
+                    ],
+                    "takes_value": true,
+                    "value_hint": "text"
+                  },
+                  {
+                    "choices": null,
+                    "default": null,
+                    "dest": "project",
+                    "hidden": false,
+                    "kind": "project",
+                    "metavar": "PROJECT",
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-P",
+                      "--project"
+                    ],
+                    "takes_value": true,
+                    "value_hint": null
+                  },
+                  {
+                    "choices": null,
+                    "default": "False",
+                    "dest": "json",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": null,
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-j",
+                      "--json"
+                    ],
+                    "takes_value": false,
+                    "value_hint": null
+                  }
+                ],
+                "path": [
+                  "bead",
+                  "approved-launch",
+                  "grant"
+                ],
+                "positionals": [
+                  {
+                    "choices": null,
+                    "dest": "bead_id",
+                    "is_remainder": false,
+                    "kind": "bead",
+                    "metavar": "BEAD-ID",
+                    "nargs": null,
+                    "required": true,
+                    "value_hint": null
+                  }
+                ],
+                "run_policy": [],
+                "stdin": false,
+                "subcommands": [],
+                "writes": false
+              },
+              {
+                "aliases": [],
+                "default_child": null,
+                "description_digest": "74b64fa3675c7c0c",
+                "hidden": false,
+                "mutex_groups": [],
+                "name": "pause",
+                "options": [
+                  {
+                    "choices": null,
+                    "default": null,
+                    "dest": "help",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": null,
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-h",
+                      "--help"
+                    ],
+                    "takes_value": false,
+                    "value_hint": null
+                  },
+                  {
+                    "choices": null,
+                    "default": "False",
+                    "dest": "json",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": null,
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-j",
+                      "--json"
+                    ],
+                    "takes_value": false,
+                    "value_hint": null
+                  }
+                ],
+                "path": [
+                  "bead",
+                  "approved-launch",
+                  "pause"
+                ],
+                "positionals": [
+                  {
+                    "choices": null,
+                    "dest": "reason",
+                    "is_remainder": false,
+                    "kind": null,
+                    "metavar": "REASON",
+                    "nargs": null,
+                    "required": true,
+                    "value_hint": "text"
+                  }
+                ],
+                "run_policy": [],
+                "stdin": false,
+                "subcommands": [],
+                "writes": false
+              },
+              {
+                "aliases": [],
+                "default_child": null,
+                "description_digest": "044bf1d8b746b59b",
+                "hidden": false,
+                "mutex_groups": [],
+                "name": "resolve",
+                "options": [
+                  {
+                    "choices": null,
+                    "default": null,
+                    "dest": "help",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": null,
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-h",
+                      "--help"
+                    ],
+                    "takes_value": false,
+                    "value_hint": null
+                  },
+                  {
+                    "choices": null,
+                    "default": "False",
+                    "dest": "launched",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": null,
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-l",
+                      "--launched"
+                    ],
+                    "takes_value": false,
+                    "value_hint": null
+                  },
+                  {
+                    "choices": null,
+                    "default": "False",
+                    "dest": "json",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": null,
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-j",
+                      "--json"
+                    ],
+                    "takes_value": false,
+                    "value_hint": null
+                  }
+                ],
+                "path": [
+                  "bead",
+                  "approved-launch",
+                  "resolve"
+                ],
+                "positionals": [
+                  {
+                    "choices": null,
+                    "dest": "bead_id",
+                    "is_remainder": false,
+                    "kind": "bead",
+                    "metavar": "BEAD-ID",
+                    "nargs": null,
+                    "required": true,
+                    "value_hint": null
+                  }
+                ],
+                "run_policy": [],
+                "stdin": false,
+                "subcommands": [],
+                "writes": false
+              },
+              {
+                "aliases": [],
+                "default_child": null,
+                "description_digest": "25fc2f07fa5f53b6",
+                "hidden": false,
+                "mutex_groups": [],
+                "name": "resume",
+                "options": [
+                  {
+                    "choices": null,
+                    "default": null,
+                    "dest": "help",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": null,
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-h",
+                      "--help"
+                    ],
+                    "takes_value": false,
+                    "value_hint": null
+                  },
+                  {
+                    "choices": null,
+                    "default": "False",
+                    "dest": "json",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": null,
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-j",
+                      "--json"
+                    ],
+                    "takes_value": false,
+                    "value_hint": null
+                  }
+                ],
+                "path": [
+                  "bead",
+                  "approved-launch",
+                  "resume"
+                ],
+                "positionals": [],
+                "run_policy": [],
+                "stdin": false,
+                "subcommands": [],
+                "writes": false
+              },
+              {
+                "aliases": [],
+                "default_child": null,
+                "description_digest": "710050ccb5c4fa21",
+                "hidden": false,
+                "mutex_groups": [],
+                "name": "revoke",
+                "options": [
+                  {
+                    "choices": null,
+                    "default": null,
+                    "dest": "help",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": null,
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-h",
+                      "--help"
+                    ],
+                    "takes_value": false,
+                    "value_hint": null
+                  },
+                  {
+                    "choices": null,
+                    "default": null,
+                    "dest": "request_id",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": "REQUEST-ID",
+                    "repeatable": false,
+                    "required": true,
+                    "strings": [
+                      "-r",
+                      "--request-id"
+                    ],
+                    "takes_value": true,
+                    "value_hint": "text"
+                  },
+                  {
+                    "choices": null,
+                    "default": null,
+                    "dest": "project",
+                    "hidden": false,
+                    "kind": "project",
+                    "metavar": "PROJECT",
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-P",
+                      "--project"
+                    ],
+                    "takes_value": true,
+                    "value_hint": null
+                  },
+                  {
+                    "choices": null,
+                    "default": "False",
+                    "dest": "json",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": null,
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-j",
+                      "--json"
+                    ],
+                    "takes_value": false,
+                    "value_hint": null
+                  }
+                ],
+                "path": [
+                  "bead",
+                  "approved-launch",
+                  "revoke"
+                ],
+                "positionals": [],
+                "run_policy": [],
+                "stdin": false,
+                "subcommands": [],
+                "writes": false
+              },
+              {
+                "aliases": [],
+                "default_child": null,
+                "description_digest": "fdb4d9dedac29bd3",
+                "hidden": false,
+                "mutex_groups": [],
+                "name": "status",
+                "options": [
+                  {
+                    "choices": null,
+                    "default": null,
+                    "dest": "help",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": null,
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-h",
+                      "--help"
+                    ],
+                    "takes_value": false,
+                    "value_hint": null
+                  },
+                  {
+                    "choices": null,
+                    "default": "False",
+                    "dest": "json",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": null,
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-j",
+                      "--json"
+                    ],
+                    "takes_value": false,
+                    "value_hint": null
+                  }
+                ],
+                "path": [
+                  "bead",
+                  "approved-launch",
+                  "status"
+                ],
+                "positionals": [],
+                "run_policy": [],
+                "stdin": false,
+                "subcommands": [],
+                "writes": false
+              }
+            ],
+            "writes": false
+          },
+          {
+            "aliases": [],
+            "default_child": null,
             "description_digest": "e6c6a874a75107a6",
             "hidden": false,
             "mutex_groups": [],

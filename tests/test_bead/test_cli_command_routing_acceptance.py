@@ -43,6 +43,7 @@ ROUTED_EXISTING_ID_COMMANDS = frozenset(
     {
         "+1",
         "apply-status",
+        "approved-launch",
         "attach",
         "attachment",
         "close",

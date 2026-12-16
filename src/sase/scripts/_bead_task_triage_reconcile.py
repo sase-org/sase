@@ -230,6 +230,10 @@ def _summary(
     untracked_canceled: int = 0,
     reaped_bundles: int = 0,
     other_dismissed_pending: int = 0,
+    admitted: int = 0,
+    admission_held: int = 0,
+    admission_deferred: int = 0,
+    admission_retired: int = 0,
     reason: str | None = None,
 ) -> ChopResultBuilder:
     return summary(
@@ -244,6 +248,10 @@ def _summary(
         untracked_canceled=untracked_canceled,
         reaped_bundles=reaped_bundles,
         other_dismissed_pending=other_dismissed_pending,
+        admitted=admitted,
+        admission_held=admission_held,
+        admission_deferred=admission_deferred,
+        admission_retired=admission_retired,
         reason=reason,
     )
 

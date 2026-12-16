@@ -516,6 +516,12 @@ _DELIBERATELY_LITERAL_FREE_TEXT = frozenset(
         # Selectors, times, paths, and filter names.
         ("apply-status", "operation_request_path"),
         ("apply-status", "operation_result_path"),
+        ("approved-launch", "grant", "by"),
+        ("approved-launch", "grant", "project"),
+        ("approved-launch", "grant", "request_id"),
+        ("approved-launch", "grant", "via"),
+        ("approved-launch", "revoke", "project"),
+        ("approved-launch", "revoke", "request_id"),
         ("close", "phases"),
         ("export", "output"),
         ("history", "field"),

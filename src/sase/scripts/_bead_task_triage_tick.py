@@ -10,6 +10,9 @@ from sase.bead.work_liveness import BeadWorkInFlight
 from sase.chops.builtin import BuiltinChopRuntime
 from sase.chops.sdk import ChopResultBuilder
 from sase.core import bead_read_facade as rust_beads
+from sase.scripts._bead_task_triage_admission import (
+    run_approved_launch_admission as _real_approved_launch_admission,
+)
 from sase.scripts._bead_task_triage_gate_ops import Superseded
 
 
@@ -402,6 +405,33 @@ def reconcile(
                 f"[bead_task_triage] Failed to persist reconciliation state: {exc}"
             )
 
+    try:
+        run_admission = (
+            dependencies.get("run_approved_launch_admission")
+            or _real_approved_launch_admission
+        )
+        admission_counters = run_admission(
+            runtime,
+            inventory_stores=list(inventory.stores),
+        )
+    except Exception as exc:  # noqa: BLE001 - admission never fails triage.
+        runtime.log.warning(
+            f"[bead_task_triage] approved launch admission failed: {exc}"
+        )
+        admission_counters = {}
+    if not isinstance(admission_counters, dict):
+        admission_counters = {}
+    admitted = int(admission_counters.get("admitted", 0) or 0)
+    admission_held = int(admission_counters.get("admission_held", 0) or 0)
+    admission_deferred = int(admission_counters.get("admission_deferred", 0) or 0)
+    admission_retired = int(admission_counters.get("admission_retired", 0) or 0)
+    if admitted or admission_held or admission_deferred or admission_retired:
+        runtime.log.info(
+            "[bead_task_triage] approved launch: "
+            f"admitted={admitted} held={admission_held} "
+            f"deferred={admission_deferred} retired={admission_retired}"
+        )
+
     reason = (
         None
         if (
@@ -413,6 +443,10 @@ def reconcile(
             or untracked_canceled
             or reaped_bundles
             or other_dismissed_pending
+            or admitted
+            or admission_held
+            or admission_deferred
+            or admission_retired
         )
         else "no_triage_changes"
     )
@@ -428,5 +462,9 @@ def reconcile(
         untracked_canceled=untracked_canceled,
         reaped_bundles=reaped_bundles,
         other_dismissed_pending=other_dismissed_pending,
+        admitted=admitted,
+        admission_held=admission_held,
+        admission_deferred=admission_deferred,
+        admission_retired=admission_retired,
         reason=reason,
     )

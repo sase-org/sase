@@ -274,6 +274,7 @@ nav:
               - Beads: reference/work-units/beads.md
               - Lifecycles: reference/work-units/bead-lifecycles.md
               - Triage: reference/work-units/bead-triage.md
+              - Approved launch: reference/work-units/bead-approved-launch.md
               - External mirroring: reference/work-units/bead-mirroring.md
               - Artifact references: reference/work-units/bead-artifacts.md
               - Attachments: reference/work-units/bead-attachments.md

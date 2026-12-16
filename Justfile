@@ -616,6 +616,10 @@ _lint-patch-stitch-terminology: _setup
 # sase-1yx.2.1.1.1.1 (core-reducer) exported the epic re-arm facade; the
 # crash-notices phase (sase-1yx.2.1.1.1.4) consumes the crashed slot, so no
 # re-arm rows remain.
+# sase-1yx.6.1.6 (sase-admission) exports the bridge-facing approved-launch
+# setters; sase-1yx.6.1.10 (bridge-authority) consumes report_source (the
+# per-tick intake/backlog report) and reservation (harvest launch proofs).
+# Drop these rows once that phase lands its real consumer.
 # Never put a comment
 # line inside the continued command below: just joins the lines, so the comment
 # would swallow every later argument.
@@ -627,6 +631,8 @@ _lint-symvision *args: _setup
         --exclude-decorator builtin_chop \
         --epic-symbol 'sase-1yx.6.1.9(HostCompletion)' \
         --epic-symbol 'sase-1yx.6.1.9(lookup)' \
+        --epic-symbol 'sase-1yx.6.1.10(report_source)' \
+        --epic-symbol 'sase-1yx.6.1.10(reservation)' \
         {{ args }}
 
 # Check Python file line counts (private, extracted for per-stage wrapping)

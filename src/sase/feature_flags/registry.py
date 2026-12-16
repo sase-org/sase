@@ -21,6 +21,7 @@ from sase.feature_flags.models import FeatureFlagDefinition, FeatureFlagError
 class FeatureFlag(StrEnum):
     """Every SASE feature flag key. Add members through ``sase flag new``."""
 
+    approved_launch = "approved_launch"
     artifacts_agent_pane_retired = "artifacts_agent_pane_retired"
     artifacts_files_pane = "artifacts_files_pane"
     claude_explicit_instructions = "claude_explicit_instructions"
@@ -31,6 +32,12 @@ class FeatureFlag(StrEnum):
 
 
 _FEATURE_FLAG_DEFINITIONS: dict[FeatureFlag, FeatureFlagDefinition] = {
+    FeatureFlag.approved_launch: FeatureFlagDefinition(
+        key=FeatureFlag.approved_launch,
+        kind="beta",
+        description=("The TaskTriage tick admits granted task beads under core caps."),
+        bead="sase-1zl",
+    ),
     FeatureFlag.artifacts_agent_pane_retired: FeatureFlagDefinition(
         key=FeatureFlag.artifacts_agent_pane_retired,
         kind="sunset",

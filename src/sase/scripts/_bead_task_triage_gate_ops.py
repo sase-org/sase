@@ -37,6 +37,10 @@ def summary(
     untracked_canceled: int = 0,
     reaped_bundles: int = 0,
     other_dismissed_pending: int = 0,
+    admitted: int = 0,
+    admission_held: int = 0,
+    admission_deferred: int = 0,
+    admission_retired: int = 0,
     reason: str | None = None,
 ) -> ChopResultBuilder:
     counters: dict[str, int] = {
@@ -53,6 +57,14 @@ def summary(
         counters["reaped_bundles"] = reaped_bundles
     if other_dismissed_pending:
         counters["other_dismissed_pending"] = other_dismissed_pending
+    if admitted:
+        counters["admitted"] = admitted
+    if admission_held:
+        counters["admission_held"] = admission_held
+    if admission_deferred:
+        counters["admission_deferred"] = admission_deferred
+    if admission_retired:
+        counters["admission_retired"] = admission_retired
     return runtime.emit_summary(
         counters,
         reason=reason,

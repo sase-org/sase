@@ -2398,6 +2398,23 @@ bead:
     settled_bundle_retention_days: 30
     # Maximum settled bundles the bead_task_triage chop removes per pass.
     settled_bundle_reap_cap: 100
+  # Host-local approved-launch admission, evaluated on the bead_task_triage
+  # tick when the approved_launch beta flag is on. Grants are recorded by the
+  # bridge or a human; the tick admits them under these core caps.
+  approved_launch:
+    # Task beads admitted per New York day. Admission holds with `daily cap`
+    # once the count is reached.
+    daily_cap: 12
+    # Task beads admitted per TaskTriage pass. Grants past this cap wait for
+    # the next pass with no hold recorded.
+    tick_cap: 5
+    # Unreviewed returns a source may carry before its grants hold with
+    # `review backlog`.
+    unreviewed_hold: 8
+    # How long a source report stays fresh. A missing or older report holds
+    # every grant from that source with `source unknown`. Accepts bare
+    # seconds or s/m/h suffixed values (600, 600s, 10m, 1h).
+    report_max_age: 10m
   # Controls the post-commit `git push` after `sase bead work` successfully
   # commits the sdd/beads bead-state mutation (canonical events plus
   # compatibility projections). Accepts:

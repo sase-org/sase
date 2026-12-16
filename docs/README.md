@@ -289,6 +289,7 @@
 - [Commit workflows](reference/vcs/commit-workflows.md) — Look up commit, proposal, and pull request workflow behavior.
 - [Version control](reference/vcs/index.md) — Look up SASE's version control providers, workflows, and repository behavior.
 - [VCS providers](reference/vcs/providers.md) — Look up provider selection, repository operations, and troubleshooting.
+- [Approved launch](reference/work-units/bead-approved-launch.md) — How granted task beads are admitted under core caps on the TaskTriage tick.
 - [Bead artifacts](reference/work-units/bead-artifacts.md) — How beads refer to plans, research, and other artifacts.
 - [Bead attachments](reference/work-units/bead-attachments.md) — Attachment storage, visibility, and troubleshooting for bead records.
 - [Reading beads](reference/work-units/bead-cli-inspection.md) — Commands for adding notes and reading detailed bead records.

@@ -49,6 +49,7 @@ def dispatch_initial_commands(args: Any, parser: Any) -> None:
         from sase.sdd._store_types import SddMaterializationError
         from sase.bead.cli import (
             handle_bead_plus_one,
+            handle_bead_approved_launch,
             handle_bead_attach,
             handle_bead_attachment,
             handle_bead_blocked,
@@ -93,6 +94,7 @@ def dispatch_initial_commands(args: Any, parser: Any) -> None:
         _BEAD_HANDLERS = {
             "+1": handle_bead_plus_one,
             "apply-status": _handle_bead_apply_status,
+            "approved-launch": handle_bead_approved_launch,
             "attach": handle_bead_attach,
             "attachment": handle_bead_attachment,
             "blocked": handle_bead_blocked,
@@ -130,7 +132,7 @@ def dispatch_initial_commands(args: Any, parser: Any) -> None:
         if handler is None:
             print(
                 "Usage: sase bead"
-                " {+1,apply-status,attach,attachment,blocked,close,create,dep,doctor,epic-symbols,export,history,init,list,note,onboard,open,pages,read,ready,ref,resolve-conflicts,rm,search,show,snooze,stats,sync,sync-external,task-type,touched,update,work,zombies}"
+                " {+1,apply-status,approved-launch,attach,attachment,blocked,close,create,dep,doctor,epic-symbols,export,history,init,list,note,onboard,open,pages,read,ready,ref,resolve-conflicts,rm,search,show,snooze,stats,sync,sync-external,task-type,touched,update,work,zombies}"
             )
             sys.exit(1)
         try:
