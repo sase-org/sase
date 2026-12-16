@@ -1304,10 +1304,11 @@ repository in a workspace. `sase repo list` defaults to the current project and 
 workspace inferred from the current directory. It prints the primary repository,
 sidecars, these linked repositories, and external repositories already cloned into that
 workspace. `sase repo list --all` adds every enabled and disabled project, at the
-primary workspace. Only `sase-core` is auto-cloned for every agent launch. The other
-five stay lazy until `sase repo open`. `plugins.required` installs `sase-github` and
-`sase-research-artifacts` from a sibling checkout when one is present, and otherwise
-from the published package.
+primary workspace. Only `sase-core` is auto-cloned for every agent launch. SASE opens
+the other linked repositories on demand with `sase repo open`. To work on Bob, you need
+the primary `sase-bob` checkout under `bobs-org`, next to `sase-org`. `plugins.required`
+installs `sase-github` and `sase-research-artifacts` from a sibling checkout when one is
+present, and otherwise from the published package.
 
 | Name                      | Path                         | What it is                                                                                                                                                           |
 | ------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1317,6 +1318,7 @@ from the published package.
 | `sase-nvim`               | `../sase-nvim`               | Syntax, completion, and editor support.                                                                                                                              |
 | `sase-research-artifacts` | `../sase-research-artifacts` | `@research` document provider, `research-highlights` file hook, and `#research*` macros. Required plugin; the published package is used when no checkout is present. |
 | `sase-listen`             | `../sase-listen`             | Standalone text-to-speech CLI. It turns Markdown into chaptered, loudness-normalized MP3 editions and private podcast feeds.                                         |
+| `sase-bob`                | `../../bobs-org/sase-bob`    | Bob integration plugin. It provides `sase bob` and coordinates task dispatch and result collection.                                                                  |
 
 ## Source Map
 

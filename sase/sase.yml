@@ -45,6 +45,11 @@ repos:
       description: >-
         Standalone text-to-speech CLI for turning Markdown into chaptered,
         loudness-normalized MP3 audio editions and publishing private podcast feeds.
+    - name: sase-bob
+      path: ../../bobs-org/sase-bob
+      description: >-
+        Bob integration plugin that provides `sase bob` and coordinates task dispatch and
+        result collection.
   sidecar:
     builtin:
       plans:

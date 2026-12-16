@@ -59,6 +59,8 @@ Configured linked and sidecar repositories associated with this project:
   `#research*` macros.
 - `sase-listen`: Standalone text-to-speech CLI for turning Markdown into chaptered,
   loudness-normalized MP3 audio editions and publishing private podcast feeds.
+- `sase-bob`: Bob integration plugin that provides `sase bob` and coordinates task
+  dispatch and result collection.
 - `sase--research`: Durable SASE research reports and generated media used by research
   workflows.
 
