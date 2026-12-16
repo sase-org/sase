@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -217,9 +219,10 @@ def test_scaled_suite_runs_share_capacity_and_release_after_sigkill(
     suite_path = tmp_path / "test_scaled_suite.py"
     suite_path.write_text(_CHILD_SUITE, encoding="utf-8")
     # Keep the AF_UNIX address out of the long per-test directory: Linux caps
-    # sockaddr_un paths at 108 bytes, and pytest's run counter can push the
-    # otherwise valid scratch path over that limit.
-    socket_path = tmp_path.parent / f"sg-{os.getpid()}.sock"
+    # sockaddr_un paths at 108 bytes, and the agent TMPDIR pytest inherits
+    # can push even tmp_path.parent over that limit. Bind under /tmp instead.
+    socket_dir = Path(tempfile.mkdtemp(prefix="sg-", dir="/tmp"))
+    socket_path = socket_dir / f"sg-{os.getpid()}.sock"
     socket_path.unlink(missing_ok=True)
     coordinator = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     coordinator.bind(str(socket_path))
@@ -298,3 +301,4 @@ def test_scaled_suite_runs_share_capacity_and_release_after_sigkill(
             )
         coordinator.close()
         socket_path.unlink(missing_ok=True)
+        shutil.rmtree(socket_dir, ignore_errors=True)

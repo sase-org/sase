@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -13,7 +14,11 @@ import pytest
 from sase.agents.cli_escalate import handle_agents_escalate
 from sase.agent.escalation_voluntary import VoluntaryStagedDecision
 from sase.main.parser import create_parser
-from tests.main.parser_help_helpers import flat_help, parser_for
+from tests.main.parser_help_helpers import (
+    assert_metavar_option_documented,
+    flat_help,
+    parser_for,
+)
 
 
 def _parse(argv: list[str]) -> argparse.Namespace:
@@ -52,14 +57,24 @@ def test_escalate_parser_requires_reason() -> None:
 
 def test_escalate_help_documents_sorted_options() -> None:
     escalate_help = flat_help(parser_for(("sase", "agent", "escalate")).format_help())
-    for option in (
-        "-j, --json",
-        "-p, --plan FILE",
-        "-q, --questions JSON",
-        "-r, --reason TEXT",
-    ):
-        assert option in escalate_help
-    positions = [escalate_help.index(option) for option in ("-j,", "-p,", "-q,", "-r,")]
+    # No-metavar flags render the same on every Python; metavar options do
+    # not: 3.12 prints "-p FILE, --plan FILE" where 3.13+ prints
+    # "-p, --plan FILE". Accept both renderings via the shared helper.
+    assert "-j, --json" in escalate_help
+    assert_metavar_option_documented(escalate_help, "-p", "--plan", "FILE")
+    assert_metavar_option_documented(escalate_help, "-q", "--questions", "JSON")
+    assert_metavar_option_documented(escalate_help, "-r", "--reason", "TEXT")
+    option_patterns = [
+        r"-j, --json",
+        r"-p(?: FILE)?, --plan FILE",
+        r"-q(?: JSON)?, --questions JSON",
+        r"-r(?: TEXT)?, --reason TEXT",
+    ]
+    positions = []
+    for pattern in option_patterns:
+        match = re.search(pattern, escalate_help)
+        assert match is not None, pattern
+        positions.append(match.start())
     assert positions == sorted(positions)
 
 

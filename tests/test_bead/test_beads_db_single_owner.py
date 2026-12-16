@@ -457,6 +457,10 @@ def test_coordinated_writers_keep_unique_child_ids(tmp_path: Path) -> None:
                 proc.stdin.close()
             except BrokenPipeError:
                 pass
+            # Detach the closed pipe so the communicate() below never
+            # flushes it: on Python 3.12 that flush raises
+            # "ValueError: flush of closed file".
+            proc.stdin = None
         results: list[dict[str, object]] = []
         failures: list[str] = []
         for idx in range(workers):

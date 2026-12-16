@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import fnmatch
 import hashlib
+import inspect
 import os
 from collections import deque
 from collections.abc import Callable, Generator, Mapping, Sequence
@@ -39,6 +40,13 @@ from xdist.scheduler import EachScheduling
 
 from tests._contention import SHARDS_ENV, read_shard_map
 
+
+#: Whether this xdist's ``EachScheduling`` accepts the 3.9 ``group_names``
+#: argument to ``add_node_collection``; decided once so the override below
+#: forwards exactly what its own base class supports.
+_BASE_ACCEPTS_GROUP_NAMES = (
+    "group_names" in inspect.signature(EachScheduling.add_node_collection).parameters
+)
 
 #: The ``workerinput`` keys a worker's shard reaches it under.
 SHARD_INDEX_KEY = "sase_contention_shard"
@@ -87,9 +95,20 @@ class ShardScheduling(EachScheduling):
         super().__init__(config, log)
         self._replacements: set[Any] = set()
 
-    def add_node_collection(self, node: Any, collection: Sequence[str]) -> None:
+    def add_node_collection(
+        self,
+        node: Any,
+        collection: Sequence[str],
+        group_names: Any = None,
+    ) -> None:
+        # pytest-xdist 3.9 passes a third ``group_names`` argument; 3.8 does
+        # not. Accept both shapes and forward whatever this xdist's base
+        # class supports, so one checkout runs under either version.
         if not self.collection_is_completed:
-            super().add_node_collection(node, collection)
+            if _BASE_ACCEPTS_GROUP_NAMES:
+                super().add_node_collection(node, collection, group_names)
+            else:
+                super().add_node_collection(node, collection)
             return
         self._replacements.add(node)
         shard = node_shard(node)

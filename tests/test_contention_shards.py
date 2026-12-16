@@ -196,6 +196,24 @@ def test_each_worker_runs_its_whole_shard_once_collection_completes() -> None:
     assert scheduler.tests_finished
 
 
+def test_collection_accepts_xdist_39_group_names_shape() -> None:
+    # xdist 3.9 calls add_node_collection(node, collection, group_names);
+    # 3.8 calls it with two arguments. The scheduler must run under both.
+    scheduler, _log = _scheduler(2)
+    first, second = _Node("gw0", 0), _Node("gw1", 1)
+    scheduler.add_node(first)
+    scheduler.add_node(second)
+
+    scheduler.add_node_collection(first, ["a::1", "a::2"], ["group-a"])
+    assert not scheduler.collection_is_completed
+    scheduler.add_node_collection(second, ["b::1"], ["group-b"])
+    scheduler.schedule()
+
+    assert first.sent == [("all", ()), ("shutdown", ())]
+    assert second.sent == [("all", ()), ("shutdown", ())]
+    assert scheduler.node2pending[first] == [0, 1]
+
+
 def test_a_replacement_inherits_only_its_own_shards_unfinished_tests() -> None:
     scheduler, _log = _scheduler(2)
     first, second = _Node("gw0", 0), _Node("gw1", 1)
