@@ -37,6 +37,41 @@ def parse_field_args(raw_fields: Sequence[str] | None) -> dict[str, str]:
     return parsed
 
 
+def close_requires_return_for_spec(spec: Mapping[str, Any]) -> bool:
+    """Return whether a validated task-type spec stamps new beads for returns.
+
+    Only an explicit ``close: {require_evidence: true}`` stamps. A missing
+    ``close`` mapping, a missing key, or any non-``True`` value keeps the
+    legacy default, so old beads and untyped creates never require a return.
+    """
+
+    close = spec.get("close")
+    if not isinstance(close, Mapping):
+        return False
+    return close.get("require_evidence") is True
+
+
+def close_requires_return_for_slug(
+    slug: str,
+    *,
+    registry: Any | None = None,
+) -> bool:
+    """Return whether new beads of *slug* stamp ``close_requires_return``.
+
+    Looks the slug up without agent-creatable authorization so programmatic
+    creates (the bridge path) receive the same policy the CLI stamps. Unknown
+    slugs, untyped creates, and specs without an explicit opt-in return False.
+    """
+
+    if not slug:
+        return False
+    resolved = get_task_type_registry() if registry is None else registry
+    record = resolved.by_slug.get(slug)
+    if record is None:
+        return False
+    return close_requires_return_for_spec(record.spec)
+
+
 def resolve_created_task_type(
     slug: str,
     fields: Mapping[str, str],
@@ -196,6 +231,8 @@ def _unknown_task_type_message(slug: str, registry: Any) -> str:
 __all__ = [
     "UNTYPED_TASK_TYPE",
     "TaskTypeCreateError",
+    "close_requires_return_for_spec",
+    "close_requires_return_for_slug",
     "format_agent_creatable_type_listing",
     "issue_matches_task_types",
     "issue_task_type_slug",

@@ -178,6 +178,54 @@ def nested_store(
 
 
 @pytest.fixture
+def stamped_task_registry(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Install the shared stamped-task registry for return-enforcement tests.
+
+    Shared by task-close and both completion phases: a CLI-creatable stamped
+    type, a bridge-shaped non-creatable stamped type, and two unstamped
+    controls. Restores the empty-config loader and clears the registry cache
+    on teardown.
+    """
+    from tests.test_bead._task_close_fixture import (
+        _entry_points_fn,
+        stamped_task_specs,
+    )
+    from sase.task_types import hookimpl
+    from sase.task_types.registry import (
+        TASK_TYPE_ENTRY_POINT_GROUP,
+        assemble_task_type_registry,
+    )
+    from tests.test_bead._task_close_fixture import _Dist, _EntryPoint
+
+    class _Plugin:
+        @hookimpl
+        def task_type_specs(self) -> tuple[dict[str, Any], ...]:
+            return stamped_task_specs()
+
+    monkeypatch.setattr(
+        "sase.task_types._project_config.load_config_layers", lambda: []
+    )
+    registry = assemble_task_type_registry(
+        entry_points_fn=_entry_points_fn(
+            [_EntryPoint("stamped", TASK_TYPE_ENTRY_POINT_GROUP, _Plugin())]
+        )
+    )
+    monkeypatch.setattr(
+        "sase.task_types.fields.get_task_type_registry", lambda: registry
+    )
+    monkeypatch.setattr(
+        "sase.task_types.registry.get_task_type_registry", lambda: registry
+    )
+    monkeypatch.setattr("sase.task_types.get_task_type_registry", lambda: registry)
+    try:
+        yield registry
+    finally:
+        from sase.task_types.registry import reset_task_type_registry_cache
+
+        reset_task_type_registry_cache()
+
+
+@pytest.fixture
 def fake_cli_work_macros(monkeypatch: pytest.MonkeyPatch) -> None:
     """Stub macro resolution for ``sase bead work`` CLI tests."""
     work_phase = Workflow(name="bd/work_phase_bead")

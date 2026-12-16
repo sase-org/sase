@@ -400,6 +400,14 @@ def handle_bead_update(args: argparse.Namespace) -> None:
             )
             sys.exit(1)
         except ValueError as exc:
+            from sase.core.bead_mutation_facade import CloseRequiresReturnError
+
+            # The argparse update path shares the Rust refusal with the
+            # early fast-path `update` dispatcher (which maps it to
+            # usage_error/exit 2); exit 2 here as well without matching prose.
+            if isinstance(exc, CloseRequiresReturnError):
+                print(f"Error: {exc}", file=sys.stderr)
+                sys.exit(2)
             print(f"Error: {exc}", file=sys.stderr)
             sys.exit(1)
         changed_ids = _combined_outcome_ids(outcomes, "issue_ids")

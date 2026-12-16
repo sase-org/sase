@@ -6,7 +6,7 @@ import argparse
 from collections.abc import Mapping
 
 from sase.ops.cli import add_operation_io_flags
-from sase.ops.commands.common import run_and_finish
+from sase.ops.commands.common import OperationCommandResult, run_and_finish
 from sase.ops.names import BEAD_STATUS
 
 
@@ -39,12 +39,13 @@ def handle_bead_operation(args: argparse.Namespace) -> int:
 
 def _run_apply_status(
     args: argparse.Namespace,
-) -> tuple[bool, str, Mapping[str, object]]:
+) -> tuple[bool, str, Mapping[str, object]] | OperationCommandResult:
     from sase.bead.cli_common import (
         auto_commit_bead_store,
         bead_store_mutation,
         resolve_bead_operation_context,
     )
+    from sase.core.bead_mutation_facade import CloseRequiresReturnError
 
     bead_context = None
     bead_id = args.bead_id
@@ -71,7 +72,17 @@ def _run_apply_status(
     else:
         mutation_context = bead_store_mutation(auto_commit_bead_store)
     with mutation_context as mutation:
-        updated = mutation.project.update(bead_id, status=args.status)
+        try:
+            updated = mutation.project.update(bead_id, status=args.status)
+        except CloseRequiresReturnError as exc:
+            # apply-status runs through the same locked mutation as
+            # `sase bead update`; surface the shared refusal with exit 2.
+            return OperationCommandResult(
+                success=False,
+                message=str(exc),
+                payload={"bead_id": bead_id, "status": args.status},
+                exit_code=2,
+            )
         mutation.commit(f"Update {updated.id} status to {args.status}")
     return (
         True,

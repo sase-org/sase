@@ -64,6 +64,7 @@ class BeadProjectMutationCrudMixin:
         Otherwise the global counter-based ID generator is used.
         """
         from sase.core import bead_mutation_facade as rust_beads
+        from sase.task_types.fields import close_requires_return_for_slug
 
         self._last_prefix_repair = None
         # The create binding resolves a raw parent ID inside its locked
@@ -72,6 +73,13 @@ class BeadProjectMutationCrudMixin:
         if parent_id is None:
             self._ensure_store_config()
             self._repair_stale_key_prefix()
+        # Derive the close-policy stamp from the resolved registry record
+        # without agent-creatable authorization: the bridge creates stamped
+        # types programmatically, and closing reads only this stamp.
+        close_requires_return: bool | None = None
+        if issue_type == IssueType.TASK and task_type:
+            if close_requires_return_for_slug(task_type):
+                close_requires_return = True
         issue, outcome = rust_beads.create(
             self.beads_dir,
             title=title,
@@ -95,6 +103,7 @@ class BeadProjectMutationCrudMixin:
             task_type_fields=task_type_fields or {},
             creation_reason=creation_reason,
             expect_commit=expect_commit,
+            close_requires_return=close_requires_return,
             now=self._current_time(),
         )
         self._record_mutation_outcome(outcome)

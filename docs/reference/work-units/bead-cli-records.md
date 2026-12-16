@@ -171,7 +171,14 @@ Closing a delegated child plan/epic also closes its parent phase automatically o
 every child of that phase is closed. This upward cascade continues only through phase
 parents and never auto-closes a parent plan/epic; the parent land agent retains that
 responsibility. Removing a child epic does not trigger the cascade, so its phase stays
-open and can be scheduled again on retry.
+open and can be scheduled again on retry. A stamped parent whose auto-close is withheld
+for a missing return stays open with an explanatory note instead.
+
+A stamped bead refuses a `done` close without a stored return: `sase bead close` and
+`sase bead update --status closed` (including `apply-status` and atomic batches) exit 2
+with the `sase bead return` remedy and write nothing. When assigned work is finished,
+record a return before closing — see the worker example in
+[`sase bead return`](#sase-bead-return-id).
 
 When a close changes the store, SASE commits it and then publishes it according to
 `sdd.push_after_commit` (default: `async`), followed by the
@@ -406,7 +413,11 @@ are reported as `Unchanged`, excluded from the commit, and an all-no-op batch wr
 nothing. `--status closed` keeps the descendant guard that prefers `sase bead close`,
 evaluated against the whole batch: a descendant that is itself being closed by the same
 invocation counts as closed, so argument order does not matter, but a descendant left
-out of the batch still rejects the whole update.
+out of the batch still rejects the whole update. A stamped bead refuses a `done` close
+without a stored return on both the early fast-path dispatcher and the argparse path
+(exit 2 with the `sase bead return` remedy); `apply-status` cannot bypass the same
+mutation. When assigned work is finished, record a return before closing — see the
+worker example in [`sase bead return`](#sase-bead-return-id).
 
 ## Related
 

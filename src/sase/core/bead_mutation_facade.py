@@ -38,6 +38,22 @@ def init_store(
     return dict(binding(str(root_dir), beads_dirname, issue_prefix, owner))
 
 
+BEAD_CLOSE_REQUIRES_RETURN_CODE = "close_requires_return"
+
+
+class CloseRequiresReturnError(ValueError):
+    """A ``done`` close refused for a missing bead return.
+
+    Raised by :func:`_call_issue_operation` when the Rust core refuses with
+    ``close_requires_return``. Carries the resolved bead ID and the core's
+    teaching remedy verbatim so CLI surfaces exit 2 without matching prose.
+    """
+
+    def __init__(self, bead_id: str, message: str) -> None:
+        super().__init__(message)
+        self.bead_id = bead_id
+
+
 def create(
     beads_dir: Path | str,
     *,
@@ -62,6 +78,7 @@ def create(
     task_type_fields: dict[str, str] | None = None,
     creation_reason: str | None = None,
     expect_commit: bool | None = None,
+    close_requires_return: bool | None = None,
     now: str | None = None,
 ) -> tuple[Issue, dict[str, Any]]:
     _guard_bead_store_write(beads_dir, "create")
@@ -103,6 +120,9 @@ def create(
             # Sent only when set, so a request keeps its released shape
             # unless a plan phase actually opts out.
             **({} if expect_commit is None else {"expect_commit": expect_commit}),
+            # Only an explicit True stamps the close policy; None (every
+            # released client) and False keep the legacy default.
+            **({} if not close_requires_return else {"close_requires_return": True}),
             "now": now,
         },
     )
@@ -625,8 +645,14 @@ def _guard_bead_store_write(beads_dir: Path | str, operation: str) -> None:
 def _call_issue_operation(binding: Any, *args: Any) -> dict[str, Any]:
     try:
         return dict(binding(*args))
+    except CloseRequiresReturnError:
+        raise
     except ValueError as exc:
         message = str(exc)
+        if BEAD_CLOSE_REQUIRES_RETURN_CODE in message:
+            raise CloseRequiresReturnError(
+                _close_requires_return_bead_id(message), message
+            ) from exc
         if "Note not found:" in message:
             note_id = message.rsplit("Note not found:", 1)[-1].strip()
             raise KeyError(f"Note not found: {note_id}") from exc
@@ -640,6 +666,21 @@ def _call_issue_operation(binding: Any, *args: Any) -> dict[str, Any]:
                 message.split("already_ready:", 1)[-1].strip()
             ) from exc
         raise
+
+
+def _close_requires_return_bead_id(message: str) -> str:
+    """Extract the refused bead ID from a ``close_requires_return`` message.
+
+    The core remedy names the bead as ``cannot done-close <id> without``; fall
+    back to the raw message when that shape is absent so callers never lose
+    the teaching text.
+    """
+
+    marker = "cannot done-close "
+    if marker in message:
+        tail = message.split(marker, 1)[1]
+        return tail.split(" without", 1)[0].strip() or message.strip()
+    return message.strip()
 
 
 def _issue_payload(payload: dict[str, Any]) -> Issue:
@@ -687,6 +728,8 @@ def _normalize_patch_field_aliases(
 
 
 __all__ = [
+    "BEAD_CLOSE_REQUIRES_RETURN_CODE",
+    "CloseRequiresReturnError",
     "add_dependency",
     "add_link",
     "append_note",
