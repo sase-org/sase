@@ -53,6 +53,7 @@ def execute_mobile_gate_action(
 ) -> MobileGateActionResult:
     """Resolve any non-question mobile gate through the verified executor."""
     notification = _resolve_gate_notification(prefix)
+    from sase.gate_turn.failed_branch import take_declared_failed_branch
     from sase.gate_turn.log import bind_gate_turn_execution_callbacks
     from sase.gate_turn.settlement import settle_gate_turn
     from sase.gate_turn.store import find_gate_turn_by_gate_id
@@ -101,6 +102,8 @@ def execute_mobile_gate_action(
             **execution_kwargs,
         )
     except GateError as exc:
+        if gate_turn is not None:
+            take_declared_failed_branch(gate_turn)
         code = (
             "conflict_already_handled"
             if exc.code in {"already_answered", "gate_cancelled"}

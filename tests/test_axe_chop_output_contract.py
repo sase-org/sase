@@ -44,6 +44,7 @@ _COUNTERS_ZERO = {
     "accepted_unfinished": 0,
     "answered": 0,
     "errors": 0,
+    "failed": 0,
     "handoff_adopted": 0,
     "handoff_deferred": 0,
     "handoff_errors": 0,

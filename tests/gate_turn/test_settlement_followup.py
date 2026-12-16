@@ -29,6 +29,7 @@ from sase.turns.followup import FollowupLaunchResult
 from tests._plan_gate_fixtures import write_plan
 from tests.gate_turn._settlement_followup_helpers import (
     DEFAULT_TURN,
+    FAILED_BRANCH_TURN,
     gate_spec,
     make_gate_turn_member,
     sandbox_home,
@@ -212,6 +213,68 @@ def test_timeout_with_a_timeout_branch_launches(
     assert calls == ["called"]
     meta = json.loads((Path(artifacts_dir) / "agent_meta.json").read_text())
     assert meta["gate_next_action"] == "handle the timeout"
+
+
+def test_failed_settlement_launches_the_declared_failed_branch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request_id = "settle-failed-branch"
+    gate = create_gate(gate_spec(request_id, turn=FAILED_BRANCH_TURN))
+    artifacts_dir = make_gate_turn_member(
+        request_id, gate.bundle_path, turn=FAILED_BRANCH_TURN
+    )
+    record = read_gate_turn_marker("proj", artifacts_dir)
+    assert record is not None
+    launched: list[tuple[str, str]] = []
+
+    def launcher(
+        called_artifacts_dir: str, meta: dict[str, Any], **kwargs: Any
+    ) -> FollowupLaunchResult:
+        launched.append((kwargs["gate_state"], kwargs["reason"]))
+        return _fake_launcher(called_artifacts_dir, meta)
+
+    monkeypatch.setattr(
+        "sase.gate_turn.handoff_launch.launch_gate_followup_agent", launcher
+    )
+
+    settled = settle_gate_turn(
+        record, gate_state="failed", reason="command_failed: exit status 7"
+    )
+    again = settle_gate_turn(
+        settled, gate_state="failed", reason="command_failed: exit status 7"
+    )
+
+    assert settled.gate_state == "failed"
+    assert again.gate_state == "failed"
+    assert launched == [("failed", "command_failed: exit status 7")]
+    meta = json.loads((Path(artifacts_dir) / "agent_meta.json").read_text())
+    assert meta["gate_next_action"] == "Repair the failed cleanup."
+    assert meta["gate_stop_status"] == "FAILED"
+
+
+def test_stale_revalidation_settles_and_launches_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request_id = "settle-failed-stale"
+    gate = create_gate(gate_spec(request_id, turn=FAILED_BRANCH_TURN))
+    artifacts_dir = make_gate_turn_member(
+        request_id, gate.bundle_path, turn=FAILED_BRANCH_TURN
+    )
+    record = read_gate_turn_marker("proj", artifacts_dir)
+    assert record is not None
+    before = (Path(artifacts_dir) / "agent_meta.json").read_text()
+    monkeypatch.setattr(
+        "sase.gate_turn.handoff_launch.launch_gate_followup_agent",
+        lambda *a, **k: pytest.fail("stale evidence must not launch"),
+    )
+
+    returned = settle_gate_turn(
+        record, gate_state="failed", reason="stale", revalidate=lambda: False
+    )
+
+    assert returned.gate_state == "pending"
+    assert (Path(artifacts_dir) / "agent_meta.json").read_text() == before
+    assert not (Path(artifacts_dir) / "done.json").exists()
 
 
 def test_unparseable_turn_block_records_followup_error(

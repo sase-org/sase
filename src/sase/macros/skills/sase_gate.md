@@ -323,8 +323,15 @@ Add a `turn` block to make your gate one:
 
 `branches` is one keyed map, not a separate mechanism for the unanswered axis: the same
 map also takes the reserved keys `timeout`, `stopped`, and `failed` for when no branch
-was selected. An absent key means no follow-up for that outcome — exactly the example
+completed. An absent key means no follow-up for that outcome — exactly the example
 above, which reads no differently after a reject than a monitor does after it stops.
+
+`failed` fires when the reviewer's choice was accepted but its command then failed
+(nonzero exit, invalid output) or the gate turn was lost. With `branches.failed`
+declared, the gate settles `FAILED` and launches that follow-up once, so an unattended
+run keeps moving. Without it, the failed gate waits for a human to resume, restart, or
+cancel it. Declare `failed` (and `timeout`) on any gate whose follow-up must run even
+when nobody is watching.
 
 `next.output: "results"` is the default for a reason: every selected option's command
 already returns `result_schema`-validated JSON, which is strictly better data to hand

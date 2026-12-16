@@ -312,10 +312,11 @@ slot is busy. A free slot is claimed so a follow-up agent can inherit it, but a 
 queue never delays the decision itself.
 
 An accepted-but-failed gate turn is a non-terminal gate whose accepted option command
-failed before publishing a response. The durable `attempt_failed` journal event is the
-source of truth; `agent_meta.json` mirrors a `gate_execution_failure` object (stage,
-code, message, error report path, acceptance and attempt ids, and the resume / restart /
-cancel commands) and clears the live settler pid so the row no longer reads as running.
+failed before publishing a response, when the gate declares no `branches.failed` (see
+branch policy below). The durable `attempt_failed` journal event is the source of truth;
+`agent_meta.json` mirrors a `gate_execution_failure` object (stage, code, message, error
+report path, acceptance and attempt ids, and the resume / restart / cancel commands) and
+clears the live settler pid so the row no longer reads as running.
 
 Every surface projects that object through `gate_turn_runtime_json`
 (`execution_failure`, combined `needs_attention`, `recovery_commands`) without reopening
@@ -347,19 +348,21 @@ still running (its session's gate-creation lock is held), so an `%auto` gate tha
 still executing its selected commands is never marked lost; a turn whose creator died
 before recording a bundle is still settled lost on a later pass.
 
-Reclaim backfills `gate_execution_failure` for an `accepted_failed` or
-`accepted_owner_lost` gate whose meta lacks it. Backfill and resurface serialize under
-the lane lock with a fresh re-read, so a stale pass never overwrites a resumed owner,
-restores a resolved notification, or replaces a newer failure. A dismissed
-`GateExecutionFailed` row resurfaces at most once per acceptance when request kind, gate
-ID, and acceptance match, the failure is still current, and the row is still dismissed.
-The hour is measured from dismissal (`dismissed_at` on every dismiss path, cleared on
-undismiss), never from failure time. Rows dismissed before tracking wait a full hour
-from the first observation recorded in member meta. Identical retries of a resurfaced
-acceptance never earn a second allowance: history is stored apart from the transient
-failure object so recovery does not reset it, and a new acceptance starts a new one.
-Only a changed undismiss write proves restoration. Both human `list` formats show the
-same failure summary and resume/restart/cancel commands as `show`.
+Reclaim settles a failed gate that declares `branches.failed`, including one whose
+answering process died before settling or whose owner it records as lost. Otherwise it
+backfills `gate_execution_failure` for an `accepted_failed` or `accepted_owner_lost`
+gate whose meta lacks it. Backfill and resurface serialize under the lane lock with a
+fresh re-read, so a stale pass never overwrites a resumed owner, restores a resolved
+notification, or replaces a newer failure. A dismissed `GateExecutionFailed` row
+resurfaces at most once per acceptance when request kind, gate ID, and acceptance match,
+the failure is still current, and the row is still dismissed. The hour is measured from
+dismissal (`dismissed_at` on every dismiss path, cleared on undismiss), never from
+failure time. Rows dismissed before tracking wait a full hour from the first observation
+recorded in member meta. Identical retries of a resurfaced acceptance never earn a
+second allowance: history is stored apart from the transient failure object so recovery
+does not reset it, and a new acceptance starts a new one. Only a changed undismiss write
+proves restoration. Both human `list` formats show the same failure summary and
+resume/restart/cancel commands as `show`.
 
 Immediate agent-side gate creation writes a per-process intent marker before slow setup.
 A clean creation error or the normal runner handoff clears it. If the provider turn ends
@@ -415,7 +418,15 @@ turn block with an explicit `"none"` is rejected, because `"none"` would discard
 turn and leave the gate without a row in `sase gate list`. Selected option IDs joined
 with `+` in query order form the answered branch key. Timeout, stopped, failed, and lost
 branches never inherit the answered default: they launch only when explicitly
-configured.
+configured. A lost turn takes the `failed` branch.
+
+An accepted decision whose execution fails before publishing a response (a nonzero exit,
+invalid output, or failed terminal preparation) also takes a declared `branches.failed`.
+The turn settles `failed` and launches that follow-up exactly once, from the answering
+surface or else the next reclaim pass. Its outcome line names the failure code and error
+report. The answering surface still reports the failure, and the bundle keeps its one
+failure record and `GateExecutionFailed` notification, with resume, restart, and cancel
+still available. A declared `branches.timeout` launches when reclaim times the gate out.
 
 Answering a turn-backed gate runs its commands in a supervised detached proc by default,
 so they survive the client that submitted the decision; `sase gate answer --no-detach`

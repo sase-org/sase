@@ -37,6 +37,8 @@ _ECHO_COMMAND = (
     "print(json.dumps({'status': 'ok', 'input': json.load(sys.stdin)}))\n"
 )
 
+_FAILING_COMMAND = "#!/usr/bin/env python3\nimport sys\nsys.exit(7)\n"
+
 _SHELL_BLOCK: dict[str, Any] = {
     "pending_status": "GATE",
     "settled_status": "GATED",
@@ -47,8 +49,18 @@ _SHELL_BLOCK: dict[str, Any] = {
     },
 }
 
+_FAILED_BRANCH_SHELL_BLOCK: dict[str, Any] = {
+    **_SHELL_BLOCK,
+    "branches": {"failed": {"status": "FAILED", "prompt": "Repair the cleanup."}},
+}
 
-def _spec(request_id: str) -> dict[str, Any]:
+
+def _spec(
+    request_id: str,
+    *,
+    shell: dict[str, Any] = _SHELL_BLOCK,
+    command: str = _ECHO_COMMAND,
+) -> dict[str, Any]:
     return {
         "schema_version": 3,
         "request_id": request_id,
@@ -70,13 +82,19 @@ def _spec(request_id: str) -> dict[str, Any]:
             }
         ],
         "resources": [
-            {"path": "commands/cleanup", "role": "command", "content": _ECHO_COMMAND}
+            {"path": "commands/cleanup", "role": "command", "content": command}
         ],
-        "shell": _SHELL_BLOCK,
+        "shell": shell,
     }
 
 
-def _build_gate_turn(project: str, request_id: str) -> GateTurnRecord:
+def _build_gate_turn(
+    project: str,
+    request_id: str,
+    *,
+    shell: dict[str, Any] = _SHELL_BLOCK,
+    command: str = _ECHO_COMMAND,
+) -> GateTurnRecord:
     """Create a real gate bundle plus its gate-shell member, no live creator.
 
     Mirrors ``tests/test_gate_cli_answer_detach.py``'s ``_make_gate_turn_member``:
@@ -99,9 +117,12 @@ def _build_gate_turn(project: str, request_id: str) -> GateTurnRecord:
     # the way the production transaction does so the shell-row guard accepts
     # the setup.
     gate = create_gate(
-        replace(GateSpec.from_mapping(_spec(request_id)), turn_row_managed=True)
+        replace(
+            GateSpec.from_mapping(_spec(request_id, shell=shell, command=command)),
+            turn_row_managed=True,
+        )
     )
-    turn = GateTurnSpec.from_mapping(_SHELL_BLOCK, branches=(("cleanup",),))
+    turn = GateTurnSpec.from_mapping(shell, branches=(("cleanup",),))
     artifacts_dir = create_gate_turn_member(
         project,
         {"name": "lane", "agent_session": "lane", "model": "gpt-5"},
@@ -187,4 +208,72 @@ def test_shell_gate_settles_identically_across_every_surface(
         assert outcome == outcomes["cli"], (
             f"{surface_name} settled a shell gate differently than cli: {outcome} "
             f"!= {outcomes['cli']}"
+        )
+
+
+def test_failed_shell_gate_takes_its_failed_branch_on_every_surface(
+    gate_home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed command with ``branches.failed`` settles alike on every surface.
+
+    Each surface still reports the failure to its caller, and the gate turn
+    settles ``failed`` with the failed branch's follow-up, leaving exactly one
+    failure notification.
+    """
+    from sase.notification_gates.failure_notifications import (
+        GATE_EXECUTION_FAILED_ACTION,
+    )
+    from sase.notifications.store import load_notifications
+
+    del gate_home
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
+    monkeypatch.setattr("sase.gate_turn.followup.spawn_agent_subprocess", _fake_launch)
+
+    outcomes: dict[str, dict[str, Any]] = {}
+    for surface in SURFACES:
+        request_id = f"conf-failed-{surface.name}"
+        record = _build_gate_turn(
+            f"proj-failed-{surface.name}",
+            request_id,
+            shell=_FAILED_BRANCH_SHELL_BLOCK,
+            command=_FAILING_COMMAND,
+        )
+        assert record.bundle_path is not None
+        target = SurfaceTarget(
+            bundle_path=Path(record.bundle_path),
+            kind=record.kind,
+            request_id=record.gate_id,
+            notification_id=record.notification_id,
+        )
+
+        result = surface.submit(target, Submission(selected=("cleanup",)))
+
+        meta = json.loads((Path(record.artifacts_dir) / "agent_meta.json").read_text())
+        failure_rows = [
+            row
+            for row in load_notifications(include_dismissed=True)
+            if row.action == GATE_EXECUTION_FAILED_ACTION
+            and row.action_data.get("request_id") == request_id
+        ]
+        outcomes[surface.name] = {
+            "answered": result.answered,
+            "gate_state": meta.get("gate_state"),
+            "gate_next_action": meta.get("gate_next_action"),
+            "followup_outcome": meta.get("gate_followup_outcome"),
+            "failure_notifications": len(failure_rows),
+        }
+
+    assert outcomes["cli"] == {
+        "answered": False,
+        "gate_state": "failed",
+        "gate_next_action": "Repair the cleanup.",
+        "followup_outcome": outcomes["cli"]["followup_outcome"],
+        "failure_notifications": 1,
+    }
+    for surface_name, outcome in outcomes.items():
+        assert outcome == outcomes["cli"], (
+            f"{surface_name} settled a failed shell gate differently than cli: "
+            f"{outcome} != {outcomes['cli']}"
         )

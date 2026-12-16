@@ -24,7 +24,9 @@ from sase.gate_turn.lane_lock import gate_lane_lock
 from sase.gate_turn.models import GateTurnRecord
 from sase.notification_gates.decision import accept_gate_decision
 from sase.notification_gates.executor import cancel_gate as real_cancel_gate
+from sase.notification_gates.executor import execute_gate_selection
 from sase.notification_gates.hashing import load_and_verify_bundle
+from sase.notification_gates.models import GateError
 from sase.notification_gates.paths import CANCELLATION_FILENAME
 from sase.notification_gates.service import create_gate
 from tests._notification_gates_fixtures import gate_spec
@@ -84,6 +86,65 @@ def test_reclaim_defers_an_accepted_unfinished_gate_without_settling(
     assert settled == []
     assert not (result.bundle_path / CANCELLATION_FILENAME).exists()
     assert not result.response_path.exists()
+
+
+def _accepted_failed_bundle(request_id: str) -> Path:
+    """Return a gate bundle whose accepted option command exited nonzero."""
+    result = create_gate(
+        gate_spec(
+            request_id=request_id,
+            timeout=1.0,
+            command="#!/usr/bin/env python3\nimport sys\nsys.exit(3)\n",
+        )
+    )
+    with pytest.raises(GateError):
+        execute_gate_selection(result.bundle_path, ["accept"], {})
+    return result.bundle_path
+
+
+def test_reclaim_routes_an_accepted_failed_gate_to_its_failed_branch(
+    gate_turn_home: Path, gate_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bundle = _accepted_failed_bundle("accepted-failed-branch")
+    record = _record_for_bundle(bundle, gate_id="accepted-failed-branch")
+    settled = _settlement_recorder(monkeypatch)
+    routed: list[str] = []
+
+    def take_failed_branch(gate: GateTurnRecord) -> GateTurnRecord:
+        routed.append(gate.gate_id)
+        return dataclasses.replace(gate, gate_state="failed")
+
+    monkeypatch.setattr(
+        reclaim_mod, "settle_accepted_failed_branch", take_failed_branch
+    )
+
+    # Past the review deadline and grace: the failure still outranks expiry.
+    outcome = reclaim_mod._reclaim_one(
+        record, now=_gate_deadline(bundle) + 10_000, grace_seconds=1
+    )
+
+    assert outcome == "failed"
+    assert routed == ["accepted-failed-branch"]
+    assert settled == []
+    assert not (bundle / CANCELLATION_FILENAME).exists()
+
+
+def test_reclaim_parks_an_accepted_failed_gate_without_a_failed_branch(
+    gate_turn_home: Path, gate_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bundle = _accepted_failed_bundle("accepted-failed-parked")
+    record = _record_for_bundle(bundle, gate_id="accepted-failed-parked")
+    settled = _settlement_recorder(monkeypatch)
+    monkeypatch.setattr(
+        reclaim_mod, "settle_accepted_failed_branch", lambda _gate: None
+    )
+
+    outcome = reclaim_mod._reclaim_one(record, now=time.time(), grace_seconds=300)
+
+    assert outcome == "accepted_failed"
+    assert settled == []
+    assert not (bundle / CANCELLATION_FILENAME).exists()
+    assert not (bundle / "response.json").exists()
 
 
 def test_reclaim_settles_an_unaccepted_expired_review_gate_as_timeout(

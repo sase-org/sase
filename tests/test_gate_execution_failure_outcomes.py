@@ -387,3 +387,60 @@ def test_with_follow_up_stage_tracking_records_success_and_failure(
     assert failure["stage"] == "follow_up"
     assert failure["code"] == "adapter_rejected"
     assert len(list((bundle / "errors").glob("*.json"))) == 1
+
+
+def test_taking_a_declared_failed_branch_leaves_the_one_failure_outcome_intact(
+    gate_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Settling the failed branch never rewrites the bundle's failure record.
+
+    The journal keeps its single ``attempt_failed`` event, the receipt and
+    its missing response stay as they were, and the one failure notification
+    stays visible with its recovery actions.
+    """
+    from sase.gate_turn.failed_branch import settle_accepted_failed_branch
+    from sase.gate_turn.store import read_gate_turn_marker
+    from sase.turns.followup import FollowupLaunchResult
+    from tests.gate_turn._settlement_followup_helpers import (
+        FAILED_BRANCH_TURN,
+        gate_spec as turn_gate_spec,
+        make_gate_turn_member,
+    )
+
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
+    monkeypatch.setattr(
+        "sase.gate_turn.handoff_launch.launch_gate_followup_agent",
+        lambda *a, **k: FollowupLaunchResult(launched=True, agent_name="lane--1"),
+    )
+    request_id = "failed-branch-outcome"
+    created = create_gate(
+        turn_gate_spec(
+            request_id, turn=FAILED_BRANCH_TURN, failing_options=("cleanup",)
+        )
+    )
+    artifacts_dir = make_gate_turn_member(
+        request_id, created.bundle_path, turn=FAILED_BRANCH_TURN
+    )
+    with pytest.raises(GateError) as failed:
+        execute_gate_selection(created.bundle_path, ["cleanup"], {})
+    assert failed.value.code == "command_failed"
+    events_before = _events(created.bundle_path)
+    receipt_before = read_current_receipt(created.bundle_path)
+    record = read_gate_turn_marker("proj", artifacts_dir)
+    assert record is not None
+
+    settled = settle_accepted_failed_branch(record)
+
+    assert settled is not None and settled.gate_state == "failed"
+    assert _events(created.bundle_path) == events_before
+    [failure] = _failures(created.bundle_path)
+    assert failure["code"] == "command_failed"
+    assert read_current_receipt(created.bundle_path) == receipt_before
+    assert not created.response_path.exists()
+    [notification] = [
+        notification
+        for notification in load_notifications(include_dismissed=True)
+        if notification.action == GATE_EXECUTION_FAILED_ACTION
+    ]
+    assert notification.dismissed is False
+    assert notification.action_data["recovery_actions"] == "resume,restart,cancel"

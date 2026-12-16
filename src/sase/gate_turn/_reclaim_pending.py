@@ -24,6 +24,7 @@ from sase.gate_turn.lifecycle import (
     collect_gate_lifecycle_facts,
     resolve_already_answered_race,
 )
+from sase.gate_turn.failed_branch import settle_accepted_failed_branch
 from sase.gate_turn.models import GateTurnRecord
 from sase.gate_turn._lost_withdraw import withdraw_lost_gate
 from sase.gate_turn._reclaim_shared import MAX_ERROR_DETAILS
@@ -48,6 +49,7 @@ class GateTurnReclaimSummary:
     stopped: int = 0
     timed_out: int = 0
     lost: int = 0
+    failed: int = 0
     accepted_unfinished: int = 0
     accepted_failed: int = 0
     accepted_owner_lost: int = 0
@@ -61,6 +63,7 @@ class GateTurnReclaimSummary:
             "stopped": self.stopped,
             "timed_out": self.timed_out,
             "lost": self.lost,
+            "failed": self.failed,
             "accepted_unfinished": self.accepted_unfinished,
             "accepted_failed": self.accepted_failed,
             "accepted_owner_lost": self.accepted_owner_lost,
@@ -93,6 +96,7 @@ def reclaim_pending_gate_turns(
         "stopped": 0,
         "timed_out": 0,
         "lost": 0,
+        "failed": 0,
         "accepted_unfinished": 0,
         "accepted_failed": 0,
         "accepted_owner_lost": 0,
@@ -126,6 +130,8 @@ def reclaim_pending_gate_turns(
             counts["timed_out"] += 1
         elif state == "lost":
             counts["lost"] += 1
+        elif state == "failed":
+            counts["failed"] += 1
         elif state == "accepted_unfinished":
             counts["accepted_unfinished"] += 1
         elif state == "accepted_failed":
@@ -225,6 +231,10 @@ def _reclaim_one(
         # execution stays visible for `sase gate show`/manual resume.
         return "accepted_unfinished"
     if disposition == DISPOSITION_ACCEPTED_FAILED:
+        # A declared ``branches.failed`` takes the failure off the human:
+        # settle the turn ``failed`` and launch that branch's follow-up.
+        if settle_accepted_failed_branch(record) is not None:
+            return "failed"
         _backfill_member_failure(record, bundle, facts)
         _maybe_resurface_failure_notification(record, bundle, facts, now=now)
         return "accepted_failed"
@@ -238,6 +248,10 @@ def _reclaim_one(
         )
         if failure is None:
             return "accepted_unfinished"
+        # The lost owner is now a recorded failure, so the gate is
+        # ``accepted_failed`` and a declared failed branch applies.
+        if settle_accepted_failed_branch(record) is not None:
+            return "failed"
         _backfill_member_failure(record, bundle, facts)
         _maybe_resurface_failure_notification(record, bundle, facts, now=now)
         return "accepted_owner_lost"

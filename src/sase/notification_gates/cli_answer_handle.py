@@ -24,6 +24,7 @@ from typing import Any, NoReturn
 from rich.console import Console
 from rich.text import Text
 
+from sase.gate_turn.failed_branch import take_declared_failed_branch
 from sase.gate_turn.log import bind_gate_turn_execution_callbacks
 from sase.gate_turn.settlement import settle_gate_turn
 from sase.gate_turn.store import find_gate_turn_by_gate_id
@@ -195,17 +196,22 @@ def _answer(args: argparse.Namespace) -> dict[str, Any]:
         if gate_turn is None
         else bind_gate_turn_execution_callbacks(gate_turn.artifacts_dir).as_kwargs()
     )
-    execution = execute_gate_selection(
-        bundle.root,
-        [option.id for option in selected],
-        input_data,
-        feedback=feedback,
-        source=source,
-        retry=retry,
-        option_inputs=option_inputs,
-        expected_review_revision=expected_review_revision,
-        **execution_kwargs,
-    )
+    try:
+        execution = execute_gate_selection(
+            bundle.root,
+            [option.id for option in selected],
+            input_data,
+            feedback=feedback,
+            source=source,
+            retry=retry,
+            option_inputs=option_inputs,
+            expected_review_revision=expected_review_revision,
+            **execution_kwargs,
+        )
+    except GateError:
+        if gate_turn is not None:
+            take_declared_failed_branch(gate_turn)
+        raise
     if gate_turn is not None:
         acceptance_id = receipt_acceptance_id(read_current_receipt(bundle.root))
         with_follow_up_stage_tracking(

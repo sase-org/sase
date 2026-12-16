@@ -14,6 +14,7 @@ from sase.notification_gates.models import GateSpec
 
 __all__ = [
     "DEFAULT_TURN",
+    "FAILED_BRANCH_TURN",
     "gate_spec",
     "make_gate_turn_member",
     "sandbox_home",
@@ -23,6 +24,13 @@ _ECHO_COMMAND = (
     "#!/usr/bin/env python3\n"
     "import json, sys\n"
     "print(json.dumps({'status': 'ok', 'input': json.load(sys.stdin)}))\n"
+)
+
+_FAILING_COMMAND = (
+    "#!/usr/bin/env python3\n"
+    "import sys\n"
+    "sys.stderr.write('cleanup exploded\\n')\n"
+    "sys.exit(7)\n"
 )
 
 
@@ -37,10 +45,26 @@ DEFAULT_TURN: dict[str, Any] = {
     "next": {"prompt": "Verify the cleanup landed."},
 }
 
+#: A turn whose author declared what happens when an accepted command fails.
+FAILED_BRANCH_TURN: dict[str, Any] = {
+    **DEFAULT_TURN,
+    "branches": {
+        "failed": {"status": "FAILED", "prompt": "Repair the failed cleanup."}
+    },
+}
+
 
 def gate_spec(
-    request_id: str, *, turn: dict[str, Any] | None
+    request_id: str,
+    *,
+    turn: dict[str, Any] | None,
+    failing_options: tuple[str, ...] = (),
 ) -> dict[str, object] | GateSpec:
+    """Return a two-option custom gate spec.
+
+    Each option named in ``failing_options`` gets a command that exits
+    nonzero, so accepting it leaves the gate ``accepted_failed``.
+    """
     spec: dict[str, object] = {
         "schema_version": 3,
         "request_id": request_id,
@@ -67,8 +91,14 @@ def gate_spec(
             },
         ],
         "resources": [
-            {"path": "commands/cleanup", "role": "command", "content": _ECHO_COMMAND},
-            {"path": "commands/reject", "role": "command", "content": _ECHO_COMMAND},
+            {
+                "path": f"commands/{option_id}",
+                "role": "command",
+                "content": (
+                    _FAILING_COMMAND if option_id in failing_options else _ECHO_COMMAND
+                ),
+            }
+            for option_id in ("cleanup", "reject")
         ],
     }
     if turn is not None:

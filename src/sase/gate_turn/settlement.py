@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from typing import Any
 
 from sase.axe.run_agent_exec_markers import write_done_marker_and_update_index
@@ -75,6 +76,7 @@ def settle_gate_turn(
     creator_live: bool = False,
     wait_out_contention: bool = False,
     resume: bool = False,
+    revalidate: Callable[[], bool] | None = None,
 ) -> GateTurnRecord:
     """Settle a gate-turn member into ``gate_state``.
 
@@ -96,6 +98,12 @@ def settle_gate_turn(
     ``wait_out_contention=True`` is for callers settling after the answer is
     durable and selected commands may already have produced side effects. It
     gives another legitimate settler time to finish its follow-up launch.
+
+    ``revalidate`` re-checks the caller's evidence under the follow-up lock,
+    before anything is written. When it returns ``False`` the evidence went
+    stale (another settler won, or the gate moved on), so nothing is
+    settled, launched, or cleared, and the member is returned as it is on
+    disk.
     """
     artifacts_dir = record.artifacts_dir
     timeout = (
@@ -104,6 +112,10 @@ def settle_gate_turn(
         else FOLLOWUP_LOCK_TIMEOUT_SECONDS
     )
     with with_gate_followup_lock(artifacts_dir, timeout=timeout):
+        if revalidate is not None and not revalidate():
+            from sase.gate_turn.store import read_gate_turn_marker
+
+            return read_gate_turn_marker(record.project_name, artifacts_dir) or record
         settled = _settle_gate_turn_locked(
             record,
             gate_state=gate_state,

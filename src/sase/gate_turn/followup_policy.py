@@ -141,6 +141,17 @@ def resolve_gate_branch_presentation(
     return branch.status, branch.accent
 
 
+def declares_branch(envelope: dict[str, Any], key: str) -> bool:
+    """Return whether the envelope's turn block declares the ``key`` branch.
+
+    A declared reserved branch is an explicit author decision about that
+    outcome, even when its ``prompt`` is ``null``; an undeclared one leaves
+    the gate on its default behavior for that outcome.
+    """
+    shell = _parse_shell(envelope)
+    return shell is not None and key in shell.branches
+
+
 def shell_block_unparseable(envelope: dict[str, Any]) -> bool:
     """Return whether a present shell block could not parse at settlement."""
     return _parse_shell_result(envelope, log_error=False).unparseable
@@ -189,6 +200,7 @@ def _parse_shell_result(
 
 __all__ = [
     "GateFollowupPolicy",
+    "declares_branch",
     "resolve_gate_branch_presentation",
     "resolve_gate_followup",
     "shell_block_unparseable",
