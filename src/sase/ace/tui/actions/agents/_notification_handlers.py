@@ -18,10 +18,18 @@ if TYPE_CHECKING:
 def handle_jump_to_agent(app: object, notification: Notification) -> bool:
     """Jump to the agent referenced in the notification.
 
+    When ``action_data`` carries ``agent_name`` but no ``raw_suffix``, the
+    row is matched by its ``agent_name`` instead of ``cl_name``. An epic
+    re-arm notice relies on this: re-arm wipes the dead land row, so it can
+    only name the relaunched land agent. A ``raw_suffix`` still pins one
+    exact row by ``cl_name``, as for every notification without
+    ``agent_name``.
+
     Args:
         app: The AceApp instance.
         notification: The notification with action_data containing cl_name,
-            and optionally agent_type and raw_suffix for precise matching.
+            and optionally agent_name, agent_type, and raw_suffix for precise
+            matching.
 
     Returns:
         True if the agent was found and selected.
@@ -41,9 +49,13 @@ def handle_jump_to_agent(app: object, notification: Notification) -> bool:
 
     agent_type = notification.action_data.get("agent_type")
     raw_suffix = notification.action_data.get("raw_suffix")
+    agent_name = None if raw_suffix else notification.action_data.get("agent_name")
 
     def _matches(agent: object) -> bool:
-        if getattr(agent, "cl_name", None) != cl_name:
+        if agent_name:
+            if getattr(agent, "agent_name", None) != agent_name:
+                return False
+        elif getattr(agent, "cl_name", None) != cl_name:
             return False
         if (
             agent_type
@@ -56,8 +68,8 @@ def handle_jump_to_agent(app: object, notification: Notification) -> bool:
 
     target = resolve_loaded_agent(app, _matches)
     if target is None:
-        message = f"Agent '{humanize_cl_name(str(cl_name))}' not found"
-        app.notify(message, severity="warning")  # type: ignore[attr-defined]
+        label = agent_name or humanize_cl_name(str(cl_name))
+        app.notify(f"Agent '{label}' not found", severity="warning")  # type: ignore[attr-defined]
         return False
     return jump_to_loaded_agent(app, target)
 

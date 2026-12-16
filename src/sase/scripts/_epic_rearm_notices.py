@@ -7,6 +7,13 @@ The job posts at most one notice per (project, epic, boot) and kind:
   live agent, so the job leaves the epic to the human who took it over;
 - a failure notice when a re-arm cannot be submitted or its proc failed.
 
+It also posts one crash notice per waiter (per artifact dir) that died in
+the current boot without a stop or a user kill, unless the waiter's epic is
+being re-armed: same-boot deaths are never relaunched automatically.
+
+Epic notices jump to the land agent by name, so they open the relaunched
+row; a crash notice jumps to the dead row by its artifact dir.
+
 The job's persisted state stops a repeat pass from posting again. Each
 notice also carries a stable dedup key, and a key already in the store is
 never posted twice, so lost state cannot duplicate a notice either.
@@ -17,6 +24,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from uuid import uuid4
 
 from sase.core.time import get_timezone
@@ -40,6 +48,17 @@ class RearmNoticeTarget:
     land_agent: str = ""
 
 
+@dataclass(frozen=True)
+class CrashNoticeTarget:
+    """One waiter that crashed in the current boot, and the row it jumps to."""
+
+    project: str
+    epic_id: str
+    name: str
+    artifact_dir: str
+    cl_name: str = ""
+
+
 def _manual_command(epic_id: str) -> str:
     """Return the command a human runs to re-arm *epic_id* by hand."""
     return f"sase bead work {epic_id} --yes-to-all"
@@ -57,6 +76,10 @@ def failure_dedup_key(project: str, epic_id: str, boot_id: str) -> str:
     return f"rearm-failed:{project}:{epic_id}:{boot_id}"
 
 
+def crash_dedup_key(project: str, artifact_dir: str) -> str:
+    return f"rearm-crashed:{project}:{artifact_dir}"
+
+
 def _names(names: Sequence[str]) -> str:
     return ", ".join(names) if names else "none"
 
@@ -68,9 +91,19 @@ def _already_posted(dedup_key: str) -> bool:
     )
 
 
+def _land_jump(target: RearmNoticeTarget) -> dict[str, str]:
+    """Jump to the land agent by name: re-arm wipes the dead row it replaces."""
+    action_data: dict[str, str] = {}
+    if target.cl_name:
+        action_data["cl_name"] = target.cl_name
+        if target.land_agent:
+            action_data["agent_name"] = target.land_agent
+    return action_data
+
+
 def _post(
-    target: RearmNoticeTarget,
     *,
+    action_data: dict[str, str],
     dedup_key: str,
     notes: list[str],
     tags: list[str],
@@ -79,11 +112,6 @@ def _post(
     """Post one notice unless its dedup key exists; return whether it posted."""
     if _already_posted(dedup_key):
         return False
-    action_data: dict[str, str] = {}
-    if target.cl_name:
-        action_data["cl_name"] = target.cl_name
-        if target.land_agent:
-            action_data["agent_name"] = target.land_agent
     timestamp = datetime.now(get_timezone()).isoformat()
     upsert_notification(
         Notification(
@@ -110,7 +138,7 @@ def post_rearm_notice(
 ) -> bool:
     """Say that *target*'s epic was re-armed after a reboot."""
     return _post(
-        target,
+        action_data=_land_jump(target),
         dedup_key=rearm_dedup_key(target.project, target.epic_id, target.boot_id),
         notes=[
             f"Epic {target.epic_id} re-armed after a reboot",
@@ -131,7 +159,7 @@ def post_live_owner_notice(
 ) -> bool:
     """Say that a live agent owns an epic whose waiters a reboot killed."""
     return _post(
-        target,
+        action_data=_land_jump(target),
         dedup_key=live_owner_dedup_key(target.project, target.epic_id, target.boot_id),
         notes=[
             f"Epic {target.epic_id} was not re-armed: a live agent owns it",
@@ -147,7 +175,7 @@ def post_live_owner_notice(
 def post_failure_notice(target: RearmNoticeTarget, *, reason: str) -> bool:
     """Say that re-arming *target*'s epic failed, and why."""
     return _post(
-        target,
+        action_data=_land_jump(target),
         dedup_key=failure_dedup_key(target.project, target.epic_id, target.boot_id),
         notes=[
             f"Epic {target.epic_id} could not be re-armed after a reboot",
@@ -159,11 +187,34 @@ def post_failure_notice(target: RearmNoticeTarget, *, reason: str) -> bool:
     )
 
 
+def post_crash_notice(target: CrashNoticeTarget) -> bool:
+    """Say that *target*'s waiter crashed in this boot and was not relaunched."""
+    action_data: dict[str, str] = {}
+    if target.cl_name:
+        action_data["cl_name"] = target.cl_name
+        action_data["raw_suffix"] = Path(target.artifact_dir).name
+    return _post(
+        action_data=action_data,
+        dedup_key=crash_dedup_key(target.project, target.artifact_dir),
+        notes=[
+            f"Agent {target.name or target.artifact_dir} of epic {target.epic_id} "
+            "died while waiting",
+            "It died in this boot without a user kill, so it was not relaunched",
+            f"To relaunch it, run: {_manual_command(target.epic_id)}",
+        ],
+        tags=["crashed"],
+        color=_COLOR_ALERT,
+    )
+
+
 __all__ = [
     "SENDER",
+    "CrashNoticeTarget",
     "RearmNoticeTarget",
+    "crash_dedup_key",
     "failure_dedup_key",
     "live_owner_dedup_key",
+    "post_crash_notice",
     "post_failure_notice",
     "post_live_owner_notice",
     "post_rearm_notice",

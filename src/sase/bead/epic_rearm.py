@@ -120,7 +120,12 @@ def _epoch(value: object) -> float | None:
     return parsed.timestamp() if parsed is not None else None
 
 
-def _started_at(meta: Mapping[str, Any]) -> float | None:
+def slot_started_at(meta: Mapping[str, Any]) -> float | None:
+    """Return when a slot's runner started, as epoch seconds.
+
+    Reads ``booted_at``, then ``run_started_at``, then
+    ``launch_submitted_at``; returns ``None`` when none parses.
+    """
     for key in _START_FIELDS:
         started = _epoch(meta.get(key))
         if started is not None:
@@ -179,7 +184,7 @@ def _slot_facts(
         ),
         "stopped": bool((meta or {}).get("stopped_at")),
         "user_kill_intent": has_user_kill_intent(artifact_dir),
-        "started_at": _started_at(meta) if meta is not None else None,
+        "started_at": slot_started_at(meta) if meta is not None else None,
         "observed_alive_after_cutoff": _path_key(artifact_dir) in observed,
     }
 
@@ -421,4 +426,5 @@ __all__ = [
     "check_rearm_guard",
     "epic_slot_identity",
     "evaluate_rearm",
+    "slot_started_at",
 ]

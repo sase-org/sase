@@ -75,7 +75,7 @@ only counts dead waiters. `epic_rearm` relaunches them. It runs once a minute wi
   previous boot by epic, and the sase-core re-arm reducer decides. It skips a closed
   epic, a zombie epic (that belongs to `epic_liveness`), a stopped or user-killed
   waiter, a remote record, and unknown liveness. A waiter that died in the current boot
-  is never relaunched.
+  is never relaunched; it gets a crash notice instead.
 - **Once per boot.** An eligible epic gets one durable
   `sase bead work <epic> --yes-to-all` proc per boot, through the same recovery claim as
   `epic_liveness`, and at most three per pass. Bead work rechecks the epic before any
@@ -84,7 +84,12 @@ only counts dead waiters. `epic_rearm` relaunches them. It runs once a minute wi
 - **Notices.** The `epic_rearm` sender posts one notice per re-arm, naming the agents,
   the proc, and the manual `sase bead work <epic> --yes-to-all` command. It posts one
   when a live agent of the epic shows a human took over (nothing is relaunched), and one
-  when a re-arm fails or is refused ten passes in a row.
+  when a re-arm fails or is refused ten passes in a row. These notices jump to the
+  epic's land agent by name, so they open the relaunched row.
+- **Crash notices.** A waiter that died in the current boot, started after the cutoff,
+  and was neither stopped nor killed by the user crashed. It gets one notice that names
+  the manual command and jumps to the dead row. A crash in an epic that the same pass
+  re-arms stays silent, because the re-arm relaunches it too.
 - **Off switch.** Turn the job off with the standard job override:
 
   ```yaml
@@ -225,15 +230,16 @@ present, `ready.json` absent) by runner liveness: `alive` for a running recorded
 waiters resolve as if live; dead waiters are skipped entirely — no resolution, no
 notifications — and counted in the `dead_waiting` backlog counter alongside
 `live_waiting` and `unknown_liveness`. [`epic_rearm`](#epic-rearm) relaunches the epic
-waiters that a reboot killed. With no live or unknown waiter pending, the tick emits its
-summary without building any dependency view, and `unresolved` counts only live/unknown
-waiters. The resolving view itself is built from filesystem `agent_meta.json` rows
-rather than the artifact index. Named-agent and bead-only waiters resolve from a scoped
-view: only rows whose identity keys intersect the live waiters' dependency names, plus
-each scopable waiter's own directory. The resolving view reuses the tick's listing, from
-the index or the walk. Only confirmation re-lists those projects from the filesystem and
-keeps the same per-waiter key set, so a member that appears between the two views still
-defers release. Unscopable shapes — `@tribe` names, hoods, fork sources, identity
+waiters that a reboot killed, and posts one notice for each that crashed in the current
+boot. With no live or unknown waiter pending, the tick emits its summary without
+building any dependency view, and `unresolved` counts only live/unknown waiters. The
+resolving view itself is built from filesystem `agent_meta.json` rows rather than the
+artifact index. Named-agent and bead-only waiters resolve from a scoped view: only rows
+whose identity keys intersect the live waiters' dependency names, plus each scopable
+waiter's own directory. The resolving view reuses the tick's listing, from the index or
+the walk. Only confirmation re-lists those projects from the filesystem and keeps the
+same per-waiter key set, so a member that appears between the two views still defers
+release. Unscopable shapes — `@tribe` names, hoods, fork sources, identity
 (`wait_for_artifacts`) deps, and armed epic follows — keep today's full view, built at
 most once per tick and only when a live waiter needs it.
 

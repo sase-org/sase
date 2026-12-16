@@ -105,8 +105,10 @@ def test_same_boot_death_never_rearms(
     assert launches.calls == []
     assert result.counters["dead_same_boot"] == 1
     assert result.counters["dead_previous_boot"] == 0
-    assert result.reason == "no_dead_waiters"
-    assert rearm_notices() == []
+    assert result.counters["epic_eligible"] == 0
+    # Only a crash notice (see test_axe_chop_epic_rearm_crashes.py), no re-arm.
+    (notice,) = rearm_notices()
+    assert notice.dedup_key.startswith(f"rearm-crashed:{epic.project}:")
 
 
 def test_pre_cutoff_history_never_rearms_and_the_first_pass_only_arms(

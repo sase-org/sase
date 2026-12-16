@@ -1543,7 +1543,8 @@ axe:
             with a previous boot by epic and lets the core re-arm reducer decide. Each eligible epic gets at most one
             guarded `sase bead work <epic> --yes-to-all` proc per boot (three per 30-second pass) under its original
             agent names; live owners, failures, and re-arms each post one notice. Closed, zombie, stopped, killed, and
-            pre-cutoff waiters are skipped; `sase axe job run epic_rearm -n` reports the counts without writing.
+            pre-cutoff waiters are skipped. A waiter that crashed in the current boot is never relaunched and gets one
+            notice naming the manual command; `sase axe job run epic_rearm -n` reports the counts without writing.
         - name: escalation_chop
           script: sase_job_escalation_chop
           run_every: "60s"

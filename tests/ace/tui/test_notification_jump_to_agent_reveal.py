@@ -37,12 +37,15 @@ def _notification(
     *,
     raw_suffix: str | None = None,
     agent_type: str | None = None,
+    agent_name: str | None = None,
 ) -> Notification:
     action_data: dict[str, str] = {"cl_name": cl_name}
     if raw_suffix is not None:
         action_data["raw_suffix"] = raw_suffix
     if agent_type is not None:
         action_data["agent_type"] = agent_type
+    if agent_name is not None:
+        action_data["agent_name"] = agent_name
     return Notification(
         id="n-jump",
         timestamp="2026-09-27T12:00:00+00:00",
@@ -198,6 +201,49 @@ def test_ambiguous_legacy_payload_selects_visible_row() -> None:
 
     assert handle_jump_to_agent(app, _notification("jump-test")) is True
     assert app._agents[app.current_idx].identity == visible.identity
+
+
+def test_agent_name_without_raw_suffix_matches_the_named_row() -> None:
+    # An epic re-arm notice names the relaunched land agent; its dead row is gone.
+    app, _container, target = collapsed_clan()
+    assert target.agent_name == "member-1"
+
+    by_cl_name = _notification("jump-test")
+    assert handle_jump_to_agent(app, by_cl_name) is True
+    assert app._agents[app.current_idx].agent_name == "member-0"
+
+    by_name = _notification("jump-test", agent_name="member-1")
+    assert handle_jump_to_agent(app, by_name) is True
+    assert app._agents[app.current_idx].identity == target.identity
+    assert app.notifications == []
+
+
+def test_agent_name_match_ignores_a_stale_cl_name() -> None:
+    app, _container, target = collapsed_clan()
+
+    notification = _notification("some-project", agent_name="member-1")
+    assert handle_jump_to_agent(app, notification) is True
+    assert app._agents[app.current_idx].identity == target.identity
+
+
+def test_raw_suffix_keeps_cl_name_matching_despite_agent_name() -> None:
+    # Completion notices pair raw_suffix with an agent session name that may
+    # differ from the row's agent_name; raw_suffix keeps today's matching.
+    app, _container, target = collapsed_clan()
+
+    notification = _notification(
+        "jump-test", raw_suffix=target.raw_suffix, agent_name="member"
+    )
+    assert handle_jump_to_agent(app, notification) is True
+    assert app._agents[app.current_idx].identity == target.identity
+
+
+def test_unloaded_agent_name_warns_with_the_agent_name() -> None:
+    app, _container, _target = collapsed_clan()
+
+    notification = _notification("jump-test", agent_name="sase-9.land")
+    assert handle_jump_to_agent(app, notification) is False
+    assert app.notifications == ["Agent 'sase-9.land' not found"]
 
 
 def test_unloaded_agent_warns_not_found() -> None:

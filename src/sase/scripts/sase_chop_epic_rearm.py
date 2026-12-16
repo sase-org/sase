@@ -11,8 +11,11 @@ touches anything, and relaunches the waiters under their original names.
 The first pass only arms a cutoff. Waiters that started before it are
 history unless a later pass saw them alive (decision ``cutoff_basis =
 observed``). Each re-arm, live-owner skip, and failure posts exactly one
-notice. ``sase axe job run epic_rearm -n`` classifies exactly like a real
-pass but writes nothing, and prints the counts.
+notice. A waiter that died in the current boot, past the cutoff, without a
+stop or a user kill, is never relaunched: it gets one crash notice naming
+the manual command, unless its epic is re-armed anyway.
+``sase axe job run epic_rearm -n`` classifies exactly like a real pass but
+writes nothing, and prints the counts.
 """
 
 from __future__ import annotations
@@ -40,6 +43,7 @@ from sase.core.epic_rearm_facade import (
     EPIC_REARM_ACTION_NOTIFY_LIVE_OWNER,
     EPIC_REARM_ACTION_REARM,
     EPIC_REARM_WIRE_SCHEMA_VERSION,
+    EpicRearmCrashedSlot,
     EpicRearmVerdict,
     evaluate_epic_rearm,
 )
@@ -48,9 +52,12 @@ from sase.notification_gates.durability import file_lock
 from sase.procs.models import ACTIVE_PROC_STATUSES, Proc
 from sase.procs.store import get_proc
 from sase.scripts._epic_rearm_notices import (
+    CrashNoticeTarget,
     RearmNoticeTarget,
+    crash_dedup_key,
     failure_dedup_key,
     live_owner_dedup_key,
+    post_crash_notice,
     post_failure_notice,
     post_live_owner_notice,
     post_rearm_notice,
@@ -59,6 +66,7 @@ from sase.scripts._epic_rearm_notices import (
 from sase.scripts._epic_rearm_scan import (
     EpicGroup,
     WaiterScan,
+    artifact_dir_key,
     scan_epic_waiters,
     still_pending,
 )
@@ -92,12 +100,17 @@ SETTLED_REARMED = "rearmed"
 SETTLED_REARM_ENDED = "rearm_ended"
 SETTLED_REARM_FAILED = "rearm_failed"
 SETTLED_LIVE_OWNER = "live_owner"
+SETTLED_CRASH_NOTICED = "crash_noticed"
 _REARMED_SETTLEMENTS = frozenset(
     {SETTLED_REARMED, SETTLED_REARM_ENDED, SETTLED_REARM_FAILED}
 )
 #: Reducer skip reasons that cannot change for the covered dirs in this boot.
 _SETTLING_SKIP_REASONS = frozenset(
     {"epic_closed", "pre_cutoff", "already_rearmed", "no_previous_boot_waiters"}
+)
+#: Epic reasons the reducer gives before it classifies slots: nothing settles.
+_UNCLASSIFIED_EPIC_REASONS = frozenset(
+    {"no_boot_id", "epic_unknown", "zombie_deferred"}
 )
 #: Aborts that may clear on a later pass; anything else is a failure.
 _TRANSIENT_ABORT_PREFIXES = ("guard_refused:", "no_launch_permit:")
@@ -230,18 +243,25 @@ class _Pass:
         post: Callable[..., bool],
         *args: object,
         **kwargs: object,
-    ) -> None:
-        """Post one notice unless this boot already recorded *dedup_key*."""
-        if self.dry_run or dedup_key in self.state.notified:
-            return
+    ) -> bool:
+        """Post one notice unless this boot already recorded *dedup_key*.
+
+        Returns whether *dedup_key* is recorded for this boot, so a caller
+        settles only after its notices are; report mode records nothing.
+        """
+        if self.dry_run:
+            return False
+        if dedup_key in self.state.notified:
+            return True
         try:
             posted = post(*args, **kwargs)
         except Exception as exc:  # noqa: BLE001 - retried on the next pass.
             self.counts.warnings.append(f"notice {dedup_key} failed: {exc}")
-            return
+            return False
         self.state.notified[dedup_key] = self.boot_id
         if posted:
             self.counts.notices += 1
+        return True
 
 
 def _now() -> float:
@@ -289,6 +309,47 @@ def _post_rearm(run: _Pass, group: EpicGroup, settlement: EpicSettlement) -> Non
         slots=_slot_names(run, group),
         proc_id=settlement.proc_id,
     )
+
+
+def _post_crash(run: _Pass, group: EpicGroup, slot: EpicRearmCrashedSlot) -> bool:
+    """Post one crash notice for *slot*; return whether it is recorded."""
+    key = artifact_dir_key(slot.artifact_dir)
+    return run.notify(
+        crash_dedup_key(group.project, key),
+        post_crash_notice,
+        CrashNoticeTarget(
+            project=group.project,
+            epic_id=group.epic_id,
+            name=slot.name,
+            artifact_dir=key,
+            cl_name=group.crashed.get(key) or group.jump_cl_name or group.project,
+        ),
+    )
+
+
+def _post_crashes(
+    run: _Pass, group: EpicGroup, verdict: EpicRearmVerdict, *, proc_failed: bool
+) -> bool:
+    """Post a notice per same-boot crash of a verdict that does not re-arm.
+
+    Crashes a re-arm of this boot already covered stay silent: that re-arm
+    relaunches them, unless its proc failed. Returns whether every notice is
+    recorded, so the epic settles only once they all are.
+    """
+    settlement = run.state.settled.get(run.key(group))
+    covered: frozenset[str] = frozenset()
+    if (
+        settlement is not None
+        and settlement.reason in _REARMED_SETTLEMENTS
+        and not proc_failed
+    ):
+        covered = settlement.dirs
+    recorded = True
+    for slot in verdict.crashed_slots:
+        if artifact_dir_key(slot.artifact_dir) in covered:
+            continue
+        recorded = _post_crash(run, group, slot) and recorded
+    return recorded
 
 
 def _fail(run: _Pass, group: EpicGroup, reason: str) -> None:
@@ -475,27 +536,37 @@ def _handle_verdict(
         eligible.append(group)
         return
     run.state.deferrals.pop(key, None)
+    # An unposted crash notice keeps the epic unsettled, so the next pass retries.
+    crashes_recorded = _post_crashes(run, group, verdict, proc_failed=proc_failed)
     if proc_failed:
-        if not run.dry_run:
+        if crashes_recorded and not run.dry_run:
             run.state.settled[key] = replace(
                 run.state.settled[key], reason=SETTLED_REARM_ENDED
             )
         return
     if verdict.action == EPIC_REARM_ACTION_NOTIFY_LIVE_OWNER:
-        run.notify(
+        posted = run.notify(
             live_owner_dedup_key(group.project, group.epic_id, run.boot_id),
             post_live_owner_notice,
             run.notice_target(group),
             dead_slots=_slot_names(run, group),
             live_slots=sorted(verdict.live_slots),
         )
-        if not run.dry_run:
+        if posted and crashes_recorded and not run.dry_run:
             run.settle(group, SETTLED_LIVE_OWNER)
         return
-    if verdict.reason in _SETTLING_SKIP_REASONS and not run.dry_run:
+    if run.dry_run or not crashes_recorded:
+        return
+    if verdict.reason in _SETTLING_SKIP_REASONS:
         run.settle(
             group, verdict.reason, keep_existing=verdict.reason == "already_rearmed"
         )
+    elif (
+        group.dirs <= set(group.crashed)
+        and verdict.reason not in _UNCLASSIFIED_EPIC_REASONS
+    ):
+        # Only same-boot crashes, all noticed: nothing is left to relaunch.
+        run.settle(group, SETTLED_CRASH_NOTICED)
 
 
 def _evaluate(
@@ -602,7 +673,12 @@ def _run_pass(runtime: BuiltinChopRuntime, *, dry_run: bool) -> ChopResultBuilde
     if not projects_dir.is_dir():
         run.persist()
         return _finish(runtime, counts, reason="no_projects", dry_run=dry_run)
-    scan = scan_epic_waiters(projects_dir, boot_id=boot_id)
+    scan = scan_epic_waiters(
+        projects_dir,
+        boot_id=boot_id,
+        cutoff=state.armed_at,
+        observed=frozenset(state.observed),
+    )
     counts.add_scan(scan)
     if dry_run:
         observed: Iterable[str] = set(state.observed) | scan.live_dirs
