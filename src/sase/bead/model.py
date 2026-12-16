@@ -33,6 +33,15 @@ class Resolution(Enum):
     SUPERSEDED = "superseded"
 
 
+class ReturnOutcome(Enum):
+    DONE = "done"
+    PARTIAL = "partial"
+    DECLINED = "declined"
+
+
+BEAD_RETURN_WIRE_SCHEMA_VERSION = 1
+
+
 class ReopenCause(Enum):
     """Why an archived close was undone.
 
@@ -286,6 +295,53 @@ class CloseRecord:
 
 
 @dataclass(frozen=True)
+class BeadReturn:
+    """What the worker did, how to verify it, and where the evidence lives.
+
+    Mirrors ``BeadReturnWire`` in sase-core. Stored on the bead as ``return``
+    (``return_record`` in Python and Rust, since ``return`` is a keyword).
+    Replaceable while the bead is open; immutable once it closes. Schema
+    version 1.
+    """
+
+    outcome: ReturnOutcome
+    summary: str
+    verify: str
+    recorded_by: str
+    recorded_at: str
+    evidence: tuple[str, ...] = ()
+    no_evidence: str | None = None
+    run: str | None = None
+    schema_version: int = BEAD_RETURN_WIRE_SCHEMA_VERSION
+
+    def validate(self) -> None:
+        if self.schema_version != BEAD_RETURN_WIRE_SCHEMA_VERSION:
+            raise ValueError(
+                "unsupported bead return schema_version "
+                f"{self.schema_version}; expected {BEAD_RETURN_WIRE_SCHEMA_VERSION}"
+            )
+        if not self.summary.strip():
+            raise ValueError("bead return summary cannot be empty or blank")
+        if not self.verify.strip():
+            raise ValueError("bead return verify cannot be empty or blank")
+        if self.no_evidence is not None and not self.no_evidence.strip():
+            raise ValueError("bead return no_evidence cannot be empty or blank")
+        has_evidence = bool(self.evidence)
+        has_no_evidence = self.no_evidence is not None
+        if has_evidence == has_no_evidence:
+            raise ValueError(
+                "bead return needs exactly one of evidence (1-12 refs) or "
+                "no_evidence (a reason)"
+            )
+        if not self.recorded_by.strip():
+            raise ValueError("bead return recorded_by cannot be empty or blank")
+        if not self.recorded_at.strip():
+            raise ValueError("bead return recorded_at cannot be empty or blank")
+        if self.run is not None and not self.run.strip():
+            raise ValueError("bead return run cannot be empty or blank")
+
+
+@dataclass(frozen=True)
 class SnoozeRecord:
     """The wake conditions a snoozed task bead is waiting on.
 
@@ -387,6 +443,10 @@ class Issue:
     # Only an epic plan's ``expect_commit: false`` phase clears this; every
     # record without the key (all pre-feature beads) keeps the default.
     expect_commit: bool = True
+    # Close-policy stamp from create. Default false; omitted on the wire
+    # when false so older fixtures keep their bytes.
+    close_requires_return: bool = False
+    return_record: BeadReturn | None = None
 
     @property
     def patch_name(self) -> str:
@@ -491,6 +551,8 @@ class Issue:
             raise ValueError("Only task issues can carry task_type metadata")
         if self.task_type_fields and not self.task_type:
             raise ValueError("task_type_fields requires task_type")
+        if self.return_record is not None:
+            self.return_record.validate()
 
 
 @dataclass

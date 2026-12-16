@@ -17,7 +17,18 @@ if TYPE_CHECKING:
 _BEADS_DIRNAME = "sdd/beads"
 _BEADS_DIRNAME_NON_VC = "beads"
 _MUTATING_VERBS = frozenset(
-    {"+1", "attach", "close", "create", "open", "ref", "rm", "snooze", "update"}
+    {
+        "+1",
+        "attach",
+        "close",
+        "create",
+        "open",
+        "ref",
+        "return",
+        "rm",
+        "snooze",
+        "update",
+    }
 )
 # Every verb that accepts an ``@<path>`` free-text value, including those
 # Rust does not currently handle. A future Rust arm must not store the raw
@@ -30,7 +41,7 @@ _READ_ONLY_REF_ACTIONS = frozenset({"list"})
 # the Rust core always declines them. Keep this set in sync with that
 # match: gating a verb Rust handles would silently drop the fast path.
 _ALWAYS_DEFERRED_VERBS = frozenset(
-    {"note", "+1", "snooze", "doctor", "attach", "export", "zombies"}
+    {"note", "+1", "snooze", "doctor", "attach", "export", "return", "zombies"}
 )
 
 

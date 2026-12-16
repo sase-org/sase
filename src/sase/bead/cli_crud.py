@@ -18,6 +18,7 @@ from sase.bead.cli_crud_lifecycle import (
     handle_bead_open,
     handle_bead_rm,
 )
+from sase.bead.cli_crud_return import handle_bead_return
 from sase.bead.cli_crud_snooze import handle_bead_snooze
 from sase.bead.cli_crud_update import handle_bead_update
 
@@ -31,6 +32,7 @@ __all__ = [
     "handle_bead_note",
     "handle_bead_open",
     "handle_bead_plus_one",
+    "handle_bead_return",
     "handle_bead_rm",
     "handle_bead_snooze",
     "handle_bead_update",

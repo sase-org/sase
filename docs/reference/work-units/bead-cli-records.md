@@ -321,6 +321,23 @@ Resolve merge or rebase conflicts in generated bead state from the current store
 for you. See [Duplicate Bead IDs](bead-storage.md#duplicate-bead-ids) for how add/add
 stream conflicts are relocated.
 
+## `sase bead return <id>`
+
+Record what the worker did on an open or in-progress bead. Recording never changes
+status. A later return on the same open bead replaces the stored record. Once the bead
+closes, the return is immutable. Return text and evidence have the same audience as the
+bead.
+
+```bash
+sase bead return sase-ab.1 -o done -s 'Landed the CLI round trip' \
+  -v 'just check and sase bead show sase-ab.1' -e abcdef1
+sase bead return sase-ab.1 -o partial -s 'Blocked on the pin' \
+  -v 'Re-run after the pin moves' -n 'No store mutation to cite yet'
+```
+
+See the generated [`sase bead` CLI reference](../cli/bead.md#sase-bead-return) for this
+command's options.
+
 ## `sase bead rm <id> [<id2> ...]`
 
 Remove one or more issues and recursively cascade-delete the union of all their

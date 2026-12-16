@@ -5872,7 +5872,7 @@
                   "--verify"
                 ],
                 "takes_value": false,
-                "value_hint": null
+                "value_hint": "text"
               }
             ],
             "path": [
@@ -13445,6 +13445,141 @@
             "stdin": false,
             "subcommands": [],
             "writes": false
+          },
+          {
+            "aliases": [],
+            "default_child": null,
+            "description_digest": "a68b155db79099ec",
+            "hidden": false,
+            "mutex_groups": [
+              [
+                "evidence",
+                "no_evidence"
+              ]
+            ],
+            "name": "return",
+            "options": [
+              {
+                "choices": null,
+                "default": null,
+                "dest": "help",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-h",
+                  "--help"
+                ],
+                "takes_value": false,
+                "value_hint": null
+              },
+              {
+                "choices": null,
+                "default": null,
+                "dest": "evidence",
+                "hidden": false,
+                "kind": "artifact",
+                "metavar": "REF",
+                "repeatable": true,
+                "required": false,
+                "strings": [
+                  "-e",
+                  "--evidence"
+                ],
+                "takes_value": true,
+                "value_hint": null
+              },
+              {
+                "choices": null,
+                "default": null,
+                "dest": "no_evidence",
+                "hidden": false,
+                "kind": null,
+                "metavar": "REASON",
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-n",
+                  "--no-evidence"
+                ],
+                "takes_value": true,
+                "value_hint": "text"
+              },
+              {
+                "choices": [
+                  "declined",
+                  "done",
+                  "partial"
+                ],
+                "default": null,
+                "dest": "outcome",
+                "hidden": false,
+                "kind": null,
+                "metavar": "OUTCOME",
+                "repeatable": false,
+                "required": true,
+                "strings": [
+                  "-o",
+                  "--outcome"
+                ],
+                "takes_value": true,
+                "value_hint": "text"
+              },
+              {
+                "choices": null,
+                "default": null,
+                "dest": "summary",
+                "hidden": false,
+                "kind": null,
+                "metavar": "TEXT",
+                "repeatable": false,
+                "required": true,
+                "strings": [
+                  "-s",
+                  "--summary"
+                ],
+                "takes_value": true,
+                "value_hint": "text"
+              },
+              {
+                "choices": null,
+                "default": null,
+                "dest": "verify",
+                "hidden": false,
+                "kind": null,
+                "metavar": "TEXT",
+                "repeatable": false,
+                "required": true,
+                "strings": [
+                  "-v",
+                  "--verify"
+                ],
+                "takes_value": true,
+                "value_hint": "text"
+              }
+            ],
+            "path": [
+              "bead",
+              "return"
+            ],
+            "positionals": [
+              {
+                "choices": null,
+                "dest": "id",
+                "is_remainder": false,
+                "kind": "bead",
+                "metavar": "ID",
+                "nargs": null,
+                "required": true,
+                "value_hint": null
+              }
+            ],
+            "run_policy": [],
+            "stdin": false,
+            "subcommands": [],
+            "writes": true
           },
           {
             "aliases": [],

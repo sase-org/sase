@@ -12,6 +12,7 @@ __all__ = [
     "register_bead_close_parser",
     "register_bead_create_parser",
     "register_bead_open_parser",
+    "register_bead_return_parser",
     "register_bead_rm_parser",
     "register_bead_snooze_parser",
     "register_bead_update_parser",
@@ -275,6 +276,77 @@ def register_bead_open_parser(
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("id", help="Full or shorthand issue ID to reopen")
+
+
+def register_bead_return_parser(
+    subparsers: argparse._SubParsersAction,
+) -> None:
+    """Register ``sase bead return``."""
+    parser = subparsers.add_parser(
+        "return",
+        help="Record a return on an open bead without changing its status",
+        description=(
+            "Record what the worker did on an open or in-progress bead. "
+            "Recording never changes status. A later return on the same open "
+            "bead replaces the stored record. Once the bead closes, the "
+            "return is immutable. Return text and evidence have the same "
+            "audience as the bead."
+        ),
+        epilog=(
+            "Examples:\n"
+            "  sase bead return sase-ab.1 -o done -s 'Landed the CLI round trip' "
+            "-v 'just check and sase bead show sase-ab.1' -e abcdef1\n"
+            "  sase bead return sase-ab.1 -o partial -s 'Blocked on the pin' "
+            "-v 'Re-run after the pin moves' -n 'No store mutation to cite yet'"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument(
+        "id",
+        metavar="ID",
+        help="Full or shorthand issue ID to record a return on",
+    )
+    evidence_group = parser.add_mutually_exclusive_group(required=True)
+    evidence_group.add_argument(
+        "-e",
+        "--evidence",
+        action="append",
+        metavar="REF",
+        dest="evidence",
+        help=(
+            "Evidence ref (commit SHA, SASE ref, or https URL); repeatable, "
+            "1-12 refs of at most 200 characters each"
+        ),
+    )
+    evidence_group.add_argument(
+        "-n",
+        "--no-evidence",
+        metavar="REASON",
+        dest="no_evidence",
+        help="Why there is no evidence (nonblank, at most 160 characters)",
+    )
+    parser.add_argument(
+        "-o",
+        "--outcome",
+        required=True,
+        choices=("declined", "done", "partial"),
+        metavar="OUTCOME",
+        help="Work outcome: done, partial, or declined",
+    )
+    parser.add_argument(
+        "-s",
+        "--summary",
+        required=True,
+        metavar="TEXT",
+        help="What was done (nonblank, at most 160 characters)",
+    )
+    parser.add_argument(
+        "-v",
+        "--verify",
+        required=True,
+        metavar="TEXT",
+        help="How to check the work (nonblank, at most 240 characters)",
+    )
 
 
 def register_bead_rm_parser(

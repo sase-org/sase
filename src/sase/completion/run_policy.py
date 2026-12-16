@@ -104,6 +104,7 @@ _WRITES_TRUE_OVERRIDES: Final[frozenset[tuple[str, ...]]] = frozenset(
         ("plan", "approve"),
         ("plan", "reject"),
         ("bead", "note"),
+        ("bead", "return"),
         ("bead", "snooze"),
         ("bead", "work"),
         ("bead", "dep", "add"),

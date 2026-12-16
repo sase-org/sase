@@ -93,6 +93,9 @@ def test_mutation_commit_messages_match_slow_path_contract() -> None:
     assert _mutation_commit_message("close", ["beads-1", "beads-2"]) == (
         "chore(beads): close beads-1 beads-2"
     )
+    assert _mutation_commit_message("return", ["beads-1"]) == (
+        "chore(beads): return beads-1"
+    )
     assert _mutation_commit_message("rm", ["beads-1", "beads-2"]) == (
         "chore(beads): remove beads-1 beads-2"
     )

@@ -15,6 +15,7 @@ from sase.bead.model import Dependency, Issue
 from sase.bead.note_codec import notes_to_dicts
 from sase.bead.plus_one_presentation import evidence_recorded_after_current_close
 from sase.bead.reopen_presentation import evidence_reopened_bead
+from sase.bead.return_codec import return_to_wire_dict
 from sase.bead.snooze_presentation import snooze_plus_ones_remaining
 from sase.core import time as core_time
 
@@ -242,6 +243,12 @@ def issue_to_wire_dict(issue: Issue) -> dict[str, object]:
         "resolution": issue.resolution.value if issue.resolution else None,
         "close_history": close_history_to_dicts(issue.close_history),
         "snooze": _snooze_to_wire_dict(issue),
+        **(
+            {"return": return_to_wire_dict(issue.return_record)}
+            if issue.return_record is not None
+            else {}
+        ),
+        **({"close_requires_return": True} if issue.close_requires_return else {}),
         "flag": _flag_to_wire_dict(issue),
         "description": issue.description,
         **({"creation_reason": issue.creation_reason} if issue.creation_reason else {}),

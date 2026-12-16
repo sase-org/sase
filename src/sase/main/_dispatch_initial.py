@@ -70,6 +70,7 @@ def dispatch_initial_commands(args: Any, parser: Any) -> None:
             handle_bead_ready,
             handle_bead_ref,
             handle_bead_resolve_conflicts,
+            handle_bead_return,
             handle_bead_rm,
             handle_bead_search,
             handle_bead_show,
@@ -115,6 +116,7 @@ def dispatch_initial_commands(args: Any, parser: Any) -> None:
             "ready": handle_bead_ready,
             "ref": handle_bead_ref,
             "resolve-conflicts": handle_bead_resolve_conflicts,
+            "return": handle_bead_return,
             "rm": handle_bead_rm,
             "search": handle_bead_search,
             "show": handle_bead_show,
@@ -132,7 +134,7 @@ def dispatch_initial_commands(args: Any, parser: Any) -> None:
         if handler is None:
             print(
                 "Usage: sase bead"
-                " {+1,apply-status,approved-launch,attach,attachment,blocked,close,create,dep,doctor,epic-symbols,export,history,init,list,note,onboard,open,pages,read,ready,ref,resolve-conflicts,rm,search,show,snooze,stats,sync,sync-external,task-type,touched,update,work,zombies}"
+                " {+1,apply-status,approved-launch,attach,attachment,blocked,close,create,dep,doctor,epic-symbols,export,history,init,list,note,onboard,open,pages,read,ready,ref,resolve-conflicts,return,rm,search,show,snooze,stats,sync,sync-external,task-type,touched,update,work,zombies}"
             )
             sys.exit(1)
         try:

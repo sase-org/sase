@@ -53,6 +53,8 @@ Moved to [Bead CLI queries](bead-cli-query.md#sase-bead-doctor).
 Moved to [Bead CLI queries](bead-cli-query.md#sase-bead-ready).
 <a id="sase-bead-resolve-conflicts"></a> Moved to
 [Bead CLI records](bead-cli-records.md#sase-bead-resolve-conflicts).
+<a id="sase-bead-return-id"></a> Moved to
+[Bead CLI records](bead-cli-records.md#sase-bead-return-id).
 <a id="sase-bead-rm-id-id2"></a> Moved to
 [Bead CLI records](bead-cli-records.md#sase-bead-rm-id-id2).
 <a id="sase-bead-search-query"></a> Moved to

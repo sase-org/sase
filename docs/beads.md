@@ -229,6 +229,10 @@ This page has moved. See [Work units](reference/work-units/index.md).
 
 - [Sase bead resolve conflicts](reference/work-units/bead-cli-records.md#sase-bead-resolve-conflicts)
 
+<a id="sase-bead-return-id"></a>
+
+- [Sase bead return id](reference/work-units/bead-cli-records.md#sase-bead-return-id)
+
 <a id="sase-bead-rm-id-id2"></a>
 
 - [Sase bead rm id id2](reference/work-units/bead-cli-records.md#sase-bead-rm-id-id2)

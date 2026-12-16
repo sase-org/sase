@@ -1249,6 +1249,7 @@ moves:
       sase-bead-onboard: reference/work-units/bead-cli-records.md#sase-bead-onboard
       sase-bead-open-id: reference/work-units/bead-cli-records.md#sase-bead-open-id
       sase-bead-resolve-conflicts: reference/work-units/bead-cli-records.md#sase-bead-resolve-conflicts
+      sase-bead-return-id: reference/work-units/bead-cli-records.md#sase-bead-return-id
       sase-bead-rm-id-id2: reference/work-units/bead-cli-records.md#sase-bead-rm-id-id2
       sase-bead-snooze-id-id2: reference/work-units/bead-cli-records.md#sase-bead-snooze-id-id2
       sase-bead-sync: reference/work-units/bead-cli-records.md#sase-bead-sync

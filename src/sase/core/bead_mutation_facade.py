@@ -338,6 +338,43 @@ def preclaim_epic_work(
     return issues_from_list(payload.get("issues", [])), payload
 
 
+def record_return(
+    beads_dir: Path | str,
+    issue_id: str,
+    *,
+    outcome: str,
+    summary: str,
+    verify: str,
+    evidence: list[str] | tuple[str, ...] = (),
+    no_evidence: str | None = None,
+    recorded_by: str | None = None,
+    run: str | None = None,
+    now: str | None = None,
+) -> tuple[Issue, dict[str, Any]]:
+    """Record (or replace) a bead return on an open bead.
+
+    Recording never changes status. Core stamps ``recorded_at``.
+    """
+    _guard_bead_store_write(beads_dir, "record_return")
+    binding = require_rust_binding("bead_record_return")
+    request: dict[str, Any] = {
+        "outcome": outcome,
+        "summary": summary,
+        "verify": verify,
+        "evidence": list(evidence),
+    }
+    if no_evidence is not None:
+        request["no_evidence"] = no_evidence
+    if recorded_by is not None:
+        request["recorded_by"] = recorded_by
+    if run is not None:
+        request["run"] = run
+    if now is not None:
+        request["now"] = now
+    payload = _call_issue_operation(binding, str(beads_dir), issue_id, request)
+    return _issue_payload(payload), payload
+
+
 def close(
     beads_dir: Path | str,
     issue_ids: list[str],
@@ -663,6 +700,7 @@ __all__ = [
     "mark_ready_to_work",
     "open_issue",
     "preclaim_epic_work",
+    "record_return",
     "recover_failed_closes",
     "release_agent_claim",
     "remove",

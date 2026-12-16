@@ -173,6 +173,23 @@ def test_fast_path_guards_mutations_but_not_reads(tmp_path: Path, monkeypatch) -
     # ``+1`` is deliberately deferred to the Python slow path (it lives in
     # ``_ALWAYS_DEFERRED_VERBS``), so it never reaches the fast-path guard.
     assert try_handle_bead_fast_path(["+1", "beads-1", "-n", "evidence"]) is None
+    assert (
+        try_handle_bead_fast_path(
+            [
+                "return",
+                "beads-1",
+                "-o",
+                "done",
+                "-s",
+                "summary",
+                "-v",
+                "verify",
+                "-e",
+                "abcdef1",
+            ]
+        )
+        is None
+    )
     with pytest.raises(RuntimeError, match=re.escape("fast-path rm")):
         try_handle_bead_fast_path(["rm", "beads-1"])
 

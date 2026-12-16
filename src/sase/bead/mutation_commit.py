@@ -25,6 +25,8 @@ def mutation_commit_message(operation: str, issue_ids: list[str]) -> str | None:
         return f"chore(beads): reopen {issue_ids[0]}"
     if operation == "close" and issue_ids:
         return f"chore(beads): close {' '.join(issue_ids)}"
+    if operation == "return" and issue_ids:
+        return f"chore(beads): return {issue_ids[0]}"
     if operation == "snooze" and issue_ids:
         return f"chore(beads): snooze {' '.join(issue_ids)}"
     if operation == "snooze_cancel" and issue_ids:

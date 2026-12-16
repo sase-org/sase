@@ -10,6 +10,7 @@ from sase.bead.close_history_codec import (
 )
 from sase.bead.completion_failure_codec import completion_failure_from_dict
 from sase.bead.note_codec import attachments_from_list, notes_from_data
+from sase.bead.return_codec import return_from_dict
 from sase.bead.snooze_codec import snooze_from_dict
 from sase.bead.model import (
     BeadLink,
@@ -168,6 +169,8 @@ def issue_from_dict(data: dict[str, Any]) -> Issue:
             else str(data.get("creation_reason", ""))
         ),
         expect_commit=data.get("expect_commit") is not False,
+        close_requires_return=bool(data.get("close_requires_return", False)),
+        return_record=return_from_dict(data.get("return")),
         dependencies=[
             Dependency(
                 issue_id=str(dep["issue_id"]),

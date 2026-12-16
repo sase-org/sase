@@ -511,6 +511,7 @@ _DELIBERATELY_LITERAL_FREE_TEXT = frozenset(
         ("create", "patch"),
         ("create", "ref"),
         ("create", "type"),
+        ("return", "evidence"),
         ("update", "model"),
         ("update", "remove_by"),
         # Selectors, times, paths, and filter names.
@@ -531,9 +532,12 @@ _DELIBERATELY_LITERAL_FREE_TEXT = frozenset(
         ("show", "project"),
         ("read", "project"),
         ("touched", "verb"),
-        # Audit reasons are recorded verbatim, never expanded.
+        # Audit reasons and short return fields are recorded verbatim.
         ("attachment", "purge", "reason"),
         ("read", "reason"),
+        ("return", "no_evidence"),
+        ("return", "summary"),
+        ("return", "verify"),
         ("snooze", "until"),
         ("sync-external", "project"),
         ("work", "artifacts_dir"),

@@ -56,6 +56,7 @@ ROUTED_EXISTING_ID_COMMANDS = frozenset(
         "pages",
         "read",
         "ref",
+        "return",
         "rm",
         "show",
         "snooze",

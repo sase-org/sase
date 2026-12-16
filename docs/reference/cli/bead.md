@@ -13,7 +13,7 @@ Reference for `sase bead`. Run `sase bead --help` for the exact output on this c
 
 ```text
 usage: sase bead [-h]
-                 {+1,apply-status,approved-launch,attach,attachment,blocked,close,create,dep,doctor,epic-symbols,export,history,init,list,note,onboard,open,pages,read,ready,ref,resolve-conflicts,rm,search,show,snooze,stats,sync,sync-external,task-type,touched,update,work,zombies} ...
+                 {+1,apply-status,approved-launch,attach,attachment,blocked,close,create,dep,doctor,epic-symbols,export,history,init,list,note,onboard,open,pages,read,ready,ref,resolve-conflicts,return,rm,search,show,snooze,stats,sync,sync-external,task-type,touched,update,work,zombies} ...
 ```
 
 Bare `sase bead` defaults to `sase bead list`.
@@ -51,6 +51,7 @@ Subcommands:
 | `sase bead ready`             | Show unblocked task beads awaiting triage                                        |
 | `sase bead ref`               | Inspect and manage artifact references                                           |
 | `sase bead resolve-conflicts` | Resolve mechanical git conflicts in sdd/beads event streams                      |
+| `sase bead return`            | Record a return on an open bead without changing its status                      |
 | `sase bead rm`                | Remove issues and all their children                                             |
 | `sase bead search`            | Search issues by text                                                            |
 | `sase bead show`              | Show one or more issues                                                          |
@@ -1074,6 +1075,32 @@ Options:
 | Option         | Description                     | Default |
 | -------------- | ------------------------------- | ------- |
 | `-h`, `--help` | show this help message and exit | —       |
+
+## `sase bead return`
+
+```text
+usage: sase bead return [-h] ID (-e REF | -n REASON) -o OUTCOME -s TEXT
+                        -v TEXT
+```
+
+Record what the worker did on an open or in-progress bead. Recording never changes status. A later return on the same open bead replaces the stored record. Once the bead closes, the return is immutable. Return text and evidence have the same audience as the bead.
+
+Options:
+
+| Option                              | Description                                                                                             | Default |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------- | ------- |
+| `-e REF`, `--evidence REF`          | Evidence ref (commit SHA, SASE ref, or https URL); repeatable, 1-12 refs of at most 200 characters each | —       |
+| `-h`, `--help`                      | show this help message and exit                                                                         | —       |
+| `-n REASON`, `--no-evidence REASON` | Why there is no evidence (nonblank, at most 160 characters)                                             | —       |
+| `-o OUTCOME`, `--outcome OUTCOME`   | Work outcome: done, partial, or declined (required; choices: `declined`, `done`, `partial`)             | —       |
+| `-s TEXT`, `--summary TEXT`         | What was done (nonblank, at most 160 characters) (required)                                             | —       |
+| `-v TEXT`, `--verify TEXT`          | How to check the work (nonblank, at most 240 characters) (required)                                     | —       |
+
+Arguments:
+
+| Argument | Description                                      |
+| -------- | ------------------------------------------------ |
+| `id`     | Full or shorthand issue ID to record a return on |
 
 ## `sase bead rm`
 

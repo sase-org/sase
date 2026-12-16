@@ -1,4 +1,4 @@
-{"count": 3795, "rev": "680067d6bd1c", "schema": "sase.footprint.catalog/1"}
+{"count": 3801, "rev": "e354d6a1ccf5", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -646,6 +646,12 @@
 {"area": "cli.bead", "id": "cli:bead.ref.list#resolve", "kind": "option", "label": "Option --resolve of cli:bead.ref.list", "ns": "cli", "parent": "cli:bead.ref.list", "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.ref.rm", "kind": "command", "label": "Detach artifact references", "ns": "cli", "parent": null, "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.resolve-conflicts", "kind": "command", "label": "Resolve mechanical git conflicts in sdd/beads event streams", "ns": "cli", "parent": null, "src": "sase/main/parser_bead.py:register_bead_parser"}
+{"area": "cli.bead", "id": "cli:bead.return", "kind": "command", "label": "Record a return on an open bead without changing its status", "ns": "cli", "parent": null, "src": "sase/main/parser_bead.py:register_bead_parser"}
+{"area": "cli.bead", "id": "cli:bead.return#evidence", "kind": "option", "label": "Option --evidence of cli:bead.return", "ns": "cli", "parent": "cli:bead.return", "src": "sase/main/parser_bead.py:register_bead_parser"}
+{"area": "cli.bead", "id": "cli:bead.return#no_evidence", "kind": "option", "label": "Option --no_evidence of cli:bead.return", "ns": "cli", "parent": "cli:bead.return", "src": "sase/main/parser_bead.py:register_bead_parser"}
+{"area": "cli.bead", "id": "cli:bead.return#outcome", "kind": "option", "label": "Option --outcome of cli:bead.return", "ns": "cli", "parent": "cli:bead.return", "src": "sase/main/parser_bead.py:register_bead_parser"}
+{"area": "cli.bead", "id": "cli:bead.return#summary", "kind": "option", "label": "Option --summary of cli:bead.return", "ns": "cli", "parent": "cli:bead.return", "src": "sase/main/parser_bead.py:register_bead_parser"}
+{"area": "cli.bead", "id": "cli:bead.return#verify", "kind": "option", "label": "Option --verify of cli:bead.return", "ns": "cli", "parent": "cli:bead.return", "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.rm", "kind": "command", "label": "Remove issues and all their children", "ns": "cli", "parent": null, "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.search", "kind": "command", "label": "Search issues by text", "ns": "cli", "parent": null, "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.search#color", "kind": "option", "label": "Option --color of cli:bead.search", "ns": "cli", "parent": "cli:bead.search", "src": "sase/main/parser_bead.py:register_bead_parser"}

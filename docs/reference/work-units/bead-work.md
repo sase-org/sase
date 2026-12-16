@@ -309,6 +309,11 @@ skip that delegated phase. The land agent now genuinely requires every phase bea
 close; if a phase crashes before closure, retry or close that phase explicitly rather
 than expecting landing to sweep it up.
 
+When assigned work is finished, record a return before closing. See
+[`sase bead return`](bead-cli-records.md#sase-bead-return-id). A later return on the
+same open bead replaces the stored record. Return text and evidence are public on the
+bead.
+
 See the generated [`sase bead` CLI reference](../cli/bead.md#sase-bead-work) for this
 command's options.
 

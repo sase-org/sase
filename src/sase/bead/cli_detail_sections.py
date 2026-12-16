@@ -185,6 +185,43 @@ def render_snooze_lines(
     return lines
 
 
+def render_return_lines(
+    issue: Issue,
+    *,
+    palette: DetailPalette,
+    style: DetailStyle,
+    wrap: int | None,
+) -> list[str]:
+    """Render the worker's recorded return on a full bead read."""
+
+    record = issue.return_record
+    assert record is not None
+    lines = [
+        "",
+        palette.section("RETURN"),
+        f"  {palette.label('Outcome:')} {record.outcome.value}",
+        f"  {palette.label('Summary:')}",
+    ]
+    lines.extend(_prose_lines(record.summary, style=style, wrap=wrap, indent="    "))
+    lines.append(f"  {palette.label('Check it:')}")
+    lines.extend(_prose_lines(record.verify, style=style, wrap=wrap, indent="    "))
+    if record.evidence:
+        lines.append(f"  {palette.label('Evidence:')}")
+        lines.extend(f"    {palette.path(ref)}" for ref in record.evidence)
+    elif record.no_evidence is not None:
+        lines.append(f"  {palette.label('No evidence:')}")
+        lines.extend(
+            _prose_lines(record.no_evidence, style=style, wrap=wrap, indent="    ")
+        )
+    lines.append(
+        f"  {palette.label('Recorded by:')} {record.recorded_by} "
+        f"{palette.separator('·')} {bead_instant_label(record.recorded_at)}"
+    )
+    if record.run:
+        lines.append(f"  {palette.label('Run:')} {record.run}")
+    return lines
+
+
 def render_flag_lines(issue: Issue, *, palette: DetailPalette) -> list[str]:
     """Render a flag bead's registry key, removal thresholds, and due state."""
 

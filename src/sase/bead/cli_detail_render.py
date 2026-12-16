@@ -24,6 +24,7 @@ from sase.bead.cli_detail_sections import (
     render_creation_reason_lines,
     render_flag_lines,
     render_plus_one_evidence_lines,
+    render_return_lines,
     render_snooze_lines,
     task_type_field,
 )
@@ -162,6 +163,16 @@ def render_issue_detail(
     if issue.snooze is not None:
         lines.extend(
             render_snooze_lines(
+                issue,
+                palette=palette,
+                style=style,
+                wrap=wrap,
+            )
+        )
+
+    if issue.return_record is not None:
+        lines.extend(
+            render_return_lines(
                 issue,
                 palette=palette,
                 style=style,
