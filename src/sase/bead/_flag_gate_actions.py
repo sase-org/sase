@@ -42,7 +42,9 @@ def remove_flag_triage(
     from sase.bead.cli_common import auto_commit_bead_store, bead_store_mutation
     from sase.bead.mutation_commit import require_mutation_commit_message
     from sase.bead.task_launch import (
+        TaskLaunchBlocked,
         submit_task_launch_task,
+        task_launch_blocked_gate_error,
         task_launch_origin_from_gate_source,
     )
 
@@ -59,16 +61,19 @@ def remove_flag_triage(
         f"The `{decision.winner}` branch wins: delete the losing branch and the "
         "registry entry in the same change that closes this bead."
     )
-    return submit_task_launch_task(
-        decision.bead_id,
-        project=decision.project,
-        feedback=brief,
-        origin=(
-            origin
-            if origin is not None
-            else task_launch_origin_from_gate_source(decision.source)
-        ),
-    )
+    try:
+        return submit_task_launch_task(
+            decision.bead_id,
+            project=decision.project,
+            feedback=brief,
+            origin=(
+                origin
+                if origin is not None
+                else task_launch_origin_from_gate_source(decision.source)
+            ),
+        )
+    except TaskLaunchBlocked as exc:
+        raise task_launch_blocked_gate_error(exc) from exc
 
 
 def extend_flag_triage(decision: FlagTriageResponse) -> None:
@@ -129,7 +134,9 @@ def keep_flag_triage(
     from sase.bead.cli_common import auto_commit_bead_store, bead_store_mutation
     from sase.bead.mutation_commit import require_mutation_commit_message
     from sase.bead.task_launch import (
+        TaskLaunchBlocked,
         submit_task_launch_task,
+        task_launch_blocked_gate_error,
         task_launch_origin_from_gate_source,
     )
 
@@ -145,16 +152,19 @@ def keep_flag_triage(
         "config field, not a feature flag: convert it, then close this bead. "
         f"Reviewer rationale: {decision.feedback}"
     )
-    return submit_task_launch_task(
-        decision.bead_id,
-        project=decision.project,
-        feedback=brief,
-        origin=(
-            origin
-            if origin is not None
-            else task_launch_origin_from_gate_source(decision.source)
-        ),
-    )
+    try:
+        return submit_task_launch_task(
+            decision.bead_id,
+            project=decision.project,
+            feedback=brief,
+            origin=(
+                origin
+                if origin is not None
+                else task_launch_origin_from_gate_source(decision.source)
+            ),
+        )
+    except TaskLaunchBlocked as exc:
+        raise task_launch_blocked_gate_error(exc) from exc
 
 
 def close_flag_triage(decision: FlagTriageResponse) -> None:

@@ -88,11 +88,17 @@ class ArtifactsBeadsLaunchActionsMixin(ArtifactsBeadsCommonMixin):
 
         def task() -> TrackedProcResult[str]:
             from sase.bead.task_gate import cancel_task_triage
-            from sase.bead.task_launch import submit_task_launch_for_project
-
-            launched = submit_task_launch_for_project(
-                row.project, row.issue.id, origin="ace"
+            from sase.bead.task_launch import (
+                TaskLaunchBlocked,
+                submit_task_launch_for_project,
             )
+
+            try:
+                launched = submit_task_launch_for_project(
+                    row.project, row.issue.id, origin="ace"
+                )
+            except TaskLaunchBlocked as exc:
+                return TrackedProcResult(False, str(exc), error=str(exc))
             cancel_task_triage(
                 row.project,
                 row.issue.id,

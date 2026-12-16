@@ -163,17 +163,21 @@ def gateable_beads(beads_dir: Path, *, today: date, release: str) -> list[Issue]
     its date and release removal thresholds have passed, per
     :func:`sase.bead.flag_due.flag_removal_due` -- so due-ness is never
     persisted on the bead itself. Every other task bead is gateable while
-    ``ready`` or ``snoozed``. ``OPEN`` stays in the store-status filter
-    because that is the stored status of a live flag task bead; the store
-    read itself no longer returns the retired ``flag`` issue type.
-    *today* and *release* are explicit arguments so tests never need to
-    freeze the clock globally.
+    ``ready`` or ``snoozed``. A ``ready`` task with an active dependency
+    blocker is not gateable, so TaskTriage does not raise a new gate for
+    it; already-pending gates stay until Launch refuses them. Flag beads
+    stay gateable while due even when blocked. ``OPEN`` stays in the
+    store-status filter because that is the stored status of a live flag
+    task bead; the store read itself no longer returns the retired
+    ``flag`` issue type. *today* and *release* are explicit arguments so
+    tests never need to freeze the clock globally.
     """
     issues = rust_beads.list_issues(
         beads_dir,
         statuses=list(_GATEABLE_STORE_STATUSES),
         issue_types=[IssueType.TASK],
     )
+    blocked_ids = {issue.id for issue in rust_beads.blocked(beads_dir)}
     gateable: list[Issue] = []
     for issue in issues:
         if is_flag_task_bead(issue):
@@ -191,5 +195,7 @@ def gateable_beads(beads_dir: Path, *, today: date, release: str) -> list[Issue]
             ):
                 gateable.append(issue)
         elif issue.status in _GATEABLE_TASK_STATUSES:
+            if issue.status is Status.READY and issue.id in blocked_ids:
+                continue
             gateable.append(issue)
     return gateable

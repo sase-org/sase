@@ -161,6 +161,26 @@ def test_a_kind_change_raises_a_new_row(
     assert retriage.dismissed is False
 
 
+def test_pending_task_triage_for_blocked_ready_task_is_left_alone(
+    gate_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = make_task(_BEAD)
+    patch_project(monkeypatch, gate_home, [task])
+    _run(gate_home)
+    (first,) = _rows()
+    request_id = _tracked_request_id(gate_home)
+
+    monkeypatch.setattr(task_triage, "_gateable_beads", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(
+        "sase.core.bead_read_facade.blocked",
+        lambda _path: [task],
+    )
+    _run(gate_home)
+
+    assert _tracked_request_id(gate_home) == request_id
+    assert _row(first.id).dismissed is False
+
+
 def test_reentering_ready_raises_a_new_unread_row(
     gate_home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -295,6 +295,7 @@ def _handle_bead_work_locked(
                         json_output=json_output,
                     )
                 from sase.bead.cli_work_from_plan_store import epic_plan_launch_lock
+                from sase.bead.task_launch import TaskLaunchBlocked
 
                 captured = io.StringIO()
                 output_context = (
@@ -320,6 +321,22 @@ def _handle_bead_work_locked(
                             timer=timer,
                             bead_context=launch_context,
                         )
+                except TaskLaunchBlocked as exc:
+                    if json_output:
+                        print(
+                            json.dumps(
+                                {
+                                    "ok": False,
+                                    "mode": "bead_id",
+                                    "task_id": target,
+                                    "error": str(exc),
+                                },
+                                sort_keys=True,
+                            )
+                        )
+                    else:
+                        print(f"Error: {exc}", file=sys.stderr)
+                    raise SystemExit(2) from exc
                 except cli_work_handler.TaskBeadWorkError as exc:
                     if json_output:
                         print(

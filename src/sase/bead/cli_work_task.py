@@ -137,6 +137,13 @@ def launch_task_bead_work(
             "expected open, ready, or recoverable in_progress"
         )
 
+    from sase.bead.task_launch import TaskLaunchBlocked
+    from sase.core.bead_read_facade import active_blocker_ids
+
+    blockers = active_blocker_ids(proj.beads_dir, task_id)
+    if blockers:
+        raise TaskLaunchBlocked(task_id, blockers)
+
     from sase.bead.work import (
         render_task_prompt,
         task_model_directive_value,

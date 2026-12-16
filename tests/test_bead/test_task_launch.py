@@ -9,12 +9,15 @@ from unittest.mock import patch
 import pytest
 
 from sase.bead.task_launch import (
+    TaskLaunchBlocked,
     _active_task_launch,
     _build_task_launch_argv,
     _resolve_task_launch_cwd,
+    _task_launch_blocked_message,
+    _task_launch_blockers,
     active_task_launch_bead_ids,
-    submit_task_launch_task,
     submit_task_launch_for_project,
+    submit_task_launch_task,
     task_launch_origin_from_gate_source,
 )
 from sase.workspace_provider.lease import OperationalLease
@@ -118,6 +121,7 @@ def test_submit_task_launch_task_submits_via_leased_checkout(
     with (
         patch("sase.procs.procs_dir", return_value=tmp_path / "tasks"),
         patch("sase.procs.read_procs", return_value=[]),
+        patch("sase.bead.task_launch._task_launch_blockers", return_value=[]),
         patch(
             "sase.workspace_provider.lease.acquire_operational_lease",
             return_value=lease,
@@ -185,6 +189,102 @@ def test_submit_task_launch_task_deduplicates_active_bead_id(
         "kind": {"command", "detached"},
     }
     acquire.assert_not_called()
+
+
+def test_task_launch_blocked_message_names_blockers_and_dep_rm() -> None:
+    assert _task_launch_blocked_message("sase-42", ["sase-1", "sase-2"]) == (
+        "sase-42 waits on sase-1, sase-2: close them first, or remove the "
+        "dependency with sase bead dep rm"
+    )
+
+
+def test_task_launch_blockers_returns_active_ids(tmp_path: Path) -> None:
+    beads_dir = tmp_path / "beads"
+    with (
+        patch(
+            "sase.bead.store_locator.canonical_beads_dir_for_project",
+            return_value=beads_dir,
+        ),
+        patch(
+            "sase.core.bead_read_facade.active_blocker_ids",
+            return_value=["sase-1"],
+        ) as read,
+    ):
+        assert _task_launch_blockers("sase", "sase-42") == ["sase-1"]
+    read.assert_called_once_with(beads_dir, "sase-42")
+
+
+def test_task_launch_blockers_treats_missing_targets_as_unblocked(
+    tmp_path: Path,
+) -> None:
+    beads_dir = tmp_path / "beads"
+    with (
+        patch(
+            "sase.bead.store_locator.canonical_beads_dir_for_project",
+            return_value=beads_dir,
+        ),
+        patch(
+            "sase.core.bead_read_facade.active_blocker_ids",
+            return_value=[],
+        ),
+    ):
+        assert _task_launch_blockers("sase", "sase-42") == []
+
+
+def test_task_launch_blockers_fail_closed_when_store_is_missing() -> None:
+    with patch(
+        "sase.bead.store_locator.canonical_beads_dir_for_project",
+        return_value=None,
+    ):
+        with pytest.raises(FileNotFoundError, match="bead store is missing"):
+            _task_launch_blockers("sase", "sase-42")
+
+
+def test_submit_task_launch_task_raises_when_blockers_are_active(
+    tmp_path: Path,
+) -> None:
+    with (
+        patch("sase.procs.procs_dir", return_value=tmp_path / "tasks"),
+        patch("sase.procs.read_procs", return_value=[]),
+        patch(
+            "sase.bead.task_launch._task_launch_blockers",
+            return_value=["sase-1"],
+        ),
+        patch("sase.workspace_provider.lease.acquire_operational_lease") as acquire,
+        patch("sase.workspace_provider.lease.submit_via_lease") as submit,
+    ):
+        with pytest.raises(TaskLaunchBlocked) as excinfo:
+            submit_task_launch_task("sase-42", project="sase")
+
+    assert excinfo.value.bead_id == "sase-42"
+    assert excinfo.value.blocker_ids == ("sase-1",)
+    assert "sase bead dep rm" in str(excinfo.value)
+    acquire.assert_not_called()
+    submit.assert_not_called()
+
+
+def test_submit_task_launch_task_submits_when_blockers_are_satisfied(
+    tmp_path: Path,
+) -> None:
+    task = SimpleNamespace(task_id="k7m2xyz")
+    lease = _fake_lease(tmp_path)
+    with (
+        patch("sase.procs.procs_dir", return_value=tmp_path / "tasks"),
+        patch("sase.procs.read_procs", return_value=[]),
+        patch("sase.bead.task_launch._task_launch_blockers", return_value=[]),
+        patch(
+            "sase.workspace_provider.lease.acquire_operational_lease",
+            return_value=lease,
+        ),
+        patch(
+            "sase.workspace_provider.lease.submit_via_lease",
+            return_value=task,
+        ) as submit_via_lease,
+    ):
+        submitted = submit_task_launch_task("sase-42", project="sase")
+
+    assert submitted is task
+    submit_via_lease.assert_called_once()
 
 
 def _task_row(

@@ -446,6 +446,7 @@ class TestLaunchAndArchiveWorkflowsLeavePrimaryUntouched:
         with (
             patch("sase.procs.procs_dir", return_value=tmp_path / "procs"),
             patch("sase.procs.read_procs", return_value=[]),
+            patch("sase.bead.task_launch._task_launch_blockers", return_value=[]),
             patch(
                 "sase.workspace_provider.lease.acquire_operational_lease",
                 return_value=lease,
@@ -475,6 +476,7 @@ class TestLaunchAndArchiveWorkflowsLeavePrimaryUntouched:
         with (
             patch("sase.procs.procs_dir", return_value=tmp_path / "procs"),
             patch("sase.procs.read_procs", return_value=[]),
+            patch("sase.bead.task_launch._task_launch_blockers", return_value=[]),
             patch(
                 "sase.workspace_provider.lease.acquire_operational_lease",
                 side_effect=error,

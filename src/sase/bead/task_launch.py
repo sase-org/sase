@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -12,6 +13,7 @@ from sase.bead.epic_launch import (
 )
 
 if TYPE_CHECKING:
+    from sase.notification_gates.models import GateError
     from sase.procs.models import Proc
 
 
@@ -20,6 +22,42 @@ _TASK_LAUNCH_SUBMIT_LOCK = "task-launch-submit"
 _TASK_LAUNCH_LEASE_WORKFLOW = "task-launch"
 
 type TaskLaunchOrigin = EpicLaunchOrigin
+
+
+class TaskLaunchBlocked(RuntimeError):
+    """A task bead cannot launch because it has open dependencies."""
+
+    def __init__(self, bead_id: str, blocker_ids: Sequence[str]) -> None:
+        self.bead_id = bead_id
+        self.blocker_ids = tuple(blocker_ids)
+        super().__init__(_task_launch_blocked_message(bead_id, blocker_ids))
+
+
+def _task_launch_blocked_message(bead_id: str, blocker_ids: Sequence[str]) -> str:
+    """Return the teaching message used by every blocked-task launch surface."""
+    ids = ", ".join(blocker_ids)
+    return (
+        f"{bead_id} waits on {ids}: close them first, or remove the "
+        "dependency with sase bead dep rm"
+    )
+
+
+def task_launch_blocked_gate_error(exc: TaskLaunchBlocked) -> GateError:
+    """Convert a blocked launch into the gate-action error callers surface."""
+    from sase.notification_gates.models import GateError
+
+    return GateError("task_launch_blocked", exc.bead_id, str(exc))
+
+
+def _task_launch_blockers(project: str, bead_id: str) -> list[str]:
+    """Return active blocker IDs for *bead_id* in *project*'s bead store."""
+    from sase.bead.store_locator import canonical_beads_dir_for_project
+    from sase.core.bead_read_facade import active_blocker_ids
+
+    beads_dir = canonical_beads_dir_for_project(project)
+    if beads_dir is None:
+        raise FileNotFoundError(f"bead store is missing for project {project}")
+    return list(active_blocker_ids(beads_dir, bead_id))
 
 
 def task_launch_origin_from_gate_source(
@@ -101,6 +139,9 @@ def submit_task_launch_task(
     with log_file_lock(procs_dir() / _TASK_LAUNCH_SUBMIT_LOCK):
         if existing := _active_task_launch(task_id):
             return existing
+        blockers = _task_launch_blockers(project, task_id)
+        if blockers:
+            raise TaskLaunchBlocked(task_id, blockers)
         lease = acquire_operational_lease(
             project,
             workflow=_TASK_LAUNCH_LEASE_WORKFLOW,
@@ -181,10 +222,12 @@ def _active_task_launch(task_id: str) -> Proc | None:
 
 
 __all__ = [
+    "TaskLaunchBlocked",
     "TaskLaunchOrigin",
     "active_task_launch_bead_ids",
     "resolve_task_launch_cwd_for_project",
     "submit_task_launch_for_project",
     "submit_task_launch_task",
+    "task_launch_blocked_gate_error",
     "task_launch_origin_from_gate_source",
 ]

@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 import sase.scripts._bead_task_triage_reconcile as task_triage
-from sase.bead.model import IssueType
+from sase.bead.model import IssueType, Status
 from sase.bead.project import BeadProject
 from sase.scripts._bead_task_triage_state import gateable_beads
 
@@ -142,6 +142,63 @@ def test_due_flag_bead_is_gateable_only_while_open(tmp_path: Path) -> None:
         )
     }
     assert due.id not in gateable_ids
+
+
+def test_ready_task_with_open_blocker_is_not_gateable(tmp_path: Path) -> None:
+    with BeadProject.init(tmp_path) as proj:
+        blocker = proj.create(
+            "Open blocker", IssueType.TASK, task_type="bug", size="small"
+        )
+        blocked = proj.create(
+            "Blocked ready", IssueType.TASK, task_type="bug", size="small"
+        )
+        unblocked = proj.create(
+            "Unblocked ready", IssueType.TASK, task_type="bug", size="small"
+        )
+        closed_blocker = proj.create(
+            "Closed blocker", IssueType.TASK, task_type="bug", size="small"
+        )
+        satisfied = proj.create(
+            "Satisfied ready", IssueType.TASK, task_type="bug", size="small"
+        )
+        snoozed_blocked = proj.create(
+            "Snoozed blocked", IssueType.TASK, task_type="bug", size="small"
+        )
+        due_flag = proj.create(
+            "Remove the due flag",
+            IssueType.TASK,
+            size="small",
+            task_type="flag",
+            task_type_fields=flag_task_fields(key="due_flag"),
+        )
+        flag_blocker = proj.create(
+            "Flag blocker", IssueType.TASK, task_type="bug", size="small"
+        )
+        proj.update(blocked.id, status=Status.READY.value)
+        proj.update(unblocked.id, status=Status.READY.value)
+        proj.update(satisfied.id, status=Status.READY.value)
+        proj.snooze(
+            snoozed_blocked.id,
+            until="2099-01-01T00:00:00Z",
+            actor="tester@example.com",
+        )
+        proj.add_dependency(blocked.id, blocker.id)
+        proj.add_dependency(satisfied.id, closed_blocker.id)
+        proj.add_dependency(snoozed_blocked.id, blocker.id)
+        proj.add_dependency(due_flag.id, flag_blocker.id)
+        proj.close([closed_blocker.id])
+
+    gateable_ids = {
+        issue.id
+        for issue in gateable_beads(
+            proj.beads_dir, today=date(2026, 8, 16), release="0.16.0"
+        )
+    }
+    assert blocked.id not in gateable_ids
+    assert unblocked.id in gateable_ids
+    assert satisfied.id in gateable_ids
+    assert snoozed_blocked.id in gateable_ids
+    assert due_flag.id in gateable_ids
 
 
 def test_flag_bead_with_in_flight_launch_is_deferred(

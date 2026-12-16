@@ -79,8 +79,10 @@ without the field keep working-directory and parent-bead routing as before.
 
 For a task bead, `sase bead work <task-id>` accepts `ready` (normal), `open` (manual
 launch), or recoverable `in_progress` state. It does not launch a duplicate when the
-assigned agent is still alive, and it rejects closed tasks. `--dry-run` prints the
-single worker prompt without changing the bead or agent registry. A real launch:
+assigned agent is still alive, and it rejects closed tasks and tasks with active
+dependency blockers. A blocked launch exits 2 with a teaching message naming the
+blockers and `sase bead dep rm`. `--dry-run` prints the single worker prompt without
+changing the bead or agent registry, and still refuses a blocked task. A real launch:
 
 1. Force-reuses the task ID as the deterministic agent name after showing or confirming
    any destructive cleanup.
@@ -99,7 +101,9 @@ provider-and-expiry diagnostic before any runner starts — the same fail-closed
 [Provider routing](../tui/launch-control.md#provider-routing-controls).
 
 The `TaskTriage` gate's default Launch branch submits this command as an unattributed
-proc with `--yes-to-all`; optional gate feedback is appended to the worker prompt.
+proc with `--yes-to-all`; optional gate feedback is appended to the worker prompt. The
+raw `#bd/work_task(<id>)` macro remains the documented human escape hatch when a launch
+surface refuses a blocked task.
 
 Plan-file mode is the canonical epic-approval entry point. It:
 

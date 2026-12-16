@@ -56,15 +56,16 @@ open (draft) ──mark ready──▶ ready (triage) ──launch──▶ in_p
    stored as `ready` and stays visible to `sase bead ready` and this triage guide's
    other commands, only the gate is withheld — and a `TaskTriage` gate already raised
    for a task that later falls below the bar is canceled and its notification dismissed.
-   This scan currently does not apply the dependency filter used by `sase bead ready`,
-   so a blocked ready task can still receive a gate. The reviewed preview contains the
-   task's title, description, and notes. **Launch** accepts optional feedback and
-   submits one global unattributed proc that runs
-   `sase bead work <task-id> --yes-to-all`; **Close** requires feedback and closes the
-   bead with `resolution=canceled` and that feedback as the reason. The detached launch
-   survives sase's TUI, CLI, Telegram, or mobile client exit and appears in
-   `sase proc list` and sase's TUI Procs tab. **Snooze** requires a wake time, accepts
-   an optional `+N` wake threshold and reason, and defers the task until either
+   The scan uses the same active-blocker filter as `sase bead ready`: a ready task with
+   an open dependency does not receive a new `TaskTriage` gate. An already-pending gate
+   stays until **Launch** refuses it with the teaching message that names the blockers
+   and `sase bead dep rm`. The reviewed preview contains the task's title, description,
+   and notes. **Launch** accepts optional feedback and submits one global unattributed
+   proc that runs `sase bead work <task-id> --yes-to-all`; **Close** requires feedback
+   and closes the bead with `resolution=canceled` and that feedback as the reason. The
+   detached launch survives sase's TUI, CLI, Telegram, or mobile client exit and appears
+   in `sase proc list` and sase's TUI Procs tab. **Snooze** requires a wake time,
+   accepts an optional `+N` wake threshold and reason, and defers the task until either
    condition is met.
 
    Only one pending gate is kept per task. If the task leaves stored status `ready`, AXE
@@ -87,12 +88,14 @@ open (draft) ──mark ready──▶ ready (triage) ──launch──▶ in_p
    ```
 
    A direct launch accepts `open`, `ready`, or recoverable `in_progress` task beads. It
-   rejects `claimed` and `closed` tasks, but currently does not reject a task with
-   active dependency blockers. An `in_progress` task assigned to a live agent is an
-   idempotent success with no second launch. If the assignee is stale, SASE previews
-   and, after the required cleanup confirmation, force-reuses the deterministic
-   task-agent name. `--yes` skips only the launch prompt; use `--yes-to-all` when
-   stale-agent cleanup must also be non-interactive.
+   rejects `claimed` and `closed` tasks, and it refuses a task with active dependency
+   blockers (exit 2) with a teaching message that names the blockers and
+   `sase bead dep rm`. The raw `#bd/work_task(<id>)` macro remains the documented human
+   escape hatch. An `in_progress` task assigned to a live agent is an idempotent success
+   with no second launch. If the assignee is stale, SASE previews and, after the
+   required cleanup confirmation, force-reuses the deterministic task-agent name.
+   `--yes` skips only the launch prompt; use `--yes-to-all` when stale-agent cleanup
+   must also be non-interactive.
 
    Before spawning, SASE commits the `in_progress` status and `<task-id>` assignee and
    applies the same target synchronization safety as bead-ID epic launches. A checkpoint

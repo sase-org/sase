@@ -309,6 +309,17 @@ def blocked(beads_dir: Path | str) -> list[Issue]:
     return issues_from_list(payload)
 
 
+def active_blocker_ids(beads_dir: Path | str, issue_id: str) -> list[str]:
+    """Return IDs of *issue_id*'s dependencies that are still active.
+
+    Missing dependency targets count as satisfied. Shorthand IDs resolve the
+    same way other bead point-reads do.
+    """
+    binding = require_rust_binding("bead_active_blocker_ids")
+    payload: list[str] = binding(str(beads_dir), issue_id)
+    return [str(value) for value in payload]
+
+
 @dataclass(frozen=True)
 class _BeadBoardSnapshot:
     """The TUI board views served from a single store read.
@@ -608,6 +619,7 @@ __all__ = [
     "_BeadBoardSnapshot",
     "BeadIssueDetailSnapshot",
     "_BeadStoreFingerprint",
+    "active_blocker_ids",
     "blocked",
     "board_snapshot",
     "doctor",

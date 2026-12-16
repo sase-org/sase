@@ -67,20 +67,25 @@ def launch_task_triage(
             "task triage launch helper requires the launch action",
         )
     from sase.bead.task_launch import (
+        TaskLaunchBlocked,
         submit_task_launch_task,
+        task_launch_blocked_gate_error,
         task_launch_origin_from_gate_source,
     )
 
-    return submit_task_launch_task(
-        decision.bead_id,
-        project=decision.project,
-        feedback=decision.feedback,
-        origin=(
-            origin
-            if origin is not None
-            else task_launch_origin_from_gate_source(decision.source)
-        ),
-    )
+    try:
+        return submit_task_launch_task(
+            decision.bead_id,
+            project=decision.project,
+            feedback=decision.feedback,
+            origin=(
+                origin
+                if origin is not None
+                else task_launch_origin_from_gate_source(decision.source)
+            ),
+        )
+    except TaskLaunchBlocked as exc:
+        raise task_launch_blocked_gate_error(exc) from exc
 
 
 def close_task_triage(decision: TaskTriageResponse) -> None:

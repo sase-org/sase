@@ -62,6 +62,32 @@ def test_task_triage_launch_executes_real_command_translates_and_persists_task_i
     )
 
 
+def test_task_triage_launch_surfaces_blocked_dependencies_as_gate_error() -> None:
+    from sase.bead._task_gate_actions import launch_task_triage
+    from sase.bead._task_gate_response import TaskTriageResponse
+    from sase.bead.task_launch import TaskLaunchBlocked
+
+    decision = TaskTriageResponse(
+        bead_id="sase-task.1",
+        project="sase",
+        title="Follow up on the cache",
+        action="launch",
+        feedback=None,
+        source="tui",
+    )
+    blocked = TaskLaunchBlocked("sase-task.1", ["sase-1"])
+    with patch(
+        "sase.bead.task_launch.submit_task_launch_task",
+        side_effect=blocked,
+    ):
+        with pytest.raises(GateError) as excinfo:
+            launch_task_triage(decision)
+
+    assert excinfo.value.code == "task_launch_blocked"
+    assert excinfo.value.target == "sase-task.1"
+    assert "sase bead dep rm" in str(excinfo.value)
+
+
 def test_task_triage_close_uses_canceled_resolution_reason_and_canonical_commit(
     gate_home: Path,
 ) -> None:

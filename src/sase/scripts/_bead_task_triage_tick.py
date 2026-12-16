@@ -5,9 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from sase.bead.model import Status
 from sase.bead.work_liveness import BeadWorkInFlight
 from sase.chops.builtin import BuiltinChopRuntime
 from sase.chops.sdk import ChopResultBuilder
+from sase.core import bead_read_facade as rust_beads
 from sase.scripts._bead_task_triage_gate_ops import Superseded
 
 
@@ -119,6 +121,10 @@ def reconcile(
         live_tasks = {
             issue.id: issue for issue in gateable if issue.id not in suppressed
         }
+        try:
+            blocked_by_id = {issue.id: issue for issue in rust_beads.blocked(beads_dir)}
+        except Exception:  # noqa: BLE001 - keep pending gates when the extra read fails
+            blocked_by_id = {}
 
         reconciled_projects.add(project_name)
         project_state = projects.setdefault(project_name, _ProjectState())
@@ -236,6 +242,14 @@ def reconcile(
                     )
 
             if issue is None and gate_state == "pending":
+                blocked_issue = blocked_by_id.get(bead_id)
+                if (
+                    blocked_issue is not None
+                    and kind == TASK_TRIAGE_KIND
+                    and blocked_issue.status is Status.READY
+                ):
+                    skipped += 1
+                    continue
                 if bead_id in project_state.dismissed:
                     del project_state.dismissed[bead_id]
                     state_changed = True
