@@ -397,11 +397,16 @@ class KillAndEditLastLaunchMixin:
                     finish(False)
                     return
                 from ..agents._core import DISMISSABLE_STATUSES
-                from ..agents._marking_kill import gate_is_waiting
+                from ..agents._marking_kill import (
+                    gate_decision_is_live,
+                    gate_is_waiting,
+                )
                 from sase.procs import ACTIVE_PROC_STATUSES
 
                 exact_agents = [
-                    agent for agent in confirmed_agents if agent is not None
+                    agent
+                    for agent in confirmed_agents
+                    if agent is not None and not gate_decision_is_live(agent)
                 ]
                 proc_stops = [
                     agent

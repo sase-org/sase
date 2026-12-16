@@ -60,11 +60,15 @@ class AgentCleanupPanelMixin:
             self._agents_with_children,
         )
 
+        from ._marking_kill import gate_decision_is_live
+
         def running_count(agents: list[Agent]) -> int:
             return sum(
                 1
                 for agent in agents
-                if agent.pid is not None and agent.status not in DISMISSABLE_STATUSES
+                if agent.pid is not None
+                and agent.status not in DISMISSABLE_STATUSES
+                and not gate_decision_is_live(agent)
             )
 
         def completed_count(agents: list[Agent]) -> int:

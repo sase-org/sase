@@ -15,15 +15,50 @@ if TYPE_CHECKING:
 
 
 def _gate_is_dismissable(agent: Agent) -> bool:
-    if not getattr(agent, "is_gate", False):
+    if not getattr(agent, "is_gate", False) or gate_decision_is_live(agent):
         return False
     from sase.gate_turn.state import gate_state_is_terminal
 
     return bool(gate_state_is_terminal(agent.gate_state) or agent.stop_time)
 
 
+def gate_decision_is_live(agent: Agent) -> bool:
+    """Return whether a gate row's decision is running right now.
+
+    A settling or executing gate records its decision run's pid, so no kill
+    selection may signal, cancel, or dismiss it: bulk cleanup skips it and a
+    focused kill warns. It stops only through the gate's own paths.
+    """
+    return bool(
+        getattr(agent, "is_gate", False)
+        and (agent.gate_state == "settling" or agent.gate_execution_active)
+    )
+
+
 def gate_is_waiting(agent: Agent) -> bool:
-    return bool(getattr(agent, "is_gate", False) and not _gate_is_dismissable(agent))
+    """Return whether a gate row is pending, so a kill cancels it."""
+    return bool(
+        getattr(agent, "is_gate", False)
+        and not _gate_is_dismissable(agent)
+        and not gate_decision_is_live(agent)
+    )
+
+
+def partition_live_decision_gates(
+    agents: list[Agent],
+) -> tuple[list[Agent], list[Agent]]:
+    """Split *agents* into ``(others, gates_with_a_running_decision)``."""
+    others: list[Agent] = []
+    live: list[Agent] = []
+    for agent in agents:
+        (live if gate_decision_is_live(agent) else others).append(agent)
+    return others, live
+
+
+def live_decision_gate_skip_line(count: int) -> str:
+    """Describe the gates a bulk cleanup leaves alone."""
+    noun = "gate" if count == 1 else "gates"
+    return f"Skipping {count} {noun} with a running decision"
 
 
 def _gate_cancel_phrase(count: int) -> str:
@@ -171,7 +206,9 @@ class AgentMarkedKillMixin(AgentMarkNavigationMixin):
                 from sase.procs import ACTIVE_PROC_STATUSES
 
                 exact_agents = [
-                    agent for agent in confirmed_agents if agent is not None
+                    agent
+                    for agent in confirmed_agents
+                    if agent is not None and not gate_decision_is_live(agent)
                 ]
                 proc_stops = [
                     agent
@@ -284,9 +321,11 @@ class AgentMarkedKillMixin(AgentMarkNavigationMixin):
         routes through *on_confirm* (called with all four buckets),
         defaulting to the same ``_do_bulk_kill_agents`` machinery used by the
         marked-set path.  The kill-and-edit flow passes a wrapper that kills
-        first and then mounts the prompt stack.  Selected members covered by
-        none of the four buckets are named in the modal instead of being
-        silently kept.  *marked_total*, given only on the marked-set paths,
+        first and then mounts the prompt stack.  Gates whose decision is
+        running land in no bucket: the modal says how many it skips, and a
+        selection of nothing else warns without a modal.  Selected members
+        covered by none of the four buckets are named in the modal instead
+        of being silently kept.  *marked_total*, given only on the marked-set paths,
         appends an "N of M marked agents are on other tabs" line when any
         marked agent sits off the active tab. N and M are counted over the
         marks as placed (a clan container once, remote rows included),
@@ -352,6 +391,12 @@ class AgentMarkedKillMixin(AgentMarkNavigationMixin):
         )
 
         agents, proc_dismissable, active_named_procs = partition_named_procs(agents)
+        # A gate whose decision is running is skipped the way an active
+        # named proc is stopped instead of killed: it never reaches the
+        # kill, cancel, or dismiss buckets, so it neither gets signalled nor
+        # fails the durable batch for the rest of the selection.
+        agents, live_gates = partition_live_decision_gates(agents)
+        skip_line = live_decision_gate_skip_line(len(live_gates)) if live_gates else ""
         waiting_gates = [agent for agent in agents if gate_is_waiting(agent)]
         agents = [agent for agent in agents if agent not in waiting_gates]
 
@@ -399,12 +444,15 @@ class AgentMarkedKillMixin(AgentMarkNavigationMixin):
             )
         if waiting_gates:
             desc_parts.append(_gate_cancel_phrase(len(waiting_gates)))
+        if skip_line:
+            desc_parts.append(skip_line)
         covered_ids = (
             {agent.identity for agent in killable}
             | {agent.identity for agent in dismissable}
             | {agent.identity for agent in proc_dismissable}
             | {agent.identity for agent in active_named_procs}
             | {agent.identity for agent in waiting_gates}
+            | {agent.identity for agent in live_gates}
         )
         leftover = [
             agent for agent in local_agents if agent.identity not in covered_ids
@@ -451,6 +499,8 @@ class AgentMarkedKillMixin(AgentMarkNavigationMixin):
             and not active_named_procs
             and not waiting_gates
         ):
+            if skip_line:
+                self.notify(skip_line, severity="warning")  # type: ignore[attr-defined]
             if leftover_line:
                 self.notify(leftover_line, severity="warning")  # type: ignore[attr-defined]
             if on_cancel is not None:

@@ -45,6 +45,10 @@ from sase.core.agent_scan_wire import (
     WaitingMarkerWire,
 )
 from sase.core.paths import sase_projects_dir
+from sase.gate_turn.claims import (
+    GATE_WORKSPACE_CLAIM_WORKFLOW,
+    gate_claim_is_releasable,
+)
 from sase.running_field import (
     WorkspaceClaim,
     get_claimed_workspaces,
@@ -228,14 +232,8 @@ def _stale_claim_is_releasable(project_file: str, claim: WorkspaceClaim) -> bool
 
     A pending gate turn keeps its killed creator's PID in the RUNNING row
     on purpose, so for that one workflow a dead PID proves nothing and the
-    gate turn's own markers decide. Imported lazily: this is only reached
-    for a claim that already failed the liveness check.
+    gate turn's own markers decide.
     """
-    from sase.gate_turn.claims import (
-        GATE_WORKSPACE_CLAIM_WORKFLOW,
-        gate_claim_is_releasable,
-    )
-
     if claim.workflow != GATE_WORKSPACE_CLAIM_WORKFLOW:
         return True
     return gate_claim_is_releasable(project_file, claim)
@@ -319,6 +317,13 @@ def resolve_running_field_claims(
                     _release_stale_running_claim(project_file, claim)
                 # A held pending gate-turn claim still contributes no row:
                 # the gate-turn member renders from its own artifact record.
+                continue
+
+            # A live gate-turn claim contributes no row either. Its pid is
+            # the creator or the settling decision run, and a STARTING row
+            # carrying it would lack the gate identity every kill selection
+            # uses to leave a running decision alone.
+            if claim.workflow == GATE_WORKSPACE_CLAIM_WORKFLOW:
                 continue
 
             # Skip hook processes - they're not agents

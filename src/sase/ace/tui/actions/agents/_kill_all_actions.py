@@ -55,7 +55,16 @@ class AgentKillAllActionsMixin:
             named_proc_count_phrase,
         )
 
+        from ._marking_kill import (
+            live_decision_gate_skip_line,
+            partition_live_decision_gates,
+        )
+
         others, named_procs, _active = partition_named_procs(agents)
+        # Like active named procs, a gate whose decision is running is left
+        # alone: its row pid is the decision run, never a kill target.
+        others, live_gates = partition_live_decision_gates(others)
+        skip_line = live_decision_gate_skip_line(len(live_gates)) if live_gates else ""
         killable = [
             a
             for a in others
@@ -70,7 +79,7 @@ class AgentKillAllActionsMixin:
         if not killable and not dismissable and not named_procs:
             if remote_agents:
                 return
-            self.notify(empty_message, severity="warning")  # type: ignore[attr-defined]
+            self.notify(skip_line or empty_message, severity="warning")  # type: ignore[attr-defined]
             return
 
         # Build description showing both groups.
@@ -95,6 +104,8 @@ class AgentKillAllActionsMixin:
             )
         if named_procs:
             desc_parts.append(f"Dismiss {named_proc_count_phrase(len(named_procs))}")
+        if skip_line:
+            desc_parts.append(skip_line)
         agent_description = "\n".join(desc_parts)
 
         from ...modals import ConfirmKillAllModal

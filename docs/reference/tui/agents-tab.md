@@ -158,16 +158,17 @@ If a process survives SIGKILL, the row stays dismissed, the workspace claim and
 artifacts are kept, and an error toast names the surviving PIDs. `sase agent kill NAME`
 runs the same termination in the foreground.
 
-`x` on a running monitor, an active named proc, or a pending gate removes its row in the
-same step. A running monitor goes through the ordinary kill confirmation and the durable
-proc stops it before the other side effects. An active named proc or pending gate asks
-for confirmation, then its row is hidden at once while the same durable bulk transaction
-stops the named proc (through the native proc service) or cancels the gate. Clan, panel,
-group, and marked cleanups include active named procs and pending gates the same way
-instead of skipping them; any selected member the cleanup cannot cover is named in the
-confirmation modal. A gate whose decision started executing under the cancel comes back
-with an error toast. A gate that is already settling keeps the "waiting for a decision"
-warning.
+`x` on a running monitor, an active named proc, or a pending gate removes its row at
+once. A running monitor takes the ordinary kill confirmation; the durable proc stops it
+first. An active named proc or pending gate asks for confirmation, then hides its row
+while the durable bulk transaction stops the proc or cancels the gate. Clan, panel,
+group, and marked cleanups include them, naming any member they cannot cover. A gate
+whose decision started executing under the cancel returns with an error toast.
+
+`x` never kills, cancels, or dismisses a gate whose decision is running (settling or
+executing). Focused `x` warns "Gate is waiting for a decision"; bulk cleanups, kill-all
+included, skip it with `Skipping N gate(s) with a running decision` and clean up the
+rest, or only warn when nothing else is selected.
 
 ### Hijack a running agent and recover its work
 

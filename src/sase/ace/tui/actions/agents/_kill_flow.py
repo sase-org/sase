@@ -237,13 +237,19 @@ class AgentKillFlowMixin:
         marked kill-and-edit relaunch can defer an action until it is safe
         to do so. Returns whether any kill/dismiss was actually initiated
         (and therefore whether *on_settled* will fire).
+
+        A gate whose decision is running is dropped from every bucket: its
+        row pid is the decision run, and cancelling it would only fail the
+        durable batch for every other row.
         """
         from . import _killing as killing_compat
+        from ._marking_kill import gate_decision_is_live
 
         started = time.perf_counter()
-        dismissable = dismissable or []
+        killable = [a for a in killable if not gate_decision_is_live(a)]
+        dismissable = [a for a in dismissable or [] if not gate_decision_is_live(a)]
         proc_stops = list(proc_stops or [])
-        gate_cancels = list(gate_cancels or [])
+        gate_cancels = [a for a in gate_cancels or [] if not gate_decision_is_live(a)]
         agents_with_children_snapshot = list(self._agents_with_children)
         live_ids = {a.identity for a in agents_with_children_snapshot}
         selected_agents = [

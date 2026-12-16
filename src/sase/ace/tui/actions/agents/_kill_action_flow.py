@@ -96,8 +96,10 @@ class AgentKillActionFlowMixin:
         if agent.is_gate:
             from sase.gate_turn.state import gate_state_is_terminal
 
+            from ._marking_kill import gate_decision_is_live
+
             if not (gate_state_is_terminal(agent.gate_state) or agent.stop_time):
-                if agent.gate_state == "settling" or agent.gate_execution_active:
+                if gate_decision_is_live(agent):
                     self.notify(  # type: ignore[attr-defined]
                         "Gate is waiting for a decision",
                         severity="warning",

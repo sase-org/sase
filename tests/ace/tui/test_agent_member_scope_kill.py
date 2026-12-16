@@ -49,8 +49,18 @@ def _named_proc(*, proc_id: str = "abc123def456", active: bool = True) -> Agent:
     )
 
 
-def _gate(*, state: str = "pending") -> Agent:
-    status = "GATED" if state == "pending" else "GATE DONE"
+def _gate(
+    *,
+    state: str = "pending",
+    pid: int | None = None,
+    execution_active: bool = False,
+) -> Agent:
+    """Return a gate-turn member row.
+
+    *pid* stands in for the live decision-run holder a settling gate
+    records; *execution_active* is the detached-execution projection.
+    """
+    status = "GATED" if state in {"pending", "settling"} else "GATE DONE"
     agent = Agent(
         agent_type=AgentType.RUNNING,
         cl_name="gate",
@@ -58,6 +68,7 @@ def _gate(*, state: str = "pending") -> Agent:
         status=status,
         start_time=_NOW,
         raw_suffix="20260823130000",
+        pid=pid,
         agent_name="gate",
         agent_clan="alpha",
         agent_clan_generation="gen",
@@ -67,6 +78,7 @@ def _gate(*, state: str = "pending") -> Agent:
     agent.gate_id = "gate-abc123"
     agent.gate_kind = "approval"
     agent.gate_state = state
+    agent.gate_execution_active = execution_active
     assert agent.is_gate is True
     return agent
 
