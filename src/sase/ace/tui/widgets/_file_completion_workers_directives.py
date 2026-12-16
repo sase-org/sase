@@ -119,8 +119,10 @@ class FileCompletionDirectiveInventoryWorkerMixin(
             # binding for the call and restores the pool context even on error.
             return await asyncio.to_thread(task)
 
+        # Mixin's Textual run_worker is WorkType[Never]; the worker still
+        # delivers FinalizerInventoryWorkerResult through StateChanged.
         self.run_worker(
-            run,
+            run,  # type: ignore[arg-type]
             name="prompt-finalizers",
             group="prompt-finalizers",
         )
