@@ -17,6 +17,7 @@ from sase.gate_turn._settlement_support import (
     is_terminal_meta,
     project_name_from_artifacts_dir,
     read_meta,
+    settle_gate_commit_expectation,
     write_decision_record,
     write_meta,
     write_settlement_chat,
@@ -104,6 +105,11 @@ def settle_gate_turn(
     stale (another settler won, or the gate moved on), so nothing is
     settled, launched, or cleared, and the member is returned as it is on
     disk.
+
+    Once a member is terminal (and not ``creator_live``), a stamped member's
+    commit expectation settles too, after the follow-up lock is released: a
+    launched follow-up keeps it ``pending``, and a gate that ends the chain
+    settles it with that cause.
     """
     artifacts_dir = record.artifacts_dir
     timeout = (
@@ -116,7 +122,7 @@ def settle_gate_turn(
             from sase.gate_turn.store import read_gate_turn_marker
 
             return read_gate_turn_marker(record.project_name, artifacts_dir) or record
-        settled = _settle_gate_turn_locked(
+        settled, hijacked = _settle_gate_turn_locked(
             record,
             gate_state=gate_state,
             reason=reason,
@@ -129,6 +135,10 @@ def settle_gate_turn(
         clear_gate_execution_failure(artifacts_dir)
     except Exception:
         pass
+    # After the follow-up lock: a live creator continues in-process and
+    # settles through its own finalize step instead.
+    if not creator_live and settled.is_terminal:
+        settle_gate_commit_expectation(artifacts_dir, hijacked=hijacked)
     return settled
 
 
@@ -139,7 +149,8 @@ def _settle_gate_turn_locked(
     reason: str | None,
     creator_live: bool,
     resume: bool,
-) -> GateTurnRecord:
+) -> tuple[GateTurnRecord, bool]:
+    """Settle under the follow-up lock; also report whether a hijack latched."""
     artifacts_dir = record.artifacts_dir
     meta = read_meta(artifacts_dir)
     already_settled = is_terminal_meta(meta)
@@ -171,7 +182,7 @@ def _settle_gate_turn_locked(
                     project_name or record.project_name, artifacts_dir
                 )
                 or record
-            )
+            ), False
         return settle_already_terminal_handoff(
             record,
             meta,
@@ -186,7 +197,7 @@ def _settle_gate_turn_locked(
                 gate_state=gate_state,
                 reason=reason,
             ),
-        )
+        ), False
 
     envelope, response, cancellation = bundle_documents(meta)
     record_selected_options(meta, response)
@@ -238,6 +249,7 @@ def _settle_gate_turn_locked(
     write_meta(artifacts_dir, meta)
     touch_turn_refresh_pulse(project_name)
 
+    latched = False
     if creator_live:
         suppress_live_creator_followup(
             artifacts_dir,
@@ -284,7 +296,7 @@ def _settle_gate_turn_locked(
     return (
         read_gate_turn_marker(project_name or record.project_name, artifacts_dir)
         or record
-    )
+    ), latched
 
 
 def _apply_gate_hijack_latch(

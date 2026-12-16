@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from pathlib import Path
 from typing import Any
@@ -277,3 +278,28 @@ def is_terminal_meta(meta: dict[str, Any]) -> bool:
         "stopped",
         "lost",
     }
+
+
+def settle_gate_commit_expectation(
+    artifacts_dir: str,
+    *,
+    hijacked: bool = False,
+) -> None:
+    """Settle a stamped gate member's commit expectation after its disposition.
+
+    Runs once the member is terminal and its follow-up outcome (launched,
+    suppressed, failed, or none) is persisted. Warn-only: it never raises,
+    so gate settlement and follow-up launch are never blocked by it.
+    """
+    try:
+        from sase.finalizers.commit_expectation_settlement import (
+            settle_gate_turn_commit_expectation,
+        )
+
+        settle_gate_turn_commit_expectation(artifacts_dir, hijacked=hijacked)
+    except Exception:  # noqa: BLE001 - settlement is advisory here.
+        logging.getLogger(__name__).warning(
+            "could not settle commit expectation for gate %s",
+            artifacts_dir,
+            exc_info=True,
+        )

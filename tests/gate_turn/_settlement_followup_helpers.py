@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -120,12 +121,16 @@ def make_gate_turn_member(
     label: str = "Reclaim disk space",
     workspace_num: int | None = None,
     creator_agent: str = "lane--0",
+    creator_meta: Mapping[str, Any] | None = None,
+    prev_artifacts_timestamp: str = "20260812120000",
 ) -> str:
     """Build the gate-turn member from the *same* turn block as the bundle.
 
     Settlement resolves follow-up policy from the durable bundle envelope
     (the single source of truth), never from the member's own metadata, so a
     test that wants a resolvable policy must give both the same turn block.
+    *creator_meta* layers extra creator metadata (a ``commit_expectation``
+    stamp, for example) onto the base the member inherits from.
     """
     parsed_turn = GateTurnSpec.from_mapping(
         turn,
@@ -136,6 +141,7 @@ def make_gate_turn_member(
         "name": creator_agent,
         "agent_session": "lane",
         "model": "gpt-5",
+        **dict(creator_meta or {}),
     }
     if workspace_num is not None:
         base_meta["workspace_dir"] = "/work/lane"
@@ -144,7 +150,7 @@ def make_gate_turn_member(
         base_meta,
         lane="lane",
         suffix="--gate",
-        prev_artifacts_timestamp="20260812120000",
+        prev_artifacts_timestamp=prev_artifacts_timestamp,
         workspace_num=workspace_num,
         gate_id=request_id,
         gate_kind=gate_kind,

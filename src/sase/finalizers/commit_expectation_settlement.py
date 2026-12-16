@@ -1,6 +1,6 @@
 """Settle a stamped assignment's commit expectation once its work settles.
 
-Both completion paths call in here after their own outcome is final:
+Every completion path calls in here after its own outcome is final:
 
 - the agent runner's finalize step calls
   :func:`settle_agent_turn_commit_expectation` once the loop outcome, done
@@ -8,7 +8,10 @@ Both completion paths call in here after their own outcome is final:
 - the monitor supervisor and its recovery sweeps call
   :func:`settle_monitor_turn_commit_expectation` once the monitor's follow-up
   disposition (launched, host-completed, suppressed, refused, or none) is
-  recorded.
+  recorded;
+- gate-turn settlement calls :func:`settle_gate_turn_commit_expectation`
+  once a gate member is terminal and its follow-up disposition (launched,
+  suppressed, failed, or none) is recorded.
 
 Each call gathers the assignment's session-span facts
 (:mod:`sase.finalizers.commit_expectation_facts`), asks the sase-core
@@ -78,8 +81,12 @@ _HANDOFF_LOOP_OUTCOMES = frozenset({"monitored", "gated", "failed_retried"})
 _SETTLED_LOOP_OUTCOMES = frozenset(
     {"completed", "noop", "epic_approved", "plan_committed"}
 )
-_MONITOR_LAUNCHED_OUTCOMES = frozenset({"launched", "launched-degraded"})
+_LAUNCHED_FOLLOWUP_OUTCOMES = frozenset({"launched", "launched-degraded"})
 _MONITOR_HOST_COMPLETED_OUTCOME = "host-completed"
+_GATE_LAUNCH_FAILED_OUTCOMES = frozenset({"failed", "not-launchable"})
+_GATE_ANSWERED_STATES = frozenset({"answered", "completed"})
+# Turn states whose own name already says why no follow-up ran.
+_SELF_EXPLAINING_TURN_STATES = frozenset({"lost", "stopped"})
 
 
 @dataclass(frozen=True)
@@ -269,6 +276,46 @@ def settle_monitor_turn_commit_expectation(
     )
 
 
+def settle_gate_turn_commit_expectation(
+    artifacts_dir: str,
+    *,
+    hijacked: bool = False,
+) -> CommitExpectationStatus | None:
+    """Settle after a terminal gate member's follow-up disposition; never raises.
+
+    A launched follow-up inherits the assignment (``pending``); a gate that
+    ends with no follow-up (an unanswered reserved state with no declared
+    branch, ``prompt: null``, or a failed launch) ends the chain with that
+    cause. A hijacked gate ends the chain as ``--gate hijacked``. Unstamped
+    members, such as planners' plan-approval gates, return before any write.
+    """
+    try:
+        meta = read_agent_meta(artifacts_dir)
+        if coerce_commit_expectation(meta.get(COMMIT_EXPECTATION_FIELD)) is None:
+            return None
+        terminal, cause = _gate_terminal(meta, hijacked=hijacked)
+    except Exception as exc:  # noqa: BLE001 - warn-only: never block a commit.
+        _LOGGER.warning(
+            "commit expectation classification failed for %s",
+            artifacts_dir,
+            exc_info=True,
+        )
+        _record_error(artifacts_dir, exc)
+        return None
+    return _settle_commit_expectation(
+        artifacts_dir, terminal=terminal, terminal_cause=cause
+    )
+
+
+def unlaunched_monitor_cause(role_suffix: str | None = None) -> str:
+    """Return the dead-chain cause of a monitor that settles with no follow-up.
+
+    The live ``sase final context`` advisory predicts a staged monitor's
+    settlement before it runs, so the state reads as ``settled``.
+    """
+    return _monitor_terminal({"role_suffix": role_suffix})[1] or ""
+
+
 def _settle_stamped(
     root: Path,
     meta: Mapping[str, Any],
@@ -410,21 +457,64 @@ def _monitor_terminal(
     *,
     hijacked: bool = False,
 ) -> tuple[str, str | None]:
-    suffix = _str_or_none(meta.get("role_suffix")) or "mon"
+    suffix = _role_suffix(meta, "mon")
     if hijacked:
         return TERMINAL_DEAD_CHAIN, f"--{suffix} hijacked"
     outcome = _str_or_none(meta.get("monitor_followup_outcome"))
-    if outcome in _MONITOR_LAUNCHED_OUTCOMES:
+    if outcome in _LAUNCHED_FOLLOWUP_OUTCOMES:
         return TERMINAL_HANDOFF_PENDING, None
     if outcome == _MONITOR_HOST_COMPLETED_OUTCOME:
         return TERMINAL_SETTLED, None
     state = _str_or_none(meta.get("monitor_state")) or "settled"
     cause = f"--{suffix} {state}"
-    if outcome == "not-launchable" and state not in ("lost", "stopped"):
+    if outcome == "not-launchable" and state not in _SELF_EXPLAINING_TURN_STATES:
         cause += " (follow-up not launched)"
     elif outcome is None and not _str_or_none(meta.get("monitor_next_action")):
         cause += " (no --next)"
     return TERMINAL_DEAD_CHAIN, cause
+
+
+def _gate_terminal(
+    meta: Mapping[str, Any],
+    *,
+    hijacked: bool = False,
+) -> tuple[str, str | None]:
+    suffix = _role_suffix(meta, "gate")
+    if hijacked:
+        return TERMINAL_DEAD_CHAIN, f"--{suffix} hijacked"
+    outcome = _str_or_none(meta.get("gate_followup_outcome"))
+    state = _str_or_none(meta.get("gate_state")) or "settled"
+    requested = _str_or_none(meta.get("gate_next_action")) is not None
+    if outcome in _LAUNCHED_FOLLOWUP_OUTCOMES:
+        return TERMINAL_HANDOFF_PENDING, None
+    # Outside a stop, ``suppressed`` without a hijack means the creator was
+    # still live and continues in-process; a requested follow-up with no
+    # recorded disposition means the core refused to pick between ambiguous
+    # successors. Either way a live turn may still carry the assignment.
+    if (outcome == "suppressed" and state != "stopped") or (
+        outcome is None and requested
+    ):
+        return TERMINAL_HANDOFF_PENDING, None
+    cause = f"--{suffix} {state}"
+    selected = meta.get("gate_selected_option_ids")
+    if state in _GATE_ANSWERED_STATES and isinstance(selected, list):
+        options = ",".join(str(item) for item in selected if str(item).strip())
+        if options:
+            cause += f" {options}"
+    if (
+        outcome in _GATE_LAUNCH_FAILED_OUTCOMES
+        and state not in _SELF_EXPLAINING_TURN_STATES
+    ):
+        cause += " (follow-up not launched)"
+    elif outcome is None:
+        cause += " (no follow-up)"
+    return TERMINAL_DEAD_CHAIN, cause
+
+
+def _role_suffix(meta: Mapping[str, Any], default: str) -> str:
+    """Return the member's suffix without dashes (metadata stores ``--mon``)."""
+    raw = _str_or_none(meta.get("role_suffix")) or ""
+    return raw.lstrip("-") or default
 
 
 def _ledger_path(project: str | None, assignment_id: str) -> Path | None:
@@ -699,5 +789,7 @@ __all__ = [
     "record_commit_expectation_publication",
     "recorded_assignment_turn_dirs",
     "settle_agent_turn_commit_expectation",
+    "settle_gate_turn_commit_expectation",
     "settle_monitor_turn_commit_expectation",
+    "unlaunched_monitor_cause",
 ]

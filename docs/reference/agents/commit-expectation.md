@@ -15,6 +15,14 @@ workers are expected to land a commit or say why not.
 Each assignment settles once its work ends. When a monitor, gate follow-up, or handoff
 successor continues the assignment, that later turn settles it instead.
 
+A chain that ends at a monitor or gate with no follow-up settles `unexplained`, with
+that ending as its cause. Examples are a monitor without `--next`, a stopped or lost
+monitor, a gate branch with `prompt: null`, or an unanswered gate with no declared
+branch. A cause reads like `ended at --gate answered reject (no follow-up)`. No
+`NO_COMMIT_REASON` explains such an ending. When a clean agent stages a monitor that has
+neither a `--next` follow-up nor a prepared completion, `sase final context` warns about
+this outcome before the turn ends.
+
 | Status          | Shown as                                    | Tone        |
 | --------------- | ------------------------------------------- | ----------- |
 | `met`           | `met · 1 commit` (or upheld deferrals)      | quiet       |

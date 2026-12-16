@@ -340,12 +340,25 @@ def test_committed_starter_with_dead_monitor_is_still_met(workspace: Path) -> No
             "dead_chain",
             "--mon-0 completed (no --next)",
         ),
+        # Real metadata stores the canonical dashed suffix.
+        (
+            {"monitor_state": "stopped", "role_suffix": "--mon-1"},
+            "dead_chain",
+            "--mon-1 stopped (no --next)",
+        ),
     ],
 )
 def test_monitor_terminal_classification(
     meta: dict[str, Any], terminal: str, cause: str | None
 ) -> None:
     assert settlement._monitor_terminal(meta) == (terminal, cause)
+
+
+def test_unlaunched_monitor_cause_predicts_a_no_next_settlement() -> None:
+    assert settlement.unlaunched_monitor_cause() == "--mon settled (no --next)"
+    assert settlement.unlaunched_monitor_cause("--mon-2") == (
+        "--mon-2 settled (no --next)"
+    )
 
 
 def test_hijacked_monitor_ends_the_chain() -> None:

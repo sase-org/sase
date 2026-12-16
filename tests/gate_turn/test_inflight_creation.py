@@ -100,7 +100,7 @@ def test_settle_gate_turn_can_wait_out_followup_lock_contention(
     monkeypatch.setattr(
         settlement_module,
         "_settle_gate_turn_locked",
-        lambda gate_record, **_kwargs: gate_record,
+        lambda gate_record, **_kwargs: (gate_record, False),
     )
     record = _record(tmp_path)
 

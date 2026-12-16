@@ -192,10 +192,7 @@ def test_two_opted_out_phases_settle_met_or_optional_none() -> None:
     quiet = _settle_commit_expectation(clean, terminal="settled")
     assert quiet is not None and quiet.status == "optional_none" and not quiet.loud
     assert (
-        build_commit_expectation_advisory(
-            clean, pending_commit_repo_kinds=(), handoff_staged=False
-        )
-        is None
+        build_commit_expectation_advisory(clean, pending_commit_repo_kinds=()) is None
     )
 
 

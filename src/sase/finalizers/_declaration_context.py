@@ -139,7 +139,7 @@ def build_live_context(
     # declaration lock, and taking the handoff lock here would reverse the
     # staging lock order. Atomic record replacement gives us one validated
     # staged identity without waiting on its writer.
-    handoff = _handoff_from_staged_record(root)
+    handoff, staged_payload = _handoff_from_staged_record(root)
     prepared_coverage = None
     prepared_eligible = False
     if handoff is not None and handoff.prepared_intent_ref:
@@ -192,7 +192,10 @@ def build_live_context(
             absorbed_raw_commits=absorbed,
             prepared_coverage=prepared_coverage,
             commit_expectation=_commit_expectation_advisory(
-                root, dirty_state=dirty_state, handoff=handoff
+                root,
+                dirty_state=dirty_state,
+                handoff=handoff,
+                staged_payload=staged_payload,
             ),
         ),
         context=context,
@@ -235,7 +238,10 @@ def collect_finalizer_dirty_state(root: Path) -> DirtyState:
     return _collect_dirty_state(root)
 
 
-def _handoff_from_staged_record(root: Path) -> FinalizerHandoffWire | None:
+def _handoff_from_staged_record(
+    root: Path,
+) -> tuple[FinalizerHandoffWire | None, Mapping[str, Any] | None]:
+    """Return the staged handoff wire and its raw payload, or ``(None, None)``."""
     from sase.agent.staged_handoff import StagedHandoffError, read_staged_handoff
 
     try:
@@ -246,7 +252,7 @@ def _handoff_from_staged_record(root: Path) -> FinalizerHandoffWire | None:
             code="invalid_staged_handoff",
         ) from exc
     if record is None:
-        return None
+        return None, None
 
     payload = record.get("payload")
     if not isinstance(payload, Mapping):
@@ -262,12 +268,15 @@ def _handoff_from_staged_record(root: Path) -> FinalizerHandoffWire | None:
             "staged prepared intent reference is malformed",
             code="invalid_staged_handoff",
         )
-    return FinalizerHandoffWire(
-        kind=str(record["kind"]),
-        staged_ref=str(record["staged_id"]),
-        successor_workspace=str(record["successor_workspace"]),
-        carry_allowed=bool(record["carry_allowed"]),
-        prepared_intent_ref=prepared_intent_ref,
+    return (
+        FinalizerHandoffWire(
+            kind=str(record["kind"]),
+            staged_ref=str(record["staged_id"]),
+            successor_workspace=str(record["successor_workspace"]),
+            carry_allowed=bool(record["carry_allowed"]),
+            prepared_intent_ref=prepared_intent_ref,
+        ),
+        payload,
     )
 
 
@@ -290,6 +299,7 @@ def _commit_expectation_advisory(
     *,
     dirty_state: DirtyState,
     handoff: FinalizerHandoffWire | None,
+    staged_payload: Mapping[str, Any] | None,
 ) -> dict[str, Any] | None:
     """Return the live commit-expectation advisory block; never raises."""
 
@@ -300,7 +310,8 @@ def _commit_expectation_advisory(
     return build_commit_expectation_advisory(
         root,
         pending_commit_repo_kinds=[repo.kind for repo in dirty_state.repos],
-        handoff_staged=handoff is not None,
+        staged_handoff_kind=handoff.kind if handoff is not None else None,
+        staged_handoff_payload=staged_payload,
     )
 
 

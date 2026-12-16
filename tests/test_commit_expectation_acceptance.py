@@ -63,8 +63,17 @@ from sase.finalizers.commit_expectation_settlement import (
     latest_commit_expectation_record,
 )
 from sase.finalizers.commit_expectation_surfaces import commit_expectation_line
+from sase.gate_turn.settlement import settle_gate_turn
+from sase.gate_turn.store import read_gate_turn_marker
 from sase.monitor.settlement import settle_monitor_commit_expectation
+from sase.notification_gates.executor import execute_gate_selection
+from sase.notification_gates.service import create_gate
 from sase.notifications.store import load_notifications
+from tests.gate_turn._settlement_followup_helpers import (
+    DEFAULT_TURN,
+    gate_spec,
+    make_gate_turn_member,
+)
 
 PROJECT = "proj"
 PLAN_REF = "plan:202612/rollout.md"
@@ -249,11 +258,27 @@ def _finalize(turn: Path, loop_outcome: str = "completed") -> None:
     )
 
 
-def _advise(turn: Path, *, handoff: bool = False) -> dict[str, Any] | None:
+def _advise(
+    turn: Path, *, staged_monitor: Mapping[str, Any] | None = None
+) -> dict[str, Any] | None:
     """Return the live ``sase final context`` advisory for a clean tree."""
     return build_commit_expectation_advisory(
-        turn, pending_commit_repo_kinds=(), handoff_staged=handoff
+        turn,
+        pending_commit_repo_kinds=(),
+        staged_handoff_kind=None if staged_monitor is None else "monitor",
+        staged_handoff_payload=staged_monitor,
     )
+
+
+def _monitor_payload(
+    *, next_action: str | None = None, completion: str | None = None
+) -> dict[str, Any]:
+    """Return the slice of a staged monitor launch payload the advisory reads."""
+    resources = {"prepared_intent_ref": completion} if completion else {}
+    return {
+        "workspace": {"claim_context": {"suffix": "--mon", "next_action": next_action}},
+        "resources": resources,
+    }
 
 
 def _status(turn: Path) -> str | None:
@@ -401,7 +426,7 @@ def test_prepared_completion_commit_settles_met_without_an_advisory(
     starter = _turn("20261215100000", stamp, name="sase-42", bead_id="sase-42")
 
     # A staged prepared-completion monitor leaves the verdict to its member.
-    assert _advise(starter, handoff=True) is None
+    assert _advise(starter, staged_monitor=_monitor_payload(completion="i-1")) is None
     _finalize(starter, "monitored")
     # The host commits the prepared declaration into the starter's receipts.
     (starter / "commit_results.json").write_text(json.dumps([_marker()]))
@@ -428,7 +453,9 @@ def test_stopped_monitor_chain_warns_once_across_replays(
     stamp = _launch_stamp(phase_env)
     assert stamp is not None
     starter = _turn("20261215100000", stamp, phase_bead_id="e1.1")
-    assert _advise(starter, handoff=True) is None
+    assert (
+        _advise(starter, staged_monitor=_monitor_payload(next_action="#resume")) is None
+    )
     _finalize(starter, "monitored")
     member = _turn(
         "20261215100100",
@@ -462,6 +489,54 @@ def test_stopped_monitor_chain_warns_once_across_replays(
     settle_monitor_commit_expectation(str(member))
     publish_commit_expectation_outcome(member)
     assert (member / COMMIT_EXPECTATION_STATUS_FILENAME).read_text() == before
+    assert len(_ours()) == 1 and len(notes) == 1
+
+
+def test_phase_worker_chain_ending_at_a_rejected_gate_warns_once(
+    gate_home: Path, notes: list[tuple[str, str, str]]
+) -> None:
+    """Requirement A4: a rejected gate with no follow-up ends the chain."""
+    (phase_env, _land) = _epic_envs(True)
+    stamp = _launch_stamp(phase_env)
+    assert stamp is not None
+    starter = _turn("20261215100000", stamp, phase_bead_id="e1.1")
+    _finalize(starter, "gated")
+    assert _status(starter) == "pending"
+    turn = {**DEFAULT_TURN, "branches": {"reject": {"prompt": None}}}
+    gate = create_gate(gate_spec("e1-1-review", turn=turn))
+    member = Path(
+        make_gate_turn_member(
+            "e1-1-review",
+            gate.bundle_path,
+            turn=turn,
+            creator_agent="e1.1",
+            creator_meta=_read_meta(starter),
+            prev_artifacts_timestamp=starter.name,
+        )
+    )
+    assert (
+        _read_meta(member)[COMMIT_EXPECTATION_FIELD]["assignment_id"]
+        == (stamp["assignment_id"])
+    )
+    execute_gate_selection(gate.bundle_path, ["reject"], {}, source="test")
+    record = read_gate_turn_marker(PROJECT, str(member))
+    assert record is not None
+
+    settle_gate_turn(record, gate_state="answered", reason="gate answered")
+
+    found = latest_commit_expectation_record(starter)
+    assert found is not None and found[0] == member
+    cause = "ended at --gate answered reject (no follow-up)"
+    assert found[1].status.cause == cause
+    assert _line(starter) == f"NO COMMIT (unexplained): {cause}"
+    view = load_agent_commit_expectation(str(member))
+    assert view is not None and view.style == COMMIT_EXPECTATION_LOUD_STYLE
+    assert len(_ours()) == 1
+    assert [(bead, text) for _p, bead, text in notes] == [
+        ("e1.1", f"NO COMMIT (unexplained): {cause} (agent lane--gate)")
+    ]
+
+    settle_gate_turn(record, gate_state="answered", reason="replayed")
     assert len(_ours()) == 1 and len(notes) == 1
 
 
