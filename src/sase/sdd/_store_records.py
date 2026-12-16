@@ -12,6 +12,7 @@ from sase._git_remote import (
     SidecarRemotePolicyError,
     enforce_sidecar_remote_policy,
 )
+from sase.core.atomic_json import write_text_atomic
 from sase.core.paths import is_safe_path_component
 from sase.sdd._store_types import (
     _DISCOVERY_VALUES,
@@ -108,13 +109,10 @@ def _write_sdd_store_record(
     if not _is_materialized_record(normalized):
         raise ValueError("only positive materialized SDD store records may be written")
     record_path = _sdd_store_record_path(primary_workspace_dir)
-    record_path.parent.mkdir(parents=True, exist_ok=True)
-    temp_path = record_path.with_name(f".{record_path.name}.tmp")
-    temp_path.write_text(
+    write_text_atomic(
+        record_path,
         json.dumps(_record_to_json(normalized), indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
     )
-    temp_path.replace(record_path)
     _record_cache.pop(record_path, None)
     return normalized
 

@@ -34,11 +34,10 @@ _SIGNATURE_NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
 
 
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
-    temp_path = path.with_suffix(f"{path.suffix}.{os.getpid()}.tmp")
-    with temp_path.open("w", encoding="utf-8") as stream:
-        json.dump(payload, stream, indent=2, sort_keys=True)
-        stream.write("\n")
-    os.replace(temp_path, path)
+    from sase.core.atomic_json import write_text_atomic as _shared_write_text_atomic
+
+    text = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+    _shared_write_text_atomic(path, text, mkdir_parents=False, sync_parent=True)
 
 
 def _load_batch(path: Path) -> dict[str, Any]:

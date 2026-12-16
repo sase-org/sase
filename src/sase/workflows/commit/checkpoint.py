@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 
+from sase.core.atomic_json import write_text_atomic
 from sase.core.paths import sase_subdir
 from sase.output import print_status
 
@@ -125,11 +126,13 @@ def _get_checkpoint_path() -> str:
 def checkpoint_save(cp: CommitCheckpoint, path: str | None = None) -> str | None:
     """Atomically persist *cp* to *path*; return the path written, or None on failure."""
     target = path or _get_checkpoint_path()
-    tmp = target + ".tmp"
+    # Serialize before touching the filesystem so encoding errors propagate
+    # instead of reporting a missing save.
+    text = json.dumps(dataclasses.asdict(cp))
+    from pathlib import Path as _Path
+
     try:
-        with open(tmp, "w") as f:
-            json.dump(dataclasses.asdict(cp), f)
-        os.replace(tmp, target)
+        write_text_atomic(_Path(target), text, mkdir_parents=False, sync_parent=True)
     except OSError as exc:
         print_status(f"Failed to write commit checkpoint to {target}: {exc}", "warning")
         return None

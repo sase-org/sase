@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Reject private copies of helpers that Python or sase already provides.
 
-Two rules, because a copy can keep the name or only the code:
+Three rules, because a copy can keep the name or only the code:
 
 * ``retired-name``: a function reuses a name in ``RETIRED_NAMES``.
 * ``relative-to-copy``: a function's whole body is the old path-containment
   idiom, whatever the function is called.
+* ``fixed-tmp-copy``: a function derives a fixed or PID-only temp from its
+  destination, writes through it, then replaces onto the same destination.
 
 A deliberate exception goes on the ``def`` line, with a reason::
 
@@ -18,6 +20,7 @@ import ast
 import importlib.util
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
 
@@ -33,18 +36,24 @@ PATH_CONTAINMENT = (
     "sase.core.paths.is_safe_path_component for a single path component"
 )
 
+ATOMIC_JSON_GUIDANCE = (
+    "use sase.core.atomic_json (write_text_atomic / write_json_value_atomic) "
+    "for unique-temp atomic writes"
+)
+
 #: Retired function name -> what to use instead. When a family of copies is
 #: consolidated, add its names here so they stay gone. List a name only if no
 #: legitimate helper shares it; otherwise match the function's shape.
 RETIRED_NAMES = {
     "is_relative_to": PATH_CONTAINMENT,
     "_is_relative_to": PATH_CONTAINMENT,
+    "_atomic_tmp_path": ATOMIC_JSON_GUIDANCE,
 }
 
 #: Parsing every file takes many times longer than reading it, so a file is only
 #: parsed when its text could match a rule.
 PARSE_MARKERS = tuple(
-    marker.encode() for marker in sorted({"relative_to", *RETIRED_NAMES})
+    marker.encode() for marker in sorted({"relative_to", ".tmp", *RETIRED_NAMES})
 )
 
 FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
@@ -55,6 +64,93 @@ class Finding(NamedTuple):
     line_number: int
     kind: str
     detail: str
+
+
+#: Remaining fixed/PID-only atomic-temp copies outside the four-writer scope.
+#: Keyed by (relative path, function, shape) with occurrence counts. New copies
+#: fail even in a listed file; fixed sites must leave this list (stale entries
+#: fail too). Tied to the long-tail follow-up for the remaining writers.
+FIXED_TMP_BACKLOG: dict[tuple[str, str, str], int] = {
+    ("src/sase/_linked_repo_markers.py", "_write_opened_marker", "pid-with-name"): 1,
+    ("src/sase/ace/tui/screenshot_export.py", "_atomic_write_text", "pid-with-name"): 1,
+    ("src/sase/agent/hijack/_recovery_successor_inheritance.py", "write_recovery_ack", "pid-with-name"): 1,
+    ("src/sase/agent_clis/latest.py", "write_cache", "pid-with-name"): 1,
+    ("src/sase/agents_sync/inventory_history.py", "_write_history_cache", "pid-with-name"): 1,
+    ("src/sase/agents_sync/prompt_archive/protection.py", "_copy_binary_object", "fixed-with-name"): 1,
+    ("src/sase/agents_sync/prompt_archive/protection.py", "_copy_regular_file_atomically", "fixed-with-name"): 1,
+    ("src/sase/agents_sync/publication_roster.py", "write_roster_summary_cache", "pid-with-name"): 1,
+    ("src/sase/axe/wait_checks_heartbeat.py", "stamp_wait_checks_heartbeat", "pid-with-name"): 1,
+    ("src/sase/axe/wait_marker_scan.py", "record_wait_scan_full_walk", "pid-with-name"): 1,
+    ("src/sase/bead/claims.py", "write_bead_claim_marker", "pid-with-name"): 1,
+    ("src/sase/completion/deploy_chezmoi.py", "_atomic_write_text", "pid-with-name"): 1,
+    ("src/sase/completion/install_scripts.py", "publish_script", "pid-with-name"): 1,
+    ("src/sase/completion/install_stamp.py", "write_stamp", "pid-with-name"): 1,
+    ("src/sase/completion/runtime_cache_generation.py", "write_manifest", "pid-with-name"): 1,
+    ("src/sase/dev_update/prebuild_cache.py", "atomic_write_json", "pid-with-name"): 1,
+    ("src/sase/dispatch/_machine_init_review.py", "_write_state", "pid-with-name"): 1,
+    ("src/sase/dispatch/credentials.py", "_write_payload", "pid-with-name"): 1,
+    ("src/sase/finalizers/artifacts.py", "write_json_atomic", "pid-with-name"): 1,
+    ("src/sase/finalizers/artifacts.py", "write_text_artifact", "pid-with-name"): 1,
+    ("src/sase/finalizers/commit_revision_pin.py", "maybe_write_revision_pin", "fixed-with-name"): 1,
+    ("src/sase/finalizers/plan.py", "_write_json_atomic", "pid-with-name"): 1,
+    ("src/sase/history/file_references.py", "_write_history", "fixed-with-suffix"): 1,
+    ("src/sase/integrations/_chat_install_state.py", "write_job_state", "fixed-with-name"): 1,
+    ("src/sase/integrations/_chat_install_worker.py", "write_completion_record", "pid-with-name"): 1,
+    ("src/sase/integrations/_mobile_agent_context.py", "persist_last_mobile_project_context", "fixed-with-suffix"): 1,
+    ("src/sase/integrations/_mobile_agent_state.py", "persist_mobile_kill_context", "fixed-with-suffix"): 1,
+    ("src/sase/llm_provider/commit_finalizer_baseline.py", "_write_json_atomic", "pid-with-name"): 1,
+    ("src/sase/llm_provider/commit_finalizer_inheritance.py", "_write_diagnostics", "pid-with-name"): 1,
+    ("src/sase/macro/vcs_repo_completion.py", "_write_cache_payload", "fixed-with-suffix"): 1,
+    ("src/sase/monitor/supervisor_bootstrap.py", "_write_pid_file", "pid-with-name"): 1,
+    ("src/sase/plugins/cache.py", "write_cache", "pid-with-name"): 1,
+    ("src/sase/plugins/declared_commands.py", "_write_declared_cache", "pid-with-name"): 1,
+    ("src/sase/plugins/latest_cache.py", "write_cache", "pid-with-name"): 1,
+    ("src/sase/procs/supervisor_bootstrap.py", "_write_pid_file", "pid-with-name"): 1,
+    ("src/sase/scripts/_chop_bead_claim_scan.py", "record_claim_full_sweep", "pid-with-name"): 1,
+    ("src/sase/scripts/sase_chop_bead_claim_checks.py", "_write_reconcile_tombstone", "pid-with-name"): 1,
+    ("src/sase/sdd/_artifact_link_outbox_io.py", "_write_lines", "pid-with-name"): 1,
+    ("src/sase/sdd/_artifact_link_outbox_parked.py", "_write_parked_lines", "pid-with-name"): 1,
+    ("src/sase/sdd/_repository_recovery_markers.py", "write_recovery_marker", "pid-with-name"): 1,
+    ("src/sase/tmux_agent/cache.py", "write_cache", "pid-with-name"): 1,
+    ("src/sase/updates/cache.py", "write_update_status_snapshot", "pid-with-name"): 1,
+    ("src/sase/workflows/commit/hook_utils.py", "_write_bytes_atomic", "pid-with-name"): 1,
+    ("src/sase/workflows/commit/hook_utils.py", "write_json_atomic", "pid-with-name"): 1,
+    ("tests/_contention.py", "start_failure_record", "pid-with-name"): 1,
+    ("tests/_contention.py", "write_json_atomic", "pid-with-name"): 1,
+    ("tests/_pytest_qualify_evidence.py", "pytest_sessionfinish", "fixed-with-name"): 1,
+    ("tests/_suite_gate_progress.py", "write_progress_sidecar", "pid-with-name"): 1,
+    ("tests/_test_selection_graph.py", "_write_graph_cache", "fixed-with-suffix"): 1,
+    ("tests/dev_update/_swap_harness.py", "write_file", "fixed-with-name"): 1,
+    ("tests/perf/_agent_load_tiering_fixture_mutations.py", "_replace_json", "fixed-with-name"): 1,
+    ("tests/test_axe_default_chop_triggers.py", "_replace_spec", "fixed-with-name"): 1,
+    ("tools/_check_rebase_imports.py", "_write_report", "fixed-with-name"): 1,
+    ("tools/_tui_import_footprint.py", "save", "pid-with-suffix"): 1,
+    ("tools/collect_qualification_jobs", "main", "fixed-with-name"): 1,
+    ("tools/postprocess_docs_pdf", "main", "fixed-with-suffix"): 1,
+    ("tools/probe_core_floor", "_write_cache", "pid-with-name"): 1,
+    ("tools/sase_core_wheel_cache", "_write_json_atomic", "pid-with-name"): 1,
+    ("tools/validate_test_environment", "_write_verdicts", "pid-with-name"): 1,
+    ("tools/write_qualification_evidence", "main", "fixed-with-name"): 1,
+}
+
+_UNIQUE_ATTRS = frozenset(
+    {
+        "uuid4",
+        "uuid5",
+        "uuid1",
+        "time_ns",
+        "monotonic_ns",
+        "perf_counter_ns",
+        "mkstemp",
+        "mkdtemp",
+        "token_hex",
+        "urandom",
+        "randint",
+        "choice",
+        "randbytes",
+    }
+)
+_UNIQUE_NAMES = frozenset({"uuid", "random", "secrets", "tempfile"})
 
 
 def _has_python_shebang(path: Path) -> bool:
@@ -132,6 +228,168 @@ def _is_relative_to_copy(node: FunctionNode) -> bool:
     )
 
 
+def _expr_has_tmp(node: ast.AST) -> bool:
+    for child in ast.walk(node):
+        if (
+            isinstance(child, ast.Constant)
+            and isinstance(child.value, str)
+            and ".tmp" in child.value
+        ):
+            return True
+    return False
+
+
+def _expr_is_unique(node: ast.AST) -> bool:
+    for child in ast.walk(node):
+        if isinstance(child, ast.Attribute) and child.attr in _UNIQUE_ATTRS:
+            return True
+        if isinstance(child, ast.Name) and child.id in _UNIQUE_NAMES:
+            return True
+    return False
+
+
+def _expr_has_getpid(node: ast.AST) -> bool:
+    for child in ast.walk(node):
+        if isinstance(child, ast.Attribute) and child.attr == "getpid":
+            return True
+    return False
+
+
+def _dest_key(expr: ast.AST) -> str:
+    if isinstance(expr, ast.Name):
+        return expr.id
+    return ast.dump(expr)
+
+
+def _fixed_tmp_assign_shape(
+    target: str, value: ast.AST
+) -> tuple[str, str, str] | None:
+    """Return (tmp, dest, shape) for fixed/PID-only temp assignments."""
+    if isinstance(value, ast.BinOp) and isinstance(value.op, ast.Add):
+        left, right = value.left, value.right
+        for base, const in ((left, right), (right, left)):
+            if (
+                isinstance(const, ast.Constant)
+                and isinstance(const.value, str)
+                and const.value == ".tmp"
+                and isinstance(base, ast.Name)
+            ):
+                return (target, base.id, "plus-tmp")
+        return None
+    if isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute):
+        if value.func.attr not in ("with_name", "with_suffix"):
+            return None
+        if not value.args:
+            return None
+        arg = value.args[0]
+        if not _expr_has_tmp(arg):
+            return None
+        if _expr_is_unique(value):
+            return None
+        dest = _dest_key(value.func.value)
+        kind = "with-name" if value.func.attr == "with_name" else "with-suffix"
+        pid = _expr_has_getpid(arg) or _expr_has_getpid(value)
+        shape = ("pid-" if pid else "fixed-") + kind
+        return (target, dest, shape)
+    return None
+
+
+def _nodes_in_scope(func: FunctionNode) -> list[ast.AST]:
+    out: list[ast.AST] = []
+
+    def _visit(node: ast.AST) -> None:
+        if (
+            node is not func
+            and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        ):
+            return
+        out.append(node)
+        for child in ast.iter_child_nodes(node):
+            _visit(child)
+
+    for stmt in func.body:
+        _visit(stmt)
+    return out
+
+
+def _fixed_tmp_shape(node: FunctionNode) -> str | None:
+    """Match fixed/PID-only temp, write, and replace on the same destination."""
+    scope = _nodes_in_scope(node)
+    assigns: list[tuple[str, str, str]] = []
+    for child in scope:
+        if isinstance(child, ast.Assign) and len(child.targets) == 1:
+            tgt = child.targets[0]
+            if isinstance(tgt, ast.Name):
+                info = _fixed_tmp_assign_shape(tgt.id, child.value)
+                if info is not None:
+                    assigns.append(info)
+        elif (
+            isinstance(child, ast.AnnAssign)
+            and isinstance(child.target, ast.Name)
+            and child.value is not None
+        ):
+            info = _fixed_tmp_assign_shape(child.target.id, child.value)
+            if info is not None:
+                assigns.append(info)
+    if not assigns:
+        return None
+    writes: set[str] = set()
+    for child in scope:
+        if isinstance(child, ast.Call):
+            func = child.func
+            if (
+                isinstance(func, ast.Attribute)
+                and isinstance(func.value, ast.Name)
+                and func.attr in ("write_text", "write_bytes", "open")
+            ):
+                writes.add(func.value.id)
+            if isinstance(func, ast.Name) and func.id == "open" and child.args:
+                first = child.args[0]
+                if isinstance(first, ast.Name):
+                    writes.add(first.id)
+    replaces: list[tuple[str, str]] = []
+    for child in scope:
+        if not isinstance(child, ast.Call):
+            continue
+        func = child.func
+        if (
+            isinstance(func, ast.Attribute)
+            and func.attr == "replace"
+            and isinstance(func.value, ast.Name)
+            and func.value.id != "os"
+            and len(child.args) >= 1
+        ):
+            dest_arg = child.args[0]
+            key = (
+                dest_arg.id
+                if isinstance(dest_arg, ast.Name)
+                else ast.dump(dest_arg)
+            )
+            replaces.append((func.value.id, key))
+        if (
+            isinstance(func, ast.Attribute)
+            and func.attr == "replace"
+            and isinstance(func.value, ast.Name)
+            and func.value.id == "os"
+            and len(child.args) >= 2
+        ):
+            src_arg, dst_arg = child.args[0], child.args[1]
+            if isinstance(src_arg, ast.Name):
+                key = (
+                    dst_arg.id
+                    if isinstance(dst_arg, ast.Name)
+                    else ast.dump(dst_arg)
+                )
+                replaces.append((src_arg.id, key))
+    for tmp_name, dest_name, shape in assigns:
+        if tmp_name not in writes:
+            continue
+        for rtmp, rdest in replaces:
+            if rtmp == tmp_name and rdest == dest_name:
+                return shape
+    return None
+
+
 def _pragma_reason(line: str) -> str | None:
     marker = f"# {PRAGMA}"
     if marker not in line:
@@ -147,7 +405,12 @@ def _function_finding(
     elif _is_relative_to_copy(node):
         kind, replacement = "relative-to-copy", PATH_CONTAINMENT
     else:
-        return None
+        shape = _fixed_tmp_shape(node)
+        if shape is None:
+            return None
+        kind, replacement = "fixed-tmp-copy", (
+            f"{shape}: {ATOMIC_JSON_GUIDANCE}"
+        )
     reason = _pragma_reason(lines[node.lineno - 1])
     if reason:
         return None
@@ -164,7 +427,6 @@ def _file_findings(path: Path) -> list[Finding]:
         source = importlib.util.decode_source(data)
         tree = ast.parse(source, filename=str(path))
     except (OSError, SyntaxError, ValueError) as exc:
-        # A skipped file could hide a copy, so this fails the gate too.
         line_number = getattr(exc, "lineno", None) or 1
         return [Finding(path, line_number, "unparsable-file", str(exc))]
     lines = source.split("\n")
@@ -177,12 +439,57 @@ def _file_findings(path: Path) -> list[Finding]:
 
 
 def find_private_copies(roots: tuple[Path, ...] = SCANNED_ROOTS) -> list[Finding]:
-    return [
+    raw: list[Finding] = [
         finding
         for root in roots
         for path in _python_files(root)
         for finding in _file_findings(path)
     ]
+    fixed = [f for f in raw if f.kind == "fixed-tmp-copy"]
+    other = [f for f in raw if f.kind != "fixed-tmp-copy"]
+    grouped: Counter[tuple[str, str, str]] = Counter()
+    by_key: dict[tuple[str, str, str], list[Finding]] = {}
+    for finding in fixed:
+        # detail is f"{name}(): {shape}: guidance"
+        prefix, _, rest = finding.detail.partition("():")
+        func = prefix.strip()
+        shape = rest.strip().split(":", 1)[0].strip()
+        try:
+            rel = str(finding.path.relative_to(REPO_ROOT))
+        except ValueError:
+            rel = finding.path.name
+        key = (rel, func, shape)
+        grouped[key] += 1
+        by_key.setdefault(key, []).append(finding)
+    kept: list[Finding] = list(other)
+    for key, count in grouped.items():
+        expected = FIXED_TMP_BACKLOG.get(key, 0)
+        if count > expected:
+            kept.extend(by_key[key][: count - expected])
+    for key, expected in FIXED_TMP_BACKLOG.items():
+        backlog_path = REPO_ROOT / key[0]
+        try:
+            scanned = any(
+                backlog_path == root or backlog_path.is_relative_to(root)
+                for root in roots
+            )
+        except (OSError, ValueError):
+            scanned = False
+        if not scanned:
+            continue
+        actual = grouped.get(key, 0)
+        if actual < expected:
+            # Stale backlog entry: the site was fixed but the list was not.
+            kept.append(
+                Finding(
+                    backlog_path,
+                    1,
+                    "stale-backlog",
+                    f"{key[1]}(): {key[2]} expected {expected}, found {actual}; "
+                    "remove the fixed site from FIXED_TMP_BACKLOG",
+                )
+            )
+    return sorted(kept)
 
 
 def main() -> int:
@@ -196,8 +503,12 @@ def main() -> int:
         file=sys.stderr,
     )
     for finding in findings:
+        try:
+            rel = finding.path.relative_to(REPO_ROOT)
+        except ValueError:
+            rel = finding.path
         print(
-            f"{finding.path.relative_to(REPO_ROOT)}:{finding.line_number}: "
+            f"{rel}:{finding.line_number}: "
             f"{finding.kind}: {finding.detail}",
             file=sys.stderr,
         )
@@ -206,3 +517,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

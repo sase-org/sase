@@ -16,7 +16,6 @@ from dataclasses import dataclass
 import fcntl
 import hashlib
 import json
-import os
 from pathlib import Path
 import threading
 from typing import Any
@@ -406,19 +405,9 @@ def write_json_atomic(path: Path, payload: Mapping[str, Any]) -> None:
 
 
 def write_text_atomic(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    try:
-        with tmp_path.open("w", encoding="utf-8") as handle:
-            handle.write(text)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(tmp_path, path)
-    finally:
-        try:
-            tmp_path.unlink()
-        except FileNotFoundError:
-            pass
+    from sase.core.atomic_json import write_text_atomic as _shared_write_text_atomic
+
+    _shared_write_text_atomic(path, text)
 
 
 __all__ = [

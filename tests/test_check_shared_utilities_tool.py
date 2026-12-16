@@ -218,3 +218,189 @@ def test_failure_names_the_replacements(
 
 def test_repository_has_no_private_copies() -> None:
     assert _load_tool().find_private_copies() == []
+
+
+SDD_OLD = (
+    "import json\n"
+    "def save_record(record_path, record):\n"
+    '    temp_path = record_path.with_name(f".{record_path.name}.tmp")\n'
+    '    temp_path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\\n")\n'
+    "    temp_path.replace(record_path)\n"
+)
+
+CHECKPOINT_OLD = (
+    "import json, os\n"
+    "def save_cp(cp, target):\n"
+    '    tmp = target + ".tmp"\n'
+    '    with open(tmp, "w") as f:\n'
+    "        json.dump(cp, f)\n"
+    "    os.replace(tmp, target)\n"
+)
+
+DECLARATION_OLD = (
+    "import os\n"
+    "def save_decl(path, text):\n"
+    '    tmp_path = path.with_name(f".{path.name}.{os.getpid()}.tmp")\n'
+    '    with tmp_path.open("w") as handle:\n'
+    "        handle.write(text)\n"
+    "    os.replace(tmp_path, path)\n"
+)
+
+HOOK_OLD = (
+    "import json, os\n"
+    "def save_batch(path, payload):\n"
+    '    temp_path = path.with_suffix(f"{path.suffix}.{os.getpid()}.tmp")\n'
+    '    with temp_path.open("w") as stream:\n'
+    "        json.dump(payload, stream, indent=2, sort_keys=True)\n"
+    "    os.replace(temp_path, path)\n"
+)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [SDD_OLD, CHECKPOINT_OLD, DECLARATION_OLD, HOOK_OLD],
+    ids=[
+        "sdd-fixed-with-name",
+        "checkpoint-plus-tmp",
+        "declaration-pid-with-name",
+        "hook-pid-with-suffix",
+    ],
+)
+def test_four_old_atomic_shapes_are_rejected(tmp_path: Path, source: str) -> None:
+    (kind,) = [k for _, _, k in _findings(tmp_path, source)]
+    assert kind == "fixed-tmp-copy"
+
+
+def test_renamed_copy_is_rejected(tmp_path: Path) -> None:
+    source = (
+        "import os\n"
+        "def my_writer(dest, text):\n"
+        '    scratch = dest.with_name(f".{dest.name}.{os.getpid()}.tmp")\n'
+        '    with scratch.open("w") as h:\n'
+        "        h.write(text)\n"
+        "    os.replace(scratch, dest)\n"
+    )
+    assert _findings(tmp_path, source) == [("module.py", 2, "fixed-tmp-copy")]
+
+
+def test_retired_atomic_tmp_name_is_rejected(tmp_path: Path) -> None:
+    source = "def _atomic_tmp_path(path):\n    return path\n"
+    assert _findings(tmp_path, source) == [("module.py", 1, "retired-name")]
+
+
+@pytest.mark.parametrize(
+    "name", ["write_text_atomic", "write_json_atomic", "_atomic_write_json"]
+)
+def test_legal_shared_names_are_allowed(tmp_path: Path, name: str) -> None:
+    source = (
+        "from sase.core.atomic_json import write_text_atomic as _shared\n"
+        f"def {name}(path, payload):\n"
+        "    _shared(path, payload)\n"
+    )
+    assert _findings(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            "import tempfile, os\n"
+            "def save(path, text):\n"
+            '    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".x.", suffix=".tmp")\n'
+            '    with os.fdopen(fd, "w") as h:\n'
+            "        h.write(text)\n"
+            "    os.replace(tmp, path)\n",
+            id="mkstemp",
+        ),
+        pytest.param(
+            "import uuid, os\n"
+            "def save(path, text):\n"
+            '    tmp_path = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")\n'
+            "    tmp_path.write_text(text)\n"
+            "    os.replace(tmp_path, path)\n",
+            id="uuid",
+        ),
+        pytest.param(
+            "import os, time\n"
+            "def save(path, text):\n"
+            '    tmp_path = path.with_name(f".{path.name}.{os.getpid()}.{time.time_ns()}.tmp")\n'
+            "    tmp_path.write_text(text)\n"
+            "    os.replace(tmp_path, path)\n",
+            id="time-ns",
+        ),
+    ],
+)
+def test_unique_temps_are_allowed(tmp_path: Path, source: str) -> None:
+    assert _findings(tmp_path, source) == []
+
+
+def test_unrelated_replacements_are_allowed(tmp_path: Path) -> None:
+    source = (
+        "import os\n"
+        "def move(a, b, c):\n"
+        '    tmp = a.with_name(".x.tmp")\n'
+        '    tmp.write_text("hi")\n'
+        "    os.replace(tmp, c)\n"
+    )
+    # dest mismatch: tmp derived from a, replaced onto c.
+    assert _findings(tmp_path, source) == []
+    source2 = "import os\ndef move(a, b):\n    os.replace(a, b)\n"
+    assert _findings(tmp_path, source2) == []
+
+
+def test_tmp_prefilter_skips_clean_files(tmp_path: Path) -> None:
+    (tmp_path / "clean.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+    assert _load_tool().find_private_copies((tmp_path,)) == []
+    (tmp_path / "has_tmp.py").write_text('x = ".tmp"\n', encoding="utf-8")
+    assert _load_tool().find_private_copies((tmp_path,)) == []
+
+
+def test_fixed_tmp_pragma_with_reason_is_allowed(tmp_path: Path) -> None:
+    source = DECLARATION_OLD.replace(
+        "def save_decl(path, text):",
+        "def save_decl(path, text):  # sase-shared-utility: long-tail deferred",
+    )
+    assert _findings(tmp_path, source) == []
+
+
+def test_fixed_tmp_pragma_without_reason_is_rejected(tmp_path: Path) -> None:
+    source = DECLARATION_OLD.replace(
+        "def save_decl(path, text):",
+        "def save_decl(path, text):  # sase-shared-utility:",
+    )
+    assert _findings(tmp_path, source) == [("module.py", 2, "empty-pragma")]
+
+
+def test_fixed_tmp_backlog_extra_fails_even_in_listed_file(tmp_path: Path) -> None:
+    tool = _load_tool()
+    listed = next(iter(tool.FIXED_TMP_BACKLOG))
+    rel, func, shape = listed
+    # Same shape in an unlisted file still fails.
+    assert _findings(tmp_path, DECLARATION_OLD) != []
+
+
+def test_fixed_tmp_backlog_stale_entry_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tool = _load_tool()
+    (tmp_path / "clean.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+    monkeypatch.setattr(
+        tool,
+        "FIXED_TMP_BACKLOG",
+        {("clean.py", "f", "pid-with-name"): 1},
+    )
+    monkeypatch.setattr(tool, "REPO_ROOT", tmp_path)
+    findings = tool.find_private_copies((tmp_path,))
+    assert [(f.kind, f.detail) for f in findings] != []
+    assert any(f.kind == "stale-backlog" for f in findings)
+
+
+def test_fixed_tmp_diagnostic_is_actionable(tmp_path: Path) -> None:
+    findings = _load_tool()._file_findings(
+        (lambda p: (p.write_text(DECLARATION_OLD, encoding="utf-8"), p)[1])(
+            tmp_path / "m.py"
+        )
+    )
+    assert findings and findings[0].kind == "fixed-tmp-copy"
+    assert "sase.core.atomic_json" in findings[0].detail
+    assert "pid-with-name" in findings[0].detail

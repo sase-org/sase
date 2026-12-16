@@ -154,29 +154,74 @@ def test_delete_is_idempotent(tmp_path: Path) -> None:
 
 def test_save_writes_atomically(tmp_path: Path) -> None:
     target = tmp_path / "commit_state.json"
-    tmp_sibling = tmp_path / "commit_state.json.tmp"
-    tmp_sibling.write_text("garbage that should be replaced")
+    sentinel = tmp_path / "commit_state.json.tmp"
+    sentinel.write_text("garbage that must stay untouched")
 
     cp = _make_cp(payload={"message": "atomic"})
     written = checkpoint.checkpoint_save(cp, str(target))
 
     assert written == str(target)
     assert target.exists()
-    data = json.loads(target.read_text())
+    raw = target.read_text()
+    data = json.loads(raw)
     assert data["payload"] == {"message": "atomic"}
-    # The temp file is consumed by os.replace.
-    assert not tmp_sibling.exists()
+    # Exact formatting: default json.dumps, no newline, no sort/indent.
+    import dataclasses as _dataclasses
+
+    assert raw == json.dumps(_dataclasses.asdict(cp))
+    # Old fixed-sibling protocol is gone: sentinel is untouched.
+    assert sentinel.read_text() == "garbage that must stay untouched"
+    # Writer's own unique temp is gone.
+    leftovers = [
+        p for p in tmp_path.iterdir() if p.name.endswith(".tmp") and p != sentinel
+    ]
+    assert leftovers == []
 
 
-def test_save_tolerates_unwritable_path(tmp_path: Path) -> None:
+def test_save_tolerates_unwritable_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     target = tmp_path / "commit_state.json"
     cp = _make_cp()
 
     def _boom(*_args: object, **_kwargs: object) -> None:
         raise OSError("disk full")
 
-    with patch("sase.workflows.commit.checkpoint.open", _boom, create=True):
+    with patch("sase.workflows.commit.checkpoint.write_text_atomic", _boom):
         result = checkpoint.checkpoint_save(cp, str(target))
 
     assert result is None
+    assert not target.exists()
+    assert "Failed to write commit checkpoint" in capsys.readouterr().out
+    leftovers = list(tmp_path.glob("*.tmp")) + list(tmp_path.glob(".*.tmp"))
+    assert leftovers == []
+
+
+def test_save_failure_preserves_existing_target(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = tmp_path / "commit_state.json"
+    target.write_text('{"version": 1, "old": true}')
+    cp = _make_cp(payload={"message": "new"})
+
+    def _boom(*_args: object, **_kwargs: object) -> None:
+        raise OSError("disk full")
+
+    with patch("sase.workflows.commit.checkpoint.write_text_atomic", _boom):
+        result = checkpoint.checkpoint_save(cp, str(target))
+
+    assert result is None
+    assert target.read_text() == '{"version": 1, "old": true}'
+    assert "Failed to write commit checkpoint" in capsys.readouterr().out
+    leftovers = [p for p in tmp_path.iterdir() if p.name.endswith(".tmp")]
+    assert leftovers == []
+
+
+def test_save_propagates_serialization_errors(tmp_path: Path) -> None:
+    target = tmp_path / "commit_state.json"
+    cp = _make_cp(payload={"bad": object()})
+
+    with pytest.raises(TypeError):
+        checkpoint.checkpoint_save(cp, str(target))
+
     assert not target.exists()
