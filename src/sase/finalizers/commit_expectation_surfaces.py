@@ -4,9 +4,6 @@ Every read-only surface (the TUI ⊛ FINAL receipt, ``sase agent show``,
 ``sase final status``, the loud-status notification, and the assigned-bead
 note) renders a record through this module, so all of them use the same
 wording. The settlement module owns the record; this module only formats it.
-
-With the ``expected_commit_policy`` flag off, :func:`commit_expectation_enabled`
-is false and callers render nothing, which is exactly today's output.
 """
 
 from __future__ import annotations
@@ -33,13 +30,6 @@ TONE_QUIET = "quiet"
 NO_COMMIT_STATUSES = frozenset({"explained", "unexplained"})
 
 _QUIET_STATUSES = frozenset({"met", "pending", "not_expected"})
-
-
-def commit_expectation_enabled() -> bool:
-    """Return whether the commit-expectation surfaces should render."""
-    from sase.axe.commit_expectation_stamp import commit_expectation_policy_enabled
-
-    return commit_expectation_policy_enabled()
 
 
 def commit_expectation_tone(record: CommitExpectationRecord) -> str:
@@ -130,7 +120,6 @@ __all__ = [
     "TONE_LOUD",
     "TONE_NEUTRAL",
     "TONE_QUIET",
-    "commit_expectation_enabled",
     "commit_expectation_json",
     "commit_expectation_line",
     "commit_expectation_tone",

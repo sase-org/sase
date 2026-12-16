@@ -191,12 +191,8 @@ def _append_commit_expectation_line(receipt: Text, phase: Agent) -> None:
 
 
 def _commit_expectation_record(phase: Agent) -> CommitExpectationRecord | None:
-    from sase.finalizers.commit_expectation_surfaces import (
-        commit_expectation_enabled,
-    )
-
     artifacts_dir = phase.artifacts_dir
-    if not artifacts_dir or not commit_expectation_enabled():
+    if not artifacts_dir:
         return None
     from sase.agent.artifact_files_cache import get_global_cache
     from sase.finalizers.commit_expectation_settlement import (

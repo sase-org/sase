@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -26,24 +25,11 @@ from sase.axe.commit_expectation_stamp import (
 from sase.bead.model import PhaseSize
 from sase.bead.work import epic_work_segment_env, task_work_segment_env
 from sase.bead.work_plan import EpicWorkPlan, _PhaseAssignment
-from sase.feature_flags import override_flags
 from tests._agent_restart_helpers import (
     dummy_plan,
     make_restartable_agent,
     successful_kill,
 )
-
-
-@pytest.fixture
-def policy_on() -> Iterator[None]:
-    with override_flags(expected_commit_policy=True):
-        yield
-
-
-@pytest.fixture
-def policy_off() -> Iterator[None]:
-    with override_flags(expected_commit_policy=False):
-        yield
 
 
 def _request(env: dict[str, str] | None) -> CommitExpectationRequest | None:
@@ -88,7 +74,6 @@ def _epic_plan() -> EpicWorkPlan:
 # -- sase bead work ----------------------------------------------------------
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_phase_workers_are_stamped_and_the_lander_is_not() -> None:
     phase_one, phase_two, land = epic_work_segment_env(
         _epic_plan(), plan_ref="sdd/plans/e1.md"
@@ -102,7 +87,6 @@ def test_phase_workers_are_stamped_and_the_lander_is_not() -> None:
     assert SASE_COMMIT_EXPECTATION_ENV not in land
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_phase_relaunched_by_bead_id_is_stamped() -> None:
     (env,) = epic_work_segment_env(
         _epic_plan(), plan_ref="sdd/plans/e1.md", launch_names=frozenset({"e1.2"})
@@ -112,22 +96,11 @@ def test_phase_relaunched_by_bead_id_is_stamped() -> None:
     assert request is not None and request.source == SOURCE_WORK_PHASE_BEAD
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_task_workers_are_stamped() -> None:
     (env,) = task_work_segment_env("sase-42")
 
     request = _request(env)
     assert request is not None and request.source == SOURCE_WORK_TASK_BEAD
-
-
-@pytest.mark.usefixtures("policy_off")
-def test_bead_work_env_is_unchanged_with_the_flag_off() -> None:
-    envs = (
-        *epic_work_segment_env(_epic_plan(), plan_ref="sdd/plans/e1.md"),
-        *task_work_segment_env("sase-42"),
-    )
-
-    assert all(SASE_COMMIT_EXPECTATION_ENV not in env for env in envs)
 
 
 # -- direct-approval coder ladder --------------------------------------------
@@ -161,18 +134,10 @@ def _direct_approval_env(tmp_path: Path) -> dict[str, str]:
     return seen[0]
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_direct_approval_and_fallback_coders_are_stamped(tmp_path: Path) -> None:
     request = _request(_direct_approval_env(tmp_path))
 
     assert request is not None and request.source == SOURCE_ROLE_CODE
-
-
-@pytest.mark.usefixtures("policy_off")
-def test_direct_approval_coder_is_unstamped_with_the_flag_off(
-    tmp_path: Path,
-) -> None:
-    assert SASE_COMMIT_EXPECTATION_ENV not in _direct_approval_env(tmp_path)
 
 
 # -- sase agent restart ------------------------------------------------------
@@ -205,7 +170,6 @@ def _restart_envs(tmp_path: Path, meta: dict[str, Any]) -> list[Any]:
     return list(launched[0])
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_restarted_phase_worker_starts_a_new_assignment(tmp_path: Path) -> None:
     stamp = _new_commit_expectation(SOURCE_WORK_PHASE_BEAD, mode=MODE_OPTIONAL)
 
@@ -217,24 +181,13 @@ def test_restarted_phase_worker_starts_a_new_assignment(tmp_path: Path) -> None:
     )
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_restarting_an_unstamped_agent_adds_nothing(tmp_path: Path) -> None:
     assert _restart_envs(tmp_path, {"name": "02p"}) == [None]
-
-
-@pytest.mark.usefixtures("policy_off")
-def test_restart_adds_nothing_with_the_flag_off(tmp_path: Path) -> None:
-    stamp = _new_commit_expectation(SOURCE_WORK_PHASE_BEAD)
-
-    assert _restart_envs(
-        tmp_path, {"name": "e1.1", COMMIT_EXPECTATION_FIELD: stamp}
-    ) == [None]
 
 
 # -- spawn-on-retry ----------------------------------------------------------
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_spawned_retry_child_continues_the_assignment(tmp_path: Path) -> None:
     from sase.axe.run_agent_retry_spawn import _commit_expectation_retry_env
 
@@ -251,16 +204,3 @@ def test_spawned_retry_child_continues_the_assignment(tmp_path: Path) -> None:
         assignment_id=stamp["assignment_id"],
         inherited_from="a--code",
     )
-
-
-@pytest.mark.usefixtures("policy_off")
-def test_spawned_retry_env_is_empty_with_the_flag_off(tmp_path: Path) -> None:
-    from sase.axe.run_agent_retry_spawn import _commit_expectation_retry_env
-
-    stamp = _new_commit_expectation(SOURCE_ROLE_CODE)
-    (tmp_path / "agent_meta.json").write_text(
-        json.dumps({"name": "a--code", COMMIT_EXPECTATION_FIELD: stamp}),
-        encoding="utf-8",
-    )
-
-    assert _commit_expectation_retry_env(str(tmp_path), "a--code") == {}

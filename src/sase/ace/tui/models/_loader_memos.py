@@ -20,7 +20,6 @@ class _AgentLoaderMemos:
         self._retention: dict[str | None, object] = {}
         self._held_claim_ttl_days: object = _UNSET
         self._commit_expectations: dict[str, object] = {}
-        self._commit_expectation_policy: object = _UNSET
 
     def artifacts_dir(
         self,
@@ -50,22 +49,13 @@ class _AgentLoaderMemos:
     def commit_expectation(
         self,
         artifacts_dir: str,
-        compute: Callable[[Callable[[], bool]], _T],
+        compute: Callable[[], _T],
     ) -> _T:
         if artifacts_dir in self._commit_expectations:
             return cast(_T, self._commit_expectations[artifacts_dir])
-        value = compute(self.commit_expectation_policy_enabled)
+        value = compute()
         self._commit_expectations[artifacts_dir] = value
         return value
-
-    def commit_expectation_policy_enabled(self) -> bool:
-        if self._commit_expectation_policy is _UNSET:
-            from sase.axe.commit_expectation_stamp import (
-                commit_expectation_policy_enabled,
-            )
-
-            self._commit_expectation_policy = commit_expectation_policy_enabled()
-        return cast(bool, self._commit_expectation_policy)
 
     def held_claim_ttl_days(self) -> int | None:
         if self._held_claim_ttl_days is _UNSET:

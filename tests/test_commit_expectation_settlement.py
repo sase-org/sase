@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -11,7 +11,6 @@ from typing import Any
 import pytest
 
 from sase.core.agent_artifact_paths import canonical_agent_artifact_path
-from sase.feature_flags import override_flags
 from sase.finalizers import commit_expectation_settlement as settlement
 from sase.finalizers.commit_expectation_facts import _AssignedBeadFact
 from sase.finalizers.commit_expectation_settlement import (
@@ -30,11 +29,9 @@ SHA = "c" * 40
 REASON = "already_done: the fix landed in commit abc123 before this run"
 
 
-@pytest.fixture
-def policy_on(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+@pytest.fixture(autouse=True)
+def _no_sdd_beads_dir(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SASE_SDD_BEADS_DIR", raising=False)
-    with override_flags(expected_commit_policy=True):
-        yield
 
 
 @pytest.fixture(autouse=True)
@@ -110,27 +107,13 @@ def _record(path: Path) -> dict[str, Any]:
     return json.loads((path / COMMIT_EXPECTATION_STATUS_FILENAME).read_text())
 
 
-def test_flag_off_settles_nothing(workspace: Path) -> None:
-    turn = _turn("20261215100000", workspace, stamp=_stamp(), markers=[_marker()])
-    with override_flags(expected_commit_policy=False):
-        assert _settle_commit_expectation(turn, terminal="settled") is None
-        assert (
-            settle_agent_turn_commit_expectation(str(turn), loop_outcome="completed")
-            is None
-        )
-        assert settle_monitor_turn_commit_expectation(str(turn)) is None
-    assert not (turn / COMMIT_EXPECTATION_STATUS_FILENAME).exists()
-
-
-def test_unstamped_turn_is_never_settled(policy_on: None, workspace: Path) -> None:
+def test_unstamped_turn_is_never_settled(workspace: Path) -> None:
     turn = _turn("20261215100000", workspace)
     assert _settle_commit_expectation(turn, terminal="settled") is None
     assert not (turn / COMMIT_EXPECTATION_STATUS_FILENAME).exists()
 
 
-def test_committing_turn_settles_met_and_persists_core_wire(
-    policy_on: None, workspace: Path
-) -> None:
+def test_committing_turn_settles_met_and_persists_core_wire(workspace: Path) -> None:
     turn = _turn("20261215100000", workspace, stamp=_stamp(), markers=[_marker()])
     status = _settle_commit_expectation(turn, terminal="settled")
     assert status is not None and status.status == "met"
@@ -145,7 +128,7 @@ def test_committing_turn_settles_met_and_persists_core_wire(
     assert loaded.turn_artifacts_dirs == (str(turn),)
 
 
-def test_sdd_commit_only_session_is_not_met(policy_on: None, workspace: Path) -> None:
+def test_sdd_commit_only_session_is_not_met(workspace: Path) -> None:
     turn = _turn(
         "20261215100000",
         workspace,
@@ -158,9 +141,7 @@ def test_sdd_commit_only_session_is_not_met(policy_on: None, workspace: Path) ->
     assert status.loud
 
 
-def test_beads_sidecar_create_commit_does_not_qualify(
-    policy_on: None, workspace: Path
-) -> None:
+def test_beads_sidecar_create_commit_does_not_qualify(workspace: Path) -> None:
     sidecar = workspace / "sase" / "repos" / "beads"
     turn = _turn(
         "20261215100000",
@@ -172,7 +153,7 @@ def test_beads_sidecar_create_commit_does_not_qualify(
     assert status is not None and status.status == "unexplained"
 
 
-def test_linked_repo_only_commit_is_met(policy_on: None, workspace: Path) -> None:
+def test_linked_repo_only_commit_is_met(workspace: Path) -> None:
     linked = workspace / "sase" / "repos" / "linked" / "sase-core"
     turn = _turn(
         "20261215100000",
@@ -184,9 +165,7 @@ def test_linked_repo_only_commit_is_met(policy_on: None, workspace: Path) -> Non
     assert status is not None and status.status == "met"
 
 
-def test_mixed_commit_and_upheld_deferral_is_met(
-    policy_on: None, workspace: Path
-) -> None:
+def test_mixed_commit_and_upheld_deferral_is_met(workspace: Path) -> None:
     turn = _turn(
         "20261215100000",
         workspace,
@@ -212,9 +191,7 @@ def test_mixed_commit_and_upheld_deferral_is_met(
     assert status.commit_count == 1 and status.deferral_count == 1
 
 
-def test_disabled_finalizers_settle_on_the_reason(
-    policy_on: None, workspace: Path
-) -> None:
+def test_disabled_finalizers_settle_on_the_reason(workspace: Path) -> None:
     # `%final:none` or disabled finalizers leave no finalizer result and no
     # commit markers; the stamp, not the finalizer plan, still decides.
     bare = _turn("20261215100000", workspace, stamp=_stamp())
@@ -228,9 +205,7 @@ def test_disabled_finalizers_settle_on_the_reason(
     assert status.reason_kind == "already_done" and not status.loud
 
 
-def test_earlier_turn_commit_counts_through_parent_links(
-    policy_on: None, workspace: Path
-) -> None:
+def test_earlier_turn_commit_counts_through_parent_links(workspace: Path) -> None:
     starter = _turn("20261215100000", workspace, stamp=_stamp(), markers=[_marker()])
     monitor = _turn(
         "20261215100100",
@@ -250,9 +225,7 @@ def test_earlier_turn_commit_counts_through_parent_links(
     ]
 
 
-def test_earlier_turn_commit_counts_through_the_ledger(
-    policy_on: None, workspace: Path
-) -> None:
+def test_earlier_turn_commit_counts_through_the_ledger(workspace: Path) -> None:
     # The follow-up's attach parent is the session root, which no metadata
     # link connects to the committing starter; the ledger does.
     root = _turn("20261215090000", workspace, stamp=_stamp(OTHER_ASSIGNMENT))
@@ -273,9 +246,7 @@ def test_earlier_turn_commit_counts_through_the_ledger(
     assert status is not None and status.status == "met"
 
 
-def test_failed_attempt_reason_never_satisfies_its_retry(
-    policy_on: None, workspace: Path
-) -> None:
+def test_failed_attempt_reason_never_satisfies_its_retry(workspace: Path) -> None:
     failed = _turn("20261215100000", workspace, stamp=_stamp(), reason=REASON)
     (failed / "done.json").write_text(
         json.dumps({"outcome": "failed", "retried_as_timestamp": "20261215100100"})
@@ -294,9 +265,7 @@ def test_failed_attempt_reason_never_satisfies_its_retry(
     assert status.cause_code == "missing_reason"
 
 
-def test_new_assignment_never_inherits_old_commits(
-    policy_on: None, workspace: Path
-) -> None:
+def test_new_assignment_never_inherits_old_commits(workspace: Path) -> None:
     _turn(
         "20261215100000", workspace, stamp=_stamp(OTHER_ASSIGNMENT), markers=[_marker()]
     )
@@ -307,9 +276,7 @@ def test_new_assignment_never_inherits_old_commits(
     assert status is not None and status.status == "unexplained"
 
 
-def test_stopped_monitor_chain_settles_unexplained(
-    policy_on: None, workspace: Path
-) -> None:
+def test_stopped_monitor_chain_settles_unexplained(workspace: Path) -> None:
     # Regression anchor sase-1ra.11.1.1: a phase worker handed off to a
     # polling monitor that was stopped, so no follow-up ever ran.
     starter = _turn("20261215100000", workspace, stamp=_stamp())
@@ -337,9 +304,7 @@ def test_stopped_monitor_chain_settles_unexplained(
     assert status.loud
 
 
-def test_committed_starter_with_dead_monitor_is_still_met(
-    policy_on: None, workspace: Path
-) -> None:
+def test_committed_starter_with_dead_monitor_is_still_met(workspace: Path) -> None:
     starter = _turn("20261215100000", workspace, stamp=_stamp(), markers=[_marker()])
     monitor = _turn(
         "20261215100100",
@@ -411,7 +376,7 @@ def test_agent_terminal_classification(
 
 
 def test_detached_successor_with_same_assignment_leaves_pending(
-    policy_on: None, workspace: Path
+    workspace: Path,
 ) -> None:
     origin = _turn("20261215100000", workspace, stamp=_stamp())
     successor = _turn("20261215100100", workspace, stamp=_stamp())
@@ -436,9 +401,7 @@ def test_detached_successor_with_same_assignment_leaves_pending(
         )
 
 
-def test_settlement_is_idempotent_and_pending_never_blocks(
-    policy_on: None, workspace: Path
-) -> None:
+def test_settlement_is_idempotent_and_pending_never_blocks(workspace: Path) -> None:
     turn = _turn("20261215100000", workspace, stamp=_stamp())
     pending = _settle_commit_expectation(turn, terminal="handoff_pending")
     assert pending is not None and pending.status == "pending"
@@ -457,9 +420,7 @@ def test_settlement_is_idempotent_and_pending_never_blocks(
     assert [item["status"] for item in ledger["settlements"]] == ["unexplained"]
 
 
-def test_unreadable_commit_evidence_settles_unavailable(
-    policy_on: None, workspace: Path
-) -> None:
+def test_unreadable_commit_evidence_settles_unavailable(workspace: Path) -> None:
     turn = _turn("20261215100000", workspace, stamp=_stamp())
     (turn / "commit_results.json").write_text("{not json")
     status = _settle_commit_expectation(turn, terminal="settled")
@@ -468,7 +429,7 @@ def test_unreadable_commit_evidence_settles_unavailable(
 
 
 def test_any_failure_falls_back_and_records_a_diagnostic(
-    policy_on: None, workspace: Path, monkeypatch: pytest.MonkeyPatch
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     turn = _turn("20261215100000", workspace, stamp=_stamp())
 
@@ -482,9 +443,7 @@ def test_any_failure_falls_back_and_records_a_diagnostic(
     assert "core unavailable" in error["error"]
 
 
-def test_blocked_reason_contradicted_by_own_bead_close(
-    policy_on: None, workspace: Path
-) -> None:
+def test_blocked_reason_contradicted_by_own_bead_close(workspace: Path) -> None:
     turn = _turn(
         "20261215100000",
         workspace,
@@ -506,9 +465,7 @@ def test_blocked_reason_contradicted_by_own_bead_close(
     assert _record(turn)["settlement"]["assigned_bead_id"] == "sase-9.1"
 
 
-def test_unreadable_bead_only_drops_adjudication(
-    policy_on: None, workspace: Path
-) -> None:
+def test_unreadable_bead_only_drops_adjudication(workspace: Path) -> None:
     turn = _turn(
         "20261215100000", workspace, stamp=_stamp(), bead_id="sase-9", reason=REASON
     )
@@ -523,18 +480,14 @@ def test_unreadable_bead_only_drops_adjudication(
     )
 
 
-def test_optional_mode_without_commit_settles_optional_none(
-    policy_on: None, workspace: Path
-) -> None:
+def test_optional_mode_without_commit_settles_optional_none(workspace: Path) -> None:
     turn = _turn("20261215100000", workspace, stamp=_stamp(mode="optional"))
     status = _settle_commit_expectation(turn, terminal="settled")
     assert status is not None and status.status == "optional_none"
     assert not status.loud
 
 
-def test_finalize_hook_settles_the_current_turn(
-    policy_on: None, workspace: Path
-) -> None:
+def test_finalize_hook_settles_the_current_turn(workspace: Path) -> None:
     from sase.axe.run_agent_exec_finalize import _settle_commit_expectation
 
     root = _turn("20261215090000", workspace)
@@ -555,7 +508,7 @@ def test_finalize_hook_settles_the_current_turn(
 
 
 def test_monitor_hook_never_raises(
-    policy_on: None, workspace: Path, monkeypatch: pytest.MonkeyPatch
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from sase.monitor.settlement import settle_monitor_commit_expectation
 

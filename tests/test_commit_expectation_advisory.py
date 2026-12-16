@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +11,6 @@ import pytest
 
 from sase.core.agent_artifact_paths import canonical_agent_artifact_path
 from sase.core.paths import sase_projects_dir
-from sase.feature_flags import override_flags
 from sase.finalizers import commit_expectation_advisory as advisory_module
 from sase.finalizers.commit_expectation_advisory import (
     COMMIT_EXPECTATION_ADVISORY_FIELD,
@@ -38,11 +37,9 @@ GOOD_REASON = "already_done: the parser fix landed in commit 4f2c9e1 earlier"
 BLOCKED_REASON = "blocked: just check needs the sase-core pin bump first"
 
 
-@pytest.fixture
-def policy_on(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+@pytest.fixture(autouse=True)
+def _no_sdd_beads_dir(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SASE_SDD_BEADS_DIR", raising=False)
-    with override_flags(expected_commit_policy=True):
-        yield
 
 
 def _stamp(mode: str = "required") -> dict[str, Any]:
@@ -103,21 +100,15 @@ def _bead_reader(*, closed: bool, closed_by: Path | None = None):
     return reader
 
 
-def test_flag_off_publishes_no_advisory() -> None:
-    turn = _turn("20261215100000", stamp=_stamp())
-    with override_flags(expected_commit_policy=False):
-        assert _advise(turn) is None
-
-
-def test_unstamped_agent_gets_no_advisory(policy_on: None) -> None:
+def test_unstamped_agent_gets_no_advisory() -> None:
     assert _advise(_turn("20261215100000")) is None
 
 
-def test_opted_out_agent_is_never_asked_for_a_reason(policy_on: None) -> None:
+def test_opted_out_agent_is_never_asked_for_a_reason() -> None:
     assert _advise(_turn("20261215100000", stamp=_stamp("optional"))) is None
 
 
-def test_clean_unexplained_turn_carries_the_ladder(policy_on: None) -> None:
+def test_clean_unexplained_turn_carries_the_ladder() -> None:
     block = _advise(_turn("20261215100000", stamp=_stamp()))
     assert block is not None
     assert block["expected"] is True
@@ -135,7 +126,7 @@ def test_clean_unexplained_turn_carries_the_ladder(policy_on: None) -> None:
     assert "no_commit_reason" not in block
 
 
-def test_earlier_turn_commit_satisfies_the_expectation(policy_on: None) -> None:
+def test_earlier_turn_commit_satisfies_the_expectation() -> None:
     first = _turn("20261215100000", stamp=_stamp(), markers=[_marker()])
     second = _turn(
         "20261215110000",
@@ -145,9 +136,7 @@ def test_earlier_turn_commit_satisfies_the_expectation(policy_on: None) -> None:
     assert _advise(second) is None
 
 
-def test_ledger_registered_turn_commit_satisfies_the_expectation(
-    policy_on: None,
-) -> None:
+def test_ledger_registered_turn_commit_satisfies_the_expectation() -> None:
     first = _turn("20261215100000", stamp=_stamp(), markers=[_marker()])
     second = _turn("20261215110000", stamp=_stamp())
     assert _advise(second) is not None
@@ -166,22 +155,22 @@ def test_ledger_read_is_empty_outside_a_project(tmp_path: Path) -> None:
     assert not (tmp_path / COMMIT_EXPECTATION_LEDGER_DIRNAME).exists()
 
 
-def test_pending_repository_commit_satisfies_the_expectation(policy_on: None) -> None:
+def test_pending_repository_commit_satisfies_the_expectation() -> None:
     turn = _turn("20261215100000", stamp=_stamp())
     assert _advise(turn, kinds=("main",)) is None
     assert _advise(turn, kinds=("sdd", "sibling")) is None
 
 
-def test_sdd_only_dirt_is_not_a_qualifying_commit(policy_on: None) -> None:
+def test_sdd_only_dirt_is_not_a_qualifying_commit() -> None:
     block = _advise(_turn("20261215100000", stamp=_stamp()), kinds=("sdd",))
     assert block is not None and block["status"] == "unexplained"
 
 
-def test_staged_handoff_leaves_the_verdict_to_the_successor(policy_on: None) -> None:
+def test_staged_handoff_leaves_the_verdict_to_the_successor() -> None:
     assert _advise(_turn("20261215100000", stamp=_stamp()), handoff=True) is None
 
 
-def test_valid_reason_is_reported_as_satisfied(policy_on: None) -> None:
+def test_valid_reason_is_reported_as_satisfied() -> None:
     block = _advise(_turn("20261215100000", stamp=_stamp(), reason=GOOD_REASON))
     assert block is not None
     assert block["satisfied"] is True
@@ -198,7 +187,7 @@ def test_valid_reason_is_reported_as_satisfied(policy_on: None) -> None:
     }
 
 
-def test_loud_reason_says_it_is_flagged(policy_on: None) -> None:
+def test_loud_reason_says_it_is_flagged() -> None:
     block = _advise(_turn("20261215100000", stamp=_stamp(), reason=BLOCKED_REASON))
     assert block is not None
     assert block["satisfied"] is True and block["loud"] is True
@@ -213,9 +202,7 @@ def test_loud_reason_says_it_is_flagged(policy_on: None) -> None:
         ("incomplete: wip", "short_detail"),
     ],
 )
-def test_invalid_reason_names_the_problem(
-    policy_on: None, raw: str, error_code: str
-) -> None:
+def test_invalid_reason_names_the_problem(raw: str, error_code: str) -> None:
     block = _advise(_turn("20261215100000", stamp=_stamp(), reason=raw))
     assert block is not None
     assert block["satisfied"] is False
@@ -226,7 +213,7 @@ def test_invalid_reason_names_the_problem(
     assert block["ladder"] == list(COMMIT_EXPECTATION_LADDER)
 
 
-def test_loud_reason_contradicted_by_a_closed_bead(policy_on: None) -> None:
+def test_loud_reason_contradicted_by_a_closed_bead() -> None:
     turn = _turn(
         "20261215100000",
         stamp=_stamp(),
@@ -240,7 +227,7 @@ def test_loud_reason_contradicted_by_a_closed_bead(policy_on: None) -> None:
     assert "contradict" in block["action"]
 
 
-def test_already_done_with_open_bead_carries_a_warning(policy_on: None) -> None:
+def test_already_done_with_open_bead_carries_a_warning() -> None:
     turn = _turn(
         "20261215100000",
         stamp=_stamp(),
@@ -256,9 +243,7 @@ def test_already_done_with_open_bead_carries_a_warning(policy_on: None) -> None:
     assert "warnings" in block["action"]
 
 
-def test_advisory_errors_fall_back_to_no_block(
-    policy_on: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_advisory_errors_fall_back_to_no_block(monkeypatch: pytest.MonkeyPatch) -> None:
     def boom(*_args: object, **_kwargs: object) -> object:
         raise RuntimeError("boom")
 
@@ -277,13 +262,12 @@ def _publish_clean(monkeypatch: pytest.MonkeyPatch, root: Path, meta: dict) -> A
 def test_final_context_publishes_the_advisory_outside_the_digest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    meta = {"name": "agent-1", "commit_expectation": _stamp()}
-    with override_flags(expected_commit_policy=False):
-        baseline = _publish_clean(monkeypatch, tmp_path, meta)
+    baseline = _publish_clean(monkeypatch, tmp_path, {"name": "agent-1"})
     assert COMMIT_EXPECTATION_ADVISORY_FIELD not in baseline.payload
 
-    with override_flags(expected_commit_policy=True):
-        publication = publish_final_context()
+    meta = {"name": "agent-1", "commit_expectation": _stamp()}
+    (tmp_path / "agent_meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    publication = publish_final_context()
     block = publication.payload[COMMIT_EXPECTATION_ADVISORY_FIELD]
     assert block["satisfied"] is False and block["status"] == "unexplained"
     assert publication.submission_required is False
@@ -302,7 +286,6 @@ def test_final_context_publishes_the_advisory_outside_the_digest(
 def test_final_context_omits_the_advisory_for_unstamped_agents(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    with override_flags(expected_commit_policy=True):
-        publication = _publish_clean(monkeypatch, tmp_path, {"name": "agent-1"})
+    publication = _publish_clean(monkeypatch, tmp_path, {"name": "agent-1"})
     assert COMMIT_EXPECTATION_ADVISORY_FIELD not in publication.payload
     assert "Commit expectation" not in format_context_pretty(publication.payload)

@@ -25,6 +25,7 @@ from sase.bead.work_plan import (
     _PhaseAssignment as PhaseAssignment,
 )
 from sase.agent.launch_validation import INTERNAL_AGENT_NAME_BYPASS_ENV
+from sase.axe.commit_expectation_stamp import SASE_COMMIT_EXPECTATION_ENV
 from sase.macro.directive_edit import PromptWaitDirective
 from sase.macro.directives import DirectiveError, extract_prompt_directives
 from sase.macro.workflow_models import Workflow
@@ -211,6 +212,7 @@ class TestRenderEdgeCases:
                 SASE_EPIC_PLAN_REF_ENV: plan_ref,
                 SASE_PHASE_BEAD_ID_ENV: "p1",
                 INTERNAL_AGENT_NAME_BYPASS_ENV: "1",
+                SASE_COMMIT_EXPECTATION_ENV: '{"mode":"required","source":"tag:work_phase_bead"}',
             },
             {
                 SASE_BEAD_ID_ENV: "p2",
@@ -219,6 +221,7 @@ class TestRenderEdgeCases:
                 SASE_EPIC_PLAN_REF_ENV: plan_ref,
                 SASE_PHASE_BEAD_ID_ENV: "p2",
                 INTERNAL_AGENT_NAME_BYPASS_ENV: "1",
+                SASE_COMMIT_EXPECTATION_ENV: '{"mode":"required","source":"tag:work_phase_bead"}',
             },
             {
                 SASE_BEAD_ID_ENV: "e1",

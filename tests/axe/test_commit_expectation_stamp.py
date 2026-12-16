@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -37,20 +36,7 @@ from sase.axe.run_agent_directive_metadata import (
 )
 from sase.axe.run_agent_exec_attempts import snapshot_attempt
 from sase.axe.run_agent_helpers import create_followup_artifacts
-from sase.feature_flags import override_flags
 from sase.macro.directives import extract_prompt_directives
-
-
-@pytest.fixture
-def policy_on() -> Iterator[None]:
-    with override_flags(expected_commit_policy=True):
-        yield
-
-
-@pytest.fixture
-def policy_off() -> Iterator[None]:
-    with override_flags(expected_commit_policy=False):
-        yield
 
 
 def _inputs(
@@ -188,12 +174,6 @@ def test_inherit_keeps_assignment_and_records_predecessor() -> None:
     assert _inherit_commit_expectation({"mode": "required"}, predecessor="x") is None
 
 
-@pytest.mark.usefixtures("policy_off")
-def test_launch_env_is_empty_with_the_flag_off() -> None:
-    assert commit_expectation_launch_env(SOURCE_WORK_TASK_BEAD) == {}
-
-
-@pytest.mark.usefixtures("policy_on")
 def test_launch_env_round_trips_with_the_flag_on() -> None:
     env = commit_expectation_launch_env(SOURCE_WORK_TASK_BEAD, mode=MODE_OPTIONAL)
 
@@ -203,7 +183,6 @@ def test_launch_env_round_trips_with_the_flag_on() -> None:
     )
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_consume_pops_the_request_so_nested_launches_never_inherit_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -230,7 +209,6 @@ def test_malformed_request_is_dropped() -> None:
 # -- runner launch metadata --------------------------------------------------
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_launch_request_stamps_a_new_assignment(tmp_path: Path) -> None:
     meta = _build(
         tmp_path, request=CommitExpectationRequest(source=SOURCE_WORK_PHASE_BEAD)
@@ -243,27 +221,11 @@ def test_launch_request_stamps_a_new_assignment(tmp_path: Path) -> None:
     assert stamp["assignment_id"]
 
 
-@pytest.mark.usefixtures("policy_off")
-def test_flag_off_never_stamps(tmp_path: Path) -> None:
-    meta = _build(
-        tmp_path, request=CommitExpectationRequest(source=SOURCE_WORK_PHASE_BEAD)
-    )
-    coder = _build(
-        tmp_path,
-        attach_plan=_attach_plan(tmp_path / "parent", role="code", host_composed=False),
-    )
-
-    assert COMMIT_EXPECTATION_FIELD not in meta
-    assert COMMIT_EXPECTATION_FIELD not in coder
-
-
-@pytest.mark.usefixtures("policy_on")
 def test_unrequested_launches_stay_unstamped(tmp_path: Path) -> None:
     """Planners, landers, researchers, and ad-hoc prompts are never stamped."""
     assert COMMIT_EXPECTATION_FIELD not in _build(tmp_path)
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_runner_reexec_keeps_the_preserved_assignment(tmp_path: Path) -> None:
     stamp = _new_commit_expectation(SOURCE_WORK_TASK_BEAD)
     artifacts = _write_meta(tmp_path / "run", {COMMIT_EXPECTATION_FIELD: stamp})
@@ -278,15 +240,6 @@ def test_runner_reexec_keeps_the_preserved_assignment(tmp_path: Path) -> None:
     assert meta[COMMIT_EXPECTATION_FIELD] == stamp
 
 
-@pytest.mark.usefixtures("policy_off")
-def test_preserved_metadata_skips_the_stamp_with_the_flag_off(tmp_path: Path) -> None:
-    stamp = _new_commit_expectation(SOURCE_WORK_TASK_BEAD)
-    artifacts = _write_meta(tmp_path / "run", {COMMIT_EXPECTATION_FIELD: stamp})
-
-    assert COMMIT_EXPECTATION_FIELD not in preserved_agent_metadata(str(artifacts))
-
-
-@pytest.mark.usefixtures("policy_on")
 def test_role_code_attach_stamps_a_coder(tmp_path: Path) -> None:
     parent = _write_meta(tmp_path / "planner", {"name": "sess--plan"})
 
@@ -300,7 +253,6 @@ def test_role_code_attach_stamps_a_coder(tmp_path: Path) -> None:
     assert meta[COMMIT_EXPECTATION_FIELD]["inherited_from"] is None
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_host_composed_attach_inherits_from_the_stamped_predecessor(
     tmp_path: Path,
 ) -> None:
@@ -325,7 +277,6 @@ def test_host_composed_attach_inherits_from_the_stamped_predecessor(
     assert inherited["inherited_from"] == "sess--mon"
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_new_assignment_in_an_old_session_starts_fresh(tmp_path: Path) -> None:
     stamp = _new_commit_expectation(SOURCE_WORK_PHASE_BEAD)
     parent = _write_meta(
@@ -367,7 +318,6 @@ def _followup(
 
 
 @pytest.mark.parametrize("mode", [MODE_REQUIRED, MODE_OPTIONAL])
-@pytest.mark.usefixtures("policy_on")
 def test_followup_members_inherit_through_the_truthy_copy_loop(
     tmp_path: Path, mode: str
 ) -> None:
@@ -389,7 +339,6 @@ def test_followup_members_inherit_through_the_truthy_copy_loop(
     assert inherited["inherited_from"] == "sase-1yu.2"
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_accepted_plan_coder_followup_is_stamped(tmp_path: Path) -> None:
     meta = _followup(
         tmp_path,
@@ -403,7 +352,6 @@ def test_accepted_plan_coder_followup_is_stamped(tmp_path: Path) -> None:
     assert meta[COMMIT_EXPECTATION_FIELD]["source"] == SOURCE_ROLE_CODE
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_stamped_planner_hands_its_assignment_to_the_coder(tmp_path: Path) -> None:
     stamp = _new_commit_expectation(SOURCE_WORK_PHASE_BEAD)
 
@@ -419,27 +367,10 @@ def test_stamped_planner_hands_its_assignment_to_the_coder(tmp_path: Path) -> No
     assert meta[COMMIT_EXPECTATION_FIELD]["assignment_id"] == stamp["assignment_id"]
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_unstamped_non_coder_followup_stays_unstamped(tmp_path: Path) -> None:
     meta = _followup(tmp_path, {"name": "a"}, "--2", agent_session_role="reviewer")
 
     assert COMMIT_EXPECTATION_FIELD not in meta
-
-
-@pytest.mark.usefixtures("policy_off")
-def test_followups_do_not_inherit_with_the_flag_off(tmp_path: Path) -> None:
-    stamp = _new_commit_expectation(SOURCE_WORK_PHASE_BEAD)
-
-    gate = _followup(
-        tmp_path,
-        {"name": "a", COMMIT_EXPECTATION_FIELD: stamp},
-        "--gate",
-        agent_session_role="gate",
-    )
-    coder = _followup(tmp_path, {"name": "a--plan"}, ".code")
-
-    assert COMMIT_EXPECTATION_FIELD not in gate
-    assert COMMIT_EXPECTATION_FIELD not in coder
 
 
 # -- in-process retry --------------------------------------------------------
@@ -473,7 +404,6 @@ def _retry_meta(*, stamped: bool) -> dict[str, Any]:
     return meta
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_retry_archives_and_clears_a_stale_reason(tmp_path: Path) -> None:
     artifacts = _write_meta(tmp_path / "run", _retry_meta(stamped=True))
 
@@ -487,20 +417,18 @@ def test_retry_archives_and_clears_a_stale_reason(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("stamped", "status", "flag"),
+    ("stamped", "status"),
     [
-        (True, "raised", True),
-        (False, "failed", True),
-        (True, "failed", False),
+        (True, "raised"),
+        (False, "failed"),
     ],
 )
 def test_retry_keeps_the_reason_when_out_of_scope(
-    tmp_path: Path, stamped: bool, status: str, flag: bool
+    tmp_path: Path, stamped: bool, status: str
 ) -> None:
     artifacts = _write_meta(tmp_path / "run", _retry_meta(stamped=stamped))
 
-    with override_flags(expected_commit_policy=flag):
-        attempt_dir = _snapshot(artifacts, status=status)
+    attempt_dir = _snapshot(artifacts, status=status)
 
     assert not (attempt_dir / NO_COMMIT_REASON_ARCHIVE_FILENAME).exists()
     assert "NO_COMMIT_REASON" in _read_meta(artifacts)["output_variables"]

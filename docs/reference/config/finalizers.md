@@ -84,13 +84,12 @@ digests. Repairs use a repository name from the current project or an unambiguou
 `gh:owner/repo` reference when available. Otherwise they ask the agent to open the
 owning repository and relocate or discard the file. A checkout's presence on disk alone
 does not mean the selected commit finalizer scans it. For a run whose launch expects a
-commit (a coder, phase worker, or task worker with `expected_commit_policy` on), a clean
-tree with no qualifying commit so far adds a sibling `commit_expectation` advisory. It
-reports `status`, `satisfied`, `why`, and the next `action`. While unsatisfied it also
-carries a fix-or-gate `ladder` ending in a typed
-[`NO_COMMIT_REASON`](../agents/output-variables.md#no-commit-reason). Like
-`unscanned_writes`, it never changes requirements, obligations, or digests, and it is
-absent once a commit is pending or landed. Dirty enforced repositories become
+commit (a coder, phase worker, or task worker), a clean tree with no qualifying commit
+so far adds a sibling `commit_expectation` advisory. It reports `status`, `satisfied`,
+`why`, and the next `action`. While unsatisfied it also carries a fix-or-gate `ladder`
+ending in a typed [`NO_COMMIT_REASON`](../agents/output-variables.md#no-commit-reason).
+Like `unscanned_writes`, it never changes requirements, obligations, or digests, and it
+is absent once a commit is pending or landed. Dirty enforced repositories become
 declaration obligations; each repository must receive exactly one `commit` decision with
 a Conventional Commit message, and `commit` is the only legal repository action. Typed
 deferrals can name explicit paths that must not be committed, using the adjudicated

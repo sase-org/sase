@@ -19,7 +19,6 @@ dim prompt-panel detail line.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -139,16 +138,13 @@ def load_agent_commit_expectation(
 ) -> AgentCommitExpectation | None:
     """Read *artifacts_dir*'s settled record off the UI thread.
 
-    Returns ``None`` with the ``expected_commit_policy`` flag off, for a
-    turn with no record, or for an unreadable record, so every row falls
-    back to today's rendering.
+    Returns ``None`` for a turn with no record or an unreadable record, so
+    the row renders without a commit-expectation chip.
     """
     if not artifacts_dir:
         return None
 
-    def load(policy_enabled: Callable[[], bool]) -> AgentCommitExpectation | None:
-        if not policy_enabled():
-            return None
+    def load() -> AgentCommitExpectation | None:
         from sase.finalizers.commit_expectation_settlement import (
             read_commit_expectation_record,
         )
@@ -162,14 +158,8 @@ def load_agent_commit_expectation(
 
     memos = current_agent_loader_memos()
     if memos is None:
-        return load(_commit_expectation_policy_enabled)
+        return load()
     return memos.commit_expectation(artifacts_dir, load)
-
-
-def _commit_expectation_policy_enabled() -> bool:
-    from sase.axe.commit_expectation_stamp import commit_expectation_policy_enabled
-
-    return commit_expectation_policy_enabled()
 
 
 def row_commit_expectation(agent: Agent) -> AgentCommitExpectation | None:

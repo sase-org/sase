@@ -22,7 +22,6 @@ from sase.ace.tui.models.agent_commit_expectation import (
     load_agent_commit_expectation,
     row_commit_expectation,
 )
-from sase.feature_flags import override_flags
 from sase.finalizers.commit_expectation_core import project_session_commit_status
 from sase.finalizers.commit_expectation_settlement import (
     COMMIT_EXPECTATION_STATUS_FILENAME,
@@ -102,10 +101,9 @@ def _session(*turn_views: AgentCommitExpectation | None) -> tuple[Agent, list[Ag
     return root, members
 
 
-def test_loader_reads_settled_record_with_flag_on(tmp_path: Path) -> None:
+def test_loader_reads_settled_record(tmp_path: Path) -> None:
     _write_record(tmp_path, no_commit_reason=f"blocked: {DETAIL}")
-    with override_flags(expected_commit_policy=True):
-        view = load_agent_commit_expectation(str(tmp_path))
+    view = load_agent_commit_expectation(str(tmp_path))
     assert view is not None
     assert view.status == "explained"
     assert view.reason_kind == "blocked"
@@ -116,32 +114,20 @@ def test_loader_reads_settled_record_with_flag_on(tmp_path: Path) -> None:
     assert view.detail_line == f"⊘ NO COMMIT (blocked): {DETAIL}"
 
 
-def test_loader_ignores_records_with_flag_off(tmp_path: Path) -> None:
-    _write_record(tmp_path)
-    with override_flags(expected_commit_policy=False):
-        assert load_agent_commit_expectation(str(tmp_path)) is None
-
-
 def test_loader_returns_none_for_missing_or_malformed_records(tmp_path: Path) -> None:
-    with override_flags(expected_commit_policy=True):
-        assert load_agent_commit_expectation(None) is None
-        assert load_agent_commit_expectation(str(tmp_path)) is None
-        (tmp_path / COMMIT_EXPECTATION_STATUS_FILENAME).write_text("{not json")
-        assert load_agent_commit_expectation(str(tmp_path)) is None
+    assert load_agent_commit_expectation(None) is None
+    assert load_agent_commit_expectation(str(tmp_path)) is None
+    (tmp_path / COMMIT_EXPECTATION_STATUS_FILENAME).write_text("{not json")
+    assert load_agent_commit_expectation(str(tmp_path)) is None
 
 
-def test_loader_memoizes_reads_and_flag_per_batch(
+def test_loader_memoizes_reads_per_batch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     reads: list[str] = []
-    flag_calls: list[None] = []
     monkeypatch.setattr(
         "sase.finalizers.commit_expectation_settlement.read_commit_expectation_record",
         lambda artifacts_dir: reads.append(str(artifacts_dir)),
-    )
-    monkeypatch.setattr(
-        "sase.axe.commit_expectation_stamp.commit_expectation_policy_enabled",
-        lambda: flag_calls.append(None) or True,
     )
 
     with agent_loader_memos():
@@ -150,12 +136,10 @@ def test_loader_memoizes_reads_and_flag_per_batch(
         load_agent_commit_expectation("/artifacts/b")
 
     assert reads == ["/artifacts/a", "/artifacts/b"]
-    assert flag_calls == [None]
 
 
-@pytest.mark.parametrize("policy", [True, False])
 def test_filesystem_enrichment_reads_records_only_for_stamped_turns(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, policy: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     stamped = tmp_path / "stamped"
     unstamped = tmp_path / "unstamped"
@@ -175,19 +159,15 @@ def test_filesystem_enrichment_reads_records_only_for_stamped_turns(
         ),
     )
 
-    with override_flags(expected_commit_policy=policy):
-        stamped_agent = _turn_agent("coder")
-        enrich_agent_from_meta(stamped_agent, str(stamped))
-        unstamped_agent = _turn_agent("lander")
-        enrich_agent_from_meta(unstamped_agent, str(unstamped))
+    stamped_agent = _turn_agent("coder")
+    enrich_agent_from_meta(stamped_agent, str(stamped))
+    unstamped_agent = _turn_agent("lander")
+    enrich_agent_from_meta(unstamped_agent, str(unstamped))
 
     assert reads == [str(stamped)]
     assert unstamped_agent.commit_expectation is None
-    if policy:
-        assert stamped_agent.commit_expectation is not None
-        assert stamped_agent.commit_expectation.status == "unexplained"
-    else:
-        assert stamped_agent.commit_expectation is None
+    assert stamped_agent.commit_expectation is not None
+    assert stamped_agent.commit_expectation.status == "unexplained"
 
 
 @pytest.mark.parametrize(

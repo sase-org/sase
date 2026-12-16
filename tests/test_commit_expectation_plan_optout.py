@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -37,7 +36,6 @@ from sase.bead.model import PhaseSize
 from sase.bead.work import epic_work_segment_env
 from sase.bead.work_plan import EpicWorkPlan, _PhaseAssignment
 from sase.core.agent_artifact_paths import canonical_agent_artifact_path
-from sase.feature_flags import override_flags
 from sase.finalizers.commit_expectation_advisory import (
     build_commit_expectation_advisory,
 )
@@ -55,17 +53,9 @@ TALE_REF = "plan:202612/tale.md"
 SHA = "c" * 40
 
 
-@pytest.fixture
-def policy_on(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+@pytest.fixture(autouse=True)
+def _no_sdd_beads_dir(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SASE_SDD_BEADS_DIR", raising=False)
-    with override_flags(expected_commit_policy=True):
-        yield
-
-
-@pytest.fixture
-def policy_off() -> Iterator[None]:
-    with override_flags(expected_commit_policy=False):
-        yield
 
 
 def _request(env: dict[str, str] | None) -> CommitExpectationRequest | None:
@@ -136,7 +126,6 @@ def test_phase_plan_id_reads_the_description_prefix(
 # -- sase bead work ----------------------------------------------------------
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_opted_out_phase_is_stamped_optional_with_a_plan_source() -> None:
     required, opted_out, land = epic_work_segment_env(
         _epic_plan(True, False),
@@ -153,7 +142,6 @@ def test_opted_out_phase_is_stamped_optional_with_a_plan_source() -> None:
     assert SASE_COMMIT_EXPECTATION_ENV not in land
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_opted_out_phase_source_falls_back_to_the_bead_id() -> None:
     (env,) = epic_work_segment_env(
         _epic_plan(False),
@@ -166,7 +154,6 @@ def test_opted_out_phase_source_falls_back_to_the_bead_id() -> None:
     )
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_opted_out_phase_without_a_plan_ref_keeps_the_tag_source() -> None:
     env = phase_commit_expectation_env(expect_commit=False, plan_ref=" ", phase_id="x")
 
@@ -175,14 +162,6 @@ def test_opted_out_phase_without_a_plan_ref_keeps_the_tag_source() -> None:
     )
 
 
-@pytest.mark.usefixtures("policy_off")
-def test_opted_out_phase_env_is_unchanged_with_the_flag_off() -> None:
-    envs = epic_work_segment_env(_epic_plan(False, True), plan_ref=PLAN_REF)
-
-    assert all(SASE_COMMIT_EXPECTATION_ENV not in env for env in envs)
-
-
-@pytest.mark.usefixtures("policy_on")
 def test_two_opted_out_phases_settle_met_or_optional_none() -> None:
     """The phase that commits is met; the one that does not is never asked why."""
     envs = epic_work_segment_env(
@@ -249,7 +228,6 @@ def _marker() -> dict[str, Any]:
 # -- approved tales ----------------------------------------------------------
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_opted_out_tale_requests_an_optional_plan_source(tmp_path: Path) -> None:
     plan = _tale(tmp_path, expect_commit=False)
 
@@ -262,7 +240,6 @@ def test_opted_out_tale_requests_an_optional_plan_source(tmp_path: Path) -> None
     ) == CommitExpectationRequest(source=TALE_REF, mode=MODE_OPTIONAL)
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_opted_out_tale_without_a_ref_labels_its_path(tmp_path: Path) -> None:
     plan = _tale(tmp_path, expect_commit=False)
 
@@ -272,7 +249,6 @@ def test_opted_out_tale_without_a_ref_labels_its_path(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("expect_commit", [None, True])
-@pytest.mark.usefixtures("policy_on")
 def test_committing_tale_keeps_the_role_code_stamp(
     tmp_path: Path, expect_commit: bool | None
 ) -> None:
@@ -284,7 +260,6 @@ def test_committing_tale_keeps_the_role_code_stamp(
     ) == CommitExpectationRequest(source=SOURCE_ROLE_CODE)
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_unreadable_tale_falls_back_to_the_role_code_stamp(tmp_path: Path) -> None:
     broken = tmp_path / "broken.md"
     broken.write_text("not a plan\n", encoding="utf-8")
@@ -293,14 +268,6 @@ def test_unreadable_tale_falls_back_to_the_role_code_stamp(tmp_path: Path) -> No
     assert _request(tale_coder_commit_expectation_env(broken)) == (
         CommitExpectationRequest(source=SOURCE_ROLE_CODE)
     )
-
-
-@pytest.mark.usefixtures("policy_off")
-def test_tale_opt_out_adds_nothing_with_the_flag_off(tmp_path: Path) -> None:
-    plan = _tale(tmp_path, expect_commit=False)
-
-    assert tale_commit_expectation_request(plan, plan_ref=TALE_REF) is None
-    assert tale_coder_commit_expectation_env(plan, plan_ref=TALE_REF) == {}
 
 
 # -- direct-approval coder ladder --------------------------------------------
@@ -333,7 +300,6 @@ def _direct_approval_env(plan: Path, *, plan_ref: str | None) -> dict[str, str]:
     return env
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_direct_approval_coder_honors_the_tale_opt_out(tmp_path: Path) -> None:
     opted_out = _direct_approval_env(
         _tale(tmp_path, expect_commit=False), plan_ref=TALE_REF
@@ -344,7 +310,6 @@ def test_direct_approval_coder_honors_the_tale_opt_out(tmp_path: Path) -> None:
     )
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_direct_approval_coder_of_a_committing_tale_is_required(
     tmp_path: Path,
 ) -> None:
@@ -382,7 +347,6 @@ def _followup(
 _OPT_OUT = {"mode": MODE_OPTIONAL, "source": TALE_REF}
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_accepted_plan_coder_stamps_the_recorded_opt_out(tmp_path: Path) -> None:
     meta = _followup(
         tmp_path,
@@ -395,7 +359,6 @@ def test_accepted_plan_coder_stamps_the_recorded_opt_out(tmp_path: Path) -> None
     assert COMMIT_EXPECTATION_REQUEST_FIELD not in meta
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_stamped_predecessor_outranks_a_recorded_opt_out(tmp_path: Path) -> None:
     stamp = _new_commit_expectation(SOURCE_WORK_PHASE_BEAD)
 
@@ -407,16 +370,6 @@ def test_stamped_predecessor_outranks_a_recorded_opt_out(tmp_path: Path) -> None
 
     assert meta[COMMIT_EXPECTATION_FIELD]["mode"] == MODE_REQUIRED
     assert meta[COMMIT_EXPECTATION_FIELD]["assignment_id"] == stamp["assignment_id"]
-
-
-@pytest.mark.usefixtures("policy_off")
-def test_recorded_opt_out_stamps_nothing_with_the_flag_off(tmp_path: Path) -> None:
-    meta = _followup(
-        tmp_path, {"name": "a--plan"}, {COMMIT_EXPECTATION_REQUEST_FIELD: _OPT_OUT}
-    )
-
-    assert COMMIT_EXPECTATION_FIELD not in meta
-    assert COMMIT_EXPECTATION_REQUEST_FIELD not in meta
 
 
 @pytest.mark.parametrize(
@@ -435,7 +388,7 @@ def test_recorded_request_never_continues_an_assignment() -> None:
     assert request == CommitExpectationRequest(source=TALE_REF, mode=MODE_OPTIONAL)
 
 
-@pytest.mark.usefixtures("policy_on", patch_plan_deps.__name__)
+@pytest.mark.usefixtures(patch_plan_deps.__name__)
 @pytest.mark.parametrize("expect_commit", [False, None])
 def test_handle_accepted_plan_records_the_tale_opt_out(
     tmp_path: Path, expect_commit: bool | None
@@ -475,7 +428,6 @@ def _gate_turn(tmp_path: Path) -> Path:
     return gate
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_gate_turn_coder_launch_carries_the_recorded_opt_out(tmp_path: Path) -> None:
     gate = _gate_turn(tmp_path)
 
@@ -489,7 +441,6 @@ def test_gate_turn_coder_launch_carries_the_recorded_opt_out(tmp_path: Path) -> 
     assert _coder_commit_expectation_env(str(gate), "feedback") is None
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_gate_turn_coder_of_a_committing_tale_adds_no_env(tmp_path: Path) -> None:
     gate = _gate_turn(tmp_path)
 
@@ -502,13 +453,3 @@ def test_gate_turn_coder_of_a_committing_tale_adds_no_env(tmp_path: Path) -> Non
     )
     assert _coder_commit_expectation_env(str(gate), "code") is None
     assert _coder_commit_expectation_env(str(tmp_path / "missing"), "code") is None
-
-
-@pytest.mark.usefixtures("policy_off")
-def test_gate_turn_coder_env_is_empty_with_the_flag_off(tmp_path: Path) -> None:
-    gate = _gate_turn(tmp_path)
-    _record_commit_expectation_request(
-        str(gate), {COMMIT_EXPECTATION_REQUEST_FIELD: _OPT_OUT}
-    )
-
-    assert _coder_commit_expectation_env(str(gate), "code") is None

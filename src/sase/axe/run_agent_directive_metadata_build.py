@@ -223,14 +223,9 @@ def _apply_commit_expectation(
     agent_session_attach_plan: AgentSessionAttachLaunchPlan | None,
 ) -> None:
     """Stamp the expected-commit launch fact once the session role is final."""
-    from sase.axe.commit_expectation_stamp import (
-        apply_launch_commit_expectation,
-        commit_expectation_policy_enabled,
-    )
+    from sase.axe.commit_expectation_stamp import apply_launch_commit_expectation
     from sase.plan_chain import agent_session_role_value
 
-    if not commit_expectation_policy_enabled():
-        return
     predecessor_meta: dict[str, Any] | None = None
     if agent_session_attach_plan is not None and getattr(
         agent_session_attach_plan, "host_composed", False

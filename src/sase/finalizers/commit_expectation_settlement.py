@@ -24,10 +24,9 @@ turn that reached settlement, so a later turn finds earlier turns even when no
 metadata link reaches them, and the ledger's settlement block keeps
 re-settlement idempotent.
 
-Settlement is warn-only and fail-open: with the ``expected_commit_policy``
-flag off, or for an unstamped turn, nothing runs; any exception is logged,
-written to ``commit_expectation_error.json``, and swallowed, so a commit is
-never blocked or failed by this module.
+Settlement is warn-only and fail-open: for an unstamped turn nothing runs;
+any exception is logged, written to ``commit_expectation_error.json``, and
+swallowed, so a commit is never blocked or failed by this module.
 """
 
 from __future__ import annotations
@@ -45,7 +44,6 @@ from typing import Any
 from sase.axe.commit_expectation_stamp import (
     COMMIT_EXPECTATION_FIELD,
     coerce_commit_expectation,
-    commit_expectation_policy_enabled,
 )
 from sase.finalizers.commit_expectation_core import (
     CommitExpectationStatus,
@@ -160,12 +158,10 @@ def _settle_commit_expectation(
     """Settle the assignment stamped on *artifacts_dir*; never raises.
 
     Returns the persisted status, the already-persisted one on a replay, or
-    ``None`` when the flag is off, the turn is unstamped, or settlement
-    failed (the failure is recorded beside the turn's artifacts).
+    ``None`` when the turn is unstamped or settlement failed (the failure is
+    recorded beside the turn's artifacts).
     """
     try:
-        if not commit_expectation_policy_enabled():
-            return None
         root = Path(artifacts_dir)
         meta = read_agent_meta(root)
         stamp = coerce_commit_expectation(meta.get(COMMIT_EXPECTATION_FIELD))
@@ -226,8 +222,6 @@ def settle_agent_turn_commit_expectation(
     hijacked, rejected plan, ...) ends the chain with that outcome as cause.
     """
     try:
-        if not commit_expectation_policy_enabled():
-            return None
         terminal, cause = _agent_terminal(artifacts_dir, loop_outcome)
     except Exception as exc:  # noqa: BLE001 - warn-only: never block a commit.
         _LOGGER.warning(
@@ -259,8 +253,6 @@ def settle_monitor_turn_commit_expectation(
     the chain as ``--mon hijacked``.
     """
     try:
-        if not commit_expectation_policy_enabled():
-            return None
         terminal, cause = _monitor_terminal(
             read_agent_meta(artifacts_dir), hijacked=hijacked
         )

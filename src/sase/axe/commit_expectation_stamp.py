@@ -1,8 +1,7 @@
 """Host-stamped ``commit_expectation`` launch fact for the expected-commit policy.
 
-With the ``expected_commit_policy`` beta flag on, the host stamps a
-``commit_expectation`` object into ``agent_meta.json`` for every launch that is
-expected to land a commit:
+The host stamps a ``commit_expectation`` object into ``agent_meta.json`` for
+every launch that is expected to land a commit:
 
 - role ``code`` tale coders (``source: role:code``);
 - ``work_phase_bead`` launches (``source: tag:work_phase_bead``);
@@ -23,8 +22,6 @@ host-composed session attaches) inherit it with ``inherited_from`` set to the
 predecessor; a genuinely new assignment in an old session starts fresh. An
 in-process retry archives and clears the failed attempt's
 ``NO_COMMIT_REASON`` so it can never satisfy the retry.
-
-With the flag off nothing here writes anything.
 """
 
 from __future__ import annotations
@@ -76,17 +73,6 @@ class CommitExpectationRequest:
     mode: str = MODE_REQUIRED
     assignment_id: str | None = None
     inherited_from: str | None = None
-
-
-def commit_expectation_policy_enabled() -> bool:
-    """Return whether the ``expected_commit_policy`` flag is on."""
-    from sase.feature_flags import FeatureFlag, current_flags
-
-    try:
-        return bool(current_flags().enabled(FeatureFlag.expected_commit_policy))
-    except Exception:
-        _logger.warning("expected_commit_policy flag lookup failed", exc_info=True)
-        return False
 
 
 def _valid_source(value: object) -> bool:
@@ -164,12 +150,7 @@ def commit_expectation_launch_env(
     assignment_id: str | None = None,
     inherited_from: str | None = None,
 ) -> dict[str, str]:
-    """Return the host-only child env that asks the runner to stamp a launch.
-
-    Empty when the flag is off, so flag-off launches carry no new env.
-    """
-    if not commit_expectation_policy_enabled():
-        return {}
+    """Return the host-only child env that asks the runner to stamp a launch."""
     payload: dict[str, str] = {"mode": mode, "source": source}
     if assignment_id:
         payload["assignment_id"] = assignment_id
@@ -274,8 +255,6 @@ def apply_launch_commit_expectation(
     assignment; an explicit launch request stamps; a role ``code`` member
     stamps ``role:code``. Anything else stays unstamped.
     """
-    if not commit_expectation_policy_enabled():
-        return
     if coerce_commit_expectation(agent_meta.get(COMMIT_EXPECTATION_FIELD)):
         return
     if host_composed_predecessor_meta is not None:
@@ -308,8 +287,6 @@ def apply_followup_commit_expectation(
     ``expect_commit: false`` opt-out) stamps, and a role ``code`` follow-up
     (the accepted-plan coder) starts a new ``role:code`` assignment.
     """
-    if not commit_expectation_policy_enabled():
-        return
     inherited = _inherit_commit_expectation(
         base_meta.get(COMMIT_EXPECTATION_FIELD),
         predecessor=predecessor,
@@ -328,8 +305,6 @@ def apply_followup_commit_expectation(
 
 def preserved_commit_expectation(existing_meta: Mapping[str, Any]) -> dict[str, Any]:
     """Return the stamp a runner re-exec must keep, keyed for metadata merge."""
-    if not commit_expectation_policy_enabled():
-        return {}
     stamp = coerce_commit_expectation(existing_meta.get(COMMIT_EXPECTATION_FIELD))
     return {COMMIT_EXPECTATION_FIELD: stamp} if stamp is not None else {}
 
@@ -382,14 +357,12 @@ def archive_and_clear_no_commit_reason(
 ) -> bool:
     """Move a failed attempt's ``NO_COMMIT_REASON`` into its attempt archive.
 
-    Runs only for stamped agents with the flag on. The value is written to
+    Runs only for stamped agents. The value is written to
     ``<archive_dir>/no_commit_reason.json`` before it is removed from the live
     output variables, so a crash between the two steps never loses it.
     Returns whether a value was archived. Never raises.
     """
     try:
-        if not commit_expectation_policy_enabled():
-            return False
         root = Path(artifacts_dir)
         meta = _read_meta(root)
         if coerce_commit_expectation(meta.get(COMMIT_EXPECTATION_FIELD)) is None:
@@ -455,7 +428,6 @@ __all__ = [
     "archive_and_clear_no_commit_reason",
     "coerce_commit_expectation",
     "commit_expectation_launch_env",
-    "commit_expectation_policy_enabled",
     "consume_commit_expectation_request",
     "continuation_commit_expectation_env",
     "preserved_commit_expectation",

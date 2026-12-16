@@ -159,8 +159,8 @@ def register_final_parser(subparsers: argparse._SubParsersAction) -> None:
             "the shared projection, so this output agrees with the Agents "
             "tab's FINAL deck. Pretty output is colored in the shared state "
             "vocabulary; JSON output is the projection response verbatim. "
-            "When the expected_commit_policy flag is on and the agent's "
-            "assignment has settled its commit expectation, pretty output "
+            "When the agent's assignment has settled its commit "
+            "expectation, pretty output "
             "adds a COMMIT EXPECTATION line and JSON output adds a top-level "
             "commit_expectation block."
         ),

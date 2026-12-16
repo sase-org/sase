@@ -6,7 +6,6 @@ changes the context digest or ``submission_required``.
 
 The block appears only when all of these hold:
 
-- the ``expected_commit_policy`` flag is on;
 - the turn carries a host-stamped ``commit_expectation`` in ``required`` mode
   (opted-out ``optional`` work is never asked for a reason);
 - this turn has no pending commit: no dirty non-SDD repository that the
@@ -35,7 +34,6 @@ from sase.axe.commit_expectation_stamp import (
     COMMIT_EXPECTATION_FIELD,
     MODE_REQUIRED,
     coerce_commit_expectation,
-    commit_expectation_policy_enabled,
 )
 from sase.finalizers.commit_expectation_core import (
     LOUD_NO_COMMIT_REASON_KINDS,
@@ -100,8 +98,6 @@ def build_commit_expectation_advisory(
     advisory.
     """
     try:
-        if not commit_expectation_policy_enabled():
-            return None
         meta = read_agent_meta(root)
         stamp = coerce_commit_expectation(meta.get(COMMIT_EXPECTATION_FIELD))
         if stamp is None or stamp["mode"] != MODE_REQUIRED:

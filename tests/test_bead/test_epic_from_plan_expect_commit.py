@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +18,6 @@ from sase.axe.commit_expectation_stamp import (
 from sase.bead.cli_work_handler import launch_epic_bead_work
 from sase.bead.epic_from_plan import create_and_launch_epic_from_plan
 from sase.bead.project import BeadProject
-from sase.feature_flags import override_flags
 
 from .cli_work_helpers import FakeLaunchResult
 
@@ -51,12 +49,6 @@ phases:
 
 Execute the rollout.
 """
-
-
-@pytest.fixture
-def policy_on() -> Iterator[None]:
-    with override_flags(expected_commit_policy=True):
-        yield
 
 
 def _write_plan_update(path: Path, content: str, _message: str) -> bool:
@@ -110,7 +102,6 @@ def _request(env: dict[str, str]) -> CommitExpectationRequest | None:
     return _decode_commit_expectation_request(env.get(SASE_COMMIT_EXPECTATION_ENV))
 
 
-@pytest.mark.usefixtures("policy_on")
 def test_opted_out_phases_persist_and_launch_optional(
     project_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -125,14 +116,3 @@ def test_opted_out_phases_persist_and_launch_optional(
         CommitExpectationRequest(source=f"{PLAN_REF}#smoke", mode=MODE_OPTIONAL),
         None,  # the land agent is never stamped
     ]
-
-
-def test_opted_out_phases_persist_but_launch_unstamped_with_the_flag_off(
-    project_dir: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    with override_flags(expected_commit_policy=False):
-        persisted, segments = _launch_segments(project_dir, monkeypatch)
-
-    assert persisted == [True, False, False]
-    assert len(segments) == 4
-    assert all(SASE_COMMIT_EXPECTATION_ENV not in env for env in segments)

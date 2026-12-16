@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import io
 import json
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +15,6 @@ from sase.agent.names import NamedAgent
 from sase.agents import cli_show
 from sase.core.agent_artifact_paths import canonical_agent_artifact_path
 from sase.core.finalizer_run_view import FinalizerNodeView
-from sase.feature_flags import override_flags
 from sase.finalizers import commit_expectation_settlement as settlement
 from sase.finalizers.cli import handle_final_status
 from sase.finalizers.cli_status import _render_status_pretty
@@ -40,12 +38,10 @@ ASSIGNMENT = "f" * 32
 BLOCKED = "blocked: the migration needs sudo to install the system package"
 
 
-@pytest.fixture
-def policy_on(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+@pytest.fixture(autouse=True)
+def _no_sdd_beads_dir(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SASE_SDD_BEADS_DIR", raising=False)
     monkeypatch.setattr(settlement, "_publish_settled_outcome", lambda _root: None)
-    with override_flags(expected_commit_policy=True):
-        yield
 
 
 def _record(**wire: Any) -> CommitExpectationRecord:
@@ -142,6 +138,18 @@ def test_json_keeps_the_core_wire_and_adds_settlement_fields() -> None:
     assert payload["artifacts_dir"] == "/tmp/turn"
 
 
+def _unsettled_turn(timestamp: str = "20261215120000") -> Path:
+    """Return an unstamped turn with no settled commit-expectation record."""
+    turn = canonical_agent_artifact_path(PROJECT, "ace-run", timestamp)
+    turn.mkdir(parents=True)
+    (turn / "agent_meta.json").write_text(
+        json.dumps({"name": "sase-7.2"}), encoding="utf-8"
+    )
+    (turn / "finalizer_plan.json").write_text("{}", encoding="utf-8")
+    assert _settle_commit_expectation(turn, terminal="settled") is None
+    return turn
+
+
 def _blocked_turn(timestamp: str = "20261215120000") -> Path:
     turn = canonical_agent_artifact_path(PROJECT, "ace-run", timestamp)
     turn.mkdir(parents=True)
@@ -172,7 +180,6 @@ def _sentinel_projection(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 
 def test_final_status_json_adds_the_commit_expectation_block(
-    policy_on: None,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -191,21 +198,19 @@ def test_final_status_json_adds_the_commit_expectation_block(
     assert block["artifacts_dir"] == str(turn)
 
 
-def test_final_status_json_is_verbatim_with_the_flag_off(
-    policy_on: None,
+def test_final_status_json_is_verbatim_without_a_settled_record(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    turn = _blocked_turn()
+    turn = _unsettled_turn()
     sentinel = _sentinel_projection(monkeypatch)
 
-    with override_flags(expected_commit_policy=False):
-        assert handle_final_status(artifacts_dir=str(turn), format_name="json") == 0
+    assert handle_final_status(artifacts_dir=str(turn), format_name="json") == 0
 
     assert json.loads(capsys.readouterr().out) == sentinel
 
 
-def test_final_status_pretty_renders_the_line(policy_on: None) -> None:
+def test_final_status_pretty_renders_the_line() -> None:
     turn = _blocked_turn()
     record = read_commit_expectation_record(turn)
     assert record is not None
@@ -236,9 +241,7 @@ def _show(monkeypatch: pytest.MonkeyPatch, turn: Path) -> str:
     return buffer.getvalue()
 
 
-def test_agent_show_prints_the_settled_line(
-    policy_on: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_agent_show_prints_the_settled_line(monkeypatch: pytest.MonkeyPatch) -> None:
     turn = _blocked_turn()
 
     out = _show(monkeypatch, turn)
@@ -246,12 +249,11 @@ def test_agent_show_prints_the_settled_line(
     assert "Commit expectation: NO COMMIT (blocked): the migration needs sudo" in out
 
 
-def test_agent_show_omits_the_line_with_the_flag_off(
-    policy_on: None, monkeypatch: pytest.MonkeyPatch
+def test_agent_show_omits_the_line_without_a_settled_record(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    turn = _blocked_turn()
+    turn = _unsettled_turn()
 
-    with override_flags(expected_commit_policy=False):
-        out = _show(monkeypatch, turn)
+    out = _show(monkeypatch, turn)
 
     assert "Commit expectation" not in out

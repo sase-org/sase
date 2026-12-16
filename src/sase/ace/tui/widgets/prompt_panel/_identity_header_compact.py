@@ -430,7 +430,7 @@ def build_commit_expectation_header_callout(agent: Agent) -> Text | None:
     """Render the settled ``NO COMMIT (<kind>): <detail>`` line, if any.
 
     Reads only the warm record the loader attached; silent for ``met``,
-    ``pending``, unstamped rows, and with the policy flag off.
+    ``pending``, and unstamped rows.
     """
     from ...models.agent_commit_expectation import row_commit_expectation
 

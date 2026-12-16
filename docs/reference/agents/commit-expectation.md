@@ -8,9 +8,7 @@ description:
 
 This reference lists the outcomes a commit-expected agent can settle with and the
 surfaces that show them. Coders of approved tales, epic phase workers, and task-bead
-workers are expected to land a commit or say why not. The policy is active only when the
-`expected_commit_policy`
-[feature flag](../config/integrations.md#feature_flags-expected_commit_policy) is on.
+workers are expected to land a commit or say why not.
 
 ## Outcomes
 

@@ -127,14 +127,8 @@ def _commit_expectation_for_targets(
 
     Members are tried newest first, and each resolves through its
     assignment ledger, so a session root or a handed-off turn still shows
-    the verdict its successor settled. ``None`` with the flag off.
+    the verdict its successor settled.
     """
-    from sase.finalizers.commit_expectation_surfaces import (
-        commit_expectation_enabled,
-    )
-
-    if not commit_expectation_enabled():
-        return None
     from sase.finalizers.commit_expectation_settlement import (
         latest_commit_expectation_record,
     )

@@ -124,13 +124,9 @@ def _append_commit_expectation_field(body: Text, artifacts_dir: Path) -> None:
         COMMIT_EXPECTATION_LABEL,
         TONE_LOUD,
         TONE_NEUTRAL,
-        commit_expectation_enabled,
         commit_expectation_line,
         commit_expectation_tone,
     )
-
-    if not commit_expectation_enabled():
-        return
     from sase.finalizers.commit_expectation_settlement import (
         latest_commit_expectation_record,
     )

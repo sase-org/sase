@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from sase.core.agent_artifact_paths import canonical_agent_artifact_path
-from sase.feature_flags import override_flags
 from sase.finalizers import commit_expectation_publish as publish
 from sase.finalizers.commit_expectation_publish import (
     BEAD_NOTE_CHANNEL,
@@ -34,11 +32,9 @@ BLOCKED = "blocked: the migration needs sudo to install the system package"
 ALREADY_DONE = "already_done: the fix landed in commit abc123 before this run"
 
 
-@pytest.fixture
-def policy_on(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+@pytest.fixture(autouse=True)
+def _no_sdd_beads_dir(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SASE_SDD_BEADS_DIR", raising=False)
-    with override_flags(expected_commit_policy=True):
-        yield
 
 
 @pytest.fixture
@@ -114,7 +110,7 @@ def _ledger(assignment_id: str = ASSIGNMENT) -> dict[str, Any]:
 
 
 def test_loud_outcome_notifies_and_notes_the_bead_once(
-    policy_on: None, tmp_path: Path, notes: list[tuple[str, str, str]]
+    tmp_path: Path, notes: list[tuple[str, str, str]]
 ) -> None:
     turn = _turn("20261215110000", tmp_path, reason=BLOCKED)
 
@@ -152,7 +148,7 @@ def test_loud_outcome_notifies_and_notes_the_bead_once(
 
 
 def test_neutral_explanation_notes_the_bead_without_notifying(
-    policy_on: None, tmp_path: Path, notes: list[tuple[str, str, str]]
+    tmp_path: Path, notes: list[tuple[str, str, str]]
 ) -> None:
     turn = _turn("20261215110000", tmp_path, reason=ALREADY_DONE)
 
@@ -168,7 +164,7 @@ def test_neutral_explanation_notes_the_bead_without_notifying(
 
 
 def test_unexplained_dead_chain_notifies_and_notes(
-    policy_on: None, tmp_path: Path, notes: list[tuple[str, str, str]]
+    tmp_path: Path, notes: list[tuple[str, str, str]]
 ) -> None:
     turn = _turn("20261215110000", tmp_path)
 
@@ -188,7 +184,6 @@ def test_unexplained_dead_chain_notifies_and_notes(
     ],
 )
 def test_met_and_optional_outcomes_publish_nothing(
-    policy_on: None,
     tmp_path: Path,
     notes: list[tuple[str, str, str]],
     mode: str,
@@ -204,7 +199,7 @@ def test_met_and_optional_outcomes_publish_nothing(
 
 
 def test_pending_handoff_publishes_nothing_until_it_settles(
-    policy_on: None, tmp_path: Path, notes: list[tuple[str, str, str]]
+    tmp_path: Path, notes: list[tuple[str, str, str]]
 ) -> None:
     turn = _turn("20261215110000", tmp_path)
 
@@ -214,19 +209,8 @@ def test_pending_handoff_publishes_nothing_until_it_settles(
     assert _ours() == [] and notes == []
 
 
-def test_flag_off_publishes_nothing(
-    tmp_path: Path, notes: list[tuple[str, str, str]]
-) -> None:
-    turn = _turn("20261215110000", tmp_path, reason=BLOCKED)
-
-    with override_flags(expected_commit_policy=False):
-        assert _settle(turn) is None
-
-    assert _ours() == [] and notes == []
-
-
 def test_unassigned_session_notifies_without_a_bead_note(
-    policy_on: None, tmp_path: Path, notes: list[tuple[str, str, str]]
+    tmp_path: Path, notes: list[tuple[str, str, str]]
 ) -> None:
     turn = _turn("20261215110000", tmp_path, bead_id=None)
 
@@ -238,7 +222,7 @@ def test_unassigned_session_notifies_without_a_bead_note(
 
 
 def test_failed_bead_note_is_recorded_and_never_retried(
-    policy_on: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def _broken(_project: str, _bead_id: str, _text: str) -> None:
         raise RuntimeError("store locked")
@@ -261,7 +245,7 @@ def test_failed_bead_note_is_recorded_and_never_retried(
 
 
 def test_claim_is_exclusive_and_survives_later_settlements(
-    policy_on: None, tmp_path: Path, notes: list[tuple[str, str, str]]
+    tmp_path: Path, notes: list[tuple[str, str, str]]
 ) -> None:
     turn = _turn("20261215110000", tmp_path, mode="optional")
     _settle(turn)
@@ -278,7 +262,7 @@ def test_claim_is_exclusive_and_survives_later_settlements(
 
 
 def test_latest_record_follows_the_ledger_to_the_settling_turn(
-    policy_on: None, tmp_path: Path, notes: list[tuple[str, str, str]]
+    tmp_path: Path, notes: list[tuple[str, str, str]]
 ) -> None:
     starter = _turn("20261215110000", tmp_path)
     _settle(starter, terminal="handoff_pending")

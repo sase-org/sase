@@ -88,7 +88,7 @@ class AgentStateCoreFields:
     )
 
     # Loaded settled commit-expectation record for this turn (Agents-row chip
-    # and prompt-panel detail line); None when unstamped or the flag is off.
+    # and prompt-panel detail line); None when unstamped or not yet settled.
     commit_expectation: AgentCommitExpectation | None = field(
         default=None, compare=False, repr=False
     )

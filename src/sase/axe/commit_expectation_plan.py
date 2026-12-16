@@ -13,7 +13,6 @@ turns a launch stamp's ``mode`` into ``optional``:
 
 A worker can never opt itself out: the host decides from the approved plan
 before the agent starts, and nothing the agent does later changes the mode.
-With the ``expected_commit_policy`` flag off nothing here adds anything.
 """
 
 from __future__ import annotations
@@ -27,7 +26,6 @@ from sase.axe.commit_expectation_stamp import (
     SOURCE_ROLE_CODE,
     SOURCE_WORK_PHASE_BEAD,
     commit_expectation_launch_env,
-    commit_expectation_policy_enabled,
     recorded_commit_expectation_env,
 )
 
@@ -84,12 +82,9 @@ def tale_commit_expectation_request(
 ) -> dict[str, str] | None:
     """Return the recorded launch request for an opted-out approved tale.
 
-    ``None`` when the flag is off, the tale expects a commit, or the plan
-    cannot be validated as a tale; the coder then keeps today's
-    ``role:code`` stamp.
+    ``None`` when the tale expects a commit or the plan cannot be
+    validated as a tale; the coder then keeps the ``role:code`` stamp.
     """
-    if not commit_expectation_policy_enabled():
-        return None
     from sase.plan_approval_actions import require_plan_approval_validation
 
     try:

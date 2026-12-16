@@ -237,10 +237,7 @@ def _opted_out_phase_plan_ids(
     phase bead ID instead of failing the launch.
     """
     from sase.axe.commit_expectation_plan import phase_plan_id
-    from sase.axe.commit_expectation_stamp import commit_expectation_policy_enabled
 
-    if not commit_expectation_policy_enabled():
-        return {}
     phase_ids: dict[str, str] = {}
     for wave in plan.waves:
         for assignment in wave:

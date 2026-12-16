@@ -14,7 +14,6 @@ from sase.ace.tui.widgets.prompt_panel._agent_finalizer_receipt import (
     finalizer_receipt_text,
 )
 from sase.core.agent_scan_wire_markers import finalizer_status_from_mapping
-from sase.feature_flags import override_flags
 from sase.finalizers.commit_expectation_settlement import (
     COMMIT_EXPECTATION_STATUS_FILENAME,
 )
@@ -95,8 +94,7 @@ def _receipt_plain(phase: Agent) -> str:
 def test_receipt_shows_no_commit_outcomes(
     tmp_path: Path, record: dict[str, Any], expected: str
 ) -> None:
-    with override_flags(expected_commit_policy=True):
-        plain = _receipt_plain(_phase(tmp_path, record))
+    plain = _receipt_plain(_phase(tmp_path, record))
 
     assert expected in plain
 
@@ -112,18 +110,8 @@ def test_receipt_shows_no_commit_outcomes(
 def test_receipt_stays_quiet_for_met_pending_and_unstamped(
     tmp_path: Path, record: dict[str, Any] | None
 ) -> None:
-    with override_flags(expected_commit_policy=True):
-        plain = _receipt_plain(_phase(tmp_path, record))
+    plain = _receipt_plain(_phase(tmp_path, record))
 
     assert "commit expectation" not in plain
     assert "no commit" not in plain.lower()
     assert "⚠" not in plain and "○" not in plain
-
-
-def test_receipt_ignores_records_with_the_flag_off(tmp_path: Path) -> None:
-    record = {"status": "unexplained", "loud": True, "cause": "ended at --mon stopped"}
-
-    with override_flags(expected_commit_policy=False):
-        plain = _receipt_plain(_phase(tmp_path, record))
-
-    assert "NO COMMIT" not in plain

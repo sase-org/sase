@@ -38,8 +38,8 @@ def epic_work_segment_env(
     narrowly scoped epic fields are consumed while the child's
     ``agent_meta.json`` marker is written, giving ACE a plan/role association
     without overloading ``SASE_PLAN`` or consulting bead storage. Phase
-    segments also carry the expected-commit launch request (flag-gated); the
-    land segment never does. A phase whose bead carries the approved plan's
+    segments also carry the expected-commit launch request; the land segment
+    never does. A phase whose bead carries the approved plan's
     ``expect_commit: false`` is stamped ``optional`` with source
     ``plan:<plan_ref>#<phase>``, where *phase_plan_ids* maps its bead ID to
     the epic-plan phase ID (the bead ID labels it otherwise).
