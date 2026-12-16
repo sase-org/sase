@@ -30,7 +30,7 @@ from sase.agent.launch_request_types import (
     LaunchRequestError,
 )
 from sase.core.atomic_json import write_json_marker_atomic
-from sase.core.paths import sase_subdir
+from sase.core import paths
 from sase.notification_gates.paths import REQUEST_FILENAME
 
 _TYPED_LAUNCHES_SUBDIR = "typed_launches"
@@ -38,7 +38,7 @@ _TYPED_LAUNCHES_SUBDIR = "typed_launches"
 
 def typed_launch_bundle_dir(request_id: str) -> Path:
     """Return the durable bundle directory for one stable request identity."""
-    return sase_subdir(_TYPED_LAUNCHES_SUBDIR) / request_id
+    return paths.sase_subdir(_TYPED_LAUNCHES_SUBDIR) / request_id
 
 
 def _write_direct_typed_launch_bundle(

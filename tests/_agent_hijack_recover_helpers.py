@@ -253,7 +253,6 @@ class Flow:
         self.ledger = FakeLedger(self.record)
         monkeypatch.setattr(ledger, "cas_advance_record", self.ledger.cas)
         monkeypatch.setattr(ledger, "load_record", self.ledger.load)
-        from sase.core import paths
         from sase.agent.hijack import _recovery_admission_dispatcher
 
         monkeypatch.setattr(
@@ -262,12 +261,14 @@ class Flow:
             lambda target: (True, None),
         )
 
+        # Route admission state through a fixture-local SASE_HOME instead of
+        # patching the shared paths.sase_subdir function: the function object
+        # is bound by module-level importers (direct_typed_launch, ledger),
+        # so a definition-site patch is captured forever when one of those
+        # modules happens to import first, leaking a dead tmp dir into later
+        # tests in the same worker (sase-1vj).
         self.admission_root = successor_dir.parent / ".sase"
-        monkeypatch.setattr(
-            paths,
-            "sase_subdir",
-            lambda subdir: self.admission_root / subdir,
-        )
+        monkeypatch.setenv("SASE_HOME", str(self.admission_root))
         self._preview = preview or make_preview()
         self._spawn = spawn
         self._evidence = evidence

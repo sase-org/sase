@@ -115,11 +115,10 @@ class Transaction:
         self.child_bead: str | None = "sase-1"
         self._env_lock = threading.Lock()
         self._write_fixture_files()
+        # The ledger and typed-launch modules resolve through the paths
+        # module at call time, so one definition-site patch covers them.
         monkeypatch.setattr(
             paths_module, "sase_subdir", lambda name: self.state_root / name
-        )
-        monkeypatch.setattr(
-            ledger_module, "sase_subdir", lambda name: self.state_root / name
         )
         _install_deterministic_inputs(monkeypatch)
         _enable_providers(monkeypatch)

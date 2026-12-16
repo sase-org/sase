@@ -20,7 +20,7 @@ from sase.agent.hijack.core import (
     agent_hijack_wire_schema_version,
 )
 from sase.agent.hijack.locks import acquire_hijack_lock
-from sase.core.paths import sase_subdir
+from sase.core import paths
 from sase.core.time import get_timezone
 from sase.notification_gates.durability import atomic_write_json
 
@@ -68,7 +68,7 @@ class HijackLedgerConflict(RuntimeError):
 
 def _hijack_ledger_root() -> Path:
     """Return the hijack ledger root (never inside an artifacts directory)."""
-    return sase_subdir(LEDGER_DIRNAME)
+    return paths.sase_subdir(LEDGER_DIRNAME)
 
 
 def _hijack_settled_dir() -> Path:
