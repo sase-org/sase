@@ -111,7 +111,11 @@ def build_parser() -> argparse.ArgumentParser:
     dev.add_argument(
         "--keep-plugin-sources",
         action="store_true",
-        help="Keep each plugin's current source unless it is ephemeral or missing",
+        help=(
+            "Also keep PyPI-installed plugins on PyPI instead of moving them to "
+            "a durable sibling checkout (editable, git, URL, and path sources "
+            "are always kept unless ephemeral or missing)"
+        ),
     )
     dev.add_argument(
         "--sync",

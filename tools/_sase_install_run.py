@@ -1163,11 +1163,14 @@ def verify_dev_install(
         agree_doc = (
             _parse_json_object(agreement.stdout) if agreement.returncode == 0 else None
         )
-        # A dev plan that intentionally sources a plugin from PyPI (a
-        # plugin row targeting PyPI, including --with packages; removed
-        # rows do not count) installs a mixed receipt, so "mixed" agrees.
+        # A dev plan that intentionally sources a plugin from PyPI or keeps
+        # its git, URL, or path source (a non-editable plugin row, including
+        # --with packages; removed rows do not count) installs a mixed
+        # receipt, so "mixed" agrees.
         allow_mixed = any(
-            row.role == "plugin" and row.target.kind == "pypi" and row.kind != "remove"
+            row.role == "plugin"
+            and row.target.kind in ("pypi", "other")
+            and row.kind != "remove"
             for row in plan.rows
         )
         verdict = classify_update_agreement(agree_doc, allow_mixed=allow_mixed)

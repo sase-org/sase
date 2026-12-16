@@ -126,6 +126,8 @@ def _target_desc(row: install_plan.PlanRow, *, home: str | Path | None = None) -
         return shorten_home(target.path, home)
     if target.kind == "editable":
         return "editable"
+    if target.kind == "other" and target.path is not None:
+        return shorten_home(target.path, home)
     if target.version:
         return f"{target.version} PyPI"
     return "PyPI"

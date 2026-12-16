@@ -224,6 +224,31 @@ def test_mixed_mode_with_pypi_plugin_passes_dev_verify(
     assert "Verify failed" not in err
 
 
+def test_mixed_mode_with_kept_git_plugin_passes_dev_verify(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    harness = Harness(tmp_path, monkeypatch)
+    # A receipt plugin installed from git: dev mode keeps that source, so the
+    # install receipt is mixed and "mixed" must still agree.
+    git_source = "https://github.com/example/sase-github"
+    kit.write_receipt(
+        harness.tool_dir,
+        [
+            {"name": "sase", "specifier": "==0.17.1"},
+            {"name": "sase-github", "git": git_source},
+        ],
+    )
+    kit.write_dist(Path(harness.env["FAKE_SITE_PACKAGES"]), "sase-github", "0.4.2")
+    harness.lookup = kit.FakePyPI({"sase-github": "0.5.0"})
+    harness.env["FAKE_UPDATE_JSON"] = json.dumps(_clean_mixed_doc())
+    exit_code, out, err = harness.run(["dev", "-y"])
+    assert exit_code == 0
+    assert "sase now runs this checkout" in out
+    assert "Verify failed" not in err
+    captured = Path(harness.env["UV_CAPTURE"]).read_text(encoding="utf-8")
+    assert f"git+{git_source}" in captured
+
+
 def test_agreement_warns_without_a_document() -> None:
     verdict = install_run.classify_update_agreement(None)
     assert verdict.agrees is False

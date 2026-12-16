@@ -69,7 +69,18 @@ just install-venv  this checkout's .venv ← tests, lint, benchmarks (never your
 | Touches             | the `uv tool` env (`sase`)                   | the `uv tool` env (`sase`)                            | this checkout's `./.venv` only         |
 | `sase` comes from   | latest PyPI release (`--version X` pins one) | this checkout, editable, as on disk                   | this checkout, editable, with dev deps |
 | `sase-core-rs` from | the release's wheel dependency               | `$SASE_CORE_DIR` or `../sase-core`, editable          | `SASE_CORE_WHEEL` or the local build   |
-| Plugins             | receipt set, moved to PyPI where published   | receipt set, editable where a durable checkout exists | `plugins.required`, unchanged          |
+| Plugins             | receipt set, moved to PyPI where published   | receipt set, current source kept where it still works | `plugins.required`, unchanged          |
+
+Under `just install-dev`, the uv receipt decides which plugins are installed, and each
+plugin keeps the source it has today when that source still works. A durable editable
+checkout stays editable, and an explicit git, URL, or non-editable path source is kept
+as-is (the plan shows `kept source`); none of them is retargeted to a sibling checkout
+or rewritten to a PyPI requirement. A plugin installed from PyPI moves to a durable
+`<sase checkout>/../<plugin>` checkout when one exists and otherwise stays on PyPI. An
+editable or path source that is missing or lives in an ephemeral agent workspace is
+resolved the same way, with a warning, because uv cannot reinstall from it.
+`--keep-plugin-sources` also keeps PyPI-installed plugins where they are. `just install`
+moves every published plugin to PyPI regardless of its current source.
 
 Prerequisites: `uv` for all three; `just install-dev` additionally needs `git` and
 `cargo`, because it pairs this checkout with its sase-core checkout and builds the Rust

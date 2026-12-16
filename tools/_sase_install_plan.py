@@ -15,6 +15,7 @@ import tomllib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 import _sase_install_core as install_core
 import _sase_install_env as install_env
@@ -261,6 +262,30 @@ def _same_path(left: str | None, right: str | Path | None) -> bool:
         return False
 
 
+def _other_location(req: install_state.InstallRequirement) -> str | None:
+    """The git URL or direct URL / local path of a non-index requirement."""
+    return req.git if req.git is not None else req.url
+
+
+def _local_source_path(url: str | None) -> str | None:
+    """Return the local path a direct ``url`` requirement installs from, if any.
+
+    Mirrors ``sase.uv_tool.preflight._local_url_path``: ``file:`` URLs and
+    scheme-less values (receipt ``path`` / ``directory`` entries) are local;
+    git, HTTP, and other remote sources are not.
+    """
+    if url is None:
+        return None
+    parsed = urlsplit(url)
+    if parsed.scheme == "file":
+        if parsed.netloc and parsed.netloc != "localhost":
+            return f"//{parsed.netloc}{unquote(parsed.path)}"
+        return unquote(parsed.path)
+    if parsed.scheme or "://" in url:
+        return None
+    return url
+
+
 def _current_from_state(
     state: install_state.InstallState,
     req: install_state.InstallRequirement | None,
@@ -275,10 +300,9 @@ def _current_from_state(
     if editable:
         version = dist.version if dist is not None else None
         return CurrentSource(kind="editable", version=version, path=editable)
-    if req is not None and req.git is not None:
-        return CurrentSource(kind="other", version=None, path=req.git)
-    if req is not None and req.url is not None:
-        return CurrentSource(kind="other", version=None, path=req.url)
+    if req is not None and _other_location(req) is not None:
+        version = dist.version if dist is not None else None
+        return CurrentSource(kind="other", version=version, path=_other_location(req))
     if dist is not None:
         kind = "local" if core_local else "pypi"
         return CurrentSource(kind=kind, version=dist.version)
@@ -316,8 +340,11 @@ def _resolve_dev_plugin(
     """Resolve one dev-mode plugin target.
 
     Returns ``(desired, current, note, kind)``. The source policy is: the
-    current editable path when it is durable, else a durable sibling
-    ``<checkout>/../<name>`` checkout, else PyPI.
+    current editable path when it is durable; an explicit git, URL, or
+    non-editable path source as-is (a local path only while it is durable and
+    present); else a durable sibling ``<checkout>/../<name>`` checkout, else
+    PyPI. An ephemeral or missing local source resolves a durable one with a
+    warning, because ``uv`` cannot reinstall from a path that is gone.
     """
     current = _current_from_state(state, req, name)
     if (
@@ -332,7 +359,21 @@ def _resolve_dev_plugin(
         )
         note = "kept source" if keep_sources else "editable checkout"
         return desired, current, note, CHANGE_KEEP
-    if keep_sources and current.kind in ("pypi", "other"):
+    # A git or remote URL source needs no local path; a non-editable local
+    # path source is kept only while it is durable and still present.
+    local_path = (
+        _local_source_path(req.url)
+        if current.kind == "other" and req is not None
+        else None
+    )
+    keep_other = current.kind == "other" and (
+        local_path is None
+        or (
+            not install_env.is_ephemeral_path(local_path, env=env)
+            and Path(local_path).expanduser().exists()
+        )
+    )
+    if keep_other or (keep_sources and current.kind == "pypi"):
         kept_req = req or install_state.InstallRequirement(name=name)
         desired = DesiredPlugin(kept_req, current.version)
         return desired, current, "kept source", CHANGE_KEEP
@@ -340,6 +381,11 @@ def _resolve_dev_plugin(
         warnings.append(
             f"plugin '{name}' currently installs from an ephemeral or missing "
             f"checkout ({current.path}); resolving a durable source instead."
+        )
+    elif current.kind == "other" and local_path is not None:
+        warnings.append(
+            f"plugin '{name}' currently installs from an ephemeral or missing "
+            f"path ({local_path}); resolving a durable source instead."
         )
     sibling = resolve_sibling(checkout_root, name, env=env)
     if sibling is not None:
@@ -366,9 +412,21 @@ def _resolve_dev_plugin(
         )
     if current.kind == "missing":
         return desired, current, "PyPI", CHANGE_ADD
-    if current.kind == "editable":
+    if current.kind in ("editable", "other"):
         return desired, current, "PyPI", CHANGE_TO_PYPI
     return desired, current, "PyPI", _index_kind(current.version, info.version)
+
+
+def _target_source(
+    requirement: install_state.InstallRequirement, version: str | None
+) -> TargetSource:
+    """Where *requirement* installs from: editable path, git/URL/path, or index."""
+    if requirement.editable is not None:
+        return TargetSource(kind="editable", version=version, path=requirement.editable)
+    location = _other_location(requirement)
+    if location is not None:
+        return TargetSource(kind="other", version=version, path=location)
+    return TargetSource(kind="pypi", version=version)
 
 
 def _resolve_pypi_plugin(
@@ -591,11 +649,7 @@ def build_plan(
         if kind == CHANGE_TO_PYPI and _downgrade_pair(current.version, desired):
             note = f"{note} \u00b7 \u26a0 downgrade"
         desired_plugins.append(desired.requirement)
-        target = TargetSource(
-            kind="editable" if desired.requirement.editable is not None else "pypi",
-            version=desired.display_version,
-            path=desired.requirement.editable,
-        )
+        target = _target_source(desired.requirement, desired.display_version)
         rows.append(
             PlanRow(
                 name=display_name,

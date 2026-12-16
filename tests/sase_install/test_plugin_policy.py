@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import tests._sase_install_testkit as kit
-from tests._sase_install_testkit import install_plan, install_state
+from tests._sase_install_testkit import install_plan, install_state, install_ui
 
 
 def _dev_plan(
@@ -348,3 +349,161 @@ def test_index_upgrade_and_downgrade(tmp_path: Path) -> None:
     assert not rows["sase-github"].consequential
     assert rows["sase-telegram"].kind == "downgrade"
     assert rows["sase-telegram"].consequential
+
+
+_GIT_SOURCE = "https://github.com/example/sase-github"
+_URL_SOURCE = "https://example.com/wheels/sase_telegram-0.4.26-py3-none-any.whl"
+
+
+def _other_sources_plan(
+    tmp_path: Path,
+    *,
+    mode: str = "dev",
+    path_source: Path | None = None,
+    siblings: bool = True,
+) -> tuple[install_plan.InstallPlan, Path]:
+    """Plan against a receipt with a git, a URL, and a non-editable path plugin.
+
+    With *siblings*, every plugin also has a durable ``<checkout>/../<name>``
+    checkout, so a plan that retargets instead of keeping is easy to spot.
+    """
+    checkout = kit.make_checkout(tmp_path)
+    if path_source is None:
+        path_source = tmp_path / "durable" / "sase-nvim"
+        path_source.mkdir(parents=True)
+    if siblings:
+        for name in ("sase-github", "sase-telegram", "sase-nvim"):
+            kit.make_sibling(tmp_path, name)
+    tool_dir, _ = kit.make_tool_env(tmp_path, checkout=checkout)
+    kit.write_receipt(
+        tool_dir,
+        [
+            {"name": "sase", "editable": str(checkout)},
+            {"name": "sase-github", "git": _GIT_SOURCE, "rev": "v0.4.2"},
+            {"name": "sase-telegram", "url": _URL_SOURCE},
+            {"name": "sase-nvim", "directory": str(path_source)},
+        ],
+    )
+    site_packages = tool_dir / "lib" / "python3.14" / "site-packages"
+    kit.write_dist(site_packages, "sase-github", "0.4.2")
+    kit.write_dist(site_packages, "sase-telegram", "0.4.26")
+    kit.write_dist(site_packages, "sase-nvim", "0.3.0")
+    state = install_state.read_state(tool_dir=tool_dir, bin_dir=tool_dir / "bin")
+    lookup = kit.FakePyPI(
+        {
+            "sase": "0.17.1",
+            "sase-core-rs": "0.37.0",
+            "sase-github": "0.5.0",
+            "sase-telegram": "0.5.0",
+            "sase-nvim": "0.5.0",
+        }
+    )
+    plan = install_plan.build_plan(
+        options=install_plan.PlanOptions(mode=mode),
+        state=state,
+        checkout_root=checkout,
+        env=kit.make_env(tmp_path),
+        pypi_lookup=lookup,
+    )
+    return plan, path_source
+
+
+def _with_value(argv: tuple[str, ...], value: str) -> bool:
+    return any(
+        flag == "--with" and arg == value
+        for flag, arg in zip(argv, argv[1:], strict=False)
+    )
+
+
+def test_dev_keeps_git_url_and_path_plugin_sources(tmp_path: Path) -> None:
+    plan, path_source = _other_sources_plan(tmp_path)
+    rows = _rows_by_name(plan)
+    expected = {
+        "sase-github": _GIT_SOURCE,
+        "sase-telegram": _URL_SOURCE,
+        "sase-nvim": str(path_source),
+    }
+    for name, source in expected.items():
+        row = rows[name]
+        assert row.kind == "keep", name
+        assert row.note == "kept source", name
+        assert not row.consequential, name
+        assert row.current.kind == "other", name
+        assert row.target.kind == "other", name
+        assert row.target.path == source, name
+    assert _with_value(plan.swap_argv, f"git+{_GIT_SOURCE}@v0.4.2")
+    assert _with_value(plan.swap_argv, _URL_SOURCE)
+    assert _with_value(plan.swap_argv, str(path_source))
+    # No sibling retarget and no bare PyPI requirement for any of them.
+    assert "--with-editable" not in plan.swap_argv
+    for name in expected:
+        assert not _with_value(plan.swap_argv, name)
+    assert not any("ephemeral or missing" in w for w in plan.warnings)
+
+
+def test_dev_keeps_other_sources_without_siblings(tmp_path: Path) -> None:
+    plan, _ = _other_sources_plan(tmp_path, siblings=False)
+    rows = _rows_by_name(plan)
+    for name in ("sase-github", "sase-telegram", "sase-nvim"):
+        assert rows[name].kind == "keep", name
+        assert rows[name].target.kind == "other", name
+        assert rows[name].target.version is not None, name
+
+
+def test_dev_missing_path_plugin_resolves_durable(tmp_path: Path) -> None:
+    missing = tmp_path / "gone" / "sase-nvim"
+    plan, _ = _other_sources_plan(tmp_path, path_source=missing, siblings=False)
+    rows = _rows_by_name(plan)
+    row = rows["sase-nvim"]
+    assert row.kind == "to-pypi"
+    assert row.consequential
+    assert row.target.kind == "pypi"
+    assert any("sase-nvim" in w and "ephemeral or missing" in w for w in plan.warnings)
+    # Remote sources never need a local path, so they stay kept.
+    assert rows["sase-github"].kind == "keep"
+    assert rows["sase-telegram"].kind == "keep"
+
+
+def test_dev_ephemeral_path_plugin_resolves_sibling(tmp_path: Path) -> None:
+    env = kit.make_env(tmp_path)
+    ephemeral = Path(env["SASE_WORKSPACE_ROOT"]) / "proj" / "sase-nvim"
+    ephemeral.mkdir(parents=True)
+    plan, _ = _other_sources_plan(tmp_path, path_source=ephemeral)
+    row = _rows_by_name(plan)["sase-nvim"]
+    assert row.kind == "to-editable"
+    assert row.consequential
+    assert row.target.path == str(tmp_path / "sase-nvim")
+    assert any("sase-nvim" in w and "ephemeral or missing" in w for w in plan.warnings)
+
+
+def test_pypi_mode_still_moves_other_sources_to_pypi(tmp_path: Path) -> None:
+    plan, _ = _other_sources_plan(tmp_path, mode="pypi")
+    rows = _rows_by_name(plan)
+    for name in ("sase-github", "sase-telegram", "sase-nvim"):
+        assert rows[name].kind == "to-pypi", name
+        assert rows[name].consequential, name
+        assert rows[name].target.kind == "pypi", name
+
+
+def test_kept_other_sources_render_their_source(tmp_path: Path) -> None:
+    plan, _ = _other_sources_plan(tmp_path)
+    text = install_ui.render_plan_panel(
+        plan, width=200, color=False, home=str(tmp_path)
+    )
+    assert _GIT_SOURCE in text
+    assert _URL_SOURCE in text
+    assert "~/durable/sase-nvim" in text
+    doc = json.loads(install_ui.render_json(plan, dry_run=True, outcome="plan"))
+    by_name = {pkg["name"]: pkg for pkg in doc["packages"]}
+    github = by_name["sase-github"]
+    assert github["change"] == "keep"
+    assert github["current"] == {
+        "source": "other",
+        "version": "0.4.2",
+        "path": _GIT_SOURCE,
+    }
+    assert github["target"] == {
+        "source": "other",
+        "version": "0.4.2",
+        "path": _GIT_SOURCE,
+    }
