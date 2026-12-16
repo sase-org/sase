@@ -704,13 +704,12 @@ succeeds inside the same venv that runs `sase`.
 
 ### Source / development workflow
 
-`just install-venv` automatically builds and installs `sase_core_rs` from a sibling
-`../sase-core` checkout when one exists and a Rust toolchain (`cargo`) is on `PATH`.
-This satisfies the `sase-core-rs` runtime dependency from local source so the editable
-`sase` install does not have to round-trip through PyPI:
+`just install-venv` builds and installs `sase_core_rs` from a sase-core checkout, then
+installs `sase` in editable mode, so the `sase-core-rs` runtime dependency comes from
+local source instead of PyPI. It needs a Rust toolchain (`cargo`) on `PATH`:
 
 ```bash
-git clone https://github.com/sase-org/sase-core.git ../sase-core
+git clone https://github.com/sase-org/sase-core.git ../sase-core   # optional, see below
 just install-venv     # builds sase_core_rs from ../sase-core, then installs sase in editable mode
 ```
 
@@ -719,13 +718,34 @@ three install commands and when to use each, see
 [Your `sase` versus this checkout's `.venv`](development.md#your-sase-versus-this-checkouts-venv).
 
 Throughout this page, `../sase-core` stands for the configured core checkout. The
-Justfile uses `SASE_CORE_DIR` when it is set, then a workspace's linked
-`sase/repos/linked/sase-core` checkout (or the `SASE_LINKED_REPO_SASE_CORE_DIR` family
-of variables), and falls back to the sibling `../sase-core`. Before building, the Rust
-install targets fast-forward a clean core checkout that is strictly behind its upstream,
-then refuse to build from a checkout that is still behind the `sase-core-rs` floor in
-`pyproject.toml`; set `SASE_ALLOW_STALE_CORE=1` to skip the refresh and downgrade the
-floor check to a warning for an intentional bisect.
+Justfile's first choice is `SASE_CORE_DIR` when it is set, then a
+`SASE_LINKED_REPO_SASE_CORE_DIR` (or sibling-alias) path under this checkout, then this
+checkout's own `sase/repos/linked/sase-core`, then the primary checkout in
+`SASE_LINKED_REPO_SASE_CORE_PRIMARY_DIR`, and finally the sibling `../sase-core`.
+
+`_setup` and `install-venv` pass that choice to `tools/ensure_sase_core_checkout`, which
+makes sure the build source contains the commit in `sase-core-revision.txt`, the core
+revision CI tests against:
+
+- A checkout whose `HEAD` contains the pin is used as it is.
+- A checkout that lacks the pin is fetched. If it is clean and strictly behind an
+  upstream that contains the pin, it is fast-forwarded.
+- Otherwise the next candidate in the order above is tried. `SASE_CORE_DIR` is used
+  alone.
+- When no candidate qualifies and `sase/repos/linked/sase-core` does not exist,
+  sase-core is cloned there. This is how a sase checkout opened by another project's
+  agent (`sase repo open sase`) gets a current core. `SASE_INSTALL_CORE_REMOTE`
+  overrides the clone URL.
+- Otherwise the recipe fails and prints each candidate's state and the remedies. It
+  never falls back to the published `sase-core-rs` wheel, which usually predates the
+  pin. `install-venv` also fails when `cargo` is missing.
+
+`rust-install` likewise refuses a checkout whose `HEAD` lacks the pin. The Rust install
+targets also refuse a checkout that is behind the `sase-core-rs` floor in
+`pyproject.toml`. Set `SASE_ALLOW_STALE_CORE=1` for an intentional bisect: nothing is
+fetched, fast-forwarded, or cloned, both checks become warnings, and with no checkout at
+all the published wheel is installed. CI supplies `SASE_CORE_WHEEL` and skips the
+checkout entirely.
 
 Dev installs always track the local checkout. The published `sase-core-rs` exact pin in
 `pyproject.toml` applies only to wheel-based installs: editable installs pass a uv
@@ -741,10 +761,11 @@ stale. Any recipe that runs the shared `_setup` step (`just check`, `just test`,
 `just lint`, ...) compares that stamp with the current identity and rebuilds the
 extension, printing
 `[setup] Rebuilding sase_core_rs: linked sase-core source changed since the extension was built.`,
-when the stamp is missing or differs. The check runs only when `_setup` builds from a
-local checkout with `cargo` on `PATH`; it is skipped when `SASE_CORE_WHEEL` supplies a
-prebuilt wheel and when the checkout's identity cannot be computed (a non-git checkout).
-The host wheel cache below keys on the same input paths.
+when the stamp is missing or differs. The check runs whenever `_setup` builds from a
+local checkout; a rebuild without `cargo` on `PATH` fails. It is skipped when
+`SASE_CORE_WHEEL` supplies a prebuilt wheel, when `SASE_ALLOW_STALE_CORE=1` is set and
+`cargo` is missing, and when the checkout's identity cannot be computed (a non-git
+checkout). The host wheel cache below keys on the same input paths.
 
 #### Changing sase-core from a sase workspace
 
@@ -1007,8 +1028,9 @@ visible.
 
 ## Justfile Targets
 
-Each target prints a friendly skip message when `../sase-core` is absent and exits 0, so
-contributors without the sibling checkout are never blocked.
+Each target below prints a friendly skip message when `../sase-core` is absent and
+exits 0. `install-venv` and `_setup` do not skip: they clone or require a current core,
+as described in [Source / development workflow](#source-development-workflow).
 
 | Target                          | Description                                                                                                               |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |

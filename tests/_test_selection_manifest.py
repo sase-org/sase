@@ -73,13 +73,13 @@ def sase_core_directory(root: Path, environ: Mapping[str, str] | None = None) ->
             candidate = _resolve_env_path(root, value)
             if candidate.is_relative_to(root):
                 return candidate
+    workspace_checkout = root / _WORKSPACE_SASE_CORE_DIR
+    if workspace_checkout.exists():
+        return workspace_checkout
     for name in _PRIMARY_SASE_CORE_DIR_ENV_VARS:
         value = environ.get(name)
         if value:
             return _resolve_env_path(root, value)
-    workspace_checkout = root / _WORKSPACE_SASE_CORE_DIR
-    if workspace_checkout.exists():
-        return workspace_checkout
     return root.parent / "sase-core"
 
 

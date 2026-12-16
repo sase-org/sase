@@ -206,15 +206,19 @@ def test_just_test_rust_install_targets_active_venv() -> None:
 
     output = result.stdout + result.stderr
 
+    assert 'core_dir="/tmp/sase-custom-core"' in output
+    assert (
+        'tools/ensure_sase_core_checkout --label setup --sase-core-dir "/tmp/sase-custom-core"'
+    ) in output
     assert (
         'just --set venv_dir "/tmp/sase-custom-venv" '
-        '--set sase_core_dir "/tmp/sase-custom-core" '
-        'rust-install "/tmp/sase-custom-venv"'
+        '--set sase_core_dir "$core_dir" '
+        'rust-install "/tmp/sase-custom-venv" || exit $?'
     ) in output
     assert (
         "uv pip install --python /tmp/sase-custom-venv/bin/python "
         '--no-sources $(just --set venv_dir "/tmp/sase-custom-venv" '
-        '--set sase_core_dir "/tmp/sase-custom-core" '
+        '--set sase_core_dir "$core_dir" '
         "_core-overrides-arg) "
         '--reinstall-package mypy -e ".[dev]"'
     ) in output
@@ -373,21 +377,32 @@ def _forwarded_core_overrides_arg(venv_dir: str, sase_core_dir: str) -> str:
 
 
 @pytest.mark.parametrize(
-    ("recipe", "venv_dir", "install_extra"),
+    ("recipe", "venv_dir", "core_dir", "install_extra"),
     [
-        ("install-venv", "/tmp/sase-custom-venv", '-e ".[dev]"'),
-        ("_setup", "/tmp/sase-custom-venv", '--reinstall-package mypy -e ".[dev]"'),
-        ("_setup-visual", "/tmp/sase-custom-venv", '-e ".[dev,visual]"'),
+        ("install-venv", "/tmp/sase-custom-venv", "$core_dir", '-e ".[dev]"'),
+        (
+            "_setup",
+            "/tmp/sase-custom-venv",
+            "$core_dir",
+            '--reinstall-package mypy -e ".[dev]"',
+        ),
+        (
+            "_setup-visual",
+            "/tmp/sase-custom-venv",
+            "/tmp/sase-custom-core",
+            '-e ".[dev,visual]"',
+        ),
         (
             "_setup-terminal-smoke",
             "/tmp/sase-custom-venv",
+            "/tmp/sase-custom-core",
             '-e ".[dev,terminal-smoke]"',
         ),
-        ("_setup-demos", ".venv-demos", "-e ."),
+        ("_setup-demos", ".venv-demos", "/tmp/sase-custom-core", "-e ."),
     ],
 )
 def test_editable_reinstall_forwards_core_override_settings(
-    recipe: str, venv_dir: str, install_extra: str
+    recipe: str, venv_dir: str, core_dir: str, install_extra: str
 ) -> None:
     result = subprocess.run(
         [
@@ -411,7 +426,7 @@ def test_editable_reinstall_forwards_core_override_settings(
     )
     output = result.stdout + result.stderr
     python_bin = f"{venv_dir}/bin/python"
-    forwarded = _forwarded_core_overrides_arg(venv_dir, "/tmp/sase-custom-core")
+    forwarded = _forwarded_core_overrides_arg(venv_dir, core_dir)
     assert (
         f"uv pip install --python {python_bin} --no-sources $({forwarded}) "
         f"{install_extra}"

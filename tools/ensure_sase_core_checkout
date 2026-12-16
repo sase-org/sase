@@ -1,0 +1,443 @@
+#!/usr/bin/env python3
+"""Resolve a sase-core checkout at or past ``sase-core-revision.txt``.
+
+``_setup``, ``_install-venv``, and ``rust-install`` call this before they
+build ``sase_core_rs`` into a dev venv, so a venv never silently gets a
+binding older than the revision CI tests against. The tool prints the chosen
+checkout on stdout (one line) and every note, warning, or error on stderr.
+
+Resolution, in order:
+
+1. Take ``--sase-core-dir`` (the Justfile's ``sase_core_dir``), then
+   ``--open-dir`` (the checkout-local ``sase/repos/linked/sase-core``), then
+   each ``--candidate`` (primary checkouts, ``../sase-core``). Empty and
+   duplicate paths are skipped.
+2. A candidate qualifies when it is a sase-core git checkout whose ``HEAD``
+   contains the pin. A candidate that lacks it is fetched, and a clean,
+   attached checkout strictly behind its upstream is fast-forwarded when the
+   upstream contains the pin.
+3. When no candidate qualifies and ``--open-dir`` is missing or empty,
+   sase-core is cloned there (from ``$SASE_INSTALL_CORE_REMOTE``, else a
+   candidate's ``origin``, else GitHub), reusing a local candidate's objects.
+4. Otherwise exit 1 with every candidate's state and the remedies.
+
+``--strict`` (and a non-empty ``$SASE_CORE_DIR``) checks only
+``--sase-core-dir``: no fallback candidates and no clone. ``--require-cargo``
+also fails when ``cargo`` is not on ``PATH``, since a dev install cannot then
+build the binding at all.
+
+``SASE_ALLOW_STALE_CORE=1`` is the intentional-bisect escape: nothing is
+fetched, fast-forwarded, or cloned. ``--sase-core-dir`` is printed when it has
+a ``Cargo.toml`` (with a warning when it lacks the pin), and otherwise
+nothing is printed, which tells the recipe to use the published
+``sase-core-rs`` wheel.
+
+Stdlib-only: the venv that runs this may not have ``sase`` installed yet.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import uuid
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+
+_TOOLS_DIR = str(Path(__file__).resolve().parent)
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+
+import _sase_install_core as install_core  # noqa: E402
+import _sase_install_env as install_env  # noqa: E402
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+EXIT_OK = 0
+EXIT_NO_FRESH_CORE = 1
+EXIT_USAGE = 2
+_CLONE_TIMEOUT = 600.0
+_MERGE_TIMEOUT = 120.0
+_STALE_HINT = (
+    "Set SASE_ALLOW_STALE_CORE=1 to proceed anyway (intentional bisects only)."
+)
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """Whether one candidate checkout contains the pin, and why not."""
+
+    path: str
+    fresh: bool
+    reason: str
+    note: str | None = None
+
+
+def _emit(label: str, message: str) -> None:
+    print(f"[{label}] {message}", file=sys.stderr)
+
+
+def _same_path(left: str, right: str) -> bool:
+    return Path(left).expanduser().resolve() == Path(right).expanduser().resolve()
+
+
+def _unique(paths: Sequence[str]) -> list[str]:
+    unique: list[str] = []
+    for path in paths:
+        if path and not any(_same_path(path, seen) for seen in unique):
+            unique.append(path)
+    return unique
+
+
+def _is_empty_dir(path: Path) -> bool:
+    return path.is_dir() and not path.is_symlink() and not any(path.iterdir())
+
+
+def _git_ok(
+    repo: str | Path,
+    *args: str,
+    env: Mapping[str, str],
+    timeout: float,
+) -> tuple[bool, str]:
+    """Run one mutating git command; return ``(ok, last stderr line)``."""
+    git = shutil.which("git", path=env.get("PATH"))
+    if git is None:
+        return False, "git is not on PATH"
+    try:
+        completed = subprocess.run(
+            [git, "-C", str(repo), *args],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env={**env, "GIT_TERMINAL_PROMPT": "0"},
+            stdin=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, str(exc)
+    if completed.returncode == 0:
+        return True, ""
+    lines = (completed.stderr.strip() or completed.stdout.strip()).splitlines()
+    return False, lines[-1].strip() if lines else "unknown git error"
+
+
+def _stale_state(git: install_core.CoreGit, pin: str) -> str:
+    """Describe why a checkout that lacks the pin could not be moved to it."""
+    pin_short = pin[:9]
+    head = (git.head or "HEAD")[:9]
+    if git.dirty:
+        return f"HEAD {head} lacks pin {pin_short} and the worktree is dirty"
+    if git.detached:
+        return f"detached HEAD {head} lacks pin {pin_short}"
+    if git.upstream is None:
+        return f"{git.branch} @ {head} lacks pin {pin_short} and has no upstream"
+    if git.diverged:
+        return (
+            f"{git.branch} @ {head} lacks pin {pin_short} and diverged from "
+            f"{git.upstream} (+{git.ahead} -{git.behind})"
+        )
+    if (git.ahead or 0) > 0:
+        return (
+            f"{git.branch} @ {head} lacks pin {pin_short} and is {git.ahead} "
+            f"commit(s) ahead of {git.upstream}"
+        )
+    return f"{git.branch} @ {head} lacks pin {pin_short}, and so does {git.upstream}"
+
+
+def evaluate_candidate(
+    path: str,
+    pin: str,
+    *,
+    env: Mapping[str, str],
+) -> Verdict:
+    """Check one candidate; fetch and fast-forward it when that reaches the pin."""
+    root = Path(path)
+    if not root.is_dir():
+        return Verdict(path, False, "missing")
+    if not (root / "Cargo.toml").is_file():
+        return Verdict(path, False, "not a sase-core checkout (no Cargo.toml)")
+    # The common case is two git calls; the full probe runs only when stale.
+    if install_core.contains_revision(root, pin, "HEAD", env=env):
+        return Verdict(path, True, "contains pin")
+    git = install_core.classify_core_git(root, env=env)
+    if not git.is_repo or git.head is None:
+        return Verdict(
+            path, False, "not a git checkout, so its revision cannot be verified"
+        )
+
+    remote = git.remote or "origin"
+    fetch_error = install_core.fetch_remote(root, remote, env=env)
+    git = install_core.classify_core_git(root, env=env)
+    if install_core.contains_revision(root, pin, "HEAD", env=env):
+        return Verdict(path, True, "contains pin")
+    if (
+        not git.dirty
+        and git.attached
+        and git.upstream is not None
+        and git.strictly_behind
+        and install_core.contains_revision(root, pin, git.upstream, env=env)
+    ):
+        merged, error = _git_ok(
+            root, "merge", "--ff-only", git.upstream, env=env, timeout=_MERGE_TIMEOUT
+        )
+        if merged and install_core.contains_revision(root, pin, "HEAD", env=env):
+            return Verdict(
+                path,
+                True,
+                "contains pin",
+                note=(
+                    f"Fast-forwarded sase-core at {path} to {git.upstream} so it "
+                    f"contains sase-core-revision.txt pin {pin[:9]}."
+                ),
+            )
+        return Verdict(path, False, f"fast-forward to {git.upstream} failed: {error}")
+    reason = _stale_state(git, pin)
+    if fetch_error is not None:
+        reason += f" (fetching {remote} failed: {fetch_error})"
+    return Verdict(path, False, reason)
+
+
+def _origin_url(path: str, *, env: Mapping[str, str]) -> str | None:
+    git = shutil.which("git", path=env.get("PATH"))
+    if git is None or not Path(path).is_dir():
+        return None
+    try:
+        completed = subprocess.run(
+            [git, "-C", path, "remote", "get-url", "origin"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=10.0,
+            env={**env, "GIT_TERMINAL_PROMPT": "0"},
+            stdin=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    url = completed.stdout.strip()
+    return url if completed.returncode == 0 and url else None
+
+
+def _clone_source(
+    candidates: Sequence[str], *, env: Mapping[str, str]
+) -> tuple[str, str | None]:
+    """Return ``(remote URL, local reference repo)`` for a fresh clone."""
+    reference = next(
+        (
+            path
+            for path in candidates
+            if install_core.classify_core_git(path, env=env).is_repo
+        ),
+        None,
+    )
+    override = (env.get(install_env.CORE_REMOTE_ENV_VAR) or "").strip()
+    if override:
+        return override, reference
+    for path in candidates:
+        url = _origin_url(path, env=env)
+        if url:
+            return url, reference
+    return install_core.DEFAULT_CORE_REMOTE, reference
+
+
+def open_checkout(
+    open_dir: str,
+    candidates: Sequence[str],
+    *,
+    env: Mapping[str, str],
+) -> tuple[bool, str]:
+    """Clone sase-core into *open_dir*; return ``(ok, remote or error)``."""
+    # Absolute, because git runs with ``-C`` the destination's parent.
+    dest = Path(open_dir).expanduser().absolute()
+    remote, reference = _clone_source(candidates, env=env)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    staging = dest.parent / f".{dest.name}.clone-tmp-{os.getpid()}-{uuid.uuid4().hex}"
+    argv = ["clone", "--quiet"]
+    if reference is not None:
+        argv += ["--reference-if-able", str(Path(reference).resolve()), "--dissociate"]
+    argv += [remote, str(staging)]
+    try:
+        cloned, error = _git_ok(dest.parent, *argv, env=env, timeout=_CLONE_TIMEOUT)
+        if not cloned:
+            return False, f"git clone {remote} failed: {error}"
+        if _is_empty_dir(dest):
+            dest.rmdir()
+        if os.path.lexists(dest):
+            return False, f"{dest} appeared while cloning; rerun to use it"
+        os.replace(staging, dest)
+    except OSError as exc:
+        return False, f"could not install the clone at {dest}: {exc}"
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
+    return True, remote
+
+
+def _failure_message(pin: str, verdicts: Sequence[Verdict], extra: str | None) -> str:
+    lines = [
+        "ERROR: no sase-core checkout contains sase-core-revision.txt pin "
+        f"{pin[:9]}, so sase_core_rs would be older than the revision CI tests.",
+    ]
+    lines += [f"  {verdict.path}: {verdict.reason}" for verdict in verdicts]
+    if extra:
+        lines.append(f"  {extra}")
+    lines += [
+        "In a SASE workspace run 'sase repo open sase-core'. Otherwise pull or "
+        "switch a checkout above to a commit that contains the pin, or point "
+        "SASE_CORE_DIR at one. Then rerun 'just install-venv'.",
+        _STALE_HINT,
+    ]
+    return "\n".join(lines)
+
+
+def _stale_allowed_path(
+    sase_core_dir: str,
+    pin: str | None,
+    *,
+    label: str,
+    require_cargo: bool,
+    env: Mapping[str, str],
+) -> str:
+    """Return the bisect-escape choice without touching any checkout."""
+    root = Path(sase_core_dir)
+    if not (root / "Cargo.toml").is_file():
+        _emit(
+            label,
+            f"WARNING: no sase-core checkout at {sase_core_dir}; using the "
+            "published sase-core-rs wheel because SASE_ALLOW_STALE_CORE=1.",
+        )
+        return ""
+    if require_cargo and shutil.which("cargo", path=env.get("PATH")) is None:
+        _emit(
+            label,
+            "WARNING: cargo is not on PATH; using the published sase-core-rs "
+            "wheel because SASE_ALLOW_STALE_CORE=1.",
+        )
+        return ""
+    if pin is not None and not install_core.contains_revision(
+        root, pin, "HEAD", env=env
+    ):
+        _emit(
+            label,
+            f"WARNING: sase-core at {sase_core_dir} does not contain "
+            f"sase-core-revision.txt pin {pin[:9]}; proceeding because "
+            "SASE_ALLOW_STALE_CORE=1.",
+        )
+    return sase_core_dir
+
+
+def resolve(
+    *,
+    checkout_root: Path,
+    sase_core_dir: str,
+    open_dir: str | None,
+    candidates: Sequence[str],
+    strict: bool,
+    require_cargo: bool,
+    label: str,
+    env: Mapping[str, str],
+) -> tuple[int, str]:
+    """Return ``(exit code, checkout to print)`` and report on stderr."""
+    try:
+        pin: str | None = install_core.read_pin(checkout_root)
+    except install_core.CorePairingError as exc:
+        if install_core.stale_allowed(env):
+            pin = None
+        else:
+            _emit(label, f"ERROR: {exc}")
+            return EXIT_USAGE, ""
+    if install_core.stale_allowed(env):
+        return EXIT_OK, _stale_allowed_path(
+            sase_core_dir, pin, label=label, require_cargo=require_cargo, env=env
+        )
+    assert pin is not None
+    if require_cargo and shutil.which("cargo", path=env.get("PATH")) is None:
+        _emit(
+            label,
+            "ERROR: cargo is not on PATH, so this venv cannot build sase_core_rs "
+            f"at sase-core-revision.txt pin {pin[:9]}, and the published "
+            "sase-core-rs wheel may be older than it. Install a Rust toolchain "
+            "(https://rustup.rs) and rerun.\n" + _STALE_HINT,
+        )
+        return EXIT_NO_FRESH_CORE, ""
+
+    strict = strict or bool((env.get(install_env.CORE_DIR_ENV_VAR) or "").strip())
+    ordered = _unique(
+        [sase_core_dir] if strict else [sase_core_dir, open_dir or "", *candidates]
+    )
+    verdicts: list[Verdict] = []
+    for path in ordered:
+        verdict = evaluate_candidate(path, pin, env=env)
+        if verdict.note is not None:
+            _emit(label, verdict.note)
+        if verdict.fresh:
+            if verdicts:
+                _emit(
+                    label,
+                    f"Using sase-core at {path}: {verdicts[0].path} does not "
+                    f"contain sase-core-revision.txt pin {pin[:9]} "
+                    f"({verdicts[0].reason}).",
+                )
+            return EXIT_OK, path
+        verdicts.append(verdict)
+
+    extra = None
+    if not strict and open_dir:
+        target = Path(open_dir)
+        if not os.path.lexists(target) or _is_empty_dir(target):
+            existing = [path for path in ordered if Path(path).is_dir()]
+            opened, detail = open_checkout(open_dir, existing, env=env)
+            if opened:
+                verdict = evaluate_candidate(open_dir, pin, env=env)
+                if verdict.fresh:
+                    _emit(
+                        label,
+                        f"Cloned sase-core from {detail} into {open_dir}: no "
+                        "existing checkout contained sase-core-revision.txt pin "
+                        f"{pin[:9]}.",
+                    )
+                    return EXIT_OK, open_dir
+                verdicts = [v for v in verdicts if not _same_path(v.path, open_dir)]
+                verdicts.append(verdict)
+            else:
+                extra = f"opening {open_dir}: {detail}"
+    _emit(label, _failure_message(pin, verdicts, extra))
+    return EXIT_NO_FRESH_CORE, ""
+
+
+def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Print a sase-core checkout at or past sase-core-revision.txt."
+    )
+    parser.add_argument("--checkout-root", type=Path, default=REPO_ROOT)
+    parser.add_argument("--sase-core-dir", required=True)
+    parser.add_argument("--open-dir")
+    parser.add_argument("--candidate", action="append", default=[])
+    parser.add_argument("--strict", action="store_true")
+    parser.add_argument("--require-cargo", action="store_true")
+    parser.add_argument("--label", default="setup")
+    return parser.parse_args(argv)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    namespace = _parse_args(argv)
+    code, path = resolve(
+        checkout_root=namespace.checkout_root,
+        sase_core_dir=namespace.sase_core_dir,
+        open_dir=namespace.open_dir,
+        candidates=namespace.candidate,
+        strict=namespace.strict,
+        require_cargo=namespace.require_cargo,
+        label=namespace.label,
+        env=dict(os.environ),
+    )
+    if path:
+        print(path)
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

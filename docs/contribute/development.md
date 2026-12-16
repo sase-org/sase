@@ -22,9 +22,11 @@ sase --help
 ```
 
 `just install-venv` installs the package in editable mode with development dependencies.
-When a sibling `../sase-core` checkout is present and `cargo` is available, it also
-builds and installs the local `sase_core_rs` extension before resolving Python
-dependencies.
+It first builds and installs the `sase_core_rs` extension, so `cargo` must be on `PATH`.
+The build source is a sase-core checkout that contains `sase-core-revision.txt`, the
+core revision CI tests against. The recipe fast-forwards or clones that checkout when it
+is behind or missing, and otherwise fails rather than installing an older published
+wheel. See [Source / development workflow](rust-backend.md#source-development-workflow).
 
 The verification recipes cache their setup-validation verdicts inside the active virtual
 environment. The cache is fingerprinted from `pyproject.toml`, `uv.lock`, the validator

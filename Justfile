@@ -21,10 +21,14 @@ prettier_bin := "node_modules/.bin/prettier"
 # provide workspace-matched linked checkouts via SASE_LINKED_REPO_SASE_CORE_DIR
 # and primary host checkouts via SASE_LINKED_REPO_SASE_CORE_PRIMARY_DIR. Trust
 # workspace-scoped env paths only when they point under this Justfile checkout;
-# otherwise a shell inherited from another numbered workspace must use the
-# primary checkout or the checkout-relative fallback.
+# otherwise a shell inherited from another numbered workspace (or a sase
+# checkout another project's agent opened) uses this checkout's own
+# sase/repos/linked/sase-core, then the primary checkout, then ../sase-core.
+# This is only the first choice: _setup and _install-venv pass it to
+# tools/ensure_sase_core_checkout, which falls back to the other candidates or
+# clones the checkout-local path when it does not contain
+# sase-core-revision.txt.
 workspace_sase_core_dir := "sase/repos/linked/sase-core"
-fallback_sase_core_dir := if path_exists(workspace_sase_core_dir) == "true" { workspace_sase_core_dir } else { "../sase-core" }
 justfile_directory_abs := clean(justfile_directory())
 linked_sase_core_dir := env_var_or_default("SASE_LINKED_REPO_SASE_CORE_DIR", "")
 linked_sase_core_dir_abs := if linked_sase_core_dir != "" { clean(absolute_path(linked_sase_core_dir)) } else { "" }
@@ -38,7 +42,11 @@ current_legacy_sibling_core_dir := if legacy_sibling_core_dir_abs != "" { if leg
 linked_sase_core_primary_dir := env_var_or_default("SASE_LINKED_REPO_SASE_CORE_PRIMARY_DIR", "")
 sibling_sase_core_primary_dir := env_var_or_default("SASE_SIBLING_REPO_SASE_CORE_PRIMARY_DIR", "")
 legacy_sibling_core_primary_dir := env_var_or_default("SASE_SIBLING_REPO_CORE_PRIMARY_DIR", "")
-sase_core_dir := env_var_or_default("SASE_CORE_DIR", if current_linked_sase_core_dir != "" { current_linked_sase_core_dir } else if current_sibling_sase_core_dir != "" { current_sibling_sase_core_dir } else if current_legacy_sibling_core_dir != "" { current_legacy_sibling_core_dir } else if linked_sase_core_primary_dir != "" { linked_sase_core_primary_dir } else if sibling_sase_core_primary_dir != "" { sibling_sase_core_primary_dir } else if legacy_sibling_core_primary_dir != "" { legacy_sibling_core_primary_dir } else { fallback_sase_core_dir })
+sase_core_dir := env_var_or_default("SASE_CORE_DIR", if current_linked_sase_core_dir != "" { current_linked_sase_core_dir } else if current_sibling_sase_core_dir != "" { current_sibling_sase_core_dir } else if current_legacy_sibling_core_dir != "" { current_legacy_sibling_core_dir } else if path_exists(workspace_sase_core_dir) == "true" { workspace_sase_core_dir } else if linked_sase_core_primary_dir != "" { linked_sase_core_primary_dir } else if sibling_sase_core_primary_dir != "" { sibling_sase_core_primary_dir } else if legacy_sibling_core_primary_dir != "" { legacy_sibling_core_primary_dir } else { "../sase-core" })
+# Fallbacks for tools/ensure_sase_core_checkout, in sase_core_dir's order, and
+# the checkout-local path it clones sase-core into when no candidate contains
+# sase-core-revision.txt.
+sase_core_fallback_args := '--open-dir "' + workspace_sase_core_dir + '" --candidate "' + linked_sase_core_primary_dir + '" --candidate "' + sibling_sase_core_primary_dir + '" --candidate "' + legacy_sibling_core_primary_dir + '" --candidate "../sase-core"'
 
 # Prefer the workspace-matched sase-github checkout for demo recordings. The
 # PyPI package remains the fallback for source trees without a linked checkout.
@@ -92,25 +100,30 @@ _setup-format-tools: _format-venv
 
 # Print the `--overrides <file>` argument that lifts the published
 # sase-core-rs exact pin for dev installs. Prints nothing when no
-# buildable sase-core checkout or explicit SASE_CORE_WHEEL exists, keeping the
-# pyproject constraint authoritative for normal published-wheel resolution.
+# buildable sase-core checkout, locally built extension (its rust-install
+# source stamp), or explicit SASE_CORE_WHEEL exists, keeping the pyproject
+# constraint authoritative for normal published-wheel resolution; the stamp
+# keeps an editable reinstall from downgrading a local build to the wheel.
 # Nested `just` re-evaluates variables from a fresh process, so every
 # command-substitution of this recipe must forward `--set venv_dir` and
 # `--set sase_core_dir` (bob-cli-di).
 _core-overrides-arg:
-    @if [ -n "${SASE_CORE_WHEEL:-}" ] || { [ -f "{{ sase_core_dir }}/Cargo.toml" ] && command -v cargo > /dev/null 2>&1; }; then \
+    @if [ -n "${SASE_CORE_WHEEL:-}" ] || [ -f "{{ venv_dir }}/.sase-core-rs-source.json" ] || { [ -f "{{ sase_core_dir }}/Cargo.toml" ] && command -v cargo > /dev/null 2>&1; }; then \
         printf "sase-core-rs\n" > "{{ core_overrides_file }}"; \
         printf -- "--overrides {{ core_overrides_file }}"; \
     fi
 
 # Bootstrap .venv and install editable dev dependencies. Build the local
-# Rust extension first when a source checkout and Rust toolchain are
-# available, because `sase[dev]` depends on the `sase-core-rs` distribution.
+# Rust extension first, because `sase[dev]` depends on the `sase-core-rs`
+# distribution. tools/ensure_sase_core_checkout picks (refreshing or cloning
+# as needed) a sase-core checkout at or past sase-core-revision.txt, or fails
+# loudly; it never lets the published wheel stand in for a newer CI pin.
 # validate_test_environment caches and dispatches validate_sase_core_rs_version,
 # validate_sase_core_rs, validate_dependency_group, and validate_editable_metadata.
 _setup: _venv
     @validation_status=0; \
     check_core=""; \
+    core_dir="{{ sase_core_dir }}"; \
     if [ -n "${SASE_CORE_WHEEL:-}" ]; then \
         if [ ! -f "$SASE_CORE_WHEEL" ]; then \
             printf "error: SASE_CORE_WHEEL does not name a wheel file: %s\n" "$SASE_CORE_WHEEL" >&2; \
@@ -118,43 +131,46 @@ _setup: _venv
         fi; \
         printf "[setup] Installing prebuilt sase_core_rs wheel from %s.\n" "$SASE_CORE_WHEEL"; \
         uv pip install --python {{ venv_bin }}/python "$SASE_CORE_WHEEL"; \
-    elif [ -d "{{ sase_core_dir }}" ] && [ ! -f "{{ sase_core_dir }}/Cargo.toml" ]; then \
-        printf "[setup] sase-core checkout at {{ sase_core_dir }} has no Cargo.toml; treating as absent and using the published sase-core-rs wheel.\n"; \
-    elif [ -f "{{ sase_core_dir }}/Cargo.toml" ] && command -v cargo > /dev/null 2>&1; then \
-        just --set venv_dir "{{ venv_dir }}" --set sase_core_dir "{{ sase_core_dir }}" _refresh-sase-core-checkout; \
-        check_core="--check-core"; \
+    else \
+        if [ -f "{{ sase_core_dir }}/Cargo.toml" ] && command -v cargo > /dev/null 2>&1; then \
+            just --set venv_dir "{{ venv_dir }}" --set sase_core_dir "{{ sase_core_dir }}" _refresh-sase-core-checkout; \
+        fi; \
+        core_dir="$({{ venv_bin }}/python tools/ensure_sase_core_checkout --label setup --sase-core-dir "{{ sase_core_dir }}" {{ sase_core_fallback_args }})" || exit $?; \
+        if [ -n "$core_dir" ] && { command -v cargo > /dev/null 2>&1 || [ "${SASE_ALLOW_STALE_CORE:-}" != "1" ]; }; then \
+            check_core="--check-core"; \
+        fi; \
     fi; \
     {{ venv_bin }}/python tools/validate_test_environment \
         --venv-dir "{{ venv_dir_abs }}" \
         --pyproject pyproject.toml \
         --uv-lock uv.lock \
-        --sase-core-dir "{{ sase_core_dir }}" \
+        --sase-core-dir "${core_dir:-{{ sase_core_dir }}}" \
         $check_core --check-editable --group dev || validation_status=$?; \
     if [ "$validation_status" -ge 64 ]; then \
         exit "$validation_status"; \
     fi; \
     if [ $((validation_status & 16)) -ne 0 ]; then \
         if [ "${SASE_ALLOW_STALE_CORE:-}" = "1" ]; then \
-            printf "[setup] WARNING: the sase-core checkout at {{ sase_core_dir }} is behind the sase-core-rs pin in pyproject.toml; proceeding because SASE_ALLOW_STALE_CORE=1.\n"; \
+            printf "[setup] WARNING: the sase-core checkout at %s is behind the sase-core-rs pin in pyproject.toml; proceeding because SASE_ALLOW_STALE_CORE=1.\n" "$core_dir"; \
         else \
             printf "[setup] ERROR: the sase-core checkout is behind the sase-core-rs pin in\npyproject.toml; the extension built from it will not satisfy sase's tests.\nIn a SASE workspace run 'sase repo open sase-core'; otherwise update the checkout\ndirectly. Then rerun 'just install-venv'.\nSet SASE_ALLOW_STALE_CORE=1 to proceed anyway (intentional bisects only).\n" >&2; \
             exit "$validation_status"; \
         fi; \
     fi; \
     if [ $((validation_status & 1)) -ne 0 ]; then \
-        printf "[setup] Note: the sase-core checkout is ahead of the published sase-core-rs pin in pyproject.toml; dev installs build from {{ sase_core_dir }} regardless. This is normal — the release-branch reconciler ratchets the published pin at release time, so no action is needed here.\n"; \
+        printf "[setup] Note: the sase-core checkout is ahead of the published sase-core-rs pin in pyproject.toml; dev installs build from %s regardless. This is normal — the release-branch reconciler ratchets the published pin at release time, so no action is needed here.\n" "$core_dir"; \
     fi; \
     if [ $((validation_status & 34)) -ne 0 ]; then \
         if [ $((validation_status & 32)) -ne 0 ]; then \
             printf "[setup] Rebuilding sase_core_rs: linked sase-core source changed since the extension was built.\n"; \
         else \
-            printf "[setup] Rebuilding stale or missing sase_core_rs from {{ sase_core_dir }} before Python dependency resolution.\n"; \
+            printf "[setup] Rebuilding stale or missing sase_core_rs from %s before Python dependency resolution.\n" "$core_dir"; \
         fi; \
-        just --set venv_dir "{{ venv_dir }}" --set sase_core_dir "{{ sase_core_dir }}" rust-install "{{ venv_dir_abs }}"; \
-        {{ venv_bin }}/python tools/validate_sase_core_rs --sase-core-dir "{{ sase_core_dir }}" || exit $?; \
+        just --set venv_dir "{{ venv_dir }}" --set sase_core_dir "$core_dir" rust-install "{{ venv_dir_abs }}" || exit $?; \
+        {{ venv_bin }}/python tools/validate_sase_core_rs --sase-core-dir "$core_dir" || exit $?; \
     fi; \
     if [ $((validation_status & 12)) -ne 0 ]; then \
-        uv pip install --python {{ venv_bin }}/python --no-sources $(just --set venv_dir "{{ venv_dir }}" --set sase_core_dir "{{ sase_core_dir }}" _core-overrides-arg) --reinstall-package mypy -e ".[dev]"; \
+        uv pip install --python {{ venv_bin }}/python --no-sources $(just --set venv_dir "{{ venv_dir }}" --set sase_core_dir "$core_dir" _core-overrides-arg) --reinstall-package mypy -e ".[dev]"; \
     fi
     @just --set venv_dir "{{ venv_dir }}" _setup-required-plugins
 
@@ -194,26 +210,31 @@ _header NAME:
 #   just install-dev   your `sase` command ← this checkout + its paired sase-core
 #   just install-venv  this checkout's .venv ← tests, lint, benchmarks (never your `sase`)
 
-# Set up this checkout's .venv. If a local sase-core checkout is present and
-# a Rust toolchain is on PATH, build and install `sase_core_rs` from source
-# first so the pyproject dependency on `sase-core-rs` is satisfied before
-# editable resolution. Released `sase` wheels resolve the same dependency
-# from the published `sase-core-rs` distribution instead.
+# Set up this checkout's .venv. Build and install `sase_core_rs` from a
+# sase-core checkout at or past sase-core-revision.txt first, so the pyproject
+# dependency on `sase-core-rs` is satisfied before editable resolution.
+# tools/ensure_sase_core_checkout prefers the linked or sibling checkout,
+# fast-forwards or clones one when it is behind or missing, and otherwise
+# fails loudly (as it does without cargo); it never lets the published wheel
+# stand in for a newer CI pin. Released `sase` wheels resolve the same
+# dependency from the published `sase-core-rs` distribution instead.
 _install-venv EXTRAS: _venv
-    @if [ -n "${SASE_CORE_WHEEL:-}" ]; then \
+    @core_dir="{{ sase_core_dir }}"; \
+    if [ -n "${SASE_CORE_WHEEL:-}" ]; then \
         if [ ! -f "$SASE_CORE_WHEEL" ]; then \
             printf "error: SASE_CORE_WHEEL does not name a wheel file: %s\n" "$SASE_CORE_WHEEL" >&2; \
             exit 2; \
         fi; \
         printf "[install-venv] Installing prebuilt sase_core_rs wheel from %s.\n" "$SASE_CORE_WHEEL"; \
         uv pip install --python {{ venv_bin }}/python "$SASE_CORE_WHEEL"; \
-    elif [ -d "{{ sase_core_dir }}" ] && [ ! -f "{{ sase_core_dir }}/Cargo.toml" ]; then \
-        printf "[install-venv] sase-core checkout at {{ sase_core_dir }} has no Cargo.toml; treating as absent and using the published sase-core-rs wheel.\n"; \
-    elif [ -f "{{ sase_core_dir }}/Cargo.toml" ] && command -v cargo > /dev/null 2>&1; then \
-        printf "[install-venv] Installing local sase_core_rs from {{ sase_core_dir }} for local dev.\n"; \
-        just --set venv_dir "{{ venv_dir }}" --set sase_core_dir "{{ sase_core_dir }}" rust-install "{{ venv_dir_abs }}"; \
-    fi
-    uv pip install --python {{ venv_bin }}/python --no-sources $(just --set venv_dir "{{ venv_dir }}" --set sase_core_dir "{{ sase_core_dir }}" _core-overrides-arg) -e ".[{{ EXTRAS }}]"
+    else \
+        core_dir="$({{ venv_bin }}/python tools/ensure_sase_core_checkout --label install-venv --require-cargo --sase-core-dir "{{ sase_core_dir }}" {{ sase_core_fallback_args }})" || exit $?; \
+        if [ -n "$core_dir" ]; then \
+            printf "[install-venv] Installing local sase_core_rs from %s for local dev.\n" "$core_dir"; \
+            just --set venv_dir "{{ venv_dir }}" --set sase_core_dir "$core_dir" rust-install "{{ venv_dir_abs }}" || exit $?; \
+        fi; \
+    fi; \
+    uv pip install --python {{ venv_bin }}/python --no-sources $(just --set venv_dir "{{ venv_dir }}" --set sase_core_dir "$core_dir" _core-overrides-arg) -e ".[{{ EXTRAS }}]"
     @just --set venv_dir "{{ venv_dir }}" _setup-required-plugins
 
 [group('install')]
@@ -1300,6 +1321,9 @@ rust-install VENV=venv_dir_abs: _venv
     @if [ "${SASE_ALLOW_STALE_CORE:-}" != "1" ]; then \
         just --set venv_dir "{{ venv_dir }}" --set sase_core_dir "{{ sase_core_dir }}" _refresh-sase-core-checkout; \
     fi
+    # Refuse a checkout whose HEAD lacks sase-core-revision.txt (the CI pin);
+    # the published-pin check below guards a different, older floor.
+    @"{{ VENV }}/bin/python" "{{ justfile_directory() }}/tools/ensure_sase_core_checkout" --label rust-install --strict --sase-core-dir "{{ sase_core_dir }}" > /dev/null
     @status=0; \
     "{{ VENV }}/bin/python" tools/validate_sase_core_rs_version --sase-core-dir "{{ sase_core_dir }}" --pyproject pyproject.toml || status=$?; \
     if [ "$status" -eq 3 ]; then \
