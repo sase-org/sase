@@ -2,12 +2,25 @@
 
 import json
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
+import pytest
+
 from sase.axe.chop_script_context import ChopScriptContext, write_chop_context
+from sase.bead.model import IssueType
+from sase.bead.project import BeadProject
 from sase.scripts.sase_chop_wait_checks import main as wait_checks_main
 
 from tests._agent_names_fixtures import make_agent
+from tests.test_bead._epic_rearm_helpers import (
+    PROJECT,
+    land_name,
+    pin_boot,
+    route_store,
+    write_slot,
+)
+from tests.test_bead.resolution_test_helpers import isolate_bead_store_resolution
 
 
 def write_context(tmp_path: Path) -> Path:
@@ -145,3 +158,65 @@ def run_wait_checks(tmp_path: Path, monkeypatch) -> None:
         ["sase_chop_wait_checks", "--context", str(context_path)],
     )
     wait_checks_main()
+
+
+@dataclass(frozen=True)
+class RearmEpic:
+    """An open epic with one open phase in a routed bead store.
+
+    ``home`` is the patched home whose ``.sase/projects/<project>`` holds the
+    epic's agent artifact dirs; ``repo`` holds the bead store.
+    """
+
+    home: Path
+    repo: Path
+    project: str
+    epic_id: str
+    phase_id: str
+
+    @property
+    def land_name(self) -> str:
+        return land_name(self.epic_id)
+
+
+def seed_rearm_epic(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> RearmEpic:
+    """Seed an open epic with one open phase; pin the current boot.
+
+    Home, the bead store, and the current boot ID (``boot-now``) are routed
+    for both ``wait_checks`` and the ``epic_rearm`` fact collection.
+    """
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    with BeadProject.init(repo):
+        pass
+    isolate_bead_store_resolution(monkeypatch, repo)
+    pin_boot(monkeypatch)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    route_store(monkeypatch, repo)
+    with BeadProject(repo) as project:
+        epic = project.create("Rearm epic", IssueType.PLAN)
+        phase = project.create("P1", IssueType.PHASE, parent_id=epic.id)
+    return RearmEpic(
+        home=tmp_path,
+        repo=repo,
+        project=PROJECT,
+        epic_id=epic.id,
+        phase_id=phase.id,
+    )
+
+
+def make_reboot_killed_epic_waiters(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[RearmEpic, Path, Path]:
+    """Seed an epic whose phase and land waiters died with a previous boot.
+
+    Each waiter holds a pending ``waiting.json`` and a ``process_identity``
+    from the foreign boot ``boot-old``. Returns the epic and the phase and
+    land artifact dirs.
+    """
+    epic = seed_rearm_epic(tmp_path, monkeypatch)
+    phase_dir = write_slot(
+        epic.home, epic.phase_id, epic_id=epic.epic_id, phase_bead_id=epic.phase_id
+    )
+    land_dir = write_slot(epic.home, epic.land_name, epic_id=epic.epic_id)
+    return epic, phase_dir, land_dir

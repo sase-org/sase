@@ -24,7 +24,16 @@ from sase.scripts._chop_bead_claim_scan import BEAD_CLAIM_RECONCILED_MARKER
 from sase.scripts._chop_incremental_index import chop_scan_full_walk
 from tests._agent_names_fixtures import DEAD_PID, make_agent
 from tests._axe_chop_bead_claim_checks_helpers import make_runtime
-from tests._axe_chop_wait_checks_helpers import make_waiting_agent, run_wait_checks
+from tests._axe_chop_wait_checks_helpers import (
+    make_reboot_killed_epic_waiters,
+    make_waiting_agent,
+    run_wait_checks,
+)
+from tests._epic_rearm_job_helpers import (
+    install_launches,
+    rearm_notices,
+    run_pass,
+)
 
 FULL_WALK_ENV = "SASE_CHOP_SCAN_FULL_WALK"
 
@@ -251,6 +260,41 @@ def test_wait_checks_pid_reuse_counts_as_dead(
     assert not (waiter / "ready.json").exists()
     assert "dead_waiting=1" in out
     assert "reason=no_live_waiters" in out
+
+
+def test_reboot_killed_epic_waiters_are_counted_then_rearmed_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    epic, phase_dir, land_dir = make_reboot_killed_epic_waiters(tmp_path, monkeypatch)
+
+    run_wait_checks(tmp_path, monkeypatch)
+    out = capsys.readouterr().out
+
+    # wait_checks only counts the reboot-killed waiters: no release, no notice.
+    assert "dead_waiting=2" in out
+    assert not (phase_dir / "ready.json").exists()
+    assert not (land_dir / "ready.json").exists()
+    assert load_notifications() == []
+
+    launches = install_launches(monkeypatch)
+    state_dir = tmp_path / "state"
+    armed = run_pass(state_dir)
+    assert armed.reason == "cutoff_armed"
+    assert launches.calls == []
+
+    rearmed = run_pass(state_dir)
+    assert launches.calls == [(epic.project, epic.epic_id, "boot-now")]
+    assert rearmed.counters["submitted"] == 1
+    assert rearmed.counters["dead_previous_boot"] == 2
+    (notice,) = rearm_notices()
+    assert f"{epic.phase_id}, {epic.land_name}" in " ".join(notice.notes)
+
+    repeat = run_pass(state_dir)
+    assert len(launches.calls) == 1
+    assert repeat.counters["submitted"] == 0
+    assert len(rearm_notices()) == 1
 
 
 def test_wait_checks_live_pid_waiter_still_resolves(

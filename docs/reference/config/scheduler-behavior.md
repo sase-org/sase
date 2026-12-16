@@ -211,8 +211,9 @@ axe:
             Resolve agent wait dependencies and write ready.json when satisfied
 
             Walks waiting markers across projects, resolves only live waiters (provably dead runners are skipped and
-            counted in the dead-waiter backlog counter), and resolves named-agent, artifact, and closed-bead
-            dependencies from filesystem agent metadata and canonical bead state. It writes ready.json only after
+            counted in the dead-waiter backlog counter; epic_rearm relaunches epic waiters a reboot killed), and
+            resolves named-agent, artifact, and closed-bead dependencies from filesystem agent metadata and
+            canonical bead state. It writes ready.json only after
             every dependency is satisfied; invalid or already-ready markers are skipped without blocking other agents.
     sidecar_sync:
       description: |-

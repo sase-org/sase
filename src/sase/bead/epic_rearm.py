@@ -278,7 +278,7 @@ def _epic_statuses(project: str, epic_ids: list[str]) -> dict[str, str]:
     }
 
 
-def collect_epic_rearm_facts(
+def _collect_epic_rearm_facts(
     project: str,
     epic_ids: Iterable[str],
     *,
@@ -356,7 +356,7 @@ def evaluate_rearm(
     lacks the reducer or returns a malformed report.
     """
     return evaluate_epic_rearm(
-        collect_epic_rearm_facts(
+        _collect_epic_rearm_facts(
             project,
             epic_ids,
             current_boot_id=current_boot_id,
@@ -419,7 +419,6 @@ __all__ = [
     "SLOT_ROLE_OTHER",
     "SLOT_ROLE_PHASE",
     "check_rearm_guard",
-    "collect_epic_rearm_facts",
     "epic_slot_identity",
     "evaluate_rearm",
 ]

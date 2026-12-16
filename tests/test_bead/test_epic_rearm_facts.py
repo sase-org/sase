@@ -15,7 +15,7 @@ from sase.bead.epic_rearm import (
     SLOT_ROLE_LAND,
     SLOT_ROLE_OTHER,
     SLOT_ROLE_PHASE,
-    collect_epic_rearm_facts,
+    _collect_epic_rearm_facts,
     epic_slot_identity,
     evaluate_rearm,
 )
@@ -65,7 +65,7 @@ def _facts(epic_id: str, **kwargs: Any) -> dict[str, Any]:
         "include_zombie": False,
     }
     options.update(kwargs)
-    payload = collect_epic_rearm_facts(PROJECT, [epic_id], **options)
+    payload = _collect_epic_rearm_facts(PROJECT, [epic_id], **options)
     (epic_facts,) = payload["epics"]
     return epic_facts
 
@@ -293,7 +293,7 @@ def test_unreadable_agent_index_fails_closed(
 
     with BeadProject(epic["project_dir"]) as project:
         second = project.create("Second epic", IssueType.PLAN)
-    payload = collect_epic_rearm_facts(
+    payload = _collect_epic_rearm_facts(
         PROJECT,
         [epic_id, second.id],
         current_boot_id=BOOT_NOW,
@@ -320,7 +320,7 @@ def test_closed_and_missing_epics_skip_slot_collection(
         project.close(epic["phase_ids"])
         project.close([epic_id])
 
-    payload = collect_epic_rearm_facts(
+    payload = _collect_epic_rearm_facts(
         PROJECT,
         [epic_id, "nope-404"],
         current_boot_id=BOOT_NOW,
@@ -360,7 +360,7 @@ def test_zombie_state_is_read_once_and_defers(
 
     monkeypatch.setattr("sase.bead.zombie.load_zombie_report", load)
 
-    payload = collect_epic_rearm_facts(
+    payload = _collect_epic_rearm_facts(
         PROJECT,
         [epic_id, epic_id, "nope-404"],
         current_boot_id=BOOT_NOW,

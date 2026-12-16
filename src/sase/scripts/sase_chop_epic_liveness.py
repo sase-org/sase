@@ -5,19 +5,10 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sase.bead.background_store import (
-    schedule_beads_sidecar_convergence,
-    writable_bead_store_for_machine,
-)
 from sase.bead.cross_project import BeadStoreSnapshot, enabled_project_store_snapshots
-from sase.bead.recovery import (
-    RecoveryPublicationResult,
-    publish_recovery_activation_in_store,
-)
 from sase.bead.recovery_submit import (
     OUTCOME_ABORTED,
     OUTCOME_CONSUMED,
@@ -34,12 +25,7 @@ from sase.bead._stranded_facts_members import epoch
 from sase.bead.zombie import ZombieReport, load_zombie_report
 from sase.chops.builtin import BuiltinChopRuntime, builtin_chop, run_builtin_chop
 from sase.chops.sdk import ChopResultBuilder
-from sase.core.recovery_facade import (
-    RECOVERY_STATE_ABSENT,
-    RecoveryClaimInspect,
-    RecoveryStoreInspect,
-    inspect_recovery_store,
-)
+from sase.core.recovery_facade import RecoveryClaimInspect, RecoveryStoreInspect
 from sase.notification_gates.durability import file_lock
 from sase.procs.models import Proc
 from sase.procs.store import get_proc
@@ -51,6 +37,7 @@ from sase.scripts._epic_liveness_state import (
     rotate_to,
     write_cursor,
 )
+from sase.scripts._epic_recovery_activation import project_activation
 
 CHOP_NAME = "epic_liveness"
 _PASS_WORK_BUDGET_SECONDS = 30.0
@@ -87,74 +74,6 @@ class _RecoveryCounts:
             "submitted": self.submitted,
             "failed": self.failed,
         }
-
-
-def _activation_request(project: str, now: float) -> dict[str, str]:
-    armed_at = datetime.fromtimestamp(now, tz=UTC).isoformat(timespec="seconds")
-    return {"project_id": project, "armed_at": armed_at}
-
-
-def _arm_project(project: str, *, now: float) -> RecoveryPublicationResult:
-    """Publish a create-if-absent cutoff through the machine-owned store."""
-
-    with writable_bead_store_for_machine(
-        project,
-        workflow="epic_recovery_activation",
-        holder="epic-recovery",
-        prefer_existing_claim=True,
-    ) as store:
-        result = publish_recovery_activation_in_store(
-            store.beads_dir,
-            _activation_request(project, now),
-            operation_context=store.context,
-        )
-        if result.published or result.local_winner:
-            schedule_beads_sidecar_convergence(project)
-        return result
-
-
-def _activation_and_claims(
-    snapshot: BeadStoreSnapshot,
-    *,
-    now: float,
-) -> tuple[RecoveryStoreInspect | None, bool, str | None]:
-    """Read an activation or arm it without scanning or launching this tick."""
-
-    project = snapshot.origin.project_key
-    beads_dir = snapshot.origin.beads_dir
-    if beads_dir is None:
-        return None, False, snapshot.unavailable_reason or "bead store is unavailable"
-    try:
-        inspected = inspect_recovery_store(str(beads_dir), project)
-    except Exception as exc:  # noqa: BLE001 - isolate one damaged project.
-        return None, False, f"recovery store inspection failed: {exc}"
-
-    activation_state = inspected.activation
-    if activation_state.state == RECOVERY_STATE_ABSENT:
-        if inspected.claims:
-            return (
-                None,
-                False,
-                "activation is absent while recovery claims exist; refusing to re-arm",
-            )
-        try:
-            published = _arm_project(project, now=now)
-        except Exception as exc:  # noqa: BLE001 - later projects still run.
-            return None, False, f"recovery activation publication failed: {exc}"
-        if not published.launch_permit or published.activation is None:
-            detail = published.diagnostic or published.reason
-            return None, False, f"recovery activation was not confirmed: {detail}"
-        return None, True, None
-
-    activation = activation_state.activation
-    if not activation_state.recovery_enabled or activation is None:
-        detail = activation_state.diagnostic or activation_state.state
-        return None, False, f"recovery is disabled: {detail}"
-    if activation.project_id != project:
-        return None, False, "recovery activation project identity does not match store"
-    if epoch(activation.armed_at) is None:
-        return None, False, "recovery activation cutoff has an invalid timestamp"
-    return inspected, False, None
 
 
 def _count_report_rows(report: ZombieReport, counts: _RecoveryCounts) -> None:
@@ -374,7 +293,12 @@ def _run_locked(runtime: BuiltinChopRuntime) -> ChopResultBuilder:
                 f"{project}: {snapshot.unavailable_reason or 'bead store is not materialized'}"
             )
             continue
-        inspected, armed, error = _activation_and_claims(snapshot, now=now)
+        inspected, armed, error = project_activation(
+            project,
+            snapshot.origin.beads_dir,
+            now=now,
+            unavailable_reason=snapshot.unavailable_reason,
+        )
         if armed:
             newly_armed = True
             counts.armed += 1

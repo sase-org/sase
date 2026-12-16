@@ -429,6 +429,7 @@ def test_waits_lane_holds_bead_claim_checks_and_epic_recovery_jobs() -> None:
         "bead_claim_checks",
         "epic_launch_flush",
         "epic_liveness",
+        "epic_rearm",
         "escalation_chop",
     ]
     epic_launch_flush = _default_chop("waits", "epic_launch_flush")
@@ -439,6 +440,12 @@ def test_waits_lane_holds_bead_claim_checks_and_epic_recovery_jobs() -> None:
     assert epic_liveness.trigger == {"provider": "always"}
     assert epic_liveness.run_every == 60
     assert epic_liveness.timeout == 40
+    epic_rearm = _default_chop("waits", "epic_rearm")
+    assert epic_rearm.script == "sase_job_epic_rearm"
+    assert epic_rearm.trigger == {"provider": "always"}
+    assert epic_rearm.run_every == 60
+    assert epic_rearm.timeout == 40
+    assert epic_rearm.enabled is not False
 
 
 def test_agent_auto_restart_job_watches_doorbell_and_lock() -> None:

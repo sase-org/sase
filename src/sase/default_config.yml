@@ -1532,6 +1532,18 @@ axe:
             known epic zombies closed after the cutoff and settled for 120 seconds. Each 30-second pass submits at
             most one durable launch proc globally, persists fair project and candidate cursors, and reports
             historical, owned, unknown, grace, consumed, deferred, submitted, and failed candidates.
+        - name: epic_rearm
+          script: sase_job_epic_rearm
+          run_every: "60s"
+          timeout: "40s"
+          description: |-
+            Relaunch epic waiters a reboot killed through durable bead-work submissions
+
+            Arms a cutoff on its first pass without launching, then groups pending phase and land waiters that died
+            with a previous boot by epic and lets the core re-arm reducer decide. Each eligible epic gets at most one
+            guarded `sase bead work <epic> --yes-to-all` proc per boot (three per 30-second pass) under its original
+            agent names; live owners, failures, and re-arms each post one notice. Closed, zombie, stopped, killed, and
+            pre-cutoff waiters are skipped; `sase axe job run epic_rearm -n` reports the counts without writing.
         - name: escalation_chop
           script: sase_job_escalation_chop
           run_every: "60s"
@@ -1579,7 +1591,8 @@ axe:
 
             Finds waiting markers through the artifact index (walking every project's ace-run dirs at least every
             120 s), resolves only live waiters (provably dead runners are skipped and counted in the dead-waiter
-            backlog counter), and resolves named-agent and closed-bead waits from a scoped
+            backlog counter; epic_rearm relaunches epic waiters a reboot killed), and resolves named-agent and
+            closed-bead waits from a scoped
             filesystem metadata view (identity keys of the live waiters plus each waiter's own row). Unscopable shapes
             (@tribe names, hoods, fork sources, identity deps, armed epic follows) still use the full artifact view.
             It writes ready.json only after every dependency is satisfied; invalid or already-ready markers are skipped

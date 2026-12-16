@@ -29,6 +29,7 @@ from sase.core.recovery_facade import (
 )
 from sase.core.zombie_facade import ZombieVerdict
 from sase.procs.models import Proc
+from sase.scripts import _epic_recovery_activation as activation_helper
 from sase.scripts import sase_chop_epic_liveness as job
 from tests._epic_liveness_helpers import (
     make_inspection,
@@ -101,9 +102,13 @@ def _run_pass(
         "enabled_project_store_snapshots",
         lambda: [make_snapshot(PROJECT, tmp_path / PROJECT)],
     )
-    monkeypatch.setattr(job, "inspect_recovery_store", lambda *_args: inspected)
     monkeypatch.setattr(
-        job, "_arm_project", lambda *_a, **_k: pytest.fail("already armed")
+        activation_helper, "inspect_recovery_store", lambda *_args: inspected
+    )
+    monkeypatch.setattr(
+        activation_helper,
+        "_arm_project",
+        lambda *_a, **_k: pytest.fail("already armed"),
     )
     monkeypatch.setattr(
         job,

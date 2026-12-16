@@ -18,6 +18,7 @@ from sase.bead.recovery_submit import (
 from sase.bead.zombie import ZombieReport
 from sase.chops.sdk import ChopResultBuilder
 from sase.core.recovery_facade import RecoveryActivation, RecoveryStoreInspect
+from sase.scripts import _epic_recovery_activation as activation_helper
 from sase.scripts import sase_chop_epic_liveness as job
 from tests._epic_liveness_helpers import (
     make_inspection,
@@ -43,7 +44,7 @@ def test_activation_pass_is_report_only_even_when_another_project_is_armed(
 
     monkeypatch.setattr(job, "enabled_project_store_snapshots", lambda: snapshots)
     monkeypatch.setattr(
-        job,
+        activation_helper,
         "inspect_recovery_store",
         lambda _path, project: make_inspection(project, states[project]),
     )
@@ -62,7 +63,7 @@ def test_activation_pass_is_report_only_even_when_another_project_is_armed(
             local_winner=True,
         )
 
-    monkeypatch.setattr(job, "_arm_project", arm)
+    monkeypatch.setattr(activation_helper, "_arm_project", arm)
     monkeypatch.setattr(
         job,
         "load_zombie_report",
@@ -103,7 +104,7 @@ def test_fake_clock_arms_waits_through_grace_and_replays_after_restart(
     def inspect(_path: str, project_id: str) -> RecoveryStoreInspect:
         return make_inspection(project_id, current["activation"])
 
-    monkeypatch.setattr(job, "inspect_recovery_store", inspect)
+    monkeypatch.setattr(activation_helper, "inspect_recovery_store", inspect)
 
     def arm(project_id: str, *, now: float):
         activation = RecoveryActivation(
@@ -119,7 +120,7 @@ def test_fake_clock_arms_waits_through_grace_and_replays_after_restart(
             local_winner=True,
         )
 
-    monkeypatch.setattr(job, "_arm_project", arm)
+    monkeypatch.setattr(activation_helper, "_arm_project", arm)
     monkeypatch.setattr(
         job,
         "load_zombie_report",
@@ -166,7 +167,7 @@ def test_owner_terminal_evidence_restarts_the_settlement_grace(
     submitted: list[str] = []
     monkeypatch.setattr(job, "enabled_project_store_snapshots", lambda: snapshots)
     monkeypatch.setattr(
-        job,
+        activation_helper,
         "inspect_recovery_store",
         lambda _path, key: make_inspection(key, activation),
     )
@@ -202,9 +203,11 @@ def test_activation_is_not_rearmed_when_claims_exist_without_a_cutoff(
     armed: list[str] = []
     inspected = make_inspection("demo", None, claims=(object(),))
     monkeypatch.setattr(job, "enabled_project_store_snapshots", lambda: [snapshot])
-    monkeypatch.setattr(job, "inspect_recovery_store", lambda *_args: inspected)
     monkeypatch.setattr(
-        job,
+        activation_helper, "inspect_recovery_store", lambda *_args: inspected
+    )
+    monkeypatch.setattr(
+        activation_helper,
         "_arm_project",
         lambda project, **_kwargs: (
             armed.append(project)
@@ -234,7 +237,7 @@ def test_project_and_candidate_cursors_survive_budget_cutoff_and_restart(
     reported: list[str] = []
     monkeypatch.setattr(job, "enabled_project_store_snapshots", lambda: snapshots)
     monkeypatch.setattr(
-        job,
+        activation_helper,
         "inspect_recovery_store",
         lambda _path, project: make_inspection(project, activation[project]),
     )
@@ -270,7 +273,7 @@ def test_candidate_cursor_advances_to_the_next_epic_after_restart(
     submitted: list[str] = []
     monkeypatch.setattr(job, "enabled_project_store_snapshots", lambda: [snapshot])
     monkeypatch.setattr(
-        job,
+        activation_helper,
         "inspect_recovery_store",
         lambda _path, key: make_inspection(key, activation),
     )
@@ -315,7 +318,7 @@ def test_one_new_submission_per_pass_and_projects_rotate_fairly(
     submissions: list[str] = []
     monkeypatch.setattr(job, "enabled_project_store_snapshots", lambda: snapshots)
     monkeypatch.setattr(
-        job,
+        activation_helper,
         "inspect_recovery_store",
         lambda _path, project: make_inspection(project, activations[project]),
     )
@@ -355,7 +358,7 @@ def test_overlap_skips_the_second_tick_while_the_first_owns_the_job_lock(
     submissions: list[str] = []
     monkeypatch.setattr(job, "enabled_project_store_snapshots", lambda: snapshots)
     monkeypatch.setattr(
-        job,
+        activation_helper,
         "inspect_recovery_store",
         lambda _path, key: make_inspection(key, activation),
     )
