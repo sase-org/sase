@@ -198,13 +198,23 @@ already exited, finalizes the log, disposes the workspace claim, and launches or
 the follow-up disposition. A same-boot supervisor that already froze a command result
 resumes that result and applies the original continuation policy once. Pre-reboot
 supervisors without a frozen observation reconcile to `lost`; their command effects are
-unknown, so the follow-up is recorded as not launched. A frozen observation survives
-reboot without changing its facts. The follow-up error for an unknown outcome does not
-claim a reboot unless the persisted termination reason is `reboot`.
+unknown, so the follow-up is recorded as not launched. Every such reboot-lost monitor
+posts one `monitor` notice naming `sase monitor resume <id>` as its recovery, deduped on
+the monitor id so a re-read never posts twice. A frozen observation survives reboot
+without changing its facts. The follow-up error for an unknown outcome does not claim a
+reboot unless the persisted termination reason is `reboot`.
+
+A pure `sleep <duration>` monitor — the `/sase_monitor` wait idiom with argv exactly
+`sleep <duration>` and nothing broader — keeps its promise across a reboot. Before its
+original deadline (command start plus duration) reconciliation waits rather than
+settling. Once that deadline has passed the monitor settles as `completed` with
+termination reason `reboot` and a re-armed marker, and its follow-up launches exactly
+once through the normal settlement path. Every other lost monitor keeps today's `lost`
+and `not-launchable` semantics.
 
 A running monitor whose supervisor never recorded a process id also reconciles to `lost`
 once it is 60 seconds old or predates the last reboot. SASE signals nothing and leaves
-its workspace claim alone.
+its workspace claim alone, except for the reboot-lost notice above.
 
 A supervisor can also die after the command's result is recorded but before settlement
 finishes. The next read finishes that settlement once and keeps the recorded state, exit

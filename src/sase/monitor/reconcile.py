@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shlex
 import signal
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -58,7 +60,137 @@ _RECONCILE_KILL_GRACE_SECONDS = 5.0
 _RECONCILE_KILL_POLL_SECONDS = 0.05
 _PROC_BOOT_ID_PATH = Path("/proc/sys/kernel/random/boot_id")
 
+#: Notice sender for monitors lost to a reboot. Deduped on the monitor id so
+#: a re-read never posts twice.
+_REBOOT_LOST_SENDER = "monitor"
+_REBOOT_LOST_ICON = "⚙"
+
+#: Pure ``sleep <duration>`` waits keep their promise across a reboot: once
+#: the original deadline has passed the monitor settles as completed and its
+#: follow-up launches through the normal settlement path.
+_SLEEP_DURATION_RE = re.compile(r"^(\d+(?:\.\d+)?)([smhd]?)$")
+_SLEEP_SUFFIX_MULTIPLIERS = {"": 1.0, "s": 1.0, "m": 60.0, "h": 3600.0, "d": 86400.0}
+
 GetMonitor = Callable[[str, str], MonitorRecord | None]
+
+
+def monitor_command_argv_from_meta(meta: Mapping[str, Any]) -> list[str]:
+    """Return the monitored command's argv, preferring an explicit argv."""
+    raw = meta.get("monitor_execution_argv")
+    if isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)) and raw:
+        return [str(part) for part in raw]
+    command = meta.get("monitor_command")
+    if not isinstance(command, str) or not command.strip():
+        return []
+    try:
+        return shlex.split(command)
+    except ValueError:
+        return command.split()
+
+
+def parse_pure_sleep_duration(argv: Sequence[str]) -> float | None:
+    """Return the sleep seconds when *argv* is exactly ``sleep <duration>``.
+
+    Nothing broader qualifies: two argv elements, the first ``sleep``, the
+    second a single duration token. Multiple durations, flags, or shell
+    wrapping stay ``lost``.
+    """
+    if len(argv) != 2 or argv[0] != "sleep":
+        return None
+    match = _SLEEP_DURATION_RE.match(argv[1].strip())
+    if not match:
+        return None
+    try:
+        value = float(match.group(1))
+    except ValueError:
+        return None
+    return value * _SLEEP_SUFFIX_MULTIPLIERS[match.group(2)]
+
+
+def _parse_pure_sleep_duration_from_command(command: str) -> float | None:
+    """Return the sleep seconds when *command* is exactly ``sleep <duration>``."""
+    if not isinstance(command, str) or not command.strip():
+        return None
+    try:
+        argv = shlex.split(command)
+    except ValueError:
+        argv = command.split()
+    return parse_pure_sleep_duration(argv)
+
+
+def sleep_deadline_utc(
+    started_at: datetime | None, duration_seconds: float
+) -> datetime | None:
+    """Return ``started_at + duration`` in UTC, or ``None`` when unknown."""
+    if started_at is None:
+        return None
+    if started_at.tzinfo is None:
+        started_at = started_at.replace(tzinfo=UTC)
+    return started_at.astimezone(UTC) + timedelta(seconds=duration_seconds)
+
+
+def _pure_sleep_duration_for_record(record: MonitorRecord) -> float | None:
+    """Return the pure-sleep duration for *record*, or ``None``."""
+    return _parse_pure_sleep_duration_from_command(record.command or "")
+
+
+def _reboot_lost_dedup_key(project_name: str, monitor_id: str) -> str:
+    return f"reboot-lost:{project_name}:{monitor_id}"
+
+
+def _post_reboot_lost_notice(
+    record: MonitorRecord,
+    *,
+    followup_error: str | None,
+) -> None:
+    """Post one notice for a monitor lost to a reboot; never fail settlement."""
+    try:
+        from uuid import uuid4
+
+        from sase.core.time import get_timezone
+        from sase.notifications.models import Notification, normalize_notification_tags
+        from sase.notifications.store import load_notifications, upsert_notification
+
+        from .naming import short_monitor_id
+
+        dedup_key = _reboot_lost_dedup_key(record.project_name, record.monitor_id)
+        for row in load_notifications(include_dismissed=True):
+            if row.sender == _REBOOT_LOST_SENDER and row.dedup_key == dedup_key:
+                return
+        short_id = short_monitor_id(record.monitor_id)
+        recovery = f"sase monitor resume {short_id}"
+        notes = [
+            f"Monitor {short_id} lost to a reboot",
+            f"Command `{record.command or 'unknown'}` never reported an outcome",
+            f"Recover with `{recovery}`",
+        ]
+        if followup_error:
+            notes.append(f"Follow-up: {followup_error}")
+        action_data: dict[str, str] = {}
+        cl_name = (record.lane or "").strip()
+        if cl_name and record.member_agent_name.strip():
+            action_data = {
+                "cl_name": cl_name,
+                "agent_name": record.member_agent_name.strip(),
+            }
+        upsert_notification(
+            Notification(
+                id=str(uuid4()),
+                timestamp=datetime.now(get_timezone()).isoformat(),
+                sender=_REBOOT_LOST_SENDER,
+                icon=_REBOOT_LOST_ICON,
+                color=None,
+                notes=notes,
+                tags=normalize_notification_tags(["monitor", "reboot", "lost"]),
+                action="JumpToAgent" if action_data else None,
+                action_data=action_data,
+                dedup_key=dedup_key,
+            ),
+            plus_one_note=notes[0],
+            plus_one_timestamp=datetime.now(get_timezone()).isoformat(),
+        )
+    except Exception:  # noqa: BLE001 - a notice must never fail settlement
+        return
 
 
 def should_reconcile_dead_supervisor(
@@ -73,6 +205,8 @@ def should_reconcile_dead_supervisor(
     proc store is read, and a settled monitor is rejected with no I/O at all.
     """
     if record.monitor_state == "running":
+        if _should_wait_for_pure_sleep_deadline(record):
+            return False
         if record.pid is not None:
             return _supervisor_is_gone(record) and not named_proc_owns(
                 record.monitor_id, snapshot=snapshot
@@ -88,6 +222,25 @@ def should_reconcile_dead_supervisor(
     return _supervisor_is_gone(record) and not named_proc_is_settling_monitor(
         record.monitor_id, snapshot=snapshot
     )
+
+
+def _should_wait_for_pure_sleep_deadline(record: MonitorRecord) -> bool:
+    """Return whether a reboot-lost pure sleep has not reached its deadline.
+
+    Before the original deadline reconciliation waits rather than settling,
+    so a ``sleep <duration>`` wait keeps its promise across a reboot.
+    """
+    if record.monitor_state != "running":
+        return False
+    if not (_is_pre_reboot_monitor(record) or _is_from_earlier_boot(record)):
+        return False
+    duration = _pure_sleep_duration_for_record(record)
+    if duration is None:
+        return False
+    deadline = sleep_deadline_utc(record.started_at, duration)
+    if deadline is None:
+        return False
+    return _utc_now() < deadline
 
 
 def reconcile_dead_supervisor(
@@ -170,6 +323,34 @@ def _settle_dead_supervisor_locked(record: MonitorRecord) -> bool:
     )
 
 
+def _pure_sleep_rearm_duration(
+    record: MonitorRecord, meta: Mapping[str, Any]
+) -> float | None:
+    """Return the pure-sleep duration when the command qualifies, else ``None``."""
+    argv = monitor_command_argv_from_meta(meta)
+    duration = parse_pure_sleep_duration(argv) if argv else None
+    if duration is None:
+        duration = _pure_sleep_duration_for_record(record)
+    return duration
+
+
+def _pure_sleep_start_utc(
+    record: MonitorRecord, meta: Mapping[str, Any]
+) -> datetime | None:
+    """Return the pure-sleep start time, preferring the persisted marker."""
+    raw = meta.get("run_started_at")
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = datetime.fromisoformat(raw.strip())
+        except ValueError:
+            pass
+        else:
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=UTC)
+            return parsed.astimezone(UTC)
+    return record.started_at
+
+
 def _settle_running_monitor_locked(record: MonitorRecord, meta: dict[str, Any]) -> bool:
     """Settle a monitor that was still running when its supervisor died."""
     # Monitor settlement loads here rather than at module import: it pulls in
@@ -185,6 +366,8 @@ def _settle_running_monitor_locked(record: MonitorRecord, meta: dict[str, Any]) 
 
     monitor_state: MonitorState = "failed"
     error = _DEAD_SUPERVISOR_ERROR
+    exit_code: int | None = None
+    elapsed_override: float | None = None
     if record.pid is None:
         monitor_state = "lost"
         error = _UNREPORTED_SUPERVISOR_ERROR
@@ -196,11 +379,33 @@ def _settle_running_monitor_locked(record: MonitorRecord, meta: dict[str, Any]) 
         if kill_error:
             error = f"{error}; {kill_error}"
 
+    # Pure ``sleep <duration>`` waits keep their promise across a reboot.
+    # Past the original deadline the wait settles as completed and its
+    # follow-up launches through the normal settlement path.
+    if monitor_state == "lost" and _is_from_earlier_boot(record):
+        duration = _pure_sleep_rearm_duration(record, meta)
+        if duration is not None:
+            deadline = sleep_deadline_utc(_pure_sleep_start_utc(record, meta), duration)
+            if deadline is not None and _utc_now() >= deadline:
+                monitor_state = "completed"
+                error = (
+                    "monitor supervisor belonged to a previous boot; "
+                    "pure sleep wait re-armed to completed"
+                )
+                exit_code = 0
+                elapsed_override = duration
+                meta["monitor_termination_reason"] = "reboot"
+                meta["monitor_rearmed_after_reboot"] = True
+
     capture = _capture_existing_output(record.artifacts_dir)
     _append_reconcile_log_line(record.artifacts_dir, capture, error)
 
     stopped_at = datetime.now(UTC).isoformat()
-    elapsed_seconds = _elapsed_seconds(meta, stopped_at)
+    elapsed_seconds = (
+        elapsed_override
+        if elapsed_override is not None
+        else _elapsed_seconds(meta, stopped_at)
+    )
 
     meta["monitor_state"] = monitor_state
     meta["monitor_output_truncated"] = capture.truncated
@@ -209,7 +414,7 @@ def _settle_running_monitor_locked(record: MonitorRecord, meta: dict[str, Any]) 
     diagnostic_manifest = assemble_diagnostic_manifest(
         record.artifacts_dir,
         monitor_id=monitor_id,
-        complete=False,
+        complete=(monitor_state == "completed"),
     )
     retained_log = freeze_retained_log_metadata(
         record.artifacts_dir,
@@ -229,7 +434,7 @@ def _settle_running_monitor_locked(record: MonitorRecord, meta: dict[str, Any]) 
         artifacts_dir=record.artifacts_dir,
         meta=meta,
         monitor_state=monitor_state,
-        exit_code=None,
+        exit_code=exit_code,
         elapsed_seconds=elapsed_seconds,
         stopped_at=stopped_at,
         diagnostic_manifest=diagnostic_manifest,
@@ -250,7 +455,7 @@ def _settle_running_monitor_locked(record: MonitorRecord, meta: dict[str, Any]) 
         record.artifacts_dir,
         meta,
         monitor_state=monitor_state,
-        exit_code=None,
+        exit_code=exit_code,
         elapsed_seconds=elapsed_seconds,
         capture=capture,
         timeout_kind=None,
@@ -274,10 +479,10 @@ def _settle_running_monitor_locked(record: MonitorRecord, meta: dict[str, Any]) 
         meta,
         project_name=record.project_name,
         monitor_state=monitor_state,
-        exit_code=None,
+        exit_code=exit_code,
         elapsed_seconds=elapsed_seconds,
         response_path=response_path,
-        error=error,
+        error=error if monitor_state != "completed" else None,
         followup_error=followup_settlement.error,
     )
     close_out_settlement(
@@ -286,6 +491,8 @@ def _settle_running_monitor_locked(record: MonitorRecord, meta: dict[str, Any]) 
         monitor_state=monitor_state,
         settled_at=stopped_at,
     )
+    if monitor_state == "lost" and _is_from_earlier_boot(record):
+        _post_reboot_lost_notice(record, followup_error=followup_settlement.error)
     return True
 
 

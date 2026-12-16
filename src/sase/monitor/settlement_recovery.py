@@ -90,6 +90,8 @@ _DONE_MARKER_META_FIELDS = (
     "monitor_id",
     "monitor_timeout_kind",
     "monitor_timeout_message",
+    "monitor_termination_reason",
+    "monitor_rearmed_after_reboot",
     "monitor_host_completion_status",
     "monitor_host_completion_message",
     "monitor_host_completion_reason",

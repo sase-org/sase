@@ -304,7 +304,7 @@ def test_dead_supervisor_reconciliation_records_project_file_and_finalizes_workf
     assert workflow_state["context"] == {"cl_name": "acme"}
 
 
-def test_pre_reboot_monitor_reconciles_to_lost_without_followup_or_signal(
+def test_pre_reboot_monitor_reconciles_to_lost_with_one_notice(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -362,9 +362,16 @@ def test_pre_reboot_monitor_reconciles_to_lost_without_followup_or_signal(
     assert done["monitor_state"] == "lost"
     assert done["monitor_followup_error"] == LOST_FOLLOWUP_ERROR
     assert get_claimed_workspaces(project_file) == []
-    # A pre-reboot dropped follow-up remains diagnosable via done.json
-    # above -- reconciliation must not also raise an alarm notification.
-    assert load_notifications() == []
+    # A reboot-lost monitor posts one notice naming its recovery; a re-read
+    # never posts twice.
+    notifications = load_notifications()
+    assert len(notifications) == 1
+    assert notifications[0].sender == "monitor"
+    assert notifications[0].dedup_key == "reboot-lost:proj:aaa"
+    assert "sase monitor resume" in notifications[0].notes[2]
+    record_again = MonitorRecord.from_record(record_from_disk(monitor_dir))
+    stop_monitor(record_again)
+    assert len(load_notifications()) == 1
 
 
 def test_list_monitors_reconciles_dead_supervisors(

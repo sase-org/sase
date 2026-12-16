@@ -106,6 +106,43 @@ def settle_monitor_artifacts(state: dict[str, Any]) -> None:
     elapsed = elapsed_seconds(proc, ended_at=stopped_at) if proc is not None else None
     if elapsed is None:
         elapsed = 0.0
+    # Pure ``sleep <duration>`` waits keep their promise across a reboot.
+    # Past the original deadline a reboot-lost sleep settles as completed so
+    # its follow-up launches through the normal settlement path.
+    if monitor_state == "lost" and termination_reason == "reboot":
+        try:
+            from datetime import UTC as _UTC
+            from datetime import datetime as _datetime
+
+            from sase.monitor.reconcile import (
+                monitor_command_argv_from_meta as _argv_from_meta,
+                parse_pure_sleep_duration as _parse_sleep,
+                sleep_deadline_utc as _sleep_deadline,
+            )
+
+            _argv = _argv_from_meta(meta)
+            _duration = _parse_sleep(_argv) if _argv else None
+            if _duration is not None:
+                _raw_start = meta.get("run_started_at")
+                _start = None
+                if isinstance(_raw_start, str) and _raw_start.strip():
+                    try:
+                        _start = _datetime.fromisoformat(_raw_start.strip())
+                    except ValueError:
+                        _start = None
+                    else:
+                        if _start.tzinfo is None:
+                            _start = _start.replace(tzinfo=_UTC)
+                        _start = _start.astimezone(_UTC)
+                _deadline = _sleep_deadline(_start, _duration)
+                if _deadline is not None and _datetime.now(_UTC) >= _deadline:
+                    monitor_state = "completed"
+                    exit_code = 0
+                    elapsed = _duration
+                    meta["monitor_termination_reason"] = "reboot"
+                    meta["monitor_rearmed_after_reboot"] = True
+        except Exception:  # noqa: BLE001 - never fail settlement for a re-arm
+            pass
     monitor_timeout_kind = _timeout_kind(termination_reason)
     monitor_timeout_message = _timeout_message(
         monitor_timeout_kind,
