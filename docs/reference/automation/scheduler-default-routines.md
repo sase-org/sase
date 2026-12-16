@@ -298,19 +298,22 @@ A waiter whose resolution raises stays parked, is counted in `waiter_errors`, an
 the tick `check_error` without blocking other waiters.
 
 Markers may also carry `wait_for_beads`, emitted by `%wait(bead=<bead-id>)`.
-`wait_checks` reads the waiting agent's project bead store once per cycle and releases
-the marker only when every named bead is closed as well as every agent or artifact
-dependency being satisfied. Missing beads, unavailable stores, and read failures
-deliberately fail closed and leave the agent parked; sase's TUI run-now action remains
-the manual escape hatch. While live bead waits are outstanding, `sidecar_auto_sync`
-hints their projects' `beads` role every tick — even when that role has not opted into
-`auto_sync` — so the one conservative fetch/fast-forward sync policy converges it
-promptly instead of a competing managed-integration refresh path. A pending beads hint
-written after verified bead publication or a launch claim also forces convergence
-without the `auto_sync` opt-in. The waiting runner marks the same hint on a coarser
-ten-minute cadence as an outage backstop, in case a job failure ever leaves the
-tick-driven hint unconsumed. Setting `sdd.bead_refresh.mode: off` disables these hint
-carve-outs.
+`wait_checks` reads the waiting agent's project bead store once per cycle. A full bead
+ID that store does not show closed routes to the enabled project whose bead store owns
+it; shorthand IDs stay in the waiting agent's project. The marker releases only when
+every named bead is closed in its owning store as well as every agent or artifact
+dependency being satisfied. Missing or ambiguous bead IDs, unavailable stores, and read
+failures deliberately fail closed and leave the agent parked; sase's TUI run-now action
+remains the manual escape hatch. While live bead waits are outstanding,
+`sidecar_auto_sync` hints the waiting agents' projects' `beads` role every tick — even
+when that role has not opted into `auto_sync` — so the one conservative
+fetch/fast-forward sync policy converges it promptly instead of a competing
+managed-integration refresh path. A pending beads hint written after verified bead
+publication or a launch claim also forces convergence without the `auto_sync` opt-in,
+and `wait_checks` writes one, at most once per tick, for each project that owns a routed
+full ID. The waiting runner marks the same hint on a coarser ten-minute cadence as an
+outage backstop, in case a job failure ever leaves the tick-driven hint unconsumed.
+Setting `sdd.bead_refresh.mode: off` disables these hint carve-outs.
 
 A runner blocked on a dependency, duration, or until wait hands off to the stdlib-light
 lean waiter after 30 seconds on POSIX. Dependency waits still poll `ready.json` every

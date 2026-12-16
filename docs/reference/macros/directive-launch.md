@@ -152,17 +152,19 @@ versa, and an exact turn-name wait such as `<session>--mon` still reports that t
 own outcome. See
 [Sequential Agent Sessions](../agents/agent-sessions.md#sequential-agent-sessions).
 
-The repeatable `bead=<bead-id>` keyword adds a closure condition from the waiting
-agent's own project bead store. Every named agent/artifact condition and every bead
-condition must resolve before the wait releases; a missing bead, missing store, or read
-error keeps the agent parked. For example, `%wait(build, bead=<bead-id>)` requires both
-the successful `build` agent and the named bead to be closed. Multiple `bead=` values
-preserve their authored order and are deduplicated. Bead-only waits do not name an
-agent, so they do not participate in bare-wait rewriting, agent-name templates, or
-cross-project lookup. Once a wait releases, reopening the bead does not re-park the
-agent. Once the waiting agent is published, it is linked to every bead it waited on:
-`wait_for_beads` projects `agent:<name> awaits bead:<id>` (while `%id(..., bead=<id>)`
-yields `agent:<name> implements bead:<id>`).
+The repeatable `bead=<bead-id>` keyword adds a bead-closure condition. A shorthand ID
+keeps the waiting agent's project scope. A full ID may name a bead from another enabled
+project: it routes to the enabled project whose bead store owns it, and the agent stays
+parked until that owning store shows the bead closed. Every named agent/artifact
+condition and every bead condition must resolve before the wait releases; a missing or
+ambiguous bead ID, an unavailable store, or a read error keeps the agent parked. For
+example, `%wait(build, bead=<bead-id>)` requires both the successful `build` agent and
+the named bead to be closed. Multiple `bead=` values preserve their authored order and
+are deduplicated. Bead-only waits do not name an agent, so they do not participate in
+bare-wait rewriting or agent-name templates. Once a wait releases, reopening the bead
+does not re-park the agent. Once the waiting agent is published, it is linked to every
+bead it waited on: `wait_for_beads` projects `agent:<name> awaits bead:<id>` (while
+`%id(..., bead=<id>)` yields `agent:<name> implements bead:<id>`).
 
 The repeatable `hood=<hood-name>` keyword snapshots the hood members that already exist
 when the waiter is launched and requires every current member to complete successfully.

@@ -72,7 +72,7 @@ Directives use the same argument syntax as macro references:
 %wait(agent1, agent2)        # Same, paren form
 %wait(agent=agent1)          # Named form of an ordinary agent wait
 %wait:@review                # Wait for the next completed @review agent or clan
-%wait(bead=<open-bead-id>)        # Wait for a bead in this project to close
+%wait(bead=<open-bead-id>)        # Wait for a bead to close; a full ID may name any enabled project
 %wait(hood=research)         # Wait for every current member of one hood
 %wait(agent1, bead=<open-bead-id>, hood=research) # Require every condition
 %wait(planner, for_epic=true)  # Same as %wait(planner); agent waits follow launched epics by default
