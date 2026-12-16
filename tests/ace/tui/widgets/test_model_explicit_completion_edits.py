@@ -46,7 +46,7 @@ def test_double_equals_context_and_filtering_use_model_rows_only() -> None:
             context,
             explicit_entries(),
         )
-    ] == ["gpt-5.6-sol"]
+    ] == ["gpt-6.2-sol"]
 
     scoped = detect_model_explicit_completion_context("Review ==codex/g", (0, 16))
     assert scoped is not None
@@ -56,7 +56,7 @@ def test_double_equals_context_and_filtering_use_model_rows_only() -> None:
             scoped,
             explicit_entries(),
         )
-    ] == ["codex/gpt-5.6-sol"]
+    ] == ["codex/gpt-6.2-sol"]
 
     short_hint = detect_model_explicit_completion_context("Review ==fable", (0, 14))
     assert short_hint is not None
@@ -71,16 +71,16 @@ def test_double_equals_context_and_filtering_use_model_rows_only() -> None:
 
 def test_double_equals_edit_plan_spacer_cases() -> None:
     cases = [
-        ("Use ==gp", (0, 8), "Use %m:gpt-5.6-sol ", "%m:gpt-5.6-sol "),
-        ("Use ==gp now", (0, 8), "Use %m:gpt-5.6-sol now", "%m:gpt-5.6-sol "),
-        ("Use ==gp\tnow", (0, 8), "Use %m:gpt-5.6-sol\tnow", "%m:gpt-5.6-sol"),
+        ("Use ==gp", (0, 8), "Use %m:gpt-6.2-sol ", "%m:gpt-6.2-sol "),
+        ("Use ==gp now", (0, 8), "Use %m:gpt-6.2-sol now", "%m:gpt-6.2-sol "),
+        ("Use ==gp\tnow", (0, 8), "Use %m:gpt-6.2-sol\tnow", "%m:gpt-6.2-sol"),
         (
             "Title\r\nUse ==gp",
             (1, len("Use ==gp")),
-            "Title\r\nUse %m:gpt-5.6-sol ",
-            "%m:gpt-5.6-sol ",
+            "Title\r\nUse %m:gpt-6.2-sol ",
+            "%m:gpt-6.2-sol ",
         ),
-        ("🙂 ==gp\r\nnext", (0, 6), "🙂 %m:gpt-5.6-sol \r\nnext", "%m:gpt-5.6-sol "),
+        ("🙂 ==gp\r\nnext", (0, 6), "🙂 %m:gpt-6.2-sol \r\nnext", "%m:gpt-6.2-sol "),
     ]
     for text, cursor, expected_text, expected_replacement in cases:
         context = detect_model_explicit_completion_context(text, cursor)
@@ -112,8 +112,8 @@ def test_double_equals_edit_plan_spacer_cases() -> None:
 @pytest.mark.parametrize(
     ("text", "cursor", "expected_text", "expected_caret"),
     [
-        ("%model:old Use ==gp", (0, 19), "%m:gpt-5.6-sol Use ", 15),
-        ("Use ==gp then %m:old", (0, 8), "Use then %m:gpt-5.6-sol ", 24),
+        ("%model:old Use ==gp", (0, 19), "%m:gpt-6.2-sol Use ", 15),
+        ("Use ==gp then %m:old", (0, 8), "Use then %m:gpt-6.2-sol ", 24),
     ],
 )
 def test_double_equals_edit_plan_applies_segment_replacement(
@@ -155,7 +155,7 @@ async def test_double_equals_accept_moves_value_to_existing_directive() -> None:
     async with app.run_test() as pilot:
         ta = app.query_one(PromptInputBar).active_text_area()
         original = "%model:old Use ==gp"
-        expanded = "%m:gpt-5.6-sol Use "
+        expanded = "%m:gpt-6.2-sol Use "
         ta.load_text(original)
         ta.cursor_location = (0, len(original))
 
@@ -163,7 +163,7 @@ async def test_double_equals_accept_moves_value_to_existing_directive() -> None:
         await pilot.press("ctrl+f")
 
         assert ta.text == expanded
-        assert ta.cursor_location == (0, len("%m:gpt-5.6-sol "))
+        assert ta.cursor_location == (0, len("%m:gpt-6.2-sol "))
         assert app.submitted == []
         assert ta._file_completion_active is False
         assert ta._insert_g_prefix_pending is False
@@ -188,7 +188,7 @@ async def test_double_equals_accept_removes_adjacent_directive_and_undo_restores
     async with app.run_test() as pilot:
         ta = app.query_one(PromptInputBar).active_text_area()
         original = "==gp %m:a %m:b"
-        expanded = "%m:gpt-5.6-sol "
+        expanded = "%m:gpt-6.2-sol "
         ta.load_text(original)
         ta.cursor_location = (0, 4)
 

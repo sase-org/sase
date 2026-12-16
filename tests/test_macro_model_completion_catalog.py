@@ -40,7 +40,7 @@ def test_model_completion_catalog_includes_models_implicit_and_user_aliases(
     assert values == [
         "claude-fable-5",
         "opus",
-        "gpt-5.6-sol",
+        "gpt-6.2-sol",
         "gpt-5.5",
         "o4-mini",
         "anthropic/claude-sonnet-4-5",
@@ -243,7 +243,7 @@ def test_model_completion_catalog_filters_hidden_provider_by_metadata_flag(
     assert "hiddenprov/" not in values
     assert "@hiddenprov_coder" not in values
     # Non-hidden providers remain unaffected.
-    assert "gpt-5.6-sol" in values
+    assert "gpt-6.2-sol" in values
     assert (
         model_completion.filter_model_completion_entries(entries, "hiddenprov/") == []
     )

@@ -27,12 +27,12 @@ def test_effective_default_uses_configured_default_model(
         monkeypatch,
         {
             "provider": "claude",
-            "default_model": "codex/gpt-5.6-sol",
+            "default_model": "codex/gpt-6.2-sol",
         },
     )
 
-    assert resolve_default_launch_provider_model() == ("codex", "gpt-5.6-sol")
-    assert resolve_effective_default_provider_model() == ("codex", "gpt-5.6-sol")
+    assert resolve_default_launch_provider_model() == ("codex", "gpt-6.2-sol")
+    assert resolve_effective_default_provider_model() == ("codex", "gpt-6.2-sol")
 
 
 def test_unconfigured_default_routes_through_shipped_large_alias(
@@ -80,7 +80,7 @@ def test_active_override_replaces_configured_default_model(
         monkeypatch,
         {
             "provider": "claude",
-            "default_model": "codex/gpt-5.6-sol",
+            "default_model": "codex/gpt-6.2-sol",
         },
     )
 

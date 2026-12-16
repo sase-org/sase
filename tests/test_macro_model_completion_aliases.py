@@ -137,7 +137,7 @@ def test_model_completion_catalog_uses_effective_merged_aliases_for_shortcut(
                 "builtin": {"large": "claude/opus"},
                 "custom": {
                     "large": {
-                        "model": "codex/gpt-5.6-sol",
+                        "model": "codex/gpt-6.2-sol",
                         "description": "Custom large target.",
                     },
                     "plugin_fast": {
@@ -165,9 +165,9 @@ def test_model_completion_catalog_uses_effective_merged_aliases_for_shortcut(
                 "large",
                 kind="role",
                 configured=True,
-                configured_value="codex/gpt-5.6-sol",
+                configured_value="codex/gpt-6.2-sol",
                 provider="codex",
-                model="gpt-5.6-sol",
+                model="gpt-6.2-sol",
                 description="Custom large target.",
                 config_source="custom",
             ),
@@ -187,7 +187,7 @@ def test_model_completion_catalog_uses_effective_merged_aliases_for_shortcut(
                 configured=True,
                 configured_value="@large@high",
                 provider="codex",
-                model="gpt-5.6-sol",
+                model="gpt-6.2-sol",
                 description="Writer alias.",
                 config_source="custom",
                 effort="high",
@@ -238,10 +238,10 @@ def test_model_completion_catalog_uses_effective_merged_aliases_for_shortcut(
     assert large.kind == "user_alias"
     assert large.alias_kind == "role"
     assert large.config_source == "custom"
-    assert (large.target_provider, large.target_model) == ("codex", "gpt-5.6-sol")
+    assert (large.target_provider, large.target_model) == ("codex", "gpt-6.2-sol")
     assert by_value["@writer"].reference == "large"
     assert by_value["@writer"].reference_effort == "high"
-    assert resolve_model_alias("@writer") == "codex/gpt-5.6-sol"
+    assert resolve_model_alias("@writer") == "codex/gpt-6.2-sol"
 
     payload_entries = model_completion.model_completion_catalog_payload()["entries"]
     assert isinstance(payload_entries, list)
@@ -276,8 +276,8 @@ def test_model_completion_override_overlay_rewrites_only_alias_target(
     )
     override = TemporaryLLMOverride(
         provider="codex",
-        model="gpt-5.6-sol",
-        raw_model="codex/gpt-5.6-sol@medium",
+        model="gpt-6.2-sol",
+        raw_model="codex/gpt-6.2-sol@medium",
         created_at=1.0,
         expires_at=None,
         source="test",
@@ -303,7 +303,7 @@ def test_model_completion_override_overlay_rewrites_only_alias_target(
         live_large.target_provider,
         live_large.target_model,
         live_large.target_effort,
-    ) == ("codex", "gpt-5.6-sol", "medium")
+    ) == ("codex", "gpt-6.2-sol", "medium")
     assert live_large.reference == ""
     assert live_provider == static_provider
 
@@ -333,8 +333,8 @@ def test_configured_provider_coder_alias_gets_ordinary_override_metadata(
     )
     generic = TemporaryLLMOverride(
         provider="codex",
-        model="gpt-5.6-sol",
-        raw_model="codex/gpt-5.6-sol@medium",
+        model="gpt-6.2-sol",
+        raw_model="codex/gpt-6.2-sol@medium",
         created_at=1.0,
         expires_at=None,
         source="test",

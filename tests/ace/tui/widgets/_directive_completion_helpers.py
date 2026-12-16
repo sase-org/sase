@@ -171,12 +171,12 @@ def model_entries() -> list[ModelCompletionEntry]:
             aliases=("fable",),
         ),
         ModelCompletionEntry(
-            value="gpt-5.6-sol",
-            display="gpt-5.6-sol",
-            description="Codex (gpt56sol)",
+            value="gpt-6.2-sol",
+            display="gpt-6.2-sol",
+            description="Codex (gpt62sol)",
             provider="codex",
             provider_display="Codex",
-            aliases=("gpt56sol",),
+            aliases=("gpt62sol",),
         ),
     ]
 

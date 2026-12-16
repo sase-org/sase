@@ -9,12 +9,12 @@ from sase.macro.models import Macro
 
 def test_split_prompt_for_models_multi_model_distinct_runtimes() -> None:
     """Two models on distinct runtimes get plain runtime suffixes (no model)."""
-    prompt = "%i:foo\n%{%model:opus | %model:gpt-5.6-sol}\nReview this code"
+    prompt = "%i:foo\n%{%model:opus | %model:gpt-6.2-sol}\nReview this code"
     result = split_prompt_for_models(prompt)
     assert result is not None
     assert len(result) == 2
     assert result[0] == "%id:foo.cld\n%model:opus\nReview this code"
-    assert result[1] == "%id:foo.cdx\n%model:gpt-5.6-sol\nReview this code"
+    assert result[1] == "%id:foo.cdx\n%model:gpt-6.2-sol\nReview this code"
 
 
 @patch("sase.llm_provider.config.get_llm_provider_config")
@@ -33,12 +33,12 @@ def test_split_prompt_for_models_alias_uses_resolved_suffix(
         }
     }
 
-    prompt = "%i:foo\n%{%model:@other | %model:gpt-5.6-sol}\nReview this code"
+    prompt = "%i:foo\n%{%model:@other | %model:gpt-6.2-sol}\nReview this code"
     result = split_prompt_for_models(prompt)
     assert result is not None
     assert len(result) == 2
     assert result[0] == "%id:foo.cld\n%model:@other\nReview this code"
-    assert result[1] == "%id:foo.cdx\n%model:gpt-5.6-sol\nReview this code"
+    assert result[1] == "%id:foo.cdx\n%model:gpt-6.2-sol\nReview this code"
 
 
 def test_split_prompt_for_models_other_resolves_to_configured_alias(
@@ -127,20 +127,20 @@ def test_split_prompt_for_models_resume_base_wins_over_wait(
 
 def test_split_prompt_for_models_multi_model_auto_generated_base() -> None:
     """No %id with multi-model injects grouped auto-name templates."""
-    result = split_prompt_for_models("%{%model:opus | %model:gpt-5.6-sol}\nReview")
+    result = split_prompt_for_models("%{%model:opus | %model:gpt-6.2-sol}\nReview")
     assert result is not None
     assert len(result) == 2
     assert result[0] == "%id:@.cld\n%model:opus\nReview"
-    assert result[1] == "%id:@.cdx\n%model:gpt-5.6-sol\nReview"
+    assert result[1] == "%id:@.cdx\n%model:gpt-6.2-sol\nReview"
 
 
 def test_split_prompt_for_models_multi_model_bare_name_auto_generated() -> None:
     """Bare %id with multi-model behaves like an unnamed generated launch."""
-    result = split_prompt_for_models("%id\n%{%model:opus | %model:gpt-5.6-sol}\nReview")
+    result = split_prompt_for_models("%id\n%{%model:opus | %model:gpt-6.2-sol}\nReview")
     assert result is not None
     assert len(result) == 2
     assert result[0] == "%id:@.cld\n%model:opus\nReview"
-    assert result[1] == "%id:@.cdx\n%model:gpt-5.6-sol\nReview"
+    assert result[1] == "%id:@.cdx\n%model:gpt-6.2-sol\nReview"
 
 
 def test_split_prompt_for_models_unknown_model_uses_default_provider() -> None:
@@ -171,11 +171,11 @@ def test_split_prompt_for_models_unknown_model_uses_default_provider() -> None:
 
 def test_split_prompt_for_models_codex_collision_uses_short_alias() -> None:
     """Same-runtime codex collision substitutes short aliases for model names."""
-    prompt = "%i:o\n%{%model:gpt-5.6-sol | %model:gpt-5.3-codex}\nReview"
+    prompt = "%i:o\n%{%model:gpt-6.2-sol | %model:gpt-5.3-codex}\nReview"
     result = split_prompt_for_models(prompt)
     assert result is not None
     assert len(result) == 2
-    assert result[0] == ("%id:o.cdx_gpt56sol\n%model:gpt-5.6-sol\nReview")
+    assert result[0] == ("%id:o.cdx_gpt62sol\n%model:gpt-6.2-sol\nReview")
     assert result[1] == ("%id:o.cdx_gpt53\n%model:gpt-5.3-codex\nReview")
 
 
@@ -218,12 +218,12 @@ def test_split_prompt_for_models_claude_collision_unchanged() -> None:
 
 def test_split_prompt_for_models_no_collision_unchanged() -> None:
     """Distinct-runtime case never embeds the model name (alias irrelevant)."""
-    prompt = "%i:o\n%{%model:opus | %model:gpt-5.6-sol}\nReview"
+    prompt = "%i:o\n%{%model:opus | %model:gpt-6.2-sol}\nReview"
     result = split_prompt_for_models(prompt)
     assert result is not None
     assert len(result) == 2
     assert result[0] == "%id:o.cld\n%model:opus\nReview"
-    assert result[1] == "%id:o.cdx\n%model:gpt-5.6-sol\nReview"
+    assert result[1] == "%id:o.cdx\n%model:gpt-6.2-sol\nReview"
 
 
 def test_split_prompt_for_models_unknown_model_falls_through() -> None:
@@ -234,18 +234,18 @@ def test_split_prompt_for_models_unknown_model_falls_through() -> None:
         # Test relies on unknown_xyz routing to codex (the fallback default).
         # If a different default is configured, skip the assertion path.
         return
-    prompt = "%i:o\n%{%model:gpt-5.6-sol | %model:unknown_xyz}\nReview"
+    prompt = "%i:o\n%{%model:gpt-6.2-sol | %model:unknown_xyz}\nReview"
     result = split_prompt_for_models(prompt)
     assert result is not None
     assert len(result) == 2
-    assert result[0] == ("%id:o.cdx_gpt56sol\n%model:gpt-5.6-sol\nReview")
+    assert result[0] == ("%id:o.cdx_gpt62sol\n%model:gpt-6.2-sol\nReview")
     assert result[1] == "%id:o.cdx_unknown_xyz\n%model:unknown_xyz\nReview"
 
 
 def test_split_prompt_for_models_alias_collision_falls_back_to_raw() -> None:
     """Two models that alias to the same short form fall back to raw names."""
     fake_aliases = {
-        "gpt-5.6-sol": "gp",
+        "gpt-6.2-sol": "gp",
         "gpt-5.3-codex": "gp",
     }
     with patch(
@@ -253,18 +253,18 @@ def test_split_prompt_for_models_alias_collision_falls_back_to_raw() -> None:
         return_value=fake_aliases,
     ):
         result = split_prompt_for_models(
-            "%i:o\n%{%model:gpt-5.6-sol | %model:gpt-5.3-codex}\nReview"
+            "%i:o\n%{%model:gpt-6.2-sol | %model:gpt-5.3-codex}\nReview"
         )
     assert result is not None
     assert len(result) == 2
-    assert result[0] == ("%id:o.cdx_gpt_5.6_sol\n%model:gpt-5.6-sol\nReview")
+    assert result[0] == ("%id:o.cdx_gpt_6.2_sol\n%model:gpt-6.2-sol\nReview")
     assert result[1] == ("%id:o.cdx_gpt_5.3_codex\n%model:gpt-5.3-codex\nReview")
 
 
 def test_split_prompt_for_models_global_shorthand_name_uses_resolved_alias() -> None:
     """A model shorthand keeps its raw directive but names with the resolved alias."""
     macros = {
-        "flash": Macro(name="flash", content="gpt-5.6-sol"),
+        "flash": Macro(name="flash", content="gpt-6.2-sol"),
     }
     with patch("sase.macro.processor.get_all_macros", return_value=macros):
         result = split_prompt_for_models(
@@ -273,14 +273,14 @@ def test_split_prompt_for_models_global_shorthand_name_uses_resolved_alias() -> 
 
     assert result is not None
     assert len(result) == 2
-    assert result[0] == "%id:o.cdx_gpt56sol\n%model:#flash\nReview"
+    assert result[0] == "%id:o.cdx_gpt62sol\n%model:#flash\nReview"
     assert result[1] == "%id:o.cdx_gpt53\n%model:gpt-5.3-codex\nReview"
 
 
 def test_split_prompt_for_models_same_runtime_shorthands_use_resolved_aliases() -> None:
     """Same-runtime shorthand variants disambiguate with resolved model aliases."""
     macros = {
-        "flash": Macro(name="flash", content="gpt-5.6-sol"),
+        "flash": Macro(name="flash", content="gpt-6.2-sol"),
         "pro": Macro(name="pro", content="gpt-4.1"),
     }
     with patch("sase.macro.processor.get_all_macros", return_value=macros):
@@ -290,7 +290,7 @@ def test_split_prompt_for_models_same_runtime_shorthands_use_resolved_aliases() 
 
     assert result is not None
     assert len(result) == 2
-    assert result[0] == "%id:ag.cdx_gpt56sol\n%model:#flash\nReview"
+    assert result[0] == "%id:ag.cdx_gpt62sol\n%model:#flash\nReview"
     assert result[1] == "%id:ag.cdx_gpt41\n%model:#pro\nReview"
 
 
@@ -354,7 +354,7 @@ def test_split_prompt_for_models_unknown_shorthand_name_strips_hash_fallback() -
         return_value="cdx",
     ):
         result = split_prompt_for_models(
-            "%i:o\n%{%model:#unknown_model_alias | %model:gpt-5.6-sol}\nReview"
+            "%i:o\n%{%model:#unknown_model_alias | %model:gpt-6.2-sol}\nReview"
         )
 
     assert result is not None
@@ -362,4 +362,4 @@ def test_split_prompt_for_models_unknown_shorthand_name_strips_hash_fallback() -
     assert result[0] == (
         "%id:o.cdx_unknown_model_alias\n%model:#unknown_model_alias\nReview"
     )
-    assert result[1] == "%id:o.cdx_gpt56sol\n%model:gpt-5.6-sol\nReview"
+    assert result[1] == "%id:o.cdx_gpt62sol\n%model:gpt-6.2-sol\nReview"

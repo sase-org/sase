@@ -64,16 +64,16 @@ def test_size_override_effort_and_outer_suffix_precedence(
             "model_aliases": {"builtin": {"medium": "claude/opus@high"}},
         },
     )
-    set_alias_override("medium", "codex/gpt-5.6-sol@medium", None, source="panel")
+    set_alias_override("medium", "codex/gpt-6.2-sol@medium", None, source="panel")
 
     assert resolve_model_provider_with_effort("@medium") == (
         "codex",
-        "gpt-5.6-sol",
+        "gpt-6.2-sol",
         "medium",
     )
     assert resolve_model_provider_with_effort("@medium@xhigh") == (
         "codex",
-        "gpt-5.6-sol",
+        "gpt-6.2-sol",
         "xhigh",
     )
 
@@ -220,11 +220,11 @@ def test_default_launch_override_effort_drives_no_directive_lane(
 ) -> None:
     mock_provider_config(monkeypatch, {"provider": "claude"})
 
-    set_temporary_override("codex/gpt-5.6-sol@medium", None, source="panel")
+    set_temporary_override("codex/gpt-6.2-sol@medium", None, source="panel")
 
     assert resolve_effective_default_provider_model_with_effort() == (
         "codex",
-        "gpt-5.6-sol",
+        "gpt-6.2-sol",
         "medium",
     )
     assert resolve_model_provider_with_effort("@default") == (None, "default", None)

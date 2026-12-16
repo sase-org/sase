@@ -21,7 +21,7 @@ from sase.llm_provider.model_label import (
 
 def test_append_model_field_suffix_is_uniform_across_providers() -> None:
     """Every provider renders the same trailing ``@ <effort>`` suffix."""
-    for model, provider in (("opus", "claude"), ("gpt-5.6-sol", "codex")):
+    for model, provider in (("opus", "claude"), ("gpt-6.2-sol", "codex")):
         text = Text()
         append_model_field(text, model, provider, "xhigh")
         assert text.plain.endswith(" @ xhigh\n"), (provider, text.plain)
@@ -30,7 +30,7 @@ def test_append_model_field_suffix_is_uniform_across_providers() -> None:
 
 
 def test_append_model_field_alias_chip_is_uniform_across_providers() -> None:
-    for model, provider in (("opus", "claude"), ("gpt-5.6-sol", "codex")):
+    for model, provider in (("opus", "claude"), ("gpt-6.2-sol", "codex")):
         text = Text()
         append_model_field(text, model, provider, "xhigh", "medium")
 

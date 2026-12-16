@@ -68,7 +68,7 @@ def test_alias_token_is_resolved_eagerly_and_retained_raw(
 
     def resolve(raw_model: str) -> tuple[str | None, str, str | None]:
         calls.append(raw_model)
-        return "codex", "gpt-5.6-sol", "medium"
+        return "codex", "gpt-6.2-sol", "medium"
 
     monkeypatch.setattr(
         "sase.llm_provider.registry.resolve_model_provider_with_effort", resolve
@@ -78,25 +78,25 @@ def test_alias_token_is_resolved_eagerly_and_retained_raw(
 
     assert calls == ["@medium@medium"]
     assert override.raw_model == "@medium@medium"
-    assert (override.provider, override.model) == ("codex", "gpt-5.6-sol")
+    assert (override.provider, override.model) == ("codex", "gpt-6.2-sol")
     assert override.effort == "medium"
     stored = _read_state()["overrides"]["worker"]
     assert stored["raw_model"] == "@medium@medium"
-    assert (stored["provider"], stored["model"]) == ("codex", "gpt-5.6-sol")
+    assert (stored["provider"], stored["model"]) == ("codex", "gpt-6.2-sol")
     assert stored["effort"] == "medium"
 
 
 def test_effort_suffix_round_trips_with_clean_provider_model() -> None:
     override = set_alias_override(
-        "coder", "codex/gpt-5.6-sol@medium", None, source="panel"
+        "coder", "codex/gpt-6.2-sol@medium", None, source="panel"
     )
 
     assert (override.provider, override.model, override.effort) == (
         "codex",
-        "gpt-5.6-sol",
+        "gpt-6.2-sol",
         "medium",
     )
-    assert override.raw_model == "codex/gpt-5.6-sol@medium"
+    assert override.raw_model == "codex/gpt-6.2-sol@medium"
     assert get_active_alias_override("coder") == override
 
 

@@ -13,9 +13,9 @@ def _payload() -> dict[str, object]:
     return {
         "providers": {
             "codex": {
-                "known_model_names": ["gpt-5.6-sol", "gpt-5.5"],
+                "known_model_names": ["gpt-6.2-sol", "gpt-5.5"],
                 "autodetect_cli_name": "codex",
-                "model_resolutions": {"large": "gpt-5.6-sol"},
+                "model_resolutions": {"large": "gpt-6.2-sol"},
             }
         },
         "autodetect_candidates": [
@@ -28,9 +28,9 @@ def _autodetect_payload() -> dict[str, object]:
     return {
         "providers": {
             "codex": {
-                "known_model_names": ["gpt-5.6-sol", "gpt-5.5"],
+                "known_model_names": ["gpt-6.2-sol", "gpt-5.5"],
                 "autodetect_cli_name": "codex",
-                "model_resolutions": {"large": "gpt-5.6-sol"},
+                "model_resolutions": {"large": "gpt-6.2-sol"},
             },
             "gemini": {
                 "known_model_names": ["gemini-3-flash-preview"],

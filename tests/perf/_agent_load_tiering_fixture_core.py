@@ -15,7 +15,7 @@ FIXTURE_SCHEMA_VERSION = 3
 
 _TUI_SCAN_OPTIONS = loader_artifact_config.TUI_SCAN_OPTIONS
 _PROJECTS = ("gh_sase-org__sase", "gh_bobs-org__bob-cli", "home")
-_MODELS = ("gpt-5.6-sol", "claude-sonnet-5", "grok-code-fast")
+_MODELS = ("gpt-6.2-sol", "claude-sonnet-5", "grok-code-fast")
 _PROVIDERS = ("codex", "claude", "grok")
 _BASE_TIME = datetime(2026, 9, 12, 14, 0, 0, tzinfo=UTC)
 

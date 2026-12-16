@@ -16,7 +16,7 @@ def test_config_schema_rejects_worker_models_mapping() -> None:
     config = {
         "llm_provider": {
             "worker_models": {
-                "claude": "codex/gpt-5.6-sol",
+                "claude": "codex/gpt-6.2-sol",
                 "codex/o3": "claude/opus",
             }
         }
@@ -42,7 +42,7 @@ def test_config_schema_accepts_scalar_launch_model_fields() -> None:
         "llm_provider": {
             "default_model": "@large",
             "epic_lander_model": "claude/opus",
-            "big_epic_lander_model": "claude/opus@max || codex/gpt-5.6-sol@max",
+            "big_epic_lander_model": "claude/opus@max || codex/gpt-6.2-sol@max",
         }
     }
 
@@ -100,10 +100,10 @@ def test_config_schema_accepts_builtin_model_aliases_with_at_references() -> Non
                     "small": "@xsmall@high",
                     "medium": "claude/sonnet@xhigh | codex/gpt-5.5@xhigh",
                     "large": (
-                        "(claude/opus@xhigh | codex/gpt-5.6-sol@xhigh) || "
+                        "(claude/opus@xhigh | codex/gpt-6.2-sol@xhigh) || "
                         "grok/grok-4.6@xhigh"
                     ),
-                    "xlarge": "claude/opus@max || codex/gpt-5.6-sol@max",
+                    "xlarge": "claude/opus@max || codex/gpt-6.2-sol@max",
                 }
             }
         }
@@ -147,7 +147,7 @@ def test_config_schema_accepts_model_alias_buckets() -> None:
             "model_aliases": {
                 "custom": {
                     "research_a": {
-                        "model": "codex/gpt-5.6-sol",
+                        "model": "codex/gpt-6.2-sol",
                         "description": "Lead researcher.",
                         "bucket": "research",
                     }
@@ -175,7 +175,7 @@ def test_config_schema_accepts_custom_alias_coalesced_into_user_bucket() -> None
             "model_aliases": {
                 "custom": {
                     "reviewer": {
-                        "model": "codex/gpt-5.6-sol",
+                        "model": "codex/gpt-6.2-sol",
                         "description": "Reviews implementation follow-ups.",
                         "bucket": "coding",
                     }
@@ -202,7 +202,7 @@ def test_config_schema_accepts_custom_alias_coalesced_into_custom_worker_bucket(
             "model_aliases": {
                 "custom": {
                     "phase_reviewer": {
-                        "model": "codex/gpt-5.6-sol",
+                        "model": "codex/gpt-6.2-sol",
                         "description": "Reviews completed phases.",
                         "bucket": "worker",
                     }
@@ -328,7 +328,7 @@ def test_config_schema_rejects_top_level_custom_model_aliases() -> None:
 
 def test_config_schema_rejects_legacy_worker_model_field() -> None:
     public_schema = schema()
-    config = {"llm_provider": {"worker_model": "codex/gpt-5.6-sol"}}
+    config = {"llm_provider": {"worker_model": "codex/gpt-6.2-sol"}}
 
     errors = sorted(
         Draft7Validator(public_schema).iter_errors(config),

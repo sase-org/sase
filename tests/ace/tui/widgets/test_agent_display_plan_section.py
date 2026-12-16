@@ -354,7 +354,7 @@ def test_epic_phase_roadmap_has_canonical_order_content_and_styles() -> None:
     assert "    core · no dependencies\n" in plain
     assert "    Establish the canonical normalized data model.\n" in plain
     assert "  2 ◆ Responsive phase renderer medium \n" in plain
-    assert "    render · after core · model codex/gpt-5.6-sol\n" in plain
+    assert "    render · after core · model codex/gpt-6.2-sol\n" in plain
     assert "  3 ◆ Responsive verification large  \n" in plain
     assert "    verify · after core, render\n" in plain
     assert_span_covers(header, "3 phases", COLOR_SUMMARY)
@@ -364,7 +364,7 @@ def test_epic_phase_roadmap_has_canonical_order_content_and_styles() -> None:
     for label in ("small", "medium", "large"):
         assert_span_covers(header, label, PHASE_SIZE_STYLES[label])  # type: ignore[index]
     assert_span_covers(header, "core", PLAN_PHASE_ID_STYLE)
-    assert_span_covers(header, "codex/gpt-5.6-sol", PLAN_PHASE_MODEL_STYLE)
+    assert_span_covers(header, "codex/gpt-6.2-sol", PLAN_PHASE_MODEL_STYLE)
     assert_span_covers(
         header,
         "Establish the canonical normalized data model.",

@@ -43,8 +43,8 @@ def _user_view(
 def test_bucket_view_derived_fields() -> None:
     override = TemporaryLLMOverride(
         provider="codex",
-        model="gpt-5.6-sol",
-        raw_model="codex/gpt-5.6-sol",
+        model="gpt-6.2-sol",
+        raw_model="codex/gpt-6.2-sol",
         created_at=0.0,
         expires_at=None,
         source="test",
@@ -53,17 +53,17 @@ def test_bucket_view_derived_fields() -> None:
         name="research",
         description="Research roles.",
         members=(
-            _user_view("research_a", "codex", "gpt-5.6-sol", override=override),
+            _user_view("research_a", "codex", "gpt-6.2-sol", override=override),
             _user_view("research_b", "claude", "opus"),
-            _user_view("research_c", "codex", "gpt-5.6-sol"),
+            _user_view("research_c", "codex", "gpt-6.2-sol"),
         ),
     )
 
     assert bucket.alias_count == 3
     assert bucket.override_count == 1
-    assert bucket.model_summary == "codex/gpt-5.6-sol +1"
+    assert bucket.model_summary == "codex/gpt-6.2-sol +1"
     assert bucket.model_counts == (
-        ("codex/gpt-5.6-sol", 2),
+        ("codex/gpt-6.2-sol", 2),
         ("claude/opus", 1),
     )
 
@@ -78,7 +78,7 @@ def test_models_panel_rows_fold_buckets_before_ungrouped_aliases(
             "model_aliases": {
                 "custom": {
                     "zeta": {
-                        "model": "codex/gpt-5.6-sol",
+                        "model": "codex/gpt-6.2-sol",
                         "description": "Research C.",
                         "bucket": "research",
                     },
@@ -173,7 +173,7 @@ def test_models_panel_rows_treat_retired_coder_aliases_as_user_aliases(
     )
     patch_available_providers(monkeypatch)
 
-    set_alias_override("helper", "codex/gpt-5.6-sol", 3600.0, source="test")
+    set_alias_override("helper", "codex/gpt-6.2-sol", 3600.0, source="test")
     try:
         rows = build_models_panel_rows()
     finally:
@@ -202,8 +202,8 @@ def test_models_panel_rows_treat_retired_coder_aliases_as_user_aliases(
     assert [member.configured for member in bucket.members] == [True]
     assert bucket.alias_count == 1
     assert bucket.override_count == 1
-    assert bucket.model_summary == "codex/gpt-5.6-sol"
-    assert bucket.model_counts == (("codex/gpt-5.6-sol", 1),)
+    assert bucket.model_summary == "codex/gpt-6.2-sol"
+    assert bucket.model_counts == (("codex/gpt-6.2-sol", 1),)
 
     user_by_name = {
         row.name: row
@@ -240,7 +240,7 @@ def test_models_panel_worker_bucket_groups_only_custom_members(
     )
     patch_available_providers(monkeypatch)
 
-    set_alias_override("worker", "codex/gpt-5.6-sol", 3600.0, source="test")
+    set_alias_override("worker", "codex/gpt-6.2-sol", 3600.0, source="test")
     try:
         rows = build_models_panel_rows()
     finally:

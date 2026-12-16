@@ -515,7 +515,7 @@ def test_plan_summary_omits_only_complete_tail_phase_blocks_within_budget() -> N
                 "complete plan block."
             ),
             size=("small", "medium", "large")[(index - 1) % 3],
-            model="codex/gpt-5.6-sol",
+            model="codex/gpt-6.2-sol",
         )
         for index in range(1, 1001)
     )

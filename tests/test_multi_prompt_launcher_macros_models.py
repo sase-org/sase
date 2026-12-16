@@ -231,7 +231,7 @@ def test_launch_multi_prompt_generated_model_fanout_allocates_grouped_names(
 
     with patch.object(Path, "home", return_value=tmp_path):
         results = launch_multi_prompt_agents(
-            segments=["%{%model:opus | %model:gpt-5.6-sol}\nBuild", "%wait\nReview"],
+            segments=["%{%model:opus | %model:gpt-6.2-sol}\nBuild", "%wait\nReview"],
             local_macros={},
             cl_name="test",
             project_file="/test.sase",
@@ -248,7 +248,7 @@ def test_launch_multi_prompt_generated_model_fanout_allocates_grouped_names(
     prompts = [c.kwargs["prompt"] for c in mock_spawn.call_args_list]
     assert prompts == [
         "%id:@.cld\n%model:opus\nBuild",
-        "%id:@.cdx\n%model:gpt-5.6-sol\nBuild",
+        "%id:@.cdx\n%model:gpt-6.2-sol\nBuild",
         "%wait:0.cdx\nReview",
     ]
     envs = [c.kwargs["extra_env"] for c in mock_spawn.call_args_list]
@@ -292,7 +292,7 @@ def test_launch_multi_prompt_generated_model_fanout_skips_colliding_token(
 
     with patch.object(Path, "home", return_value=tmp_path):
         results = launch_multi_prompt_agents(
-            segments=["%{%model:opus | %model:gpt-5.6-sol}\nBuild"],
+            segments=["%{%model:opus | %model:gpt-6.2-sol}\nBuild"],
             local_macros={},
             cl_name="test",
             project_file="/test.sase",
@@ -327,7 +327,7 @@ def test_launch_multi_prompt_explicit_template_model_fanout_groups_token(
 
     with patch.object(Path, "home", return_value=tmp_path):
         results = launch_multi_prompt_agents(
-            segments=["%id:review-@\n%{%model:opus | %model:gpt-5.6-sol}\nBuild"],
+            segments=["%id:review-@\n%{%model:opus | %model:gpt-6.2-sol}\nBuild"],
             local_macros={},
             cl_name="test",
             project_file="/test.sase",
@@ -343,7 +343,7 @@ def test_launch_multi_prompt_explicit_template_model_fanout_groups_token(
     prompts = [c.kwargs["prompt"] for c in mock_spawn.call_args_list]
     assert prompts == [
         "%id:review-@.cld\n%model:opus\nBuild",
-        "%id:review-@.cdx\n%model:gpt-5.6-sol\nBuild",
+        "%id:review-@.cdx\n%model:gpt-6.2-sol\nBuild",
     ]
     assert [
         c.kwargs["extra_env"]["SASE_AGENT_PLANNED_NAME"]
@@ -419,7 +419,7 @@ def test_launch_multi_prompt_model_shorthand_uses_local_macro_for_naming(
     mock_wait.return_value = "alpha"
 
     macros = {
-        "_flash": Macro(name="_flash", content="gpt-5.6-sol"),
+        "_flash": Macro(name="_flash", content="gpt-6.2-sol"),
     }
 
     results = launch_multi_prompt_agents(
@@ -434,7 +434,7 @@ def test_launch_multi_prompt_model_shorthand_uses_local_macro_for_naming(
 
     assert len(results) == 2
     prompts = [c.kwargs["prompt"] for c in mock_spawn.call_args_list]
-    assert prompts[0] == "%id:ag.cdx_gpt56sol\n%model:#_flash\nReview"
+    assert prompts[0] == "%id:ag.cdx_gpt62sol\n%model:#_flash\nReview"
     assert prompts[1] == "%id:ag.cdx_gpt53\n%model:gpt-5.3-codex\nReview"
 
     local_macro_files = [

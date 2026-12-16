@@ -16,7 +16,7 @@ def _auth_payload(
     return {
         "providers": {
             "codex": {
-                "known_model_names": ["gpt-5.6-sol", "gpt-5.5"],
+                "known_model_names": ["gpt-6.2-sol", "gpt-5.5"],
                 "autodetect_cli_name": "codex",
                 "auth_evidence": {
                     "credential_paths": credential_paths
@@ -26,7 +26,7 @@ def _auth_payload(
                     if env_vars is not None
                     else ["OPENAI_API_KEY"],
                 },
-                "model_resolutions": {"large": "gpt-5.6-sol"},
+                "model_resolutions": {"large": "gpt-6.2-sol"},
             }
         },
         "autodetect_candidates": [

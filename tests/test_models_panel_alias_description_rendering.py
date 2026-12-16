@@ -22,8 +22,8 @@ def test_description_inserts_fallback_separator_and_can_select_tail() -> None:
             available=False,
         ),
         ModelAliasSelectorMember(
-            value="codex/gpt-5.6-sol@xhigh",
-            target="codex/gpt-5.6-sol",
+            value="codex/gpt-6.2-sol@xhigh",
+            target="codex/gpt-6.2-sol",
             effort="xhigh",
             provider="codex",
             available=False,
@@ -50,7 +50,7 @@ def test_description_inserts_fallback_separator_and_can_select_tail() -> None:
     assert description.splitlines() == [
         "Large launch alias.",
         (
-            "pool: × claude/opus@xhigh · × codex/gpt-5.6-sol@xhigh · "
+            "pool: × claude/opus@xhigh · × codex/gpt-6.2-sol@xhigh · "
             "fallback: → ✓ grok/grok-4.6@xhigh"
         ),
     ]

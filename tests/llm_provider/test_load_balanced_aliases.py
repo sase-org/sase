@@ -37,17 +37,17 @@ def test_selector_parser_normalizes_modes_and_rejects_invalid_members() -> None:
     assert pool.fingerprint == hashlib.sha256(legacy_payload).hexdigest()
 
     fallback = parse_model_alias_selector(
-        " claude/fable || codex/gpt-5.6-sol||opencode/anthropic/opus "
+        " claude/fable || codex/gpt-6.2-sol||opencode/anthropic/opus "
     )
     assert fallback is not None
     assert fallback.mode == "fallback"
     assert fallback.members == (
         "claude/fable",
-        "codex/gpt-5.6-sol",
+        "codex/gpt-6.2-sol",
         "opencode/anthropic/opus",
     )
     assert fallback.normalized == (
-        "claude/fable || codex/gpt-5.6-sol || opencode/anthropic/opus"
+        "claude/fable || codex/gpt-6.2-sol || opencode/anthropic/opus"
     )
 
     assert parse_model_alias_selector("claude/opus") is None
@@ -84,9 +84,9 @@ def test_grouped_pool_normalizes_and_accepts_last_resort_tail() -> None:
     assert chain.normalized == "(A | B) || C || D"
 
     shipped = parse_model_alias_selector(
-        "(claude/opus@xhigh | codex/gpt-5.6-sol@xhigh) || grok/grok-4.6@xhigh"
+        "(claude/opus@xhigh | codex/gpt-6.2-sol@xhigh) || grok/grok-4.6@xhigh"
     )
-    bare = parse_model_alias_selector("claude/opus@xhigh | codex/gpt-5.6-sol@xhigh")
+    bare = parse_model_alias_selector("claude/opus@xhigh | codex/gpt-6.2-sol@xhigh")
     assert shipped is not None
     assert bare is not None
     assert shipped.fingerprint == bare.fingerprint

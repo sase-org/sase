@@ -111,7 +111,7 @@ def test_checked_in_reads_macro_uses_direct_local_helper() -> None:
     assert "%model:agy/gemini-3.7-flash-high" in source
     assert "%model:codex/gpt-6.3-astra" in source
     assert "%model:codex/gpt-6.1-sol" not in source
-    assert "%model:codex/gpt-5.6-sol" not in source
+    assert "%model:codex/gpt-6.2-sol" not in source
 
     reads = load_macro_from_file(reads_path)
     assert reads is not None

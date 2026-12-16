@@ -147,7 +147,7 @@ def test_work_dry_run_renders_model_directives(
             "P1",
             IssueType.PHASE,
             parent_id=epic.id,
-            model="codex/gpt-5.6-sol",
+            model="codex/gpt-6.2-sol",
         )
         p2 = proj.create("P2", IssueType.PHASE, parent_id=epic.id)
     epic_id, p1_id, p2_id = epic.id, p1.id, p2.id
@@ -165,7 +165,7 @@ def test_work_dry_run_renders_model_directives(
     membership = epic_clan_declaration(epic_id)
     assert (
         f"%id(!{p1_id}, bead={p1_id})\n{membership}\n"
-        "%model:codex/gpt-5.6-sol\n%auto\n" in out
+        "%model:codex/gpt-6.2-sol\n%auto\n" in out
     )
     # Phase without size metadata defaults to the small size alias.
     p2_suffix = p2_id.removeprefix(f"{epic_id}.")
@@ -212,7 +212,7 @@ def test_work_dry_run_relaunches_from_stored_phase_sizes(
             IssueType.PHASE,
             parent_id=epic.id,
             size=PhaseSize.LARGE,
-            model="codex/gpt-5.6-sol",
+            model="codex/gpt-6.2-sol",
         )
 
     bead_cli.handle_bead_work(make_args(epic.id, dry_run=True, yes=True))
@@ -231,7 +231,7 @@ def test_work_dry_run_relaunches_from_stored_phase_sizes(
     assert "#plan" not in by_bead[small.id].splitlines()
     assert "%model:@medium" in by_bead[medium.id]
     assert "#plan" not in by_bead[medium.id].splitlines()
-    assert "%model:codex/gpt-5.6-sol" in by_bead[large.id]
+    assert "%model:codex/gpt-6.2-sol" in by_bead[large.id]
     assert by_bead[large.id].rstrip().endswith(f"#bd/work_phase_bead:{large.id}\n#plan")
 
 

@@ -240,7 +240,7 @@ def test_dry_run_previews_scaffolds_and_never_launches(
                     "id": "refresh",
                     "prompt": "Refresh the docs.",
                     "workspace": "gh:sase-org/sase",
-                    "model": "codex/gpt-5.6-sol",
+                    "model": "codex/gpt-6.2-sol",
                     "env": {"MODE": "refresh"},
                 },
                 {
@@ -274,7 +274,7 @@ def test_dry_run_previews_scaffolds_and_never_launches(
     second_prompt = str(outcome.proposals[1]["prompt"])
     assert "#gh:sase-org/sase" in first_prompt
     assert f"%id({first_name}, tribe=chop)" in first_prompt
-    assert "%model:codex/gpt-5.6-sol" in first_prompt
+    assert "%model:codex/gpt-6.2-sol" in first_prompt
     assert f"%wait:{first_name}" in second_prompt
 
 

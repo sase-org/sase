@@ -69,7 +69,7 @@ def epic_summary(
                 depends_on=("core",),
                 description="Render every phase without truncation.",
                 size="medium",
-                model="codex/gpt-5.6-sol",
+                model="codex/gpt-6.2-sol",
             ),
             AssociatedPlanPhaseSummary(
                 id="verify",

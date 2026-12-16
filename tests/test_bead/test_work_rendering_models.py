@@ -69,7 +69,7 @@ class TestModelDirective:
             pytest.param(PhaseSize.MEDIUM, "@medium", False, id="medium"),
             pytest.param(
                 PhaseSize.LARGE,
-                "codex/gpt-5.6-sol",
+                "codex/gpt-6.2-sol",
                 True,
                 id="large",
             ),
@@ -290,7 +290,7 @@ class TestModelDirective:
             conn,
             [
                 epic("e1"),
-                phase("p1", model="codex/gpt-5.6-sol"),
+                phase("p1", model="codex/gpt-6.2-sol"),
                 phase("p2"),
                 phase("p3", model="#pro"),
             ],
@@ -308,7 +308,7 @@ class TestModelDirective:
         p2_seg = next(s for s in segments if "#bd/work_phase_bead:p2" in s)
         p3_seg = next(s for s in segments if "#bd/work_phase_bead:p3" in s)
         land_seg = segments[-1]
-        assert "%model:codex/gpt-5.6-sol" in p1_seg
+        assert "%model:codex/gpt-6.2-sol" in p1_seg
         assert "%model:@small" in p2_seg
         assert "%model:#pro" in p3_seg
         assert "%model:@large" in land_seg

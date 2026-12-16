@@ -177,7 +177,7 @@ async def test_colon_after_model_auto_opens_model_value_panel() -> None:
         assert ta._completion_kind == "directive_arg"
         assert [c.insertion for c in ta._file_completion_candidates] == [
             "claude-fable-5",
-            "gpt-5.6-sol",
+            "gpt-6.2-sol",
         ]
         panel = bar.query_one("#prompt-completion", Static)
         assert panel.border_title == "%model values"
@@ -256,7 +256,7 @@ async def test_ctrl_t_unique_model_provider_row_drills_down() -> None:
     assert ta.text == "%model:codex/"
     assert ta._file_completion_active is True
     assert [c.insertion for c in ta._file_completion_candidates] == [
-        "codex/gpt-5.6-sol"
+        "codex/gpt-6.2-sol"
     ]
 
 

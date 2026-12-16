@@ -548,13 +548,13 @@ class TestModelAndSizePropagationFromPayload:
         seed(
             conn,
             [
-                epic("e1", model="codex/gpt-5.6-sol"),
+                epic("e1", model="codex/gpt-6.2-sol"),
                 phase("p1"),
             ],
         )
         plan = plan_from_conn(conn, "e1")
 
-        assert plan.land_model == "codex/gpt-5.6-sol"
+        assert plan.land_model == "codex/gpt-6.2-sol"
         assignments = [a for wave in plan.waves for a in wave]
         assert all(a.model == "" for a in assignments)
 

@@ -78,7 +78,7 @@ def test_agents_query_index_maps_catalog_fields_and_project_display_name() -> No
             retry=True,
             retry_attempt=2,
             bundle_path="/dismissed/sase-r8.9.land.json",
-            model="gpt-5.6-sol",
+            model="gpt-6.2-sol",
         ),
         _row(
             "0b4",

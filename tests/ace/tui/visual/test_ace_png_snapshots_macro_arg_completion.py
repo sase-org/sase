@@ -376,12 +376,12 @@ async def test_macro_arg_model_value_completion_png_snapshot(
                     aliases=("fable",),
                 ),
                 ModelCompletionEntry(
-                    value="gpt-5.6-sol",
-                    display="gpt-5.6-sol",
-                    description="Codex (gpt56sol)",
+                    value="gpt-6.2-sol",
+                    display="gpt-6.2-sol",
+                    description="Codex (gpt62sol)",
                     provider="codex",
                     provider_display="Codex",
-                    aliases=("gpt56sol",),
+                    aliases=("gpt62sol",),
                 ),
             ),
         )

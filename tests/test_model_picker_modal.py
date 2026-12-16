@@ -180,7 +180,7 @@ async def test_model_picker_filters_by_provider() -> None:
         ids = {option.id for option in option_list.options}
         assert "__header_codex__" in ids
         assert "o3" in ids
-        assert "gpt-5.6-sol" in ids
+        assert "gpt-6.2-sol" in ids
         assert "gpt-5.5" in ids
         assert "__header_agy__" not in ids
 

@@ -19,7 +19,7 @@ def test_model_aliases_warns_on_worker_models_but_accepts_default_model(
     monkeypatch.setattr(
         "sase.llm_provider.config.get_llm_provider_config",
         lambda: {
-            "worker_models": {"claude": "codex/gpt-5.6-sol"},
+            "worker_models": {"claude": "codex/gpt-6.2-sol"},
             "default_model": "@large",
         },
     )
@@ -320,7 +320,7 @@ def test_model_aliases_warns_on_dangling_bucket_metadata(
             "model_aliases": {
                 "custom": {
                     "research_a": {
-                        "model": "codex/gpt-5.6-sol",
+                        "model": "codex/gpt-6.2-sol",
                         "description": "Lead researcher.",
                         "bucket": "research",
                     }
@@ -456,7 +456,7 @@ def test_model_aliases_reports_ordered_fallback_winner_as_information(
         "sase.llm_provider.config.get_llm_provider_config",
         lambda: {
             "model_aliases": {
-                "builtin": {"xlarge": ("claude/claude-fable-5 || codex/gpt-5.6-sol")}
+                "builtin": {"xlarge": ("claude/claude-fable-5 || codex/gpt-6.2-sol")}
             }
         },
     )
@@ -472,7 +472,7 @@ def test_model_aliases_reports_ordered_fallback_winner_as_information(
     assert check.data["notes"] == (
         "model_aliases.builtin.xlarge fallback candidate "
         "'claude/claude-fable-5' is currently unavailable; ordered fallback "
-        "currently selects 'codex/gpt-5.6-sol'",
+        "currently selects 'codex/gpt-6.2-sol'",
     )
 
 
@@ -483,7 +483,7 @@ def test_model_aliases_reports_all_unavailable_fallback_diagnostic_choice(
         "sase.llm_provider.config.get_llm_provider_config",
         lambda: {
             "model_aliases": {
-                "builtin": {"xlarge": ("claude/claude-fable-5 || codex/gpt-5.6-sol")}
+                "builtin": {"xlarge": ("claude/claude-fable-5 || codex/gpt-6.2-sol")}
             }
         },
     )
@@ -548,7 +548,7 @@ def test_model_aliases_still_warns_on_unparenthesized_mix(
             "model_aliases": {
                 "builtin": {
                     "large": (
-                        "claude/opus@xhigh | codex/gpt-5.6-sol@xhigh || "
+                        "claude/opus@xhigh | codex/gpt-6.2-sol@xhigh || "
                         "grok/grok-4.6@xhigh"
                     )
                 }
@@ -572,7 +572,7 @@ def test_model_aliases_notes_last_resort_selection_not_pool_retention(
             "model_aliases": {
                 "builtin": {
                     "large": (
-                        "(claude/opus@xhigh | codex/gpt-5.6-sol@xhigh) || "
+                        "(claude/opus@xhigh | codex/gpt-6.2-sol@xhigh) || "
                         "grok/grok-4.6@xhigh"
                     )
                 }

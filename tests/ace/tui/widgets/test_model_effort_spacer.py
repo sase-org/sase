@@ -81,9 +81,9 @@ async def test_shortcut_then_at_opens_effort_menu() -> None:
         ta = app.query_one(PromptTextArea)
         await _type(pilot, "==gpt")
         await pilot.press("ctrl+f")
-        assert ta.text == "%m:gpt-5.6-sol "
+        assert ta.text == "%m:gpt-6.2-sol "
         await pilot.press("@")
-        assert ta.text == "%m:gpt-5.6-sol@"
+        assert ta.text == "%m:gpt-6.2-sol@"
         assert ta._file_completion_active
         assert ta._completion_kind == "directive_arg"
 

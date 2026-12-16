@@ -129,7 +129,7 @@ def _agent_session_rows(
         agent_name="sase-8u.4.2--code",
         role_suffix="--code",
         phase_bead_id="sase-8u.4.2",
-        model="gpt-5.6-sol",
+        model="gpt-6.2-sol",
         llm_provider="codex",
         reasoning_effort="xhigh",
     )
@@ -153,7 +153,7 @@ async def test_completed_agent_session_member_relaunch_dismisses_only_selected_c
             bar = app.query_one(PromptInputBar)
             assert bar.all_prompt_texts() == [
                 "%id(!code, session=sase-8u.4.2, bead=sase-8u.4.2)\n"
-                "%model:codex/gpt-5.6-sol@xhigh\n"
+                "%model:codex/gpt-6.2-sol@xhigh\n"
                 "#gh:feature\n"
                 "Implement the approved plan body.\n"
                 "#propose\n"

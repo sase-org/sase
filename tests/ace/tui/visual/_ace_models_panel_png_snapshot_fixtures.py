@@ -250,8 +250,8 @@ def override_views() -> list[AliasView]:
     """calm_views() with an active temporary override on the "medium" role."""
     worker_override = TemporaryLLMOverride(
         provider="codex",
-        model="gpt-5.6-sol",
-        raw_model="codex/gpt-5.6-sol",
+        model="gpt-6.2-sol",
+        raw_model="codex/gpt-6.2-sol",
         created_at=FROZEN_NOW,
         expires_at=None,
         source="ace",
@@ -263,7 +263,7 @@ def override_views() -> list[AliasView]:
             configured=True,
             configured_value="codex/o3",
             provider="codex",
-            model="gpt-5.6-sol",
+            model="gpt-6.2-sol",
             override=worker_override,
         )
         if row.name == "medium"
@@ -375,9 +375,9 @@ def bucket_views() -> list[AliasView]:
             "research_a",
             "user",
             configured=True,
-            configured_value="codex/gpt-5.6-sol",
+            configured_value="codex/gpt-6.2-sol",
             provider="codex",
-            model="gpt-5.6-sol",
+            model="gpt-6.2-sol",
             configured_source="custom",
             description="Lead researcher and consolidator.",
             bucket="research",
@@ -397,9 +397,9 @@ def bucket_views() -> list[AliasView]:
             "research_c",
             "user",
             configured=True,
-            configured_value="codex/gpt-5.6-sol",
+            configured_value="codex/gpt-6.2-sol",
             provider="codex",
-            model="gpt-5.6-sol",
+            model="gpt-6.2-sol",
             configured_source="custom",
             description="Extra researcher lane.",
             bucket="research",

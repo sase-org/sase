@@ -209,7 +209,7 @@ def test_fallback_soft_first_candidate_is_not_diverted_unlike_hard(
             "model_aliases": {
                 "custom": {
                     "fallback": {
-                        "model": "claude/opus@high || codex/gpt-5.6-sol@medium",
+                        "model": "claude/opus@high || codex/gpt-6.2-sol@medium",
                         "description": "Test fallback.",
                     }
                 }
@@ -226,7 +226,7 @@ def test_fallback_soft_first_candidate_is_not_diverted_unlike_hard(
     assert resolve_model_provider_with_effort(
         "@fallback",
         provider_disables=hard_disables,
-    ) == ("codex", "gpt-5.6-sol", "medium")
+    ) == ("codex", "gpt-6.2-sol", "medium")
 
 
 def test_get_provider_soft_disable_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -340,7 +340,7 @@ def test_alias_override_stays_applied_for_soft_but_suspends_for_hard(
         {
             "provider": "claude",
             "model_aliases": {
-                "builtin": {"medium": "claude/sonnet || codex/gpt-5.6-sol"}
+                "builtin": {"medium": "claude/sonnet || codex/gpt-6.2-sol"}
             },
         },
     )
@@ -359,7 +359,7 @@ def test_alias_override_stays_applied_for_soft_but_suspends_for_hard(
     assert resolve_model_provider_with_effort(
         "@medium",
         provider_disables=hard_disables,
-    ) == ("codex", "gpt-5.6-sol", None)
+    ) == ("codex", "gpt-6.2-sol", None)
 
     soft_view = next(
         view
@@ -382,7 +382,7 @@ def test_alias_override_stays_applied_for_soft_but_suspends_for_hard(
         if view.name == "medium"
     )
     assert hard_view.is_override_paused
-    assert (hard_view.provider, hard_view.model) == ("codex", "gpt-5.6-sol")
+    assert (hard_view.provider, hard_view.model) == ("codex", "gpt-6.2-sol")
 
 
 def _priority(provider: str) -> TemporaryProviderPriority:

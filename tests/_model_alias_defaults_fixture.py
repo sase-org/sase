@@ -45,11 +45,11 @@ _FROZEN_ALIASES: dict[str, dict[str, str]] = {
         "description": "Frozen test description for medium.",
     },
     LARGE_MODEL_ALIAS_NAME: {
-        "target": "claude/opus@xhigh | codex/gpt-5.6-sol@xhigh",
+        "target": "claude/opus@xhigh | codex/gpt-6.2-sol@xhigh",
         "description": "Frozen test description for large.",
     },
     XLARGE_MODEL_ALIAS_NAME: {
-        "target": "(claude/opus@max | codex/gpt-5.6-sol@max) || grok/grok-4.6@xhigh",
+        "target": "(claude/opus@max | codex/gpt-6.2-sol@max) || grok/grok-4.6@xhigh",
         "description": "Frozen test description for xlarge.",
     },
 }

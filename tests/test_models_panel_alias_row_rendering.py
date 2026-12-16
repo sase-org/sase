@@ -72,7 +72,7 @@ def test_render_section_header_aligns_counts_with_row_state_column() -> None:
         "user",
         configured=True,
         provider="codex",
-        model="gpt-5.6-sol",
+        model="gpt-6.2-sol",
     )
     width = _provider_model_column_width([view])
     section = ModelsPanelSection("user", (view,), alias_count=1, bucket_count=0)

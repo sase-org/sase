@@ -71,12 +71,12 @@ def test_configured_size_alias_resolves_to_configured_target(
         monkeypatch,
         {
             "provider": "claude",
-            "model_aliases": {"builtin": {"medium": "codex/gpt-5.6-sol"}},
+            "model_aliases": {"builtin": {"medium": "codex/gpt-6.2-sol"}},
         },
     )
 
-    assert resolve_model_alias("medium") == "codex/gpt-5.6-sol"
-    assert resolve_model_provider("medium") == ("codex", "gpt-5.6-sol")
+    assert resolve_model_alias("medium") == "codex/gpt-6.2-sol"
+    assert resolve_model_provider("medium") == ("codex", "gpt-6.2-sol")
 
 
 def test_size_alias_resolves_through_shipped_pool(

@@ -172,7 +172,7 @@ def _write_fixture_projects(
         lambda: _write_waiting(projects_root, 1, active_pid=active_pid),
         lambda: _write_pending_question(projects_root, 2, active_pid=active_pid),
         lambda: _write_completed(
-            projects_root, 3, provider="codex", model="gpt-5.6-sol"
+            projects_root, 3, provider="codex", model="gpt-6.2-sol"
         ),
         lambda: _write_failed(projects_root, 4),
         lambda: _write_hidden_completed(projects_root, 5),

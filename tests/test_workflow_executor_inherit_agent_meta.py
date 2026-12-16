@@ -116,7 +116,7 @@ def test_stale_unredeemed_reservation_is_not_inherited_from_agent_meta(
         "sase.llm_provider.launch_selection.resolve_launch_selection",
         lambda *_args, **_kwargs: LaunchSelection(
             provider="codex",
-            model="gpt-5.6-sol",
+            model="gpt-6.2-sol",
             reasoning_effort=None,
             effort_explicit=False,
             alias_origin="directive",
@@ -130,4 +130,4 @@ def test_stale_unredeemed_reservation_is_not_inherited_from_agent_meta(
     )
 
     assert selection.provider == "codex"
-    assert selection.model == "gpt-5.6-sol"
+    assert selection.model == "gpt-6.2-sol"

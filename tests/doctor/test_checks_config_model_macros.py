@@ -159,11 +159,11 @@ def test_model_macros_skips_multi_segment_agent_prompts(
 ) -> None:
     """Macro swarms are not model presets, even with per-agent models."""
     macros = {
-        "m_codex": Macro(name="m_codex", content="%model:codex/gpt-5.6-sol"),
+        "m_codex": Macro(name="m_codex", content="%model:codex/gpt-6.2-sol"),
         "research_swarm": Macro(
             name="research_swarm",
             content=(
-                "%id:research.cdx %model:codex/gpt-5.6-sol\n"
+                "%id:research.cdx %model:codex/gpt-6.2-sol\n"
                 "---\n"
                 "%id:research.cld %model:claude/opus"
             ),

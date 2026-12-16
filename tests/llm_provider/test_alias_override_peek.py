@@ -128,7 +128,7 @@ def test_peek_active_temporary_override_reads_the_default_launch_key(
         path,
         {
             "setting:default_model": _entry(
-                provider="codex", model="gpt-5.6-sol", expires_at=None
+                provider="codex", model="gpt-6.2-sol", expires_at=None
             ),
             "some_other_alias": _entry(
                 provider="claude", model="opus", expires_at=None
@@ -139,7 +139,7 @@ def test_peek_active_temporary_override_reads_the_default_launch_key(
     override = override_store.peek_active_temporary_override(now=100.0)
 
     assert override is not None
-    assert (override.provider, override.model) == ("codex", "gpt-5.6-sol")
+    assert (override.provider, override.model) == ("codex", "gpt-6.2-sol")
 
 
 def test_peek_active_temporary_override_is_none_when_absent() -> None:

@@ -185,11 +185,11 @@ def test_priority_does_not_divert_fallbacks_or_last_resort_tail(
             "model_aliases": {
                 "custom": {
                     "fallback": {
-                        "model": "claude/opus || codex/gpt-5.6-sol",
+                        "model": "claude/opus || codex/gpt-6.2-sol",
                         "description": "Test fallback.",
                     },
                     "tail": {
-                        "model": "(claude/opus | grok/grok-4.6) || codex/gpt-5.6-sol",
+                        "model": "(claude/opus | grok/grok-4.6) || codex/gpt-6.2-sol",
                         "description": "Test last resort.",
                     },
                 }
@@ -246,7 +246,7 @@ def test_priority_backup_reservation_remains_redeemable(
             "model_aliases": {
                 "custom": {
                     "pool": {
-                        "model": "claude/opus | codex/gpt-5.6-sol",
+                        "model": "claude/opus | codex/gpt-6.2-sol",
                         "description": "Test pool.",
                     }
                 }
@@ -333,7 +333,7 @@ def test_actual_soft_reservation_is_rejected_when_non_soft_primary_exists(
             "model_aliases": {
                 "custom": {
                     "pool": {
-                        "model": "claude/opus | codex/gpt-5.6-sol",
+                        "model": "claude/opus | codex/gpt-6.2-sol",
                         "description": "Test pool.",
                     }
                 }
@@ -558,7 +558,7 @@ def test_completion_catalog_labels_priority_and_backup(
     )
     by_value = {entry.value: entry for entry in entries}
 
-    assert by_value["gpt-5.6-sol"].provenance == "priority"
+    assert by_value["gpt-6.2-sol"].provenance == "priority"
     assert by_value["codex/"].provenance == "priority"
     assert by_value["opus"].provenance == "backup"
     assert by_value["claude/"].provenance == "backup"

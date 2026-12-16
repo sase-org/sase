@@ -212,7 +212,7 @@ def test_state_tag_pool_chip_ignores_last_resort_members() -> None:
         "role",
         configured=True,
         configured_value=(
-            "(claude/opus@xhigh | codex/gpt-5.6-sol@xhigh) || grok/grok-4.6@xhigh"
+            "(claude/opus@xhigh | codex/gpt-6.2-sol@xhigh) || grok/grok-4.6@xhigh"
         ),
         selector_mode="round_robin",
         selector_members=members,

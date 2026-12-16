@@ -150,12 +150,12 @@ async def test_on_edit_custom_accepts_fallback_and_rejects_mixed_selector(
         panel._pending_edit_view = view
 
         panel._on_edit_custom_picked(
-            "claude/claude-fable-5@low || codex/gpt-5.6-sol@high"
+            "claude/claude-fable-5@low || codex/gpt-6.2-sol@high"
         )
         await pilot.pause()
         assert isinstance(pilot.app.screen, AliasEditPreviewModal)
         assert pilot.app.screen._op.value == (
-            "claude/claude-fable-5@low || codex/gpt-5.6-sol@high"
+            "claude/claude-fable-5@low || codex/gpt-6.2-sol@high"
         )
 
         pilot.app.pop_screen()

@@ -223,7 +223,7 @@ def test_model_completion_rows_mark_priority_and_backup_routes() -> None:
             _candidate(
                 "@medium",
                 target_provider="codex",
-                target_model="gpt-5.6-sol",
+                target_model="gpt-6.2-sol",
                 provenance="override",
             ),
             "role",
@@ -239,7 +239,7 @@ def test_alias_completion_rows_show_kind_target_and_state(
     text = _render(candidate)
 
     assert kind_label in text.plain
-    assert "CLAUDE(opus)" in text.plain or "CODEX(gpt-5.6-sol)" in text.plain
+    assert "CLAUDE(opus)" in text.plain or "CODEX(gpt-6.2-sol)" in text.plain
     assert state in text.plain
 
 
@@ -258,7 +258,7 @@ def test_model_completion_rows_align_state_across_mixed_window() -> None:
     alias = _candidate(
         "@medium",
         target_provider="codex",
-        target_model="gpt-5.6-sol",
+        target_model="gpt-6.2-sol",
     )
     widths = model_completion_column_widths([model, alias])
 
@@ -296,7 +296,7 @@ def test_model_alias_shortcut_row_drops_optional_columns_before_name() -> None:
         "@observability_super_router_alias_with_extra_segments",
         alias_kind="user",
         target_provider="codex",
-        target_model="gpt-5.6-sol",
+        target_model="gpt-6.2-sol",
         provenance="configured",
         pool_available=2,
         pool_total=4,

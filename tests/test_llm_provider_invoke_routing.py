@@ -192,7 +192,7 @@ def test_invoke_agent_no_directive_routes_through_configured_default_model(
     """A no-%model launch routes through ``llm_provider.default_model``."""
     cfg = {
         "provider": "claude",
-        "default_model": "codex/gpt-5.6-sol",
+        "default_model": "codex/gpt-6.2-sol",
     }
     mock_config.return_value = cfg
     mock_registry_config.return_value = cfg
@@ -208,7 +208,7 @@ def test_invoke_agent_no_directive_routes_through_configured_default_model(
         "preprocessed",
         model_tier="large",
         suppress_output=True,
-        model_override="gpt-5.6-sol",
+        model_override="gpt-6.2-sol",
         options=_NO_EFFORT,
     )
 

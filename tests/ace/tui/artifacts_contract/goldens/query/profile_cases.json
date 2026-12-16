@@ -392,7 +392,7 @@
             "attention": true,
             "retry": true,
             "attempt": 2,
-            "model": "gpt-5.6-sol",
+            "model": "gpt-6.2-sol",
             "provider": "codex",
             "since": 1787580000,
             "until": 1787580000,
@@ -526,8 +526,8 @@
             "agent-session-waiting"
           ]
         },
-        "retry:true AND model:\"gpt-5.6-sol\" AND min:5m": {
-          "canonical": "retry:true AND model:gpt-5.6-sol AND min:300",
+        "retry:true AND model:\"gpt-6.2-sol\" AND min:5m": {
+          "canonical": "retry:true AND model:gpt-6.2-sol AND min:300",
           "matches": [
             "agent-dismissed-code"
           ]
@@ -612,7 +612,7 @@
             ],
             "role": "code",
             "workflow": "review",
-            "model": "gpt-5.6-sol",
+            "model": "gpt-6.2-sol",
             "provider": "codex",
             "status": "QUESTION",
             "attempt": 2,
@@ -867,7 +867,7 @@
             ],
             "role": "code",
             "workflow": "review",
-            "model": "gpt-5.6-sol",
+            "model": "gpt-6.2-sol",
             "provider": "codex",
             "status": "FAILED",
             "attempt": 2,

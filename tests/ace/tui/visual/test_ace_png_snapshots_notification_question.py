@@ -82,7 +82,7 @@ async def test_notification_question_summary_png_snapshot(
         raw_suffix="20260714080000",
         agent_name="codex--fix-hook",
         llm_provider="codex",
-        model="gpt-5.6-sol",
+        model="gpt-6.2-sol",
     )
     notification = Notification(
         id="visual-question",

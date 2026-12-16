@@ -24,7 +24,7 @@ def test_model_completion_filter_matches_values_without_unconfigured_default_ali
     assert [
         entry.value
         for entry in model_completion.filter_model_completion_entries(entries, "GPT")
-    ] == ["gpt-5.6-sol", "gpt-5.5"]
+    ] == ["gpt-6.2-sol", "gpt-5.5"]
     assert [
         entry.value
         for entry in model_completion.filter_model_completion_entries(entries, "fa")

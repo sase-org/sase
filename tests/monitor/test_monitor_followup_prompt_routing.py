@@ -88,19 +88,19 @@ def test_compose_followup_prompt_explicit_model_keeps_alias_effort_and_provider(
         timeout_seconds=0.0,
         model="inherited-model",
         reasoning_effort="high",
-        next_model="codex/gpt-5.6-sol@xhigh",
+        next_model="codex/gpt-6.2-sol@xhigh",
         **_COMMON,
     )
 
     assert alias.splitlines()[1] == "%model:@small"
-    assert qualified.splitlines()[1] == "%model:codex/gpt-5.6-sol@xhigh"
+    assert qualified.splitlines()[1] == "%model:codex/gpt-6.2-sol@xhigh"
 
     _, alias_directives = extract_prompt_directives(alias)
     assert alias_directives.model == "small"
     assert alias_directives.reasoning_effort is None
 
     _, qualified_directives = extract_prompt_directives(qualified)
-    assert qualified_directives.model == "codex/gpt-5.6-sol"
+    assert qualified_directives.model == "codex/gpt-6.2-sol"
     assert qualified_directives.reasoning_effort == "xhigh"
 
 

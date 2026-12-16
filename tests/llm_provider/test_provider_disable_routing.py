@@ -159,7 +159,7 @@ def test_ordered_fallback_skips_disabled_member(
             "model_aliases": {
                 "custom": {
                     "fallback": {
-                        "model": "claude/opus@high || codex/gpt-5.6-sol@medium",
+                        "model": "claude/opus@high || codex/gpt-6.2-sol@medium",
                         "description": "Test fallback.",
                     }
                 }
@@ -170,7 +170,7 @@ def test_ordered_fallback_skips_disabled_member(
     assert resolve_model_provider_with_effort(
         "@fallback",
         provider_disables={"claude": _disable("claude")},
-    ) == ("codex", "gpt-5.6-sol", "medium")
+    ) == ("codex", "gpt-6.2-sol", "medium")
     assert resolve_model_provider_with_effort("@fallback", provider_disables={}) == (
         "claude",
         "opus",
@@ -188,7 +188,7 @@ def test_alias_override_pauses_and_resumes(
         {
             "provider": "claude",
             "model_aliases": {
-                "builtin": {"medium": "claude/sonnet || codex/gpt-5.6-sol"}
+                "builtin": {"medium": "claude/sonnet || codex/gpt-6.2-sol"}
             },
         },
     )
@@ -202,7 +202,7 @@ def test_alias_override_pauses_and_resumes(
     assert resolve_model_provider_with_effort(
         "@medium",
         provider_disables=disables,
-    ) == ("codex", "gpt-5.6-sol", None)
+    ) == ("codex", "gpt-6.2-sol", None)
     assert resolve_model_provider_with_effort(
         "@medium",
         provider_disables={},
@@ -218,7 +218,7 @@ def test_alias_override_pauses_and_resumes(
     )
     assert view.override is override
     assert view.is_override_paused
-    assert (view.provider, view.model) == ("codex", "gpt-5.6-sol")
+    assert (view.provider, view.model) == ("codex", "gpt-6.2-sol")
 
 
 def test_default_override_pauses_for_disabled_provider(
@@ -229,14 +229,14 @@ def test_default_override_pauses_for_disabled_provider(
         monkeypatch,
         {
             "provider": "claude",
-            "default_model": "claude/sonnet@high || codex/gpt-5.6-sol@medium",
+            "default_model": "claude/sonnet@high || codex/gpt-6.2-sol@medium",
         },
     )
     set_temporary_override("claude/opus@high", None, source="test")
 
     assert resolve_effective_default_provider_model_with_effort(
         provider_disables={"claude": _disable("claude")}
-    ) == ("codex", "gpt-5.6-sol", "medium")
+    ) == ("codex", "gpt-6.2-sol", "medium")
     assert resolve_effective_default_provider_model_with_effort(
         provider_disables={}
     ) == ("claude", "opus", "high")
@@ -322,7 +322,7 @@ def test_model_completion_omits_disabled_concrete_provider(
     assert "claude/" in static_values
     assert "opus" not in disabled_values
     assert "claude/" not in disabled_values
-    assert "gpt-5.6-sol" in disabled_values
+    assert "gpt-6.2-sol" in disabled_values
 
 
 def test_model_completion_keeps_soft_disabled_concrete_provider(
@@ -343,7 +343,7 @@ def test_model_completion_keeps_soft_disabled_concrete_provider(
     assert "claude/" in by_value
     assert by_value["opus"].provenance == "soft"
     assert by_value["claude/"].provenance == "soft"
-    assert by_value["gpt-5.6-sol"].provenance != "soft"
+    assert by_value["gpt-6.2-sol"].provenance != "soft"
 
 
 def test_provider_routing_statuses_include_disable_and_affected_aliases(

@@ -93,7 +93,7 @@ def test_restartable_prompt_uses_matching_cached_fallback_and_restores_context(
         cl_name="feature",
         parent_timestamp=parent.raw_suffix,
         step_name="gh-main",
-        model="gpt-5.6-sol",
+        model="gpt-6.2-sol",
         provider="codex",
         effort="xhigh",
     )
@@ -114,7 +114,7 @@ def test_restartable_prompt_uses_matching_cached_fallback_and_restores_context(
     prompt = get_restartable_prompt_content(child, (parent, child))
 
     assert prompt == (
-        "%model:codex/gpt-5.6-sol@xhigh\n"
+        "%model:codex/gpt-6.2-sol@xhigh\n"
         "#gh:feature\n"
         "Implement the historical code body.\n"
         "#propose\n"
@@ -136,12 +136,12 @@ def test_restartable_complete_fallback_is_not_duplicated(tmp_path: Path) -> None
         suffix="20260723120100",
         parent_timestamp=parent.raw_suffix,
         step_name="gh-main",
-        model="gpt-5.6-sol",
+        model="gpt-6.2-sol",
         provider="codex",
         effort="xhigh",
     )
     complete = (
-        "%model:codex/gpt-5.6-sol@xhigh\n"
+        "%model:codex/gpt-6.2-sol@xhigh\n"
         "#gh:feature\n"
         "Implement the historical code body.\n"
         "#propose\n"

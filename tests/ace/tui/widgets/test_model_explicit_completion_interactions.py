@@ -67,13 +67,13 @@ async def test_double_equals_auto_opens_and_ctrl_e_expands_without_submit() -> N
         assert ta._file_completion_active is True
         assert ta._completion_kind == MODEL_EXPLICIT_COMPLETION_KIND
         assert panel.border_title == "explicit models"
-        assert _candidate_insertions(ta) == ["gpt-5.6-sol"]
-        assert "Ctrl+F → %m:gpt-5.6-sol · Codex (sol)" in str(panel.border_subtitle)
+        assert _candidate_insertions(ta) == ["gpt-6.2-sol"]
+        assert "Ctrl+F → %m:gpt-6.2-sol · Codex (sol)" in str(panel.border_subtitle)
         assert bar._subtitle_base == MODEL_EXPLICIT_MODE_SUBTITLE
 
         await pilot.press("ctrl+f")
 
-        assert ta.text == "%m:gpt-5.6-sol "
+        assert ta.text == "%m:gpt-6.2-sol "
         assert app.submitted == []
         assert ta._file_completion_active is False
         assert ta._insert_g_prefix_pending is False
@@ -113,7 +113,7 @@ async def test_double_equals_ctrl_t_opens_when_auto_directive_menu_disabled() ->
 
         assert ta._file_completion_active is True
         assert ta._completion_kind == MODEL_EXPLICIT_COMPLETION_KIND
-        assert _candidate_insertions(ta) == ["gpt-5.6-sol"]
+        assert _candidate_insertions(ta) == ["gpt-6.2-sol"]
 
 
 async def test_equals_shortcut_switches_between_alias_and_model_in_manual_session() -> (
@@ -133,7 +133,7 @@ async def test_equals_shortcut_switches_between_alias_and_model_in_manual_sessio
         await pilot.press("=")
         assert ta._completion_kind == MODEL_EXPLICIT_COMPLETION_KIND
         assert _candidate_insertions(ta) == [
-            "gpt-5.6-sol",
+            "gpt-6.2-sol",
             "claude-fable-5",
             "anthropic/claude-sonnet-4-5",
         ]
@@ -161,7 +161,7 @@ async def test_second_equals_takes_over_when_alias_rows_are_empty() -> None:
         await pilot.press("=")
         assert ta._completion_kind == MODEL_EXPLICIT_COMPLETION_KIND
         assert _candidate_insertions(ta) == [
-            "gpt-5.6-sol",
+            "gpt-6.2-sol",
             "claude-fable-5",
             "anthropic/claude-sonnet-4-5",
         ]
@@ -193,7 +193,7 @@ async def test_double_equals_navigation_preserves_selection_while_filtering() ->
         await pilot.press("=")
         await pilot.press("=")
         assert _candidate_insertions(ta) == [
-            "gpt-5.6-sol",
+            "gpt-6.2-sol",
             "claude-fable-5",
             "anthropic/claude-sonnet-4-5",
         ]
@@ -209,7 +209,7 @@ async def test_double_equals_navigation_preserves_selection_while_filtering() ->
         await pilot.press("backspace")
         assert ta.text == "=="
         assert _candidate_insertions(ta) == [
-            "gpt-5.6-sol",
+            "gpt-6.2-sol",
             "claude-fable-5",
             "anthropic/claude-sonnet-4-5",
         ]
@@ -273,7 +273,7 @@ async def test_warm_double_equals_typing_never_builds_catalog_on_key_path() -> N
             await pilot.press("p")
 
             assert ta._completion_kind == MODEL_EXPLICIT_COMPLETION_KIND
-            assert _candidate_insertions(ta) == ["gpt-5.6-sol"]
+            assert _candidate_insertions(ta) == ["gpt-6.2-sol"]
 
 
 async def test_double_equals_accept_replaces_whole_token_from_mid_token_cursor() -> (
@@ -288,8 +288,8 @@ async def test_double_equals_accept_replaces_whole_token_from_mid_token_cursor()
         await pilot.press("ctrl+t")
         await pilot.press("ctrl+f")
 
-        assert ta.text == "Use %m:gpt-5.6-sol later"
-        assert ta.cursor_location == (0, len("Use %m:gpt-5.6-sol "))
+        assert ta.text == "Use %m:gpt-6.2-sol later"
+        assert ta.cursor_location == (0, len("Use %m:gpt-6.2-sol "))
         assert app.submitted == []
 
 
@@ -298,7 +298,7 @@ async def test_double_equals_accept_preserves_context_and_undo_redo() -> None:
     async with app.run_test() as pilot:
         ta = app.query_one(PromptInputBar).active_text_area()
         original = "Keep\t🙂 ==gpX tail\nnext"
-        expanded = "Keep\t🙂 %m:gpt-5.6-sol tail\nnext"
+        expanded = "Keep\t🙂 %m:gpt-6.2-sol tail\nnext"
         ta.load_text(original)
         ta.cursor_location = (0, len("Keep\t🙂 ==gp"))
 
@@ -306,7 +306,7 @@ async def test_double_equals_accept_preserves_context_and_undo_redo() -> None:
         await pilot.press("ctrl+f")
 
         assert ta.text == expanded
-        assert ta.cursor_location == (0, len("Keep\t🙂 %m:gpt-5.6-sol "))
+        assert ta.cursor_location == (0, len("Keep\t🙂 %m:gpt-6.2-sol "))
         assert app.submitted == []
         assert ta._insert_g_prefix_pending is False
 

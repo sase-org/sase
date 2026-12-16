@@ -101,7 +101,7 @@ _REFERENCE_REGISTRY_SIZE = 12525
 _DISMISSED_BUNDLE_SOURCE_BUCKET = 2
 
 _PROJECTS = ("gh_sase-org__sase", "gh_bobs-org__bob-cli", "home")
-_MODELS = ("claude-opus-5", "claude-sonnet-5", "gpt-5.6-sol")
+_MODELS = ("claude-opus-5", "claude-sonnet-5", "gpt-6.2-sol")
 _PROVIDERS = ("claude", "codex", "grok")
 _STATUSES = ("DONE", "FAILED", "WAITING", "RUNNING")
 

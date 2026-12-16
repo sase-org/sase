@@ -366,7 +366,7 @@ def test_bucket_captures_deduped_union_of_member_targets() -> None:
                 "research_a",
                 "user",
                 provider="codex",
-                model="gpt-5.6-sol",
+                model="gpt-6.2-sol",
                 effort="high",
             ),
             make_alias_view(
@@ -387,7 +387,7 @@ def test_bucket_captures_deduped_union_of_member_targets() -> None:
     )
     entry = _bucket_history_request(bucket)
     assert _pool_keys(entry) == [
-        ("codex", "gpt-5.6-sol", "high"),
+        ("codex", "gpt-6.2-sol", "high"),
         ("claude", "opus", "high"),
     ]
 

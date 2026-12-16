@@ -78,7 +78,7 @@ _MODELS = tuple(
         ("opus", "Claude"),
         ("sonnet", "Claude"),
         ("haiku", "Claude"),
-        ("gpt-5.6-sol", "Codex"),
+        ("gpt-6.2-sol", "Codex"),
     )
 )
 

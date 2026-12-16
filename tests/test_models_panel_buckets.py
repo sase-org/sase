@@ -116,7 +116,7 @@ def test_description_text_for_bucket_shows_description_and_model_mix() -> None:
                 "research_a",
                 "user",
                 provider="codex",
-                model="gpt-5.6-sol",
+                model="gpt-6.2-sol",
                 bucket="research",
             ),
             make_alias_view(
@@ -130,7 +130,7 @@ def test_description_text_for_bucket_shows_description_and_model_mix() -> None:
                 "research_c",
                 "user",
                 provider="codex",
-                model="gpt-5.6-sol",
+                model="gpt-6.2-sol",
                 bucket="research",
             ),
         ),
@@ -140,7 +140,7 @@ def test_description_text_for_bucket_shows_description_and_model_mix() -> None:
 
     assert text.splitlines() == [
         "Research roles.",
-        "codex/gpt-5.6-sol ×2 · claude/opus ×1",
+        "codex/gpt-6.2-sol ×2 · claude/opus ×1",
     ]
 
 

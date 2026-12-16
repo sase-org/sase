@@ -31,7 +31,7 @@ FIXTURE_PROVIDERS = ["claude", "codex", "fakey"]
 FIXTURE_MODELS = {
     "opus": "claude",
     "sonnet": "claude",
-    "gpt-5.6-sol": "codex",
+    "gpt-6.2-sol": "codex",
     "fakey-large": "fakey",
 }
 FIXTURE_ALIASES = {"large", "medium", "xlarge"}

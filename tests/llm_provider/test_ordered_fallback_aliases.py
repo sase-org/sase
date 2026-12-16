@@ -33,7 +33,7 @@ def test_ordered_fallback_selects_first_available_without_cursor_state(
                     "fallback": (
                         {
                             "model": (
-                                "claude/claude-fable-5@high || codex/gpt-5.6-sol@medium"
+                                "claude/claude-fable-5@high || codex/gpt-6.2-sol@medium"
                             ),
                             "description": "Test fallback.",
                         }
@@ -60,9 +60,9 @@ def test_ordered_fallback_selects_first_available_without_cursor_state(
     assert resolve_model_alias("@fallback", consume=True) == "claude/claude-fable-5"
 
     available.clear()
-    available.add("codex/gpt-5.6-sol")
+    available.add("codex/gpt-6.2-sol")
     second = resolve_model_alias_with_effort("@fallback", consume=True)
-    assert (second.target, second.effort) == ("codex/gpt-5.6-sol", "medium")
+    assert (second.target, second.effort) == ("codex/gpt-6.2-sol", "medium")
 
     available.clear()
     assert resolve_model_alias("@fallback", consume=True) == ("claude/claude-fable-5")
@@ -151,7 +151,7 @@ def test_fallback_members_support_alias_chains_and_explicit_unknown_provider(
                         "description": "Primary.",
                     },
                     "fallback": {
-                        "model": "@primary || codex/gpt-5.6-sol@medium",
+                        "model": "@primary || codex/gpt-6.2-sol@medium",
                         "description": "Fallback.",
                     },
                 }
@@ -191,10 +191,10 @@ def test_fallback_validation_reports_cycles_and_depth_limits(
     )
 
     cycle_errors = validate_model_alias_selector_value(
-        "owner", "@cycle_a || codex/gpt-5.6-sol"
+        "owner", "@cycle_a || codex/gpt-6.2-sol"
     )
     depth_errors = validate_model_alias_selector_value(
-        "owner", "@hop_0 || codex/gpt-5.6-sol"
+        "owner", "@hop_0 || codex/gpt-6.2-sol"
     )
 
     assert "creates an alias cycle" in cycle_errors[0]
@@ -211,7 +211,7 @@ def test_launch_and_temporary_overrides_suspend_ordered_fallback(
             "model_aliases": {
                 "custom": {
                     "fallback": {
-                        "model": "claude/claude-fable-5 || codex/gpt-5.6-sol",
+                        "model": "claude/claude-fable-5 || codex/gpt-6.2-sol",
                         "description": "Fallback.",
                     }
                 }

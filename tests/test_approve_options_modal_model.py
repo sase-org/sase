@@ -120,7 +120,7 @@ async def test_default_model_uses_validated_tale_size(tmp_path) -> None:
     plan_file = _write_tale_plan(tmp_path, size="medium")
     with patch(
         "sase.llm_provider.registry.resolve_model_provider",
-        return_value=("codex", "gpt-5.6-sol"),
+        return_value=("codex", "gpt-6.2-sol"),
     ) as resolve_mock:
         async with ApproveOptionsApp().run_test() as pilot:
             modal = ApproveOptionsModal(
@@ -132,7 +132,7 @@ async def test_default_model_uses_validated_tale_size(tmp_path) -> None:
 
             model_display = modal.query_one("#coder-model-display", Static)
             display_text = str(model_display.render())
-            assert "Follow-up — CODEX(gpt-5.6-sol)" in display_text
+            assert "Follow-up — CODEX(gpt-6.2-sol)" in display_text
     resolve_mock.assert_any_call("@medium")
 
 

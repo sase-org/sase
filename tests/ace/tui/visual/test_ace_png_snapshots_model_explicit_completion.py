@@ -175,7 +175,7 @@ async def test_model_explicit_completion_stacked_pane_png_snapshot(
             selected_index=0,
             completion_kind=MODEL_EXPLICIT_COMPLETION_KIND,
         )
-        await wait_for_svg_contains(page, "Ctrl+F → %m:gpt-5.6-sol")
+        await wait_for_svg_contains(page, "Ctrl+F → %m:gpt-6.2-sol")
         await wait_for_visual_idle(page)
 
         ace_png_visual.assert_page_png(

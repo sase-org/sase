@@ -77,7 +77,7 @@ def test_custom_model_alias_buckets_parse_defensively(
         "model_aliases": {
             "custom": {
                 " research_a ": {
-                    "model": "codex/gpt-5.6-sol",
+                    "model": "codex/gpt-6.2-sol",
                     "description": "Lead.",
                     "bucket": " research ",
                 },
@@ -87,7 +87,7 @@ def test_custom_model_alias_buckets_parse_defensively(
                     "bucket": " ",
                 },
                 "research_c": {
-                    "model": "codex/gpt-5.6-sol",
+                    "model": "codex/gpt-6.2-sol",
                     "description": "Extra.",
                 },
                 "bad": {

@@ -47,8 +47,8 @@ def test_description_text_distinguishes_fallback_and_selected_candidate() -> Non
             available=False,
         ),
         ModelAliasSelectorMember(
-            value="codex/gpt-5.6-sol",
-            target="codex/gpt-5.6-sol",
+            value="codex/gpt-6.2-sol",
+            target="codex/gpt-6.2-sol",
             effort=None,
             provider="codex",
             available=True,
@@ -67,7 +67,7 @@ def test_description_text_distinguishes_fallback_and_selected_candidate() -> Non
 
     assert text.plain.splitlines() == [
         "Highest-capability model used by large phases.",
-        "fallback: × claude/claude-fable-5 · → ✓ codex/gpt-5.6-sol",
+        "fallback: × claude/claude-fable-5 · → ✓ codex/gpt-6.2-sol",
     ]
 
 

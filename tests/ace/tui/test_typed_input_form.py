@@ -378,7 +378,7 @@ async def test_model_input_opens_shared_picker_and_round_trips_selection(
     )
     monkeypatch.setattr(
         "sase.ace.tui.modals.model_picker_modal.build_model_options",
-        lambda **_kwargs: [Option("Codex · gpt-5.6-sol", id="gpt-5.6-sol")],
+        lambda **_kwargs: [Option("Codex · gpt-6.2-sol", id="gpt-6.2-sol")],
     )
     app = _FormApp(
         [
@@ -404,8 +404,8 @@ async def test_model_input_opens_shared_picker_and_round_trips_selection(
         await pilot.pause()
 
         form = app.query_one(TypedInputForm)
-        assert button.value == "gpt-5.6-sol"
-        assert form.values() == {"model": "gpt-5.6-sol"}
+        assert button.value == "gpt-6.2-sol"
+        assert form.values() == {"model": "gpt-6.2-sol"}
 
 
 # -- repeatable -------------------------------------------------------------

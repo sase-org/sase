@@ -83,7 +83,7 @@ def test_agent_live_query_entry_projects_every_live_derived_field() -> None:
         agent_clan="athena.sase-zf",
         tribe="pinned",
         workflow="review",
-        model="gpt-5.6-sol",
+        model="gpt-6.2-sol",
         llm_provider="Codex",
         retry_attempt=2,
         retry_of_timestamp="20260824100000",
@@ -108,7 +108,7 @@ def test_agent_live_query_entry_projects_every_live_derived_field() -> None:
     assert fields["project"] == ("gh_sase-org__sase", "sase")
     assert fields["role"] == ("code",)
     assert fields["workflow"] == ("review",)
-    assert fields["model"] == ("gpt-5.6-sol",)
+    assert fields["model"] == ("gpt-6.2-sol",)
     assert fields["provider"] == ("codex",)
     assert fields["status"] == ("QUESTION",)
     assert fields["attempt"] == (2,)

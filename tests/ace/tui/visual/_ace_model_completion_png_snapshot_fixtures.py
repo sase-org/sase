@@ -89,7 +89,7 @@ MODEL_ROWS = [
         short_alias="fable",
     ),
     model_row("claude-opus-5", provider="claude", provider_display="Claude"),
-    model_row("gpt-5.6-sol", provider="codex", provider_display="Codex"),
+    model_row("gpt-6.2-sol", provider="codex", provider_display="Codex"),
 ]
 
 ALIAS_ROWS = [
@@ -107,7 +107,7 @@ ALIAS_ROWS = [
         kind="implicit_alias",
         alias_kind="role",
         target_provider="codex",
-        target_model="gpt-5.6-sol",
+        target_model="gpt-6.2-sol",
         provenance="configured",
         config_source="builtin",
         description="Default model used for medium tale follow-ups.",
@@ -173,7 +173,7 @@ LONG_ALIAS_ROWS = [
         kind="user_alias",
         alias_kind="user",
         target_provider="codex",
-        target_model="gpt-5.6-sol",
+        target_model="gpt-6.2-sol",
         provenance="configured",
         pool_available=2,
         pool_total=4,

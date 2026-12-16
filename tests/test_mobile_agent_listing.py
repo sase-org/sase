@@ -64,7 +64,7 @@ def test_list_mobile_agents_humanizes_display_subtitle_project(
 
     assert agent["project"] == project_display_case.project_key
     assert agent["display"]["subtitle"] == (
-        f"{project_display_case.project_label} - codex - gpt-5.6-sol"
+        f"{project_display_case.project_label} - codex - gpt-6.2-sol"
     )
     assert project_display_case.project_key not in agent["display"]["subtitle"]
 

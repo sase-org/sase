@@ -339,7 +339,7 @@ def test_facade_accepts_explicit_models_for_every_phase_size() -> None:
         "    title: Verify rollout\n"
         "    depends_on: [cli]\n"
         "    size: large\n"
-        "    model: codex/gpt-5.6-sol\n",
+        "    model: codex/gpt-6.2-sol\n",
     )
 
     result = validate_plan(explicit, "epic")
@@ -354,7 +354,7 @@ def test_facade_accepts_explicit_models_for_every_phase_size() -> None:
     assert [phase.model for phase in result.plan.phases] == [
         "claude/sonnet",
         "@medium",
-        "codex/gpt-5.6-sol",
+        "codex/gpt-6.2-sol",
     ]
 
 

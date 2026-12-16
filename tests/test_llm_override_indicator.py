@@ -86,12 +86,12 @@ def test_inactive_renders_default_model(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(
         indicator_module,
         "build_launch_model_setting_snapshot",
-        lambda *a, **k: _snapshot(provider="codex", model="gpt-5.6-sol"),
+        lambda *a, **k: _snapshot(provider="codex", model="gpt-6.2-sol"),
     )
 
     text = LLMOverrideIndicator._build_content()
 
-    assert text.plain == "gpt-5.6-sol"
+    assert text.plain == "gpt-6.2-sol"
     assert text.style == provider_text_palette("codex").subject_style
 
 

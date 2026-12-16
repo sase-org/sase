@@ -208,7 +208,7 @@ def test_split_prompt_for_models_macro_model_axis_composes_with_alts() -> None:
     from sase.macro.processor import process_macro_references
 
     catalog = {
-        "codex": Macro(name="codex", content="gpt-5.6-sol"),
+        "codex": Macro(name="codex", content="gpt-6.2-sol"),
         "m_opus_codex": Macro(
             name="m_opus_codex",
             content="%{%model:opus | %model:#codex}",

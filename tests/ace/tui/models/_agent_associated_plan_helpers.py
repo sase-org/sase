@@ -52,7 +52,7 @@ def write_epic(path: Path, goal: str = "Deliver every authored phase") -> Path:
         "    title: Responsive roadmap\n"
         "    depends_on: [core, docs]\n"
         "    size: medium\n"
-        "    model: codex/gpt-5.6-sol\n"
+        "    model: codex/gpt-6.2-sol\n"
         "  - id: verify\n"
         "    title: End-to-end verification\n"
         "    depends_on: [render]\n"

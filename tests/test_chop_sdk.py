@@ -154,7 +154,7 @@ def test_result_builder_proposal_helper_round_trips(tmp_path: Path) -> None:
             agent_name="worker",
             clan="findings-@",
             clan_summary=clan_summary,
-            model="codex/gpt-5.6-sol",
+            model="codex/gpt-6.2-sol",
             env={"FINDING": "1"},
             dedupe_key="finding:1",
         )

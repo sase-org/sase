@@ -346,7 +346,7 @@ def make_bucketed_views() -> list[AliasView]:
             configured=True,
             configured_source="custom",
             provider="codex",
-            model="gpt-5.6-sol",
+            model="gpt-6.2-sol",
             description="Lead researcher.",
             bucket="research",
         ),

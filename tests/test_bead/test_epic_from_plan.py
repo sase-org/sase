@@ -44,7 +44,7 @@ phases:
     title: Exercise the rollout
     depends_on: [core, cli]
     size: large
-    model: codex/gpt-5.6-sol
+    model: codex/gpt-6.2-sol
 ---
 # Plan
 
@@ -140,7 +140,7 @@ def test_create_and_launch_maps_frontmatter_in_order(
         assert [phase.model for phase in result.phases] == [
             "claude/sonnet",
             "@medium",
-            "codex/gpt-5.6-sol",
+            "codex/gpt-6.2-sol",
         ]
         assert [phase.size for phase in result.phases] == [
             PhaseSize.SMALL,

@@ -188,7 +188,7 @@ def test_active_non_default_overrides_drops_default(
         f"{_MODULE}.get_active_alias_overrides",
         lambda: {
             launch_model_setting_override_key(DEFAULT_MODEL_FIELD): _override(),
-            "medium": _override(model="gpt-5.6-sol"),
+            "medium": _override(model="gpt-6.2-sol"),
         },
     )
 
@@ -218,7 +218,7 @@ def test_initial_content_reflects_non_default_override(
         f"{_MODULE}.get_active_alias_overrides",
         lambda: {
             launch_model_setting_override_key(DEFAULT_MODEL_FIELD): _override(),
-            "medium": _override(model="gpt-5.6-sol", expires_at=None),
+            "medium": _override(model="gpt-6.2-sol", expires_at=None),
         },
     )
 

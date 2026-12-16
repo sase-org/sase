@@ -59,7 +59,7 @@ def metadata_payload() -> dict[str, object]:
             "codex": {
                 "provider_name": "codex",
                 "display_name": "Codex",
-                "known_model_names": ["gpt-5.6-sol", "gpt-5.5", "o4-mini"],
+                "known_model_names": ["gpt-6.2-sol", "gpt-5.5", "o4-mini"],
             },
             "claude": {
                 "provider_name": "claude",
@@ -77,7 +77,7 @@ def metadata_payload() -> dict[str, object]:
             },
         },
         "model_to_provider": {
-            "gpt-5.6-sol": "codex",
+            "gpt-6.2-sol": "codex",
             "gpt-5.5": "codex",
             "o4-mini": "codex",
             "claude-fable-5": "claude",
@@ -87,7 +87,7 @@ def metadata_payload() -> dict[str, object]:
         },
         "model_short_aliases": {
             "claude-fable-5": "fable",
-            "gpt-5.6-sol": "gpt56sol",
+            "gpt-6.2-sol": "gpt62sol",
             "gpt-5.5": "gpt55",
         },
         "autodetect_candidates": [

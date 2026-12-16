@@ -193,9 +193,9 @@ def test_resolve_model_provider_implicit_mapping() -> None:
     assert resolve_model_provider("gpt-6-astra") == ("codex", "gpt-6-astra")
     assert resolve_model_provider("gpt-6.1-sol") == ("codex", "gpt-6.1-sol")
     assert resolve_model_provider("gpt-6-luna") == ("codex", "gpt-6-luna")
-    assert resolve_model_provider("gpt-5.6-sol") == ("codex", "gpt-5.6-sol")
+    assert resolve_model_provider("gpt-6.2-sol") == ("codex", "gpt-6.2-sol")
     assert resolve_model_provider("gpt-5.6-luna") == ("codex", "gpt-5.6-luna")
-    assert resolve_model_provider("gpt-5.6-terra") == ("codex", "gpt-5.6-terra")
+    assert resolve_model_provider("gpt-6.1-terra") == ("codex", "gpt-6.1-terra")
     assert resolve_model_provider("gpt-5.5") == ("codex", "gpt-5.5")
     assert resolve_model_provider("gpt-5.3-codex") == ("codex", "gpt-5.3-codex")
     assert resolve_model_provider("gemini-3.6-flash-high") == (
@@ -246,12 +246,16 @@ def test_model_short_alias_map_contains_codex_entries() -> None:
     """The aggregated alias map carries the codex plugin's entries."""
     aliases = model_short_alias_map()
     assert aliases.get("gpt-6.3-astra") == "astra"
+    assert aliases.get("gpt-6.2-astra") == "gpt62astra"
+    assert aliases.get("gpt-6.2-sol") == "gpt62sol"
     assert aliases.get("gpt-6-astra") == "gpt6astra"
     assert aliases.get("gpt-6.1-sol") == "gpt61sol"
+    assert aliases.get("gpt-6.1-terra") == "gpt61terra"
+    assert aliases.get("gpt-6-sol") == "gpt6sol"
     assert aliases.get("gpt-6-luna") == "gpt6luna"
     assert aliases.get("codex-mini-latest") == "mini"
-    assert aliases.get("gpt-5.6-sol") == "gpt56sol"
-    assert aliases.get("gpt-5.6-terra") == "gpt56terra"
+    assert aliases.get("gpt-6.2-sol") == "gpt62sol"
+    assert aliases.get("gpt-6.1-terra") == "gpt61terra"
     assert aliases.get("gpt-5.6-luna") == "gpt56luna"
     assert aliases.get("gpt-5.5") == "gpt55"
 

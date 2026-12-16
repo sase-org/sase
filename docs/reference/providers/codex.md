@@ -59,10 +59,10 @@ matters when diagnosing a render failure or an oversized bundle.
 
 <!-- BEGIN GENERATED: model-tiers-codex -->
 
-| Tier    | Model               |
-| ------- | ------------------- |
-| `large` | `gpt-6.3-astra`     |
-| `small` | `codex-mini-latest` |
+| Tier    | Model           |
+| ------- | --------------- |
+| `large` | `gpt-6.3-astra` |
+| `small` | `gpt-6-luna`    |
 
 <!-- END GENERATED: model-tiers-codex -->
 

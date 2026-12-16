@@ -226,12 +226,12 @@ class TestPlanFollowupMetadata:
             ),
             patch(
                 "sase.llm_provider.registry.resolve_model_provider",
-                return_value=("codex", "gpt-5.6-sol"),
+                return_value=("codex", "gpt-6.2-sol"),
             ) as resolve_mock,
         ):
             handle_plan_marker({"plan_file": plan_file}, ctx, state)
         resolve_mock.assert_any_call("@small")
-        assert meta_updates.get("model") == "gpt-5.6-sol"
+        assert meta_updates.get("model") == "gpt-6.2-sol"
         assert meta_updates.get("llm_provider") == "codex"
         assert state.current_prompt.startswith("%model:@small\n")
 
@@ -248,7 +248,7 @@ class TestPlanFollowupMetadata:
 
         with patch(
             "sase.llm_provider.registry.resolve_model_provider",
-            return_value=("codex", "gpt-5.6-sol"),
+            return_value=("codex", "gpt-6.2-sol"),
         ):
             followup = accept_mod._resolve_followup_model(
                 approval,
@@ -296,7 +296,7 @@ class TestPlanFollowupMetadata:
                 state,
                 accept_mod._FollowupModel(
                     model_prefix="%model:@small\n",
-                    meta=("codex", "gpt-5.6-sol"),
+                    meta=("codex", "gpt-6.2-sol"),
                     model_alias="small",
                     model_alias_trail=("small",),
                     model_alias_origin="directive",
@@ -411,7 +411,7 @@ class TestPlanFollowupMetadata:
             # default, so its model is what gets recorded.
             if directive == "sonnet":
                 return ("anthropic", "claude-sonnet-4-5")
-            return ("codex", "gpt-5.6-sol")
+            return ("codex", "gpt-6.2-sol")
 
         with (
             patch_plan_gate_turn_result(approval),

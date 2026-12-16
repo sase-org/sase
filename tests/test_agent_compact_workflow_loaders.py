@@ -72,7 +72,7 @@ def test_workflow_parent_parity(tmp_path: Path) -> None:
             "agent_meta.json": {
                 "name": "deploy-agent",
                 "cl_name": "cl-deploy",
-                "model": "gpt-5.6-sol",
+                "model": "gpt-6.2-sol",
             },
             "workflow_state.json": {
                 "workflow_name": "deploy",

@@ -55,8 +55,8 @@ def test_is_valid_effort() -> None:
 def test_split_model_effort_splits_known_trailing_level() -> None:
     assert split_model_effort("opus@xhigh") == ("opus", "xhigh")
     assert split_model_effort("@default@medium") == ("@default", "medium")
-    assert split_model_effort("codex/gpt-5.6-sol@xhigh") == (
-        "codex/gpt-5.6-sol",
+    assert split_model_effort("codex/gpt-6.2-sol@xhigh") == (
+        "codex/gpt-6.2-sol",
         "xhigh",
     )
     assert split_model_effort("opus@max") == ("opus", "max")
@@ -166,10 +166,10 @@ def test_duplicate_effort_directive_raises() -> None:
 
 def test_model_suffix_split_colon() -> None:
     cleaned, directives = extract_prompt_directives(
-        "%model:codex/gpt-5.6-sol@xhigh\nReview"
+        "%model:codex/gpt-6.2-sol@xhigh\nReview"
     )
     assert cleaned == "Review"
-    assert directives.model == "codex/gpt-5.6-sol"
+    assert directives.model == "codex/gpt-6.2-sol"
     assert directives.reasoning_effort == "xhigh"
 
 
@@ -270,11 +270,11 @@ def test_fanout_same_runtime_strips_effort_from_names() -> None:
 
 def test_fanout_distinct_runtime_strips_effort_from_names() -> None:
     result = split_prompt_for_models(
-        "%i:foo\n%{%m:opus@xhigh | %m:gpt-5.6-sol@low}\nReview"
+        "%i:foo\n%{%m:opus@xhigh | %m:gpt-6.2-sol@low}\nReview"
     )
     assert result == [
         "%id:foo.cld\n%m:opus@xhigh\nReview",
-        "%id:foo.cdx\n%m:gpt-5.6-sol@low\nReview",
+        "%id:foo.cdx\n%m:gpt-6.2-sol@low\nReview",
     ]
 
 

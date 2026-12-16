@@ -168,7 +168,7 @@ def test_authored_epic_phases_are_independent_of_displayed_tale_tier(
             depends_on=("core", "docs"),
             description=None,
             size="medium",
-            model="codex/gpt-5.6-sol",
+            model="codex/gpt-6.2-sol",
         ),
         AssociatedPlanPhaseSummary(
             id="verify",

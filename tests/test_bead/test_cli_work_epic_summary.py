@@ -149,7 +149,7 @@ phases:
     depends_on: []
     description: "{phase_descriptions[0]}"
     size: small
-    model: codex/gpt-5.6-sol
+    model: codex/gpt-6.2-sol
   - id: {phase_ids[1]}
     title: {phase_titles[1]}
     depends_on: [{phase_ids[0]}]

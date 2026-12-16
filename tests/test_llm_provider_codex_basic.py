@@ -34,11 +34,11 @@ def test_codex_provider_resolve_model_name() -> None:
     provider = CodexProvider()
     assert provider.resolve_model_name() == "gpt-6.3-astra"
     assert provider.resolve_model_name("large") == "gpt-6.3-astra"
-    assert provider.resolve_model_name("small") == "codex-mini-latest"
+    assert provider.resolve_model_name("small") == "gpt-6-luna"
 
 
-def test_codex_provider_explicit_legacy_sol_override_passes_through() -> None:
-    """An explicit GPT-5.6 Sol override still selects the legacy model."""
+def test_codex_provider_explicit_unlisted_model_override_passes_through() -> None:
+    """An explicit unlisted Codex model override still passes through."""
     with (
         patch(
             "sase.llm_provider.codex.stream_and_parse_codex_json_output"
@@ -53,10 +53,10 @@ def test_codex_provider_explicit_legacy_sol_override_passes_through() -> None:
             "test",
             model_tier="large",
             suppress_output=True,
-            model_override="gpt-5.6-sol",
+            model_override="unlisted-sol",
         )
         cmd = mock_popen.call_args[0][0]
-        assert "gpt-5.6-sol" in cmd
+        assert "unlisted-sol" in cmd
         assert "gpt-6.3-astra" not in cmd
 
 

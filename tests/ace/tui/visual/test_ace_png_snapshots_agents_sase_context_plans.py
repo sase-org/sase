@@ -116,7 +116,7 @@ async def test_agents_epic_phase_roadmap_png_snapshot(
         "    title: Responsive phase renderer\n"
         "    depends_on: [core]\n"
         "    size: medium\n"
-        "    model: codex/gpt-5.6-sol\n"
+        "    model: codex/gpt-6.2-sol\n"
         "  - id: verify\n"
         "    title: Visual verification\n"
         "    depends_on: [core, render]\n"
@@ -161,7 +161,7 @@ async def test_agents_epic_phase_roadmap_png_snapshot(
             "medium",
             "no dependencies",
             "after core",
-            "codex/gpt-5.6-sol",
+            "codex/gpt-6.2-sol",
             "Visual verification",
             "large",
             "after core, render",

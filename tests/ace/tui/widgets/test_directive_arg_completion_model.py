@@ -45,7 +45,7 @@ def test_directive_arg_completion_builds_model_candidates_from_catalog() -> None
 
     assert [candidate.insertion for candidate in candidates] == [
         "claude-fable-5",
-        "gpt-5.6-sol",
+        "gpt-6.2-sol",
     ]
     assert shared == ""
     metadata = model_metadata(candidates[0])
@@ -232,7 +232,7 @@ def test_model_alias_candidate_carries_resolution_and_provenance() -> None:
             aliases=("medium",),
             alias_kind="role",
             target_provider="codex",
-            target_model="gpt-5.6-sol",
+            target_model="gpt-6.2-sol",
             target_effort="high",
             provenance="configured",
             reference="large",
@@ -252,7 +252,7 @@ def test_model_alias_candidate_carries_resolution_and_provenance() -> None:
         kind="implicit_alias",
         alias_kind="role",
         target_provider="codex",
-        target_model="gpt-5.6-sol",
+        target_model="gpt-6.2-sol",
         target_effort="high",
         provenance="configured",
         reference="large",
@@ -280,5 +280,5 @@ def test_model_completion_keystroke_path_never_uses_override_lock() -> None:
 
     assert [candidate.insertion for candidate in candidates] == [
         "claude-fable-5",
-        "gpt-5.6-sol",
+        "gpt-6.2-sol",
     ]
