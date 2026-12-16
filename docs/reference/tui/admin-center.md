@@ -249,9 +249,10 @@ views, with project filters and links to output and diagnostics. See the
 The Updates tab keeps SASE, its plugins, and its supported agent CLIs current without
 leaving the TUI, as one master/detail inventory rather than separate tabs per source.
 Every SASE core package, plugin, and registered agent CLI is a row, grouped into
-**SASE**, **Plugins · Built-in**, **Plugins · Community**, and **Agent CLIs** sections.
-The list always shows every row (installed or not), with updatable rows first in each
-section.
+three groups: **SASE**, **Plugins**, and **Agent CLIs**. Plugins contains **Built-in**
+and **Community** sections. The list always shows every row (installed or not), with
+updatable rows first in each section. `[` / `]` move to the first row of the previous /
+next group, wrapping at either end.
 
 - **SASE** rows show the installed and latest versions of `sase` and `sase-core`; the
   highlighted row's detail includes its incoming commits.

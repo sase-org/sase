@@ -11,12 +11,14 @@ This page lists the Updates tab for SASE core, plugins, and agent CLI updates.
 
 Open the SASE Admin Center with `#`, then press `8`. The Updates tab is one
 master/detail inventory: every SASE core package, plugin, and registered agent CLI
-appears as a row, grouped into **SASE**, **Plugins · Built-in**, **Plugins ·
-Community**, and **Agent CLIs** sections. An always-visible header above the list shows
-either the all-current banner or a digest of update counts, cache age, install mode, and
-any failed source — it never claims everything is current while a source is unknown or
-failed. The list always shows every row (installed or not), with updatable rows first in
-each section. `'` jumps to any row via adaptive hints, across every section.
+appears as a row in three groups: **SASE**, **Plugins**, and **Agent CLIs**. Plugins
+contains **Built-in** and **Community** sections. The group banners show visible row
+counts, available updates, and failed checks; an always-visible header above the list
+shows either the all-current banner or a digest of update counts, cache age, install
+mode, and any failed source — it never claims everything is current while a source is
+unknown or failed. The list always shows every row (installed or not), with updatable
+rows first in each section. `[` / `]` move to the first row of the previous / next group,
+wrapping at either end. `'` jumps to any row via adaptive hints, across every section.
 
 Opening the tab never refreshes from the network. The first open in an ACE session
 builds the inventory from local caches the automatic update check maintains (plugin

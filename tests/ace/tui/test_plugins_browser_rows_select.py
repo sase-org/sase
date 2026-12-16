@@ -51,11 +51,11 @@ def test_select_rows_emits_sections_in_fixed_order_once() -> None:
         result, uv_tool=None, offline=False, plan_fn=plan_agent_cli_updates
     )
     grouped = select_rows(rows, needle="")
-    assert [header for header, _style, _rows in grouped] == [
-        "── SASE ──",
-        "── Plugins · Built-in ──",
-        "── Plugins · Community ──",
-        "── Agent CLIs ──",
+    assert [section_rows[0].section for _header, _style, section_rows in grouped] == [
+        "sase",
+        "plugins-builtin",
+        "plugins-community",
+        "agent-clis",
     ]
     keys = [row.key for _header, _style, section in grouped for row in section]
     assert keys == ["core:sase", "plugin:github", "plugin:acme", "cli:claude"]
@@ -87,7 +87,9 @@ def test_select_rows_sorts_outdated_first_then_label() -> None:
     rows = build_update_rows(_load_result(catalog=catalog), uv_tool=None, offline=False)
     grouped = select_rows(rows, needle="")
     builtin = next(
-        section for header, _style, section in grouped if "Built-in" in header
+        section
+        for _header, _style, section in grouped
+        if section[0].section == "plugins-builtin"
     )
     assert [row.label for row in builtin] == ["alpha", "beta", "zeta"]
 
@@ -160,7 +162,9 @@ def test_select_rows_returns_installed_and_not_installed_rows() -> None:
     assert "cli:qwen" in keys
     assert "plugin:github" in keys
     builtin = next(
-        section for header, _style, section in grouped if "Built-in" in header
+        section
+        for _header, _style, section in grouped
+        if section[0].section == "plugins-builtin"
     )
     assert [row.key for row in builtin][0] == "plugin:github"
 

@@ -34,7 +34,7 @@ def _option_ids(pane: PluginsBrowserPane) -> list[str]:
     ]
 
 
-async def test_merged_list_shows_every_kind_once_under_section_headers(
+async def test_merged_list_shows_every_kind_once_under_group_banners(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _patch_other_panes(monkeypatch)
@@ -47,22 +47,40 @@ async def test_merged_list_shows_every_kind_once_under_section_headers(
     async with AcePage() as page:
         pane = await _open_plugins_pane(page)
         labels = _option_labels(pane)
-        headers = [label for label in labels if label.startswith("──")]
-        assert headers == [
-            "── SASE ──",
-            "── Plugins · Built-in ──",
-            "── Plugins · Community ──",
-            "── Agent CLIs ──",
+        ids = _option_ids(pane)
+        assert [
+            option_id for option_id in ids if option_id.startswith("__header__")
+        ] == [
+            "__header__sase",
+            "__header__gap-sase",
+            "__header__group-plugins",
+            "__header__plugins-builtin",
+            "__header__plugins-community",
+            "__header__gap-plugins",
+            "__header__agent-clis",
         ]
-        ids = [
-            option_id
-            for option_id in _option_ids(pane)
-            if option_id.startswith("updates-row__")
+        banner_labels = {
+            option_id: labels[index]
+            for index, option_id in enumerate(ids)
+            if option_id
+            in {
+                "__header__sase",
+                "__header__group-plugins",
+                "__header__agent-clis",
+            }
+        }
+        assert banner_labels["__header__sase"] == "▍ SASE · 2"
+        assert banner_labels["__header__group-plugins"].startswith("▍ Plugins · 4")
+        assert banner_labels["__header__agent-clis"].startswith("▍ Agent CLIs ·")
+        assert "Built-in" in labels
+        assert "Community" in labels
+        item_ids = [
+            option_id for option_id in ids if option_id.startswith("updates-row__")
         ]
-        assert ids.count("updates-row__core:sase") == 1
-        assert ids.count("updates-row__plugin:github") == 1
-        assert ids.count("updates-row__cli:claude") == 1
-        assert len(ids) == len(set(ids))
+        assert item_ids.count("updates-row__core:sase") == 1
+        assert item_ids.count("updates-row__plugin:github") == 1
+        assert item_ids.count("updates-row__cli:claude") == 1
+        assert len(item_ids) == len(set(item_ids))
 
 
 async def test_merged_list_holds_installed_and_not_installed_rows(
@@ -84,7 +102,7 @@ async def test_merged_list_holds_installed_and_not_installed_rows(
         assert not pane.query("#updates-scopes")
 
 
-async def test_brackets_leave_list_focus_and_selection_unchanged(
+async def test_brackets_move_between_groups_and_wrap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _patch_other_panes(monkeypatch)
@@ -101,14 +119,113 @@ async def test_brackets_leave_list_focus_and_selection_unchanged(
         assert modal._active_tab == "updates"
         option_list = pane.query_one("#updates-list", OptionList)
         option_list.focus()
-        before_ids = _option_ids(pane)
-        before_highlighted = option_list.highlighted
+        _highlight_row(pane, "core:sase")
         await page.press("right_square_bracket")
+        current = option_list.get_option_at_index(option_list.highlighted)
+        assert current.id == "updates-row__plugin:github"
         await page.press("left_square_bracket")
-        assert _option_ids(pane) == before_ids
-        assert option_list.highlighted == before_highlighted
+        current = option_list.get_option_at_index(option_list.highlighted)
+        assert current.id == "updates-row__core:sase"
+        await page.press("left_square_bracket")
+        current = option_list.get_option_at_index(option_list.highlighted)
+        assert current.id == "updates-row__cli:claude"
+        await page.press("right_square_bracket")
+        current = option_list.get_option_at_index(option_list.highlighted)
+        assert current.id == "updates-row__core:sase"
         assert pane.query_one("#updates-list", OptionList).has_focus
         assert modal._active_tab == "updates"
+
+
+async def test_filtered_group_has_only_its_banner_and_visible_update_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_other_panes(monkeypatch)
+    _patch_catalog(
+        monkeypatch,
+        catalog=_catalog(),
+        agent_cli_statuses=_agent_cli_statuses(),
+        uv_tool=_uv_tool(),
+    )
+    async with AcePage() as page:
+        pane = await _open_plugins_pane(page)
+        pane._filter_text = "github"
+        pane._apply_filter()
+        ids = _option_ids(pane)
+        assert [
+            option_id for option_id in ids if option_id.startswith("__header__")
+        ] == [
+            "__header__group-plugins",
+        ]
+        labels = _option_labels(pane)
+        banner = labels[ids.index("__header__group-plugins")]
+        assert banner == "▍ Plugins · 1 · ↑ 1"
+        assert "Built-in" not in labels
+        assert "Community" not in labels
+
+        pane._filter_text = "acme"
+        pane._apply_filter()
+        ids = _option_ids(pane)
+        assert [
+            option_id for option_id in ids if option_id.startswith("__header__")
+        ] == [
+            "__header__group-plugins",
+            "__header__plugins-community",
+        ]
+
+
+async def test_failed_source_without_visible_updates_is_named_on_banner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_other_panes(monkeypatch)
+    _patch_catalog(
+        monkeypatch,
+        catalog=_catalog(),
+        error="catalog request failed",
+        uv_tool=_uv_tool(),
+    )
+    async with AcePage() as page:
+        pane = await _open_plugins_pane(page)
+        pane._filter_text = "nvim"
+        pane._apply_filter()
+        ids = _option_ids(pane)
+        labels = _option_labels(pane)
+        banner = labels[ids.index("__header__group-plugins")]
+        assert banner == "▍ Plugins · 1 · check failed"
+
+
+async def test_group_actions_noop_for_one_group_and_during_jump(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_other_panes(monkeypatch)
+    _patch_catalog(
+        monkeypatch,
+        catalog=_catalog(),
+        agent_cli_statuses=_agent_cli_statuses(),
+        uv_tool=_uv_tool(),
+    )
+    async with AcePage() as page:
+        pane = await _open_plugins_pane(page)
+        option_list = pane.query_one("#updates-list", OptionList)
+        pane._filter_text = "github"
+        pane._apply_filter()
+        _highlight_row(pane, "plugin:github")
+        before = option_list.highlighted
+        pane.action_prev_group()
+        pane.action_next_group()
+        assert option_list.highlighted == before
+
+        pane._filter_text = ""
+        pane._apply_filter()
+        pane.action_jump_to_entry()
+        assert pane.jump_mode_active
+        before = option_list.highlighted
+        pane.action_next_group()
+        pane.action_prev_group()
+        assert option_list.highlighted == before
+        assert pane.jump_mode_active
+        await page.press("right_square_bracket")
+        assert not pane.jump_mode_active
+        assert option_list.highlighted == before
 
 
 async def test_one_filter_matches_core_plugin_and_cli(

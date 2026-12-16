@@ -55,8 +55,13 @@ async def test_updates_apostrophe_paints_hints_across_all_kinds(
         assert pane._jump_target_count() == 2 + 4 + 5
         kinds = {row.kind for row in pane._flat_rows()}
         assert kinds == {"core", "plugin", "agent-cli"}
-        headers = [label for label in labels if "──" in label]
-        assert headers and all(not header.startswith("[") for header in headers)
+        banners = [label for label in labels if label.startswith("▍ ")]
+        assert [banner.split(" ·", 1)[0] for banner in banners] == [
+            "▍ SASE",
+            "▍ Plugins",
+            "▍ Agent CLIs",
+        ]
+        assert all(not banner.startswith("[") for banner in banners)
         assert "JUMP ' first" in _hint_text(pane, "#updates-hints")
 
 

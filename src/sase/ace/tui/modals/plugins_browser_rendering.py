@@ -22,6 +22,7 @@ from sase.plugins.catalog import PluginCatalog, PluginCatalogEntry
 from sase.plugins.render import build_community_warning_panel, build_detail_panel
 from sase.plugins.render_common import (
     _AVAILABLE_GLYPH,
+    _COMMUNITY_STYLE,
     _INSTALLED_GLYPH,
     _UPDATE_GLYPH,
     build_incoming_commits_renderable,
@@ -29,6 +30,11 @@ from sase.plugins.render_common import (
 from sase.updates.incoming_commits import IncomingCommits
 from sase.uv_tool.detect import NotUvToolInstall
 from sase.uv_tool.versions import CorePackageVersion, CoreVersions
+from sase.ace.tui.widgets.update_accents import (
+    AGENT_CLI_ACCENT,
+    UPDATE_CAUTION_ACCENT,
+    UPDATES_ACCENT,
+)
 
 from .pane_entry_jump import apply_jump_hint_prefix
 from .plugins_browser_constants import (
@@ -39,6 +45,7 @@ from .plugins_browser_constants import (
 from .plugins_browser_rows import (
     UpdateRow,
     dev_state_label,
+    group_rows,
     select_rows,
 )
 
@@ -50,6 +57,27 @@ _MARK_SECTION_GROUPS: dict[str, str] = {
     "plugins-builtin": "plugins",
     "plugins-community": "plugins",
     "agent-clis": "agent-clis",
+}
+
+_GROUP_LABELS = {
+    "sase": "SASE",
+    "plugins": "Plugins",
+    "agent-clis": "Agent CLIs",
+}
+_GROUP_ACCENTS = {
+    "sase": UPDATES_ACCENT,
+    "plugins": "#AF87FF",
+    "agent-clis": AGENT_CLI_ACCENT,
+}
+_GROUP_FAILURE_SOURCES = {
+    "sase": "SASE",
+    "plugins": "Plugins",
+    "agent-clis": "Agent CLIs",
+}
+_GROUP_HEADER_IDS = {
+    "sase": "__header__sase",
+    "plugins": "__header__group-plugins",
+    "agent-clis": "__header__agent-clis",
 }
 
 
@@ -109,6 +137,8 @@ class PluginsBrowserRenderingMixin:
         def _option_list(self) -> OptionList | None: ...
 
         def _hints(self) -> str: ...
+
+        def _failed_source_lines(self) -> tuple[tuple[str, str], ...]: ...
 
         def _render_agent_cli_history(self, *, force: bool = False) -> None: ...
 
@@ -201,7 +231,7 @@ class PluginsBrowserRenderingMixin:
         self._session_state.rows.record(key, self._row_logical_row.get(key))
 
     def _create_options(self, reuse: dict[str, Option] | None = None) -> list[Option]:
-        """Build OptionList items: disabled section headers + inventory rows.
+        """Build disabled group chrome and inventory rows for the OptionList.
 
         *reuse* maps option ids from the live list. Filter changes keep
         those Option objects (and their cached visuals) so typing does not
@@ -210,17 +240,24 @@ class PluginsBrowserRenderingMixin:
         by_id = reuse or {}
         options: list[Option] = []
         row_index = 0
-        for header_text, style, rows in self._grouped:
-            section_key = rows[0].section
-            header_id = f"{_HEADER_PREFIX}{section_key}"
-            header = by_id.get(header_id)
-            if header is None:
-                header = Option(
-                    Text(header_text, style=style),
-                    id=header_id,
-                    disabled=True,
+        groups = group_rows(self._grouped)
+        failed_sources = {source for source, _message in self._failed_source_lines()}
+
+        def append_chrome(option_id: str, prompt: str | Text) -> None:
+            existing = by_id.get(option_id)
+            prompt_plain = prompt.plain if isinstance(prompt, Text) else prompt
+            current_plain = ""
+            if existing is not None:
+                current = existing.prompt
+                current_plain = (
+                    current.plain if hasattr(current, "plain") else str(current)
                 )
-            options.append(header)
+            if existing is None or current_plain != prompt_plain:
+                existing = Option(prompt, id=option_id, disabled=True)
+            options.append(existing)
+
+        def append_rows(rows: list[UpdateRow]) -> None:
+            nonlocal row_index
             for row in rows:
                 option_id = f"{_ROW_PREFIX}{row.key}"
                 existing = by_id.get(option_id)
@@ -236,7 +273,71 @@ class PluginsBrowserRenderingMixin:
                     existing = Option(prompt, id=option_id)
                 options.append(existing)
                 row_index += 1
+
+        for group_index, (group, sections) in enumerate(groups):
+            group_rows_visible = [
+                row for _header, _style, rows in sections for row in rows
+            ]
+            update_count = sum(row.update_available for row in group_rows_visible)
+            banner = self._group_banner(
+                group,
+                row_count=len(group_rows_visible),
+                update_count=update_count,
+                source_failed=_GROUP_FAILURE_SOURCES[group] in failed_sources,
+            )
+            append_chrome(_GROUP_HEADER_IDS[group], banner)
+
+            if group == "plugins":
+                visible_sections = {
+                    rows[0].section for _header, _style, rows in sections
+                }
+                show_builtin_label = (
+                    "plugins-builtin" in visible_sections
+                    and "plugins-community" in visible_sections
+                )
+                for _header, _style, rows in sections:
+                    section = rows[0].section
+                    if section == "plugins-builtin" and show_builtin_label:
+                        append_chrome(
+                            "__header__plugins-builtin", Text("Built-in", style="dim")
+                        )
+                    elif section == "plugins-community":
+                        append_chrome(
+                            "__header__plugins-community",
+                            Text("Community", style=f"bold {_COMMUNITY_STYLE}"),
+                        )
+                    append_rows(rows)
+            else:
+                for _header, _style, rows in sections:
+                    append_rows(rows)
+
+            if group_index < len(groups) - 1:
+                append_chrome(f"__header__gap-{group}", " ")
         return options
+
+    @staticmethod
+    def _group_banner(
+        group: str,
+        *,
+        row_count: int,
+        update_count: int,
+        source_failed: bool,
+    ) -> Text:
+        """Render the one-line identity and state for an Updates group."""
+        accent = _GROUP_ACCENTS[group]
+        text = Text()
+        text.append("▍", style=f"bold {accent}")
+        text.append(" ")
+        text.append(_GROUP_LABELS[group], style=f"bold {accent}")
+        text.append(" · ", style="dim")
+        text.append(str(row_count), style="dim")
+        if update_count:
+            text.append(" · ", style="dim")
+            text.append(f"↑ {update_count}", style="bold cyan")
+        elif source_failed:
+            text.append(" · ", style="dim")
+            text.append("check failed", style=UPDATE_CAUTION_ACCENT)
+        return text
 
     def _row_label(self, row_index: int, row: UpdateRow) -> Text:
         """The row text for *row*, jump-hint decorated while hints are up.

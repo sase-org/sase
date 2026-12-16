@@ -419,6 +419,7 @@ class PluginsBrowserStatusMixin:
                 f"o{offline}",
                 f"v{verbose}",
                 "/ filter",
+                "[ ] group",
                 "' jump",
                 "Tab/Shift+Tab tab",
             ]

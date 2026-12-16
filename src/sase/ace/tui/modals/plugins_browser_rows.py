@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 
 UpdateRowKind = Literal["core", "plugin", "agent-cli"]
 UpdateRowSection = Literal["sase", "plugins-builtin", "plugins-community", "agent-clis"]
+UpdateGroup = Literal["sase", "plugins", "agent-clis"]
 UpdateCapability = Literal[
     "install", "uninstall", "update", "mark_update", "manual", "history"
 ]
@@ -41,6 +42,18 @@ _SECTIONS: tuple[tuple[UpdateRowSection, str, str], ...] = (
     ("plugins-community", "── Plugins · Community ──", f"bold {_COMMUNITY_STYLE}"),
     ("agent-clis", "── Agent CLIs ──", "bold dim"),
 )
+
+_GROUP_SECTIONS: tuple[tuple[UpdateGroup, tuple[UpdateRowSection, ...]], ...] = (
+    ("sase", ("sase",)),
+    ("plugins", ("plugins-builtin", "plugins-community")),
+    ("agent-clis", ("agent-clis",)),
+)
+_SECTION_GROUP: dict[UpdateRowSection, UpdateGroup] = {
+    section: group for group, sections in _GROUP_SECTIONS for section in sections
+}
+
+GroupedUpdateSection = tuple[str, str, list["UpdateRow"]]
+GroupedUpdateGroup = tuple[UpdateGroup, list[GroupedUpdateSection]]
 
 PlanAgentCliUpdatesFn = Callable[..., AgentCliUpdatePlan]
 
@@ -99,6 +112,27 @@ def select_rows(
         )
         result.append((header, style, section_rows))
     return result
+
+
+def group_rows(
+    grouped: Sequence[GroupedUpdateSection],
+) -> list[GroupedUpdateGroup]:
+    """Map visible sections onto the three presentation groups, in order."""
+    by_section = {
+        rows[0].section: (header, style, rows)
+        for header, style, rows in grouped
+        if rows
+    }
+    return [
+        (group, [by_section[section] for section in sections if section in by_section])
+        for group, sections in _GROUP_SECTIONS
+        if any(section in by_section for section in sections)
+    ]
+
+
+def group_for_section(section: UpdateRowSection) -> UpdateGroup:
+    """Return the presentation group containing *section*."""
+    return _SECTION_GROUP[section]
 
 
 def _plugin_version_label(entry: PluginCatalogEntry) -> str:

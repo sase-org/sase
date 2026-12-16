@@ -102,7 +102,12 @@ from .plugins_browser_operations import (
     callable_accepts_keyword,
 )
 from .plugins_browser_rendering import PluginsBrowserRenderingMixin
-from .plugins_browser_rows import UpdateRow, build_update_rows
+from .plugins_browser_rows import (
+    UpdateRow,
+    build_update_rows,
+    group_for_section,
+    group_rows,
+)
 from .plugins_browser_sase_update import (
     SaseUpdateActionsMixin,
     installed_version,
@@ -238,12 +243,62 @@ class PluginsBrowserPane(
         ("g", "scroll_to_top", "Top"),
         ("G", "scroll_to_bottom", "Bottom"),
         ("shift+g", "scroll_to_bottom", "Bottom"),
+        ("[", "prev_group", "Previous group"),
+        ("]", "next_group", "Next group"),
         ("o", "toggle_offline", "Offline"),
         ("v", "toggle_verbose", "Verbose"),
         ("slash", "focus_filter", "Filter"),
         ("apostrophe", "jump_to_entry", "Jump"),
         ("escape", "clear_marks_or_close", "Close"),
     ]
+
+    def action_prev_group(self) -> None:
+        """Select the first item in the previous visible Updates group."""
+        self._move_group(-1)
+
+    def action_next_group(self) -> None:
+        """Select the first item in the next visible Updates group."""
+        self._move_group(1)
+
+    def _move_group(self, delta: int) -> None:
+        """Move between visible groups while preserving the normal selection path."""
+        if self.jump_mode_active:
+            return
+        option_list = self._option_list()
+        current_row = self._highlighted_row()
+        groups = group_rows(self._grouped)
+        if option_list is None or current_row is None or len(groups) < 2:
+            return
+        current_group = group_for_section(current_row.section)
+        current_index = next(
+            (
+                index
+                for index, (group, _sections) in enumerate(groups)
+                if group == current_group
+            ),
+            None,
+        )
+        if current_index is None:
+            return
+        target_index = (current_index + delta) % len(groups)
+        target_sections = groups[target_index][1]
+        target_row = next(
+            (rows[0] for _header, _style, rows in target_sections if rows),
+            None,
+        )
+        if target_row is None:
+            return
+        option_index = self._row_option_index.get(target_row.key)
+        logical_row = self._row_logical_row.get(target_row.key)
+        if (
+            option_index is None
+            or logical_row is None
+            or option_list.highlighted == option_index
+        ):
+            return
+        self._selection_guard.prepare(target_row.key, logical_row)
+        option_list.highlighted = option_index
+        self._record_bookmark(target_row.key)
 
     def __init__(
         self,
