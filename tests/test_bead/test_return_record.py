@@ -75,6 +75,7 @@ def test_json_wire_omits_return_fields_on_historical_beads() -> None:
     payload = issue_to_wire_dict(_issue())
     assert "return" not in payload
     assert "close_requires_return" not in payload
+    assert "close_on_delegated_child" not in payload
 
     decoded = issue_from_dict(
         {
@@ -85,21 +86,25 @@ def test_json_wire_omits_return_fields_on_historical_beads() -> None:
         }
     )
     assert decoded.close_requires_return is False
+    assert decoded.close_on_delegated_child is False
     assert decoded.return_record is None
     assert "return" not in issue_to_wire_dict(decoded)
     assert "close_requires_return" not in issue_to_wire_dict(decoded)
+    assert "close_on_delegated_child" not in issue_to_wire_dict(decoded)
 
 
 def test_json_wire_carries_return_and_stamp_sparsely() -> None:
     with_return = issue_to_wire_dict(
         _issue(
             close_requires_return=True,
+            close_on_delegated_child=True,
             return_record=_return(
                 no_evidence="No store mutation to cite yet", run=None
             ),
         )
     )
     assert with_return["close_requires_return"] is True
+    assert with_return["close_on_delegated_child"] is True
     record = with_return["return"]
     assert isinstance(record, dict)
     assert record["schema_version"] == BEAD_RETURN_WIRE_SCHEMA_VERSION

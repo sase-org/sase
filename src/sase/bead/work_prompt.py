@@ -80,16 +80,16 @@ def render_task_prompt(
     feedback: str | None = None,
 ) -> str:
     """Render one deterministic, single-segment task-bead launch prompt."""
-    _validate_vcs_context(vcs_context)
+    validate_vcs_context(vcs_context)
     feedback_text = feedback.strip() if feedback else ""
-    if feedback_text and _contains_top_level_segment_separator(feedback_text):
+    if feedback_text and contains_top_level_segment_separator(feedback_text):
         raise ValueError(
             "task launch feedback cannot contain a top-level '---' "
             "prompt segment separator"
         )
 
     lines = [
-        _vcs_launch_prefix(vcs_context.vcs_workflow, vcs_context.project_name),
+        vcs_launch_prefix(vcs_context.vcs_workflow, vcs_context.project_name),
         f"%id(!{bead_id}, bead={bead_id})",
         f"%m:{task_model_directive_value(model, size=size)}",
         f"#{work_task_macro.name}:{bead_id}",
@@ -165,7 +165,7 @@ def render_multi_prompt(
         raise ValueError("provide either vcs_context or patch_context, not both")
     launch_context = patch_context or vcs_context
     if launch_context is not None:
-        _validate_vcs_context(launch_context)
+        validate_vcs_context(launch_context)
     if patch_context is not None:
         _validate_patch_context(patch_context)
 
@@ -332,7 +332,7 @@ def _clan_identity_directives(
     return [f"%id(!{member_id}, clan={clan_name}, bead={bead_id})"]
 
 
-def _contains_top_level_segment_separator(text: str) -> bool:
+def contains_top_level_segment_separator(text: str) -> bool:
     """Return whether *text* has an unfenced prompt segment separator."""
     from sase.macro._fenced_blocks import protect_fenced_blocks
 
@@ -340,7 +340,8 @@ def _contains_top_level_segment_separator(text: str) -> bool:
     return bool(re.search(r"^---\s*$", protected, flags=re.MULTILINE))
 
 
-def _validate_vcs_context(ctx: VCSLaunchContext) -> None:
+def validate_vcs_context(ctx: VCSLaunchContext) -> None:
+    """Validate that *ctx* specifies non-empty workflow and project fields."""
     missing = []
     if not ctx.vcs_workflow:
         missing.append("vcs_workflow")
@@ -362,7 +363,7 @@ def _validate_patch_context(ctx: PatchLaunchContext) -> None:
         )
 
 
-def _vcs_launch_prefix(vcs_workflow: str, project_name: str) -> str:
+def vcs_launch_prefix(vcs_workflow: str, project_name: str) -> str:
     """Return the launch prefix for *project_name*, defaulting to tags.
 
     Produces ``+<project>`` when the name is in the tag grammar and known
@@ -397,7 +398,7 @@ def _segment_prefix(
         ref = ctx.project_name
     else:
         ref = ctx.project_name
-    line = _vcs_launch_prefix(ctx.vcs_workflow, ref)
+    line = vcs_launch_prefix(ctx.vcs_workflow, ref)
     if is_first_phase and isinstance(ctx, PatchLaunchContext):
         line = f"{line} {_pr_reference(ctx)}"
     return [line]
@@ -412,19 +413,19 @@ def _pr_reference(ctx: PatchLaunchContext) -> str:
 __all__ = [
     "_capacity_for_agent",
     "_clan_identity_directives",
-    "_contains_top_level_segment_separator",
     "_extra_wait_lines",
     "_phase_size",
     "_pr_reference",
     "_queue_capacity_lines",
     "_segment_prefix",
     "_validate_patch_context",
-    "_validate_vcs_context",
-    "_vcs_launch_prefix",
+    "contains_top_level_segment_separator",
     "epic_land_model_directive_value",
     "phase_model_directive_value",
     "phase_requires_plan",
     "render_multi_prompt",
     "render_task_prompt",
     "task_model_directive_value",
+    "validate_vcs_context",
+    "vcs_launch_prefix",
 ]

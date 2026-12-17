@@ -269,12 +269,15 @@ Every typed create stamps the resolved policy into `close_requires_return`; a
 programmatic `project.create(..., task_type=...)` receives the same stamp even when the
 type is not agent-creatable, and an omitted or false key keeps the legacy default. The
 stamp is immutable after create and closing reads only the stamp, so beads filed before
-the opt-in stay unstamped. A stamped bead refuses a `done` close without a stored return
-(exit 2 with the `sase bead return` remedy); `canceled` and `superseded` resolutions,
-non-done force sweeps, and already-closed no-ops stay exempt, and a delegated parent
-whose auto-close is withheld stays open with an explanatory note. When assigned work is
-finished, record a return before closing — see the worker example in
-[`sase bead return`](bead-cli-records.md#sase-bead-return-id).
+to the opt-in stay unstamped. A stamped bead refuses a `done` close without a stored
+return (exit 2 with the `sase bead return` remedy); `canceled` and `superseded`
+resolutions, non-done force sweeps, and already-closed no-ops stay exempt, and a
+delegated parent whose auto-close is withheld stays open with an explanatory note. A
+type can also opt into delegated rollup with `close: {delegated_parent_close: true}`,
+which stamps `close_on_delegated_child` at create time so closing its last open `plan`
+descendant as `done` rolls up and closes the task parent automatically (unless withheld
+for a missing return). When assigned work is finished, record a return before closing —
+see the worker example in [`sase bead return`](bead-cli-records.md#sase-bead-return-id).
 
 <a id="status-lifecycle"></a> Moved to
 [Bead lifecycles](bead-lifecycles.md#status-lifecycle). <a id="flag-bead-lifecycle"></a>

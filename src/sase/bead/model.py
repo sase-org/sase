@@ -443,9 +443,10 @@ class Issue:
     # Only an epic plan's ``expect_commit: false`` phase clears this; every
     # record without the key (all pre-feature beads) keeps the default.
     expect_commit: bool = True
-    # Close-policy stamp from create. Default false; omitted on the wire
+    # Close-policy stamps from create. Default false; omitted on the wire
     # when false so older fixtures keep their bytes.
     close_requires_return: bool = False
+    close_on_delegated_child: bool = False
     return_record: BeadReturn | None = None
 
     @property

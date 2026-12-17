@@ -37,6 +37,28 @@ def parse_field_args(raw_fields: Sequence[str] | None) -> dict[str, str]:
     return parsed
 
 
+def _close_policy_flag_for_spec(spec: Mapping[str, Any], key: str) -> bool:
+    close = spec.get("close")
+    if not isinstance(close, Mapping):
+        return False
+    return close.get(key) is True
+
+
+def _close_policy_flag_for_slug(
+    slug: str,
+    key: str,
+    *,
+    registry: Any | None = None,
+) -> bool:
+    if not slug:
+        return False
+    resolved = get_task_type_registry() if registry is None else registry
+    record = resolved.by_slug.get(slug)
+    if record is None:
+        return False
+    return _close_policy_flag_for_spec(record.spec, key)
+
+
 def close_requires_return_for_spec(spec: Mapping[str, Any]) -> bool:
     """Return whether a validated task-type spec stamps new beads for returns.
 
@@ -45,10 +67,7 @@ def close_requires_return_for_spec(spec: Mapping[str, Any]) -> bool:
     legacy default, so old beads and untyped creates never require a return.
     """
 
-    close = spec.get("close")
-    if not isinstance(close, Mapping):
-        return False
-    return close.get("require_evidence") is True
+    return _close_policy_flag_for_spec(spec, "require_evidence")
 
 
 def close_requires_return_for_slug(
@@ -63,13 +82,34 @@ def close_requires_return_for_slug(
     slugs, untyped creates, and specs without an explicit opt-in return False.
     """
 
-    if not slug:
-        return False
-    resolved = get_task_type_registry() if registry is None else registry
-    record = resolved.by_slug.get(slug)
-    if record is None:
-        return False
-    return close_requires_return_for_spec(record.spec)
+    return _close_policy_flag_for_slug(slug, "require_evidence", registry=registry)
+
+
+def close_on_delegated_child_for_spec(spec: Mapping[str, Any]) -> bool:
+    """Return whether a task-type spec allows delegated parent close rollup.
+
+    Only an explicit ``close: {delegated_parent_close: true}`` stamps
+    ``close_on_delegated_child``. Missing keys or non-``True`` values stay
+    false so existing parent beads keep manual close semantics.
+    """
+
+    return _close_policy_flag_for_spec(spec, "delegated_parent_close")
+
+
+def close_on_delegated_child_for_slug(
+    slug: str,
+    *,
+    registry: Any | None = None,
+) -> bool:
+    """Return whether new beads of *slug* stamp ``close_on_delegated_child``.
+
+    Uses the full registry without agent-creatable authorization so bridge
+    creates and CLI creates share identical rollup semantics.
+    """
+
+    return _close_policy_flag_for_slug(
+        slug, "delegated_parent_close", registry=registry
+    )
 
 
 def resolve_created_task_type(
@@ -231,6 +271,8 @@ def _unknown_task_type_message(slug: str, registry: Any) -> str:
 __all__ = [
     "UNTYPED_TASK_TYPE",
     "TaskTypeCreateError",
+    "close_on_delegated_child_for_slug",
+    "close_on_delegated_child_for_spec",
     "close_requires_return_for_spec",
     "close_requires_return_for_slug",
     "format_agent_creatable_type_listing",

@@ -180,3 +180,45 @@ def test_dead_retry_assignee_revalidates_when_unchanged(
     assert [target.action for target in current.targets] == [
         target.action for target in previous.targets
     ]
+
+
+def test_allowed_bead_assignee_permits_delegated_lead_sibling(
+    project_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    home = _isolate_home(project_dir, monkeypatch)
+    lead = "research.sase_x7.final"
+    sibling = "research.sase_x7.cdx"
+    write_bead_agent_meta(home, sibling, bead_id=None, done=True)
+    claim_registered_name(
+        sibling,
+        home
+        / ".sase"
+        / "projects"
+        / "proj"
+        / "artifacts"
+        / "ace-run"
+        / f"bead-{sibling}",
+        replace_existing=True,
+    )
+    slot = BeadWorkSlot(
+        slot_id=sibling,
+        owner_name=sibling,
+        expected_bead_id=OWNER,
+        launch_name=sibling,
+        allowed_bead_assignees=(lead,),
+    )
+
+    selection = select_bead_work_launch(slots=(slot,), bead_assignees={OWNER: lead})
+
+    assert selection.blocked_targets == ()
+    assert selection.launch_names == frozenset({sibling})
+    assert any(
+        target.action == "REMOVE" and target.name == sibling
+        for target in selection.targets
+    )
+
+    blocked = select_bead_work_launch(slots=(slot,), bead_assignees={OWNER: FOREIGN})
+    assert [target.detail for target in blocked.blocked_targets] == [
+        _mismatch_detail(OWNER, FOREIGN, sibling)
+    ]

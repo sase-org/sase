@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from sase.agent.launch_timing import LaunchTimingRecorder
     from sase.bead.operation_context import BeadOperationContext
     from sase.bead.project import BeadProject
+    from sase.bead.work import ResearchPromptPlan
 
 
 type TaskLaunchState = Literal[
@@ -88,6 +89,46 @@ def _task_work_slots(task_id: str, assignee: str) -> tuple[BeadWorkSlot, ...]:
             )
         )
     return tuple(slots)
+
+
+def _research_task_work_slots(
+    task_id: str,
+    assignee: str,
+    research_plan: ResearchPromptPlan,
+) -> tuple[BeadWorkSlot, ...]:
+    slots = [
+        BeadWorkSlot(
+            slot_id=name,
+            owner_name=name,
+            expected_bead_id=task_id,
+            launch_name=name,
+            allowed_bead_assignees=(
+                () if name == research_plan.lead_name else (research_plan.lead_name,)
+            ),
+        )
+        for name in research_plan.segment_names
+    ]
+    if assignee and assignee not in research_plan.segment_names:
+        slots.append(
+            BeadWorkSlot(
+                slot_id=research_plan.lead_name,
+                owner_name=assignee,
+                expected_bead_id=task_id,
+                launch_name=research_plan.lead_name,
+            )
+        )
+    return tuple(slots)
+
+
+def _active_task_agent_name(
+    claim_assignee: str,
+    preserved_names: tuple[str, ...],
+    *,
+    is_research: bool,
+) -> str:
+    if is_research:
+        return claim_assignee
+    return preserved_names[0] if preserved_names else claim_assignee
 
 
 def launch_task_bead_work(
@@ -145,7 +186,12 @@ def launch_task_bead_work(
         raise TaskLaunchBlocked(task_id, blockers)
 
     from sase.bead.work import (
+        ResearchPromptPlan,
+        build_research_task_prompt_plan,
+        is_research_task,
         render_task_prompt,
+        research_task_work_segment_env,
+        resolve_research_swarm_macro,
         task_model_directive_value,
         task_work_segment_env,
     )
@@ -153,15 +199,24 @@ def launch_task_bead_work(
         BeadMacroNotFoundError,
         resolve_work_task_macro,
     )
+    from sase.macro._exceptions import MacroError
 
+    macro_project = (
+        bead_context.project_key
+        if bead_context is not None and bead_context.project_key
+        else None
+    )
+    research_mode = is_research_task(issue)
+    work_task_macro = None
+    research_swarm_macro = None
     with timer.stage("macro_lookup"):
         try:
-            macro_project = (
-                bead_context.project_key
-                if bead_context is not None and bead_context.project_key
-                else None
-            )
-            work_task_macro = resolve_work_task_macro(project=macro_project)
+            if research_mode:
+                research_swarm_macro = resolve_research_swarm_macro(
+                    project=macro_project
+                )
+            else:
+                work_task_macro = resolve_work_task_macro(project=macro_project)
         except (BeadMacroNotFoundError, ValueError) as exc:
             raise TaskBeadWorkError(str(exc)) from exc
     with timer.stage("vcs_context"):
@@ -173,28 +228,48 @@ def launch_task_bead_work(
             )
         except ValueError as exc:
             raise TaskBeadWorkError(str(exc)) from exc
+
+    research_plan: ResearchPromptPlan | None = None
     with timer.stage("prompt_render"):
         try:
-            query = render_task_prompt(
-                task_id,
-                model=issue.model,
-                size=issue.size,
-                work_task_macro=work_task_macro,
-                vcs_context=vcs_context,
-                feedback=feedback,
-            )
-        except ValueError as exc:
+            if research_mode:
+                assert research_swarm_macro is not None
+                research_plan = build_research_task_prompt_plan(
+                    issue,
+                    vcs_context=vcs_context,
+                    research_swarm_macro=research_swarm_macro,
+                    feedback=feedback,
+                )
+                query = research_plan.query
+            else:
+                assert work_task_macro is not None
+                query = render_task_prompt(
+                    task_id,
+                    model=issue.model,
+                    size=issue.size,
+                    work_task_macro=work_task_macro,
+                    vcs_context=vcs_context,
+                    feedback=feedback,
+                )
+        except (MacroError, ValueError) as exc:
             raise TaskBeadWorkError(str(exc)) from exc
 
     model = task_model_directive_value(issue.model, size=issue.size)
     print_task_work_summary(task_id, issue.title, model=model)
-    slots = _task_work_slots(task_id, issue.assignee)
+    if research_plan is not None:
+        claim_assignee = research_plan.lead_name
+        slots = _research_task_work_slots(task_id, issue.assignee, research_plan)
+        directive_names = set(research_plan.segment_names)
+    else:
+        claim_assignee = task_id
+        slots = _task_work_slots(task_id, issue.assignee)
+        directive_names = {task_id}
     bead_assignees = {task_id: issue.assignee}
     try:
         preview = preview_bead_work_launch_selection(
             query,
             slots=slots,
-            directive_names={task_id},
+            directive_names=directive_names,
             bead_assignees=bead_assignees,
         )
     except ForcedReuseCleanupError as exc:
@@ -206,12 +281,22 @@ def launch_task_bead_work(
         render_task_cleanup_preview(task_id, preview)
         render_blocked_launch_warning(len(selection.blocked_targets))
         print("\n--- Task prompt (dry run) ---")
-        print(query if selection.has_launches else "")
+        if selection.has_launches:
+            dry_query = (
+                research_plan.prompt_for_launch_names(selection.launch_names)
+                if research_plan is not None
+                else query
+            )
+        else:
+            dry_query = ""
+        print(dry_query)
         return TaskWorkResult(
             task_id=task_id,
-            agent_name=selection.preserved_names[0]
-            if selection.preserved_names
-            else task_id,
+            agent_name=_active_task_agent_name(
+                claim_assignee,
+                selection.preserved_names,
+                is_research=research_plan is not None,
+            ),
             launch_state="dry_run",
         )
 
@@ -232,13 +317,15 @@ def launch_task_bead_work(
                 print("Aborted.")
                 return TaskWorkResult(
                     task_id=task_id,
-                    agent_name=task_id,
+                    agent_name=claim_assignee,
                     launch_state="declined",
                 )
 
     if not selection.has_launches:
-        agent_name = (
-            selection.preserved_names[0] if selection.preserved_names else task_id
+        agent_name = _active_task_agent_name(
+            claim_assignee,
+            selection.preserved_names,
+            is_research=research_plan is not None,
         )
         print(
             f"Task {task_id} is already assigned to live agent "
@@ -261,7 +348,7 @@ def launch_task_bead_work(
             print("Aborted.")
             return TaskWorkResult(
                 task_id=task_id,
-                agent_name=task_id,
+                agent_name=claim_assignee,
                 launch_state="declined",
             )
 
@@ -272,10 +359,10 @@ def launch_task_bead_work(
                 bead_assignees={task_id: issue.assignee},
             )
             if not selection.has_launches:
-                agent_name = (
-                    selection.preserved_names[0]
-                    if selection.preserved_names
-                    else task_id
+                agent_name = _active_task_agent_name(
+                    claim_assignee,
+                    selection.preserved_names,
+                    is_research=research_plan is not None,
                 )
                 print(
                     f"Task {task_id} is already assigned to live agent "
@@ -286,8 +373,13 @@ def launch_task_bead_work(
                     agent_name=agent_name,
                     launch_state="already_running",
                 )
-            query = prepare_selected_bead_work_force_reuse(
-                query,
+            launch_query = (
+                research_plan.prompt_for_launch_names(selection.launch_names)
+                if research_plan is not None
+                else query
+            )
+            launch_query = prepare_selected_bead_work_force_reuse(
+                launch_query,
                 selection=selection,
                 bead_assignees={task_id: issue.assignee},
             )
@@ -313,7 +405,7 @@ def launch_task_bead_work(
                 lambda: proj.update(
                     task_id,
                     status=Status.IN_PROGRESS.value,
-                    assignee=task_id,
+                    assignee=claim_assignee,
                 ),
                 beads_dir=proj.beads_dir,
                 what=f"preclaim task {task_id}",
@@ -390,12 +482,27 @@ def launch_task_bead_work(
                 f"resume with: sase bead work {moved_task_id}"
             )
 
+    segment_extra_env = (
+        research_task_work_segment_env(
+            task_id,
+            research_plan.segment_names,
+            lead_name=research_plan.lead_name,
+            launch_names=selection.launch_names,
+        )
+        if research_plan is not None
+        else task_work_segment_env(task_id, size=issue.size)
+    )
+    expected_names = (
+        set(selection.launch_names) if research_plan is not None else {task_id}
+    )
+    expected_count = len(expected_names)
+
     try:
         with timer.stage("agent_launch"):
             results = launch_bead_work_agents(
-                query,
-                segment_extra_env=task_work_segment_env(task_id, size=issue.size),
-                expected_names={task_id},
+                launch_query,
+                segment_extra_env=segment_extra_env,
+                expected_names=expected_names,
                 launch_context=vcs_context,
             )
     except Exception as exc:
@@ -423,7 +530,7 @@ def launch_task_bead_work(
             "For broader diagnostics, run `sase doctor -v`."
         ) from exc
 
-    if len(results) != 1:
+    if len(results) != expected_count:
         launched_pids = [result.pid for result in results]
         rollback_task_work_launch(
             proj,
@@ -435,18 +542,33 @@ def launch_task_bead_work(
             launched_results=results,
         )
         raise TaskBeadWorkError(
-            f"agent launch failed for task {task_id}: expected exactly one task "
-            f"agent, but launcher returned {len(results)} results"
+            f"agent launch failed for task {task_id}: expected {expected_count} "
+            f"task agent(s), but launcher returned {len(results)} results"
         )
 
-    workspace_num = results[0].workspace_num
-    print(
-        f"✓ Launched agent {task_id} for task {task_id} — {issue.title} "
-        f"(workspace {workspace_num})"
+    lead_result = next(
+        (
+            result
+            for result in results
+            if getattr(result, "agent_name", None) == claim_assignee
+        ),
+        results[-1],
     )
+    workspace_num = lead_result.workspace_num
+    if research_plan is not None:
+        print(
+            f"✓ Launched research swarm {claim_assignee} "
+            f"({len(results)} agent(s)) for task {task_id} — {issue.title} "
+            f"(workspace {workspace_num})"
+        )
+    else:
+        print(
+            f"✓ Launched agent {task_id} for task {task_id} — {issue.title} "
+            f"(workspace {workspace_num})"
+        )
     return TaskWorkResult(
         task_id=task_id,
-        agent_name=task_id,
+        agent_name=claim_assignee,
         launch_state="launched",
         workspace_num=workspace_num,
     )

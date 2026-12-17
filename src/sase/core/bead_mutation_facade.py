@@ -79,6 +79,7 @@ def create(
     creation_reason: str | None = None,
     expect_commit: bool | None = None,
     close_requires_return: bool | None = None,
+    close_on_delegated_child: bool | None = None,
     now: str | None = None,
 ) -> tuple[Issue, dict[str, Any]]:
     _guard_bead_store_write(beads_dir, "create")
@@ -120,9 +121,14 @@ def create(
             # Sent only when set, so a request keeps its released shape
             # unless a plan phase actually opts out.
             **({} if expect_commit is None else {"expect_commit": expect_commit}),
-            # Only an explicit True stamps the close policy; None (every
+            # Only an explicit True stamps close policies; None (every
             # released client) and False keep the legacy default.
             **({} if not close_requires_return else {"close_requires_return": True}),
+            **(
+                {}
+                if not close_on_delegated_child
+                else {"close_on_delegated_child": True}
+            ),
             "now": now,
         },
     )

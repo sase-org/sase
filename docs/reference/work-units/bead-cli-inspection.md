@@ -260,6 +260,7 @@ these fields.
 | Field                                                 | Meaning when present                                                                                                                   |
 | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `issue.close_requires_return`                         | `true` if a return is required to close as `done`. Otherwise omitted.                                                                  |
+| `issue.close_on_delegated_child`                      | `true` if closing the last open child `plan` as `done` rolls up to close this `task`. Otherwise omitted.                               |
 | `issue.return`                                        | The latest record, including `outcome`, `summary`, `verify`, `recorded_by`, `recorded_at`, and optional `run`. Omitted until recorded. |
 | `issue.return.evidence` or `issue.return.no_evidence` | An array of references or a reason for providing none. Exactly one appears.                                                            |
 

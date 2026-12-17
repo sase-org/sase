@@ -11,7 +11,17 @@ modules for new code.
 
 from __future__ import annotations
 
-from sase.bead.work_env import epic_work_segment_env, task_work_segment_env
+from sase.bead.work_env import (
+    epic_work_segment_env,
+    research_task_work_segment_env,
+    task_work_segment_env,
+)
+from sase.bead.work_research import (
+    ResearchPromptPlan,
+    build_research_task_prompt_plan,
+    is_research_task,
+    resolve_research_swarm_macro,
+)
 from sase.bead.work_plan import EpicWorkPlan, build_epic_work_plan_from_beads_dir
 from sase.bead.work_prompt import (
     epic_land_model_directive_value,
@@ -42,6 +52,7 @@ __all__ = [
     "EpicPlanError",
     "EpicWorkPlan",
     "PatchLaunchContext",
+    "ResearchPromptPlan",
     "SASE_BEAD_ID_ENV",
     "SASE_EPIC_BEAD_ID_ENV",
     "SASE_EPIC_CLAN_SUMMARY_SCRIPT_ENV",
@@ -51,12 +62,16 @@ __all__ = [
     "SASE_PHASE_BEAD_ID_ENV",
     "VCSLaunchContext",
     "build_epic_work_plan_from_beads_dir",
+    "build_research_task_prompt_plan",
     "epic_land_model_directive_value",
     "epic_work_segment_env",
+    "is_research_task",
     "phase_model_directive_value",
     "phase_requires_plan",
     "render_multi_prompt",
     "render_task_prompt",
+    "research_task_work_segment_env",
+    "resolve_research_swarm_macro",
     "task_model_directive_value",
     "task_work_segment_env",
 ]

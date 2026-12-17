@@ -19,6 +19,7 @@ class BeadWorkSlot:
     expected_bead_id: str
     launch_name: str | None
     allow_populated_clan_skip: bool = False
+    allowed_bead_assignees: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

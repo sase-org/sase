@@ -255,6 +255,9 @@ def issue_to_wire_dict(issue: Issue) -> dict[str, object]:
             else {}
         ),
         **({"close_requires_return": True} if issue.close_requires_return else {}),
+        **(
+            {"close_on_delegated_child": True} if issue.close_on_delegated_child else {}
+        ),
         "flag": _flag_to_wire_dict(issue),
         "description": issue.description,
         **({"creation_reason": issue.creation_reason} if issue.creation_reason else {}),

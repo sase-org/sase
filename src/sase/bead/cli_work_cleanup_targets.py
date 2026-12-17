@@ -605,10 +605,18 @@ def _resolve_assignee_conflict(
     allowed_keys = {current_owner_agent_name_key(name, identity) for name in allowed}
     if assignee_key in allowed_keys:
         return None
+    sibling_keys = {
+        current_owner_agent_name_key(name, identity)
+        for name in slot.allowed_bead_assignees
+    }
+    if assignee_key in sibling_keys:
+        return None
     ancestor_keys = {
         current_owner_agent_name_key(ancestor, identity)
         for ancestor in agent_name_ancestors(assignee, identity)
     }
+    if not sibling_keys.isdisjoint(ancestor_keys):
+        return None
     if allowed_keys.isdisjoint(ancestor_keys):
         raise ForcedReuseCleanupError(
             f"bead {slot.expected_bead_id} is assigned to {assignee}, which does "

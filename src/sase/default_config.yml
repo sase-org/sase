@@ -2526,7 +2526,7 @@ macros:
          or one of its phases and goes stale the instant that bead closes. For each entry, either resolve the symbol
          (wire it up, privatize it, add a non-test pragma, or delete it per the Symvision epic-whitelist policy) or,
          only when a still-open later bead still needs the exemption, re-key the Justfile line to that open bead. Do not
-         leave that judgment for the next agent. `sase bead close` refuses while any of these entries remain. Close the
+         leave that judgment for the next agent. `sase bead close` refuses while any of these entries remain. If `sase bead read {{ bead_id }}` shows a linked `task` `parent_bead` with `close_requires_return` and `close_on_delegated_child`, record `sase bead return <parent-bead> -o done -s "<summary>" -v "<verify>" -e <evidence...>` (or `--no-evidence "<why>"` if non-artifact/non-commit) before closing `{{ bead_id }}` so delegated parent close can roll up the task in the same step. Close the
          epic with `sase bead close {{ bead_id }} --note "<what you verified in steps 1-2>"`. After closing, run
          `just symvision` if available to confirm the whitelist is clean. Finally, set `status: done` in the frontmatter
          of the epic's plan file (the PLAN path shown by `sase bead read`). If the close is rejected because leftover
@@ -2560,7 +2560,12 @@ macros:
       After the current epic closes, inspect the linked `parent_bead` from `sase bead read {{ bead_id }} -r "Need the parent link"`. If there is
       no parent bead, finish normally. If the parent is a phase bead, verify this child plan completed the work required
       by that phase, close only that parent phase normally with `sase bead close <parent-bead> --note "<what you
-      verified>"`, and leave the containing epic to its already-waiting land agent. If the parent is a plan bead, review
+      verified>"`, and leave the containing epic to its already-waiting land agent. If the parent is a task bead,
+      check whether it was already closed automatically by delegated parent close or still remains open (for example,
+      when delegated rollup was withheld until its return is recorded or it did not set `close_on_delegated_child`): verify
+      this child plan completed the work required by that task, record `sase bead return <parent-bead> -o done -s "<summary>" -v "<verify>" -e <evidence...>`
+      if `close_requires_return` is true and no return is recorded yet, and close `<parent-bead>` normally with
+      `sase bead close <parent-bead> --note "<what you verified>"`. If the parent is a plan bead, review
       the parent's previous landing note, all descendants and notes, linked plan file, and post-child drift; rerun
       descendant and linked-plan readiness checks before closing it. When the parent plan is still complete, retire any leftover `--epic-symbol`
       entries first (`sase bead epic-symbols <parent-bead>`), close it normally with

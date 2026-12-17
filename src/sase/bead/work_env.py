@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping, Sequence
 
 from sase.agent.launch_validation import INTERNAL_AGENT_NAME_BYPASS_ENV
 from sase.axe.commit_expectation_plan import phase_commit_expectation_env
@@ -105,6 +105,32 @@ def task_work_segment_env(
             ),
         },
     )
+
+
+def research_task_work_segment_env(
+    bead_id: str,
+    segment_names: Sequence[str],
+    *,
+    lead_name: str,
+    launch_names: Collection[str] | None = None,
+) -> tuple[dict[str, str], ...]:
+    """Return launch environments for a multi-segment research-swarm task.
+
+    Only the ``.final`` lead segment binds ``SASE_BEAD_ID``; researcher and
+    linker segments stay unbound from the bead, and none of the research
+    agents stamp a project-checkout commit expectation (reports commit to the
+    ``research`` repository and register as explicit SASE artifacts).
+    """
+    envs: list[dict[str, str]] = []
+    selected = None if launch_names is None else set(launch_names)
+    for name in segment_names:
+        if selected is not None and name not in selected:
+            continue
+        env: dict[str, str] = {INTERNAL_AGENT_NAME_BYPASS_ENV: "1"}
+        if name == lead_name:
+            env[SASE_BEAD_ID_ENV] = bead_id
+        envs.append(env)
+    return tuple(envs)
 
 
 def _bead_env(

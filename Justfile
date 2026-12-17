@@ -622,11 +622,18 @@ _lint-patch-stitch-terminology: _setup
 # Never put a comment
 # line inside the continued command below: just joins the lines, so the comment
 # would swallow every later argument.
+# sase-1yx.8.1 (bob-loop-epic4): phase sase-plan-research exports the
+# research-clan completion and explicit report lookup helpers consumed by
+# sase-bob in phase bridge-research. Drop each row once sase-bob consumes it.
 _lint-symvision *args: _setup
     @{{ venv_bin }}/python tools/check_epic_symbol_freshness
     SASE_SYMVISION_BEAD_STATUS_ONLY=1 BD_COMMAND=tools/sase_bead {{ venv_bin }}/symvision src/sase \
         --exclude-decorator gate_command_entrypoint \
         --exclude-decorator builtin_chop \
+        --epic-symbol "sase-1yx.8.1(ResearchClanStatus)" \
+        --epic-symbol "sase-1yx.8.1(ResearchReportRecord)" \
+        --epic-symbol "sase-1yx.8.1(lookup_research_clan)" \
+        --epic-symbol "sase-1yx.8.1(lookup_research_report)" \
         {{ args }}
 
 # Check Python file line counts (private, extracted for per-stage wrapping)

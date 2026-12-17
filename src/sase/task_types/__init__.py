@@ -6,6 +6,8 @@ from .body import TASK_TYPE_BODY_SEPARATOR, render_task_type_display_block
 from .fields import (
     UNTYPED_TASK_TYPE,
     TaskTypeCreateError,
+    close_on_delegated_child_for_slug,
+    close_on_delegated_child_for_spec,
     close_requires_return_for_spec,
     close_requires_return_for_slug,
     format_agent_creatable_type_listing,
@@ -40,6 +42,8 @@ __all__ = [
     "TASK_TYPE_ENTRY_POINT_GROUP",
     "BuiltinTaskTypes",
     "TaskTypeCreateError",
+    "close_on_delegated_child_for_slug",
+    "close_on_delegated_child_for_spec",
     "close_requires_return_for_spec",
     "close_requires_return_for_slug",
     "TaskTypeDiagnostic",

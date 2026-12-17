@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Literal
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+import re
+from typing import Any, Literal
 
 from sase.agent.names import find_named_agent
 from sase.agent.names._lookup_artifacts import projects_root
@@ -14,8 +16,9 @@ from sase.core.agent_scan_facade import (
 )
 from sase.core.agent_scan_wire import AgentArtifactIndexQueryWire
 from sase.core.agent_scan_wire_conversion import agent_scan_wire_to_json_dict
+from sase.core.artifact_file_query_facade import query_artifact_file_associations
 from sase.core.rust import require_rust_binding
-from sase.plan_chain import agent_session_base
+from sase.plan_chain import AGENT_SESSION_SEPARATOR, agent_session_base
 
 Verdict = Literal[
     "running", "needs_you", "settled", "finalizer_failed", "failed", "unknown"
@@ -37,6 +40,36 @@ class HostCompletion:
     launched_at: str | None = None
     ended_at: float | None = None
     latest_turn: str | None = None
+    waiting: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ResearchReportRecord:
+    """One durable explicit canonical research report owned by an agent."""
+
+    artifact_id: str
+    ref: str
+    label: str
+    agent_name: str
+    source_path: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ResearchClanStatus:
+    """Summary completion and canonical-report state for one research clan."""
+
+    clan: str
+    lead_name: str
+    lead: HostCompletion | None = None
+    linker_name: str | None = None
+    linker: HostCompletion | None = None
+    researchers: dict[str, HostCompletion] = field(default_factory=dict)
+    canonical_report: ResearchReportRecord | None = None
+
+
+_CANONICAL_RESEARCH_LABEL_RE = re.compile(
+    r"^research:(?P<ym>\d{6})/(?P<dir>[^/]+)/(?P<stem>[^/]+)\.md$"
+)
 
 
 # symvision: https://github.com/bobs-org/sase-bob.git
@@ -130,14 +163,7 @@ def lookup(name: str) -> HostCompletion | None:
         )
     except Exception:  # noqa: BLE001 - do not turn an index failure into success.
         return _unknown()
-    completeness = session_scan.index_completeness
-    if (
-        completeness is None
-        or not completeness.complete_history
-        or not completeness.source_reconciled
-        or session_scan.stats.json_decode_errors
-        or session_scan.stats.os_errors
-    ):
+    if not _snapshot_is_complete(session_scan):
         return _unknown()
 
     records = [
@@ -162,6 +188,150 @@ def lookup(name: str) -> HostCompletion | None:
     if not records:
         return _unknown()
 
+    return _verdict_from_records(records)
+
+
+def lookup_research_report(agent_name: str) -> tuple[ResearchReportRecord, ...]:
+    """Return canonical explicit ``research:<YYYYMM>/<name>/<name>.md`` reports owned by *agent_name*."""
+    if not isinstance(agent_name, str) or not agent_name.strip():
+        return ()
+    target = agent_name.strip()
+    try:
+        named = find_named_agent(target, include_dead=True)
+    except Exception:  # noqa: BLE001 - unreadable registry degrades empty.
+        return ()
+    if named is None or not named.artifacts_dir:
+        return ()
+    return _research_reports_for_dirs(target, (named.artifacts_dir,))
+
+
+def lookup_research_clan(clan: str) -> ResearchClanStatus | None:
+    """Return fail-closed completion and canonical report state for a research clan."""
+    if not isinstance(clan, str) or not clan.strip():
+        return None
+    clan_name = clan.strip()
+    lead_name = f"{clan_name}.final"
+    expected_linker_name = f"{clan_name}.linker"
+
+    root = projects_root()
+    query = AgentArtifactIndexQueryWire(
+        include_active=True,
+        include_recent_completed=True,
+        include_full_history=True,
+        active_limit=None,
+        recent_completed_limit=None,
+        include_hidden=True,
+        freshness="revalidate",
+        candidate_filter={
+            "kind": "contains",
+            "field": "agent_name",
+            "value": f"{clan_name}.",
+        },
+    )
+    try:
+        clan_scan = query_agent_artifact_index(
+            default_agent_artifact_index_path(), root, query
+        )
+    except Exception:  # noqa: BLE001 - do not turn an index failure into success.
+        return ResearchClanStatus(clan=clan_name, lead_name=lead_name, lead=_unknown())
+
+    if not _snapshot_is_complete(clan_scan):
+        return ResearchClanStatus(clan=clan_name, lead_name=lead_name, lead=_unknown())
+
+    clan_records = [
+        record
+        for record in clan_scan.records
+        if record.agent_meta is not None
+        and (
+            record.agent_meta.agent_clan == clan_name
+            or (
+                isinstance(record.agent_meta.name, str)
+                and record.agent_meta.name.startswith(f"{clan_name}.")
+            )
+        )
+    ]
+    if not clan_records:
+        return None
+
+    records_by_member: dict[str, list[Any]] = {}
+    for record in clan_records:
+        member_name = _clan_member_session_name(record.agent_meta, clan_name=clan_name)
+        if member_name is None:
+            continue
+        records_by_member.setdefault(member_name, []).append(record)
+
+    if not records_by_member:
+        return ResearchClanStatus(clan=clan_name, lead_name=lead_name, lead=_unknown())
+
+    lead_records = records_by_member.get(lead_name, [])
+    linker_records = records_by_member.get(expected_linker_name, [])
+    lead = _verdict_from_records(lead_records) if lead_records else None
+    linker_name = expected_linker_name if linker_records else None
+    linker = _verdict_from_records(linker_records) if linker_records else None
+
+    researchers: dict[str, HostCompletion] = {
+        member_name: _verdict_from_records(member_records)
+        for member_name, member_records in sorted(records_by_member.items())
+        if member_name not in {lead_name, expected_linker_name}
+    }
+
+    canonical_report: ResearchReportRecord | None = None
+    publisher_name = (
+        linker_name if linker_records else (lead_name if lead_records else None)
+    )
+    publisher_records = linker_records if linker_records else lead_records
+    if publisher_name is not None and publisher_records:
+        publisher_dirs = tuple(
+            dict.fromkeys(
+                str(record.artifact_dir)
+                for record in publisher_records
+                if getattr(record, "artifact_dir", None)
+            )
+        )
+        reports = _research_reports_for_dirs(publisher_name, publisher_dirs)
+        canonical_report = reports[-1] if reports else None
+
+    return ResearchClanStatus(
+        clan=clan_name,
+        lead_name=lead_name,
+        lead=lead,
+        linker_name=linker_name,
+        linker=linker,
+        researchers=researchers,
+        canonical_report=canonical_report,
+    )
+
+
+def _clan_member_session_name(meta: object, *, clan_name: str) -> str | None:
+    agent_session = getattr(meta, "agent_session", None)
+    if isinstance(agent_session, str) and agent_session.startswith(f"{clan_name}."):
+        return agent_session
+    name = getattr(meta, "name", None)
+    if not isinstance(name, str) or not name:
+        return None
+    agent_clan = getattr(meta, "agent_clan", None)
+    base = agent_session_base(name, agent_clan=agent_clan)
+    if isinstance(base, str) and base:
+        return base
+    return name
+
+
+def _snapshot_is_complete(scan: object) -> bool:
+    completeness = getattr(scan, "index_completeness", None)
+    stats = getattr(scan, "stats", None)
+    if completeness is None or stats is None:
+        return False
+    return bool(
+        completeness.complete_history
+        and completeness.source_reconciled
+        and not stats.json_decode_errors
+        and not stats.os_errors
+    )
+
+
+def _verdict_from_records(records: Sequence[Any]) -> HostCompletion:
+    if not records:
+        return _unknown()
     try:
         binding = require_rust_binding("host_completion_verdict")
         payload = binding(
@@ -197,7 +367,84 @@ def lookup(name: str) -> HostCompletion | None:
             else None
         ),
         latest_turn=_optional_str(payload.get("latest_turn")),
+        waiting=payload.get("waiting") is True,
     )
+
+
+def _research_reports_for_dirs(
+    target_agent: str,
+    artifact_dirs: tuple[str, ...],
+) -> tuple[ResearchReportRecord, ...]:
+    if not artifact_dirs:
+        return ()
+    results: list[ResearchReportRecord] = []
+    seen_ids: set[str] = set()
+    for artifact_dir in dict.fromkeys(artifact_dirs):
+        try:
+            rows, _identity = query_artifact_file_associations(
+                agent_artifacts_dir=artifact_dir,
+                explicit_only=True,
+            )
+        except Exception:  # noqa: BLE001 - unreadable index degrades empty.
+            continue
+        for row in rows:
+            if getattr(row, "explicit", False) is not True:
+                continue
+            row_id = getattr(row, "id", None)
+            label = getattr(row, "label", None)
+            row_agent = getattr(row, "agent_name", None)
+            if not isinstance(row_id, str) or not row_id or row_id in seen_ids:
+                continue
+            if not _agent_owns_row(row_agent, target_agent):
+                continue
+            if not _is_canonical_research_label(label):
+                continue
+            assert isinstance(label, str)
+            seen_ids.add(row_id)
+            results.append(
+                ResearchReportRecord(
+                    artifact_id=row_id,
+                    ref=_explicit_artifact_ref(row_id),
+                    label=label,
+                    agent_name=(
+                        row_agent if isinstance(row_agent, str) else target_agent
+                    ),
+                    source_path=_optional_str(getattr(row, "source_path", None)),
+                )
+            )
+    return tuple(results)
+
+
+def _agent_owns_row(row_agent: object, target_agent: str) -> bool:
+    if not isinstance(row_agent, str) or not row_agent.strip():
+        return False
+    owner = row_agent.strip()
+    if owner == target_agent:
+        return True
+    if AGENT_SESSION_SEPARATOR not in owner:
+        return False
+    return agent_session_base(owner) == target_agent
+
+
+def _is_canonical_research_label(label: object) -> bool:
+    if not isinstance(label, str) or "_assets/" in label:
+        return False
+    match = _CANONICAL_RESEARCH_LABEL_RE.fullmatch(label)
+    if match is None:
+        return False
+    directory = match.group("dir")
+    stem = match.group("stem")
+    if directory.endswith("_assets") or "__" in stem:
+        return False
+    return directory == stem
+
+
+def _explicit_artifact_ref(artifact_id: str) -> str:
+    if artifact_id.startswith("file:explicit:"):
+        return artifact_id
+    if artifact_id.startswith("explicit:"):
+        return f"file:{artifact_id}"
+    return f"file:explicit:{artifact_id}"
 
 
 def _rust_compatible_records(payload: object) -> object:
@@ -245,4 +492,12 @@ def _string_tuple(value: object) -> tuple[str, ...]:
     return tuple(item for item in value if isinstance(item, str) and item)
 
 
-__all__ = ["HostCompletion", "Verdict", "lookup"]
+__all__ = [
+    "HostCompletion",
+    "ResearchClanStatus",
+    "ResearchReportRecord",
+    "Verdict",
+    "lookup",
+    "lookup_research_clan",
+    "lookup_research_report",
+]

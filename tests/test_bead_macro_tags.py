@@ -242,6 +242,17 @@ def test_builtin_land_prompt_resumes_nested_parent_handoffs() -> None:
     assert "never use `--force` to advance a successful nested landing" in body
 
 
+def test_builtin_land_prompt_handles_delegated_task_parents() -> None:
+    body = _builtin_prompt_body("bd/land_epic")
+    prose = _single_spaced(body)
+
+    assert "If the parent is a task bead" in body
+    assert "close_on_delegated_child" in body
+    assert "sase bead return <parent-bead> -o done" in prose
+    assert "delegated parent close can roll up the task in the same step" in prose
+    assert "delegated rollup was withheld" in prose
+
+
 def test_builtin_task_prompt_omits_commit_deferral_line() -> None:
     body = get_all_prompts()["bd/work_task"].steps[0].prompt_part
     assert body is not None
