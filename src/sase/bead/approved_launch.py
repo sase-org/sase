@@ -43,7 +43,7 @@ def approved_launch_journal_path() -> Path:
     return sase_home() / APPROVED_LAUNCH_JOURNAL_FILENAME
 
 
-def _now_unix() -> int:
+def current_time_unix() -> int:
     return int(time.time())
 
 
@@ -126,7 +126,9 @@ def grant(
             "generation": int(generation),
             "via": via,
             "by": by if by else f"human:{_human_caller_name()}",
-            "granted_at": (int(granted_at) if granted_at is not None else _now_unix()),
+            "granted_at": (
+                int(granted_at) if granted_at is not None else current_time_unix()
+            ),
             "state": "granted",
         },
     )
@@ -196,7 +198,7 @@ def report_source(
             "intake": intake,
             "unreviewed": int(unreviewed),
             "observed_at": (
-                int(observed_at) if observed_at is not None else _now_unix()
+                int(observed_at) if observed_at is not None else current_time_unix()
             ),
         },
     )
@@ -216,7 +218,7 @@ def pause(
     binding = require_rust_binding("approved_launch_pause")
     binding(
         str(journal_path or approved_launch_journal_path()),
-        int(at_unix) if at_unix is not None else _now_unix(),
+        int(at_unix) if at_unix is not None else current_time_unix(),
     )
 
 
@@ -230,7 +232,7 @@ def resume(
     binding = require_rust_binding("approved_launch_resume")
     binding(
         str(journal_path or approved_launch_journal_path()),
-        int(at_unix) if at_unix is not None else _now_unix(),
+        int(at_unix) if at_unix is not None else current_time_unix(),
     )
 
 
@@ -265,13 +267,17 @@ def status(
     return payload
 
 
-def _new_york_day(when_unix: int | None = None) -> str:
+def new_york_day(when_unix: int | None = None) -> str:
     """Return the ``YYYY-MM-DD`` New York day for *when_unix* (now by default)."""
     moment = datetime.fromtimestamp(
-        _now_unix() if when_unix is None else int(when_unix),
+        current_time_unix() if when_unix is None else int(when_unix),
         tz=UTC,
     ).astimezone(ZoneInfo(_NEW_YORK))
     return moment.strftime("%Y-%m-%d")
+
+
+# Keep the original private name for adapters that already import it.
+_new_york_day = new_york_day
 
 
 def _daily_admitted_count(
@@ -284,7 +290,7 @@ def _daily_admitted_count(
     rows = (
         snapshot if snapshot is not None else status(journal_path=journal_path)
     ).get("daily_counts", [])
-    wanted = day or _new_york_day()
+    wanted = day or new_york_day()
     for row in rows:
         if isinstance(row, dict) and row.get("day") == wanted:
             try:
@@ -343,6 +349,7 @@ def build_evaluation_input(
     tick_admitted: int = 0,
     snapshot: dict[str, Any] | None = None,
     journal_path: Path | str | None = None,
+    now_unix: int | None = None,
 ) -> dict[str, Any]:
     """Assemble the admission evaluator input from journal and bead facts."""
     live = snapshot if snapshot is not None else status(journal_path=journal_path)
@@ -353,7 +360,7 @@ def build_evaluation_input(
         "source_reports": list(live.get("source_reports", [])),
         "reservations": list(live.get("reservations", [])),
         "paused": bool(live.get("paused", False)),
-        "daily_admitted": _daily_admitted_count(live),
+        "daily_admitted": _daily_admitted_count(live, day=new_york_day(now_unix)),
         "tick_admitted": int(tick_admitted),
         "config": _admission_config(),
     }
@@ -367,29 +374,8 @@ def evaluate(
     """Evaluate admission without mutating the journal."""
     binding = require_rust_binding("approved_launch_evaluate_admission")
     payload: list[dict[str, Any]] = binding(
-        evaluation_input, int(now_unix) if now_unix is not None else _now_unix()
-    )
-    return payload
-
-
-def dry_run(
-    *,
-    project_beads: list[dict[str, Any]],
-    launch_proofs: list[dict[str, Any]] | None = None,
-    snapshot: dict[str, Any] | None = None,
-    journal_path: Path | str | None = None,
-    now_unix: int | None = None,
-) -> list[dict[str, Any]]:
-    """Evaluate admission without mutating the journal or submitting."""
-    binding = require_rust_binding("approved_launch_dry_run")
-    payload: list[dict[str, Any]] = binding(
-        build_evaluation_input(
-            project_beads=project_beads,
-            launch_proofs=launch_proofs,
-            snapshot=snapshot,
-            journal_path=journal_path,
-        ),
-        int(now_unix) if now_unix is not None else _now_unix(),
+        evaluation_input,
+        int(now_unix) if now_unix is not None else current_time_unix(),
     )
     return payload
 
@@ -418,7 +404,9 @@ def resolve(
     path = str(journal_path or approved_launch_journal_path())
     if launched:
         binding = require_rust_binding("approved_launch_mark_launched")
-        payload: dict[str, Any] = binding(path, project, request_id, None, _now_unix())
+        payload: dict[str, Any] = binding(
+            path, project, request_id, None, current_time_unix()
+        )
         return payload
     release_binding = require_rust_binding("approved_launch_release")
     released: dict[str, Any] = release_binding(path, project, request_id)
@@ -455,10 +443,11 @@ __all__ = [
     "ApprovedLaunchRefusal",
     "approved_launch_journal_path",
     "build_evaluation_input",
-    "dry_run",
     "evaluate",
+    "current_time_unix",
     "grant",
     "issue_to_evaluator_dict",
+    "new_york_day",
     "pause",
     "report_source",
     "reservation",

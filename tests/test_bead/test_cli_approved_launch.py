@@ -5,7 +5,9 @@ from __future__ import annotations
 import io
 import json
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -59,6 +61,125 @@ def test_dry_run_empty(_human) -> None:
 
     assert code == 0
     assert "No grants to evaluate." in out
+
+
+def test_dry_run_uses_current_day_counts_and_project_labels(
+    _human, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import sase.bead.approved_launch as api
+    import sase.bead.cli_approved_launch as handler
+    import sase.scripts._bead_gate_projects as project_inventory
+    import sase.scripts._bead_task_triage_admission as admission
+    from sase.bead.model import Issue, IssueType, Status
+    from sase.core.rust import require_rust_binding
+    from sase.project_display_names import ProjectDisplaySnapshot
+
+    observed_at = int(datetime(2026, 1, 12, 17, 0, tzinfo=UTC).timestamp())
+    monkeypatch.setattr(api, "current_time_unix", lambda: observed_at)
+    monkeypatch.setattr(
+        project_inventory,
+        "enabled_project_stores",
+        lambda *_args, **_kwargs: [("sase", tmp_path / "beads")],
+    )
+    monkeypatch.setattr(
+        project_inventory,
+        "coerce_project_inventory",
+        lambda stores: SimpleNamespace(stores=stores),
+    )
+    bead_ids = [*(f"old-{i}" for i in range(15)), "current"]
+    monkeypatch.setattr(
+        admission,
+        "_list_project_issues",
+        lambda _store: [
+            Issue(
+                id=bead_id, title=bead_id, issue_type=IssueType.TASK, status=Status.OPEN
+            )
+            for bead_id in bead_ids
+        ],
+    )
+    monkeypatch.setattr(admission, "_live_agent_beads", lambda: {})
+    monkeypatch.setattr(admission, "_done_marker_beads", lambda: set())
+    monkeypatch.setattr(
+        "sase.project_display_names.load_project_display_snapshot",
+        lambda: ProjectDisplaySnapshot({"sase": "SASE Project"}),
+    )
+
+    reserve = require_rust_binding("approved_launch_reserve")
+    for index in range(3):
+        request_id = f"prior-{index}"
+        bead_id = f"old-{index}"
+        prior_at = observed_at - 86400
+        api.grant(
+            "sase",
+            bead_id,
+            request_id=request_id,
+            generation=1,
+            via="bob-tag",
+            by="bridge:test",
+            granted_at=prior_at,
+        )
+        reserve(
+            str(api.approved_launch_journal_path()),
+            "sase",
+            request_id,
+            bead_id,
+            prior_at,
+        )
+    for index in range(12):
+        request_id = f"today-{index}"
+        bead_id = f"old-{index + 3}"
+        api.grant(
+            "sase",
+            bead_id,
+            request_id=request_id,
+            generation=1,
+            via="bob-tag",
+            by="bridge:test",
+            granted_at=observed_at,
+        )
+        reserve(
+            str(api.approved_launch_journal_path()),
+            "sase",
+            request_id,
+            bead_id,
+            observed_at,
+        )
+    api.grant(
+        "sase",
+        "current",
+        request_id="current-request",
+        generation=1,
+        via="bob-tag",
+        by="bridge:test",
+        granted_at=observed_at,
+    )
+    api.report_source("bob-tag", intake="on", unreviewed=0, observed_at=observed_at)
+
+    evaluation_input = admission.collect_dry_run_input(
+        [("sase", tmp_path / "beads")], now_unix=observed_at
+    )
+    expected = api.evaluate(evaluation_input, now_unix=observed_at)
+    out, _, code = _run(["approved-launch", "dry-run", "--json"])
+    assert code == 0
+    assert json.loads(out) == expected
+    current = next(row for row in expected if row["request_id"] == "current-request")
+    assert current["reason_code"] == "daily_cap"
+
+    out, _, code = _run(["approved-launch", "dry-run"])
+    assert code == 0
+    assert "hold SASE Project current" in out
+    assert "daily cap reached" in out
+
+    status_json, _, json_code = _run(["approved-launch", "status", "--json"])
+    status_text, _, text_code = _run(["approved-launch", "status"])
+    assert json_code == text_code == 0
+    counts = {
+        row["day"]: row["count"] for row in json.loads(status_json)["daily_counts"]
+    }
+    assert sorted(counts.values()) == [3, 12]
+    assert "Admitted today: 12" in status_text
+    assert "SASE Project" in status_text
+    assert json.loads(status_json)["grants"][0]["project"] == "sase"
 
 
 def test_grant_revoke_pause_resume_round_trip(_human) -> None:

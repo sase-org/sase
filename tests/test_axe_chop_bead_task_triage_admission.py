@@ -196,6 +196,8 @@ def test_closed_bead_retires_grant(
         result = _run(gate_home)
 
     assert result.counters.get("admission_retired") == 1
+    (grant,) = api.status()["grants"]
+    assert grant["state"] == "retired"
     assert _admission_stubs.submitted == []
     (grant,) = api.status()["grants"]
     assert grant["state"] == "retired"
@@ -280,7 +282,7 @@ def test_stale_report_holds_source_unknown(
         "bob-tag",
         intake="on",
         unreviewed=0,
-        observed_at=api._now_unix() - 3600,
+        observed_at=api.current_time_unix() - 3600,
     )
 
     with override_flags(approved_launch=True):
@@ -375,6 +377,124 @@ def test_two_grants_share_one_tick_cap(
     assert result.counters.get("admitted") == 1
     assert result.counters.get("admission_deferred") == 2
     assert len(_admission_stubs.submitted) == 1
+
+
+def test_unknown_submit_stops_tick_and_never_retries_reserved_request(
+    gate_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _admission_stubs,
+) -> None:
+    _admission_stubs.issues.extend([_open_task(), _open_task("sase-task.2")])
+    patch_project(monkeypatch, gate_home, [])
+    _grant()
+    _grant(bead_id="sase-task.2", request_id="req-2")
+    _fresh_report()
+    real_status = admission.status
+    calls = {"status": 0}
+
+    def _status_fails_after_first_attempt():
+        calls["status"] += 1
+        if calls["status"] >= 2:
+            raise RuntimeError("journal unavailable after submit")
+        return real_status()
+
+    def _record_then_lose_reply(project: str, bead_id: str) -> Any:
+        _admission_stubs.submitted.append((project, bead_id))
+        raise RuntimeError("submit reply lost")
+
+    monkeypatch.setattr(admission, "status", _status_fails_after_first_attempt)
+    monkeypatch.setattr(admission, "_submit_task_launch", _record_then_lose_reply)
+    with override_flags(approved_launch=True):
+        _run(gate_home)
+
+    assert _admission_stubs.submitted == [(_PROJECT, _BEAD)]
+    assert api.reservation(_PROJECT, "req-1")["state"] == "reserved"
+    assert api.reservation(_PROJECT, "req-2") is None
+
+    monkeypatch.setattr(admission, "status", real_status)
+    monkeypatch.setattr(
+        admission,
+        "_submit_task_launch",
+        lambda project, bead_id: (
+            _admission_stubs.submitted.append((project, bead_id))
+            or SimpleNamespace(proc_id="proc-recovery")
+        ),
+    )
+    with override_flags(approved_launch=True):
+        _run(gate_home)
+
+    assert _admission_stubs.submitted.count((_PROJECT, _BEAD)) == 1
+    assert api.reservation(_PROJECT, "req-1")["state"] == "reserved"
+
+
+def test_lost_submit_reply_consumes_tick_cap(
+    gate_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _admission_stubs,
+) -> None:
+    import sase.bead.config as bead_config
+
+    _admission_stubs.issues.extend([_open_task(), _open_task("sase-task.2")])
+    patch_project(monkeypatch, gate_home, [])
+    _grant()
+    _grant(bead_id="sase-task.2", request_id="req-2")
+    _fresh_report()
+    monkeypatch.setattr(bead_config, "get_approved_launch_tick_cap", lambda: 1)
+
+    def _record_then_lose_reply(project: str, bead_id: str) -> Any:
+        _admission_stubs.submitted.append((project, bead_id))
+        raise RuntimeError("reply lost")
+
+    monkeypatch.setattr(admission, "_submit_task_launch", _record_then_lose_reply)
+    with override_flags(approved_launch=True):
+        _run(gate_home)
+
+    assert _admission_stubs.submitted == [(_PROJECT, _BEAD)]
+    assert api.reservation(_PROJECT, "req-1")["state"] == "reserved"
+    assert api.reservation(_PROJECT, "req-2") is None
+
+
+@pytest.mark.parametrize("scan", ["_live_agent_beads", "_done_marker_beads"])
+def test_failed_proof_scan_inhibits_submission_until_healthy_tick(
+    gate_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _admission_stubs,
+    scan: str,
+) -> None:
+    _admission_stubs.issues.append(_open_task())
+    patch_project(monkeypatch, gate_home, [])
+    _grant()
+    _fresh_report()
+    real_scan = getattr(admission, scan)
+    monkeypatch.setattr(
+        admission, scan, lambda: (_ for _ in ()).throw(OSError("scan failed"))
+    )
+
+    with override_flags(approved_launch=True):
+        _run(gate_home)
+
+    assert _admission_stubs.submitted == []
+    assert api.reservation(_PROJECT, "req-1") is None
+
+    monkeypatch.setattr(admission, scan, real_scan)
+    with override_flags(approved_launch=True):
+        _run(gate_home)
+
+    assert _admission_stubs.submitted == [(_PROJECT, _BEAD)]
+
+
+def test_dry_run_surfaces_failed_fact_scan(
+    monkeypatch: pytest.MonkeyPatch,
+    _admission_stubs,
+) -> None:
+    monkeypatch.setattr(admission, "_list_project_issues", lambda _store: [])
+    monkeypatch.setattr(
+        admission,
+        "_live_agent_beads",
+        lambda: (_ for _ in ()).throw(OSError("scan failed")),
+    )
+    with pytest.raises(RuntimeError, match="live-agent scan failed"):
+        admission.collect_dry_run_input([(_PROJECT, Path("/unused"))])
 
 
 def test_crash_between_reserve_and_submit_never_resubmits(
@@ -509,14 +629,15 @@ def test_blocked_submit_releases_instead_of_wedging(
 
     monkeypatch.setattr(admission, "_submit_task_launch", _blocked)
     with override_flags(approved_launch=True):
-        _run(gate_home)
+        result = _run(gate_home)
 
     assert _admission_stubs.submitted == []
     assert api.reservation(_PROJECT, "req-1")["state"] == "released"
+    assert result.counters.get("admission_retired") == 1
 
     with override_flags(approved_launch=True):
         result = _run(gate_home)
 
-    assert result.counters.get("admission_retired") == 1
+    assert result.counters.get("admission_retired") is None
     (grant,) = api.status()["grants"]
     assert grant["state"] == "retired"

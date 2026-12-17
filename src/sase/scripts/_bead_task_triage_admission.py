@@ -20,13 +20,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-import time
-
 from sase.bead.approved_launch import (
     approved_launch_journal_path,
     build_evaluation_input,
     evaluate,
     issue_to_evaluator_dict,
+    current_time_unix,
     retire_grant,
     status,
 )
@@ -51,10 +50,6 @@ def _flag_enabled() -> bool:
         return False
 
 
-def _now_unix() -> int:
-    return int(time.time())
-
-
 def _list_project_issues(beads_dir: Path | str) -> list[Issue]:
     from sase.core import bead_read_facade as rust_beads
 
@@ -72,10 +67,7 @@ def _done_marker_beads() -> set[tuple[str, str]]:
     from sase.core.agent_scan_facade import scan_agent_artifacts
     from sase.core.paths import sase_projects_dir
 
-    try:
-        records = scan_agent_artifacts(sase_projects_dir()).records
-    except Exception:  # noqa: BLE001 - a missing index proves nothing.
-        return set()
+    records = scan_agent_artifacts(sase_projects_dir()).records
     beads: set[tuple[str, str]] = set()
     for record in records:
         meta = record.agent_meta
@@ -163,28 +155,53 @@ def run_approved_launch_admission(
     ]
     if not grants and not reservations:
         return {}
-    project_beads, statuses = _read_project_beads(log, inventory_stores)
-    if not project_beads and grants:
-        log.warning(
-            "[bead_task_triage] approved launch found no readable bead "
-            "stores; grants hold until a store reads."
-        )
-    live = _safe_live_agents(log)
-    done = _safe_done_markers(log)
+    try:
+        project_beads, statuses = _read_project_beads(log, inventory_stores)
+        live = _safe_live_agents(log)
+        done = _safe_done_markers(log)
+    except RuntimeError as exc:
+        log.warning(f"[bead_task_triage] approved launch facts unavailable: {exc}")
+        return {}
     admitted = 0
+    tick_slots = 0
     retired = 0
     retired_keys: set[tuple[str, str]] = set()
-    now_unix_fallback = _now_unix()
-    for _ in grants:
+    attempted: set[tuple[str, str]] = set()
+    for iteration in range(len(grants) + 1):
+        # Re-read every admission fact on each pass. In particular, no decision
+        # made before a journal refresh is allowed to authorize a submission.
+        if iteration:
+            refreshed = _refresh_snapshot(log)
+            if refreshed is None:
+                break
+            snapshot = refreshed
+            try:
+                project_beads, statuses = _read_project_beads(log, inventory_stores)
+                live = _safe_live_agents(log)
+                done = _safe_done_markers(log)
+            except RuntimeError as exc:
+                log.warning(
+                    f"[bead_task_triage] approved launch facts unavailable: {exc}"
+                )
+                break
+        grants = [
+            row
+            for row in snapshot.get("grants", [])
+            if isinstance(row, dict) and row.get("state") in _ACTIVE_GRANT_STATES
+        ]
+        if not grants:
+            return _counters(admitted, 0, 0, retired)
+        observed_at = current_time_unix()
         proofs = _launch_proofs(grants, statuses, live, done)
         try:
             evaluation_input = build_evaluation_input(
                 project_beads=project_beads,
                 launch_proofs=proofs,
-                tick_admitted=admitted,
+                tick_admitted=tick_slots,
                 snapshot=snapshot,
+                now_unix=observed_at,
             )
-            decisions = evaluate(evaluation_input, now_unix=now_unix_fallback)
+            decisions = evaluate(evaluation_input, now_unix=observed_at)
         except Exception as exc:  # noqa: BLE001 - one bad pass holds.
             log.warning(f"[bead_task_triage] approved launch evaluate failed: {exc}")
             break
@@ -193,39 +210,41 @@ def run_approved_launch_admission(
             for d in decisions
             if isinstance(d, dict)
         }
-        retired += _apply_retire_decisions(log, grants, by_key, retired_keys, snapshot)
-        snapshot = _refresh_snapshot(log, snapshot)
-        target = _first_admit(grants, by_key)
+        newly_retired = _apply_retire_decisions(
+            log, grants, by_key, retired_keys, snapshot
+        )
+        retired += newly_retired
+        if newly_retired:
+            refreshed = _refresh_snapshot(log)
+            if refreshed is None:
+                break
+            snapshot = refreshed
+            continue
+        target = _first_admit(grants, by_key, snapshot, attempted)
         if target is None:
             held, deferred = _count_waiting(grants, by_key)
             return _counters(admitted, held, deferred, retired)
-        if _apply_admit(log, target, snapshot):
+        key = (str(target.get("project")), str(target.get("request_id")))
+        attempted.add(key)
+        outcome = _apply_admit(log, target, snapshot)
+        if outcome == "confirmed":
             admitted += 1
-        snapshot = _refresh_snapshot(log, snapshot)
-    try:
-        final_input = build_evaluation_input(
-            project_beads=project_beads,
-            launch_proofs=_launch_proofs(grants, statuses, live, done),
-            tick_admitted=admitted,
-            snapshot=snapshot,
-        )
-        final = evaluate(final_input, now_unix=_now_unix())
-    except Exception as exc:  # noqa: BLE001 - counts are best effort.
-        log.warning(f"[bead_task_triage] approved launch recount failed: {exc}")
-        return _counters(admitted, 0, 0, retired)
-    by_key = {
-        (str(d.get("project")), str(d.get("request_id"))): d
-        for d in final
-        if isinstance(d, dict)
-    }
-    held, deferred = _count_waiting(grants, by_key)
-    return _counters(admitted, held, deferred, retired)
+        if outcome in ("confirmed", "uncertain"):
+            # The reservation charged the tick even when submit's outcome is
+            # unknown. The confirmed counter remains limited to returned procs.
+            tick_slots += 1
+        refreshed = _refresh_snapshot(log)
+        if refreshed is None or outcome in ("uncertain", "stop"):
+            break
+        snapshot = refreshed
+    return _counters(admitted, 0, 0, retired)
 
 
 def collect_dry_run_input(
     inventory_stores: list[tuple[str, Path | str]],
     *,
     log: Any = None,
+    now_unix: int | None = None,
 ) -> dict[str, Any]:
     """Assemble the admission evaluator input without mutating anything.
 
@@ -233,19 +252,11 @@ def collect_dry_run_input(
     tooling. Store-read failures warn (when *log* is given) and hold the
     affected grants, exactly like the tick.
     """
-    project_beads, statuses = _read_project_beads(log or _quiet_log(), inventory_stores)
-    live = _safe_live_agents(log or _quiet_log())
-    done = _safe_done_markers(log or _quiet_log())
-    try:
-        snapshot = status()
-    except Exception:
-        snapshot = {
-            "paused": False,
-            "grants": [],
-            "source_reports": [],
-            "reservations": [],
-            "daily_counts": [],
-        }
+    diagnostic_log = log or _quiet_log()
+    project_beads, statuses = _read_project_beads(diagnostic_log, inventory_stores)
+    live = _safe_live_agents(diagnostic_log)
+    done = _safe_done_markers(diagnostic_log)
+    snapshot = status()
     grants = [
         row
         for row in snapshot.get("grants", [])
@@ -255,6 +266,7 @@ def collect_dry_run_input(
         project_beads=project_beads,
         launch_proofs=_launch_proofs(grants, statuses, live, done),
         snapshot=snapshot,
+        now_unix=now_unix,
     )
 
 
@@ -286,7 +298,7 @@ def _read_project_beads(
                 f"[bead_task_triage] approved launch could not read "
                 f"{project_name}: {exc}"
             )
-            continue
+            raise RuntimeError(f"bead store {project_name} could not be read") from exc
         project_beads.append(
             {
                 "project": project_name,
@@ -303,7 +315,7 @@ def _safe_live_agents(log: Any) -> dict[tuple[str, str], str]:
         return dict(_live_agent_beads())
     except Exception as exc:  # noqa: BLE001 - proof degrades, never fails.
         log.warning(f"[bead_task_triage] approved launch live-agent scan failed: {exc}")
-        return {}
+        raise RuntimeError("live-agent scan failed") from exc
 
 
 def _safe_done_markers(log: Any) -> set[tuple[str, str]]:
@@ -313,7 +325,7 @@ def _safe_done_markers(log: Any) -> set[tuple[str, str]]:
         log.warning(
             f"[bead_task_triage] approved launch done-marker scan failed: {exc}"
         )
-        return set()
+        raise RuntimeError("done-marker scan failed") from exc
 
 
 def _launch_proofs(
@@ -405,26 +417,35 @@ def _apply_retire_decisions(
 def _first_admit(
     grants: list[dict[str, Any]],
     by_key: dict[tuple[str, str], dict[str, Any]],
+    snapshot: dict[str, Any],
+    attempted: set[tuple[str, str]],
 ) -> dict[str, Any] | None:
     """Return the first grant the evaluator admits, in journal order."""
     for grant in grants:
         key = (str(grant.get("project")), str(grant.get("request_id")))
         decision = by_key.get(key)
-        if decision is not None and decision.get("verdict") == "admit":
+        if (
+            decision is not None
+            and decision.get("verdict") == "admit"
+            and key not in attempted
+            and not _already_reserved(snapshot, key[0], key[1])
+        ):
             return grant
     return None
 
 
-def _apply_admit(log: Any, grant: dict[str, Any], snapshot: dict[str, Any]) -> bool:
-    """Reserve, submit, and ack one grant; return whether it admitted."""
+def _apply_admit(log: Any, grant: dict[str, Any], snapshot: dict[str, Any]) -> str:
+    """Reserve and submit once; return confirmed, uncertain, blocked, or stop."""
     from sase.bead.task_launch import TaskLaunchBlocked
 
     project = str(grant.get("project"))
     request_id = str(grant.get("request_id"))
     bead_id = str(grant.get("bead_id"))
-    now_unix = _now_unix()
+    now_unix = current_time_unix()
+    if _already_reserved(snapshot, project, request_id):
+        return "stop"
     try:
-        _reserve(project, request_id, bead_id, now_unix)
+        reservation = _reserve(project, request_id, bead_id, now_unix)
         created = True
     except Exception as exc:  # noqa: BLE001 - a concurrent pass may hold it.
         if _already_reserved(snapshot, project, request_id):
@@ -432,11 +453,17 @@ def _apply_admit(log: Any, grant: dict[str, Any], snapshot: dict[str, Any]) -> b
                 f"[bead_task_triage] approved launch {bead_id} already "
                 f"reserved; leaving it for proof."
             )
-            return False
+            return "stop"
         log.warning(
             f"[bead_task_triage] approved launch could not reserve {bead_id}: {exc}"
         )
-        return False
+        return "stop"
+    if reservation.get("state") != "reserved":
+        log.warning(
+            f"[bead_task_triage] approved launch {bead_id} reservation was "
+            "already settled; leaving it for proof."
+        )
+        return "stop"
     try:
         proc = _submit_task_launch(project, bead_id)
     except TaskLaunchBlocked as exc:
@@ -447,7 +474,7 @@ def _apply_admit(log: Any, grant: dict[str, Any], snapshot: dict[str, Any]) -> b
             f"[bead_task_triage] approved launch submit refused for {bead_id}: {exc}"
         )
         _release_after_known_failure(log, project, request_id, created)
-        return False
+        return "blocked"
     except Exception as exc:  # noqa: BLE001 - unknown ack stays reserved.
         # Unknown submit outcome (a proc may exist): fail closed and leave
         # the reservation reserved. The next pass proves it or a human
@@ -455,7 +482,7 @@ def _apply_admit(log: Any, grant: dict[str, Any], snapshot: dict[str, Any]) -> b
         log.warning(
             f"[bead_task_triage] approved launch submit failed for {bead_id}: {exc}"
         )
-        return False
+        return "uncertain"
     try:
         _mark_submitted(project, request_id, str(proc.proc_id), now_unix)
     except Exception as exc:  # noqa: BLE001 - unknown ack stays reserved.
@@ -463,8 +490,8 @@ def _apply_admit(log: Any, grant: dict[str, Any], snapshot: dict[str, Any]) -> b
             f"[bead_task_triage] approved launch submitted {bead_id} but "
             f"the acknowledgement is unknown: {exc}"
         )
-        return True
-    return True
+        return "confirmed"
+    return "confirmed"
 
 
 def _already_reserved(snapshot: dict[str, Any], project: str, request_id: str) -> bool:
@@ -499,12 +526,12 @@ def _release_after_known_failure(
         )
 
 
-def _refresh_snapshot(log: Any, snapshot: dict[str, Any]) -> dict[str, Any]:
+def _refresh_snapshot(log: Any) -> dict[str, Any] | None:
     try:
         return status()
-    except Exception as exc:  # noqa: BLE001 - stale facts still evaluate.
+    except Exception as exc:  # noqa: BLE001 - stale facts never authorize work.
         log.warning(f"[bead_task_triage] approved launch status refresh failed: {exc}")
-        return snapshot
+        return None
 
 
 def _count_waiting(

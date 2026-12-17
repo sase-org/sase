@@ -91,7 +91,7 @@ def test_resolve_marks_launched_or_releases(_home: Path) -> None:
     from sase.core.rust import require_rust_binding
 
     require_rust_binding("approved_launch_reserve")(
-        str(journal), "sase", "req-1", "sase-t1", api._now_unix()
+        str(journal), "sase", "req-1", "sase-t1", api.current_time_unix()
     )
     launched = api.resolve("sase-t1", launched=True)
     assert launched["state"] == "launched"
@@ -104,7 +104,7 @@ def test_resolve_releases_without_proof(_home: Path) -> None:
     from sase.core.rust import require_rust_binding
 
     require_rust_binding("approved_launch_reserve")(
-        str(journal), "sase", "req-1", "sase-t1", api._now_unix()
+        str(journal), "sase", "req-1", "sase-t1", api.current_time_unix()
     )
     released = api.resolve("sase-t1", launched=False)
     assert released["state"] == "released"
@@ -114,15 +114,6 @@ def test_resolve_without_reservation_is_lookup_error(_home: Path) -> None:
     _grant()
     with pytest.raises(LookupError, match="no open approved-launch reservation"):
         api.resolve("sase-t1", launched=True)
-
-
-def test_dry_run_holds_unknown_bead(_home: Path) -> None:
-    _grant()
-    api.report_source("bob-tag", intake="on", unreviewed=0)
-    decisions = api.dry_run(project_beads=[])
-    assert len(decisions) == 1
-    assert decisions[0]["verdict"] == "hold"
-    assert decisions[0]["reason_text"] == "bead unavailable"
 
 
 def test_new_york_day_rolls_over_at_midnight() -> None:

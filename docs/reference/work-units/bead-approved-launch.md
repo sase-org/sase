@@ -77,13 +77,13 @@ daily limit, even if later released.
 [`sase bead approved-launch`](../cli/bead.md#sase-bead-approved-launch) supports
 `--json` on every subcommand.
 
-| Subcommand         | Effect                                                                                                                                        |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `status`           | Shows the pause state, grants, reports, reservations, and total admissions. `status --json` gives counts by date in `daily_counts`.           |
-| `dry-run`          | Evaluates each grant without submitting work. It uses zero for daily and per-pass admissions for each grant and skips the feature flag check. |
-| `grant` / `revoke` | Records permission for a task or withdraws an unused grant by request ID.                                                                     |
-| `pause` / `resume` | Suspends or restores admission on this host.                                                                                                  |
-| `resolve`          | Settles a single uncertain reservation by bead ID.                                                                                            |
+| Subcommand         | Effect                                                                                                                                                         |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `status`           | Shows the pause state, grants, reports, reservations, and admissions for the current New York day. `status --json` retains counts by date in `daily_counts`.   |
+| `dry-run`          | Evaluates each grant without submitting work, using the actual current-day admission count and zero admissions for this pass. It skips the feature flag check. |
+| `grant` / `revoke` | Records permission for a task or withdraws an unused grant by request ID.                                                                                      |
+| `pause` / `resume` | Suspends or restores admission on this host.                                                                                                                   |
+| `resolve`          | Settles a single uncertain reservation by bead ID.                                                                                                             |
 
 `grant` stores the supplied bead ID and any explicit `--project` value verbatim.
 Admission matches the full bead ID and project key. Without `--project`, SASE infers the

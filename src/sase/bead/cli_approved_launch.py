@@ -17,13 +17,14 @@ from typing import Any
 from sase.chops.sdk import ChopLogger
 from sase.bead.approved_launch import (
     ApprovedLaunchRefusal,
-    dry_run,
+    evaluate,
     grant,
     pause,
     resolve,
     resume,
     revoke,
     status,
+    new_york_day,
 )
 
 
@@ -77,6 +78,9 @@ def _failure_exit(exc: Exception) -> None:
 
 
 def _status(args: argparse.Namespace) -> None:
+    from sase.bead.approved_launch import current_time_unix
+    from sase.project_display_names import load_project_display_snapshot
+
     try:
         snapshot = status()
     except Exception as exc:  # noqa: BLE001 - report availability, exit 1.
@@ -84,15 +88,18 @@ def _status(args: argparse.Namespace) -> None:
     if _as_json(args):
         _print_json(snapshot)
         return
+    display_snapshot = load_project_display_snapshot()
     paused = bool(snapshot.get("paused", False))
     print(f"Admission: {'paused' if paused else 'running'}")
-    _print_grants(snapshot.get("grants", []))
+    _print_grants(snapshot.get("grants", []), display_snapshot)
     _print_reports(snapshot.get("source_reports", []))
-    _print_reservations(snapshot.get("reservations", []))
-    _print_daily_counts(snapshot.get("daily_counts", []))
+    _print_reservations(snapshot.get("reservations", []), display_snapshot)
+    _print_daily_counts(
+        snapshot.get("daily_counts", []), observed_at=current_time_unix()
+    )
 
 
-def _print_grants(grants: Any) -> None:
+def _print_grants(grants: Any, display_snapshot: Any) -> None:
     rows = [row for row in grants if isinstance(row, dict)]
     if not rows:
         print("Grants: none")
@@ -100,7 +107,8 @@ def _print_grants(grants: Any) -> None:
     print(f"Grants: {len(rows)}")
     for row in rows:
         print(
-            f"  {row.get('state', '?')} {row.get('project', '?')} "
+            f"  {row.get('state', '?')} "
+            f"{display_snapshot.label_for(str(row.get('project', '?')))} "
             f"{row.get('bead_id', '?')} req={row.get('request_id', '?')} "
             f"gen={row.get('generation', '?')} via={row.get('via', '?')} "
             f"by={row.get('by', '?')}"
@@ -120,7 +128,7 @@ def _print_reports(reports: Any) -> None:
         )
 
 
-def _print_reservations(reservations: Any) -> None:
+def _print_reservations(reservations: Any, display_snapshot: Any) -> None:
     rows = [row for row in reservations if isinstance(row, dict)]
     if not rows:
         print("Reservations: none")
@@ -129,19 +137,20 @@ def _print_reservations(reservations: Any) -> None:
     for row in rows:
         proc = row.get("proc_id") or "-"
         print(
-            f"  {row.get('state', '?')} {row.get('project', '?')} "
+            f"  {row.get('state', '?')} "
+            f"{display_snapshot.label_for(str(row.get('project', '?')))} "
             f"{row.get('bead_id', '?')} req={row.get('request_id', '?')} "
             f"proc={proc}"
         )
 
 
-def _print_daily_counts(counts: Any) -> None:
+def _print_daily_counts(counts: Any, *, observed_at: int | None = None) -> None:
     rows = [row for row in counts if isinstance(row, dict)]
-    if not rows:
-        print("Admitted today: 0")
-        return
+    today = new_york_day(observed_at)
     total = 0
     for row in rows:
+        if row.get("day") != today:
+            continue
         try:
             total += int(row.get("count", 0))
         except (TypeError, ValueError):
@@ -155,6 +164,7 @@ def _dry_run(args: argparse.Namespace) -> None:
         enabled_project_stores,
     )
     from sase.scripts._bead_task_triage_admission import collect_dry_run_input
+    from sase.bead.approved_launch import current_time_unix
 
     try:
         inventory = coerce_project_inventory(
@@ -163,25 +173,19 @@ def _dry_run(args: argparse.Namespace) -> None:
     except Exception as exc:  # noqa: BLE001 - report availability, exit 1.
         _failure_exit(exc)
     try:
+        observed_at = current_time_unix()
         evaluation_input = collect_dry_run_input(
-            list(inventory.stores), log=_inventory_log()
+            list(inventory.stores), log=_inventory_log(), now_unix=observed_at
         )
-        decisions = dry_run(
-            project_beads=evaluation_input["project_beads"],
-            launch_proofs=evaluation_input["launch_proofs"],
-            snapshot={
-                "grants": evaluation_input["grants"],
-                "source_reports": evaluation_input["source_reports"],
-                "reservations": evaluation_input["reservations"],
-                "paused": evaluation_input["paused"],
-                "daily_counts": [],
-            },
-        )
+        decisions = evaluate(evaluation_input, now_unix=observed_at)
     except Exception as exc:  # noqa: BLE001 - report availability, exit 1.
         _failure_exit(exc)
     if _as_json(args):
         _print_json(decisions)
         return
+    from sase.project_display_names import load_project_display_snapshot
+
+    display_snapshot = load_project_display_snapshot()
     if not decisions:
         print("No grants to evaluate.")
         return
@@ -189,7 +193,8 @@ def _dry_run(args: argparse.Namespace) -> None:
         if not isinstance(decision, dict):
             continue
         print(
-            f"{decision.get('verdict', '?')} {decision.get('project', '?')} "
+            f"{decision.get('verdict', '?')} "
+            f"{display_snapshot.label_for(str(decision.get('project', '?')))} "
             f"{decision.get('bead_id', '?')} "
             f"req={decision.get('request_id', '?')} "
             f"— {decision.get('reason_text', '')}"
