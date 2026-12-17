@@ -145,19 +145,19 @@ def _handle_init(event: Mapping[str, Any], state: AgyStreamState) -> None:
 def _append_agy_thought(text: str, timestamp: str, state: AgyStreamState) -> None:
     """Write one display-capped thought chunk and its full raw artifact row."""
     display_text = truncate_agy_thinking(text)
-    blockquote = "\n".join(f"> {line}" for line in display_text.split("\n"))
-    close_delta_chunk(state)
-    append_stream_delta(
-        blockquote,
-        state.suppress_output,
-        state.live_reply_file,
-        state.timestamps_file,
-        new_chunk=True,
-    )
-    if not state.suppress_output:
-        # Thought chunks do not use ``open_step``; close their console line
-        # directly after the artifact chunk has been flushed.
-        print(flush=True)
+    if display_text:
+        close_delta_chunk(state)
+        append_stream_delta(
+            display_text,
+            state.suppress_output,
+            state.live_reply_file,
+            state.timestamps_file,
+            new_chunk=True,
+        )
+        if not state.suppress_output:
+            # Thought chunks do not use ``open_step``; close their console line
+            # directly after the artifact chunk has been flushed.
+            print(flush=True)
 
     thinking_file = open_codex_thinking_file()
     if thinking_file is None:

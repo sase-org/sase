@@ -276,18 +276,19 @@ class AgyThinkingTail:
 
 def truncate_agy_thinking(text: str, cap: int = _DISPLAY_THOUGHT_CAP) -> str:
     """Cut long display text at a paragraph or sentence boundary when possible."""
-    if len(text) <= cap:
-        return text
-    prefix = text[:cap]
+    cleaned = text.strip()
+    if len(cleaned) <= cap:
+        return cleaned
+    prefix = cleaned[:cap]
     paragraph_matches = list(re.finditer(r"\n[ \t]*\n", prefix))
     if paragraph_matches:
         boundary = paragraph_matches[-1].start()
     else:
         sentence_matches = list(re.finditer(r"[.!?][\"')\]]*(?=[ \t\n])", prefix))
         boundary = sentence_matches[-1].end() if sentence_matches else cap
-    excerpt = text[:boundary].rstrip()
+    excerpt = cleaned[:boundary].rstrip()
     if not excerpt:
-        excerpt = text[:cap].rstrip()
+        excerpt = cleaned[:cap].rstrip()
     return excerpt + "…"
 
 

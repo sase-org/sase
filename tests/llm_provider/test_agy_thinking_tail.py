@@ -271,3 +271,12 @@ def test_display_truncation_prefers_paragraph_then_sentence_boundaries() -> None
     assert truncate_agy_thinking(paragraph_text, 15) == "A paragraph.…"
     assert truncate_agy_thinking(sentence_text, 25) == "A complete sentence.…"
     assert truncate_agy_thinking("Short.", 15) == "Short."
+
+
+def test_display_truncation_strips_surrounding_whitespace_without_dropping_paragraphs() -> (
+    None
+):
+    assert truncate_agy_thinking("Short.\n\n") == "Short."
+    assert truncate_agy_thinking("  Para 1.\n\nPara 2.\n\n") == "Para 1.\n\nPara 2."
+    assert truncate_agy_thinking("A" * 15 + "\n\n", 15) == "A" * 15
+    assert truncate_agy_thinking("  \n\n\t ") == ""

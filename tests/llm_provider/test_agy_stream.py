@@ -48,6 +48,7 @@ from ._agy_stream_event_tests import (
 from ._agy_stream_provider_tests import (
     test_fixture_parses_end_to_end,
     test_fixture_thinking_interleaves_before_answer_and_stays_display_only,
+    test_gemini_thinking_chunks_write_unprefixed_live_reply_and_timestamps,
     test_mode_selection_numerics,
     test_normalize_pascal_case_and_meta_keys,
     test_progress_reasons,
@@ -92,6 +93,7 @@ __all__ = [
     "test_empty_result_falls_back_to_streamed_deltas",
     "test_fixture_parses_end_to_end",
     "test_fixture_thinking_interleaves_before_answer_and_stays_display_only",
+    "test_gemini_thinking_chunks_write_unprefixed_live_reply_and_timestamps",
     "test_init_writes_run_metadata",
     "test_missing_result_keeps_step_usage",
     "test_missing_result_salvage_and_plain_text_salvage",

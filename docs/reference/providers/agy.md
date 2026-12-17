@@ -189,10 +189,11 @@ artifacts as events arrive:
 The stream does not include thinking summaries. SASE reads them separately from agy's
 local `brain/<conversation_id>/.system_generated/logs/transcript.jsonl` file. The
 display-only tail fails soft: a missing or unreadable transcript does not affect the
-reply stream. Each eligible summary appears as a blockquote chunk in `live_reply.md`;
-the displayed text is capped at about 900 characters, while the full text and timestamp
-are appended to `codex_thinking.jsonl`. Thinking summaries never enter the returned
-answer, `response.md`, usage, or no-progress classification.
+reply stream. Each eligible summary appears as a plain timestamped chunk in
+`live_reply.md` (with no `> ` blockquote prefix); the displayed text is capped at about
+900 characters, while the full text and timestamp are appended to
+`codex_thinking.jsonl`. Thinking summaries never enter the returned answer,
+`response.md`, usage, or no-progress classification.
 
 Below agy 1.1.15, the legacy plain-stdout path continues to write live reply artifacts
 and may use the guarded trajectory extractor. It does not provide stream-derived usage

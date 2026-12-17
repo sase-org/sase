@@ -194,10 +194,12 @@ def test_fixture_thinking_interleaves_before_answer_and_stays_display_only(
     live_reply = (artifacts / "live_reply.md").read_text(encoding="utf-8")
     assert content.startswith("Ran all three commands")
     assert "First thought" not in content
-    assert live_reply.index("> **First thought**") < live_reply.index(
-        "Ran all three commands"
-    )
-    assert "> Second thought." in live_reply
+    assert live_reply.index(
+        "**First thought**\nCheck the command result."
+    ) < live_reply.index("Ran all three commands")
+    assert "Second thought." in live_reply
+    assert "> **First thought**" not in live_reply
+    assert "> Second thought." not in live_reply
     assert "Would duplicate streamed answer" not in live_reply
     thinking_rows = [
         json.loads(line)
@@ -331,10 +333,12 @@ def test_synthetic_live_thought_is_written_before_process_release(
         live = artifacts / "live_reply.md"
         thinking = artifacts / "codex_thinking.jsonl"
         if live.is_file() and thinking.is_file():
+            live_text = live.read_text()
             if (
-                "> **Checking the result**" in live.read_text()
+                "**Checking the result**" in live_text
                 and "verify the output" in thinking.read_text()
             ):
+                assert "> **Checking the result**" not in live_text
                 break
         time.sleep(0.1)  # sase-test-wait: poll for live thought before release
     else:
@@ -345,5 +349,96 @@ def test_synthetic_live_thought_is_written_before_process_release(
     release.touch()
     thread.join(timeout=20)
     assert not thread.is_alive()
+    assert "> **Checking the result**" not in (artifacts / "live_reply.md").read_text()
     assert result_box["result"].content == "Final answer only."
     assert "Checking the result" not in result_box["result"].content
+
+
+def test_gemini_thinking_chunks_write_unprefixed_live_reply_and_timestamps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    agy_home = tmp_path / "agy"
+    conversation_id = "11111111-2222-4333-8444-555555555555"
+    transcript = (
+        agy_home
+        / "brain"
+        / conversation_id
+        / ".system_generated"
+        / "logs"
+        / "transcript.jsonl"
+    )
+    transcript.parent.mkdir(parents=True)
+    raw_thoughts = [
+        "**Inspecting the workspace**\nCheck the current state.\n\n",
+        "  First paragraph.\n\nSecond paragraph.\n\n",
+        "Note:\n> quoted\n\n",
+    ]
+    transcript.write_text(
+        "".join(
+            json.dumps(
+                {
+                    "step_index": step_index,
+                    "type": "PLANNER_RESPONSE",
+                    "thinking": thinking,
+                    "created_at": f"2026-12-01T20:13:3{step_index}Z",
+                }
+            )
+            + "\n"
+            for step_index, thinking in zip((1, 3, 5), raw_thoughts, strict=True)
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SASE_AGY_HOME", str(agy_home))
+    fixture = Path("tests/llm_provider/fixtures/agy_stream_json_1.5.21.jsonl")
+
+    run_stream_lines(fixture.read_text().splitlines(), tmp_path, monkeypatch)
+
+    expected_chunks = [
+        "**Inspecting the workspace**\nCheck the current state.",
+        "First paragraph.\n\nSecond paragraph.",
+        "Note:\n> quoted",
+    ]
+    live_bytes = (artifacts / "live_reply.md").read_bytes()
+    live_reply = live_bytes.decode("utf-8")
+    expected_prefix = "\n\n".join(expected_chunks) + "\n\n"
+    assert live_reply.startswith(expected_prefix)
+    assert live_reply[len(expected_prefix) :].startswith("Ran all three commands")
+    assert all(line != ">" for line in live_reply.splitlines())
+    assert "> **Inspecting the workspace**" not in live_reply
+    assert "> First paragraph." not in live_reply
+    assert "> Note:" not in live_reply
+    assert "\nNote:\n> quoted\n\n" in live_reply
+
+    timestamps = [
+        json.loads(line)
+        for line in (artifacts / "live_reply_timestamps.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+        if line
+    ]
+    assert len(timestamps) == 4
+    offsets = [int(entry["byte_offset"]) for entry in timestamps]
+    assert live_bytes[offsets[0] : offsets[1]].decode("utf-8") == expected_chunks[0]
+    assert (
+        live_bytes[offsets[1] : offsets[2]].decode("utf-8")
+        == "\n\n" + expected_chunks[1]
+    )
+    assert (
+        live_bytes[offsets[2] : offsets[3]].decode("utf-8")
+        == "\n\n" + expected_chunks[2]
+    )
+    assert (
+        live_bytes[offsets[3] :]
+        .decode("utf-8")
+        .startswith("\n\nRan all three commands")
+    )
+
+    thinking_rows = [
+        json.loads(line)
+        for line in (artifacts / "codex_thinking.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    ]
+    assert [row["text"] for row in thinking_rows] == raw_thoughts
