@@ -309,7 +309,14 @@ def _model_lines(text: Text, subject: RecordSubject) -> None:
     if subject.llm_provider:
         _field(text, "Provider", subject.llm_provider)
     if subject.reasoning_effort:
-        _field(text, "Effort", subject.reasoning_effort)
+        from sase.llm_provider.registry import honoured_reasoning_effort
+
+        _fallback_effort = honoured_reasoning_effort(
+            subject.llm_provider,
+            subject.reasoning_effort,
+        )
+        if _fallback_effort:
+            _field(text, "Effort", _fallback_effort)
 
 
 def _owner_label(subject: RecordSubject) -> str | None:

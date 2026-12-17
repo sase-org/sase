@@ -107,12 +107,23 @@ def gather_escalation_facts(
         alias_trail = []
     alias_trail = [item for item in alias_trail if isinstance(item, str) and item]
 
+    _escalation_provider = _optional_text(meta, "llm_provider")
+    _escalation_model = _optional_text(meta, "model")
+    _escalation_effort = _optional_text(meta, "reasoning_effort")
+    if _escalation_effort is not None:
+        from sase.llm_provider.registry import honoured_reasoning_effort
+
+        _escalation_effort = honoured_reasoning_effort(
+            _escalation_provider,
+            _escalation_effort,
+            model=_escalation_model,
+        )
     model_facts: dict[str, Any] = {
         "alias": _optional_text(meta, "model_alias"),
         "alias_trail": alias_trail,
-        "provider": _optional_text(meta, "llm_provider"),
-        "model": _optional_text(meta, "model"),
-        "effort": _optional_text(meta, "reasoning_effort"),
+        "provider": _escalation_provider,
+        "model": _escalation_model,
+        "effort": _escalation_effort,
         "lineage_to_rung": lineage.to_rung if lineage is not None else None,
     }
     pinned = (

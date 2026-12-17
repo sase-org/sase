@@ -569,7 +569,15 @@ def _model_label(agent: Agent) -> str | None:
         bits.append(agent.model)
     label = " / ".join(bits) if bits else None
     if agent.reasoning_effort:
-        return f"{label or ''}@{agent.reasoning_effort}".lstrip("@")
+        from sase.llm_provider.registry import honoured_reasoning_effort
+
+        effort = honoured_reasoning_effort(
+            agent.llm_provider,
+            agent.reasoning_effort,
+            model=agent.model,
+        )
+        if effort:
+            return f"{label or ''}@{effort}".lstrip("@")
     return label
 
 

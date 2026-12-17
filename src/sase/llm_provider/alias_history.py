@@ -309,6 +309,15 @@ def _run_from_wire(
     snapshot: ProjectDisplaySnapshot | None,
 ) -> AliasHistoryRun:
     trail = tuple(run.model_alias_trail)
+    _history_effort = run.reasoning_effort
+    if _history_effort is not None:
+        from sase.llm_provider.registry import honoured_reasoning_effort
+
+        _history_effort = honoured_reasoning_effort(
+            run.llm_provider,
+            _history_effort,
+            model=run.model,
+        )
     return AliasHistoryRun(
         artifact_dir=run.artifact_dir,
         project_key=run.project_name,
@@ -333,7 +342,7 @@ def _run_from_wire(
         workflow_name=run.workflow_name,
         model=run.model,
         llm_provider=run.llm_provider,
-        reasoning_effort=run.reasoning_effort,
+        reasoning_effort=_history_effort,
         model_alias=run.model_alias,
         model_alias_origin=run.model_alias_origin,
         model_alias_trail=trail,

@@ -260,9 +260,20 @@ def _base_prompt_kwargs(
     from sase.gate_turn.kind_next_action import resolve_turn_next_action
     from sase.gate_turn.settlement import gate_decision_title
 
+    _gate_model = _clean_str(meta.get("model"))
+    _gate_effort = _clean_str(meta.get("reasoning_effort"))
+    if _gate_effort is not None:
+        from sase.llm_provider.registry import honoured_reasoning_effort
+
+        _gate_effort = honoured_reasoning_effort(
+            _clean_str(meta.get("llm_provider")),
+            _gate_effort,
+            model=_gate_model,
+        )
+
     return {
-        "model": _clean_str(meta.get("model")),
-        "reasoning_effort": _clean_str(meta.get("reasoning_effort")),
+        "model": _gate_model,
+        "reasoning_effort": _gate_effort,
         "next_model": policy.model,
         "answered": answered,
         "title": gate_decision_title(envelope, meta),

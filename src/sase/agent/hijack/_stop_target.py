@@ -73,6 +73,23 @@ def resolve_direct_target(
     trail = meta.get("model_alias_trail")
     is_monitor_turn, is_gate_turn, gate_state = classify_turn(meta)
     lifecycle_phase = _meta_str(meta, "lifecycle_phase")
+    _hijack_provider = _meta_str(
+        meta,
+        "llm_provider",
+        "exec_llm_provider",
+        "agent_llm_provider",
+        "provider",
+    )
+    _hijack_model = _meta_str(meta, "model", "agent_model")
+    _hijack_effort = _meta_str(meta, "reasoning_effort", "agent_effort", "effort")
+    if _hijack_effort is not None:
+        from sase.llm_provider.registry import honoured_reasoning_effort
+
+        _hijack_effort = honoured_reasoning_effort(
+            _hijack_provider,
+            _hijack_effort,
+            model=_hijack_model,
+        )
     return HijackTarget(
         name=str(getattr(found, "name", name) or name),
         artifacts_dir=artifacts_dir,
@@ -102,15 +119,9 @@ def resolve_direct_target(
         if isinstance(trail, list)
         else [],
         model_origin=_meta_str(meta, "prompt_origin", "model_origin"),
-        provider=_meta_str(
-            meta,
-            "llm_provider",
-            "exec_llm_provider",
-            "agent_llm_provider",
-            "provider",
-        ),
-        model=_meta_str(meta, "model", "agent_model"),
-        effort=_meta_str(meta, "reasoning_effort", "agent_effort", "effort"),
+        provider=_hijack_provider,
+        model=_hijack_model,
+        effort=_hijack_effort,
         run_started_at=_meta_epoch(meta, "booted_at", "started_at"),
         done_outcome=done_outcome,
         done_recovery=done_recovery,

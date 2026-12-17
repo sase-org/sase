@@ -27,7 +27,15 @@ def turn_routing_prefix(
         if model:
             lines.append(f"%model:{model}")
         if reasoning_effort:
-            lines.append(f"%effort:{reasoning_effort}")
+            from sase.llm_provider.registry import honoured_reasoning_effort
+
+            reasoning_effort = honoured_reasoning_effort(
+                None,
+                reasoning_effort,
+                model=model,
+            )
+            if reasoning_effort:
+                lines.append(f"%effort:{reasoning_effort}")
     return "".join(f"{line}\n" for line in lines)
 
 

@@ -103,9 +103,17 @@ def inherited_route_from_meta(
 
     if not meta:
         return None, None
-    return _optional_text(meta.get("model")), _optional_text(
-        meta.get("reasoning_effort")
-    )
+    model = _optional_text(meta.get("model"))
+    effort = _optional_text(meta.get("reasoning_effort"))
+    if effort is not None:
+        from sase.llm_provider.registry import honoured_reasoning_effort
+
+        effort = honoured_reasoning_effort(
+            _optional_text(meta.get("llm_provider")),
+            effort,
+            model=model,
+        )
+    return model, effort
 
 
 def settlement_policy_decision(
@@ -139,7 +147,11 @@ def apply_frozen_branch(
     if next_action:
         meta["monitor_next_action"] = next_action
         update_meta_field(artifacts_dir, "monitor_next_action", next_action)
-    next_model = _followup_model(decision)
+    next_model = _followup_model(
+        decision,
+        meta=meta,
+        frozen=_load_frozen_policy(artifacts_dir, meta),
+    )
     if next_model:
         meta["monitor_next_model"] = next_model
         update_meta_field(artifacts_dir, "monitor_next_model", next_model)
@@ -200,6 +212,15 @@ def _legacy_decision(meta: Mapping[str, Any], outcome: MonitorOutcome) -> JsonOb
     if cancelled:
         reasons.append("cancelled_or_lost_outcome_does_not_auto_continue")
     evidence = _evidence_policy(meta.get("monitor_next_output")) or LEGACY_NEXT_OUTPUT
+    effort = _optional_text(meta.get("reasoning_effort"))
+    if effort is not None:
+        from sase.llm_provider.registry import honoured_reasoning_effort
+
+        effort = honoured_reasoning_effort(
+            _optional_text(meta.get("llm_provider")),
+            effort,
+            model=_optional_text(meta.get("model")),
+        )
     return {
         "schema_version": CONTINUATION_WIRE_SCHEMA_VERSION,
         "outcome": outcome,
@@ -208,7 +229,7 @@ def _legacy_decision(meta: Mapping[str, Any], outcome: MonitorOutcome) -> JsonOb
         "evidence_policy": evidence,
         "next_action": None if cancelled else next_action,
         "model": _optional_text(meta.get("monitor_next_model")),
-        "effort": _optional_text(meta.get("reasoning_effort")),
+        "effort": effort,
         "completion_ref": _optional_text(meta.get("monitor_completion_ref")),
         "launchable": action == "continue" and bool(next_action),
         "reasons": reasons,
@@ -221,12 +242,61 @@ def _settlement_outcome(monitor_state: str) -> MonitorOutcome:
     return "unknown"
 
 
-def _followup_model(decision: Mapping[str, Any]) -> str | None:
+def _followup_model(
+    decision: Mapping[str, Any],
+    *,
+    meta: Mapping[str, Any] | None = None,
+    frozen: Mapping[str, Any] | None = None,
+) -> str | None:
     model = _optional_text(decision.get("model"))
     effort = _optional_text(decision.get("effort"))
+    if model and effort and "@" not in model and meta is not None:
+        if not _decision_effort_is_explicit(meta, decision, frozen):
+            from sase.llm_provider.registry import honoured_reasoning_effort
+
+            starter_model = _optional_text(meta.get("model"))
+            provider = (
+                _optional_text(meta.get("llm_provider"))
+                if model == starter_model
+                else None
+            )
+            effort = honoured_reasoning_effort(provider, effort, model=model)
     if model and effort and "@" not in model:
         return f"{model}@{effort}"
     return model
+
+
+def _decision_effort_is_explicit(
+    meta: Mapping[str, Any],
+    decision: Mapping[str, Any],
+    frozen: Mapping[str, Any] | None,
+) -> bool:
+    """Return whether a settled decision's effort was explicitly authored."""
+    explicit_policy = (
+        frozen.get("explicit_policy") if isinstance(frozen, Mapping) else None
+    )
+    if isinstance(explicit_policy, Mapping):
+        branch = _optional_text(decision.get("branch")) or _optional_text(
+            decision.get("outcome")
+        )
+        candidates: list[Mapping[str, Any]] = []
+        if branch is not None:
+            branch_policy = explicit_policy.get(branch)
+            if isinstance(branch_policy, Mapping):
+                candidates.append(branch_policy)
+        for branch_policy in candidates:
+            if _optional_text(branch_policy.get("model")) is not None:
+                return True
+            if _optional_text(branch_policy.get("effort")) is not None:
+                return True
+    monitor_next_model = _optional_text(meta.get("monitor_next_model"))
+    if monitor_next_model:
+        from sase.macro.effort import split_model_effort
+
+        _, monitor_effort = split_model_effort(monitor_next_model)
+        if monitor_effort is not None:
+            return True
+    return False
 
 
 def _evidence_policy(value: object) -> ContinuationEvidencePolicy | None:

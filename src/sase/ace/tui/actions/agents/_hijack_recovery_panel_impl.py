@@ -448,6 +448,10 @@ def _header_from_record(record: Mapping[str, Any]) -> Text:
     provider = text_value(record.get("provider"))
     model = text_value(record.get("model"))
     effort = text_value(record.get("effort"))
+    if effort:
+        from sase.llm_provider.registry import honoured_reasoning_effort
+
+        effort = honoured_reasoning_effort(provider, effort, model=model) or ""
     model_display = (
         "/".join(item for item in (provider, model) if item) or "unknown model"
     )

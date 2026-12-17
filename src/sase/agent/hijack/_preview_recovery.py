@@ -333,6 +333,10 @@ def _model_facts_for_preview(
             provider, model, effort = parsed
         elif model_target.startswith("@"):
             alias = model_target.lstrip("@")
+    if effort:
+        from sase.llm_provider.registry import honoured_reasoning_effort
+
+        effort = honoured_reasoning_effort(provider, effort, model=model)
     return {
         "alias": alias,
         "alias_trail": string_list(record.get("model_alias_trail")),
@@ -369,6 +373,10 @@ def _model_display(record: Mapping[str, Any]) -> str:
     model = string(record.get("model"))
     display = format_metadata_model(provider, model) or "unknown model"
     effort = string(record.get("effort"))
+    if effort:
+        from sase.llm_provider.registry import honoured_reasoning_effort
+
+        effort = honoured_reasoning_effort(provider, effort, model=model)
     if effort and not display.endswith(f"@{effort}"):
         display += f"@{effort}"
     return display

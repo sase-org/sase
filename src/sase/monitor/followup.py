@@ -303,6 +303,16 @@ def launch_followup_agent(
             fallback=capture.truncated,
         )
 
+    _followup_effort = _clean_str(meta.get("reasoning_effort"))
+    _followup_model_name = _clean_str(meta.get("model"))
+    if _followup_effort is not None:
+        from sase.llm_provider.registry import honoured_reasoning_effort
+
+        _followup_effort = honoured_reasoning_effort(
+            _clean_str(meta.get("llm_provider")),
+            _followup_effort,
+            model=_followup_model_name,
+        )
     prompt_kwargs: dict[str, Any] = {
         "starter_name": starter_name if settled else None,
         "agent_session_name": lane,
@@ -325,8 +335,8 @@ def launch_followup_agent(
         "next_action": next_action,
         "next_output": next_output,
         "output_log_path": output_log_path,
-        "model": _clean_str(meta.get("model")),
-        "reasoning_effort": _clean_str(meta.get("reasoning_effort")),
+        "model": _followup_model_name,
+        "reasoning_effort": _followup_effort,
         "next_model": selected_next_model,
         "diagnostic_manifest": manifest,
         "retained_log_metadata": retained_for_prompt,

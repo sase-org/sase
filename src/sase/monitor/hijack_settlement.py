@@ -309,6 +309,17 @@ def _monitor_hijack_target(
     from sase.agent.hijack._stop_models import HijackTarget, read_done_marker
 
     done_outcome, done_recovery = read_done_marker(artifacts_dir)
+    _hijack_provider = _optional_str(meta.get("llm_provider"))
+    _hijack_model = _optional_str(meta.get("model"))
+    _hijack_effort = _optional_str(meta.get("reasoning_effort"))
+    if _hijack_effort is not None:
+        from sase.llm_provider.registry import honoured_reasoning_effort
+
+        _hijack_effort = honoured_reasoning_effort(
+            _hijack_provider,
+            _hijack_effort,
+            model=_hijack_model,
+        )
     target = HijackTarget(
         name=name,
         artifacts_dir=artifacts_dir,
@@ -333,9 +344,9 @@ def _monitor_hijack_target(
         model_alias=_optional_str(meta.get("model_alias")),
         model_alias_trail=[],
         model_origin=_optional_str(meta.get("model_origin")),
-        provider=_optional_str(meta.get("llm_provider")),
-        model=_optional_str(meta.get("model")),
-        effort=_optional_str(meta.get("reasoning_effort")),
+        provider=_hijack_provider,
+        model=_hijack_model,
+        effort=_hijack_effort,
         run_started_at=None,
         done_outcome=done_outcome,
         done_recovery=done_recovery,

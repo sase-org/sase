@@ -628,6 +628,16 @@ def _enforce_strict_recovery_bootstrap(
     )
     meta = info.meta if isinstance(info.meta, dict) else {}
     raw_effort = meta.get("reasoning_effort")
+    if isinstance(raw_effort, str) and raw_effort.strip():
+        from sase.llm_provider.registry import honoured_reasoning_effort
+
+        raw_effort = honoured_reasoning_effort(
+            info.llm_provider,
+            raw_effort,
+            model=info.model,
+        )
+    else:
+        raw_effort = None
     observation = collect_bootstrap_observation(
         child_artifacts_dir=state.artifacts_dir,
         parent_artifacts_dir=parent_artifacts_dir,
@@ -638,9 +648,7 @@ def _enforce_strict_recovery_bootstrap(
         workspace_dir=state.workspace_dir,
         provider=info.llm_provider,
         model=info.model,
-        effort=raw_effort
-        if isinstance(raw_effort, str) and raw_effort.strip()
-        else None,
+        effort=raw_effort,
     )
     return enforce_recovery_bootstrap(
         child_artifacts_dir=state.artifacts_dir,

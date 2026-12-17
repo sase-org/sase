@@ -126,6 +126,10 @@ def predecessor_concrete_target(record: Mapping[str, Any]) -> str | None:
         return None
     concrete = model if "/" in model or not provider else f"{provider}/{model}"
     effort = clean_string(record.get("effort"))
+    if effort:
+        from sase.llm_provider.registry import honoured_reasoning_effort
+
+        effort = honoured_reasoning_effort(provider, effort, model=model)
     if effort and not concrete.endswith(f"@{effort}"):
         concrete += f"@{effort}"
     return concrete
