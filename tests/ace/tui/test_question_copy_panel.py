@@ -461,6 +461,22 @@ async def test_checkmark_persists_across_reopen_for_same_bundle(
 async def test_panel_copy_flashes_and_checks_matching_shelf_card(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from sase.ace.tui.modals.question_copy_shelf import _FLASH_S
+
+    captured_timers: list[tuple[float, Any]] = []
+
+    class _FakeTimer:
+        def stop(self) -> None:
+            return None
+
+    def _capture_timer(
+        self: _QuestionCopyCard, delay: float, callback: Any, **_kwargs: Any
+    ) -> _FakeTimer:
+        del self
+        captured_timers.append((delay, callback))
+        return _FakeTimer()
+
+    monkeypatch.setattr(_QuestionCopyCard, "set_timer", _capture_timer)
     monkeypatch.setattr(
         "sase.ace.tui.actions.clipboard._delivery.copy_to_system_clipboard",
         lambda _content: True,
@@ -485,6 +501,12 @@ async def test_panel_copy_flashes_and_checks_matching_shelf_card(
         )
         assert "-copied" in card.classes
         assert "-flash" in card.classes
+        assert len(captured_timers) == 1
+        delay, clear_flash = captured_timers[0]
+        assert delay == _FLASH_S
+        clear_flash()
+        assert "-flash" not in card.classes
+        assert "-copied" in card.classes
 
 
 async def test_failed_delivery_sets_no_checkmark(

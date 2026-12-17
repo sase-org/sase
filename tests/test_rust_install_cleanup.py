@@ -169,3 +169,36 @@ def test_dev_install_changes_nothing_when_the_build_fails(tmp_path: Path) -> Non
     assert fake.live.read_bytes() == b"old"
     assert os.listdir(fake.live.parent) == [fake.live.name]
     assert list(fake.site.iterdir()) == []
+
+
+def test_dev_install_over_wheel_atomically_clears_shadow_before_uv(
+    tmp_path: Path,
+) -> None:
+    fake = _FakeDevInstall(tmp_path)
+    wheel_pkg = fake.site / "sase_core_rs"
+    wheel_pkg.mkdir()
+    (wheel_pkg / "__init__.py").write_text("PAYLOAD = 'wheel'\n", encoding="utf-8")
+    (wheel_pkg / "sase_core_rs.abi3.so").write_bytes(b"wheel")
+    observed_during_uv: dict[str, object] = {}
+
+    orig_run = fake._run
+
+    def _spy_run(command: Sequence[str | Path], *, cwd: Path | None = None) -> None:
+        if command[0] == "uv":
+            bridge = fake.site / "_sase_core_rs_swap.pth"
+            observed_during_uv["bridge_exists"] = bridge.is_file()
+            observed_during_uv["bridge_text"] = (
+                bridge.read_text(encoding="utf-8") if bridge.is_file() else ""
+            )
+            observed_during_uv["shadow_exists"] = wheel_pkg.exists()
+        orig_run(command, cwd=cwd)
+
+    fake.tool["dev_install"].__globals__["_run"] = _spy_run
+
+    fake.install()
+
+    assert observed_during_uv["bridge_exists"] is True
+    assert "sys.path.insert(0," in str(observed_during_uv["bridge_text"])
+    assert observed_during_uv["shadow_exists"] is False
+    assert not wheel_pkg.exists()
+    assert sorted(path.name for path in fake.site.glob("*.pth")) == ["sase_core_rs.pth"]

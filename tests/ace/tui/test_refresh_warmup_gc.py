@@ -406,6 +406,7 @@ def _stub_refresh_side_effects(app: AceApp, monkeypatch: pytest.MonkeyPatch) -> 
     app._should_seed_agent_search_query = lambda: False  # type: ignore[method-assign]
     app._external_dismissal_merge_result = lambda _snapshot: None  # type: ignore[method-assign]
     app._schedule_monitor_reconcile = lambda **_kwargs: None  # type: ignore[method-assign]
+    app._schedule_agents_fleet_refresh = lambda **_kwargs: None  # type: ignore[method-assign]
     app._agent_search_query = ""
 
     async def _skip_notifications() -> bool:
@@ -428,6 +429,10 @@ def _stub_refresh_side_effects(app: AceApp, monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(
         "sase.ace.tui.actions.agents._loading_live_hints.classify_live_file_change_hint",
         lambda _agent: True,
+    )
+    monkeypatch.setattr(
+        "sase.ace.tui.actions.agents._loading_agent_session_previews.warm_agent_session_plan_previews",
+        lambda _candidates: None,
     )
     monkeypatch.setattr(
         "sase.ace.tui.widgets.prompt_panel._agent_display_async.compute_linked_delta_groups",

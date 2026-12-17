@@ -21,10 +21,13 @@ import base64
 import hashlib
 import importlib.util
 import json
+import os
+import shutil
 import subprocess
 import sys
 import sysconfig
 import tempfile
+import time
 import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -43,6 +46,12 @@ BRIDGE_PTH_FILENAME = "_sase_core_rs_swap.pth"
 
 #: The ``dist-info`` files that a rebuild can change and a reader can notice.
 _COMPARED_METADATA = ("METADATA", "entry_points.txt")
+
+#: Grace period after switching ``BRIDGE_PTH_FILENAME`` to prepend the checkout
+#: before atomically hiding an installed wheel directory. Lets processes that
+#: already started ``site.py`` finish ``find_spec``/``exec_module`` against the
+#: intact wheel so they never hit ``FileNotFoundError`` or ``AttributeError``.
+_SHADOW_DRAIN_SECONDS = 0.15
 
 
 class InstallError(RuntimeError):
@@ -197,6 +206,24 @@ def _record_digest(body: bytes) -> str:
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
 
 
+def _remove_shadow_package(shadow: Path) -> None:
+    """Atomically remove *shadow* so no empty-namespace directory window exists."""
+    hidden = shadow.with_name(f".{shadow.name}.removing.{os.getpid()}")
+    if hidden.exists() or hidden.is_symlink():
+        if hidden.is_dir() and not hidden.is_symlink():
+            shutil.rmtree(hidden, ignore_errors=True)
+        else:
+            hidden.unlink(missing_ok=True)
+    try:
+        os.rename(shadow, hidden)
+    except FileNotFoundError:
+        return
+    if hidden.is_dir() and not hidden.is_symlink():
+        shutil.rmtree(hidden, ignore_errors=True)
+    else:
+        hidden.unlink(missing_ok=True)
+
+
 def register(
     *,
     target: Target,
@@ -219,11 +246,19 @@ def register(
     write_editable_wheel(
         crate=crate, directory=directory, files=files, destination=editable
     )
-    _write_atomic(site / BRIDGE_PTH_FILENAME, str(crate / "python"), stage)
-    # A regular install wins over any .pth. Without its __init__.py it is only
-    # a namespace candidate, so imports fall through to the checkout before uv
-    # starts deleting the rest of the package.
-    (site / "sase_core_rs" / "__init__.py").unlink(missing_ok=True)
+    shadow = site / "sase_core_rs"
+    if shadow.exists() or shadow.is_symlink():
+        # Prepend the editable import root ahead of site-packages so every
+        # newly started Python skips the installed wheel before we remove it.
+        _write_atomic(
+            site / BRIDGE_PTH_FILENAME,
+            f"import sys; sys.path.insert(0, {str(crate / 'python')!r})\n",
+            stage,
+        )
+        time.sleep(_SHADOW_DRAIN_SECONDS)
+        _remove_shadow_package(shadow)
+    else:
+        _write_atomic(site / BRIDGE_PTH_FILENAME, str(crate / "python"), stage)
     _run(
         (
             "uv",
@@ -256,26 +291,41 @@ def dev_install(*, core_dir: Path, maturin: Path, profile: str, target: Target) 
     crate = core_dir / "crates" / "sase_core_py"
     with tempfile.TemporaryDirectory(prefix="sase-core-rs-") as raw_stage:
         stage = Path(raw_stage)
-        wheel = build_wheel(
-            crate=crate,
-            maturin=maturin,
-            python=target.python,
-            profile=profile,
-            out_dir=stage / "dist",
-        )
-        directory, files = read_dist_info(wheel)
-        extension = stage / native_swap.EXTENSION_FILENAME
-        native_swap.extract_extension(wheel, extension)
-        native_swap.install_editable_extension(extension, core_dir)
-        if not registration_is_current(target, crate, directory, files):
-            register(
-                target=target,
-                crate=crate,
-                directory=directory,
-                files=files,
-                wheel_name=wheel.name,
-                stage=stage,
+        had_bridge = (target.site_packages / BRIDGE_PTH_FILENAME).exists()
+        has_shadow_pkg = (target.site_packages / "sase_core_rs").exists()
+        if has_shadow_pkg and not had_bridge:
+            _write_atomic(
+                target.site_packages / BRIDGE_PTH_FILENAME,
+                str(crate / "python"),
+                stage,
             )
+        entered_register = False
+        try:
+            wheel = build_wheel(
+                crate=crate,
+                maturin=maturin,
+                python=target.python,
+                profile=profile,
+                out_dir=stage / "dist",
+            )
+            directory, files = read_dist_info(wheel)
+            extension = stage / native_swap.EXTENSION_FILENAME
+            native_swap.extract_extension(wheel, extension)
+            native_swap.install_editable_extension(extension, core_dir)
+            if not registration_is_current(target, crate, directory, files):
+                entered_register = True
+                register(
+                    target=target,
+                    crate=crate,
+                    directory=directory,
+                    files=files,
+                    wheel_name=wheel.name,
+                    stage=stage,
+                )
+        except Exception:
+            if has_shadow_pkg and not had_bridge and not entered_register:
+                (target.site_packages / BRIDGE_PTH_FILENAME).unlink(missing_ok=True)
+            raise
     (target.site_packages / BRIDGE_PTH_FILENAME).unlink(missing_ok=True)
 
 

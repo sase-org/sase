@@ -42,10 +42,12 @@ def test_provider_disable_fresh_process_smoke_matrix(tmp_path: Path) -> None:
     env.update(
         {
             "HOME": str(tmp_path / "home"),
+            "PATH": os.defpath,
             "PYTHONPATH": os.pathsep.join(
                 [str(repo_root), env.get("PYTHONPATH", "")]
             ).rstrip(os.pathsep),
             "SASE_HOME": str(tmp_path / "sase-home"),
+            "SASE_AGY_PATH": str(_fake_executable(bin_dir / "agy")),
             "SASE_CLAUDE_PATH": str(_fake_executable(bin_dir / "claude")),
             "SASE_CODEX_PATH": str(_fake_executable(bin_dir / "codex")),
             "SASE_GROK_PATH": str(_fake_executable(bin_dir / "grok")),

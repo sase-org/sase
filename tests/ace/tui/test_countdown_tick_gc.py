@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta
 
+import pytest
+
+import sase.ace.tui.actions.agents._display_panel_patches as _display_panel_patches
+import sase.core.time as _core_time
 from sase.ace.testing import AcePage
 from sase.ace.tui.actions.agents._roster_generation import set_agents_roster
 from sase.ace.tui.app import AceApp
@@ -91,4 +95,40 @@ async def test_countdown_tick_repaint_leaves_no_strip_or_fifocache_garbage() -> 
         assert counts.get(_FIFO, 0) == 0
         # Remaining SAVEALL hits are CPython cells/functions/lists from
         # Textual callbacks, not sase types or Strip/FIFOCache self-cycles.
+        assert _sase_garbage(counts) == {}
+
+
+async def test_countdown_tick_minute_crossing_leaves_no_strip_or_fifocache_garbage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Crossing minute boundaries clears OptionList LRU caches and must not leak."""
+    install_textual_cycle_guards()
+    base_now = _core_time.local_now
+    minute_offset = [0]
+
+    def _advancing_now() -> datetime:
+        return base_now() + timedelta(minutes=minute_offset[0])
+
+    monkeypatch.setattr(_core_time, "local_now", _advancing_now)
+    monkeypatch.setattr(_display_panel_patches, "local_now", _advancing_now)
+
+    async with AcePage(
+        query="!!!",
+        size=(200, 50),
+        initial_tab="agents",
+    ) as page:
+        app = page.app
+        projected = _install_roster(app, _AGENT_COUNT)
+        assert len(projected) >= _AGENT_COUNT
+        await page.pause()
+        _countdown_tick_repaint(app)
+        await page.pause()
+
+        def _tick_across_minute() -> None:
+            minute_offset[0] += 1
+            _countdown_tick_repaint(app)
+
+        counts = collect_cyclic_garbage(_tick_across_minute, repeat=3)
+        assert counts.get(_STRIP, 0) == 0
+        assert counts.get(_FIFO, 0) == 0
         assert _sase_garbage(counts) == {}
