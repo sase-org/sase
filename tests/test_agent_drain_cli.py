@@ -347,6 +347,88 @@ def test_move_failure_exits_1_and_reports_result(
     assert payload["counts"]["failed"] == 1
     assert payload["results"][0]["status"] == "kill_failed"
     assert payload["error"]["reason"] == "move_failed"
+    assert payload["results"][0]["steps"] == []
+    assert payload["results"][0]["observation"] is None
+
+
+def test_json_mode_prints_one_object_and_no_progress(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    plan = _plan([_move(tmp_path)])
+
+    def execute(plan_arg: ProviderDrainPlan, **kwargs: object) -> ProviderDrainOutcome:
+        progress = kwargs.get("progress")
+        assert callable(progress)
+        progress("stopped", "ok", "killed PID 1")
+        return _ok_outcome(plan_arg)
+
+    rc = run_agents_drain(
+        _args(json_mode=True, yes=True),
+        plan_fn=lambda *_a, **_k: plan,
+        execute_fn=execute,
+    ).exit_code
+
+    captured = capsys.readouterr()
+    assert rc == 0
+    payload = json.loads(captured.out)
+    assert payload["schema_version"] == AGENT_DRAIN_JSON_SCHEMA_VERSION
+    assert payload["ok"] is True
+    assert payload["results"][0]["steps"] == []
+    assert payload["results"][0]["observation"] is None
+    assert captured.err == ""
+
+
+def test_json_result_keeps_v1_fields_with_optional_observation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from sase.agent._restart_observe import DrainLaunchObservation, RestartStepRecord
+
+    plan = _plan([_move(tmp_path)])
+    outcome = ProviderDrainOutcome(
+        plan=plan,
+        results=(
+            AgentRestartOutcome(
+                status="ok",
+                name="02p",
+                stop_action="killed",
+                stop_result=successful_kill(),
+                launched_pid=492011,
+                launched_workspace_num=14,
+                launched_artifacts_dir="/tmp/new-02p",
+                steps=(
+                    RestartStepRecord(
+                        name="launched",
+                        outcome="ok",
+                        detail="PID 492011",
+                        elapsed_ms=2100,
+                    ),
+                ),
+                observation=DrainLaunchObservation(
+                    confirmed=True,
+                    status="WAITING",
+                    provider="codex",
+                    summary="relaunched on Codex · waiting for .8",
+                    elapsed_ms=74000,
+                    pid=492011,
+                    artifacts_dir="/tmp/new-02p",
+                ),
+            ),
+        ),
+    )
+    rc = run_agents_drain(
+        _args(json_mode=True, yes=True),
+        plan_fn=lambda *_a, **_k: plan,
+        execute_fn=lambda *_a, **_k: outcome,
+    ).exit_code
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    result = payload["results"][0]
+    assert result["name"] == "02p"
+    assert result["status"] == "ok"
+    assert result["launched"]["pid"] == 492011
+    assert result["steps"][0]["elapsed_ms"] == 2100
+    assert result["observation"]["status"] == "WAITING"
+    assert result["observation"]["elapsed_ms"] == 74000
 
 
 def test_report_fn_receives_final_result_on_success(tmp_path: Path) -> None:

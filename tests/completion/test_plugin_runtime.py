@@ -254,7 +254,16 @@ def test_warm_ensure_imports_neither_plugin_nor_parser_modules(
         result = _run([sys.executable, "-c", textwrap.dedent(_WARM_PROBE)])
         assert result.returncode == 0, result.stderr + result.stdout
     assert grammar.stat().st_mtime_ns == before
-    assert grammar.parent == shell_cache_dir(runtime_identity_key(), "bash").resolve(
+    child_key = _run(
+        [
+            sys.executable,
+            "-c",
+            "from sase.completion.runtime_cache_identity import runtime_identity_key; "
+            "print(runtime_identity_key())",
+        ]
+    )
+    assert child_key.returncode == 0, child_key.stderr + child_key.stdout
+    assert grammar.parent == shell_cache_dir(child_key.stdout.strip(), "bash").resolve(
         strict=False
     )
 

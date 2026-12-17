@@ -474,7 +474,7 @@ def _result_json(result: AgentRestartOutcome) -> dict[str, Any]:
             "artifacts_dir": result.launched_artifacts_dir,
             "workspace_num": result.launched_workspace_num,
         }
-    return {
+    payload = {
         "name": result.name,
         "status": result.status,
         "stopped": stopped,
@@ -484,4 +484,9 @@ def _result_json(result: AgentRestartOutcome) -> dict[str, Any]:
         "recovery_prompt": result.recovery_prompt,
         "renamed_to": result.renamed_to,
         "error": result.error,
+        "steps": [step.to_json() for step in result.steps],
+        "observation": (
+            None if result.observation is None else result.observation.to_json()
+        ),
     }
+    return payload

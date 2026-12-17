@@ -11,6 +11,8 @@ from typing import Any
 from rich.console import Console
 from rich.text import Text
 
+from sase.agent._drain_observe import DrainProgressReporter
+from sase.agent._restart_observe import ClockFn
 from sase.agent.provider_drain import (
     ProviderDrainError,
     ProviderDrainOutcome,
@@ -57,6 +59,8 @@ def run_agents_drain(
     confirm_fn: ConfirmFn | None = None,
     is_tty_fn: IsTtyFn | None = None,
     report_fn: ReportFn | None = None,
+    reporter: DrainProgressReporter | None = None,
+    clock: ClockFn | None = None,
 ) -> _AgentDrainCommandResult:
     """Plan, optionally confirm, execute, render, and summarize a provider drain.
 
@@ -76,6 +80,8 @@ def run_agents_drain(
             execute_fn=execute_fn,
             confirm_fn=confirm_fn,
             is_tty_fn=is_tty_fn,
+            reporter=reporter,
+            clock=clock,
         )
         return result
     finally:
@@ -92,6 +98,8 @@ def _run_agents_drain(
     execute_fn: ExecuteFn = execute_provider_drain,
     confirm_fn: ConfirmFn | None = None,
     is_tty_fn: IsTtyFn | None = None,
+    reporter: DrainProgressReporter | None = None,
+    clock: ClockFn | None = None,
 ) -> _AgentDrainCommandResult:
     """Plan, optionally confirm, execute, render, and summarize a provider drain."""
     provider = str(args.provider)
@@ -205,7 +213,13 @@ def _run_agents_drain(
         if not as_json:
             print_step(out, step, status, detail)
 
-    outcome = execute_fn(plan, progress=_progress)
+    outcome = execute_fn(
+        plan,
+        progress=_progress,
+        reporter=reporter,
+        clock=clock,
+        start_ticker=True,
+    )
     failed = outcome.failed
     execution_error: dict[str, str] | None = (
         {"reason": "move_failed", "message": f"{failed} drain move(s) failed."}

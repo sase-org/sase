@@ -242,6 +242,32 @@ def read_call_log(site_dir: Path) -> list[dict]:
     return records
 
 
+def _restrict_command_scan_to_tmp(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep plugin-command scans on fake sites under *tmp_path*.
+
+    Unsetting ``SASE_DISABLE_PLUGIN_COMMANDS`` would otherwise surface
+    developer-installed command plugins (for example an editable
+    ``sase-bob`` in an agent workspace) and make hermetic mount/help
+    assertions non-deterministic.
+    """
+    from sase.plugin_commands import scan as plugin_scan
+
+    real_entry_points = plugin_scan._entry_points
+    prefix = str(tmp_path)
+
+    def _tmp_entry_points() -> list:
+        kept = []
+        for ep in real_entry_points():
+            location, _editable = plugin_scan._entry_point_location(ep)
+            if location.startswith(prefix):
+                kept.append(ep)
+        return kept
+
+    monkeypatch.setattr(plugin_scan, "_entry_points", _tmp_entry_points)
+
+
 def subprocess_env(site_dir: Path, *, enable_commands: bool = True) -> dict[str, str]:
     """Return an env for subprocess tests with *site_dir* importable."""
     env = os.environ.copy()
@@ -270,6 +296,7 @@ def fake_plugin_commands(
     """
     monkeypatch.delenv("SASE_DISABLE_PLUGIN_COMMANDS", raising=False)
     created: list[str] = []
+    _restrict_command_scan_to_tmp(tmp_path, monkeypatch)
 
     def _install(**kwargs) -> FakeDistribution:
         return install_fake_distribution(

@@ -556,3 +556,10 @@ reports the blocking hold's armer in `held_by` and that hold's expiry in
 `blocked` stages with `epic_ids`, `added_bead_ids`, and blocker details).
 `sase agent wait` rows use the same shared phrasing (`↪ waits on <target>'s epic <id>`)
 as the TUI lanes.
+
+`sase agent show` uses that same list-view live status for the agent's exact artifact
+directory, so a `WAITING` or `QUEUED` row cannot appear as `RUNNING`. The detail panel
+prints the current wait targets, queue rank, hold owner, or capacity blocker from the
+list projection. After a wait releases, authored `wait_for` metadata is ignored so a
+running replacement does not keep printing the old dependency. Identity still comes from
+the named-agent lookup; two same-name directories are distinguished by artifact path.

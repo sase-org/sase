@@ -377,3 +377,93 @@ def test_launch_name_mismatch_sets_renamed_to(tmp_path: Path) -> None:
         step == "name" and status == "warn" and "062" in detail
         for step, status, detail in ledger
     )
+
+
+class _Clock:
+    def __init__(self, now: float = 1_000.0) -> None:
+        self.now = now
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def test_observer_sees_start_before_slow_stop_returns(tmp_path: Path) -> None:
+    from sase.agent._restart_observe import RestartStepEvent
+
+    artifacts = make_restartable_agent(tmp_path)
+    plan = dummy_plan(artifacts)
+    clock = _Clock()
+    events: list[RestartStepEvent] = []
+
+    def observer(event: RestartStepEvent) -> None:
+        events.append(event)
+
+    def kill(*_args: object, **_kwargs: object) -> object:
+        assert events[-1].kind == "start"
+        assert events[-1].name == "stopped"
+        clock.advance(0.4)
+        return successful_kill()
+
+    def apply(*_args: object, **_kwargs: object) -> None:
+        clock.advance(0.05)
+
+    def launch(*_args: object, **_kwargs: object) -> list[AgentLaunchResult]:
+        clock.advance(0.7)
+        return [_launch_result()]
+
+    with (
+        patch("sase.agent.running.kill_named_agent", side_effect=kill),
+        patch(
+            "sase.agent.force_reuse_launch.apply_force_reuse_launch", side_effect=apply
+        ),
+        patch("sase.agent.launch_cwd.launch_agents_from_cwd", side_effect=launch),
+    ):
+        outcome = execute_agent_restart(plan, observer=observer, clock=clock)
+
+    assert outcome.status == "ok"
+    by_name = {step.name: step for step in outcome.steps}
+    assert by_name["stopped"].elapsed_ms == 400
+    assert by_name["name"].elapsed_ms == 50
+    assert by_name["launched"].elapsed_ms == 700
+    starts = [event.name for event in events if event.kind == "start"]
+    finishes = [event.name for event in events if event.kind == "finish"]
+    assert starts == ["recovery", "stopped", "name", "launched"]
+    assert finishes[:4] == ["recovery", "stopped", "name", "launched"]
+
+
+def test_failed_kill_records_no_name_or_launch_steps(tmp_path: Path) -> None:
+    artifacts = make_restartable_agent(tmp_path)
+    plan = dummy_plan(artifacts)
+    clock = _Clock()
+    with (
+        patch("sase.agent.running.kill_named_agent", return_value=failed_kill()),
+        patch("sase.agent.force_reuse_launch.apply_force_reuse_launch") as apply,
+        patch("sase.agent.launch_cwd.launch_agents_from_cwd") as launch,
+    ):
+        outcome = execute_agent_restart(plan, clock=clock)
+    assert outcome.status == "kill_failed"
+    assert [step.name for step in outcome.steps] == ["recovery", "stopped"]
+    assert outcome.steps[-1].outcome == "fail"
+    apply.assert_not_called()
+    launch.assert_not_called()
+
+
+def test_rename_warning_is_a_second_name_step(tmp_path: Path) -> None:
+    artifacts = make_restartable_agent(tmp_path)
+    plan = dummy_plan(artifacts)
+    launched = _launch_result()
+    launched.agent_name = "062"
+    with (
+        patch("sase.agent.running.kill_named_agent", return_value=successful_kill()),
+        patch("sase.agent.force_reuse_launch.apply_force_reuse_launch"),
+        patch(
+            "sase.agent.launch_cwd.launch_agents_from_cwd",
+            return_value=[launched],
+        ),
+    ):
+        outcome = execute_agent_restart(plan)
+    name_steps = [step for step in outcome.steps if step.name == "name"]
+    assert [step.outcome for step in name_steps] == ["ok", "warn"]

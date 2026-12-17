@@ -283,6 +283,15 @@ durable proc output has the complete JSON envelope. Inspect a bad drain with
 `sase proc show <proc-id> --all-lines --output-only` and look at each result's `error`,
 `recovery_dir`, and `recovery_prompt` fields.
 
+While a drain proc is running, its Procs `phase` is a live one-line progress string
+(`planning`, then `i/N · name · step elapsed`, then the latest confirmation). That phase
+is working state and is rewritten as the drain advances. The finished JSON envelope
+keeps the v1 result fields and adds optional `steps` (measured restart operations with
+integer milliseconds) and `observation` (first confirmed replacement status, observed
+provider, and blocker summary). Launch time and observation time are separate: a
+replacement can be submitted long before its wait or run state is published. `--json`
+still prints one stdout object; progress never shares that stream.
+
 Restart recovery bundles live under `~/.sase/restarts/<timestamp>-<agent>/`. For a
 failed forced-reuse restart, open the saved `rewritten.md` prompt from that bundle in
 sase's TUI and relaunch through the reviewed launch flow so name reuse, bead context,

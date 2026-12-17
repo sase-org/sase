@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from sase.agent._restart_observe import DrainLaunchObservation, RestartStepRecord
 from sase.agent.force_reuse_launch import ForceReuseLaunchPlan
 from sase.agent.names import AgentNameWipePreview, NamedAgent
 from sase.agent.running import KillResult
@@ -94,3 +95,5 @@ class AgentRestartOutcome:
     recovery_dir: str | None = None
     recovery_prompt: str | None = None
     renamed_to: str | None = None
+    steps: tuple[RestartStepRecord, ...] = ()
+    observation: DrainLaunchObservation | None = None

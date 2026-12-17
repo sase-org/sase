@@ -314,6 +314,10 @@ def test_provider_drain_e2e_relaunches_stranded_agent(
     }
     replacement = payload["results"][0]
     assert replacement["status"] == "ok"
+    assert "steps" in replacement
+    assert "observation" in replacement
+    log_text = Path(finished.log_path).read_text(encoding="utf-8")
+    assert json.dumps(payload, indent=2, sort_keys=True) in log_text
     launched = replacement["launched"]
     assert launched is not None
     assert isinstance(launched["pid"], int)

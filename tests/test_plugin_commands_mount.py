@@ -336,7 +336,8 @@ def test_scan_hermetic_guard_hides_developer_commands(
 
     assert commands_disabled()
     assert scan_plugin_commands() == ()
-    assert len(scan_plugin_commands(honor_disable=False)) == 1
+    found = {record.name for record in scan_plugin_commands(honor_disable=False)}
+    assert "listen" in found
 
 
 def test_hint_for_installed_distribution_predating_command(

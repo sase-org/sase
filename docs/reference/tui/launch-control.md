@@ -409,9 +409,12 @@ proc (`sase agent drain <provider> --yes --json`) with the shared
 `provider-drain:<provider>` concurrency key the automatic usage-limit path uses (see
 [Draining a Disabled Provider](../providers/usage.md#draining-a-disabled-provider)),
 so it appears in the Procs tab and dedups against an automatic drain already in flight
-for that provider rather than running twice. A completion toast summarizes the durable
-result envelope, and the Procs row holds the full JSON envelope. If the TUI exits first,
-the proc still finishes and its result stays in Procs / `sase proc show`.
+for that provider rather than running twice. While it runs, the Procs row and header
+show the live `phase` (settling the trigger when this is a usage-limit drain, then
+planning, then the current move and confirmed replacements). A completion toast
+summarizes the durable result envelope, and the Procs row holds the full JSON envelope
+including per-move `steps` timings and post-launch `observation`. If the TUI exits
+first, the proc still finishes and its result stays in Procs / `sase proc show`.
 
 An empty or no-longer-disabled automatic drain records a successful no-op: when the
 drain finds nothing to relaunch (`nothing_to_drain`) or the provider is not

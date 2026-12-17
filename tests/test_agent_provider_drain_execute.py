@@ -64,7 +64,7 @@ def test_runs_each_move_sequentially_and_collects_outcomes(tmp_path: Path) -> No
     )
     calls: list[str] = []
 
-    def fake_execute(restart_plan, *, progress=None):
+    def fake_execute(restart_plan, **_kwargs):
         calls.append(restart_plan.name)
         return outcome_a if restart_plan.name == "agent-a" else outcome_b
 
@@ -72,7 +72,11 @@ def test_runs_each_move_sequentially_and_collects_outcomes(tmp_path: Path) -> No
         result = execute_provider_drain(plan)
 
     assert calls == ["agent-a", "agent-b"]
-    assert result.results == (outcome_a, outcome_b)
+    assert [row.name for row in result.results] == ["agent-a", "agent-b"]
+    assert [row.status for row in result.results] == ["ok", "kill_failed"]
+    assert result.results[0].observation is not None
+    assert result.results[0].observation.confirmed is False
+    assert result.results[1].observation is None
 
 
 def test_a_failed_move_does_not_abort_remaining_moves(tmp_path: Path) -> None:
@@ -81,7 +85,7 @@ def test_a_failed_move_does_not_abort_remaining_moves(tmp_path: Path) -> None:
     move_c = _move(tmp_path, "agent-c")
     plan = _plan_with_moves([move_a, move_b, move_c])
 
-    def fake_execute(restart_plan, *, progress=None):
+    def fake_execute(restart_plan, **_kwargs):
         if restart_plan.name == "agent-b":
             return AgentRestartOutcome(
                 status="wipe_failed",
@@ -112,7 +116,7 @@ def test_relaunched_and_failed_counts_reflect_ok_versus_other_statuses(
     move_b = _move(tmp_path, "agent-b")
     plan = _plan_with_moves([move_a, move_b])
 
-    def fake_execute(restart_plan, *, progress=None):
+    def fake_execute(restart_plan, **_kwargs):
         status = "ok" if restart_plan.name == "agent-a" else "partial"
         return AgentRestartOutcome(
             status=status,
@@ -146,7 +150,8 @@ def test_progress_callback_is_forwarded_to_each_restart(tmp_path: Path) -> None:
     def progress(step: str, status: str, detail: str) -> None:
         events.append((step, status, detail))
 
-    def fake_execute(restart_plan, *, progress=None):
+    def fake_execute(restart_plan, **kwargs):
+        progress = kwargs.get("progress")
         assert progress is not None
         progress("stopped", "ok", "done")
         return AgentRestartOutcome(
@@ -160,3 +165,44 @@ def test_progress_callback_is_forwarded_to_each_restart(tmp_path: Path) -> None:
         execute_provider_drain(plan, progress=progress)
 
     assert events == [("stopped", "ok", "done")]
+
+
+def test_observer_failure_does_not_change_move_success(tmp_path: Path) -> None:
+    from sase.agent._drain_observe import DrainLaunchObserver
+
+    class _Clock:
+        def __init__(self) -> None:
+            self.now = 1_000.0
+
+        def __call__(self) -> float:
+            return self.now
+
+        def advance(self, seconds: float) -> None:
+            self.now += seconds
+
+    move = _move(tmp_path, "agent-a")
+    plan = _plan_with_moves([move])
+    clock = _Clock()
+
+    def fake_execute(restart_plan, **_kwargs):
+        return AgentRestartOutcome(
+            status="ok",
+            name=restart_plan.name,
+            stop_action="killed",
+            stop_result=successful_kill(),
+            launched_pid=9,
+            launched_artifacts_dir=str(tmp_path / "new-a"),
+        )
+
+    def boom(_directories: object) -> dict[str, object]:
+        raise RuntimeError("lookup failed")
+
+    observer = DrainLaunchObserver(
+        clock=clock, sleeper=clock.advance, lookup=boom, poll_interval=0.1
+    )
+    with patch("sase.agent.restart.execute_agent_restart", side_effect=fake_execute):
+        result = execute_provider_drain(plan, observer=observer, clock=clock)
+    assert result.relaunched == 1
+    assert result.results[0].status == "ok"
+    assert result.results[0].observation is not None
+    assert result.results[0].observation.confirmed is False

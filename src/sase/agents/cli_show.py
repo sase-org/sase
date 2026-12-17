@@ -12,7 +12,13 @@ from rich.panel import Panel
 from rich.text import Text
 
 from sase.agent.names import find_named_agent
+from sase.agents._live_status import live_status_label, wait_detail_rows
+from sase.agents.status_style import agent_status_text
 from sase.core.agent_artifact_paths import parse_agent_artifact_path
+from sase.integrations.agent_live_entry import (
+    UNAVAILABLE_STATUS,
+    live_list_entry_for_dir,
+)
 from sase.llm_provider.model_label import append_model_field
 from sase.project_display_names import (
     project_display_name_for,
@@ -53,7 +59,7 @@ def handle_agents_show(args: argparse.Namespace) -> None:
         else:
             body.append(f"DONE ({outcome})\n")
     else:
-        body.append("RUNNING\n")
+        _append_live_status(body, artifacts_dir)
     body.append("Artifacts dir: ", style="bold")
     body.append(f"{artifacts_dir}\n")
 
@@ -116,6 +122,39 @@ def handle_agents_show(args: argparse.Namespace) -> None:
         body.append(f"tail -f {artifacts_dir}/live_reply.md\n")
 
     Console().print(Panel(body, title=f"Agent: {name}", border_style="cyan"))
+
+
+def _append_live_status(body: Text, artifacts_dir: Path) -> None:
+    """Append the list-view live status, or completion if the row vanished."""
+    try:
+        entry = live_list_entry_for_dir(artifacts_dir)
+    except Exception:
+        entry = None
+    if entry is None:
+        done = _read_json(artifacts_dir / "done.json")
+        if done:
+            outcome = str(done.get("outcome") or "completed")
+            if outcome == "hijacked":
+                from sase.agent.hijack.core import agent_hijack_status_for_done_marker
+
+                recovery = done.get("recovery")
+                recovery_arg = recovery if isinstance(recovery, dict) else None
+                status = (
+                    agent_hijack_status_for_done_marker(outcome, recovery_arg)
+                    or "HIJACKED"
+                )
+                body.append(f"{status}\n")
+                return
+            body.append(f"DONE ({outcome})\n")
+            return
+        body.append(f"{UNAVAILABLE_STATUS}\n")
+        return
+    status = live_status_label(entry)
+    body.append_text(agent_status_text(status))
+    body.append("\n")
+    for label, value in wait_detail_rows(entry):
+        body.append(f"  {label}: ", style="bold")
+        body.append(f"{value}\n")
 
 
 def _append_commit_expectation_field(body: Text, artifacts_dir: Path) -> None:

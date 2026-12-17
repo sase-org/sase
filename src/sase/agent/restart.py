@@ -18,6 +18,12 @@ from sase.agent import _restart_planning as _planning
 from sase.agent import _restart_preview as _preview
 from sase.agent import _restart_types as _types
 
+from sase.agent._restart_observe import (
+    DrainLaunchObservation,
+    RestartStepEvent,
+    RestartStepRecord,
+)
+
 AgentRestartError = _types.AgentRestartError
 AgentRestartOutcome = _types.AgentRestartOutcome
 AgentRestartPlan = _types.AgentRestartPlan
@@ -37,8 +43,11 @@ __all__ = [
     "AgentRestartOutcome",
     "AgentRestartPlan",
     "AgentRestartPreview",
+    "DrainLaunchObservation",
     "NameReuseSource",
     "ProgressFn",
+    "RestartStepEvent",
+    "RestartStepRecord",
     "deletion_note",
     "execute_agent_restart",
     "plan_agent_restart",

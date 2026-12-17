@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable, Mapping
 from functools import partial
+import time
 from typing import Any
 
 from sase.ops.cli import add_operation_io_flags, load_request
@@ -149,42 +150,56 @@ def handle_agent_operation(args: argparse.Namespace) -> int:
 
 
 def _run_drain(args: argparse.Namespace) -> OperationCommandResult:
+    from sase.agent._drain_observe import DrainProgressReporter
     from sase.agents.cli_drain import run_agents_drain
     from sase.ops.commands._agent_drain_notify import (
         send_usage_limit_drain_notification,
         settle_drain_trigger_agent,
     )
+    from sase.ops.commands._agent_drain_progress import drain_proc_phase_sink
 
     request = load_request(AGENT_DRAIN, args)
     trigger = dict(request.payload) if request.payload.get("notify") else None
     report_fn: Callable[[Any], None] | None = None
-    if trigger is not None:
-        settle_drain_trigger_agent(
-            trigger.get("trigger_agent"),
-            trigger_artifacts_dir=trigger.get("trigger_artifacts_dir"),
+    reporter = DrainProgressReporter(sink=drain_proc_phase_sink(), clock=time.monotonic)
+    summary: str | None = None
+    try:
+        if trigger is not None:
+            reporter.on_settling()
+            settle_drain_trigger_agent(
+                trigger.get("trigger_agent"),
+                trigger_artifacts_dir=trigger.get("trigger_artifacts_dir"),
+            )
+            report_fn = partial(send_usage_limit_drain_notification, trigger)
+        reporter.on_planning()
+        result = run_agents_drain(
+            args,
+            report_fn=report_fn,
+            reporter=reporter,
+            clock=time.monotonic,
         )
-        report_fn = partial(send_usage_limit_drain_notification, trigger)
-
-    result = run_agents_drain(args, report_fn=report_fn)
-    payload = result.payload
-    error = payload.get("error") if isinstance(payload, Mapping) else None
-    reason = error.get("reason") if isinstance(error, Mapping) else None
-    if (
-        request.payload.get("automatic") is True
-        and reason in _AUTOMATIC_DRAIN_NOOP_REASONS
-    ):
+        summary = result.message
+        payload = result.payload
+        error = payload.get("error") if isinstance(payload, Mapping) else None
+        reason = error.get("reason") if isinstance(error, Mapping) else None
+        if (
+            request.payload.get("automatic") is True
+            and reason in _AUTOMATIC_DRAIN_NOOP_REASONS
+        ):
+            return OperationCommandResult(
+                success=True,
+                message=result.message,
+                payload=payload,
+                exit_code=0,
+            )
         return OperationCommandResult(
-            success=True,
+            success=result.success,
             message=result.message,
-            payload=payload,
-            exit_code=0,
+            payload=result.payload,
+            exit_code=result.exit_code,
         )
-    return OperationCommandResult(
-        success=result.success,
-        message=result.message,
-        payload=result.payload,
-        exit_code=result.exit_code,
-    )
+    finally:
+        reporter.finish(summary)
 
 
 __all__ = ["add_agent_operation_parsers", "handle_agent_operation"]
