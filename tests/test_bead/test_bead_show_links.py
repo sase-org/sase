@@ -12,6 +12,7 @@ from sase.bead.cli_detail_resolution import IssueDetail
 from sase.bead.cli_detail_style import DetailStyle
 from sase.bead.cli_show_batch import enrich_with_artifact_link_neighborhood
 from sase.bead.model import BeadLink, Issue, IssueType, Status
+from sase.bead.return_codec import BEAD_RETURN_FACTS_SCHEMA_VERSION
 
 
 def _detail(issue: Issue, *, include_links: bool = True) -> IssueDetail:
@@ -66,6 +67,9 @@ def test_bead_show_json_includes_stable_links_array() -> None:
     ]
     envelope = json.loads(render_issue_detail_json(_detail(issue)))
     assert envelope["issue"]["links"][0]["target_ref"] == "bead:sase-ct"
+    assert (
+        envelope["bead_return_facts_schema_version"] == BEAD_RETURN_FACTS_SCHEMA_VERSION
+    )
 
 
 def test_bead_show_text_includes_links_section() -> None:

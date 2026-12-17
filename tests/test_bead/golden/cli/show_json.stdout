@@ -1,4 +1,5 @@
 {
+  "bead_return_facts_schema_version": 1,
   "issue": {
     "id": "beads-1",
     "title": "Alpha Epic",

@@ -81,6 +81,38 @@ def _entry_points_fn(entries: list[_EntryPoint]) -> Any:
     return load
 
 
+def install_stamped_task_registry(monkeypatch: Any) -> Any:
+    """Install the registry shared by task-close and completion tests."""
+
+    from sase.task_types import hookimpl
+    from sase.task_types.registry import (
+        TASK_TYPE_ENTRY_POINT_GROUP,
+        assemble_task_type_registry,
+    )
+
+    class _Plugin:
+        @hookimpl
+        def task_type_specs(self) -> tuple[dict[str, Any], ...]:
+            return stamped_task_specs()
+
+    monkeypatch.setattr(
+        "sase.task_types._project_config.load_config_layers", lambda: []
+    )
+    registry = assemble_task_type_registry(
+        entry_points_fn=_entry_points_fn(
+            [_EntryPoint("stamped", TASK_TYPE_ENTRY_POINT_GROUP, _Plugin())]
+        )
+    )
+    monkeypatch.setattr(
+        "sase.task_types.fields.get_task_type_registry", lambda: registry
+    )
+    monkeypatch.setattr(
+        "sase.task_types.registry.get_task_type_registry", lambda: registry
+    )
+    monkeypatch.setattr("sase.task_types.get_task_type_registry", lambda: registry)
+    return registry
+
+
 __all__ = [
     "LAX_SLUG",
     "PLAIN_SLUG",
@@ -89,5 +121,6 @@ __all__ = [
     "_Dist",
     "_EntryPoint",
     "_entry_points_fn",
+    "install_stamped_task_registry",
     "stamped_task_specs",
 ]

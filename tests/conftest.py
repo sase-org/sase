@@ -4,6 +4,7 @@ from collections.abc import Iterator
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sase.plugins import entry_point_snapshot as _entry_point_snapshot
@@ -245,6 +246,25 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
     _restore_hypothesis_local_constant_prescan()
     finish_tmp_leak_guard(session)
     finish_checkout_leak_guard(session)
+
+
+@pytest.fixture
+def stamped_task_registry(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+    """Install stamped and unstamped task types for return policy tests."""
+
+    from tests.test_bead._task_close_fixture import install_stamped_task_registry
+    from sase.task_types.registry import reset_task_type_registry_cache
+
+    cli_dir = Path(sys.executable).parent
+    monkeypatch.setenv(
+        "PATH",
+        os.pathsep.join((str(cli_dir), os.environ.get("PATH", ""))),
+    )
+    registry = install_stamped_task_registry(monkeypatch)
+    try:
+        yield registry
+    finally:
+        reset_task_type_registry_cache()
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:

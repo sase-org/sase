@@ -15,7 +15,10 @@ from sase.bead.model import Dependency, Issue
 from sase.bead.note_codec import notes_to_dicts
 from sase.bead.plus_one_presentation import evidence_recorded_after_current_close
 from sase.bead.reopen_presentation import evidence_reopened_bead
-from sase.bead.return_codec import return_to_wire_dict
+from sase.bead.return_codec import (
+    BEAD_RETURN_FACTS_SCHEMA_VERSION,
+    return_to_wire_dict,
+)
 from sase.bead.snooze_presentation import snooze_plus_ones_remaining
 from sase.core import time as core_time
 
@@ -71,6 +74,9 @@ def issue_detail_wire_dict(
         detail, plan_roots=_roots, design_cwd=_cwd
     )  # type: ignore[arg-type]
     envelope: dict[str, object] = {
+        # Lets host close checks distinguish a supported sparse legacy issue
+        # from JSON produced by an older CLI that drops the return fields.
+        "bead_return_facts_schema_version": BEAD_RETURN_FACTS_SCHEMA_VERSION,
         "issue": issue_payload,
         "decisions": decisions_wire,
         "ancestors": [

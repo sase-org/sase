@@ -17,6 +17,7 @@ from sase.finalizers.declaration import (
     FinalizerDeclarationError,
     publish_final_context,
 )
+from sase.finalizers._prepare_intents import COMPLETION_INTENTS_DIRNAME
 from sase.finalizers.plan import resolve_and_persist_finalizer_plan
 from sase.finalizers.prepare import (
     load_prepared_completion,
@@ -35,6 +36,10 @@ from .finalizer_declaration_channel_test_helpers import (
     stub_run_silent_check_catalog,
     stub_tool_catalog,
     valid_manifest,
+)
+from .test_finalizer_bead_return_helpers import (
+    create_stamped_task,
+    record_task_return,
 )
 
 
@@ -111,6 +116,120 @@ def test_prepare_seals_an_intent_without_submitting(
     assert prepared.intent_ref
     assert prepared.preview["success_action"] == "complete"
     assert not (tmp_path / FINAL_SUBMISSION_FILENAME).exists()
+
+
+def _close_prepare_wrapper(publication: Any, *, flat: bool) -> dict[str, Any]:
+    manifest = valid_manifest(publication)
+    manifest["payloads"][0]["payload"]["repositories"][0]["bead_action"] = "close"
+    wrapper: dict[str, Any] = {
+        "success_message": "Required checks passed.",
+        "verification": {"command": ["just", "check"]},
+    }
+    if flat:
+        wrapper.update(manifest)
+    else:
+        wrapper["declaration"] = manifest
+    return wrapper
+
+
+@pytest.mark.parametrize("flat", [False, True], ids=["nested", "flat"])
+def test_prepare_refuses_stamped_task_before_seal_then_retries(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stamped_task_registry,
+    flat: bool,
+) -> None:
+    issue_id = create_stamped_task(tmp_path)
+    prepare_dirty_declaration(monkeypatch, tmp_path)
+    monkeypatch.setenv("SASE_BEAD_ID", issue_id)
+    publication = publish_final_context()
+    repo_id = publication.context.obligations[0].obligation_id
+    monkeypatch.setattr(
+        "sase.finalizers.prepare.observe_completion_repositories",
+        lambda _root: [_observation(repo_id)],
+    )
+
+    import sase.finalizers._prepare_completion as prepare_module
+
+    sealed: list[dict[str, Any]] = []
+    original = prepare_module.seal_conditional_completion
+
+    def spy(request: Any) -> Any:
+        sealed.append(dict(request))
+        return original(request)
+
+    monkeypatch.setattr(prepare_module, "seal_conditional_completion", spy)
+    wrapper = _close_prepare_wrapper(publication, flat=flat)
+
+    with pytest.raises(FinalizerDeclarationError) as exc_info:
+        prepare_conditional_completion(wrapper)
+
+    assert exc_info.value.code == "commit_bead_action_invalid"
+    assert "close_requires_return" in str(exc_info.value)
+    assert f"sase bead return {issue_id}" in str(exc_info.value)
+    assert sealed == []
+    assert not (tmp_path / COMPLETION_INTENTS_DIRNAME).exists()
+
+    # Retry with a reason-only return. The assigned context and wrapper remain
+    # the same; prepare re-reads the live bead before sealing.
+    record_task_return(tmp_path, issue_id, no_evidence=True)
+    prepared = prepare_conditional_completion(wrapper)
+    assert prepared.intent["status"] == "prepared"
+    assert len(sealed) == 1
+    assert not (tmp_path / FINAL_SUBMISSION_FILENAME).exists()
+
+
+def test_prepare_rejects_spoofed_return_facts_before_seal(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prepare_dirty_declaration(monkeypatch, tmp_path)
+    monkeypatch.setenv("SASE_BEAD_ID", "sase-zq.1")
+    publication = publish_final_context()
+    wrapper = _close_prepare_wrapper(publication, flat=False)
+    wrapper["declaration"]["payloads"][0]["payload"]["repositories"][0][
+        "return_required"
+    ] = False
+    wrapper["declaration"]["payloads"][0]["payload"]["repositories"][0][
+        "return_present"
+    ] = True
+
+    with pytest.raises(FinalizerDeclarationError) as exc_info:
+        prepare_conditional_completion(wrapper)
+
+    assert exc_info.value.code == "commit_bead_action_invalid"
+    assert "host facts" in str(exc_info.value)
+    assert not (tmp_path / COMPLETION_INTENTS_DIRNAME).exists()
+
+
+def test_prepare_keep_does_not_read_live_bead_facts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prepare_dirty_declaration(monkeypatch, tmp_path)
+    monkeypatch.setenv("SASE_BEAD_ID", "sase-zq.1")
+    publication = publish_final_context()
+    wrapper = _close_prepare_wrapper(publication, flat=False)
+    wrapper["declaration"]["payloads"][0]["payload"]["repositories"][0][
+        "bead_action"
+    ] = "keep"
+
+    def fail_reader(_bead_id: str, _cwd: str) -> Any:
+        raise AssertionError("keep must not read bead close facts")
+
+    monkeypatch.setattr(
+        "sase.finalizers.declaration_manifest_commit._assigned_bead_close_facts",
+        fail_reader,
+    )
+    repo_id = publication.context.obligations[0].obligation_id
+    monkeypatch.setattr(
+        "sase.finalizers.prepare.observe_completion_repositories",
+        lambda _root: [_observation(repo_id)],
+    )
+
+    prepared = prepare_conditional_completion(wrapper)
+
+    assert prepared.intent["status"] == "prepared"
 
 
 def test_prepared_completion_observes_absorbed_raw_commit_and_binds(

@@ -18,12 +18,18 @@ from sase.finalizers._prepare_intents import persist_prepared_completion
 from sase.finalizers._prepare_shared import PreparedCompletion, command_argv
 from sase.install_remedy import reinstall_remedy
 from sase.finalizers.declaration import (
+    FINAL_CONTEXT_HOST_FILENAME,
     FinalizerDeclarationError,
     load_finalizer_plan,
     publish_final_context,
     require_artifacts_dir,
 )
+from sase.finalizers.declaration_manifest import normalize_submission_envelope
 from sase.finalizers.declaration_manifest import reject_placeholder_commit_messages
+from sase.finalizers.declaration_manifest_commit import (
+    validate_commit_bead_decisions_for_prepare,
+)
+from sase.finalizers.declaration_store import read_host_repository_file
 from sase.finalizers.providers import BUILTIN_PROVIDER_REFS
 
 #: Manifest spelling for the sealed completion acceptance policy.
@@ -54,6 +60,14 @@ def prepare_conditional_completion(
     if context.context_digest:
         declaration.setdefault("context_digest", context.context_digest)
     declaration.setdefault("plan_digest", plan.plan_digest)
+    envelope = normalize_submission_envelope(declaration)
+    host_records = read_host_repository_file(root / FINAL_CONTEXT_HOST_FILENAME)
+    validate_commit_bead_decisions_for_prepare(
+        plan,
+        context,
+        envelope,
+        host_records=host_records,
+    )
     # Resolve through the public facade so monkeypatching
     # ``sase.finalizers.prepare.observe_completion_repositories`` keeps working.
     from sase.finalizers import prepare as prepare_facade

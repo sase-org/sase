@@ -10,6 +10,7 @@ import pytest
 
 from sase.finalizers.declaration import publish_final_context
 from sase.main.final_handler import _handle_submit
+from sase.workflows.commit.bead_hooks import BeadCloseFacts
 
 from .finalizer_declaration_channel_test_helpers import (
     prepare_dirty_declaration,
@@ -28,8 +29,8 @@ def _submit_and_read_out(
     if bead_action == "close":
         monkeypatch.setenv("SASE_BEAD_ID", "sase-zq.1")
         monkeypatch.setattr(
-            "sase.finalizers.declaration_manifest_commit._assigned_bead_status",
-            lambda bead_id, cwd: "in_progress",
+            "sase.finalizers.declaration_manifest_commit._assigned_bead_close_facts",
+            lambda bead_id, cwd: BeadCloseFacts("in_progress", False, False),
         )
     declaration = valid_manifest(publish_final_context())
     if bead_action is not None:

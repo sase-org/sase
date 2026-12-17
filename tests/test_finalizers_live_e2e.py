@@ -37,6 +37,7 @@ from sase.llm_provider.commit_finalizer_types import DirtyRepo
 from sase.llm_provider.types import InvokeResult, LLMInvocationError
 from sase.sdd.store import SDD_STORAGE_SIDECAR_REPOS, SddStore
 from sase.macro.directives import PromptDirectives, extract_prompt_directives
+from sase.workflows.commit.bead_hooks import BeadCloseFacts
 
 from .finalizers_live_e2e_test_helpers import (
     attach_bare_remote,
@@ -241,8 +242,8 @@ def test_live_assigned_bead_close_is_accepted_and_threaded_to_stitch_runner(
 
     monkeypatch.setattr("sase.finalizers.commit_execution.run_stitch_create", stitch)
     monkeypatch.setattr(
-        "sase.finalizers.declaration_manifest_commit._assigned_bead_status",
-        lambda _bead_id, _cwd: "in_progress",
+        "sase.finalizers.declaration_manifest_commit._assigned_bead_close_facts",
+        lambda _bead_id, _cwd: BeadCloseFacts("in_progress", False, False),
     )
 
     resolve_and_persist_finalizer_plan(PromptDirectives(), artifacts_dir=str(artifacts))

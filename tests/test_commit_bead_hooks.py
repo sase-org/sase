@@ -9,6 +9,7 @@ import pytest
 
 from sase.workflows.commit.bead_hooks import (
     BeadActionPolicyError,
+    bead_status_fact,
     close_assigned_bead_after_commit,
     handle_beads,
     validate_bead_action_before_commit,
@@ -40,12 +41,16 @@ _CLOSE_RESULT = subprocess.CompletedProcess(
 
 
 def _show_result(
-    status: str, issue_type: str = "task"
+    status: str,
+    issue_type: str = "task",
+    *,
+    facts_schema_version: int | None = 1,
 ) -> "subprocess.CompletedProcess[bytes]":
     """Return a fake ``sase bead show --format json`` result."""
-    detail = json.dumps(
-        {"issue": {"id": "B-123", "status": status, "issue_type": issue_type}}
-    ).encode()
+    payload = {"issue": {"id": "B-123", "status": status, "issue_type": issue_type}}
+    if facts_schema_version is not None:
+        payload["bead_return_facts_schema_version"] = facts_schema_version
+    detail = json.dumps(payload).encode()
     return subprocess.CompletedProcess(
         ["sase", "bead", "show", "B-123", "--format", "json"],
         0,
@@ -185,6 +190,35 @@ class TestBeadActionPreflight:
         message, level = print_status.call_args.args
         assert level == "info"
         assert "will be closed" in message
+
+    def test_close_refuses_a_cli_that_drops_return_fact_fields(
+        self, tmp_path: Path
+    ) -> None:
+        payload = {"message": "fix: bug", "bead_id": "B-123", "bead_action": "close"}
+        with (
+            patch(
+                "sase.workflows.commit.bead_hooks.subprocess.run",
+                return_value=_show_result("in_progress", facts_schema_version=None),
+            ),
+            patch(_BEAD_REPO_ROOT_TARGET, return_value=str(tmp_path)),
+            patch.dict("os.environ", {"SASE_ACTIVE_PROJECT_DIR": str(tmp_path)}),
+            patch("sase.workflows.commit.bead_hooks.print_status") as print_status,
+        ):
+            assert not validate_bead_action_before_commit(
+                payload,
+                str(tmp_path),
+                method="create_commit",
+            )
+
+        message, level = print_status.call_args.args
+        assert level == "error"
+        assert "unreadable_bead_status" in message
+        # Status-only callers remain compatible with the older JSON shape.
+        with patch(
+            "sase.workflows.commit.bead_hooks.subprocess.run",
+            return_value=_show_result("in_progress", facts_schema_version=None),
+        ):
+            assert bead_status_fact("B-123", str(tmp_path)) == "in_progress"
 
     @pytest.mark.parametrize("status", ["open", "ready", "claimed", "snoozed"])
     def test_close_preflight_rejects_non_in_progress_status(

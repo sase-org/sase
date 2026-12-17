@@ -37,6 +37,15 @@ class _RepositoryPolicyFacts:
     primary_identified: bool
 
 
+@dataclass(frozen=True)
+class BeadCloseFacts:
+    """Authoritative bead facts needed before accepting a done close."""
+
+    bead_status: str
+    return_required: bool
+    return_present: bool
+
+
 class BeadActionPolicyError(RuntimeError):
     """Raised when explicit bead-action policy refuses the workflow."""
 
@@ -202,24 +211,124 @@ def _bead_action_decision(
     if "bead_action" in payload:
         request["bead_action"] = bead_action
     if bead_action == "close":
-        request["bead_status"] = bead_status_fact(bead_id, cwd)
+        close_facts = bead_close_facts(bead_id, cwd)
+        request.update(
+            {
+                "bead_status": close_facts.bead_status,
+                "return_required": close_facts.return_required,
+                "return_present": close_facts.return_present,
+            }
+        )
     return decide_bead_action(request)
 
 
 def bead_status_fact(bead_id: str, cwd: str) -> str:
+    """Return just the assigned bead status for status-only callers."""
+
     if not bead_id:
         return "unchecked"
     issue = _resolve_bead_issue(bead_id, cwd)
     if issue is None:
         return "unreadable"
+    return _status_fact(issue, strict=False)
+
+
+def bead_close_facts(bead_id: str, cwd: str) -> BeadCloseFacts:
+    """Read status and return policy together from one authoritative issue read."""
+
+    if not bead_id:
+        return BeadCloseFacts("unchecked", False, False)
+    detail = _resolve_bead_detail(bead_id, cwd)
+    if detail is None:
+        return _unreadable_close_facts()
+    from sase.bead.return_codec import BEAD_RETURN_FACTS_SCHEMA_VERSION
+
+    schema_version = detail.get("bead_return_facts_schema_version")
+    if (
+        isinstance(schema_version, bool)
+        or not isinstance(schema_version, int)
+        or schema_version != BEAD_RETURN_FACTS_SCHEMA_VERSION
+    ):
+        return _unreadable_close_facts()
+    issue = detail.get("issue")
+    if not isinstance(issue, dict):
+        return _unreadable_close_facts()
+    return_required = issue.get("close_requires_return", False)
+    if not isinstance(return_required, bool):
+        return _unreadable_close_facts()
+    raw_return = issue.get("return")
+    if raw_return is not None and not _valid_return_fact(raw_return):
+        return _unreadable_close_facts()
+    return BeadCloseFacts(
+        _status_fact(issue),
+        return_required,
+        raw_return is not None,
+    )
+
+
+def _status_fact(issue: dict[str, object], *, strict: bool = True) -> str:
     status = _issue_text(issue, "status")
     if status == "in_progress":
         return "in_progress"
     if status == "closed":
         return "closed"
-    if status:
+    if status in {"open", "ready", "claimed", "snoozed"}:
+        return "other"
+    if status and not strict:
         return "other"
     return "unreadable"
+
+
+def _valid_return_fact(value: object) -> bool:
+    """Check that a stored return is a well-formed typed record."""
+
+    if not isinstance(value, dict):
+        return False
+    if not all(
+        isinstance(value.get(key), str)
+        for key in ("outcome", "summary", "verify", "recorded_by", "recorded_at")
+    ):
+        return False
+    evidence = value.get("evidence", [])
+    if not isinstance(evidence, list) or not all(
+        isinstance(item, str) for item in evidence
+    ):
+        return False
+    if evidence and (
+        not 1 <= len(evidence) <= 12
+        or any(
+            not item or len(item) > 200 or any(char.isspace() for char in item)
+            for item in evidence
+        )
+    ):
+        return False
+    no_evidence = value.get("no_evidence")
+    if no_evidence is not None and not isinstance(no_evidence, str):
+        return False
+    if no_evidence is not None and (not no_evidence.strip() or len(no_evidence) > 160):
+        return False
+    if len(value["summary"]) > 160 or len(value["verify"]) > 240:
+        return False
+    run = value.get("run")
+    if run is not None and not isinstance(run, str):
+        return False
+    schema_version = value.get("schema_version", 1)
+    if isinstance(schema_version, bool) or not isinstance(schema_version, int):
+        return False
+    from sase.bead.return_codec import return_from_dict
+
+    record = return_from_dict(value)
+    if record is None:
+        return False
+    try:
+        record.validate()
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def _unreadable_close_facts() -> BeadCloseFacts:
+    return BeadCloseFacts("unreadable", False, False)
 
 
 def _run_bead_command(
@@ -243,8 +352,8 @@ def _run_bead_command(
         return None
 
 
-def _resolve_bead_issue(bead_id: str, cwd: str) -> dict[str, object] | None:
-    """Return *bead_id*'s issue dict, or ``None`` when it cannot be determined."""
+def _resolve_bead_detail(bead_id: str, cwd: str) -> dict[str, object] | None:
+    """Return bead show JSON or ``None`` when the issue cannot be read."""
 
     from sase.bead.bead_views import SASE_BEAD_SKIP_VIEW_LOG
 
@@ -260,7 +369,16 @@ def _resolve_bead_issue(bead_id: str, cwd: str) -> dict[str, object] | None:
         detail = json.loads(_decoded_command_output(result.stdout))
     except ValueError:
         return None
-    issue = detail.get("issue") if isinstance(detail, dict) else None
+    if not isinstance(detail, dict):
+        return None
+    return {str(key): value for key, value in detail.items()}
+
+
+def _resolve_bead_issue(bead_id: str, cwd: str) -> dict[str, object] | None:
+    """Return *bead_id*'s issue dict, or ``None`` when it cannot be determined."""
+
+    detail = _resolve_bead_detail(bead_id, cwd)
+    issue = detail.get("issue") if detail is not None else None
     if not isinstance(issue, dict):
         return None
     return {str(key): value for key, value in issue.items()}

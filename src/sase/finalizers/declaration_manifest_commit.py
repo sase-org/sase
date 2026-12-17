@@ -140,6 +140,46 @@ def validate_provider_payloads(
                 ) from exc
 
 
+def validate_commit_bead_decisions_for_prepare(
+    plan: FinalizerPlanWire,
+    context: FinalizerContextWire,
+    envelope: Mapping[str, Any],
+    *,
+    host_records: Sequence[HostRepositoryRecord],
+) -> None:
+    """Validate only bead actions in builtin commit payloads before sealing."""
+
+    entries = {entry.instance_id: entry for entry in plan.entries}
+    payloads = envelope.get("payloads")
+    if not isinstance(payloads, list):
+        return
+    for item in payloads:
+        if not isinstance(item, Mapping):
+            continue
+        instance_id = item.get("instance_id")
+        entry = entries.get(instance_id) if isinstance(instance_id, str) else None
+        if entry is None or entry.provider_ref != "builtin@commit":
+            continue
+        payload = item.get("payload")
+        repositories = (
+            payload.get("repositories") if isinstance(payload, Mapping) else None
+        )
+        if not isinstance(repositories, list):
+            continue
+        for decision in repositories:
+            if not isinstance(decision, Mapping) or decision.get("action") != "commit":
+                continue
+            repo_id = decision.get("repo_id")
+            if not isinstance(repo_id, str) or not repo_id:
+                continue
+            _validate_commit_bead_decision(
+                context,
+                repo_id,
+                decision,
+                host_records=host_records,
+            )
+
+
 def _validate_commit_payload(
     context: FinalizerContextWire,
     payload: Any,
@@ -320,28 +360,32 @@ _BEAD_DECISION_KEYS = {
 }
 
 
-def _assigned_bead_status(bead_id: str, cwd: str) -> str:
-    from sase.workflows.commit.bead_hooks import bead_status_fact
+def _assigned_bead_close_facts(bead_id: str, cwd: str) -> Any:
+    from sase.workflows.commit.bead_hooks import bead_close_facts
 
-    return bead_status_fact(bead_id, cwd)
+    return bead_close_facts(bead_id, cwd)
 
 
-def _host_close_bead_status(
+def _host_close_bead_facts(
     bead_id: str,
     primary_repo_obligation_id: str | None,
     host_records: Sequence[HostRepositoryRecord],
-) -> str:
+) -> Any:
     path: str | None = None
     for record in host_records:
         if record.obligation_id == primary_repo_obligation_id:
             path = record.path
             break
     if not path:
-        return "unreadable"
+        from sase.workflows.commit.bead_hooks import BeadCloseFacts
+
+        return BeadCloseFacts("unreadable", False, False)
     try:
-        return _assigned_bead_status(bead_id, path)
+        return _assigned_bead_close_facts(bead_id, path)
     except Exception:
-        return "unreadable"
+        from sase.workflows.commit.bead_hooks import BeadCloseFacts
+
+        return BeadCloseFacts("unreadable", False, False)
 
 
 def _is_placeholder_commit_message(message: str) -> bool:
@@ -427,6 +471,29 @@ def _validate_commit_decision(
             f"commit decision for {repo_id} has a non-conventional message",
             code="commit_message_invalid",
         )
+    _validate_commit_bead_decision(
+        context,
+        repo_id,
+        decision,
+        host_records=host_records,
+    )
+
+
+def _validate_commit_bead_decision(
+    context: FinalizerContextWire,
+    repo_id: str,
+    decision: Mapping[str, Any],
+    *,
+    host_records: Sequence[HostRepositoryRecord],
+) -> None:
+    """Validate the bead-specific part of a commit decision with live facts."""
+
+    if {"return_required", "return_present"} & set(decision):
+        raise FinalizerDeclarationError(
+            "return_required and return_present are host facts and cannot be "
+            "supplied in a commit decision",
+            code="commit_bead_action_invalid",
+        )
     assigned = _context_assigned_bead(context)
     has_bead_fields = any(
         key in decision for key in _BEAD_DECISION_KEYS if key != "repo_id"
@@ -449,10 +516,17 @@ def _validate_commit_decision(
         and decision.get("bead_action") == "close"
         and repo_id == assigned.primary_repo_obligation_id
     ):
-        bead_decision["bead_status"] = _host_close_bead_status(
+        close_facts = _host_close_bead_facts(
             assigned.bead_id,
             assigned.primary_repo_obligation_id,
             host_records,
+        )
+        bead_decision.update(
+            {
+                "bead_status": close_facts.bead_status,
+                "return_required": close_facts.return_required,
+                "return_present": close_facts.return_present,
+            }
         )
     try:
         validate_finalizer_bead_decision(context, bead_decision)

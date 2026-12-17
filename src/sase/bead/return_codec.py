@@ -16,6 +16,8 @@ from sase.bead.model import (
     ReturnOutcome,
 )
 
+BEAD_RETURN_FACTS_SCHEMA_VERSION = 1
+
 
 def return_from_dict(value: object) -> BeadReturn | None:
     """Decode a return record, tolerating absence and unusable payloads.
