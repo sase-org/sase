@@ -39,6 +39,7 @@ def fresh_context(
     pypi_files: list[dict[str, Any]] | None = None,
     release_runs: list[dict[str, Any]] | None = None,
     merged_head_sha: str | None = SHA,
+    tag_sha: str = SHA,
     extra_assets: list[dict[str, Any]] | None = None,
     asset_payloads: dict[int, Any] | None = None,
     release_exists: bool = True,
@@ -50,7 +51,7 @@ def fresh_context(
     """
     github = FakeGithub(dict(asset_payloads or {}))
     reader = ReleaseFactsReader(github=github)
-    tags = [{"name": TAG, "peeled_sha": SHA, "has_manifest": False}]
+    tags = [{"name": TAG, "peeled_sha": tag_sha, "has_manifest": False}]
     if release_exists:
         wire_assets = [
             {

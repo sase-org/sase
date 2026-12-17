@@ -1195,13 +1195,22 @@ class ReleaseFactsReader:
                 continue
             number = _integer(row.get("number"), "release PR number", minimum=1)
             head = _mapping(row.get("head"), f"release PR {number}.head")
-            head_sha = _required_str(head, "sha", f"release PR {number}.head").lower()
-            if not _SHA_RE.fullmatch(head_sha):
+            branch_head_sha = _required_str(
+                head, "sha", f"release PR {number}.head"
+            ).lower()
+            if not _SHA_RE.fullmatch(branch_head_sha):
                 raise ReleaseFactsError(f"release PR {number} head SHA is invalid")
+            merge_commit_sha = _required_str(
+                row, "merge_commit_sha", f"release PR {number}"
+            ).lower()
+            if not _SHA_RE.fullmatch(merge_commit_sha):
+                raise ReleaseFactsError(
+                    f"release PR {number} merge commit SHA is invalid"
+                )
             merge_history.append(
                 {
                     "pr_number": number,
-                    "head_sha": head_sha,
+                    "head_sha": merge_commit_sha,
                     "merged_at": _iso(
                         _utc(merged_at, f"release PR {number}.merged_at")
                     ),
@@ -1214,13 +1223,26 @@ class ReleaseFactsReader:
             return None, merge_history
         number = _integer(selected.get("number"), "release PR number", minimum=1)
         head = _mapping(selected.get("head"), f"release PR {number}.head")
-        head_sha = _required_str(head, "sha", f"release PR {number}.head").lower()
-        if not _SHA_RE.fullmatch(head_sha):
+        branch_head_sha = _required_str(
+            head, "sha", f"release PR {number}.head"
+        ).lower()
+        if not _SHA_RE.fullmatch(branch_head_sha):
             raise ReleaseFactsError(f"release PR {number} head SHA is invalid")
-        source_pin = self._source_pin(head_sha)
-        exact_pin = self._core_pin(head_sha)
+        merged_at = selected.get("merged_at")
+        if merged_at is not None:
+            merge_commit_sha = _required_str(
+                selected, "merge_commit_sha", f"release PR {number}"
+            ).lower()
+            if not _SHA_RE.fullmatch(merge_commit_sha):
+                raise ReleaseFactsError(
+                    f"release PR {number} merge commit SHA is invalid"
+                )
+        else:
+            merge_commit_sha = None
+        source_pin = self._source_pin(branch_head_sha)
+        exact_pin = self._core_pin(branch_head_sha)
         stale_compare = _mapping(
-            self._api(f"compare/{head_sha}...{master['sha']}"),
+            self._api(f"compare/{branch_head_sha}...{master['sha']}"),
             f"release PR {number} versus master",
         )
         compare_status = _required_str(
@@ -1244,9 +1266,8 @@ class ReleaseFactsReader:
                 _required_str(label, "name", f"release PR {number}.labels[{index}]")
             )
         expected = master["expected_required_checks"]
-        checks = self._checks_for_head(head_sha, expected)
+        checks = self._checks_for_head(branch_head_sha, expected)
         core_smoke = _select_core_smoke(checks)
-        merged_at = selected.get("merged_at")
         if merged_at is not None:
             merged_at = _iso(_utc(merged_at, f"release PR {number}.merged_at"))
         url = _required_str(selected, "html_url", f"release PR {number}")
@@ -1254,7 +1275,7 @@ class ReleaseFactsReader:
         return (
             {
                 "number": number,
-                "head_sha": head_sha,
+                "head_sha": merge_commit_sha or branch_head_sha,
                 "source_pin": source_pin,
                 "exact_public_core_pin": exact_pin,
                 "labels": sorted(set(labels)),

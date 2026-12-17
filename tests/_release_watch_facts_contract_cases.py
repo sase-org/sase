@@ -422,6 +422,7 @@ PR_HEAD = "a" * 40
 PR_MASTER = "b" * 40
 PR_SOURCE_PIN = "c" * 40
 PR_OTHER_SOURCE_PIN = "d" * 40
+PR_MERGE_COMMIT = "e" * 40
 PR_REQUIRED_CHECKS = (
     "Conventional PR title",
     "prepare",
@@ -455,6 +456,8 @@ class FakePrGithub:
         pr_source: str = PR_SOURCE_PIN,
         master_source: str = PR_SOURCE_PIN,
         compare: str = "behind",
+        merged_at: str | None = None,
+        merge_commit_sha: str | None = None,
     ) -> None:
         self.files = {
             ("sase-core-revision.txt", PR_HEAD): pr_source + "\n",
@@ -463,6 +466,8 @@ class FakePrGithub:
             ("pyproject.toml", PR_MASTER): _pr_pyproject(master_exact),
         }
         self.compare = compare
+        self.merged_at = merged_at
+        self.merge_commit_sha = merge_commit_sha
 
     def json(self, endpoint: str, *, params: dict[str, object] | None = None) -> object:
         prefix = "repos/sase-org/sase/contents/"
@@ -481,12 +486,13 @@ class FakePrGithub:
             return [
                 {
                     "number": 322,
-                    "state": "open",
+                    "state": "closed" if self.merged_at else "open",
                     "title": "chore(master): release 0.19.0",
                     "head": {"sha": PR_HEAD, "ref": "release-please--branches--master"},
                     "labels": [{"name": "autorelease: pending"}],
                     "html_url": "https://github.com/sase-org/sase/pull/322",
-                    "merged_at": None,
+                    "merged_at": self.merged_at,
+                    "merge_commit_sha": self.merge_commit_sha,
                 }
             ]
         if path == f"repos/sase-org/sase/commits/{PR_HEAD}/check-runs":
@@ -523,6 +529,8 @@ def _pr_context(
     pr_source: str = PR_SOURCE_PIN,
     master_source: str = PR_SOURCE_PIN,
     compare: str = "behind",
+    merged_at: str | None = None,
+    merge_commit_sha: str | None = None,
 ) -> dict[str, Any]:
     github = FakePrGithub(
         pr_exact=pr_exact,
@@ -530,6 +538,8 @@ def _pr_context(
         pr_source=pr_source,
         master_source=master_source,
         compare=compare,
+        merged_at=merged_at,
+        merge_commit_sha=merge_commit_sha,
     )
     reader = ReleaseFactsReader(github=github)
     pr, _ = reader._release_pr_context(_pr_master())
@@ -553,6 +563,27 @@ def test_release_pr_pin_changed_when_source_pins_differ() -> None:
     )
     assert pr["pin_changed"] is True
     assert pr["stale_head"] is False
+
+
+def test_merged_release_pr_uses_merge_commit_sha_for_train_identity() -> None:
+    pr = _pr_context(
+        pr_exact="0.44.2",
+        master_exact="0.44.2",
+        merged_at="2026-11-11T08:30:00Z",
+        merge_commit_sha=PR_MERGE_COMMIT,
+    )
+
+    assert pr["head_sha"] == PR_MERGE_COMMIT
+    assert pr["merged"] is True
+    assert pr["merge_history"] == [
+        {
+            "pr_number": 322,
+            "head_sha": PR_MERGE_COMMIT,
+            "merged_at": "2026-11-11T08:30:00Z",
+            "candidate_id": None,
+            "abandoned_after": False,
+        }
+    ]
 
 
 @pytest.mark.parametrize("status", ["ahead", "diverged"])

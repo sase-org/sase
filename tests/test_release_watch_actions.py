@@ -129,9 +129,14 @@ class MemoryGithub:
         }
         self.next_id = 2
 
+    def pages(self, endpoint: str, **_: Any) -> list[Any]:
+        assert endpoint == f"repos/{REPO}/releases"
+        unrelated = copy.deepcopy(self.release)
+        unrelated["tag_name"] = "v0.50.9"
+        return [unrelated, copy.deepcopy(self.release)]
+
     def json(self, endpoint: str, **_: Any) -> Any:
-        assert endpoint == f"repos/{REPO}/releases/tags/{TAG}"
-        return copy.deepcopy(self.release)
+        raise AssertionError(f"draft lookup must list releases, got {endpoint}")
 
     def asset_json(self, asset_id: int, *, source: str) -> Any:
         del source

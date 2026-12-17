@@ -25,6 +25,7 @@ from _release_watch_facts import ReleaseFactsReader  # noqa: E402
 
 
 SEALED_SHA = "c" * 40
+MERGED_SHA = "d" * 40
 
 
 def _release_run(
@@ -216,7 +217,7 @@ def test_walk_drives_one_train_from_releasable_to_released() -> None:
         pytest.skip("installed sase_core_rs predates release_steward_decide")
     import _release_watch_decide as decide_tool  # noqa: E402
 
-    tag_fact = {"name": TAG, "peeled_sha": SHA, "has_manifest": False}
+    tag_fact = {"name": TAG, "peeled_sha": MERGED_SHA, "has_manifest": False}
     draft_release = {
         "tag": TAG,
         "draft": True,
@@ -232,19 +233,25 @@ def test_walk_drives_one_train_from_releasable_to_released() -> None:
     assert action["action"]["kind"] == "merge_release_pr"
 
     # Tick 2: the merged PR has no tag yet, so publish.yml mints one.
-    request = _walk_request(trains=[], candidate=None, release_pr="merged")
+    request = _walk_request(
+        trains=[], candidate=None, release_pr="merged", merged_head=MERGED_SHA
+    )
     result = decide_tool.decide(request)
     action = result["train_action"]
     assert action["disposition"] == "proposed"
     assert action["action"]["kind"] == "dispatch_publish_metadata"
 
     # Tick 3: the fresh tag with its draft dispatches one initial release.
-    trains, candidate = fresh_context()
+    trains, candidate = fresh_context(
+        merged_head_sha=MERGED_SHA,
+        tag_sha=MERGED_SHA,
+    )
     assert candidate is None
     request = _walk_request(
         trains=trains,
         candidate=candidate,
         release_pr="merged",
+        merged_head=MERGED_SHA,
         tags=[tag_fact],
         releases=[draft_release],
     )
@@ -259,8 +266,11 @@ def test_walk_drives_one_train_from_releasable_to_released() -> None:
     request = _walk_request(
         trains=trains,
         candidate=candidate,
-        release_runs=[_release_run(status="in_progress", conclusion=None)],
+        release_runs=[
+            _release_run(status="in_progress", conclusion=None, sha=MERGED_SHA)
+        ],
         release_pr="merged",
+        merged_head=MERGED_SHA,
         tags=[tag_fact],
         releases=[draft_release],
     )

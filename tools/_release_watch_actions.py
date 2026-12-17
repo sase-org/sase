@@ -551,16 +551,24 @@ class ReleaseWatchActionExecutor:
 
     def _release_for_tag(self, tag: str) -> dict[str, Any]:
         try:
-            payload = self.github.json(f"repos/{self.repo}/releases/tags/{tag}")
+            payloads = self.github.pages(f"repos/{self.repo}/releases")
         except Exception as exc:
             raise ActionExecutionError(
                 "abandonment_release", f"cannot re-read draft release {tag}: {exc}"
             ) from exc
-        if not isinstance(payload, dict) or payload.get("tag_name") != tag:
+        if not isinstance(payloads, list) or any(
+            not isinstance(payload, dict) for payload in payloads
+        ):
+            raise ActionExecutionError(
+                "abandonment_release", "release listing returned malformed records"
+            )
+        matches = [payload for payload in payloads if payload.get("tag_name") == tag]
+        if len(matches) != 1:
             raise ActionExecutionError(
                 "abandonment_release",
-                f"release lookup for {tag} returned a mismatched record",
+                f"release listing returned {len(matches)} records for tag {tag}",
             )
+        payload = matches[0]
         if not isinstance(payload.get("draft"), bool):
             raise ActionExecutionError(
                 "abandonment_release", f"release {tag} has no valid draft flag"

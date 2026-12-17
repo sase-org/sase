@@ -328,7 +328,11 @@ jobs:
             echo "::error::${TAG} already has a sealed generation; pass rebuild: true for a new one"
             exit 1
           fi
-          gh release upload "${TAG}" candidate/* --clobber
+          gh release upload "${TAG}" \
+            candidate/dist/* \
+            candidate/candidate-manifest.json \
+            candidate/core-files.json \
+            --clobber
 
   exercise-legs:
     needs:
@@ -488,6 +492,8 @@ jobs:
     if: ${{ always() && (inputs.mode == 'release' || inputs.mode == 'rehearse') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
     outputs:
       verdict: ${{ steps.merge.outputs.verdict }}
     steps:
@@ -887,9 +893,10 @@ jobs:
     needs:
       - identity
       - build
+      - stash
       - qualify
       - exercise
-    if: ${{ always() && (inputs.mode == 'release' || inputs.mode == 'resume' || inputs.mode == 'rehearse') }}
+    if: ${{ always() && (inputs.mode == 'release' || inputs.mode == 'resume' || inputs.mode == 'rehearse') && (inputs.mode != 'release' || needs.stash.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
@@ -1168,6 +1175,8 @@ jobs:
     if: ${{ inputs.mode == 'release' || inputs.mode == 'resume' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:

@@ -98,12 +98,18 @@ def test_release_job_graph_and_mode_gates() -> None:
     # completed jobs and the publish gate joins both verdicts later.
     assert "exercise" not in jobs["qualify"]["needs"]
     assert "exercise-legs" not in jobs["qualify"]["needs"]
-    train_gate = (
-        "${{ always() && (inputs.mode == 'release' "
-        "|| inputs.mode == 'resume' || inputs.mode == 'rehearse') }}"
+    assert jobs["publish"]["needs"] == [
+        "identity",
+        "build",
+        "stash",
+        "qualify",
+        "exercise",
+    ]
+    assert jobs["publish"]["if"] == (
+        "${{ always() && (inputs.mode == 'release' || inputs.mode == 'resume' "
+        "|| inputs.mode == 'rehearse') && (inputs.mode != 'release' "
+        "|| needs.stash.result == 'success') }}"
     )
-    assert jobs["publish"]["needs"] == ["identity", "build", "qualify", "exercise"]
-    assert jobs["publish"]["if"] == train_gate
     assert jobs["confirm-install"]["needs"] == ["identity", "publish"]
     assert jobs["confirm-install"]["if"] == (
         "${{ inputs.mode == 'release' || inputs.mode == 'resume' }}"
@@ -181,7 +187,10 @@ def test_release_stash_refuses_without_draft_or_rebuild() -> None:
     assert "is missing or is not a draft" in run_text
     assert "already has a sealed generation" in run_text
     assert "rebuild: true" in run_text
-    assert "gh release upload" in run_text
+    assert "candidate/dist/*" in run_text
+    assert "candidate/candidate-manifest.json" in run_text
+    assert "candidate/core-files.json" in run_text
+    assert "candidate/* --clobber" not in run_text
 
 
 def test_release_publish_runs_the_promotion_predicate() -> None:
@@ -206,6 +215,7 @@ def test_release_exercise_matrix_covers_os_and_artifact() -> None:
         "artifact": ["wheel", "sdist"],
     }
     assert legs["env"] == {"UV_NO_CACHE": "1"}
+    assert workflow["jobs"]["exercise"]["permissions"] == {"contents": "write"}
 
 
 def test_release_exercise_refuses_probes_outside_rehearse() -> None:
@@ -512,6 +522,7 @@ def test_release_confirm_matrix_proves_the_exact_install() -> None:
     workflow = _load_release_workflow()
     jobs = workflow["jobs"]
     legs = jobs["confirm-install"]
+    assert legs["permissions"] == {"contents": "write"}
 
     assert legs["runs-on"] == "${{ matrix.os }}"
     assert legs["strategy"]["fail-fast"] is False
