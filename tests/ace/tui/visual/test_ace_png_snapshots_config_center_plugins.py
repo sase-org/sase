@@ -63,6 +63,74 @@ async def test_config_center_plugins_tab_png_snapshot(
         )
 
 
+async def test_config_center_updates_tab_overflow_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The sample editable builds fit while Spotify keeps its command and detail."""
+    patch_startup_loaders(monkeypatch)
+    _patch_macro_sources(monkeypatch)
+    _patch_config_view(monkeypatch, _build_view(_config_schema(), _config_layers()))
+    spotify_version = "0.1.1+untagged.g2221a35d9"
+    bob_installed = "0.1.0+untagged.g625f4402b"
+    bob_latest = "0.1.0+untagged.g9c7c999cf"
+    spotify = _entry(
+        "spotify",
+        owner="sase-org",
+        installed=InstalledInfo(
+            installed=True, version=spotify_version, commands=("spotify",)
+        ),
+        latest=LatestInfo(
+            checked=True,
+            source="editable",
+            current_version=spotify_version,
+            version=spotify_version,
+            state="current",
+        ),
+    )
+    bob = _entry(
+        "bob",
+        owner="bobs-org",
+        installed=InstalledInfo(
+            installed=True, version=bob_installed, commands=("bob",)
+        ),
+        latest=LatestInfo(
+            checked=True,
+            source="editable",
+            current_version=bob_installed,
+            version=bob_latest,
+            update_available=True,
+            state="update_available",
+        ),
+    )
+    _patch_plugins_catalog(
+        monkeypatch,
+        catalog=PluginCatalog(
+            fetched_at=_PLUGINS_NOW,
+            entries=(spotify, bob),
+            from_cache=True,
+            stale=False,
+        ),
+        agent_cli_statuses=(),
+    )
+
+    async with AcePage(query='"visual"', patches=patches()) as page:
+        await wait_for_startup(page)
+        await page.press(page.artifacts_digit("patches"))
+        await page.expect_state("artifacts_subtab", "patches")
+        _, pane = await _open_plugins_modal(page)
+        _highlight_row(pane, "plugin:spotify")
+        pane._render_detail_now(force=True)
+        await page.wait_for(lambda _state: pane._detail_key == "plugin:spotify")
+        await _wait_for_plugins_detail(page, pane)
+
+        ace_png_visual.assert_page_png(
+            page,
+            "config_center_updates_tab_overflow_120x40",
+            title="ACE SASE Admin Center — Updates tab (single-line inventory)",
+        )
+
+
 async def test_config_center_updates_core_update_available_png_snapshot(
     ace_png_visual: AcePngSnapshotFixture,
     monkeypatch: pytest.MonkeyPatch,

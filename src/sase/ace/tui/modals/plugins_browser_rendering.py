@@ -21,9 +21,7 @@ from sase.agent_clis.models import AgentCliStatus
 from sase.plugins.catalog import PluginCatalog, PluginCatalogEntry
 from sase.plugins.render import build_community_warning_panel, build_detail_panel
 from sase.plugins.render_common import (
-    _AVAILABLE_GLYPH,
     _COMMUNITY_STYLE,
-    _INSTALLED_GLYPH,
     _UPDATE_GLYPH,
     build_incoming_commits_renderable,
 )
@@ -36,7 +34,6 @@ from sase.ace.tui.widgets.update_accents import (
     UPDATES_ACCENT,
 )
 
-from .pane_entry_jump import apply_jump_hint_prefix
 from .plugins_browser_constants import (
     _DETAIL_PLACEHOLDER,
     _HEADER_PREFIX,
@@ -47,6 +44,11 @@ from .plugins_browser_rows import (
     dev_state_label,
     group_rows,
     select_rows,
+)
+from .plugins_browser_row_layout import (
+    PluginsBrowserRowLayout,
+    PluginsBrowserRowVisual,
+    build_row_layout,
 )
 
 #: Mark-advance groups: the two plugin sections share one cursor group so
@@ -79,6 +81,23 @@ _GROUP_HEADER_IDS = {
     "plugins": "__header__group-plugins",
     "agent-clis": "__header__agent-clis",
 }
+
+
+def _prompt_signature(prompt: object) -> tuple[object, ...]:
+    signature = getattr(prompt, "signature", None)
+    if signature is not None:
+        return ("visual", signature)
+    plain = getattr(prompt, "plain", None)
+    if plain is None:
+        plain = str(prompt)
+    spans = getattr(prompt, "spans", ())
+    style = getattr(prompt, "style", "")
+    return (
+        "rich",
+        plain,
+        str(style),
+        tuple((span.start, span.end, str(span.style)) for span in spans),
+    )
 
 
 class PluginsBrowserRenderingMixin:
@@ -245,14 +264,9 @@ class PluginsBrowserRenderingMixin:
 
         def append_chrome(option_id: str, prompt: str | Text) -> None:
             existing = by_id.get(option_id)
-            prompt_plain = prompt.plain if isinstance(prompt, Text) else prompt
-            current_plain = ""
-            if existing is not None:
-                current = existing.prompt
-                current_plain = (
-                    current.plain if hasattr(current, "plain") else str(current)
-                )
-            if existing is None or current_plain != prompt_plain:
+            if existing is None or _prompt_signature(
+                existing.prompt
+            ) != _prompt_signature(prompt):
                 existing = Option(prompt, id=option_id, disabled=True)
             options.append(existing)
 
@@ -262,14 +276,10 @@ class PluginsBrowserRenderingMixin:
                 option_id = f"{_ROW_PREFIX}{row.key}"
                 existing = by_id.get(option_id)
                 prompt = self._row_label(row_index, row)
-                prompt_plain = prompt.plain if hasattr(prompt, "plain") else str(prompt)
-                current_plain = ""
-                if existing is not None:
-                    current = existing.prompt
-                    current_plain = (
-                        current.plain if hasattr(current, "plain") else str(current)
-                    )
-                if existing is None or current_plain != prompt_plain:
+                if (
+                    existing is None
+                    or getattr(existing.prompt, "signature", None) != prompt.signature
+                ):
                     existing = Option(prompt, id=option_id)
                 options.append(existing)
                 row_index += 1
@@ -339,17 +349,41 @@ class PluginsBrowserRenderingMixin:
             text.append("check failed", style=UPDATE_CAUTION_ACCENT)
         return text
 
-    def _row_label(self, row_index: int, row: UpdateRow) -> Text:
-        """The row text for *row*, jump-hint decorated while hints are up.
+    def _row_layout(
+        self, row_index: int, row: UpdateRow, *, include_hint: bool = True
+    ) -> PluginsBrowserRowLayout:
+        """Capture all row presentation inputs, including its live jump hint.
 
         *row_index* is the entry's position in the flat item list, which is
         the logical index space the shared jump mixin allocates hints over.
         """
-        label = self._row_text(row)
-        hint = self.jump_hint_for(row_index)
-        if hint is None:
-            return label
-        return apply_jump_hint_prefix(label, hint)
+        entry = row.payload
+        preview_lookup = getattr(self, "_declared_preview_for_entry", None)
+        preview = (
+            preview_lookup(entry)
+            if isinstance(entry, PluginCatalogEntry) and callable(preview_lookup)
+            else None
+        )
+        return build_row_layout(
+            row,
+            marked=row.key in getattr(self, "_marked", set()),
+            verbose=getattr(self, "_verbose", False),
+            cli_not_on_path=(
+                self._cli_install_not_on_path(row.key)
+                if row.kind == "agent-cli"
+                else False
+            ),
+            declared_preview=preview,
+            jump_hint=(
+                self.jump_hint_for(row_index)
+                if include_hint and callable(getattr(self, "jump_hint_for", None))
+                else None
+            ),
+        )
+
+    def _row_label(self, row_index: int, row: UpdateRow) -> PluginsBrowserRowVisual:
+        """The width-aware OptionList visual for a row and its current hint."""
+        return PluginsBrowserRowVisual(self._row_layout(row_index, row))
 
     def _cli_install_not_on_path(self, key: str) -> bool:
         """Whether *key*'s last session install succeeded off ``PATH``.
@@ -369,68 +403,9 @@ class PluginsBrowserRenderingMixin:
             and result.install_dir_on_path is False
         )
 
-    def _append_row_command_chip(self, text: Text, row: UpdateRow) -> None:
-        """Append the command chip after the version label, when there is one.
-
-        Installed plugins show the chip in bold accent; uninstalled plugins
-        show the lazily fetched cached preview in dim. Never fetches: rows
-        only consult the preview map the detail worker fills in.
-        """
-        from sase.plugin_commands.chip import format_command_chip
-
-        entry = row.payload
-        if not isinstance(entry, PluginCatalogEntry):
-            return
-        if entry.installed.installed:
-            commands = entry.installed.commands
-            if not commands:
-                return
-            for name in commands:
-                text.append("  ")
-                text.append(format_command_chip(name), style=f"bold {row.accent}")
-            return
-        preview = self._declared_preview_for_entry(entry)
-        if preview is None or preview.status != "declared" or not preview.names:
-            return
-        for name in preview.names:
-            text.append("  ")
-            text.append(format_command_chip(name), style="dim")
-
     def _row_text(self, row: UpdateRow) -> Text:
-        """A single list row: mark + status glyph + name + version + extras."""
-        text = Text()
-        if row.key in self._marked:
-            text.append("[✓] ", style="bold #00D700")
-        else:
-            text.append("    ")
-        if row.installed:
-            text.append(_INSTALLED_GLYPH, style="green")
-        else:
-            text.append(_AVAILABLE_GLYPH, style="dim")
-        text.append(" ")
-        text.append(row.label, style=f"bold {row.accent}")
-        if row.version_label:
-            text.append("  ")
-            text.append(row.version_label, style="dim")
-        if row.kind == "agent-cli":
-            text.append("  ")
-            text.append(f"[{row.source.replace('_', ' ')}]", style="bold dim")
-            if not row.installed and self._cli_install_not_on_path(row.key):
-                text.append("  ⚠ not on PATH", style="yellow")
-        if row.kind == "plugin":
-            self._append_row_command_chip(text, row)
-        if row.update_available:
-            text.append("  ")
-            text.append(_UPDATE_GLYPH, style="bold cyan")
-        if self._verbose and row.kind == "plugin":
-            entry = row.payload
-            if isinstance(entry, PluginCatalogEntry):
-                text.append("  ")
-                text.append(f"★{entry.stars}", style="dim")
-                if entry.updated_at:
-                    text.append("  ")
-                    text.append(entry.updated_at, style="dim")
-        return text
+        """The unabridged styled row, retained for existing callers."""
+        return self._row_layout(0, row, include_hint=False).full_text
 
     def on_option_list_option_highlighted(
         self, event: OptionList.OptionHighlighted
@@ -705,10 +680,18 @@ class PluginsBrowserRenderingMixin:
         """Patch one visible inventory row in place after its mark bit changes."""
         option_list = self._option_list()
         row = self._rows_by_key.get(key)
-        index = self._row_option_index.get(key)
-        if option_list is None or row is None or index is None:
+        option_index = self._row_option_index.get(key)
+        logical_index = self._row_logical_row.get(key)
+        if (
+            option_list is None
+            or row is None
+            or option_index is None
+            or logical_index is None
+        ):
             return False
-        option_list.replace_option_prompt_at_index(index, self._row_text(row))
+        option_list.replace_option_prompt_at_index(
+            option_index, self._row_label(logical_index, row)
+        )
         return True
 
     def _advance_mark_selection(self, capability: str, *, section: str) -> None:

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import io
+
 import pytest
+from rich.console import Console
 from textual.widgets import OptionList
 
 from sase.ace.testing import AcePage
@@ -10,6 +13,8 @@ from sase.ace.tui.modals.config_center_modal import ConfigCenterModal
 from sase.ace.tui.modals.config_center_session import AdminCenterSessionState
 from sase.ace.tui.modals.plugins_browser_pane import PluginsBrowserPane
 from sase.plugins.catalog import PluginCatalog
+from sase.plugins.installed import InstalledInfo
+from sase.plugins.latest import LatestInfo
 from tests.ace.tui._plugins_browser_pane_helpers import (
     _NOW,
     _agent_cli_statuses,
@@ -277,6 +282,139 @@ async def test_one_filter_matches_core_plugin_and_cli(
         pane._apply_filter()
         keys = [row.key for _header, _style, rows in pane._grouped for row in rows]
         assert keys == ["core:sase", "plugin:github", "cli:claude"]
+
+
+async def test_inventory_rows_stay_one_line_across_filter_and_width_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_other_panes(monkeypatch)
+    spotify_version = "0.1.1+untagged.g2221a35d9"
+    bob_installed = "0.1.0+untagged.g625f4402b"
+    bob_latest = "0.1.0+untagged.g9c7c999cf"
+    spotify = _entry(
+        "spotify",
+        owner="sase-org",
+        installed=InstalledInfo(
+            installed=True, version=spotify_version, commands=("spotify",)
+        ),
+        latest=LatestInfo(
+            checked=True,
+            source="editable",
+            current_version=spotify_version,
+            version=spotify_version,
+            state="current",
+        ),
+    )
+    bob = _entry(
+        "bob",
+        owner="bobs-org",
+        installed=InstalledInfo(
+            installed=True, version=bob_installed, commands=("bob",)
+        ),
+        latest=LatestInfo(
+            checked=True,
+            source="editable",
+            current_version=bob_installed,
+            version=bob_latest,
+            update_available=True,
+            state="update_available",
+        ),
+    )
+    fillers = tuple(
+        _entry(
+            f"filler-{index:02}",
+            owner="acme-corp",
+            latest=LatestInfo(checked=True, version="1.0.0", source="index"),
+        )
+        for index in range(30)
+    )
+    catalog = PluginCatalog(
+        fetched_at=_NOW,
+        entries=(spotify, bob, *fillers),
+        from_cache=True,
+        stale=False,
+    )
+    _patch_catalog(
+        monkeypatch,
+        catalog=catalog,
+        agent_cli_statuses=(),
+        uv_tool=_uv_tool(),
+    )
+
+    async with AcePage() as page:
+        pane = await _open_plugins_pane(page)
+        option_list = pane.query_one("#updates-list", OptionList)
+        await page.pause()
+        assert option_list.virtual_size.height == option_list.option_count
+        assert (
+            option_list.virtual_size.height
+            > option_list.scrollable_content_region.height
+        )
+
+        pane._filter_text = "spotify"
+        pane._apply_filter()
+        await page.pause()
+        assert option_list.virtual_size.height == option_list.option_count
+        assert (
+            option_list.virtual_size.height
+            <= option_list.scrollable_content_region.height
+        )
+
+        pane._filter_text = ""
+        pane._apply_filter()
+        await page.pause()
+        assert option_list.virtual_size.height == option_list.option_count
+        assert (
+            option_list.virtual_size.height
+            > option_list.scrollable_content_region.height
+        )
+
+        _highlight_row(pane, "plugin:filler-00")
+        pane.action_toggle_mark()
+        _highlight_row(pane, "plugin:bob")
+        await page.wait_for(lambda _state: pane._detail_key == "plugin:bob")
+        option_list.focus()
+        expected_marked = set(pane._marked)
+        expected_option_id = option_list.highlighted_option.id
+
+        def row_line(key: str) -> str:
+            option_index = pane._row_option_index[key]
+            option_list._update_lines()
+            line_index = option_list._line_cache.index_to_line[option_index]
+            return option_list.render_line(line_index).text
+
+        def detail_text() -> str:
+            console = Console(file=io.StringIO(), width=180, no_color=True)
+            console.print(pane._detail_renderable(bob))
+            return console.file.getvalue()  # type: ignore[attr-defined]
+
+        before_line = row_line("plugin:bob")
+        assert "bobs-org/sase-bob" in before_line
+        assert "g625f440" in before_line and "g9c7c999" in before_line
+        full_detail = detail_text()
+        assert bob_installed in full_detail and bob_latest in full_detail
+        assert "❯ sase bob" in full_detail
+
+        option_list.styles.width = 38
+        await page.pause()
+        assert option_list.virtual_size.height == option_list.option_count
+        assert option_list.highlighted_option.id == expected_option_id
+        assert option_list.has_focus
+        assert pane._marked == expected_marked
+        assert pane._detail_key == "plugin:bob"
+        narrow_line = row_line("plugin:bob")
+        assert len(narrow_line) <= option_list.scrollable_content_region.width
+        assert detail_text() == full_detail
+
+        option_list.styles.width = "100%"
+        await page.pause()
+        assert option_list.virtual_size.height == option_list.option_count
+        assert option_list.highlighted_option.id == expected_option_id
+        assert option_list.has_focus
+        assert pane._marked == expected_marked
+        assert pane._detail_key == "plugin:bob"
+        assert "g625f440" in row_line("plugin:bob")
+        assert detail_text() == full_detail
 
 
 async def test_cursor_survives_refresh_and_filter_by_identity(

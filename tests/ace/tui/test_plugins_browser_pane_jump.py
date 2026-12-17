@@ -8,6 +8,8 @@ from textual.widgets import OptionList, Static
 
 from sase.ace.testing import AcePage
 from sase.ace.tui.modals.plugins_browser_pane import PluginsBrowserPane
+from sase.plugins.catalog import PluginCatalogEntry
+from sase.plugins.declared_commands import DeclaredCommands, declared_cache_key
 
 from tests.ace.tui._plugins_browser_pane_helpers import (
     _agent_cli_statuses,
@@ -217,3 +219,38 @@ async def test_updates_filter_change_clears_jump_hints(
         await page.wait_for(
             lambda _s: not any(label.startswith("[") for label in _option_labels(pane))
         )
+
+
+async def test_lazy_preview_refresh_keeps_jump_hint_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_other_panes(monkeypatch)
+    _patch_catalog(monkeypatch, catalog=_catalog())
+
+    async with AcePage() as page:
+        pane = await _open_plugins_pane(page)
+        option_list = pane.query_one("#updates-list", OptionList)
+        pane.action_jump_to_entry()
+        logical_index = pane._row_logical_row["plugin:nvim"]
+        hint = pane.jump_hint_for(logical_index)
+        assert hint is not None
+
+        entry = pane._rows_by_key["plugin:nvim"].payload
+        assert isinstance(entry, PluginCatalogEntry)
+        key = declared_cache_key(entry.full_name)
+        pane._plugin_declared_previews[key] = DeclaredCommands(
+            status="declared",
+            names=("new-preview-command",),
+            source="pyproject",
+        )
+        assert pane._refresh_row("plugin:nvim")
+        option_index = pane._row_option_index["plugin:nvim"]
+        prompt = option_list.get_option_at_index(option_index).prompt
+        assert prompt.plain.startswith(f"[{hint}] ")
+        assert "❯ sase new-preview-command" in prompt.plain
+
+        for character in hint:
+            await page.press(character)
+        await page.pause()
+        assert not pane.jump_mode_active
+        assert option_list.highlighted_option.id == "updates-row__plugin:nvim"
