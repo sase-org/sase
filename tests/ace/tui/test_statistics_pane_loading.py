@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -15,7 +16,7 @@ from sase.ace.testing import AcePage
 from sase.ace.tui.modals import statistics_pane as sp
 from sase.ace.tui.modals.config_center_modal import ConfigCenterModal
 from sase.ace.tui.modals.statistics_pane import StatisticsPane
-from sase.ace.tui.modals.statistics_pane_data import StatisticsView
+from sase.ace.tui.modals.statistics_pane_data import StatisticsView, StatisticsViewData
 from sase.project_display_names import ProjectDisplaySnapshot
 from sase.stats.ranges import StatsRange
 
@@ -409,3 +410,123 @@ async def test_overview_revalidation_tick_never_paints_loading(
         assert loading_calls == []
         assert pane._last_result is not None
         assert pane._last_result.selected_range.end_ts == old_end + 30
+
+
+def _stub_paint_surfaces(pane: StatisticsPane) -> list[str]:
+    painted: list[str] = []
+    pane._set_tiles_visible = lambda _visible: None  # type: ignore[method-assign]
+    pane._update_heading = lambda: None  # type: ignore[method-assign]
+    pane._update_static = lambda _selector, _content: None  # type: ignore[method-assign]
+    pane._paint_loading = lambda: painted.append("loading")  # type: ignore[method-assign]
+    pane._paint_overview_tiles = lambda _result: None  # type: ignore[method-assign]
+    pane._current_view_is_empty = lambda _result: False  # type: ignore[method-assign]
+    pane._view_renderable = (  # type: ignore[method-assign]
+        lambda _result: painted.append("body") or "body"
+    )
+    return painted
+
+
+def test_paint_current_view_rejects_mismatched_range() -> None:
+    pane = StatisticsPane(auto_load=False)
+    pane._last_result = _result("overview", pane._range)
+    pane._painted_identity = pane._selection_identity()
+    pane._preset_key = "30d"
+    pane._range = pane._range._replace(
+        start_ts=pane._range.start_ts - 1_000,
+        end_ts=pane._range.end_ts,
+        label="30d span",
+        display_label="Last 30 days",
+    )
+    painted = _stub_paint_surfaces(pane)
+
+    pane._paint_current_view()
+
+    assert painted == ["loading"]
+
+
+def test_paint_current_view_keeps_report_when_only_resolved_bounds_moved() -> None:
+    pane = StatisticsPane(auto_load=False)
+    result = _result("overview", pane._range)
+    pane._last_result = result
+    pane._painted_identity = pane._selection_identity()
+    pane._range = pane._range._replace(
+        start_ts=pane._range.start_ts + 30,
+        end_ts=pane._range.end_ts + 30,
+    )
+    assert pane._painted_matches_current()
+    assert pane._result_matches_selection(result) is False
+    painted = _stub_paint_surfaces(pane)
+
+    pane._paint_current_view()
+
+    assert painted == ["body"]
+
+
+async def test_blocked_range_then_view_switch_does_not_paint_stale_body(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[StatisticsView, StatsRange, str | None, str | None]] = []
+    _patch_center(monkeypatch, calls)
+    started = threading.Event()
+    release = threading.Event()
+
+    def load(
+        view: StatisticsView,
+        selected_range: StatsRange,
+        project_filter: str | None = None,
+        macro_focus: str | None = None,
+        perf_group_by: str = "subsystem",
+        **kwargs: object,
+    ) -> StatisticsViewData:
+        del kwargs
+        calls.append((view, selected_range, project_filter, macro_focus))
+        if selected_range.display_label == "Last 30 days":
+            started.set()
+            assert release.wait(timeout=5.0)
+        return _result(
+            view,
+            selected_range,
+            project_filter=project_filter,
+            macro_focus=macro_focus,
+            perf_group_by=perf_group_by,
+        )
+
+    try:
+        async with AcePage() as page:
+            _, pane = await _open_statistics(page)
+            seven_day_identity = pane._selection_identity()
+            monkeypatch.setattr(sp, "load_statistics_view", load)
+
+            pane.action_cycle_range()
+            pane._set_view("providers")
+            pane._paint_current_view()
+            pane._repaint_loaded_view_after_layout()
+
+            body = _render_plain(pane.query_one("#statistics-body", Static).content)
+            title = pane.query_one("#statistics-title", Static).render().plain
+            assert "Loading statistics" in body
+            assert "Provider → model → effort" not in body
+            assert title == "Statistics · Providers"
+            assert pane._range.display_label == "Last 30 days"
+            assert (
+                "Last 30 days"
+                in pane.query_one("#statistics-scope-range", Static).render().plain
+            )
+            assert pane._painted_identity == seven_day_identity
+            assert pane._painted_identity != pane._selection_identity()
+
+            await page.wait_for(lambda _state: started.is_set())
+            release.set()
+            await _wait_statistics_settled(page, pane)
+
+            body = _render_plain(pane.query_one("#statistics-body", Static).content)
+            assert "Provider → model → effort" in body
+            assert pane._last_result is not None
+            assert pane._last_result.selected_range.display_label == "Last 30 days"
+            assert pane._painted_identity == pane._selection_identity()
+            pane._paint_current_view()
+            body = _render_plain(pane.query_one("#statistics-body", Static).content)
+            assert "Provider → model → effort" in body
+            assert pane._last_result.selected_range.display_label == "Last 30 days"
+    finally:
+        release.set()

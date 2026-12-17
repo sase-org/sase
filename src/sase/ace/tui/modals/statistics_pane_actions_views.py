@@ -388,10 +388,16 @@ class StatisticsPaneActionsViewsMixin(StatisticsPaneLayoutMixin):
             self.query_one("#statistics-views", PanelTabStrip).set_active_tab(resolved)
         except Exception:
             pass
-        needs_reload = self._last_result is None or not self._result_paints_view(
-            self._last_result, resolved
-        )
-        self._selection_changed(reload=needs_reload)
+        result = self._last_result
+        if (
+            result is not None
+            and self._result_matches_selection(result)
+            and self._result_paints_view(result, resolved)
+        ):
+            self._painted_identity = self._selection_identity()
+            self._selection_changed(reload=False)
+            return
+        self._selection_changed(reload=True)
 
     def _filtered_result_is_empty(self, result: StatisticsViewData) -> bool:
         if result.view == "projects":
@@ -410,6 +416,8 @@ class StatisticsPaneActionsViewsMixin(StatisticsPaneLayoutMixin):
         self._update_heading()
         self._update_hints()
         if reload:
+            if self._is_active_tab():
+                self._paint_loading()
             self._schedule_load()
         else:
             self._paint_current_view()

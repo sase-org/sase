@@ -7,6 +7,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
+from textual.widgets import Static
 from textual.worker import WorkerState
 
 from sase.ace.testing import AcePage
@@ -390,6 +391,16 @@ def test_failed_refresh_after_bounds_moved_keeps_report() -> None:
     assert pane._last_result is good
     assert pane._stale_at is not None
     assert "stale ·" in pane._status_text().plain
+    painted: list[str] = []
+    pane._set_tiles_visible = lambda _visible: None  # type: ignore[method-assign]
+    pane._update_heading = lambda: None  # type: ignore[method-assign]
+    pane._update_static = (  # type: ignore[method-assign]
+        lambda _selector, _content: painted.append("body")
+    )
+    pane._paint_loading = lambda: painted.append("loading")  # type: ignore[method-assign]
+    pane._paint_current_view()
+    assert "loading" not in painted
+    assert "body" in painted
 
 
 def _with_ref_commit(report: object, commit: str) -> object:
@@ -616,3 +627,75 @@ async def test_user_range_change_still_paints_loading(
         pane.action_cycle_range()
         await page.wait_for(lambda _state: not pane._loading, timeout=30.0)
         assert loading_calls, "user range change must paint loading"
+
+
+async def test_blocked_projects_range_change_does_not_paint_stale_body(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, object]] = []
+    _patch_center(monkeypatch, calls)
+    started = threading.Event()
+    release = threading.Event()
+
+    def load(
+        view: str,
+        selected_range: object,
+        project_filter: str | None = None,
+        macro_focus: str | None = None,
+        **kwargs: object,
+    ) -> StatisticsViewData:
+        del kwargs
+        from sase.stats.ranges import StatsRange as _StatsRange
+
+        assert isinstance(selected_range, _StatsRange)
+        calls.append((view, selected_range))
+        if selected_range.display_label == "Last 30 days":
+            started.set()
+            assert release.wait(timeout=5.0)
+        loaded = _result(
+            view,  # type: ignore[arg-type]
+            selected_range,
+            project_filter=project_filter,
+            macro_focus=macro_focus,
+        )
+        if loaded.project_stats is None:
+            return loaded
+        return replace(
+            loaded,
+            project_stats=replace(
+                loaded.project_stats,
+                fingerprint=f"primary-{selected_range.end_ts}",
+            ),
+        )
+
+    try:
+        async with AcePage() as page:
+            _modal, pane = await _open_statistics(page)
+            pane._set_view("projects")
+            await _wait_statistics_settled(page, pane)
+            seven_day_identity = pane._selection_identity()
+            monkeypatch.setattr(sp, "load_statistics_view", load)
+
+            pane.action_cycle_range()
+            pane._paint_current_view()
+            pane._repaint_loaded_view_after_layout()
+
+            body = _render_plain(pane.query_one("#statistics-body", Static).content)
+            assert "Loading statistics" in body
+            assert pane._range.display_label == "Last 30 days"
+            assert pane._painted_identity == seven_day_identity
+            assert pane._painted_identity != pane._selection_identity()
+            assert pane._last_result is not None
+            assert pane._last_result.selected_range.display_label == "Last 7 days"
+
+            await page.wait_for(lambda _state: started.is_set())
+            release.set()
+            await _wait_statistics_settled(page, pane)
+
+            assert pane._last_result is not None
+            assert pane._last_result.selected_range.display_label == "Last 30 days"
+            assert pane._painted_identity == pane._selection_identity()
+            pane._paint_current_view()
+            assert pane._last_result.selected_range.display_label == "Last 30 days"
+    finally:
+        release.set()

@@ -93,6 +93,14 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
         if result is None or not self._result_paints_view(result, self._view):
             self._paint_loading()
             return
+        if self._painted_identity is not None and not self._painted_matches_current():
+            try:
+                matches_selection = self._result_matches_selection(result)
+            except Exception:
+                matches_selection = False
+            if not matches_selection:
+                self._paint_loading()
+                return
         if (
             self._view == "runners"
             and result.views is not None
@@ -254,6 +262,10 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
 
     def _result_matches_selection(self, result: StatisticsViewData) -> bool:
         """Return whether ``result`` matches the pane's current selection."""
+        raise NotImplementedError
+
+    def _painted_matches_current(self) -> bool:
+        """Return whether the painted report belongs to the current user selection."""
         raise NotImplementedError
 
     def _selection_identity(self) -> tuple[object, ...]:

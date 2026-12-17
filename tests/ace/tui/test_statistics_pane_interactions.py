@@ -291,6 +291,103 @@ async def test_description_rail_cannot_steal_focus_or_bindings(
         assert [call[0] for call in calls[1:]] == ["projects"]
 
 
+def test_set_view_ignores_invalid_and_repeated_targets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pane = sp.StatisticsPane(auto_load=False)
+    scheduled: list[bool] = []
+    monkeypatch.setattr(pane, "_schedule_load", lambda: scheduled.append(True))
+
+    pane._set_view("nope")
+    pane._set_view("overview")
+
+    assert pane._view == "overview"
+    assert scheduled == []
+
+
+def test_set_view_reuses_matching_composite_without_a_load(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pane = sp.StatisticsPane(auto_load=False)
+    pane._last_result = _result("overview", pane._range)
+    scheduled: list[bool] = []
+    painted: list[bool] = []
+    monkeypatch.setattr(pane, "_schedule_load", lambda: scheduled.append(True))
+    monkeypatch.setattr(pane, "_paint_current_view", lambda: painted.append(True))
+    monkeypatch.setattr(pane, "_update_heading", lambda: None)
+    monkeypatch.setattr(pane, "_update_hints", lambda: None)
+
+    pane._set_view("providers")
+
+    assert pane._view == "providers"
+    assert scheduled == []
+    assert painted == [True]
+    assert pane._painted_identity == pane._selection_identity()
+
+
+def test_set_view_mismatch_does_not_adopt_old_result_as_painted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pane = sp.StatisticsPane(auto_load=False)
+    pane._last_result = _result("overview", pane._range)
+    pane._painted_identity = pane._selection_identity()
+    previous_identity = pane._painted_identity
+    scheduled: list[bool] = []
+    monkeypatch.setattr(pane, "_schedule_load", lambda: scheduled.append(True))
+    monkeypatch.setattr(pane, "_paint_loading", lambda: None)
+    monkeypatch.setattr(pane, "_is_active_tab", lambda: True)
+
+    pane._set_view("projects")
+
+    assert pane._view == "projects"
+    assert scheduled == [True]
+    assert pane._painted_identity == previous_identity
+    assert pane._painted_identity != pane._selection_identity()
+
+
+def test_paint_current_view_rejects_filter_mismatch() -> None:
+    pane = sp.StatisticsPane(auto_load=False)
+    pane._project_filter = "core"
+    pane._last_result = _result("overview", pane._range, project_filter="sase")
+    pane._painted_identity = ("stale",)
+    painted: list[str] = []
+    pane._set_tiles_visible = lambda _visible: None  # type: ignore[method-assign]
+    pane._update_heading = lambda: None  # type: ignore[method-assign]
+    pane._update_static = lambda _selector, _content: None  # type: ignore[method-assign]
+    pane._paint_loading = lambda: painted.append("loading")  # type: ignore[method-assign]
+    pane._view_renderable = (  # type: ignore[method-assign]
+        lambda _result: painted.append("body") or "body"
+    )
+
+    pane._paint_current_view()
+
+    assert painted == ["loading"]
+
+
+async def test_composite_view_switch_reuses_result_and_records_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[StatisticsView, StatsRange, str | None, str | None]] = []
+    _patch_center(monkeypatch, calls)
+
+    async with AcePage() as page:
+        _, pane = await _open_statistics(page)
+        before = len(calls)
+        previous_identity = pane._selection_identity()
+        pane._set_view("providers")
+        await page.pause()
+
+        assert len(calls) == before
+        assert pane._view == "providers"
+        assert pane._painted_identity == pane._selection_identity()
+        assert pane._painted_identity != previous_identity
+        body = _render_plain(pane.query_one("#statistics-body", Static).content)
+        assert "Provider → model → effort" in body
+        assert pane._last_result is not None
+        assert pane._result_matches_selection(pane._last_result)
+        assert pane._result_paints_view(pane._last_result, "providers")
+
+
 async def test_resize_switches_statistics_caption_without_reloading(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
