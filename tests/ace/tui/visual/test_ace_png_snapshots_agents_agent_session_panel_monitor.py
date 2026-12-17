@@ -11,8 +11,9 @@ from rich.text import Text
 from sase.ace.testing import AcePage
 from sase.ace.tui.models.agent import Agent, AgentType
 from sase.ace.tui.models.agent_session_members import concrete_agent_session_turn_rows
-from sase.ace.tui.widgets import AgentList
+from sase.ace.tui.widgets import AgentDetail, AgentList
 from sase.ace.tui.widgets.agent_jump_panel import AgentJumpPanel
+from sase.ace.tui.widgets.decks.card_block import card_block_id
 from sase.ace.tui.widgets.prompt_panel import AgentPromptPanel
 from sase.monitor.models import MONITOR_FOLLOWUP_DEGRADED_OUTCOME
 from sase.monitor.presentation import HOST_COMPLETED_OUTCOME
@@ -25,6 +26,7 @@ from tests.ace.tui.visual._ace_agents_png_snapshot_helpers import (
     page_svg_text,
     pin_agents_visual_now,
     pin_decks_paged,
+    main_deck_scroll,
     prompt_header_and_body_text,
     scroll_main_section_to_top,
     select_main_card,
@@ -364,11 +366,24 @@ async def test_agent_session_conversation_monitor_phase_png_snapshot(
 
         container = page.app._agents[page.app.current_idx]
         assert container.is_agent_session_container_row is True
+        turns = concrete_agent_session_turn_rows(container)
+        assert turns[-1].is_monitor is True
+        monitor_block_id = card_block_id(turns[-1].identity)
         await select_main_card(page, "reply")
+        detail = page.app.query_one("#agent-detail-panel", AgentDetail)
+        panel = detail.deck_area.panel(0)
+        await page.wait_for(
+            lambda _state: panel.main_view.active_block_id("reply") == monitor_block_id
+        )
+        assert panel.main_view.active_card_id == "reply"
+        await page.wait_for(lambda _state: panel.main_view.is_bottom_pin_settled)
         assert_page_svg_contains(page, "MONITOR")
-        # Paged decks project one block page without the spread-only
-        # AGENT REPLY heading, so assert the landed monitor block's
-        # turn-kind label instead.
+        # Reply intentionally lands at the newest block's bottom; scroll to
+        # its top so the monitor divider remains visible in the snapshot.
+        await page.press("g")
+        await page.wait_for(lambda _state: main_deck_scroll(page).scroll_y == 0)
+        await wait_for_visual_idle(page)
+        assert panel.main_view.active_block_id("reply") == monitor_block_id
         assert_page_svg_contains(page, "MONITOR TURN")
         panel = page.app.query_one("#agent-list-panel", AgentList)
         assert "⚙1" in Text.from_markup(panel.border_title).plain
