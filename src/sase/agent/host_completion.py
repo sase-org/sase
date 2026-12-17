@@ -22,6 +22,7 @@ Verdict = Literal[
 ]
 
 
+# symvision: https://github.com/bobs-org/sase-bob.git
 @dataclass(frozen=True, slots=True)
 class HostCompletion:
     """One immutable host-completion observation for a named agent session."""
@@ -38,6 +39,7 @@ class HostCompletion:
     latest_turn: str | None = None
 
 
+# symvision: https://github.com/bobs-org/sase-bob.git
 def lookup(name: str) -> HostCompletion | None:
     """Return the host verdict for *name*, or ``None`` when it is not present.
 
