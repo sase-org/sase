@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from sase.macro.effort import split_model_effort
+
 from ._registry_catalog import hidden_provider_names as catalog_hidden_names
 from ._registry_catalog import model_advisory_map as catalog_advisory_map
 from ._registry_catalog import (
@@ -90,6 +92,60 @@ def reasoning_effort_is_honoured(provider: str | None, effort: str | None) -> bo
     except Exception:
         return True
     return supported is None or effort in supported
+
+
+def honoured_reasoning_effort(
+    provider: str | None,
+    effort: str | None,
+    *,
+    model: str | None = None,
+) -> str | None:
+    """Return *effort* when the resolved provider honours it, else ``None``.
+
+    Resolves the capability provider from:
+    1. A registered ``provider/`` prefix on *model* (after stripping any
+       trailing ``@<effort>`` suffix and skipping ``@alias`` references), so
+       OpenCode nested model IDs like ``anthropic/claude-sonnet-4-5`` are not
+       misread as provider ``anthropic``.
+    2. The explicit non-empty *provider* argument.
+    3. ``model_to_provider_map()`` lookup for the stripped non-alias *model*.
+
+    Unknown/legacy providers and registry lookup errors fail open and return
+    the normalized effort, matching :func:`reasoning_effort_is_honoured`.
+    """
+    cleaned_effort = effort.strip() if isinstance(effort, str) else ""
+    if not cleaned_effort:
+        return None
+
+    cleaned_provider = provider.strip() if isinstance(provider, str) else ""
+    cleaned_model = model.strip() if isinstance(model, str) else ""
+    base_model: str | None = None
+    if cleaned_model and not cleaned_model.startswith("@"):
+        base_model, _ = split_model_effort(cleaned_model)
+
+    resolved_provider: str | None = None
+    if base_model and "/" in base_model:
+        prefix, _ = base_model.split("/", 1)
+        if prefix:
+            try:
+                providers = cached_metadata_payload().get("providers")
+            except Exception:
+                return cleaned_effort
+            if isinstance(providers, dict) and prefix in providers:
+                resolved_provider = prefix
+
+    if resolved_provider is None and cleaned_provider:
+        resolved_provider = cleaned_provider
+
+    if resolved_provider is None and base_model:
+        try:
+            resolved_provider = model_to_provider_map().get(base_model)
+        except Exception:
+            return cleaned_effort
+
+    if reasoning_effort_is_honoured(resolved_provider, cleaned_effort):
+        return cleaned_effort
+    return None
 
 
 def provider_cli_status_color_map() -> dict[str, str]:

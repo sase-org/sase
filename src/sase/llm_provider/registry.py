@@ -33,6 +33,7 @@ from ._registry_availability import (
 )
 from ._registry_catalog import model_advisory_color, model_advisory_marker
 from ._registry_maps import (
+    honoured_reasoning_effort,
     model_advisory_for,
     model_advisory_map,
     model_picker_hidden_provider_names,
@@ -82,6 +83,7 @@ __all__ = [
     "get_default_provider_name",
     "get_llm_metadata_payload",
     "get_provider",
+    "honoured_reasoning_effort",
     "iter_plugins",
     "model_advisory_color",
     "model_advisory_for",

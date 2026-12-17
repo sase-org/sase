@@ -290,6 +290,87 @@ def test_create_followup_inherits_reasoning_effort(tmp_path) -> None:
     assert meta["reasoning_effort"] == "xhigh"
 
 
+def test_create_followup_drops_unhonored_agy_and_keeps_honored_effort(
+    tmp_path: Path,
+) -> None:
+    """Follow-up artifacts filter pre-fix unhonored effort while keeping honored levels."""
+    agy_dir = tmp_path / "agy"
+    agy_bare_dir = tmp_path / "agy_bare"
+    claude_dir = tmp_path / "claude"
+    codex_dir = tmp_path / "codex"
+    codex_max_dir = tmp_path / "codex_max"
+    for directory in (agy_dir, agy_bare_dir, claude_dir, codex_dir, codex_max_dir):
+        directory.mkdir()
+
+    cases = [
+        (
+            agy_dir,
+            {
+                "name": "a",
+                "llm_provider": "agy",
+                "model": "gemini-4-neon-xhigh",
+                "reasoning_effort": "xhigh",
+            },
+            None,
+        ),
+        (
+            agy_bare_dir,
+            {
+                "name": "a",
+                "model": "gemini-4-neon-xhigh",
+                "reasoning_effort": "xhigh",
+            },
+            None,
+        ),
+        (
+            claude_dir,
+            {
+                "name": "a",
+                "llm_provider": "claude",
+                "model": "opus",
+                "reasoning_effort": "xhigh",
+            },
+            "xhigh",
+        ),
+        (
+            codex_dir,
+            {
+                "name": "a",
+                "llm_provider": "codex",
+                "model": "gpt-5.5",
+                "reasoning_effort": "high",
+            },
+            "high",
+        ),
+        (
+            codex_max_dir,
+            {
+                "name": "a",
+                "llm_provider": "codex",
+                "model": "gpt-5.5",
+                "reasoning_effort": "max",
+            },
+            None,
+        ),
+    ]
+    for target_dir, base_meta, expected_effort in cases:
+        with patch(
+            "sase.axe.run_agent_helpers.create_artifacts_directory",
+            return_value=str(target_dir),
+        ):
+            create_followup_artifacts(
+                "proj",
+                base_meta,
+                "--1",
+                "20260326120000",
+            )
+        meta = json.loads((target_dir / "agent_meta.json").read_text())
+        if expected_effort is None:
+            assert "reasoning_effort" not in meta, target_dir.name
+        else:
+            assert meta["reasoning_effort"] == expected_effort, target_dir.name
+
+
 def test_create_followup_inherits_queue_weight_metadata(tmp_path) -> None:
     """Retry/follow-up agents preserve the parent's queue weight."""
     new_dir = tmp_path / "new"

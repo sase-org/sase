@@ -123,3 +123,95 @@ def test_reasoning_effort_honour_degrades_on_registry_failure(
     )
     assert registry.provider_supported_reasoning_efforts("claude") is None
     assert registry.reasoning_effort_is_honoured("claude", "xhigh")
+    assert registry.honoured_reasoning_effort("claude", "xhigh") == "xhigh"
+    assert (
+        registry.honoured_reasoning_effort(
+            None, "xhigh", model="agy/gemini-4-neon-xhigh"
+        )
+        == "xhigh"
+    )
+    assert (
+        registry.honoured_reasoning_effort(None, "xhigh", model="gemini-4-neon-xhigh")
+        == "xhigh"
+    )
+
+
+@pytest.mark.parametrize(
+    ("provider", "effort", "model", "expected"),
+    [
+        # Empty / blank effort always resolves to None.
+        ("claude", None, "opus", None),
+        ("claude", "", "opus", None),
+        ("claude", "   ", "opus", None),
+        # Explicit providers and level mismatches.
+        ("agy", "xhigh", "gemini-4-neon-xhigh", None),
+        ("qwen", "high", "qwen3-coder", None),
+        ("codex", "max", "gpt-6.3-astra", None),
+        ("codex", "xhigh", "gpt-6.3-astra", "xhigh"),
+        ("claude", "none", "opus", None),
+        ("claude", "max", "opus", "max"),
+        ("claude", " high ", "opus", "high"),
+        # Explicit provider/model prefix overrides stale provider and strips @effort.
+        ("claude", "xhigh", "agy/gemini-4-neon-xhigh", None),
+        ("agy", "xhigh", "claude/opus", "xhigh"),
+        (None, "xhigh", "agy/gemini-4-neon-xhigh@xhigh", None),
+        # Bare catalogued agy slug resolves via model_to_provider_map.
+        (None, "xhigh", "gemini-4-neon-xhigh", None),
+        (None, "xhigh", "gemini-4-neon-xhigh@xhigh", None),
+        # OpenCode nested model IDs must not treat "anthropic" as a provider.
+        ("opencode", "high", "anthropic/claude-sonnet-4-5", "high"),
+        ("opencode", "none", "anthropic/claude-sonnet-4-5", None),
+        (None, "high", "anthropic/claude-sonnet-4-5", "high"),
+        (None, "none", "anthropic/claude-sonnet-4-5", None),
+        # @alias values skip model-based provider inference.
+        (None, "xhigh", "@xlarge", "xhigh"),
+        ("agy", "xhigh", "@xlarge", None),
+        # Unknown and legacy providers fail open.
+        ("missing", "xhigh", "custom-model", "xhigh"),
+        ("legacy", "xhigh", "legacy-model", "xhigh"),
+        (None, "xhigh", "unknown-model", "xhigh"),
+    ],
+)
+def test_honoured_reasoning_effort_resolution(
+    monkeypatch: pytest.MonkeyPatch,
+    provider: str | None,
+    effort: str | None,
+    model: str | None,
+    expected: str | None,
+) -> None:
+    payload = {
+        "providers": {
+            "agy": {"supported_reasoning_efforts": []},
+            "qwen": {"supported_reasoning_efforts": []},
+            "codex": {
+                "supported_reasoning_efforts": [
+                    "none",
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh",
+                ]
+            },
+            "claude": {
+                "supported_reasoning_efforts": [
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh",
+                    "max",
+                ]
+            },
+            "opencode": {"supported_reasoning_efforts": ["low", "medium", "high"]},
+            "legacy": {"supported_reasoning_efforts": None},
+        },
+        "model_to_provider": {
+            "gemini-4-neon-xhigh": "agy",
+            "anthropic/claude-sonnet-4-5": "opencode",
+        },
+    }
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_maps.cached_metadata_payload", lambda: payload
+    )
+
+    assert registry.honoured_reasoning_effort(provider, effort, model=model) == expected

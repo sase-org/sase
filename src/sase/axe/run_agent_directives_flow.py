@@ -326,6 +326,27 @@ def resolve_launch_model_selection(
             if isinstance(preserved_model_alias_reservation, dict)
             else None
         )
+        if not getattr(directives, "reasoning_effort", None):
+            from sase.llm_provider.registry import honoured_reasoning_effort
+
+            agent_reasoning_effort = honoured_reasoning_effort(
+                agent_llm_provider,
+                agent_reasoning_effort,
+                model=agent_model,
+            )
+            if agent_model_alias_reservation is not None and isinstance(
+                agent_model_alias_reservation.get("effort"), str
+            ):
+                reservation_target = agent_model_alias_reservation.get("target")
+                agent_model_alias_reservation["effort"] = honoured_reasoning_effort(
+                    agent_llm_provider,
+                    agent_model_alias_reservation["effort"],
+                    model=(
+                        reservation_target
+                        if isinstance(reservation_target, str)
+                        else agent_model
+                    ),
+                )
     else:
         # Reserve the launch selection now, before dependency and runner-slot
         # waits. The first prompt step redeems this metadata instead of

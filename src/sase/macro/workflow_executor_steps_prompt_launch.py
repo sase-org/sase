@@ -55,6 +55,10 @@ def _launch_selection_from_agent_meta(
     effort = meta.get("reasoning_effort")
     if effort is not None and not isinstance(effort, str):
         effort = None
+    if effort is not None:
+        from sase.llm_provider.registry import honoured_reasoning_effort
+
+        effort = honoured_reasoning_effort(provider, effort, model=model)
     raw_trail = meta.get("model_alias_trail")
     alias_trail: tuple[str, ...] = ()
     if isinstance(raw_trail, list) and all(
@@ -165,12 +169,17 @@ def update_root_agent_meta_from_launch(
     }
     if root_model_alias:
         root_meta_fields["model_alias"] = root_model_alias
+    remove_keys: list[str] = []
     if step_model_alias_trail:
         root_meta_fields["model_alias_trail"] = step_model_alias_trail
+    else:
+        remove_keys.append("model_alias_trail")
     if launch_selection.reasoning_effort:
         root_meta_fields["reasoning_effort"] = launch_selection.reasoning_effort
+    else:
+        remove_keys.append("reasoning_effort")
     update_meta_fields(
         artifacts_dir,
         root_meta_fields,
-        remove_keys=() if step_model_alias_trail else ("model_alias_trail",),
+        remove_keys=tuple(remove_keys),
     )

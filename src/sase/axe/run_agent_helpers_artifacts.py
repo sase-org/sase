@@ -268,7 +268,6 @@ def create_followup_artifacts(
     for key in (
         "model",
         "llm_provider",
-        "reasoning_effort",
         "model_alias_overrides",
         "vcs_provider",
         # Starter VCS workflow type plus ref, so turn follow-up can emit
@@ -292,6 +291,19 @@ def create_followup_artifacts(
     ):
         if base_meta.get(key):
             followup_meta[key] = base_meta[key]
+    raw_reasoning_effort = base_meta.get("reasoning_effort")
+    if isinstance(raw_reasoning_effort, str) and raw_reasoning_effort:
+        from sase.llm_provider.registry import honoured_reasoning_effort
+
+        raw_provider = base_meta.get("llm_provider")
+        raw_model = base_meta.get("model")
+        inherited_effort = honoured_reasoning_effort(
+            raw_provider if isinstance(raw_provider, str) else None,
+            raw_reasoning_effort,
+            model=raw_model if isinstance(raw_model, str) else None,
+        )
+        if inherited_effort:
+            followup_meta["reasoning_effort"] = inherited_effort
     inherited_weight, inherited_explicit = inheritable_queue_weight(base_meta)
     if inherited_weight is not None:
         followup_meta["queue_weight"] = inherited_weight

@@ -160,6 +160,11 @@ def launch_selection_from_reservation(
     if not pool_reservation_eligible(records, reserved_index):
         return None
 
+    if not current.effort_explicit and effort is not None:
+        from .registry import honoured_reasoning_effort
+
+        effort = honoured_reasoning_effort(provider, effort, model=model)
+
     return LaunchSelection(
         provider=provider,
         model=model,
@@ -367,6 +372,14 @@ def resolve_launch_selection(
     effective_effort, effort_explicit = resolve_effective_effort(
         directives, alias_effort
     )
+    if not effort_explicit and effective_effort is not None:
+        from .registry import honoured_reasoning_effort
+
+        effective_effort = honoured_reasoning_effort(
+            provider_name,
+            effective_effort,
+            model=model_override,
+        )
     return LaunchSelection(
         provider=provider_name,
         model=model_override,

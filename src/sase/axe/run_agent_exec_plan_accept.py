@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import subprocess
@@ -231,20 +232,56 @@ def _commit_sdd_files(
     )
 
 
+def _read_followup_provider_model(artifacts_dir: str) -> tuple[str | None, str | None]:
+    """Return ``(llm_provider, model)`` already written to ``agent_meta.json``."""
+    meta_path = Path(artifacts_dir) / "agent_meta.json"
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return None, None
+    if not isinstance(meta, dict):
+        return None, None
+    provider = meta.get("llm_provider")
+    model = meta.get("model")
+    return (
+        provider if isinstance(provider, str) and provider else None,
+        model if isinstance(model, str) and model else None,
+    )
+
+
 def _write_followup_effort_meta(state: LoopState, followup_prompt: str) -> None:
     """Record the follow-up agent's resolved reasoning effort, when set."""
     from sase.llm_provider.config import resolve_effective_effort
     from sase.llm_provider.preprocessing import preprocess_prompt_early
-    from sase.llm_provider.registry import resolve_model_provider_with_effort
+    from sase.llm_provider.registry import (
+        honoured_reasoning_effort,
+        resolve_model_provider_with_effort,
+    )
 
     result = preprocess_prompt_early(followup_prompt)
+    resolved_provider: str | None = None
+    resolved_model: str | None = None
     alias_effort: str | None = None
     if result.directives.model:
-        _, _, alias_effort = resolve_model_provider_with_effort(
-            result.directives.model,
-            result.directives.model_alias_overrides,
+        resolved_provider, resolved_model, alias_effort = (
+            resolve_model_provider_with_effort(
+                result.directives.model,
+                result.directives.model_alias_overrides,
+            )
         )
-    reasoning_effort, _ = resolve_effective_effort(result.directives, alias_effort)
+    else:
+        resolved_provider, resolved_model = _read_followup_provider_model(
+            state.current_artifacts_dir
+        )
+    reasoning_effort, effort_explicit = resolve_effective_effort(
+        result.directives, alias_effort
+    )
+    if not effort_explicit and reasoning_effort is not None:
+        reasoning_effort = honoured_reasoning_effort(
+            resolved_provider,
+            reasoning_effort,
+            model=resolved_model,
+        )
     if reasoning_effort:
         update_meta_field(
             state.current_artifacts_dir, "reasoning_effort", reasoning_effort

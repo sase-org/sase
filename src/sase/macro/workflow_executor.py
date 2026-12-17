@@ -626,7 +626,13 @@ class WorkflowExecutor(StepMixin, LoopMixin, ParallelMixin):
         if llm_provider is None and existing_marker:
             llm_provider = existing_marker.get("llm_provider")
         if reasoning_effort is None and existing_marker:
-            reasoning_effort = existing_marker.get("reasoning_effort")
+            from sase.llm_provider.registry import honoured_reasoning_effort
+
+            reasoning_effort = honoured_reasoning_effort(
+                llm_provider,
+                existing_marker.get("reasoning_effort"),
+                model=model,
+            )
         if model_alias is None and existing_marker:
             model_alias = existing_marker.get("model_alias")
         if model_alias_trail is None and existing_marker:

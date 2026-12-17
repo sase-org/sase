@@ -189,6 +189,12 @@ def build_agent_meta(
 
     agent_meta.update(agent_meta_from_chop_env())
     agent_meta.update(inputs.preserved)
+    if inputs.reasoning_effort:
+        agent_meta["reasoning_effort"] = inputs.reasoning_effort
+    elif inputs.model or inputs.llm_provider:
+        agent_meta.pop("reasoning_effort", None)
+    if inputs.model_alias_reservation is not None:
+        agent_meta["model_alias_reservation"] = inputs.model_alias_reservation
     if inputs.bare_wait is not None:
         agent_meta["bare_wait"] = dict(inputs.bare_wait)
     _apply_agent_tab_directive(agent_meta, directives)
