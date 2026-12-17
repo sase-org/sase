@@ -162,7 +162,9 @@ def lookup(name: str) -> HostCompletion | None:
 
     try:
         binding = require_rust_binding("host_completion_verdict")
-        payload = binding(agent_scan_wire_to_json_dict(records))
+        payload = binding(
+            _rust_compatible_records(agent_scan_wire_to_json_dict(records))
+        )
     except Exception:  # noqa: BLE001 - Rust/API skew or unreadable data is unknown.
         return _unknown()
     if not isinstance(payload, dict):
@@ -194,6 +196,37 @@ def lookup(name: str) -> HostCompletion | None:
         ),
         latest_turn=_optional_str(payload.get("latest_turn")),
     )
+
+
+def _rust_compatible_records(payload: object) -> object:
+    """Drop Python-only alias duplicates the Rust wire rejects.
+
+    Python dual-writes ``patch_name``/``changespec_name`` and
+    ``commit_patch_name``/``commit_changespec_name``; Rust models each pair
+    as one field with an alias, so sending both keys is a serde
+    duplicate-field error. Keep the canonical Rust field, carrying the alias
+    value forward when only it is set.
+    """
+
+    if not isinstance(payload, list):
+        return payload
+    for record in payload:
+        if not isinstance(record, dict):
+            continue
+        meta = record.get("agent_meta")
+        if not isinstance(meta, dict):
+            continue
+        patch = meta.pop("patch_name", None)
+        if not meta.get("changespec_name") and isinstance(patch, str) and patch:
+            meta["changespec_name"] = patch
+        commit_patch = meta.pop("commit_patch_name", None)
+        if (
+            not meta.get("commit_changespec_name")
+            and isinstance(commit_patch, str)
+            and commit_patch
+        ):
+            meta["commit_changespec_name"] = commit_patch
+    return payload
 
 
 def _unknown() -> HostCompletion:
