@@ -220,6 +220,8 @@ class TestDeferredWorkspaceFlow:
                 "workspace_num": 3,
                 "artifacts_dir": artifacts_dir,
                 "run_id": "20260316_120000",
+                "session_owner": None,
+                "strand_escalation_incident_id": None,
             }
             events.append("claim-bead")
             return SimpleNamespace(status=Status.IN_PROGRESS)

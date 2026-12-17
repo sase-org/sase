@@ -179,8 +179,8 @@ def _reconcile_one(incident: dict[str, Any], *, now: float, counts: Counts) -> b
     proc: Proc | None = None
     if trigger == "strand":
         from sase.agent.strand_escalation_launch import (
+            planned_strand_successor_name,
             strand_launch_proc_id,
-            strand_successor_name,
         )
 
         try:
@@ -190,7 +190,7 @@ def _reconcile_one(incident: dict[str, Any], *, now: float, counts: Counts) -> b
             counts.warnings.append(f"{incident_id}: proc lookup failed: {exc}")
             return False
         successor_name = str(
-            incident.get("successor") or strand_successor_name(incident_id)
+            incident.get("successor") or planned_strand_successor_name(incident)
         )
     else:
         successor_name = str(incident.get("successor") or "").strip()

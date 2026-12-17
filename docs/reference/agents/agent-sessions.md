@@ -87,8 +87,10 @@ an LLM turn, created by `sase monitor start`. See [Monitors](../automation/monit
 
 A `--esc` suffix identifies an **escalation successor**, the session member that takes
 over a question, plan, or voluntary escalation.
-[Stranded work](../work-units/bead-lifecycles.md#stranded-beads) uses a separate fork
-named `escalation-<incident-id>`. See [Escalation outcomes](escalation-outcomes.md).
+[Stranded work](../work-units/bead-lifecycles.md#stranded-beads) joins the stranded
+bead's session as a deterministic `--esc_<short>` member when local attachment is
+available. Otherwise it uses a standalone fork named `escalation-<incident-id>`. See
+[Escalation outcomes](escalation-outcomes.md).
 
 A `--gate` suffix (then `--gate-0`, `--gate-1`, …) is a **gate turn**: a named, non-LLM
 session member that owns a durable user decision. The asking agent ends its turn, the

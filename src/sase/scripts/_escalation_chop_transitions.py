@@ -66,8 +66,8 @@ def launch_reserved(incident: dict[str, Any], *, counts: Counts) -> bool:
     """Submit the stable proc for a reserved strand incident."""
     from sase.agent.strand_escalation_launch import (
         launch_strand_escalation,
+        planned_strand_successor_name,
         strand_launch_proc_id,
-        strand_successor_name,
     )
 
     payload = incident.get("payload")
@@ -101,7 +101,7 @@ def launch_reserved(incident: dict[str, Any], *, counts: Counts) -> bool:
             getattr(proc, "proc_id", None)
             or strand_launch_proc_id(str(incident["incident_id"]))
         ),
-        successor=strand_successor_name(str(incident["incident_id"])),
+        successor=planned_strand_successor_name(incident),
     )
     if result is None:
         raise RuntimeError("reserved incident disappeared after durable submission")

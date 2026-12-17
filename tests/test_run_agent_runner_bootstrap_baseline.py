@@ -548,6 +548,80 @@ def test_bootstrap_real_hold_exists_before_dependency_wait_claim(
     assert LAUNCH_HOLD_KEY_ENV not in os.environ
 
 
+def test_pre_wait_claim_retains_existing_session_claim_without_marker(
+    tmp_path: Path,
+) -> None:
+    from sase.axe.run_agent_runner_bootstrap import _claim_bead_before_wait
+
+    state = SimpleNamespace(
+        agent_name="session-root--esc_1234abcd",
+        project_name="demo",
+        artifacts_dir=str(tmp_path),
+        held_bead_claim=None,
+    )
+    info = SimpleNamespace(
+        bead_id="sase-demo.1", meta={"agent_session": "session-root"}
+    )
+    with (
+        patch(
+            "sase.axe.run_agent_runner_bootstrap.retain_in_progress_bead_for_session",
+            return_value=True,
+        ) as retain,
+        patch(
+            "sase.axe.run_agent_runner_bootstrap.claim_bead_for_waiting_agent"
+        ) as claim,
+        patch("sase.axe.run_agent_runner_bootstrap.write_bead_claim_marker") as marker,
+    ):
+        _claim_bead_before_wait(state, info, force_reuse_bead_association=None)
+
+    retain.assert_called_once_with(
+        project_name="demo",
+        bead_id="sase-demo.1",
+        agent_name="session-root--esc_1234abcd",
+        session_owner="session-root",
+    )
+    claim.assert_not_called()
+    marker.assert_not_called()
+    assert state.held_bead_claim is None
+
+
+def test_pre_wait_open_claim_is_keyed_to_session_root(tmp_path: Path) -> None:
+    from sase.axe.run_agent_runner_bootstrap import _claim_bead_before_wait
+
+    state = SimpleNamespace(
+        agent_name="session-root--plan",
+        project_name="demo",
+        artifacts_dir=str(tmp_path),
+        held_bead_claim=None,
+    )
+    info = SimpleNamespace(
+        bead_id="sase-demo.1", meta={"agent_session": "session-root"}
+    )
+    with (
+        patch(
+            "sase.axe.run_agent_runner_bootstrap.retain_in_progress_bead_for_session",
+            return_value=False,
+        ),
+        patch(
+            "sase.axe.run_agent_runner_bootstrap.claim_bead_for_waiting_agent",
+            return_value=True,
+        ) as claim,
+        patch("sase.axe.run_agent_runner_bootstrap.write_bead_claim_marker") as marker,
+    ):
+        _claim_bead_before_wait(state, info, force_reuse_bead_association=None)
+
+    claim.assert_called_once_with(
+        project_name="demo", bead_id="sase-demo.1", agent_name="session-root"
+    )
+    assert state.held_bead_claim.agent_name == "session-root"
+    marker.assert_called_once_with(
+        str(tmp_path),
+        project_name="demo",
+        bead_id="sase-demo.1",
+        agent_name="session-root",
+    )
+
+
 def test_bootstrap_captures_baseline_after_entering_the_real_workspace(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

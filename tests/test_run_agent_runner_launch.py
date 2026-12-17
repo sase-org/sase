@@ -174,3 +174,43 @@ def test_promote_legacy_closed_launch_does_not_infer_submission_from_launch_id(
         _promote_bead_claim(state, bootstrap)
 
     assert claim.call_args.kwargs["submitted_at"] is None
+
+
+def test_promote_forwards_session_owner_and_strand_incident(tmp_path) -> None:
+    issue = Issue(id="sase-x.4", title="Open bead", status=Status.IN_PROGRESS)
+    state = SimpleNamespace(
+        agent_name="session-root--esc_1234abcd",
+        timestamp="260616_120000",
+        launch_submitted_at=None,
+        artifacts_timestamp="260616_120001",
+        workspace_dir=str(tmp_path),
+        workspace_num=12,
+        artifacts_dir=str(tmp_path / "artifacts"),
+        prompt="Continue the assigned work.",
+        held_bead_claim=None,
+    )
+    bootstrap = SimpleNamespace(
+        info=SimpleNamespace(bead_id=issue.id),
+        force_reuse_bead_association=None,
+        agent_meta={
+            "agent_session": "session-root",
+            "escalation_lineage": {
+                "trigger": "strand",
+                "incident_id": "incident-42",
+            },
+        },
+    )
+
+    with (
+        patch(
+            "sase.axe.run_agent_runner_launch.claim_bead_for_agent_launch",
+            return_value=issue,
+        ) as claim,
+        patch("sase.axe.run_agent_runner_launch.overlay_live_auto_keys"),
+        patch("sase.axe.run_agent_runner_launch.write_agent_meta"),
+        patch("sase.axe.run_agent_runner_launch.clear_bead_claim_marker"),
+    ):
+        _promote_bead_claim(state, bootstrap)
+
+    assert claim.call_args.kwargs["session_owner"] == "session-root"
+    assert claim.call_args.kwargs["strand_escalation_incident_id"] == "incident-42"

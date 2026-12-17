@@ -33,6 +33,15 @@ def issue_retains_force_reuse_owner(
     )
 
 
+def issue_retains_session_owner(issue: Issue, *, session_owner: str) -> bool:
+    """Return whether an in-progress issue is already owned by this session."""
+    return (
+        issue.status is Status.IN_PROGRESS
+        and bool(issue.assignee)
+        and same_current_owner_agent_name(issue.assignee, session_owner)
+    )
+
+
 def issue_is_in_progress_for_another_agent(
     issue: Issue,
     *,
@@ -49,5 +58,6 @@ def issue_is_in_progress_for_another_agent(
 __all__ = [
     "issue_is_in_progress_for_another_agent",
     "issue_retains_force_reuse_owner",
+    "issue_retains_session_owner",
     "same_current_owner_agent_name",
 ]

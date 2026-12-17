@@ -267,6 +267,50 @@ def retain_in_progress_bead_for_replacement(
         return False
 
 
+def retain_in_progress_bead_for_session(
+    *,
+    project_name: str,
+    bead_id: str,
+    agent_name: str,
+    session_owner: str,
+) -> bool:
+    """Return true when this session already owns a claimed/in-progress bead."""
+    if project_name == "home":
+        return False
+
+    try:
+        from sase.bead.background_store import writable_bead_store_for_machine
+        from sase.bead.force_reuse import same_current_owner_agent_name
+        from sase.bead.store_locator import open_bead_project_for_beads_dir
+        from sase.bead.sync import bead_store_write_lock
+
+        with writable_bead_store_for_machine(
+            project_name,
+            workflow="bead_claim",
+            holder=f"wait-retain:{agent_name}",
+            prefer_existing_claim=True,
+        ) as store:
+            with bead_store_write_lock(store.beads_dir):
+                with open_bead_project_for_beads_dir(store.beads_dir) as project:
+                    issue = project.show(bead_id)
+
+        retained = (
+            issue.status in {Status.CLAIMED, Status.IN_PROGRESS}
+            and bool(issue.assignee)
+            and same_current_owner_agent_name(issue.assignee, session_owner)
+        )
+        if retained:
+            print(f"Retained bead {bead_id} for session {session_owner}")
+        return retained
+    except Exception as exc:  # noqa: BLE001 - session retention is advisory.
+        print(
+            f"Warning: Failed to retain bead '{bead_id}' for session "
+            f"'{session_owner}': {exc}",
+            file=sys.stderr,
+        )
+        return False
+
+
 def _is_missing_bead_error(exc: Exception) -> bool:
     return isinstance(exc, KeyError) and "Issue not found:" in str(exc)
 

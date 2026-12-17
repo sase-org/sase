@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -48,6 +49,8 @@ def claim_bead_for_agent_launch(
     workspace_num: int,
     artifacts_dir: str,
     force_reuse_prior_owner: str | None = None,
+    session_owner: str | None = None,
+    strand_escalation_incident_id: str | None = None,
     submitted_at: str | None = None,
     run_id: str | None = None,
 ) -> Issue:
@@ -56,6 +59,7 @@ def claim_bead_for_agent_launch(
         from sase.bead.force_reuse import (
             issue_is_in_progress_for_another_agent,
             issue_retains_force_reuse_owner,
+            issue_retains_session_owner,
         )
         from sase.bead.store_locator import open_bead_project_for_beads_dir
         from sase.bead.sync import bead_store_write_lock
@@ -68,7 +72,7 @@ def claim_bead_for_agent_launch(
             workspace_num,
         )
 
-        def _claim_locked_span() -> tuple[Issue, bool]:
+        def _claim_locked_span() -> tuple[Issue, bool, str]:
             # The mutation writes stream JSONL into a shared worktree, so it
             # and its commit hold one store-lock span: an integration that
             # rebased over the dirty mutation would discard the uncommitted
@@ -86,10 +90,28 @@ def claim_bead_for_agent_launch(
                     ):
                         claimed = current_issue
                         mutated = False
+                        claim_assignee = agent_name
+                    elif session_owner and issue_retains_session_owner(
+                        current_issue, session_owner=session_owner
+                    ):
+                        claimed = current_issue
+                        mutated = False
+                        claim_assignee = session_owner
                     else:
+                        claim_assignee = (
+                            session_owner
+                            if session_owner
+                            and current_issue.status is not Status.CLOSED
+                            else agent_name
+                        )
                         if issue_is_in_progress_for_another_agent(
                             current_issue,
-                            agent_name=agent_name,
+                            agent_name=claim_assignee,
+                        ) and not _strand_escalation_may_take_over_bead(
+                            incident_id=strand_escalation_incident_id,
+                            bead_id=bead_id,
+                            agent_name=claim_assignee,
+                            current_assignee=current_issue.assignee,
                         ):
                             raise RuntimeError(
                                 f"bead '{bead_id}' is already in_progress and "
@@ -97,7 +119,7 @@ def claim_bead_for_agent_launch(
                             )
                         claimed = project.claim_for_agent_launch(
                             bead_id,
-                            agent_name,
+                            claim_assignee,
                             submitted_at=submitted_at,
                             run_id=run_id,
                         )
@@ -114,9 +136,9 @@ def claim_bead_for_agent_launch(
                         store,
                         (
                             f"chore(beads): note closed-bead launch of {bead_id} "
-                            f"for {agent_name}"
+                            f"for {claim_assignee}"
                             if claimed.status is Status.CLOSED
-                            else f"chore(beads): claim {bead_id} for {agent_name}"
+                            else f"chore(beads): claim {bead_id} for {claim_assignee}"
                         ),
                         auto_commit_type="beads",
                         paths=[beads_dir],
@@ -129,10 +151,10 @@ def claim_bead_for_agent_launch(
                             f"bead store mutation for {bead_id} produced no "
                             "local SDD commit"
                         )
-            return claimed, mutated
+            return claimed, mutated, claim_assignee
 
         try:
-            issue, changed = _claim_locked_span()
+            issue, changed, claim_assignee = _claim_locked_span()
         except KeyError as exc:
             if not _is_missing_issue_error(exc):
                 raise
@@ -141,18 +163,63 @@ def claim_bead_for_agent_launch(
                 workspace_num,
                 fresh=True,
             )
-            issue, changed = _claim_locked_span()
+            issue, changed, claim_assignee = _claim_locked_span()
 
         if changed and not store.is_in_tree:
             from sase.bead.sync import publish_bead_claim
 
-            publish_bead_claim(beads_dir, bead_id, agent_name)
+            publish_bead_claim(beads_dir, bead_id, claim_assignee)
             _schedule_launch_claim_convergence(workspace_dir)
         return issue
     except Exception as exc:
         raise RuntimeError(
             f"Failed to claim bead '{bead_id}' for agent '{agent_name}': {exc}"
         ) from exc
+
+
+def _strand_escalation_may_take_over_bead(
+    *,
+    incident_id: str | None,
+    bead_id: str,
+    agent_name: str,
+    current_assignee: str | None,
+) -> bool:
+    """Allow only the recorded live strand successor to take its stranded bead."""
+    if not incident_id or not current_assignee:
+        return False
+    try:
+        from sase.agent.escalation_ledger import incident_by_id
+        from sase.agent.strand_escalation_launch import planned_strand_successor_name
+        from sase.bead.force_reuse import same_current_owner_agent_name
+        from sase.plan_chain import agent_session_base
+
+        incident = incident_by_id(incident_id)
+        if not isinstance(incident, Mapping):
+            return False
+        payload = incident.get("payload")
+        if (
+            incident.get("trigger") != "strand"
+            or incident.get("state") not in {"reserved", "launched"}
+            or not isinstance(payload, dict)
+            or payload.get("bead_id") != bead_id
+        ):
+            return False
+        expected_successor = incident.get("successor") or planned_strand_successor_name(
+            incident
+        )
+        if not isinstance(expected_successor, str) or not same_current_owner_agent_name(
+            agent_name, expected_successor
+        ):
+            return False
+        stranded_assignee = payload.get("stranded_assignee")
+        if not isinstance(stranded_assignee, str) or not stranded_assignee.strip():
+            predecessor = incident.get("predecessor")
+            if not isinstance(predecessor, str) or not predecessor.strip():
+                return False
+            stranded_assignee = agent_session_base(predecessor) or predecessor
+        return same_current_owner_agent_name(current_assignee, stranded_assignee)
+    except Exception:  # noqa: BLE001 - takeover authorization fails closed.
+        return False
 
 
 def closed_bead_launch_notice(issue: Issue) -> str:

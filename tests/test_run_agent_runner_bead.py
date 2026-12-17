@@ -1,6 +1,7 @@
 """Tests for the runner's post-preparation bead claim helper."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -56,6 +57,101 @@ def test_claim_helper_rejects_force_reuse_marker_for_another_owner(
     tmp_path: Path,
 ) -> None:
     claim_cases.case_claim_helper_rejects_force_reuse_marker_for_another_owner(tmp_path)
+
+
+@pytest.mark.parametrize("assignee", ["session-root", "alice.athena.session-root"])
+def test_claim_helper_retains_in_progress_bead_for_same_session(
+    tmp_path: Path,
+    assignee: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    claim_cases.case_claim_helper_retains_in_progress_bead_for_same_session(
+        tmp_path, assignee, monkeypatch
+    )
+
+
+def test_claim_helper_claims_open_bead_for_session_root(tmp_path: Path) -> None:
+    claim_cases.case_claim_helper_claims_open_bead_for_session_root(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("current_assignee", "allowed"),
+    [("stranded-session", True), ("third-agent", False)],
+)
+def test_claim_helper_allows_only_ledger_verified_strand_takeover(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    current_assignee: str,
+    allowed: bool,
+) -> None:
+    claim_cases.case_claim_helper_allows_only_ledger_verified_strand_takeover(
+        tmp_path, monkeypatch, current_assignee, allowed
+    )
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["terminal", "wrong_trigger", "wrong_bead", "wrong_successor"],
+)
+def test_strand_takeover_guard_rejects_incident_mismatches(
+    monkeypatch: pytest.MonkeyPatch,
+    change: str,
+) -> None:
+    from sase.axe.run_agent_runner_bead import _strand_escalation_may_take_over_bead
+
+    incident: dict[str, Any] = {
+        "incident_id": "incident-42",
+        "trigger": "strand",
+        "state": "reserved",
+        "successor": "escalation-incident-42",
+        "payload": {"bead_id": "sase-demo.1", "stranded_assignee": "session-root"},
+    }
+    if change == "terminal":
+        incident["state"] = "failed"
+    elif change == "wrong_trigger":
+        incident["trigger"] = "question"
+    elif change == "wrong_bead":
+        incident["payload"]["bead_id"] = "sase-demo.2"
+    else:
+        incident["successor"] = "some-other-agent"
+    monkeypatch.setattr(
+        "sase.agent.escalation_ledger.incident_by_id", lambda _incident_id: incident
+    )
+
+    assert (
+        _strand_escalation_may_take_over_bead(
+            incident_id="incident-42",
+            bead_id="sase-demo.1",
+            agent_name="escalation-incident-42",
+            current_assignee="session-root",
+        )
+        is False
+    )
+
+
+def test_strand_takeover_guard_supports_legacy_predecessor_owner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase.axe.run_agent_runner_bead import _strand_escalation_may_take_over_bead
+
+    incident: dict[str, Any] = {
+        "incident_id": "incident-42",
+        "trigger": "strand",
+        "state": "launched",
+        "successor": "escalation-incident-42",
+        "predecessor": "legacy-session--plan",
+        "payload": {"bead_id": "sase-demo.1"},
+    }
+    monkeypatch.setattr(
+        "sase.agent.escalation_ledger.incident_by_id", lambda _incident_id: incident
+    )
+
+    assert _strand_escalation_may_take_over_bead(
+        incident_id="incident-42",
+        bead_id="sase-demo.1",
+        agent_name="escalation-incident-42",
+        current_assignee="legacy-session",
+    )
 
 
 def test_claim_helper_routes_split_store_commit_and_publish_to_beads_sidecar(

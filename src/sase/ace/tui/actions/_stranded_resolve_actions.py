@@ -223,9 +223,15 @@ def _continue_stranded_leaf(app: Any, project: str, leaf_id: str) -> None:
         return
     last_turn = leaf.last_turn
     cause = leaf.cause
+    session_name = None
+    if leaf.session:
+        from sase.core.agent_identity_facade import foreign_agent_owner_root
+
+        if foreign_agent_owner_root(leaf.session) is None:
+            session_name = leaf.session
     agent = _find_loaded_agent(app, last_turn)
     tab_name: str | None = None
-    if agent is not None:
+    if agent is not None and session_name is None:
         candidate = getattr(agent, "agent_tab", None)
         if isinstance(candidate, str) and candidate:
             tab_name = candidate
@@ -247,6 +253,8 @@ def _continue_stranded_leaf(app: Any, project: str, leaf_id: str) -> None:
                 cause=cause,
                 vcs_tag=vcs_tag,
                 tab_name=tab_name,
+                session_name=session_name,
+                fork_target="turn" if session_name else None,
             )
 
         prepare(
@@ -264,6 +272,8 @@ def _continue_stranded_leaf(app: Any, project: str, leaf_id: str) -> None:
         cause=cause,
         vcs_tag=None,
         tab_name=tab_name,
+        session_name=session_name,
+        fork_target="turn" if session_name else None,
     )
     schedule_stranded_resolve_refresh(app, project)
 
@@ -276,6 +286,8 @@ def _open_continue_prompt(
     cause: str,
     vcs_tag: str | None,
     tab_name: str | None,
+    session_name: str | None = None,
+    fork_target: str | None = None,
 ) -> None:
     show = getattr(app, "_show_prompt_input_bar_for_home", None)
     if not callable(show):
@@ -290,6 +302,8 @@ def _open_continue_prompt(
             cause=cause,
             vcs_tag=vcs_tag,
             tab_name=tab_name,
+            session_name=session_name,
+            fork_target=fork_target,
         ),
         display_name=f"continue({leaf_id})",
         history_sort_key=last_turn,

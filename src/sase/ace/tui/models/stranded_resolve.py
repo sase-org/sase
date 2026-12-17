@@ -35,6 +35,7 @@ class _StrandedResolveLeaf:
     age: str
     blocks: tuple[str, ...]
     continue_disabled_reason: str | None
+    session: str | None = None
     escalate_disabled_reason: str | None = None
     already_escalated_rung: str | None = None
 
@@ -114,18 +115,39 @@ def stranded_continue_prompt(
     last_turn: str,
     cause: str,
     agent_name: str | None = None,
+    session_name: str | None = None,
     vcs_tag: str | None = None,
     tab_name: str | None = None,
+    fork_target: str | None = None,
 ) -> str:
     """Prefill ``%id(bead=…) #fork:<last turn>`` plus the Continue stub."""
     stub = _continue_stub(leaf_id=leaf_id, last_turn=last_turn, cause=cause)
-    identity = (
-        f"%id({agent_name}, bead={leaf_id})"
-        if isinstance(agent_name, str) and agent_name.strip()
-        else f"%id(bead={leaf_id})"
+    normalized_session = (
+        session_name.strip()
+        if isinstance(session_name, str) and session_name.strip()
+        else None
     )
-    prefix = f"{identity} #fork:{last_turn} {stub}"
-    if tab_name:
+    normalized_agent = (
+        agent_name.strip()
+        if isinstance(agent_name, str) and agent_name.strip()
+        else None
+    )
+    if normalized_session:
+        identity = (
+            f"%id({normalized_agent or '@'}, session={normalized_session}, "
+            f"bead={leaf_id})"
+        )
+    elif normalized_agent:
+        identity = f"%id({normalized_agent}, bead={leaf_id})"
+    else:
+        identity = f"%id(bead={leaf_id})"
+    fork = (
+        f"#fork({last_turn}, target={fork_target.strip()})"
+        if isinstance(fork_target, str) and fork_target.strip()
+        else f"#fork:{last_turn}"
+    )
+    prefix = f"{identity} {fork} {stub}"
+    if tab_name and normalized_session is None:
         prefix = f"%tab:{tab_name} {prefix}"
     if vcs_tag:
         prefix = f"{vcs_tag}{prefix}"
@@ -150,6 +172,7 @@ def _leaf_from_verdict(
         age=stranded_age_label(verdict.since, now),
         blocks=verdict.blocks,
         continue_disabled_reason=disabled,
+        session=verdict.session,
         escalate_disabled_reason=disabled,
     )
 

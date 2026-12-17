@@ -34,10 +34,12 @@ def is_pinned_workspace_fallback_requested(
 ) -> bool:
     """Return whether pinned-workspace pool relocation was requested."""
     try:
-        if env is None:
+        if env is None or (
+            isinstance(env, Mapping) and SASE_AGENT_PINNED_WORKSPACE_FALLBACK not in env
+        ):
             fallback_value = os.environ.get(SASE_AGENT_PINNED_WORKSPACE_FALLBACK)
         elif isinstance(env, Mapping):
-            fallback_value = env.get(SASE_AGENT_PINNED_WORKSPACE_FALLBACK)
+            fallback_value = env[SASE_AGENT_PINNED_WORKSPACE_FALLBACK]
         else:
             return False
     except Exception:
@@ -78,7 +80,13 @@ def spawn_slot_with_workspace_retry(
         )
 
         project = context.project_name or Path(context.project_file).stem
-        raise_if_workspace_quarantined(project, pinned_num)
+        try:
+            raise_if_workspace_quarantined(project, pinned_num)
+        except WorkspaceClaimError as exc:
+            if not fallback_requested:
+                raise
+            relocated = True
+            relocation_occupant = f"quarantine ({exc})"
 
     for attempt in range(1, max_attempts + 1):
         preclaim: _WorkspacePreClaim | None = None
@@ -97,6 +105,12 @@ def spawn_slot_with_workspace_retry(
                 workspace_num, workspace_dir = _resolve_slot_workspace(context)
                 transfer_from_pid = None
                 request_env = current_extra_env
+
+            if fallback_requested and context.deferred_workspace:
+                request_env = dict(request_env) if request_env else {}
+                request_env[SASE_AGENT_PINNED_WORKSPACE_FALLBACK] = (
+                    PINNED_WORKSPACE_FALLBACK_POOL
+                )
 
             request = LaunchSpawnRequest(
                 cl_name=context.cl_name,

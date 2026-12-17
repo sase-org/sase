@@ -30,12 +30,13 @@ def _clear_stranded_cache() -> None:
     stranded_cache._STRANDED_REPORT_CACHE.clear()
 
 
-def _seed() -> None:
+def _seed(*, session: str | None = None) -> None:
     verdict = StrandedWorkVerdict(
         bead_id="sase-demo.1",
         kind="phase",
         state="stranded",
         reason="kept",
+        session=session,
         last_turn="sase-demo.1--3",
     )
     report = StrandedWorkReport(verdicts=(verdict,), stranded_ids=("sase-demo.1",))
@@ -124,6 +125,43 @@ def test_continue_prefills_fork_prompt() -> None:
     assert app.warmup_sources == ["stranded_resolve"]
     assert app.warmup_projects == ["demo"]
     assert app.beads_forced == [True]
+
+
+def test_continue_attaches_to_local_session_without_tab(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _seed(session="sase-session")
+    monkeypatch.setattr(
+        "sase.core.agent_identity_facade.foreign_agent_owner_root",
+        lambda _name: None,
+    )
+    app = _FakeApp()
+    _continue_stranded_leaf(app, "demo", "sase-demo.1")
+
+    text = app.prompts[0]["initial_text"]
+    assert text.startswith(
+        "%id(@, session=sase-session, bead=sase-demo.1) "
+        "#fork(sase-demo.1--3, target=turn) "
+    )
+    assert "%tab:" not in text
+
+
+def test_continue_falls_back_for_foreign_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _seed(session="sase-session")
+    monkeypatch.setattr(
+        "sase.core.agent_identity_facade.foreign_agent_owner_root",
+        lambda _name: "foreign",
+    )
+    app = _FakeApp()
+    _continue_stranded_leaf(app, "demo", "sase-demo.1")
+
+    assert app.prompts[0]["initial_text"] == stranded_continue_prompt(
+        leaf_id="sase-demo.1",
+        last_turn="sase-demo.1--3",
+        cause="ended with bead_action keep; nothing resumes it",
+    )
 
 
 def test_schedule_refresh_expires_and_warms() -> None:

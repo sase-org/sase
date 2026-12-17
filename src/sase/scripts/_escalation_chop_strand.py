@@ -89,6 +89,8 @@ def reserve_and_launch(
             episode_key=episode_key,
             decision=decision_for_reserve,
             predecessor=verdict.last_turn or "unknown",
+            stranded_assignee=verdict.owner,
+            session=verdict.session,
         )
     except EpisodeAlreadyReserved:
         counts.skipped += 1

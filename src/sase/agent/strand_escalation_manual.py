@@ -212,6 +212,8 @@ def execute_manual_strand_escalation(
             episode_key=plan.episode_key,
             decision=plan.decision,
             predecessor=last_turn or "unknown",
+            stranded_assignee=verdict.owner,
+            session=verdict.session,
         )
     except EpisodeAlreadyReserved as exc:
         rung = exc.incident.get("to_rung")

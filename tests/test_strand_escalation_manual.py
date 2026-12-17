@@ -207,10 +207,14 @@ def test_execute_reserves_then_launches(monkeypatch: pytest.MonkeyPatch) -> None
         "sase.agent.strand_escalation_manual.submit_reserved_strand_escalation",
         lambda incident: launched.append(incident) or SimpleNamespace(proc_id="p"),
     )
-    proc = execute_manual_strand_escalation("demo", _verdict())
+    proc = execute_manual_strand_escalation(
+        "demo", _verdict(owner="stranded-session", session="session-root")
+    )
     assert proc.proc_id == "p"
     assert reserved
     assert launched[0]["incident_id"] == "inc-9"
+    assert reserved[0][1]["stranded_assignee"] == "stranded-session"
+    assert reserved[0][1]["session"] == "session-root"
 
 
 def test_execute_raises_when_disabled(monkeypatch: pytest.MonkeyPatch) -> None:

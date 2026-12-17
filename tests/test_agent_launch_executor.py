@@ -514,3 +514,103 @@ def test_pinned_without_opt_in_names_occupant(
                 ),
                 base_timestamp="ts",
             )
+
+
+def test_pinned_quarantine_relocates_when_pool_fallback_is_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase.running_field import WorkspaceClaimError
+
+    requests: list[LaunchSpawnRequest] = []
+    monkeypatch.setenv("SASE_AGENT_WORKSPACE_ALLOCATION_MAX_RETRIES", "1")
+    with (
+        patch(
+            "sase.workspace_provider.slot_refusal.raise_if_workspace_quarantined",
+            side_effect=WorkspaceClaimError("quarantined", workspace_num=11),
+        ),
+        patch("sase.running_field.claim_next_axe_workspace", return_value=13),
+        patch(
+            "sase.running_field.get_workspace_directory_for_num",
+            return_value=("/workspace/13", None),
+        ),
+    ):
+        execution = execute_launch_plan(
+            plan_fake_fanout("single", ["do work"]),
+            LaunchExecutionContext(
+                cl_name="change",
+                project_file="/project.sase",
+                project_name="project",
+                workspace_num=11,
+                workspace_dir="/workspace/11",
+                use_preallocated_workspace=True,
+            ),
+            spawn=lambda request: requests.append(request) or _result_for(request),
+            extra_env={"SASE_AGENT_PINNED_WORKSPACE_FALLBACK": "pool"},
+            base_timestamp="ts",
+        )
+
+    assert [request.workspace_num for request in requests] == [13]
+    assert execution.results[0].workspace_relocation is not None
+    assert "quarantine" in execution.results[0].workspace_relocation
+
+
+def test_pinned_quarantine_still_raises_without_pool_fallback() -> None:
+    from sase.running_field import WorkspaceClaimError
+
+    with patch(
+        "sase.workspace_provider.slot_refusal.raise_if_workspace_quarantined",
+        side_effect=WorkspaceClaimError("quarantined", workspace_num=11),
+    ):
+        with pytest.raises(WorkspaceClaimError, match="quarantined"):
+            execute_launch_plan(
+                plan_fake_fanout("single", ["do work"]),
+                LaunchExecutionContext(
+                    cl_name="change",
+                    project_file="/project.sase",
+                    project_name="project",
+                    workspace_num=11,
+                    workspace_dir="/workspace/11",
+                    use_preallocated_workspace=True,
+                ),
+                spawn=lambda request: _result_for(request),
+                base_timestamp="ts",
+            )
+
+
+def test_deferred_pinned_launch_forwards_pool_fallback_flag() -> None:
+    requests: list[LaunchSpawnRequest] = []
+    execution = execute_launch_plan(
+        plan_fake_fanout("single", ["do work"]),
+        LaunchExecutionContext(
+            cl_name="change",
+            project_file="/project.sase",
+            project_name="project",
+            workspace_num=11,
+            workspace_dir="/workspace/11",
+            use_preallocated_workspace=True,
+            deferred_workspace=True,
+        ),
+        spawn=lambda request: requests.append(request) or _result_for(request),
+        extra_env={"SASE_AGENT_PINNED_WORKSPACE_FALLBACK": "pool"},
+        base_timestamp="ts",
+    )
+
+    assert execution.launched_count == 1
+    assert requests[0].extra_env == {"SASE_AGENT_PINNED_WORKSPACE_FALLBACK": "pool"}
+
+
+def test_pinned_fallback_env_explicit_override_and_os_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase.agent.launch_executor_workspace import (
+        is_pinned_workspace_fallback_requested,
+    )
+
+    monkeypatch.setenv("SASE_AGENT_PINNED_WORKSPACE_FALLBACK", "pool")
+    assert is_pinned_workspace_fallback_requested({}) is True
+    assert (
+        is_pinned_workspace_fallback_requested(
+            {"SASE_AGENT_PINNED_WORKSPACE_FALLBACK": ""}
+        )
+        is False
+    )

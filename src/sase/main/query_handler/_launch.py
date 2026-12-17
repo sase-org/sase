@@ -340,10 +340,22 @@ def launch_query(query: str) -> None:
     launch_history_text = history_text
     if launch_history_text is None and force_reuse_applied:
         launch_history_text = history_query
+    from sase.agent.launch_executor_workspace import (
+        PINNED_WORKSPACE_FALLBACK_POOL,
+        SASE_AGENT_PINNED_WORKSPACE_FALLBACK,
+        is_pinned_workspace_fallback_requested,
+    )
+
+    pinned_workspace_extra_env = (
+        {SASE_AGENT_PINNED_WORKSPACE_FALLBACK: PINNED_WORKSPACE_FALLBACK_POOL}
+        if is_pinned_workspace_fallback_requested(os.environ)
+        else None
+    )
     try:
         if launch_units is not None:
             results = launch_agents_from_cwd(
                 query,
+                extra_env=pinned_workspace_extra_env,
                 segment_extra_env=segment_extra_env,
                 launch_units=launch_units,
                 origin=resolved_origin,
@@ -353,6 +365,7 @@ def launch_query(query: str) -> None:
         elif segment_extra_env is not None:
             results = launch_agents_from_cwd(
                 query,
+                extra_env=pinned_workspace_extra_env,
                 segment_extra_env=segment_extra_env,
                 origin=resolved_origin,
                 history_text=launch_history_text,
@@ -361,6 +374,7 @@ def launch_query(query: str) -> None:
         else:
             results = launch_agents_from_cwd(
                 query,
+                extra_env=pinned_workspace_extra_env,
                 origin=resolved_origin,
                 history_text=launch_history_text,
                 source_surface=provenance_surface,

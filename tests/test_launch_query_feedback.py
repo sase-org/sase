@@ -61,6 +61,7 @@ def _run_successful_launch_query(
     *,
     scan_unresolved: tuple[str, ...] = (),
     record_mru: MagicMock | None = None,
+    launch_kwargs: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     from sase.main.query_handler._launch import launch_query
 
@@ -70,6 +71,11 @@ def _run_successful_launch_query(
 
     def _capture_emit(**kwargs: Any) -> None:
         captured.update(kwargs)
+
+    def _capture_launch(*_args: Any, **kwargs: Any) -> list[AgentLaunchResult]:
+        if launch_kwargs is not None:
+            launch_kwargs.update(kwargs)
+        return [_launch_result()]
 
     with ExitStack() as stack:
         stack.enter_context(
@@ -87,7 +93,7 @@ def _run_successful_launch_query(
         stack.enter_context(
             patch(
                 "sase.main.query_handler._launch.launch_agents_from_cwd",
-                return_value=[_launch_result()],
+                side_effect=_capture_launch,
             )
         )
         stack.enter_context(
@@ -118,6 +124,19 @@ def test_launch_query_plain_prompt_records_no_vcs_mru(
     _run_successful_launch_query(monkeypatch, "do work", record_mru=record)
 
     record.assert_not_called()
+
+
+def test_launch_query_forwards_pinned_workspace_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    launch_kwargs: dict[str, Any] = {}
+    monkeypatch.setenv("SASE_AGENT_PINNED_WORKSPACE_FALLBACK", "pool")
+
+    _run_successful_launch_query(monkeypatch, "do work", launch_kwargs=launch_kwargs)
+
+    assert launch_kwargs["extra_env"] == {
+        "SASE_AGENT_PINNED_WORKSPACE_FALLBACK": "pool"
+    }
 
 
 def test_launch_query_does_not_record_default_git_home_prefix(

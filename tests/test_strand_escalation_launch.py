@@ -11,8 +11,10 @@ import pytest
 from sase.agent.strand_escalation_launch import (
     ESCALATION_LINEAGE_ENV,
     _build_strand_escalation_prompt,
+    _strand_session_suffix,
     already_escalated_reason,
     launch_strand_escalation,
+    planned_strand_successor_name,
 )
 
 
@@ -56,7 +58,7 @@ def test_prompt_pins_the_concrete_floor_model(strand_project: str) -> None:
 
     assert prompt.startswith(f"%model:claude/opus@xhigh +{strand_project} ")
     assert "%id(escalation-inc-42, bead=sase-1x4.6)" in prompt
-    assert "#fork:agent-a" in prompt
+    assert "#fork(agent-a, target=turn)" in prompt
     assert "Continue stranded phase `sase-1x4.6`" in prompt
 
 
@@ -85,6 +87,115 @@ def test_prompt_launches_in_the_bead_project_and_never_home(
     )
     assert "#git:home" not in launched
     assert f"#git:{PROJECT} " in launched
+
+
+def test_session_attached_prompt_uses_short_member_and_exact_turn(
+    strand_project: str,
+) -> None:
+    prompt = _build_strand_escalation_prompt(
+        project=strand_project,
+        incident_id="inc-42",
+        leaf_id="sase-1x4.6",
+        last_turn="agent-a",
+        cause="kept",
+        concrete_model="claude/opus@xhigh",
+        payload={"attach_session": "session-root", "attach_suffix": "esc_abc12345"},
+    )
+
+    assert "%id(esc_abc12345, session=session-root, bead=sase-1x4.6)" in prompt
+    assert "#fork(agent-a, target=turn)" in prompt
+    assert "%tab:" not in prompt
+
+
+def test_standalone_prompt_keeps_predecessor_tab_and_vcs_ref(
+    strand_project: str, tmp_path: Path
+) -> None:
+    artifacts = tmp_path / "turn"
+    artifacts.mkdir()
+    (artifacts / "agent_meta.json").write_text(
+        json.dumps({"agent_tab": "epic", "vcs_ref": ["git", "feature-branch"]}),
+        encoding="utf-8",
+    )
+    prompt = _build_strand_escalation_prompt(
+        project=strand_project,
+        incident_id="inc-42",
+        leaf_id="sase-1x4.6",
+        last_turn="agent-a",
+        cause="kept",
+        concrete_model="claude/opus@xhigh",
+        last_turn_artifact_dir=str(artifacts),
+    )
+
+    assert prompt.startswith("%model:claude/opus@xhigh #git:feature-branch %tab:epic ")
+    assert "#fork(agent-a, target=turn)" in prompt
+
+
+def test_strand_session_suffix_is_valid_and_bounded() -> None:
+    assert _strand_session_suffix("8496cbbc-f125-4ba4-8fe6-0f4a8420ee84") == (
+        "esc_8496cbbc"
+    )
+    long_suffix = _strand_session_suffix("incident id with / many characters " * 3)
+    assert len(long_suffix) <= 24
+    assert long_suffix.startswith("esc_")
+    assert all(char.isalnum() or char == "_" for char in long_suffix)
+
+
+def test_planned_successor_name_uses_attached_session_when_present() -> None:
+    assert (
+        planned_strand_successor_name(
+            {
+                "incident_id": "inc-42",
+                "payload": {
+                    "attach_session": "session-root",
+                    "attach_suffix": "esc_1234abcd",
+                },
+            }
+        )
+        == "session-root--esc_1234abcd"
+    )
+    assert planned_strand_successor_name({"incident_id": "inc-42"}) == (
+        "escalation-inc-42"
+    )
+
+
+def test_reservation_persists_owner_and_attachable_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase.agent.strand_escalation_launch import reserve_strand_escalation_incident
+
+    seen: dict[str, object] = {}
+    monkeypatch.setattr("sase.agent.escalation_ledger.stamp_event", lambda event: event)
+    monkeypatch.setattr(
+        "sase.agent.escalation_ledger.apply_incident_event",
+        lambda event: {"incident": event},
+    )
+
+    def _attach(**kwargs: object) -> tuple[str, str]:
+        seen.update(kwargs)
+        return "session-root", str(kwargs["suffix"])
+
+    monkeypatch.setattr(
+        "sase.agent.strand_escalation_launch._resolve_attachable_strand_session",
+        _attach,
+    )
+    incident = reserve_strand_escalation_incident(
+        "demo",
+        bead_id="sase-demo.1",
+        stranded_since=1.0,
+        last_turn="session-root--plan",
+        last_turn_artifact_dir=None,
+        cause="kept",
+        episode_key={"bead_id": "sase-demo.1"},
+        decision={"from_rung": "@small", "to_rung": "@xlarge"},
+        predecessor="session-root--plan",
+        stranded_assignee="session-root",
+        session="session-root",
+    )
+
+    assert seen["candidate_session"] == "session-root"
+    assert incident["payload"]["stranded_assignee"] == "session-root"
+    assert incident["payload"]["attach_session"] == "session-root"
+    assert incident["payload"]["attach_suffix"].startswith("esc_")
 
 
 @pytest.mark.parametrize("project", ["no-such-project", "providerless"])
@@ -223,6 +334,7 @@ def test_launcher_submits_stable_custodied_proc_with_lineage(
     assert request.cwd == "/workspace/project"
     assert request.argv[0] == "guarded"
     assert request.env.get("SASE_AGENT_PLANNED_NAME") is None
+    assert request.env["SASE_AGENT_PINNED_WORKSPACE_FALLBACK"] == "pool"
     assert "%id(escalation-inc-42, bead=sase-1x4.6)" in request.command[2]
     assert f"+{strand_project} " in request.command[2]
     assert json.loads(request.env[ESCALATION_LINEAGE_ENV]) == {
@@ -278,3 +390,12 @@ def test_reserved_replay_uses_same_launch_and_successor_identity(
         "escalation-inc-42",
         "escalation-inc-42",
     ]
+
+    attached = dict(incident)
+    attached["payload"] = {
+        **incident["payload"],
+        "attach_session": "session-root",
+        "attach_suffix": "esc_1234abcd",
+    }
+    submit_reserved_strand_escalation(attached)
+    assert transitions[-1]["successor"] == "session-root--esc_1234abcd"

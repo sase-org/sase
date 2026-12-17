@@ -71,6 +71,7 @@ def case_claim_helper_records_closed_launch_with_distinct_commit_subject(
             workspace_dir=str(tmp_path),
             workspace_num=2,
             artifacts_dir=str(tmp_path / "artifacts"),
+            session_owner="session-root",
             submitted_at="2999-01-01T00:00:00Z",
             run_id="260101_000200",
         )
@@ -250,3 +251,125 @@ def case_claim_helper_rejects_force_reuse_marker_for_another_owner(
 
     commit.assert_not_called()
     publish.assert_not_called()
+
+
+def case_claim_helper_retains_in_progress_bead_for_same_session(
+    tmp_path: Path,
+    assignee: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase.core.agent_identity_facade import (
+        AgentIdentitySnapshot,
+        AgentOwnerIdentity,
+    )
+
+    sdd_dir = tmp_path / ".sase/sdd"
+    bead_id = seed_store(sdd_dir, beads_dirname="beads")
+    with BeadProject(sdd_dir, beads_dirname="beads") as project:
+        project.update(
+            bead_id,
+            status=Status.IN_PROGRESS.value,
+            assignee=assignee,
+        )
+    monkeypatch.setattr(
+        AgentIdentitySnapshot,
+        "current",
+        classmethod(
+            lambda _cls: AgentIdentitySnapshot(
+                AgentOwnerIdentity("alice", "athena"), ("athena",)
+            )
+        ),
+    )
+    store = SddStore(storage="local", sdd_dir=sdd_dir, repo_root=sdd_dir)
+    commit = MagicMock(return_value=True)
+    publish = MagicMock()
+
+    with (
+        patch("sase.sdd.store.resolve_sdd_store", return_value=store),
+        patch("sase.sdd.files.commit_sdd_store_files", commit),
+        patch("sase.bead.sync.publish_bead_claim", publish),
+    ):
+        issue = claim_bead_for_agent_launch(
+            agent_name="session-root--esc_1234abcd",
+            bead_id=bead_id,
+            workspace_dir=str(tmp_path),
+            workspace_num=2,
+            artifacts_dir=str(tmp_path / "artifacts"),
+            session_owner="session-root",
+        )
+
+    assert issue.status is Status.IN_PROGRESS
+    assert issue.assignee == assignee
+    commit.assert_not_called()
+    publish.assert_not_called()
+
+
+def case_claim_helper_claims_open_bead_for_session_root(tmp_path: Path) -> None:
+    sdd_dir = tmp_path / ".sase/sdd"
+    bead_id = seed_store(sdd_dir, beads_dirname="beads")
+    store = SddStore(storage="in_tree", sdd_dir=sdd_dir, repo_root=sdd_dir)
+    with patch("sase.sdd.store.resolve_sdd_store", return_value=store):
+        issue = claim_bead_for_agent_launch(
+            agent_name="session-root--plan",
+            bead_id=bead_id,
+            workspace_dir=str(tmp_path),
+            workspace_num=2,
+            artifacts_dir=str(tmp_path / "artifacts"),
+            session_owner="session-root",
+        )
+
+    assert issue.status is Status.IN_PROGRESS
+    assert issue.assignee == "session-root"
+
+
+@pytest.mark.parametrize(
+    ("current_assignee", "allowed"),
+    [("stranded-session", True), ("third-agent", False)],
+)
+def case_claim_helper_allows_only_ledger_verified_strand_takeover(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    current_assignee: str,
+    allowed: bool,
+) -> None:
+    sdd_dir = tmp_path / ".sase/sdd"
+    bead_id = seed_store(sdd_dir, beads_dirname="beads")
+    with BeadProject(sdd_dir, beads_dirname="beads") as project:
+        project.update(
+            bead_id,
+            status=Status.IN_PROGRESS.value,
+            assignee=current_assignee,
+        )
+    store = SddStore(storage="in_tree", sdd_dir=sdd_dir, repo_root=sdd_dir)
+    incident = {
+        "incident_id": "inc-42",
+        "trigger": "strand",
+        "state": "reserved",
+        "successor": "escalation-inc-42",
+        "payload": {"bead_id": bead_id, "stranded_assignee": "stranded-session"},
+    }
+    monkeypatch.setattr(
+        "sase.agent.escalation_ledger.incident_by_id",
+        lambda _incident_id: incident,
+    )
+    with patch("sase.sdd.store.resolve_sdd_store", return_value=store):
+        if allowed:
+            claimed = claim_bead_for_agent_launch(
+                agent_name="escalation-inc-42",
+                bead_id=bead_id,
+                workspace_dir=str(tmp_path),
+                workspace_num=2,
+                artifacts_dir=str(tmp_path / "artifacts"),
+                strand_escalation_incident_id="inc-42",
+            )
+            assert claimed.assignee == "escalation-inc-42"
+        else:
+            with pytest.raises(RuntimeError, match="already in_progress"):
+                claim_bead_for_agent_launch(
+                    agent_name="escalation-inc-42",
+                    bead_id=bead_id,
+                    workspace_dir=str(tmp_path),
+                    workspace_num=2,
+                    artifacts_dir=str(tmp_path / "artifacts"),
+                    strand_escalation_incident_id="inc-42",
+                )

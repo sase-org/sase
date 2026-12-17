@@ -74,6 +74,23 @@ def test_continue_prompt_prefills_bead_fork_and_stub() -> None:
     )
 
 
+def test_continue_prompt_attaches_to_session_and_targets_exact_turn() -> None:
+    prompt = stranded_continue_prompt(
+        leaf_id="sase-demo.1",
+        last_turn="sase-demo.1--3",
+        cause="kept",
+        agent_name="esc_1234abcd",
+        session_name="sase-demo",
+        tab_name="ignored-tab",
+        fork_target="turn",
+    )
+    assert prompt.startswith(
+        "%id(esc_1234abcd, session=sase-demo, bead=sase-demo.1) "
+        "#fork(sase-demo.1--3, target=turn) "
+    )
+    assert "%tab:" not in prompt
+
+
 def test_ended_at_label_is_utc() -> None:
     assert _format_stranded_ended_at(ENDED.timestamp()) == "Oct 22 06:28"
     assert _format_stranded_ended_at(None) == ""
@@ -86,6 +103,7 @@ def test_build_view_from_warm_cache_for_stranded_leaf() -> None:
             kind="phase",
             state="stranded",
             reason="kept",
+            session="sase-demo",
             last_turn="sase-demo.1--3",
             since=ENDED.timestamp(),
             blocks=("sase-demo",),
@@ -99,6 +117,7 @@ def test_build_view_from_warm_cache_for_stranded_leaf() -> None:
     leaf = view.selected_leaf
     assert leaf.bead_id == "sase-demo.1"
     assert leaf.last_turn == "sase-demo.1--3"
+    assert leaf.session == "sase-demo"
     assert leaf.ended_at_label == "Oct 22 06:28"
     assert leaf.continue_disabled_reason is None
     assert "bead_action keep" in leaf.cause

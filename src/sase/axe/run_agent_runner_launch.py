@@ -8,6 +8,7 @@ in ``axe.run_agent_exec``.
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from typing import Any
 
 from sase.axe.agent_meta import overlay_live_auto_keys
@@ -248,6 +249,20 @@ def _promote_bead_claim(
     if not isinstance(submitted_at, str):
         submitted_at = None
     run_id = state.artifacts_timestamp
+    from sase.plan_chain import agent_session_value
+
+    raw_session_owner = agent_session_value(bootstrap.agent_meta)
+    session_owner = (
+        raw_session_owner.strip()
+        if isinstance(raw_session_owner, str) and raw_session_owner.strip()
+        else None
+    )
+    lineage = bootstrap.agent_meta.get("escalation_lineage")
+    strand_escalation_incident_id = None
+    if isinstance(lineage, Mapping) and lineage.get("trigger") == "strand":
+        raw_incident_id = lineage.get("incident_id")
+        if isinstance(raw_incident_id, str) and raw_incident_id.strip():
+            strand_escalation_incident_id = raw_incident_id.strip()
     if bootstrap.force_reuse_bead_association is None:
         issue = claim_bead_for_agent_launch(
             agent_name=state.agent_name,
@@ -255,6 +270,8 @@ def _promote_bead_claim(
             workspace_dir=state.workspace_dir,
             workspace_num=state.workspace_num,
             artifacts_dir=state.artifacts_dir,
+            session_owner=session_owner,
+            strand_escalation_incident_id=strand_escalation_incident_id,
             submitted_at=submitted_at,
             run_id=run_id,
         )
@@ -266,6 +283,8 @@ def _promote_bead_claim(
             workspace_num=state.workspace_num,
             artifacts_dir=state.artifacts_dir,
             force_reuse_prior_owner=(bootstrap.force_reuse_bead_association.owner_name),
+            session_owner=session_owner,
+            strand_escalation_incident_id=strand_escalation_incident_id,
             submitted_at=submitted_at,
             run_id=run_id,
         )

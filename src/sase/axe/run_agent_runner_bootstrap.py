@@ -42,6 +42,7 @@ from sase.bead.claims import (
     BeadClaimMarker,
     claim_bead_for_waiting_agent,
     retain_in_progress_bead_for_replacement,
+    retain_in_progress_bead_for_session,
     write_bead_claim_marker,
 )
 from sase.agent.force_reuse_bead import ForceReuseBeadAssociation
@@ -383,22 +384,38 @@ def _claim_bead_before_wait(
         )
     ):
         return
-    if not claim_bead_for_waiting_agent(
+    from sase.plan_chain import agent_session_value
+
+    raw_session_owner = agent_session_value(info.meta)
+    session_owner = (
+        raw_session_owner.strip()
+        if isinstance(raw_session_owner, str) and raw_session_owner.strip()
+        else None
+    )
+    if session_owner and retain_in_progress_bead_for_session(
         project_name=state.project_name,
         bead_id=info.bead_id,
         agent_name=state.agent_name,
+        session_owner=session_owner,
+    ):
+        return
+    claim_agent_name = session_owner or state.agent_name
+    if not claim_bead_for_waiting_agent(
+        project_name=state.project_name,
+        bead_id=info.bead_id,
+        agent_name=claim_agent_name,
     ):
         return
     state.held_bead_claim = BeadClaimMarker(
         bead_id=info.bead_id,
-        agent_name=state.agent_name,
+        agent_name=claim_agent_name,
         project_name=state.project_name,
     )
     write_bead_claim_marker(
         state.artifacts_dir,
         project_name=state.project_name,
         bead_id=info.bead_id,
-        agent_name=state.agent_name,
+        agent_name=claim_agent_name,
     )
 
 
