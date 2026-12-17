@@ -5777,7 +5777,7 @@
           "type": "array",
           "description": "Glob patterns for concrete models ranked at the top capability rung.",
           "items": {"type": "string", "minLength": 1},
-          "default": ["claude/claude-fable-*"]
+          "default": ["claude/claude-fable-*", "agy/gemini-4-carbon-high"]
         },
         "respect_pinned_models": {
           "type": "boolean",

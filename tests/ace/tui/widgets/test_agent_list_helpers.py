@@ -33,6 +33,13 @@ def test_short_model_name_recognizes_gemini_neon() -> None:
     assert short_model_name("gemini-4-neon-xhigh") == "neon"
 
 
+def test_short_model_name_recognizes_gemini_carbon() -> None:
+    """Gemini 4 Carbon IDs should render with the compact carbon label."""
+    assert short_model_name("gemini-4-carbon-high") == "carbon"
+    assert short_model_name("gemini-4-carbon-medium") == "carbon"
+    assert short_model_name("gemini-4-carbon-low") == "carbon"
+
+
 def test_short_model_name_recognizes_muse_wonder() -> None:
     """Muse Wonder model IDs should render with the compact wonder label."""
     assert short_model_name("muse-wonder-1.0") == "wonder"

@@ -18,7 +18,10 @@ DEFAULT_ESCALATION_LADDER = (
     "@large",
     "@xlarge",
 )
-DEFAULT_ESCALATION_TOP_MODELS = ("claude/claude-fable-*",)
+DEFAULT_ESCALATION_TOP_MODELS = (
+    "claude/claude-fable-*",
+    "agy/gemini-4-carbon-high",
+)
 DEFAULT_ESCALATION_STRAND_CAUSES = ("kept", "unclosed")
 
 

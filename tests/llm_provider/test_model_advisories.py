@@ -40,16 +40,23 @@ _NEON_SLUGS = (
     "gemini-4-neon-medium",
     "gemini-4-neon-low",
 )
+_CARBON_SLUGS = (
+    "gemini-4-carbon-high",
+    "gemini-4-carbon-medium",
+    "gemini-4-carbon-low",
+)
 _HYDROGEN_SLUGS = (
     "gemini-4-hydrogen-xhigh",
     "gemini-4-hydrogen-high",
     "gemini-4-hydrogen-medium",
     "gemini-4-hydrogen-low",
 )
-_FLASH_SLUGS = (
+_FLASH38_SLUGS = (
     "gemini-3.8-flash-high",
     "gemini-3.8-flash-medium",
     "gemini-3.8-flash-low",
+)
+_FLASH_LEGACY_SLUGS = (
     "gemini-3.7-flash-high",
     "gemini-3.7-flash-medium",
     "gemini-3.7-flash-low",
@@ -173,12 +180,12 @@ def test_tier_mapping_never_routes_to_an_advisory_model() -> None:
 
 
 @pytest.mark.parametrize("slug", _ARGON_SLUGS)
-def test_agy_flags_argon_as_pro_gated(slug: str) -> None:
+def test_agy_flags_argon_as_enterprise_only(slug: str) -> None:
     advisories = model_advisory_map()
 
     assert advisories[slug]["severity"] == "info"
-    assert advisories[slug]["label"] == "needs Google AI Pro or Ultra"
-    assert "Google AI Pro" in advisories[slug]["detail"]
+    assert advisories[slug]["label"] == "needs Gemini Enterprise"
+    assert "Gemini Enterprise" in advisories[slug]["detail"]
 
 
 @pytest.mark.parametrize("slug", _NEON_SLUGS)
@@ -190,17 +197,32 @@ def test_agy_flags_neon_as_pro_gated(slug: str) -> None:
     assert "Google AI Pro" in advisories[slug]["detail"]
 
 
-@pytest.mark.parametrize("slug", _HYDROGEN_SLUGS)
-def test_agy_flags_hydrogen_as_paid_pro_gated(slug: str) -> None:
+@pytest.mark.parametrize("slug", _CARBON_SLUGS)
+def test_agy_flags_carbon_as_pro_gated(slug: str) -> None:
     advisories = model_advisory_map()
 
     assert advisories[slug]["severity"] == "info"
-    assert advisories[slug]["label"] == "needs paid Google AI Pro or Ultra"
+    assert advisories[slug]["label"] == "needs Google AI Pro or Ultra"
     assert "Google AI Pro" in advisories[slug]["detail"]
+    assert "no `-xhigh` variant" in advisories[slug]["detail"]
 
 
-@pytest.mark.parametrize("slug", _FLASH_SLUGS)
-def test_agy_flash_models_carry_no_advisory(slug: str) -> None:
+@pytest.mark.parametrize("slug", _HYDROGEN_SLUGS)
+def test_agy_hydrogen_models_carry_no_advisory(slug: str) -> None:
+    assert model_advisory_for(slug) is None
+
+
+@pytest.mark.parametrize("slug", _FLASH38_SLUGS)
+def test_agy_flags_flash38_as_enterprise_only(slug: str) -> None:
+    advisories = model_advisory_map()
+
+    assert advisories[slug]["severity"] == "info"
+    assert advisories[slug]["label"] == "needs Gemini Enterprise"
+    assert "Gemini Enterprise" in advisories[slug]["detail"]
+
+
+@pytest.mark.parametrize("slug", _FLASH_LEGACY_SLUGS)
+def test_agy_legacy_flash_models_carry_no_advisory(slug: str) -> None:
     assert model_advisory_for(slug) is None
 
 

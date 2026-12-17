@@ -74,10 +74,10 @@ defaults are:
 
 <!-- BEGIN GENERATED: model-tiers-agy -->
 
-| Tier    | Model                   |
-| ------- | ----------------------- |
-| `large` | `gemini-3.8-flash-high` |
-| `small` | `gemini-3.8-flash-low`  |
+| Tier    | Model                    |
+| ------- | ------------------------ |
+| `large` | `gemini-4-hydrogen-high` |
+| `small` | `gemini-4-hydrogen-low`  |
 
 <!-- END GENERATED: model-tiers-agy -->
 
@@ -92,22 +92,25 @@ Antigravity serves it to Google AI Pro (paid plans, or on trial with eligible pr
 devices), Google AI Ultra, and eligible Gemini Enterprise accounts, and `agy` fails the
 run when the signed-in account lacks access.
 
+Gemini 4 Carbon is catalogued as `gemini-4-carbon-high`, `gemini-4-carbon-medium`, and
+`gemini-4-carbon-low`; effort is chosen by the slug variant. Antigravity serves it to
+paid Google AI Pro plans, Google AI Ultra, and eligible Gemini Enterprise accounts, and
+`agy` fails the run when the signed-in account lacks access. Carbon has no `-xhigh`
+variant.
+
 Gemini 4 Argon is catalogued as `gemini-4-argon-high`, `gemini-4-argon-medium`, and
-`gemini-4-argon-low`; effort is chosen by the slug variant. Antigravity serves it to
-Google AI Pro (paid plans, or on trial with eligible premium devices), Google AI Ultra,
-and eligible Gemini Enterprise accounts, and `agy` fails the run when the signed-in
-account lacks access.
+`gemini-4-argon-low`; effort is chosen by the slug variant. Antigravity serves it only
+on Gemini Enterprise subscriptions, and `agy` fails the run when the signed-in account
+lacks access.
 
 Gemini 4 Hydrogen is catalogued as `gemini-4-hydrogen-xhigh`, `gemini-4-hydrogen-high`,
 `gemini-4-hydrogen-medium`, and `gemini-4-hydrogen-low`; effort is chosen by the slug
-variant. Antigravity serves it to non-trial Google AI Pro subscriptions, Google AI
-Ultra, and eligible Gemini Enterprise accounts (not Free, AI Plus, or Pro trials), and
-`agy` fails the run when the signed-in account lacks access. Neon and Hydrogen are the
-only agy families with an `-xhigh` rung.
+variant. Hydrogen works on every plan and carries no access advisory. Neon and Hydrogen
+are the only agy families with an `-xhigh` rung.
 
-For that reason the agy tier defaults stay on Gemini 3.8 Flash — the long-established
-model available on every plan (Gemini 3.7 Flash and older are now Enterprise-only) — and
-no shipped size alias routes to a Gemini 4 model.
+For that reason the agy tier defaults stay on Gemini 4 Hydrogen — `large` on
+`gemini-4-hydrogen-high` and `small` on `gemini-4-hydrogen-low` — while Gemini 3.8 Flash
+and Gemini 4 Argon are now Enterprise-only.
 
 ### Environment Variables {#environment-variables-1}
 

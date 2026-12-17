@@ -37,7 +37,10 @@ def test_escalation_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
         strand="@xlarge",
     )
     assert config.ladder == DEFAULT_ESCALATION_LADDER
-    assert config.top_models == ("claude/claude-fable-*",)
+    assert config.top_models == (
+        "claude/claude-fable-*",
+        "agy/gemini-4-carbon-high",
+    )
     assert config.respect_pinned_models is True
     assert config.strand_causes == ("kept", "unclosed")
     assert config.strand_chop_enabled is True
@@ -90,7 +93,10 @@ def test_schema_accepts_escalation_policy() -> None:
                     "strand": None,
                 },
                 "ladder": list(DEFAULT_ESCALATION_LADDER),
-                "top_models": ["claude/claude-fable-*"],
+                "top_models": [
+                    "claude/claude-fable-*",
+                    "agy/gemini-4-carbon-high",
+                ],
                 "respect_pinned_models": True,
                 "strand_causes": ["kept", "unclosed"],
                 "strand_chop_enabled": False,

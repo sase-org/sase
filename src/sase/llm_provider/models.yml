@@ -25,17 +25,20 @@ schema_version: 1
 providers:
   agy:
     # Exact stable slugs reported by `agy models`; families appear in CLI
-    # order, with effort levels descending within a family. Every Gemini 4
-    # family is plan-gated, so keep tier defaults on Gemini 3.8 Flash, the
-    # long-established all-plans model (3.7 Flash and older are
-    # Enterprise-only). Gemini 4 models are reachable by name. Do not
-    # catalog bare family slugs such as `gemini-4-hydrogen`, because their
-    # effort level floats with the CLI default.
+    # order, with effort levels descending within a family. Gemini 4
+    # Hydrogen is all-plans, so tier defaults stay on Hydrogen. Gemini 4
+    # Neon and Carbon are plan-gated and reachable by name. Gemini 3.8
+    # Flash and Gemini 4 Argon are Enterprise-only. Do not catalog bare
+    # family slugs such as `gemini-4-hydrogen`, because their effort level
+    # floats with the CLI default.
     models:
       - gemini-4-neon-xhigh
       - gemini-4-neon-high
       - gemini-4-neon-medium
       - gemini-4-neon-low
+      - gemini-4-carbon-high
+      - gemini-4-carbon-medium
+      - gemini-4-carbon-low
       - gemini-4-argon-high
       - gemini-4-argon-medium
       - gemini-4-argon-low
@@ -65,6 +68,9 @@ providers:
       gemini-4-neon-high: neon4h
       gemini-4-neon-medium: neon4m
       gemini-4-neon-low: neon4l
+      gemini-4-carbon-high: carbon4h
+      gemini-4-carbon-medium: carbon4m
+      gemini-4-carbon-low: carbon4l
       gemini-4-argon-high: argon4h
       gemini-4-argon-medium: argon4m
       gemini-4-argon-low: argon4l
@@ -90,8 +96,8 @@ providers:
       claude-opus-4-6-thinking: opus46t
       gpt-oss-120b-medium: gptoss120m
     tiers:
-      large: gemini-3.8-flash-high
-      small: gemini-3.8-flash-low
+      large: gemini-4-hydrogen-high
+      small: gemini-4-hydrogen-low
     advisories:
       gemini-4-neon-xhigh:
         severity: info
@@ -125,62 +131,66 @@ providers:
           Gemini Enterprise subscriptions (not Free or AI Plus), and `agy`
           exits with an error when the signed-in account cannot use it. Run
           `agy models` to check access.
+      gemini-4-carbon-high:
+        severity: info
+        label: needs Google AI Pro or Ultra
+        detail: Antigravity offers Gemini 4 Carbon on paid Google AI Pro
+          plans, Google AI Ultra, and eligible Gemini Enterprise
+          subscriptions, and `agy` exits with an error when the signed-in
+          account cannot use it. Carbon has no `-xhigh` variant. Run
+          `agy models` to check access.
+      gemini-4-carbon-medium:
+        severity: info
+        label: needs Google AI Pro or Ultra
+        detail: Antigravity offers Gemini 4 Carbon on paid Google AI Pro
+          plans, Google AI Ultra, and eligible Gemini Enterprise
+          subscriptions, and `agy` exits with an error when the signed-in
+          account cannot use it. Carbon has no `-xhigh` variant. Run
+          `agy models` to check access.
+      gemini-4-carbon-low:
+        severity: info
+        label: needs Google AI Pro or Ultra
+        detail: Antigravity offers Gemini 4 Carbon on paid Google AI Pro
+          plans, Google AI Ultra, and eligible Gemini Enterprise
+          subscriptions, and `agy` exits with an error when the signed-in
+          account cannot use it. Carbon has no `-xhigh` variant. Run
+          `agy models` to check access.
       gemini-4-argon-high:
         severity: info
-        label: needs Google AI Pro or Ultra
-        detail: Antigravity offers Gemini 4 Argon on paid Google AI Pro plans
-          (or on trial with eligible premium devices), Google AI Ultra, and
-          Gemini Enterprise subscriptions (not Free or AI Plus), and `agy`
-          exits with an error when the signed-in account cannot use it. Run
-          `agy models` to check access.
+        label: needs Gemini Enterprise
+        detail: Antigravity offers Gemini 4 Argon only on Gemini Enterprise
+          subscriptions, and `agy` exits with an error when the signed-in
+          account cannot use it. Run `agy models` to check access.
       gemini-4-argon-medium:
         severity: info
-        label: needs Google AI Pro or Ultra
-        detail: Antigravity offers Gemini 4 Argon on paid Google AI Pro plans
-          (or on trial with eligible premium devices), Google AI Ultra, and
-          Gemini Enterprise subscriptions (not Free or AI Plus), and `agy`
-          exits with an error when the signed-in account cannot use it. Run
-          `agy models` to check access.
+        label: needs Gemini Enterprise
+        detail: Antigravity offers Gemini 4 Argon only on Gemini Enterprise
+          subscriptions, and `agy` exits with an error when the signed-in
+          account cannot use it. Run `agy models` to check access.
       gemini-4-argon-low:
         severity: info
-        label: needs Google AI Pro or Ultra
-        detail: Antigravity offers Gemini 4 Argon on paid Google AI Pro plans
-          (or on trial with eligible premium devices), Google AI Ultra, and
-          Gemini Enterprise subscriptions (not Free or AI Plus), and `agy`
-          exits with an error when the signed-in account cannot use it. Run
-          `agy models` to check access.
-      gemini-4-hydrogen-xhigh:
+        label: needs Gemini Enterprise
+        detail: Antigravity offers Gemini 4 Argon only on Gemini Enterprise
+          subscriptions, and `agy` exits with an error when the signed-in
+          account cannot use it. Run `agy models` to check access.
+      gemini-3.8-flash-high:
         severity: info
-        label: needs paid Google AI Pro or Ultra
-        detail: Antigravity offers Gemini 4 Hydrogen on non-trial Google AI
-          Pro subscriptions, Google AI Ultra, and Gemini Enterprise (not
-          Free, AI Plus, or Pro trials), and `agy` exits with an error when
-          the signed-in account cannot use it. Run `agy models` to check
-          access.
-      gemini-4-hydrogen-high:
+        label: needs Gemini Enterprise
+        detail: Antigravity offers Gemini 3.8 Flash only on Gemini Enterprise
+          subscriptions, and `agy` exits with an error when the signed-in
+          account cannot use it. Run `agy models` to check access.
+      gemini-3.8-flash-medium:
         severity: info
-        label: needs paid Google AI Pro or Ultra
-        detail: Antigravity offers Gemini 4 Hydrogen on non-trial Google AI
-          Pro subscriptions, Google AI Ultra, and Gemini Enterprise (not
-          Free, AI Plus, or Pro trials), and `agy` exits with an error when
-          the signed-in account cannot use it. Run `agy models` to check
-          access.
-      gemini-4-hydrogen-medium:
+        label: needs Gemini Enterprise
+        detail: Antigravity offers Gemini 3.8 Flash only on Gemini Enterprise
+          subscriptions, and `agy` exits with an error when the signed-in
+          account cannot use it. Run `agy models` to check access.
+      gemini-3.8-flash-low:
         severity: info
-        label: needs paid Google AI Pro or Ultra
-        detail: Antigravity offers Gemini 4 Hydrogen on non-trial Google AI
-          Pro subscriptions, Google AI Ultra, and Gemini Enterprise (not
-          Free, AI Plus, or Pro trials), and `agy` exits with an error when
-          the signed-in account cannot use it. Run `agy models` to check
-          access.
-      gemini-4-hydrogen-low:
-        severity: info
-        label: needs paid Google AI Pro or Ultra
-        detail: Antigravity offers Gemini 4 Hydrogen on non-trial Google AI
-          Pro subscriptions, Google AI Ultra, and Gemini Enterprise (not
-          Free, AI Plus, or Pro trials), and `agy` exits with an error when
-          the signed-in account cannot use it. Run `agy models` to check
-          access.
+        label: needs Gemini Enterprise
+        detail: Antigravity offers Gemini 3.8 Flash only on Gemini Enterprise
+          subscriptions, and `agy` exits with an error when the signed-in
+          account cannot use it. Run `agy models` to check access.
   claude:
     models:
       - opus

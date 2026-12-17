@@ -14,6 +14,7 @@ def short_model_name(model: str) -> str:
         "wonder-full",
         "wonder",
         "neon",
+        "carbon",
         "argon",
         "hydrogen",
         "flash",

@@ -36,6 +36,9 @@ _AGY_MODELS = [
     "gemini-4-neon-high",
     "gemini-4-neon-medium",
     "gemini-4-neon-low",
+    "gemini-4-carbon-high",
+    "gemini-4-carbon-medium",
+    "gemini-4-carbon-low",
     "gemini-4-argon-high",
     "gemini-4-argon-medium",
     "gemini-4-argon-low",
@@ -70,9 +73,9 @@ def test_agy_provider_is_llm_provider() -> None:
 
 def test_agy_provider_resolve_model_name() -> None:
     provider = AgyProvider()
-    assert provider.resolve_model_name() == "gemini-3.8-flash-high"
-    assert provider.resolve_model_name("large") == "gemini-3.8-flash-high"
-    assert provider.resolve_model_name("small") == "gemini-3.8-flash-low"
+    assert provider.resolve_model_name() == "gemini-4-hydrogen-high"
+    assert provider.resolve_model_name("large") == "gemini-4-hydrogen-high"
+    assert provider.resolve_model_name("small") == "gemini-4-hydrogen-low"
 
 
 def test_agy_provider_metadata_hooks() -> None:
@@ -93,6 +96,9 @@ def test_agy_provider_metadata_hooks() -> None:
         "gemini-4-neon-high": "neon4h",
         "gemini-4-neon-medium": "neon4m",
         "gemini-4-neon-low": "neon4l",
+        "gemini-4-carbon-high": "carbon4h",
+        "gemini-4-carbon-medium": "carbon4m",
+        "gemini-4-carbon-low": "carbon4l",
         "gemini-4-argon-high": "argon4h",
         "gemini-4-argon-medium": "argon4m",
         "gemini-4-argon-low": "argon4l",
@@ -146,7 +152,7 @@ def test_agy_provider_command_construction(
     assert "--print-timeout" in cmd
     assert cmd[cmd.index("--print-timeout") + 1] == "24h"
     assert "--model" in cmd
-    assert cmd[cmd.index("--model") + 1] == "gemini-3.8-flash-high"
+    assert cmd[cmd.index("--model") + 1] == "gemini-4-hydrogen-high"
     assert "--dangerously-skip-permissions" in cmd
     assert "--add-dir" in cmd
     assert cmd[cmd.index("--add-dir") + 1] == str(Path.cwd().resolve())
@@ -182,7 +188,7 @@ def test_agy_provider_model_override_preserves_slug(
 
     cmd = mock_popen.call_args.args[0]
     assert cmd[cmd.index("--model") + 1] == "claude-opus-4-6-thinking"
-    assert "gemini-3.8-flash-high" not in cmd
+    assert "gemini-4-hydrogen-high" not in cmd
 
 
 @patch.dict(os.environ, {"SASE_AGY_PATH": "/opt/antigravity/bin/agy"})
@@ -288,7 +294,7 @@ def test_agy_provider_extra_args_from_env_small(
 
     cmd = mock_popen.call_args.args[0]
     assert "--sandbox" in cmd
-    assert cmd[cmd.index("--model") + 1] == "gemini-3.8-flash-low"
+    assert cmd[cmd.index("--model") + 1] == "gemini-4-hydrogen-low"
 
 
 @patch.dict(
