@@ -113,6 +113,9 @@ class PromptInputBarGPrefixHintMetadataMixin(_MixinBase):
             PromptInputPlan,
             build_raw_placeholder_fill_plan,
         )
+        from sase.ace.tui.widgets._prompt_placeholder_filter import (
+            filter_inherited_placeholder_fields,
+        )
 
         if self._mode != "prompt":
             return PromptInputPlan(placeholders=(), declared=None)
@@ -120,7 +123,10 @@ class PromptInputBarGPrefixHintMetadataMixin(_MixinBase):
         texts = [item.text for item in self._stack.agent_items]
         if not any("<" in text for text in texts):
             return PromptInputPlan(placeholders=(), declared=None)
-        return build_raw_placeholder_fill_plan(texts)
+        return filter_inherited_placeholder_fields(
+            build_raw_placeholder_fill_plan(texts),
+            self._stack.inherited_placeholder_labels,
+        )
 
     def _g_prefix_available_stash_all(self) -> bool:
         """Whether ``gs`` would capture at least one pane in a real stack."""

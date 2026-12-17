@@ -41,6 +41,11 @@ class PromptBarRequestsMixin:
 
         # Capture the stacked state before suspending the TUI for the editor.
         stacked_bar = self._stacked_prompt_bar()
+        origin_bar = self._mounted_prompt_bar()  # type: ignore[attr-defined]
+        origin_stack = getattr(origin_bar, "_stack", None)
+        inherited_placeholder_labels: frozenset[str] = getattr(
+            origin_stack, "inherited_placeholder_labels", frozenset()
+        )
 
         # Suspend TUI and open editor with current text
         prompt = self._open_editor_for_agent_prompt(  # type: ignore[attr-defined]
@@ -55,7 +60,10 @@ class PromptBarRequestsMixin:
             elif marked:
                 self._load_editor_markdown_into_bar(cleaned)  # type: ignore[attr-defined]
             else:
-                self._finish_agent_launch(prompt)  # type: ignore[attr-defined]
+                self._finish_agent_launch(  # type: ignore[attr-defined]
+                    prompt,
+                    inherited_placeholder_labels=inherited_placeholder_labels,
+                )
         elif stacked_bar is not None:
             # An empty editor return on a multi-pane stack is a no-op edit: keep
             # the stack mounted and just refocus the pane being edited.

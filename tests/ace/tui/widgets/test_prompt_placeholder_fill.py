@@ -19,15 +19,26 @@ class _FillApp(App[None]):
 
     ENABLE_COMMAND_PALETTE = False
 
-    def __init__(self, initial_value: str = "") -> None:
+    def __init__(
+        self,
+        initial_value: str = "",
+        *,
+        capture_inherited_placeholder_labels: bool = False,
+    ) -> None:
         super().__init__()
         self._initial_value = initial_value
+        self._capture_inherited_placeholder_labels = (
+            capture_inherited_placeholder_labels
+        )
         self.stashed: list[PromptInputBar.Stashed] = []
         self.submitted: list[PromptInputBar.Submitted] = []
 
     def compose(self) -> ComposeResult:
         yield PromptInputBar(
             initial_value=self._initial_value,
+            capture_inherited_placeholder_labels=(
+                self._capture_inherited_placeholder_labels
+            ),
             id="prompt-input-bar",
         )
 
@@ -213,3 +224,77 @@ async def test_stash_fill_apply_restash_submit_collects_remaining_tag() -> None:
         plan = build_prompt_input_plan(app.submitted[0].value)
         assert [field.text for field in plan.placeholders] == ["target"]
         assert app.submitted[0].value == "Use notes.md with <target>"
+
+
+async def test_relaunch_inherited_labels_stay_literal_and_new_labels_are_live() -> None:
+    command = (
+        'sase artifact create -p "<absolute-report-path>" -l '
+        '"research:<repo-relative-report-path>"'
+    )
+    app = _FillApp(
+        command,
+        capture_inherited_placeholder_labels=True,
+    )
+
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        bar = app.query_one(PromptInputBar)
+        text_area = bar.active_text_area()
+        assert bar._stack.inherited_placeholder_labels == frozenset(
+            {"absolute-report-path", "repo-relative-report-path"}
+        )
+
+        text_area.text = command + " and <new-label>"
+        bar._sync_state_from_widgets()
+        text_area._build_highlight_map()
+        names = [
+            name for row in text_area._highlights.values() for *_range, name in row
+        ]
+        assert names.count("placeholder.inner") == 1
+        assert names.count("placeholder.delimiter") == 2
+        assert len(bar._raw_placeholder_fill_plan().placeholders) == 1
+        assert bar._raw_placeholder_fill_plan().placeholders[0].text == "new-label"
+        await pilot.press("escape", "g")
+        await pilot.pause()
+        assert "fill placeholders (1)" in hint_panel(bar).render().plain
+        inherited_only = bar.apply_placeholder_values(
+            bar._stack,
+            tuple(item.item_id for item in bar._stack.agent_items),
+            {"absolute-report-path": "/tmp/changed"},
+        )
+        assert inherited_only.changed_pane_count == 0
+        assert inherited_only.remaining_count == 1
+        assert bar.active_text() == command + " and <new-label>"
+
+        modal = await _open_fill(pilot, via="g<")
+        assert [field.text for field in modal._placeholders] == ["new-label"]
+        modal.query_one("#field-input-0", SingleLineVimTextArea).text = "ticket-42"
+        await pilot.press("ctrl+s")
+        await pilot.pause()
+
+        assert bar.active_text() == command + " and ticket-42"
+        assert app.stashed == []
+        assert app.submitted == []
+
+
+async def test_fresh_composer_keeps_relaunch_example_labels_live() -> None:
+    command = (
+        'sase artifact create -p "<absolute-report-path>" -l '
+        '"research:<repo-relative-report-path>"'
+    )
+    app = _FillApp(command)
+
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        bar = app.query_one(PromptInputBar)
+
+        fields = bar._raw_placeholder_fill_plan().placeholders
+        assert [field.text for field in fields] == [
+            "absolute-report-path",
+            "repo-relative-report-path",
+        ]
+        modal = await _open_fill(pilot, via="g<")
+        assert [field.text for field in modal._placeholders] == [
+            "absolute-report-path",
+            "repo-relative-report-path",
+        ]

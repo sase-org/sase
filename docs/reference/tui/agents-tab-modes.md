@@ -187,6 +187,11 @@ the marked agents and opens a prompt stack with one editable pane per original p
 mark order. Embedded `---` inside an individual agent prompt stays inside that agent's
 pane.
 
+Raw placeholder labels already live in a recovered prompt stay literal while editing
+that relaunch, so examples such as `<absolute-report-path>` remain unchanged and do not
+open Prompt Inputs. A new label typed during the edit requests input. A fresh composer
+still treats the same text as a live placeholder.
+
 Each recovered prompt is marked for forced name reuse so the relaunch keeps the original
 agent's name instead of claiming `<name>1`. The marker is a `!` on the `%id` directive,
 and its exact shape follows the prompt:

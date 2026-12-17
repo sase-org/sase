@@ -630,11 +630,13 @@ class EntryRelaunchMixin:
                 initial_panes=[
                     humanize_vcs_refs_in_text(pane) for pane in initial_panes
                 ],
+                capture_inherited_placeholder_labels=relaunch_operation is not None,
                 id="prompt-input-bar",
             )
         else:
             bar = PromptInputBar(
                 initial_value=humanize_vcs_refs_in_text(initial_value or ""),
+                capture_inherited_placeholder_labels=relaunch_operation is not None,
                 id="prompt-input-bar",
             )
         self.mount(bar)  # type: ignore[attr-defined]

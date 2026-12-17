@@ -278,6 +278,85 @@ def test_raw_placeholder_opens_panel_then_launches_substituted(
     assert recorded_placeholder_texts == ["Refactor <the plan> and report back"]
 
 
+@pytest.mark.parametrize("consume_on_accept", (False, True))
+@pytest.mark.parametrize("prompt_origin", ("typed", "generated"))
+def test_relaunch_inherited_fields_launch_directly_for_submit_origins(
+    consume_on_accept: bool,
+    prompt_origin: str,
+) -> None:
+    command = (
+        'sase artifact create -p "<absolute-report-path>" -l '
+        '"research:<repo-relative-report-path>"'
+    )
+    bar = _ConsumeBar()
+    stack = PromptStackState.from_panes([command, "a later pane"])
+    stack.inherited_placeholder_labels = frozenset(
+        {"absolute-report-path", "repo-relative-report-path"}
+    )
+    origin = PromptSubmissionOrigin(
+        bar=cast(PromptInputBar, bar),
+        stack=stack,
+        item_ids=(stack.items[0].item_id,),
+        consume_on_accept=consume_on_accept,
+    )
+    app = _FakeApp()
+
+    app._finish_agent_launch(
+        command,
+        keep_bar=consume_on_accept,
+        prompt_origin=prompt_origin,  # type: ignore[arg-type]
+        submission_origin=origin,
+    )
+
+    assert app.pushed_screens == []
+    assert app.launch_tasks[0]["prompt"] == command
+    assert bar.consume_calls == ([origin] if consume_on_accept else [])
+
+
+def test_relaunch_collects_only_new_placeholder_and_required_declared_input(
+    recorded_placeholder_texts: list[str],
+) -> None:
+    command = (
+        'sase artifact create -p "<absolute-report-path>" -l '
+        '"research:<repo-relative-report-path>"'
+    )
+    prompt = "---\ninput:\n  service: word\n---\n" + command + " and <new-label>"
+    bar = _ConsumeBar()
+    stack = PromptStackState.single(prompt)
+    stack.inherited_placeholder_labels = frozenset(
+        {"absolute-report-path", "repo-relative-report-path"}
+    )
+    origin = PromptSubmissionOrigin(
+        bar=cast(PromptInputBar, bar),
+        stack=stack,
+        item_ids=(stack.selected_item.item_id,),
+        consume_on_accept=False,
+    )
+    app = _FakeApp()
+
+    app._finish_agent_launch(prompt, submission_origin=origin)
+
+    screen, callback = app.pushed_screens[0]
+    assert isinstance(screen, InputCollectionModal)
+    assert [field.text for field in screen._placeholders] == ["new-label"]
+    assert [field.name for field in screen._required] == ["service"]
+    assert screen._allow_apply is True
+    callback(
+        PromptInputsResult(
+            "launch",
+            PromptInputValues(
+                placeholders={"new-label": "ticket-42"},
+                declared={"service": "billing"},
+            ),
+        )
+    )
+
+    assert app.launch_tasks[0]["prompt"] == command + " and ticket-42"
+    assert recorded_placeholder_texts == [
+        'sase artifact create -p "" -l "research:" and <new-label>'
+    ]
+
+
 def test_raw_placeholder_panel_cancel_leaves_bar_and_launches_nothing(
     recorded_placeholder_texts: list[str],
 ) -> None:

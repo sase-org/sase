@@ -10,6 +10,7 @@ from tests.ace.tui.visual._ace_png_snapshot_helpers import (
     patches,
     patch_startup_loaders,
     wait_for_startup,
+    wait_for_visual_idle,
 )
 from tests.ace.tui.visual._ace_prompt_png_snapshot_helpers import mount_prompt_bar
 from tests.ace.tui.visual._ace_prompt_png_snapshot_prompts import (
@@ -30,6 +31,10 @@ PLACEHOLDER_RAW_ONLY_PROMPT = (
     "```text\n"
     "<code> stays literal too\n"
     "```"
+)
+RELAUNCH_PLACEHOLDER_EXAMPLE = (
+    'sase artifact create -p "<absolute-report-path>" -l '
+    '"research:<repo-relative-report-path>"'
 )
 
 
@@ -183,6 +188,43 @@ async def test_prompt_placeholder_raw_only_png_snapshot(
             page,
             "placeholder_raw_only_highlight_120x40",
             title="ACE prompt input - raw placeholder highlighting",
+        )
+
+
+async def test_relaunch_placeholder_examples_keep_only_new_label_highlighted(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patch_startup_loaders(monkeypatch)
+
+    async with AcePage(query='"visual"', patches=patches()) as page:
+        await wait_for_startup(page)
+        await page.press(page.artifacts_digit("patches"))
+        await page.expect_state("artifacts_subtab", "patches")
+        await page.expect_state("tab", "patches")
+        bar = await mount_prompt_bar(
+            page,
+            RELAUNCH_PLACEHOLDER_EXAMPLE,
+            capture_inherited_placeholder_labels=True,
+        )
+        text_area = bar.active_text_area()
+        text_area.text += " and <new-label>"
+        bar._sync_state_from_widgets()
+        text_area._build_highlight_map()
+        assert (
+            sum(
+                name == "placeholder.inner"
+                for row in text_area._highlights.values()
+                for *_range, name in row
+            )
+            == 1
+        )
+        await wait_for_visual_idle(page)
+
+        ace_png_visual.assert_page_png(
+            page,
+            "placeholder_relaunch_inherited_labels_120x40",
+            title="ACE relaunch prompt — inherited examples stay literal",
         )
 
 

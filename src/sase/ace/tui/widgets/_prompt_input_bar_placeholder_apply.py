@@ -61,6 +61,12 @@ class PromptInputBarPlaceholderApplyMixin(_MixinBase):
 
         self._sync_state_from_widgets()
         selected_id = self._stack.selected_item.item_id
+        inherited_labels = stack.inherited_placeholder_labels
+        live_values = {
+            name: value
+            for name, value in values.items()
+            if name not in inherited_labels
+        }
         agent_items = {item.item_id: item for item in self._stack.agent_items}
         missing = [item_id for item_id in unique_ids if item_id not in agent_items]
         targets = [
@@ -75,8 +81,12 @@ class PromptInputBarPlaceholderApplyMixin(_MixinBase):
         for item in targets:
             before = item.text
             body = parse_yaml_front_matter(before)[1]
-            names_before = {field.text for field in raw_placeholder_fields(body)}
-            after = apply_raw_placeholder_values(before, dict(values))
+            names_before = {
+                field.text
+                for field in raw_placeholder_fields(body)
+                if field.text not in inherited_labels
+            }
+            after = apply_raw_placeholder_values(before, live_values)
             if after == before:
                 continue
 
@@ -102,6 +112,7 @@ class PromptInputBarPlaceholderApplyMixin(_MixinBase):
             for item in (agent_items.get(item_id),)
             if item is not None
             for field in raw_placeholder_fields(parse_yaml_front_matter(item.text)[1])
+            if field.text not in inherited_labels
         }
 
         # Applying does not rebuild the stack, but explicitly restore the pane

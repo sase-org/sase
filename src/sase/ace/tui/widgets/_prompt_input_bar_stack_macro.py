@@ -108,7 +108,11 @@ class PromptInputBarStackMacroMixin(_MixinBase):
             self._readonly_macro_target if preserve_target else None
         )
         previous_stale = self._macro_source_stale if preserve_target else False
+        inherited_placeholder_labels = (
+            self._stack.inherited_placeholder_labels if preserve_target else frozenset()
+        )
         self._stack = PromptStackState.from_text(text)
+        self._stack.inherited_placeholder_labels = inherited_placeholder_labels
         if hasattr(self, "_snippet_focus_restore"):
             self._snippet_focus_restore = None
         if hasattr(self, "_mini_macro_focus_restore"):

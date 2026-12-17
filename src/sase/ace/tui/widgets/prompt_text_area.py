@@ -137,6 +137,10 @@ class PromptTextArea(
     ]
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
+        inherited_placeholder_labels = kwargs.pop(
+            "inherited_placeholder_labels", frozenset()
+        )
+        self._inherited_placeholder_labels = frozenset(inherited_placeholder_labels)
         super().__init__(*args, **kwargs)
         self._insert_g_prefix_pending: bool = False
         self._normal_g_prefix_pending: bool = False

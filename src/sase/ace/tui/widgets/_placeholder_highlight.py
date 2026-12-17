@@ -98,6 +98,10 @@ class PlaceholderHighlightMixin(_MixinBase):
                 continue
             full_start, full_end = full_range
             inner_start, inner_end = inner_range
+            if text[inner_start:inner_end] in getattr(
+                self, "_inherited_placeholder_labels", frozenset()
+            ):
+                continue
             self._append_highlight_span(
                 full_start,
                 inner_start,

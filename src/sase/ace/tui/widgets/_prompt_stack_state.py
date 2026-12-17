@@ -74,6 +74,7 @@ class PromptStackState(PromptStackBindingMixin):
     items: list[PromptStackItem] = field(default_factory=list)
     selected_index: int = 0
     frontmatter: str = ""
+    inherited_placeholder_labels: frozenset[str] = frozenset()
     binding: MacroBinding | None = None
     _clean_content_hash: str | None = field(default=None, repr=False)
     _bound_source_markdown: str | None = field(default=None, repr=False)

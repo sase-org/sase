@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from textual.widgets import Static as _MixinBase
 
+    from sase.agent.prompt_placeholder_inputs import PromptInputPlan
     from sase.ace.tui.widgets.prompt_stack import PromptStackState
     from sase.ace.tui.widgets.prompt_text_area import PromptTextArea
 else:
@@ -22,6 +23,7 @@ class PromptInputBarPlaceholderFillMixin(_MixinBase):
 
         def _clear_active_completion_state(self) -> None: ...
         def _pane_id(self, item: object) -> str: ...
+        def _raw_placeholder_fill_plan(self) -> PromptInputPlan: ...
         def _sync_state_from_widgets(self) -> None: ...
         def active_text_area(self) -> PromptTextArea: ...
         def hide_g_prefix_hints(self) -> None: ...
@@ -36,12 +38,9 @@ class PromptInputBarPlaceholderFillMixin(_MixinBase):
         agent_items = tuple(stack.agent_items)
         item_ids = tuple(item.item_id for item in agent_items)
         origin_item_id = stack.selected_item.item_id
-        from sase.agent.prompt_placeholder_inputs import (
-            PromptInputsResult,
-            build_raw_placeholder_fill_plan,
-        )
+        from sase.agent.prompt_placeholder_inputs import PromptInputsResult
 
-        plan = build_raw_placeholder_fill_plan(tuple(item.text for item in agent_items))
+        plan = self._raw_placeholder_fill_plan()
         if not plan.placeholders:
             self.app.notify("No live placeholders to fill")
             return

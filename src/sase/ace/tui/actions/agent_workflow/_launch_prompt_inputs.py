@@ -49,6 +49,7 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
         keep_bar: bool = False,
         prompt_origin: PromptOrigin | None = None,
         submission_origin: PromptSubmissionOrigin | None = None,
+        inherited_placeholder_labels: frozenset[str] | None = None,
     ) -> None:
         """Complete agent launch with the given prompt.
 
@@ -71,6 +72,9 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
                 bar's ``Submitted`` message. Selected-pane origins keep the
                 pane mounted until launch acceptance consumes it. Bar-less
                 callers pass nothing.
+            inherited_placeholder_labels: Literal raw labels captured when a
+                recovered draft was loaded. The composer origin takes
+                precedence; this explicit value serves the solo editor submit.
         """
         session = current_prompt_session(self)
         if session is None:
@@ -85,8 +89,18 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
             render_prompt_with_inputs,
         )
         from sase.agent.prompt_placeholder_inputs import build_prompt_input_plan
+        from sase.ace.tui.widgets._prompt_placeholder_filter import (
+            filter_inherited_placeholder_fields,
+        )
 
-        plan = build_prompt_input_plan(prompt)
+        if submission_origin is not None:
+            inherited_labels = submission_origin.stack.inherited_placeholder_labels
+        else:
+            inherited_labels = inherited_placeholder_labels or frozenset()
+        plan = filter_inherited_placeholder_fields(
+            build_prompt_input_plan(prompt),
+            inherited_labels,
+        )
         if plan.needs_collection:
             # Collect on the UI thread, then launch from the modal callback. The
             # prompt bar stays mounted so a cancel returns the user to their
@@ -97,6 +111,7 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
                 keep_bar,
                 owner_session_id=owner_id,
                 submission_origin=submission_origin,
+                inherited_placeholder_labels=inherited_labels,
             )
             return
         if plan.declared is not None:
@@ -124,6 +139,7 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
         *,
         owner_session_id: PromptSessionId | None,
         submission_origin: PromptSubmissionOrigin | None = None,
+        inherited_placeholder_labels: frozenset[str] = frozenset(),
     ) -> None:
         """Show the Prompt Inputs panel, then launch with substituted values.
 
@@ -146,6 +162,7 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
         from sase.ace.tui.modals import InputCollectionModal
         from sase.history.prompt_placeholders import record_prompt_placeholders
         from sase.macro.loader_parsing import parse_yaml_front_matter
+        from sase.macro.raw_placeholders import substitute_raw_placeholders
 
         def _after(result: object) -> None:
             if isinstance(result, PromptInputsResult) and result.action == "apply":
@@ -199,7 +216,13 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
             else:
                 log.warning("Unexpected Prompt Inputs result type: %r", type(result))
                 return
-            record_prompt_placeholders(parse_yaml_front_matter(prompt)[1])
+            recording_body = parse_yaml_front_matter(prompt)[1]
+            if inherited_placeholder_labels:
+                recording_body = substitute_raw_placeholders(
+                    recording_body,
+                    dict.fromkeys(inherited_placeholder_labels, ""),
+                )
+            record_prompt_placeholders(recording_body)
             try:
                 resolved = apply_prompt_input_values(prompt, values)
             except PromptInputError as exc:

@@ -128,6 +128,11 @@ class PromptInputBarStackRenderingMixin(
                     highlight_cursor_line=False,
                     id=self._pane_id(item),
                     placeholder=self._placeholder,
+                    inherited_placeholder_labels=(
+                        frozenset()
+                        if item.is_auxiliary_pane
+                        else self._stack.inherited_placeholder_labels
+                    ),
                     classes=self._pane_classes(index, multi),
                 )
             )

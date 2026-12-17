@@ -148,6 +148,7 @@ class PromptInputBar(
         initial_raw_prompt_markdown: str | None = None,
         initial_selected_pane: int | None = None,
         initial_cursor: tuple[int, int] | None = None,
+        capture_inherited_placeholder_labels: bool = False,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
@@ -219,6 +220,19 @@ class PromptInputBar(
             self._stack = self._state_from_text(initial_value)
         if initial_selected_pane is not None:
             self._stack.focus(initial_selected_pane)
+        if capture_inherited_placeholder_labels:
+            initial_texts = self._stack.agent_texts
+            if any("<" in text for text in initial_texts):
+                from sase.agent.prompt_placeholder_inputs import (
+                    build_raw_placeholder_fill_plan,
+                )
+
+                self._stack.inherited_placeholder_labels = frozenset(
+                    field.text
+                    for field in build_raw_placeholder_fill_plan(
+                        initial_texts
+                    ).placeholders
+                )
         self._frontmatter_return_index = self._stack.selected_index
         self._todo_counts_by_item_id: dict[str, int] = {}
         self._sync_todo_counts_from_stack()

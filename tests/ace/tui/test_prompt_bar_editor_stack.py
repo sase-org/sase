@@ -13,6 +13,7 @@ that message while the bar holds multiple panes; the keymap no longer reaches it
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 from sase.ace.tui.actions.agent_workflow._prompt_bar_requests import (
@@ -55,11 +56,15 @@ class _FakeBar:
         markdown: str = "alpha\n\n---\n\nbeta",
         binding: Any = None,
         readonly_target: Any = None,
+        inherited_placeholder_labels: frozenset[str] = frozenset(),
     ) -> None:
         self._stacked = stacked
         self._markdown = markdown
         self._binding = binding
         self._readonly_macro_target = readonly_target
+        self._stack = SimpleNamespace(
+            inherited_placeholder_labels=inherited_placeholder_labels
+        )
         self.updated_panes: list[str] = []
         self.loaded_markdown: list[str] = []
         self.loaded_preserve_target: list[bool] = []
@@ -102,6 +107,7 @@ class _EditorHarness(PromptBarRequestsMixin):
         self._bar = bar
         self._editor_result = editor_result
         self.finished: list[str] = []
+        self.finish_options: list[dict[str, object]] = []
         self.loaded: list[str] = []
         self.unmount_calls = 0
         self.notifications: list[tuple[str, str | None]] = []
@@ -128,6 +134,7 @@ class _EditorHarness(PromptBarRequestsMixin):
     ) -> None:
         del keep_bar
         self.finished.append(prompt)
+        self.finish_options.append(_kwargs)
 
     def _load_editor_markdown_into_bar(self, prompt: str) -> None:
         self.loaded.append(prompt)
@@ -217,6 +224,20 @@ def test_single_pane_editor_return_launches_as_before() -> None:
     assert harness.finished == ["edited prompt"]
     assert bar.updated_panes == []
     assert harness.unmount_calls == 0
+
+
+def test_single_pane_editor_submit_carries_relaunch_literal_labels() -> None:
+    labels = frozenset({"absolute-report-path", "repo-relative-report-path"})
+    bar = _FakeBar(
+        stacked=False,
+        inherited_placeholder_labels=labels,
+    )
+    harness = _EditorHarness(bar=bar, editor_result="edited <new-label>")
+
+    harness.on_prompt_input_bar_editor_requested(_event())
+
+    assert harness.finished == ["edited <new-label>"]
+    assert harness.finish_options == [{"inherited_placeholder_labels": labels}]
 
 
 def test_single_pane_editor_review_marker_reloads_whole_bar() -> None:

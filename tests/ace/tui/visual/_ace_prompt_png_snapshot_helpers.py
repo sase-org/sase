@@ -15,10 +15,19 @@ from tests.ace.tui.visual._ace_png_snapshot_helpers import (
 )
 
 
-async def mount_prompt_bar(page: AcePage, initial_value: str) -> PromptInputBar:
+async def mount_prompt_bar(
+    page: AcePage,
+    initial_value: str,
+    *,
+    capture_inherited_placeholder_labels: bool = False,
+) -> PromptInputBar:
     """Mount a prompt bar over the running app and wait for it to settle."""
     await page.app.mount(
-        PromptInputBar(initial_value=initial_value, id="prompt-input-bar")
+        PromptInputBar(
+            initial_value=initial_value,
+            capture_inherited_placeholder_labels=capture_inherited_placeholder_labels,
+            id="prompt-input-bar",
+        )
     )
     bar = page.app.query_one("#prompt-input-bar", PromptInputBar)
     await wait_for_state(
