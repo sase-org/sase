@@ -623,14 +623,16 @@ _lint-patch-stitch-terminology: _setup
 # Never put a comment
 # line inside the continued command below: just joins the lines, so the comment
 # would swallow every later argument.
-# sase-1yx.6.1.4 exports the host-completion API; sase-1yx.6.1.9 consumes it.
+# sase-1yx.6.1.4 exports the host-completion API; sase-bob (bridge-returns)
+# consumes it. Keep the whitelist on the parent epic until sase-bob's
+# consumer is on main and a URI pragma can replace these rows.
 _lint-symvision *args: _setup
     @{{ venv_bin }}/python tools/check_epic_symbol_freshness
     SASE_SYMVISION_BEAD_STATUS_ONLY=1 BD_COMMAND=tools/sase_bead {{ venv_bin }}/symvision src/sase \
         --exclude-decorator gate_command_entrypoint \
         --exclude-decorator builtin_chop \
-        --epic-symbol 'sase-1yx.6.1.9(HostCompletion)' \
-        --epic-symbol 'sase-1yx.6.1.9(lookup)' \
+        --epic-symbol 'sase-1yx.6.1(HostCompletion)' \
+        --epic-symbol 'sase-1yx.6.1(lookup)' \
         --epic-symbol 'sase-1yx.6.1.10(report_source)' \
         --epic-symbol 'sase-1yx.6.1.10(reservation)' \
         {{ args }}
