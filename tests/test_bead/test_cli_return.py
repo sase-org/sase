@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from unittest.mock import patch
 
@@ -133,22 +134,31 @@ def test_return_parser_requires_the_evidence_group_and_core_flags() -> None:
 
 
 def test_return_parser_help_lists_sorted_short_flags() -> None:
-    from tests.main.parser_help_helpers import flat_help, parser_for
+    from tests.main.parser_help_helpers import (
+        assert_metavar_option_documented,
+        flat_help,
+        parser_for,
+    )
 
     help_out = flat_help(parser_for(("sase", "bead", "return")).format_help())
-    assert "-e, --evidence" in help_out
-    assert "-n, --no-evidence" in help_out
-    assert "-o, --outcome" in help_out
-    assert "-s, --summary" in help_out
-    assert "-v, --verify" in help_out
+    # Every option takes a value, and argparse renders those differently by
+    # version: 3.12 prints "-e REF, --evidence REF" where 3.13+ prints
+    # "-e, --evidence REF". Accept both so Master Gate (3.12) stays green.
+    options = (
+        ("-e", "--evidence", "REF"),
+        ("-n", "--no-evidence", "REASON"),
+        ("-o", "--outcome", "OUTCOME"),
+        ("-s", "--summary", "TEXT"),
+        ("-v", "--verify", "TEXT"),
+    )
+    for short, long, metavar in options:
+        assert_metavar_option_documented(help_out, short, long, metavar)
     assert "@<path>" not in help_out
-    flag_order = [
-        help_out.index("-e, --evidence"),
-        help_out.index("-n, --no-evidence"),
-        help_out.index("-o, --outcome"),
-        help_out.index("-s, --summary"),
-        help_out.index("-v, --verify"),
-    ]
+    flag_order = []
+    for short, long, metavar in options:
+        match = re.search(rf"{short}(?: {metavar})?, {long} {metavar}", help_out)
+        assert match is not None, long
+        flag_order.append(match.start())
     assert flag_order == sorted(flag_order)
 
 
