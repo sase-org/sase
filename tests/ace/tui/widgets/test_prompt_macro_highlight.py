@@ -20,6 +20,15 @@ def _highlight_names(ta: PromptTextArea) -> list[str]:
     return [name for row in ta._highlights.values() for *_range, name in row]
 
 
+def _highlight_parts(ta: PromptTextArea, text: str) -> list[tuple[str, str]]:
+    return [
+        (text[start:end], name)
+        for row, spans in ta._highlights.items()
+        for start, end, name in spans
+        if row == 0
+    ]
+
+
 def _skill_entry(name: str = "sase_plan") -> MacroAssistEntry:
     return MacroAssistEntry(
         name=f"skill/{name}",
@@ -145,6 +154,45 @@ async def test_macro_highlight_overlay_marks_core_argument_roles(
         styles = ta._theme.syntax_styles
         assert styles["macro.arg_key.invalid"].underline is True
         assert styles["macro.arg_value_number"].color != styles["macro.arg_key"].color
+
+
+async def test_model_aliases_preserve_macro_argument_roles_in_prompt() -> None:
+    text = "+dev #research_swarm(lead_model=@xxl,gemini=true,image=true,image_model=codex/gpt-6.3-astra)::"
+    app = CompletionTestApp()
+    async with app.run_test():
+        ta = app.query_one(PromptTextArea)
+        ta.load_text(text)
+        ta._build_highlight_map()
+
+        parts = _highlight_parts(ta, text)
+        names = [name for _, name in parts]
+        assert not any(name.startswith("artifact_ref.") for name in names)
+        assert ("@xxl", "macro.arg_value") in parts
+        assert ("codex/gpt-6.3-astra", "macro.arg_value") in parts
+        assert parts.count(("true", "macro.arg_value_bool")) == 2
+        assert "macro.arg_key" in names
+        assert "macro.arg_assign" in names
+        assert (
+            ")",
+            "macro.arg_delimiter",
+        ) in parts
+        assert ("::", "macro.arg_delimiter") in parts
+
+
+async def test_compact_macro_args_keep_macro_and_artifact_highlights() -> None:
+    text = "#foo(lead_model=@xxl,doc=@plans:a.md,image=true)::"
+    app = CompletionTestApp()
+    async with app.run_test():
+        ta = app.query_one(PromptTextArea)
+        ta._artifact_ref_known_kinds_by_project[None] = frozenset({"plans", "plan"})
+        ta.load_text(text)
+        ta._build_highlight_map()
+
+        parts = _highlight_parts(ta, text)
+        assert ("@xxl", "macro.arg_value") in parts
+        assert ("true", "macro.arg_value_bool") in parts
+        assert ("plans", "artifact_ref.kind") in parts
+        assert ("a.md", "artifact_ref.payload") in parts
 
 
 def test_derive_argument_color_is_theme_adaptive() -> None:

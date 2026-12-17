@@ -387,12 +387,12 @@ def _presentation(
     candidate: ArtifactRefPromptCandidate,
     known_kinds: frozenset[str] | None,
 ) -> ArtifactRefPresentation:
-    if not candidate.well_formed:
-        return "malformed"
     if known_kinds is None:
         return "neutral"
     if candidate.kind not in known_kinds:
         return "unknown"
+    if not candidate.well_formed:
+        return "malformed"
     return "known"
 
 

@@ -217,6 +217,19 @@ def test_artifact_scanning_can_be_disabled() -> None:
     assert highlight_spans("@file:notes/example.md", include_artifact_refs=False) == []
 
 
+def test_model_aliases_do_not_hide_macro_argument_highlighting() -> None:
+    text = "+dev #research_swarm(lead_model=@xxl,gemini=true,image=true,image_model=codex/gpt-6.3-astra)::"
+    parts = _parts(text)
+
+    assert not any(role == "artifact_ref" for _, role in parts)
+    assert ("@xxl", "macro.arg_value") in parts
+    assert ("true", "macro.arg_value_bool") in parts
+    assert ("codex/gpt-6.3-astra", "macro.arg_value") in parts
+    assert any(role == "macro.arg_key" for _, role in parts)
+    assert any(role == "macro.arg_assign" for _, role in parts)
+    assert any(role == "macro.arg_delimiter" for _, role in parts)
+
+
 @pytest.mark.parametrize(
     "text",
     [

@@ -226,6 +226,30 @@ async def test_artifact_ref_overlay_subdues_well_formed_unknown_kind() -> None:
         assert text_area._theme.syntax_styles["artifact_ref.unknown"].dim is True
 
 
+async def test_artifact_ref_overlay_subdues_malformed_unknown_kind() -> None:
+    app = CompletionTestApp()
+    async with app.run_test():
+        text_area = app.query_one(PromptTextArea)
+        _seed_known_kinds(text_area)
+        text_area.load_text("@alice: hello")
+        text_area._build_highlight_map()
+
+        highlights = _artifact_highlights(text_area)
+        assert highlights == [(0, 0, 7, "artifact_ref.unknown")]
+        assert all(name != "artifact_ref.error" for *_, name in highlights)
+
+
+async def test_file_shaped_at_reference_is_not_artifact_highlighted() -> None:
+    app = CompletionTestApp()
+    async with app.run_test():
+        text_area = app.query_one(PromptTextArea)
+        _seed_known_kinds(text_area)
+        text_area.load_text("@src/app.py:42")
+        text_area._build_highlight_map()
+
+        assert _artifact_highlights(text_area) == []
+
+
 async def test_artifact_ref_overlay_marks_malformed_candidates_as_error() -> None:
     app = CompletionTestApp()
     async with app.run_test():

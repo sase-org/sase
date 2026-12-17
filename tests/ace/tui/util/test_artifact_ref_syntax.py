@@ -105,6 +105,28 @@ def test_presentation_states_cover_cold_unknown_and_malformed_refs() -> None:
     assert _style_keys("@plans:one.md", known_kinds=None) == ["neutral"]
 
 
+def test_unknown_malformed_kind_is_subdued_and_cold_candidates_are_neutral() -> None:
+    assert _style_keys("@alice:") == ["unknown"]
+    assert _style_keys("@alice:", known_kinds=None) == ["neutral"]
+    assert _style_keys("@plans:", known_kinds=None) == ["neutral"]
+
+
+def test_non_artifact_at_tokens_do_not_create_candidate_spans() -> None:
+    for text in (
+        "@src/app.py:42",
+        "+dev #research_swarm(lead_model=@xxl,gemini=true,image=true,image_model=codex/gpt-6.3-astra)::",
+    ):
+        assert (
+            build_artifact_ref_candidate_spans(
+                text,
+                known_kinds=_KNOWN_KINDS,
+                max_bytes=10_000,
+                max_lines=50,
+            )
+            == ()
+        )
+
+
 def test_exact_size_boundary_is_inclusive() -> None:
     reference = "@plans:boundary.md"
     text = "x" * 5 + " " + reference
