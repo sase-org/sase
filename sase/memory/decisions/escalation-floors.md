@@ -6,7 +6,14 @@ aliases:
 summary:
   Host-enforced capability floors route below-floor human boundaries through one
   durable, same-session successor before a human sees them.
+metadata:
+  status: superseded-in-part
+  superseded_by: decisions/below-floor-strands-escalate
 ---
+
+> _Superseded in part:_ the "An eligible kept or unclosed strand may receive one
+> recovery attempt" clause is retired. Below-floor strands are now governed by
+> [[decisions/below-floor-strands-escalate]].
 
 **Claim.** A question or plan boundary from an agent below its configured capability
 floor goes to one bounded, durable successor at the floor before it reaches a human. An

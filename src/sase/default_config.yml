@@ -141,8 +141,9 @@ agent_hijack:
 
 # Host-enforced capability floors for human-facing questions, plan proposals,
 # and eligible stranded work. These are permanent config choices, not feature
-# flags; a null floor disables that trigger. The session's typed root prompt
-# may pin an explicit concrete model when respect_pinned_models is enabled.
+# flags; a null floor disables that trigger. Strand recovery runs by default.
+# The session's typed root prompt may pin an explicit concrete model when
+# respect_pinned_models is enabled.
 escalation:
   floors:
     question: "@xlarge"
@@ -153,7 +154,7 @@ escalation:
   top_models: ["claude/claude-fable-*"]
   respect_pinned_models: true
   strand_causes: [kept, unclosed]
-  strand_chop_enabled: false
+  strand_chop_enabled: true
   max_incidents_per_session: 1
 
 # TTL bounds for `sase agent hold create`/`run`. A hold armed without --ttl

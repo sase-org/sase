@@ -92,6 +92,9 @@ that reports what is still left.
 
 ## Below-Floor Human Boundaries Escalate Before a Human {#escalation-floors}
 
+_Status: superseded-in-part · Superseded by:
+[Below-Floor Strands Escalate](#below-floor-strands-escalate)._
+
 _Also known as: escalation floors, below-floor escalation._
 
 Host-enforced capability floors route below-floor human boundaries through one durable,
@@ -106,6 +109,30 @@ proceeds with a stated fail-open reason. Every attempt records its outcome so th
 can be reviewed against observed data.
 
 [Read the full record on GitHub.](https://github.com/sase-org/sase/blob/master/sase/memory/decisions/escalation-floors.md)
+
+## Below-Floor Strands Escalate {#below-floor-strands-escalate}
+
+_Status: accepted · Decided: 2026-12-17._
+
+_Also known as: below-floor strands escalate, strand recovery ordering._
+
+No agent turn below the strand floor leaves a bead stranded without one at-floor
+recovery attempt; the actual final agent turn is chosen by one sase-core ordering.
+
+**Claim.** No agent turn below the strand floor (default `@xlarge`) leaves a bead
+stranded for a human without one at-floor recovery attempt. "The turn that stranded" is
+the actual final agent turn of the session. It is chosen by one sase-core ordering:
+`ended_at`, then the later `started_at`, then name. A session root's mirrored done
+marker never outranks the member it mirrors. Python gathers per-member facts and never
+re-implements that choice. Strand recovery is on by default. The `kept` and `unclosed`
+causes escalate. The only exits are stated, recorded fail-opens or exemptions: pinned
+typed models; crash and host causes (`lost`, `failed`, `followup_failed`,
+`close_failed`, `child_landed`), which auto-restart or host completion own; human stops,
+kills and hijacks; strands before the rollout cutoff; missing last-turn artifacts; and
+an `@xlarge` successor that strands again. See
+[Below-Floor Human Boundaries Escalate Before a Human](#escalation-floors).
+
+[Read the full record on GitHub.](https://github.com/sase-org/sase/blob/master/sase/memory/decisions/below-floor-strands-escalate.md)
 
 ## Check-Full Is Explicit-Only {#check-full-is-explicit}
 

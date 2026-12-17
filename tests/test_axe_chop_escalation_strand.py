@@ -244,3 +244,66 @@ def test_strand_eligibility_request_uses_core_policy_wire(
     }
     assert request["verdict"]["bead_id"] == "sase-1x4.6"
     assert request["last_turn_facts"]["live_owner"] is False
+
+
+def test_plan_code_mirror_coder_below_floor_is_eligible(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A mirrored plan→code tie must judge the below-floor coder, not the planner."""
+    import json
+
+    from sase.agent import escalation_strand_facts as facts_module
+
+    planner_dir = tmp_path / "sase-1zk.8--plan"
+    coder_dir = tmp_path / "sase-1zk.8--code"
+    planner_dir.mkdir(parents=True)
+    coder_dir.mkdir(parents=True)
+    # Planner mirrored the coder's finish, but ran on the floor rung.
+    (planner_dir / "agent_meta.json").write_text(
+        json.dumps({"model_alias": "@xlarge"}), encoding="utf-8"
+    )
+    (coder_dir / "agent_meta.json").write_text(
+        json.dumps({"model_alias": "@medium"}), encoding="utf-8"
+    )
+    (coder_dir / "done.json").write_text(
+        json.dumps({"outcome": "completed"}), encoding="utf-8"
+    )
+    facts = EscalationFacts(
+        model_facts={
+            "alias": "@medium",
+            "alias_trail": [],
+            "provider": "claude",
+            "model": "sonnet",
+            "effort": "xhigh",
+            "lineage_to_rung": None,
+        },
+        alias_candidates={"@xlarge": ("claude/opus@xhigh",)},
+        policy={"pinned": False},
+    )
+    monkeypatch.setattr(facts_module, "gather_escalation_facts", lambda _path: facts)
+    monkeypatch.setattr(facts_module, "get_escalation_config", EscalationConfig)
+    monkeypatch.setattr(facts_module, "is_process_alive", lambda *_args: False)
+    monkeypatch.setattr(facts_module, "has_pending_staged_handoff", lambda _path: False)
+    monkeypatch.setattr(facts_module, "recovery_in_flight", lambda _path: False)
+    verdict = StrandedWorkVerdict(
+        bead_id="sase-1zk.8",
+        kind="phase",
+        state="stranded",
+        reason="kept",
+        last_turn="sase-1zk.8--code",
+        last_turn_artifact_dir=str(coder_dir),
+        since=1_700_000_000.0,
+    )
+
+    result, returned_facts = strand_eligibility(
+        "sase",
+        verdict,
+        now=1_800_000_000.0,
+        rollout_cutoff=1_600_000_000.0,
+        ledger={"incidents": []},
+    )
+
+    assert returned_facts is facts
+    assert result["eligible"] is True
+    assert result.get("reason") != "at_or_above_floor"

@@ -41,7 +41,7 @@ class EscalationConfig:
     top_models: tuple[str, ...] = DEFAULT_ESCALATION_TOP_MODELS
     respect_pinned_models: bool = True
     strand_causes: tuple[str, ...] = DEFAULT_ESCALATION_STRAND_CAUSES
-    strand_chop_enabled: bool = False
+    strand_chop_enabled: bool = True
     max_incidents_per_session: int = 1
 
 
@@ -142,10 +142,10 @@ def get_escalation_config() -> EscalationConfig:
     if type(respect_pinned_models) is not bool:
         logger.warning("Ignoring invalid escalation.respect_pinned_models")
         respect_pinned_models = True
-    strand_chop_enabled = section.get("strand_chop_enabled", False)
+    strand_chop_enabled = section.get("strand_chop_enabled", True)
     if type(strand_chop_enabled) is not bool:
         logger.warning("Ignoring invalid escalation.strand_chop_enabled")
-        strand_chop_enabled = False
+        strand_chop_enabled = True
     max_incidents = section.get("max_incidents_per_session", 1)
     if type(max_incidents) is not int or max_incidents < 1:
         logger.warning("Ignoring invalid escalation.max_incidents_per_session")

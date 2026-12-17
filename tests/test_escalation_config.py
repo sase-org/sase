@@ -40,7 +40,7 @@ def test_escalation_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     assert config.top_models == ("claude/claude-fable-*",)
     assert config.respect_pinned_models is True
     assert config.strand_causes == ("kept", "unclosed")
-    assert config.strand_chop_enabled is False
+    assert config.strand_chop_enabled is True
     assert config.max_incidents_per_session == 1
 
 

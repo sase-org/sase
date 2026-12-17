@@ -166,6 +166,22 @@ def test_missing_last_turn_disables(monkeypatch: pytest.MonkeyPatch) -> None:
     assert plan.disabled_reason == NO_LAST_TURN_REASON
 
 
+def test_coder_below_floor_manual_escalate_not_at_or_above_floor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_plan(monkeypatch)
+    plan = plan_manual_strand_escalation(
+        "demo",
+        _verdict(
+            reason="kept",
+            last_turn="sase-demo.1--code",
+            last_turn_artifact_dir="/tmp/coder",
+        ),
+    )
+    assert plan.disabled_reason != AT_OR_ABOVE_FLOOR_REASON
+    assert plan.disabled_reason is None
+
+
 def test_backlog_failed_cause_is_eligible(monkeypatch: pytest.MonkeyPatch) -> None:
     captured = _patch_plan(monkeypatch)
     plan = plan_manual_strand_escalation("demo", _verdict(reason="failed"))

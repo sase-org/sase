@@ -5794,7 +5794,7 @@
         "strand_chop_enabled": {
           "type": "boolean",
           "description": "Allow the escalation chop to submit eligible stranded-work recoveries.",
-          "default": false
+          "default": true
         },
         "max_incidents_per_session": {
           "type": "integer",
