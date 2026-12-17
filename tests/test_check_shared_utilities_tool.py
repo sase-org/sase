@@ -280,7 +280,7 @@ def test_renamed_copy_is_rejected(tmp_path: Path) -> None:
         "        h.write(text)\n"
         "    os.replace(scratch, dest)\n"
     )
-    assert _findings(tmp_path, source) == [("module.py", 2, "fixed-tmp-copy")]
+    assert _findings(tmp_path, source) == [("module.py", 3, "fixed-tmp-copy")]
 
 
 def test_retired_atomic_tmp_name_is_rejected(tmp_path: Path) -> None:
@@ -377,6 +377,77 @@ def test_fixed_tmp_backlog_extra_fails_even_in_listed_file(tmp_path: Path) -> No
     rel, func, shape = listed
     # Same shape in an unlisted file still fails.
     assert _findings(tmp_path, DECLARATION_OLD) != []
+
+
+def _listed_tmp_tool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str
+) -> tuple[ModuleType, list]:
+    tool = _load_tool()
+    monkeypatch.setattr(tool, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(
+        tool, "FIXED_TMP_BACKLOG", {("legacy.py", "save", "pid-with-name"): 1}
+    )
+    source_path = tmp_path / "legacy.py"
+    source_path.write_text(source, encoding="utf-8")
+    return tool, tool.find_private_copies((tmp_path,))
+
+
+_LISTED_PID_TMP = (
+    "import os\n"
+    "def save(target):\n"
+    '    tmp = target.with_name(f"{target.name}.{os.getpid()}.tmp")\n'
+    '    tmp.write_text("payload")\n'
+    "    os.replace(tmp, target)\n"
+)
+
+
+def test_fixed_tmp_one_listed_assignment_passes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, findings = _listed_tmp_tool(tmp_path, monkeypatch, _LISTED_PID_TMP)
+    assert findings == []
+
+
+def test_fixed_tmp_second_assignment_in_listed_function_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = _LISTED_PID_TMP.replace(
+        "    os.replace(tmp, target)\n",
+        "    if target.exists():\n"
+        "        os.replace(tmp, target)\n"
+        "    else:\n"
+        "        tmp.replace(target)\n"
+        '    other = target.with_name(f"{target.name}.{os.getpid()}.tmp")\n'
+        '    other.write_text("payload")\n'
+        "    os.replace(other, target)\n",
+    )
+    _, findings = _listed_tmp_tool(tmp_path, monkeypatch, source)
+    copies = [f for f in findings if f.kind == "fixed-tmp-copy"]
+    assert len(copies) == 1
+    assert copies[0].line_number == 9
+
+
+def test_fixed_tmp_other_shape_in_listed_function_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = _LISTED_PID_TMP.replace(
+        "    os.replace(tmp, target)\n",
+        "    os.replace(tmp, target)\n"
+        '    other = target.with_suffix(target.suffix + ".tmp")\n'
+        '    other.write_text("payload")\n'
+        "    os.replace(other, target)\n",
+    )
+    _, findings = _listed_tmp_tool(tmp_path, monkeypatch, source)
+    assert [(f.kind, f.line_number) for f in findings] == [("fixed-tmp-copy", 6)]
+
+
+def test_fixed_tmp_removed_listed_assignment_is_stale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tool, findings = _listed_tmp_tool(
+        tmp_path, monkeypatch, "def save(target):\n    return target\n"
+    )
+    assert any(f.kind == "stale-backlog" for f in findings)
 
 
 def test_fixed_tmp_backlog_stale_entry_fails(

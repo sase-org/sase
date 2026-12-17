@@ -312,17 +312,17 @@ def _nodes_in_scope(func: FunctionNode) -> list[ast.AST]:
     return out
 
 
-def _fixed_tmp_shape(node: FunctionNode) -> str | None:
-    """Match fixed/PID-only temp, write, and replace on the same destination."""
+def _fixed_tmp_matches(node: FunctionNode) -> list[tuple[str, int]]:
+    """Return each fixed/PID-only temp assignment used for a matching replace."""
     scope = _nodes_in_scope(node)
-    assigns: list[tuple[str, str, str]] = []
+    assigns: list[tuple[str, str, str, int]] = []
     for child in scope:
         if isinstance(child, ast.Assign) and len(child.targets) == 1:
             tgt = child.targets[0]
             if isinstance(tgt, ast.Name):
                 info = _fixed_tmp_assign_shape(tgt.id, child.value)
                 if info is not None:
-                    assigns.append(info)
+                    assigns.append((*info, child.lineno))
         elif (
             isinstance(child, ast.AnnAssign)
             and isinstance(child.target, ast.Name)
@@ -330,9 +330,9 @@ def _fixed_tmp_shape(node: FunctionNode) -> str | None:
         ):
             info = _fixed_tmp_assign_shape(child.target.id, child.value)
             if info is not None:
-                assigns.append(info)
+                assigns.append((*info, child.lineno))
     if not assigns:
-        return None
+        return []
     writes: set[str] = set()
     for child in scope:
         if isinstance(child, ast.Call):
@@ -381,13 +381,13 @@ def _fixed_tmp_shape(node: FunctionNode) -> str | None:
                     else ast.dump(dst_arg)
                 )
                 replaces.append((src_arg.id, key))
-    for tmp_name, dest_name, shape in assigns:
+    matches: list[tuple[str, int]] = []
+    for tmp_name, dest_name, shape, line_number in assigns:
         if tmp_name not in writes:
             continue
-        for rtmp, rdest in replaces:
-            if rtmp == tmp_name and rdest == dest_name:
-                return shape
-    return None
+        if any(rtmp == tmp_name and rdest == dest_name for rtmp, rdest in replaces):
+            matches.append((shape, line_number))
+    return matches
 
 
 def _pragma_reason(line: str) -> str | None:
@@ -397,26 +397,37 @@ def _pragma_reason(line: str) -> str | None:
     return line.split(marker, 1)[1].strip()
 
 
-def _function_finding(
+def _function_findings(
     path: Path, node: FunctionNode, lines: list[str]
-) -> Finding | None:
+) -> list[Finding]:
+    matches: list[tuple[str, int]] = []
     if node.name in RETIRED_NAMES:
         kind, replacement = "retired-name", RETIRED_NAMES[node.name]
     elif _is_relative_to_copy(node):
         kind, replacement = "relative-to-copy", PATH_CONTAINMENT
     else:
-        shape = _fixed_tmp_shape(node)
-        if shape is None:
-            return None
-        kind, replacement = "fixed-tmp-copy", (
-            f"{shape}: {ATOMIC_JSON_GUIDANCE}"
-        )
+        matches = _fixed_tmp_matches(node)
+        if not matches:
+            return []
+        kind = "fixed-tmp-copy"
+        replacement = ATOMIC_JSON_GUIDANCE
     reason = _pragma_reason(lines[node.lineno - 1])
     if reason:
-        return None
+        return []
     if reason is not None:
         kind, replacement = "empty-pragma", f"give a reason after '# {PRAGMA}'"
-    return Finding(path, node.lineno, kind, f"{node.name}(): {replacement}")
+        return [Finding(path, node.lineno, kind, f"{node.name}(): {replacement}")]
+    if kind == "fixed-tmp-copy":
+        return [
+            Finding(
+                path,
+                line_number,
+                kind,
+                f"{node.name}(): {shape}: {replacement}",
+            )
+            for shape, line_number in matches
+        ]
+    return [Finding(path, node.lineno, kind, f"{node.name}(): {replacement}")]
 
 
 def _file_findings(path: Path) -> list[Finding]:
@@ -430,12 +441,13 @@ def _file_findings(path: Path) -> list[Finding]:
         line_number = getattr(exc, "lineno", None) or 1
         return [Finding(path, line_number, "unparsable-file", str(exc))]
     lines = source.split("\n")
-    findings = (
-        _function_finding(path, node, lines)
+    findings = [
+        finding
         for node in ast.walk(tree)
         if isinstance(node, FunctionNode)
-    )
-    return sorted(finding for finding in findings if finding is not None)
+        for finding in _function_findings(path, node, lines)
+    ]
+    return sorted(findings)
 
 
 def find_private_copies(roots: tuple[Path, ...] = SCANNED_ROOTS) -> list[Finding]:
@@ -465,7 +477,7 @@ def find_private_copies(roots: tuple[Path, ...] = SCANNED_ROOTS) -> list[Finding
     for key, count in grouped.items():
         expected = FIXED_TMP_BACKLOG.get(key, 0)
         if count > expected:
-            kept.extend(by_key[key][: count - expected])
+            kept.extend(by_key[key][expected:])
     for key, expected in FIXED_TMP_BACKLOG.items():
         backlog_path = REPO_ROOT / key[0]
         try:

@@ -25,11 +25,15 @@ def _fsync_dir(path: Path) -> None:
     except OSError:
         return
     try:
-        os.fsync(fd)
-    except OSError:
-        pass
+        try:
+            os.fsync(fd)
+        except OSError:
+            pass
     finally:
-        os.close(fd)
+        try:
+            os.close(fd)
+        except OSError:
+            pass
 
 
 @contextmanager
@@ -60,36 +64,38 @@ def _atomic_text_stream(
         dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
     )
     tmp_path = Path(tmp_name)
+    stream: TextIO | None = None
+    owns_fd = True
     try:
-        try:
-            stream = os.fdopen(fd, "w", encoding="utf-8")
-        except Exception:
-            try:
-                os.close(fd)
-            except OSError:
-                pass
-            raise
-        try:
-            yield stream
-        except Exception:
+        stream = os.fdopen(fd, "w", encoding="utf-8")
+        owns_fd = False
+        yield stream
+        stream.flush()
+        os.fsync(stream.fileno())
+        stream.close()
+        stream = None
+        os.replace(tmp_path, path)
+    except BaseException:
+        if stream is not None:
             try:
                 stream.close()
-            except OSError:
+            except BaseException:
                 pass
-            raise
-        else:
-            stream.flush()
-            os.fsync(stream.fileno())
-            stream.close()
-            os.replace(tmp_path, path)
-            if sync_parent:
-                _fsync_dir(path.parent)
-    except Exception:
+        elif owns_fd:
+            try:
+                os.close(fd)
+            except BaseException:
+                pass
         try:
             tmp_path.unlink(missing_ok=True)
-        except OSError:
+        except BaseException:
             pass
         raise
+
+    # Replacement is the publication boundary. A parent-sync failure cannot
+    # turn a visible save into a reported write failure or remove its old name.
+    if sync_parent:
+        _fsync_dir(path.parent)
 
 
 def write_text_atomic(
