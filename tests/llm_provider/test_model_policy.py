@@ -119,6 +119,36 @@ def test_unsupported_effort_names_supported_levels() -> None:
     )
 
 
+def _agy_gemini_providers() -> dict:
+    return {
+        "agy": {
+            "models": [
+                "gemini-4-neon-xhigh",
+                "gemini-4-neon-high",
+                "gemini-4-neon-medium",
+                "gemini-4-neon-low",
+                "gemini-4-hydrogen-xhigh",
+                "gemini-4-hydrogen-high",
+                "gemini-4-hydrogen-medium",
+                "gemini-4-hydrogen-low",
+                "flash-high",
+            ],
+            "tiers": {
+                "large": "gemini-4-hydrogen-high",
+                "small": "gemini-4-hydrogen-low",
+            },
+        },
+        "claude": {
+            "models": ["c-large", "c-small"],
+            "tiers": {"large": "c-large", "small": "c-small"},
+        },
+        "codex": {
+            "models": ["x-big", "x-small"],
+            "tiers": {"large": "x-big", "small": "x-small"},
+        },
+    }
+
+
 def test_agy_effort_suffix_is_rejected() -> None:
     providers = {
         "agy": {
@@ -145,6 +175,178 @@ def test_agy_effort_suffix_is_rejected() -> None:
         and "remove the '@high' suffix" in violation.suggestion
         for violation in violations
     )
+
+
+def test_gemini_family_wrong_start_suggests_xhigh_variant() -> None:
+    manifest = _base_manifest(
+        {
+            "xlarge": "claude/c-large@xhigh | agy/gemini-4-neon-high",
+        },
+        providers=_agy_gemini_providers(),
+    )
+    violations = validate_manifest_policy(manifest)
+    assert any(
+        "gemini-4-neon-high" in violation.member
+        and "starts at '@high'" in violation.message
+        and "agy/gemini-4-neon-xhigh" in violation.suggestion
+        and "@xhigh" not in violation.suggestion.replace("agy/gemini-4-neon-xhigh", "")
+        for violation in violations
+    )
+
+
+def test_gemini_family_repeat_rung_is_rejected() -> None:
+    manifest = _base_manifest(
+        {
+            "xlarge": (
+                "(claude/c-large@xhigh | agy/gemini-4-neon-xhigh) || codex/x-big@xhigh"
+            ),
+            "large": (
+                "claude/c-large@high | agy/gemini-4-neon-xhigh | codex/x-big@xhigh"
+            ),
+        },
+        providers=_agy_gemini_providers(),
+    )
+    violations = validate_manifest_policy(manifest)
+    assert any(
+        "gemini-4-neon-xhigh" in violation.member
+        and violation.alias == "large"
+        and "'@high'" in violation.message
+        and "agy/gemini-4-neon-high" in violation.suggestion
+        for violation in violations
+    )
+
+
+def test_gemini_family_skip_suggests_the_missing_variant() -> None:
+    manifest = _base_manifest(
+        {
+            "xlarge": (
+                "(claude/c-large@xhigh | agy/gemini-4-neon-xhigh) || codex/x-big@xhigh"
+            ),
+            "large": (
+                "claude/c-large@high | agy/gemini-4-neon-medium | codex/x-big@xhigh"
+            ),
+        },
+        providers=_agy_gemini_providers(),
+    )
+    violations = validate_manifest_policy(manifest)
+    assert any(
+        "gemini-4-neon-medium" in violation.member
+        and "'@high'" in violation.message
+        and "agy/gemini-4-neon-high" in violation.suggestion
+        for violation in violations
+    )
+
+
+def test_gemini_family_exhausted_suggests_a_different_model() -> None:
+    manifest = _base_manifest(
+        {
+            "xlarge": "claude/c-large@xhigh | agy/gemini-4-neon-xhigh",
+            "large": "claude/c-large@high | agy/gemini-4-neon-high",
+            "medium": "claude/c-small@xhigh | agy/gemini-4-neon-medium",
+            "small": "claude/c-small@high | agy/gemini-4-neon-low",
+            "xsmall": "claude/c-small@medium | agy/gemini-4-neon-low",
+        },
+        providers=_agy_gemini_providers(),
+    )
+    violations = validate_manifest_policy(manifest)
+    assert any(
+        "gemini-4-neon-low" in violation.member
+        and violation.alias == "xsmall"
+        and "below" in violation.message
+        and "swap in a different model" in violation.suggestion
+        for violation in violations
+    )
+
+
+def test_explicit_agy_suffix_on_gemini_slug_never_suggests_at_effort() -> None:
+    manifest = _base_manifest(
+        {
+            "xlarge": (
+                "(claude/c-large@xhigh | agy/gemini-4-neon-xhigh@xhigh) || "
+                "codex/x-big@xhigh"
+            ),
+        },
+        providers=_agy_gemini_providers(),
+    )
+    violations = validate_manifest_policy(manifest)
+    assert any(
+        "agy/gemini-4-neon-xhigh@xhigh" in violation.member
+        and "no reasoning-effort mechanism" in violation.message
+        and "remove the '@xhigh' suffix" in violation.suggestion
+        and "add" not in violation.suggestion
+        for violation in violations
+    )
+
+
+def test_independent_gemini_families_may_each_start_at_xhigh() -> None:
+    manifest = _base_manifest(
+        {
+            "xlarge": (
+                "(claude/c-large@xhigh | agy/gemini-4-neon-xhigh) || codex/x-big@xhigh"
+            ),
+            "large": (
+                "claude/c-large@high | agy/gemini-4-neon-high | codex/x-big@xhigh"
+            ),
+            "medium": (
+                "claude/c-small@xhigh | agy/gemini-4-hydrogen-xhigh | "
+                "codex/x-small@xhigh"
+            ),
+            "small": (
+                "claude/c-small@high | agy/gemini-4-hydrogen-high | codex/x-small@high"
+            ),
+            "xsmall": (
+                "claude/c-small@medium | agy/gemini-4-hydrogen-medium | "
+                "codex/x-small@medium"
+            ),
+        },
+        providers=_agy_gemini_providers(),
+    )
+    assert validate_manifest_policy(manifest) == ()
+
+
+def test_unqualified_agy_slug_does_not_consume_a_rung() -> None:
+    manifest = _base_manifest(
+        {
+            "xlarge": "claude/c-large@xhigh || agy/flash-high",
+            "large": "claude/c-large@high | agy/flash-high",
+            "medium": "claude/c-small@xhigh | agy/flash-high",
+            "small": "claude/c-small@high | agy/flash-high",
+            "xsmall": "claude/c-small@medium | agy/flash-high",
+        },
+        providers=_agy_gemini_providers(),
+    )
+    assert validate_manifest_policy(manifest) == ()
+
+
+def test_ordered_fallback_gemini_does_not_consume_a_rung() -> None:
+    manifest = _base_manifest(
+        {
+            "xlarge": "claude/c-large@xhigh || agy/gemini-4-neon-xhigh",
+            "large": "agy/gemini-4-neon-xhigh | claude/c-large@high",
+            "medium": "claude/c-small@xhigh | agy/gemini-4-hydrogen-xhigh",
+            "small": "claude/c-small@high | agy/gemini-4-hydrogen-high",
+            "xsmall": "claude/c-small@medium | agy/gemini-4-hydrogen-medium",
+        },
+        providers=_agy_gemini_providers(),
+    )
+    assert validate_manifest_policy(manifest) == ()
+
+
+def test_last_resort_gemini_does_not_consume_a_rung() -> None:
+    manifest = _base_manifest(
+        {
+            "xlarge": (
+                "(claude/c-large@xhigh | agy/gemini-4-neon-xhigh) || "
+                "agy/gemini-4-hydrogen-xhigh"
+            ),
+            "large": "claude/c-large@high | agy/gemini-4-neon-high",
+            "medium": "claude/c-small@xhigh | agy/gemini-4-hydrogen-xhigh",
+            "small": "claude/c-small@high | agy/gemini-4-hydrogen-high",
+            "xsmall": "claude/c-small@medium | agy/gemini-4-hydrogen-medium",
+        },
+        providers=_agy_gemini_providers(),
+    )
+    assert validate_manifest_policy(manifest) == ()
 
 
 def test_wrong_rung_suggests_expected_effort() -> None:

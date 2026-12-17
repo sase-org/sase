@@ -148,3 +148,101 @@ def test_top_models_proceed_without_downgrade(
     )
 
     assert result["verdict"] == "proceed"
+
+
+def _shipped_alias_candidates(*aliases: str) -> dict[str, list[str]]:
+    from sase.llm_provider.load_balancing import (
+        concatenated_selector_members,
+        parse_model_alias_selector,
+    )
+    from sase.llm_provider.model_alias_policy import implicit_alias_targets
+
+    out: dict[str, list[str]] = {}
+    for alias in aliases:
+        selector = parse_model_alias_selector(implicit_alias_targets()[alias])
+        assert selector is not None, alias
+        out[f"@{alias}"] = list(concatenated_selector_members(selector))
+    return out
+
+
+def test_luna_work_escalates_to_astra_on_large(
+    real_model_alias_defaults: None,
+) -> None:
+    candidates = _shipped_alias_candidates("large", "xlarge")
+    result = escalation_decision(
+        {
+            "schema_version": capability_rung_wire_schema_version(),
+            "trigger": "tale_plan",
+            "model_facts": {
+                "provider": "codex",
+                "model": "gpt-6-luna",
+                "effort": "high",
+                "alias": "@medium",
+                "alias_trail": ["@medium"],
+            },
+            "alias_candidates": {
+                "@medium": ["codex/gpt-6-luna@high"],
+                **candidates,
+            },
+            "policy": {
+                "floors": {"tale_plan": "@large"},
+                "ladder": list(_LADDER),
+                "top_models": list(_TOP_MODELS),
+                "respect_pinned_models": True,
+                "pinned": False,
+                "pipe_depth": 0,
+                "pipe_chain_cap": 8,
+                "incidents_used": 0,
+                "max_incidents_per_session": 1,
+                "cross_provider": "floor_alias_fallback",
+            },
+        }
+    )
+
+    assert result["verdict"] == "escalate"
+    assert result["to_rung"] == "@large"
+    assert result["concrete"].startswith("codex/gpt-6.3-astra")
+
+
+def test_large_astra_xhigh_avoids_spurious_provider_switch(
+    real_model_alias_defaults: None,
+) -> None:
+    candidates = _shipped_alias_candidates("large", "xlarge")
+    for trigger, floor in (
+        ("tale_plan", "@large"),
+        ("epic_plan", "@large"),
+        ("question", "@xlarge"),
+        ("strand", "@xlarge"),
+    ):
+        result = escalation_decision(
+            {
+                "schema_version": capability_rung_wire_schema_version(),
+                "trigger": trigger,  # type: ignore[typeddict-item]
+                "model_facts": {
+                    "provider": "codex",
+                    "model": "gpt-6.3-astra",
+                    "effort": "xhigh",
+                    "alias": "@large",
+                    "alias_trail": ["@large"],
+                },
+                "alias_candidates": candidates,
+                "policy": {
+                    "floors": {trigger: floor},
+                    "ladder": list(_LADDER),
+                    "top_models": list(_TOP_MODELS),
+                    "respect_pinned_models": True,
+                    "pinned": False,
+                    "pipe_depth": 0,
+                    "pipe_chain_cap": 8,
+                    "incidents_used": 0,
+                    "max_incidents_per_session": 1,
+                    "cross_provider": "floor_alias_fallback",
+                },
+            }
+        )
+        assert result["verdict"] in {"proceed", "escalate"}, (trigger, result)
+        if result["verdict"] == "escalate":
+            assert result["concrete"].startswith("codex/gpt-6.3-astra"), result
+            assert result.get("provider_switched") is False
+        else:
+            assert result.get("provider_switched") in {False, None}

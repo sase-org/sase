@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -201,7 +202,52 @@ def test_shipped_large_pool_round_robins_shipped_members(
     assert selected == expected
 
 
-def test_shipped_xlarge_uses_ordered_fallbacks(
+_SHIPPED_BALANCED_MEMBERS: dict[str, tuple[str, ...]] = {
+    XLARGE_MODEL_ALIAS_NAME: (
+        "claude/opus@xhigh",
+        "agy/gemini-4-neon-xhigh",
+        "codex/gpt-6.3-astra@xhigh",
+    ),
+    LARGE_MODEL_ALIAS_NAME: (
+        "claude/opus@high",
+        "codex/gpt-6.3-astra@xhigh",
+        "agy/gemini-4-neon-high",
+    ),
+    MEDIUM_MODEL_ALIAS_NAME: (
+        "claude/sonnet@xhigh",
+        "codex/gpt-6-luna@xhigh",
+        "agy/gemini-4-hydrogen-xhigh",
+        "muse/muse-spark-1.3-contributor@xhigh",
+    ),
+    SMALL_MODEL_ALIAS_NAME: (
+        "claude/sonnet@high",
+        "codex/gpt-6-luna@high",
+        "agy/gemini-4-hydrogen-high",
+        "muse/muse-spark-1.3-contributor@high",
+    ),
+    XSMALL_MODEL_ALIAS_NAME: (
+        "claude/claude-haiku-5-5@xhigh",
+        "codex/gpt-6-luna@medium",
+        "agy/gemini-4-hydrogen-medium",
+        "muse/muse-spark-1.3-contributor@medium",
+    ),
+}
+
+
+def _gemini_family_rung(member: str) -> tuple[str, str] | None:
+    target, _, effort = member.partition("@")
+    if not target.startswith("agy/"):
+        return None
+    assert effort == "", member
+    _, _, model = target.partition("/")
+    for rung in ("xhigh", "high", "medium", "low"):
+        suffix = f"-{rung}"
+        if model.startswith("gemini-") and model.endswith(suffix):
+            return f"agy/{model[: -len(suffix)]}", rung
+    return None
+
+
+def test_shipped_xlarge_rotates_opus_and_neon_then_falls_back_to_astra(
     monkeypatch: pytest.MonkeyPatch,
     real_model_alias_defaults: None,
 ) -> None:
@@ -209,12 +255,12 @@ def test_shipped_xlarge_uses_ordered_fallbacks(
         implicit_alias_targets()[XLARGE_MODEL_ALIAS_NAME]
     )
     assert selector is not None
-    assert selector.mode == "fallback"
-    expected = [
-        split_model_effort(member)
-        for member in _shipped_members(XLARGE_MODEL_ALIAS_NAME)
-    ]
-    assert len(expected) > 1
+    assert selector.mode == "round_robin"
+    assert selector.members == (
+        "claude/opus@xhigh",
+        "agy/gemini-4-neon-xhigh",
+    )
+    assert selector.fallback_members == ("codex/gpt-6.3-astra@xhigh",)
 
     mock_provider_config(monkeypatch, {"provider": "claude"})
     monkeypatch.setattr(
@@ -222,16 +268,14 @@ def test_shipped_xlarge_uses_ordered_fallbacks(
         "_resolved_target_is_available",
         lambda _target: True,
     )
-    selected = [resolve_model_alias("@xlarge", consume=True) for _ in range(3)]
-    assert selected == [expected[0][0]] * 3
+    selected = [resolve_model_alias("@xlarge", consume=True) for _ in range(2)]
+    assert selected == ["claude/opus", "agy/gemini-4-neon-xhigh"]
 
-    seen_providers: set[str] = set()
-    for shipped_target, shipped_effort in expected:
-        provider = shipped_target.split("/", 1)[0]
-        if provider in seen_providers:
-            continue
-        seen_providers.add(provider)
-        prefix = provider + "/"
+    for prefix, expected_target, expected_effort in (
+        ("claude/", "claude/opus", "xhigh"),
+        ("agy/", "agy/gemini-4-neon-xhigh", None),
+        ("codex/", "codex/gpt-6.3-astra", "xhigh"),
+    ):
         monkeypatch.setattr(
             llm_config,
             "_resolved_target_is_available",
@@ -239,32 +283,24 @@ def test_shipped_xlarge_uses_ordered_fallbacks(
         )
         only_provider = resolve_model_alias_with_effort("@xlarge", consume=True)
         assert (only_provider.target, only_provider.effort) == (
-            shipped_target,
-            shipped_effort,
+            expected_target,
+            expected_effort,
         )
 
 
-def test_only_shipped_xsmall_has_antigravity_member(
+def test_shipped_size_aliases_use_balanced_gemini_pools(
     real_model_alias_defaults: None,
 ) -> None:
-    for alias in (
-        XSMALL_MODEL_ALIAS_NAME,
-        SMALL_MODEL_ALIAS_NAME,
-        MEDIUM_MODEL_ALIAS_NAME,
-        LARGE_MODEL_ALIAS_NAME,
-        XLARGE_MODEL_ALIAS_NAME,
-    ):
-        selector = parse_model_alias_selector(implicit_alias_targets()[alias])
-        assert selector is not None
-        agy = [
-            member
-            for member in (*selector.members, *selector.fallback_members)
-            if member.startswith("agy/")
-        ]
-        expected = (
-            ["agy/gemini-3.8-flash-high"] if alias == XSMALL_MODEL_ALIAS_NAME else []
-        )
-        assert agy == expected
+    for alias, expected in _SHIPPED_BALANCED_MEMBERS.items():
+        members = _shipped_members(alias)
+        assert members == expected, alias
+        assert not any(member.startswith("grok/") for member in members), alias
+        assert not any("flash" in member for member in members), alias
+        agy = [member for member in members if member.startswith("agy/")]
+        assert agy, alias
+        assert all("@" not in member for member in agy), alias
+        providers = {member.split("/", 1)[0] for member in members}
+        assert len(providers) > 1, alias
 
 
 def test_shipped_size_aliases_follow_the_effort_ladder(
@@ -284,10 +320,20 @@ def test_shipped_size_aliases_follow_the_effort_ladder(
             selector.members[:1] if selector.mode == "fallback" else selector.members
         )
         for member in members:
-            target, _, effort = member.partition("@")
-            if target.startswith("agy/"):
-                assert effort == ""
+            gemini = _gemini_family_rung(member)
+            if gemini is not None:
+                family, rung = gemini
+                previous_effort = seen.get(family)
+                if previous_effort is None:
+                    assert rung == "xhigh", (alias, member)
+                else:
+                    expected = EFFORT_LEVELS_ORDERED[
+                        EFFORT_LEVELS_ORDERED.index(previous_effort) - 1
+                    ]
+                    assert rung == expected, (alias, member)
+                seen[family] = rung
                 continue
+            target, _, effort = member.partition("@")
             continued_from = {"grok/grok-4.6": "grok/grok-4.7"}
             previous_effort = seen.get(target) or seen.get(
                 continued_from.get(target, "")
@@ -419,3 +465,84 @@ def test_size_alias_pool_peeks_and_consumes_independently(
         resolve_model_alias("@small", consume=True)
         == frozen_selector_member(SMALL_MODEL_ALIAS_NAME, 0)[0]
     )
+
+
+def _all_available(monkeypatch: pytest.MonkeyPatch) -> None:
+    mock_provider_config(monkeypatch, {"provider": "claude"})
+    monkeypatch.setattr(
+        llm_config,
+        "_resolved_target_is_available",
+        lambda _target: True,
+    )
+
+
+def test_shipped_xlarge_peeks_stay_put_and_consumes_once(
+    monkeypatch: pytest.MonkeyPatch,
+    real_model_alias_defaults: None,
+) -> None:
+    _all_available(monkeypatch)
+
+    first_peek = resolve_model_alias("@xlarge")
+    second_peek = resolve_model_alias("@xlarge")
+    assert first_peek == second_peek == "claude/opus"
+    first = resolve_model_alias("@xlarge", consume=True)
+    assert first == "claude/opus"
+    after = resolve_model_alias("@xlarge")
+    assert after == "agy/gemini-4-neon-xhigh"
+    second = resolve_model_alias("@xlarge", consume=True)
+    assert second == "agy/gemini-4-neon-xhigh"
+    third = resolve_model_alias("@xlarge", consume=True)
+    assert third == "claude/opus"
+
+
+def test_shipped_xlarge_one_eligible_primary_wins_alone(
+    monkeypatch: pytest.MonkeyPatch,
+    real_model_alias_defaults: None,
+) -> None:
+    mock_provider_config(monkeypatch, {"provider": "claude"})
+    monkeypatch.setattr(
+        llm_config,
+        "_resolved_target_is_available",
+        lambda target: target.startswith("agy/"),
+    )
+    selected = [
+        resolve_model_alias_with_effort("@xlarge", consume=True) for _ in range(3)
+    ]
+    assert {(item.target, item.effort) for item in selected} == {
+        ("agy/gemini-4-neon-xhigh", None)
+    }
+
+
+def test_shipped_xlarge_unavailable_primaries_select_astra_without_cursor(
+    monkeypatch: pytest.MonkeyPatch,
+    real_model_alias_defaults: None,
+) -> None:
+    mock_provider_config(monkeypatch, {"provider": "claude"})
+    monkeypatch.setattr(
+        llm_config,
+        "_resolved_target_is_available",
+        lambda target: target.startswith("codex/"),
+    )
+    from sase.llm_provider import load_balancing
+
+    locked_state = MagicMock(side_effect=AssertionError("diverted tail read cursor"))
+    monkeypatch.setattr(load_balancing, "_locked_state", locked_state)
+
+    selected = resolve_model_alias_with_effort("@xlarge", consume=True)
+    assert (selected.target, selected.effort) == ("codex/gpt-6.3-astra", "xhigh")
+    locked_state.assert_not_called()
+    assert not (Path.home() / ".sase" / "llm_lb.json").exists()
+
+
+def test_shipped_large_codex_only_selects_astra(
+    monkeypatch: pytest.MonkeyPatch,
+    real_model_alias_defaults: None,
+) -> None:
+    mock_provider_config(monkeypatch, {"provider": "claude"})
+    monkeypatch.setattr(
+        llm_config,
+        "_resolved_target_is_available",
+        lambda target: target.startswith("codex/"),
+    )
+    selected = resolve_model_alias_with_effort("@large", consume=True)
+    assert (selected.target, selected.effort) == ("codex/gpt-6.3-astra", "xhigh")

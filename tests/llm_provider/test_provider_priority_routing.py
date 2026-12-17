@@ -433,43 +433,68 @@ def _shipped_member(
     raise AssertionError(f"shipped @{alias} has no {provider or 'first'} member")
 
 
-def test_shipped_large_honors_priority_while_xlarge_keeps_order(
+def test_shipped_large_and_xlarge_honor_priority_and_soft_disable(
     monkeypatch: pytest.MonkeyPatch,
     real_model_alias_defaults: None,
 ) -> None:
-    """Priority/disables steer pools while ordered fallbacks keep shipped order.
+    """Priority and soft-disable steer both shipped pools; the tail stays last.
 
-    Members derive from the shipped alias loader: `@large` must resolve to
-    its shipped grok member under grok priority with Claude soft-disabled,
-    while `@xlarge` must keep its first shipped member.
+    Members derive from the shipped alias loader: `@large` and `@xlarge`
+    select their Antigravity Neon member under agy priority with Claude
+    soft-disabled. Codex-only availability still reaches Astra on both.
     """
     _pin_providers(monkeypatch)
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_availability.registered_provider_names",
+        lambda: ["claude", "codex", "agy"],
+    )
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_resolution.registered_provider_names",
+        lambda: ["claude", "codex", "agy"],
+    )
     mock_provider_config(monkeypatch, {"provider": "claude", "model_aliases": {}})
     context = _context(
-        priority="grok",
+        priority="agy",
         disables={"claude": _disable("claude", mode=PROVIDER_DISABLE_MODE_SOFT)},
     )
 
-    expected_grok = _shipped_member("large", "grok")
+    expected_agy = _shipped_member("large", "agy")
     assert resolve_model_provider_with_effort("@large", routing_context=context) == (
-        expected_grok
+        expected_agy
     )
-    expected_first = _shipped_member("xlarge")
+    expected_xlarge_agy = _shipped_member("xlarge", "agy")
     assert resolve_model_provider_with_effort("@xlarge", routing_context=context) == (
-        expected_first
+        expected_xlarge_agy
     )
     default = resolve_launch_selection(
         PromptDirectives(), consume=False, routing_context=context
     )
     assert default is not None
-    assert (default.provider, default.model) == expected_grok[:2]
+    assert (default.provider, default.model) == expected_agy[:2]
     directed = resolve_launch_selection(
         PromptDirectives(model="@large", model_alias="large"),
         consume=False,
         routing_context=context,
     )
     assert directed is not None
-    assert (directed.provider, directed.model) == expected_grok[:2]
+    assert (directed.provider, directed.model) == expected_agy[:2]
+
+    codex_only = _context(
+        disables={
+            "claude": _disable("claude"),
+            "agy": _disable("agy"),
+        }
+    )
+    expected_astra = _shipped_member("large", "codex")
+    assert (
+        resolve_model_provider_with_effort("@large", routing_context=codex_only)
+        == expected_astra
+    )
+    expected_tail = _shipped_member("xlarge", "codex")
+    assert (
+        resolve_model_provider_with_effort("@xlarge", routing_context=codex_only)
+        == expected_tail
+    )
 
 
 def test_delegated_and_raw_selector_pools_use_the_same_eligibility(

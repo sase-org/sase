@@ -234,15 +234,25 @@ this section covers both. The current shipped size-alias defaults are generated 
 
 <!-- BEGIN GENERATED: model-alias-defaults -->
 
-| Alias     | Description                                                                          | Shipped default                                                                                                                   |
-| --------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `@xsmall` | Extra-small launch alias for lookup, formatting, and tiny edits with obvious checks. | `claude/claude-haiku-5-5@xhigh \| codex/gpt-6-luna@medium \| agy/gemini-3.8-flash-high \| muse/muse-spark-1.3-contributor@medium` |
-| `@small`  | Small launch alias for straightforward task and phase work.                          | `claude/sonnet@high \| codex/gpt-6-luna@high \| grok/grok-4.6@medium \| muse/muse-spark-1.3-contributor@high`                     |
-| `@medium` | Medium launch alias for ordinary implementation work.                                | `claude/sonnet@xhigh \| codex/gpt-6-luna@xhigh \| grok/grok-4.6@high \| muse/muse-spark-1.3-contributor@xhigh`                    |
-| `@large`  | Large launch alias for planning-heavy work and default launches.                     | `claude/opus@high \| codex/gpt-6.3-astra@xhigh \| grok/grok-4.7@xhigh`                                                            |
-| `@xlarge` | Extra-large launch alias for maximum-effort work.                                    | `claude/opus@xhigh \|\| codex/gpt-6.3-astra@xhigh \|\| grok/grok-4.7@xhigh`                                                       |
+| Alias     | Description                                                                          | Shipped default                                                                                                                      |
+| --------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `@xsmall` | Extra-small launch alias for lookup, formatting, and tiny edits with obvious checks. | `claude/claude-haiku-5-5@xhigh \| codex/gpt-6-luna@medium \| agy/gemini-4-hydrogen-medium \| muse/muse-spark-1.3-contributor@medium` |
+| `@small`  | Small launch alias for straightforward task and phase work.                          | `claude/sonnet@high \| codex/gpt-6-luna@high \| agy/gemini-4-hydrogen-high \| muse/muse-spark-1.3-contributor@high`                  |
+| `@medium` | Medium launch alias for ordinary implementation work.                                | `claude/sonnet@xhigh \| codex/gpt-6-luna@xhigh \| agy/gemini-4-hydrogen-xhigh \| muse/muse-spark-1.3-contributor@xhigh`              |
+| `@large`  | Large launch alias for planning-heavy work and default launches.                     | `claude/opus@high \| codex/gpt-6.3-astra@xhigh \| agy/gemini-4-neon-high`                                                            |
+| `@xlarge` | Extra-large launch alias for maximum-effort work.                                    | `(claude/opus@xhigh \| agy/gemini-4-neon-xhigh) \|\| codex/gpt-6.3-astra@xhigh`                                                      |
 
 <!-- END GENERATED: model-alias-defaults -->
+
+The shipped pools no longer include Grok or Gemini Flash. `@xlarge` is a
+`(Opus | Neon) || Astra` last-resort; `@large` is Opus, Astra, and Neon High; `@medium`
+and below use Hydrogen in place of Grok. Muse Contributor membership on `@medium` and
+below is unchanged. Override a paid Neon member with an explicit Hydrogen target such as
+`agy/gemini-4-hydrogen-xhigh` when the signed-in Antigravity account lacks Pro, Ultra,
+or Enterprise access. An access error at invocation does not rotate to the next member
+or the Astra tail: routing only checks CLI presence, and `agy models` is a separate
+entitlement check. Grok remains selectable by `%model:grok/<model>` or a custom size
+route under `llm_provider.model_aliases.builtin.<size>`.
 
 Override any of the five size aliases by configuring
 `llm_provider.model_aliases.builtin.<size>` with a matching name (`xsmall`, `small`,
@@ -537,6 +547,13 @@ governs what happens on a provider that cannot honor the requested level:
 | Muse Code           | `--reasoning-effort <level>`          | all seven (`max` for standard 1.3) | —                  |
 | Grok Build          | `--effort <level>`                    | low, medium, high, xhigh           | none, minimal, max |
 | Fakey               | `--effort <level>`                    | all                                | —                  |
+
+Antigravity effort is the last token of the catalogued Gemini slug
+(`gemini-4-hydrogen-xhigh`, `gemini-4-neon-high`, …). Shipped `agy/` pool members carry
+no `@effort` suffix. An explicit overlay (`%effort:high`, `%model:@xlarge@medium`, or
+`agy/gemini-4-hydrogen-xhigh@high`) raises `LLMInvocationError` at invoke time because
+the adapter publishes an empty supported-effort map. Use the matching slug variant, or
+name a provider that honors `@effort`, instead of attaching a suffix to `agy`.
 
 For `agy` and `qwen` (no reasoning-effort mechanism today), every level is
 "unsupported": an explicit effort raises, while a config-default effort is skipped with

@@ -128,18 +128,48 @@ def test_config_accessor_rejects_bad_successor(
     assert config.successor_context == "fork"
 
 
-def test_build_alias_candidates_uses_shipped_pools() -> None:
+def test_build_alias_candidates_uses_shipped_pools(
+    real_model_alias_defaults: None,
+) -> None:
     candidates = build_alias_candidates(("@large", "@xlarge"))
     assert set(candidates) == {"@large", "@xlarge"}
     # Both shipped rungs resolve to non-empty ordered candidate lists with
-    # concrete provider/model@effort targets (availability-filtered, so the
-    # exact set depends on installed providers).
+    # concrete provider/model targets (availability-filtered, so the exact
+    # set depends on installed providers). Antigravity members bake effort
+    # into the slug and carry no `@effort` suffix.
     assert candidates["@large"]
     assert candidates["@xlarge"]
     for rung_targets in candidates.values():
         for target in rung_targets:
             assert "/" in target
-            assert "@" in target
+            if target.startswith("agy/"):
+                assert "@" not in target
+            else:
+                assert "@" in target
+
+
+def test_build_alias_candidates_exposes_xlarge_astra_tail(
+    monkeypatch: pytest.MonkeyPatch,
+    real_model_alias_defaults: None,
+) -> None:
+    monkeypatch.setattr(
+        "sase.llm_provider.config._resolved_target_is_available",
+        lambda _target, **_kwargs: True,
+    )
+    monkeypatch.setattr(
+        "sase.llm_provider.model_alias_resolution_types.resolved_target_is_available",
+        lambda _target, **_kwargs: True,
+    )
+    candidates = build_alias_candidates(("@large", "@xlarge"))
+    assert any(
+        target.startswith("codex/gpt-6.3-astra") for target in candidates["@xlarge"]
+    )
+    assert any(
+        target.startswith("codex/gpt-6.3-astra") for target in candidates["@large"]
+    )
+    assert any(
+        target.startswith("agy/gemini-4-neon") for target in candidates["@xlarge"]
+    )
 
 
 def test_default_config_has_hijack_section() -> None:

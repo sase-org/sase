@@ -285,18 +285,20 @@ class TestHandlePossibleUsageLimit:
         assert result is None
         assert get_active_provider_disable("fakey") is None
 
-    def test_grok_captured_failure_disables_small_pool_member(
+    @patch("sase.llm_provider.usage_limit_disable.detect_usage_limit")
+    def test_codex_captured_failure_disables_small_pool_member(
         self,
+        mock_detect: MagicMock,
         monkeypatch: pytest.MonkeyPatch,
         registered_providers: None,
         real_model_alias_defaults: None,
     ) -> None:
-        from sase.llm_provider import registry
         from sase.llm_provider.config import model_alias_selector_details
         from sase.llm_provider.model_alias_resolution import (
             resolved_target_is_available,
         )
 
+        mock_detect.return_value = _detection(provider="codex", disable_seconds=120.0)
         monkeypatch.setattr(
             "sase.llm_provider._registry_state.provider_cli_available",
             lambda _provider: True,
@@ -307,26 +309,26 @@ class TestHandlePossibleUsageLimit:
         )
         details = model_alias_selector_details(SMALL_MODEL_ALIAS_NAME)
         assert details is not None
-        grok_member = next(
-            member for member in details.members if member.provider == "grok"
+        codex_member = next(
+            member for member in details.members if member.provider == "codex"
         )
-        grok_target = grok_member.target
-        assert resolved_target_is_available(grok_target) is True
+        codex_target = codex_member.target
+        assert resolved_target_is_available(codex_target) is True
 
         result = handle_possible_usage_limit(
-            provider="grok",
-            error_text=_GROK_USAGE_BALANCE_EXHAUSTED,
+            provider="codex",
+            error_text="usage limit reached",
         )
 
         assert result is not None
-        disable = get_active_provider_disable("grok")
+        disable = get_active_provider_disable("codex")
         assert disable is not None
         assert disable.source == "usage_limit"
-        assert resolved_target_is_available(grok_target) is False
+        assert resolved_target_is_available(codex_target) is False
 
         details = model_alias_selector_details(SMALL_MODEL_ALIAS_NAME)
         assert details is not None
-        grok_member = next(
-            member for member in details.members if member.target == grok_target
+        codex_member = next(
+            member for member in details.members if member.target == codex_target
         )
-        assert grok_member.available is False
+        assert codex_member.available is False

@@ -135,8 +135,8 @@ provider = get_provider("claude")  # Explicit provider name
    slot. A provider that declares no priority never participates in autodetection:
    `muse` and `grok` deliberately omit one, because `muse` and `grok` are both generic
    executable names and autodetect only checks `PATH` presence. Model-alias routing is
-   separate: whichever shipped size aliases currently target Grok or Muse can select
-   that provider whenever its executable is available (see
+   separate: shipped size aliases still include Muse Contributor on `@medium` and below,
+   while Grok now needs `%model:grok/<model>` or a custom size route (see
    [Grok Build Integration](../reference/providers/grok.md#grok-build-integration),
    [Muse Code Integration](../reference/providers/muse.md#muse-code-integration), and
    the generated

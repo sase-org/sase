@@ -122,6 +122,43 @@ def _primary_members(selector: ModelAliasSelector) -> tuple[str, ...]:
     return selector.members
 
 
+# Catalogued Gemini slugs bake effort into the final token. Longer spellings
+# must be tried first so ``-xhigh`` is not parsed as ``-high``.
+_GEMINI_SLUG_RUNGS: tuple[str, ...] = ("xhigh", "high", "medium", "low")
+_GEMINI_SLUG_RUNG_SET = frozenset(_GEMINI_SLUG_RUNGS)
+
+
+def _gemini_slug_rung(model: str) -> tuple[str, str] | None:
+    """Return ``(family_stem, rung)`` for a catalogued Gemini effort slug.
+
+    Unqualified models (including other agy slugs) are unaffected: only a
+    ``gemini-`` stem whose final token is ``-xhigh``, ``-high``, ``-medium``,
+    or ``-low`` participates in descent.
+    """
+    if not model.startswith("gemini-"):
+        return None
+    for rung in _GEMINI_SLUG_RUNGS:
+        suffix = f"-{rung}"
+        if model.endswith(suffix):
+            stem = model[: -len(suffix)]
+            if stem:
+                return stem, rung
+    return None
+
+
+def _slug_variant_suggestion(
+    provider: str,
+    stem: str,
+    expected: str,
+    catalog: tuple[str, ...],
+) -> str:
+    """Suggest the catalogued Gemini variant for *expected*, never ``@effort``."""
+    variant = f"{stem}-{expected}"
+    if variant not in catalog:
+        return "swap in a different model for this alias"
+    return f"change the slug to '{provider}/{variant}'"
+
+
 def _lineage_root(
     provider: str,
     model: str,
@@ -368,7 +405,8 @@ def validate_manifest_policy(manifest: ModelManifest) -> tuple[PolicyViolation, 
             supported = _supported_efforts(provider)
             if effort is not None and effort not in supported:
                 continue
-            if effort is None:
+            slug = _gemini_slug_rung(model) if effort is None else None
+            if effort is None and slug is None:
                 if supported:
                     supported_label = ", ".join(supported)
                     violations.append(
@@ -388,29 +426,38 @@ def validate_manifest_policy(manifest: ModelManifest) -> tuple[PolicyViolation, 
                         )
                     )
                 continue
-            # Effort-less members of effort-less providers (agy) consume
-            # no rung; nothing further to check.
-            if effort is None:
-                continue
-            key = _lineage_root(provider, model, supersedes_by_provider)
+            if slug is not None:
+                stem, descent_effort = slug
+                key = f"{provider}/{stem}"
+            else:
+                stem = None
+                assert effort is not None
+                descent_effort = effort
+                key = _lineage_root(provider, model, supersedes_by_provider)
             previous = seen_rung.get(key)
+            catalog = providers[provider].models
             if previous is None:
-                if effort != "xhigh":
+                if descent_effort != "xhigh":
+                    if stem is None:
+                        suggestion = f"change '@{descent_effort}' to '@xhigh'"
+                    else:
+                        suggestion = _slug_variant_suggestion(
+                            provider, stem, "xhigh", catalog
+                        )
                     violations.append(
                         PolicyViolation(
                             alias=alias,
                             member=member,
                             message=(
                                 f"alias '@{alias}' member {member!r} "
-                                f"starts at '@{effort}'; a model's first "
-                                "primary appearance must start at '@xhigh'"
+                                f"starts at '@{descent_effort}'; a model's "
+                                "first primary appearance must start at "
+                                "'@xhigh'"
                             ),
-                            suggestion=f"change '@{effort}' to '@xhigh'",
+                            suggestion=suggestion,
                         )
                     )
-                    seen_rung[key] = effort
-                else:
-                    seen_rung[key] = effort
+                seen_rung[key] = descent_effort
                 continue
             try:
                 expected = EFFORT_LEVELS_ORDERED[
@@ -437,8 +484,43 @@ def validate_manifest_policy(manifest: ModelManifest) -> tuple[PolicyViolation, 
                     )
                 )
                 continue
-            if effort != expected:
-                if expected not in supported:
+            if stem is not None and expected not in _GEMINI_SLUG_RUNG_SET:
+                violations.append(
+                    PolicyViolation(
+                        alias=alias,
+                        member=member,
+                        message=(
+                            f"alias '@{alias}' member {member!r} would "
+                            f"descend below provider {provider!r}'s "
+                            f"supported range (previous '@{previous}'); "
+                            "never clamp or repeat a rung"
+                        ),
+                        suggestion=(
+                            "swap in a different model for this alias "
+                            "instead of reusing one past the bottom of "
+                            "its provider's range"
+                        ),
+                    )
+                )
+                continue
+            if descent_effort != expected:
+                if stem is not None:
+                    violations.append(
+                        PolicyViolation(
+                            alias=alias,
+                            member=member,
+                            message=(
+                                f"alias '@{alias}' member {member!r} runs "
+                                f"at '@{descent_effort}'; expected "
+                                f"'@{expected}' (one rung below "
+                                f"'@{previous}')"
+                            ),
+                            suggestion=_slug_variant_suggestion(
+                                provider, stem, expected, catalog
+                            ),
+                        )
+                    )
+                elif expected not in supported:
                     violations.append(
                         PolicyViolation(
                             alias=alias,
@@ -460,13 +542,13 @@ def validate_manifest_policy(manifest: ModelManifest) -> tuple[PolicyViolation, 
                             member=member,
                             message=(
                                 f"alias '@{alias}' member {member!r} runs "
-                                f"at '@{effort}'; expected '@{expected}' "
+                                f"at '@{descent_effort}'; expected '@{expected}' "
                                 f"(one rung below '@{previous}')"
                             ),
-                            suggestion=f"change '@{effort}' to '@{expected}'",
+                            suggestion=(f"change '@{descent_effort}' to '@{expected}'"),
                         )
                     )
-            seen_rung[key] = effort
+            seen_rung[key] = descent_effort
 
     return tuple(violations)
 

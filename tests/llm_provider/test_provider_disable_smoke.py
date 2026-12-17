@@ -140,7 +140,7 @@ print(json.dumps(out, sort_keys=True))
 
     assert out["initial_disables"] == ["claude", "grok"]
     assert out["medium"][0] == "codex"
-    assert out["xlarge"][0] == "codex"
+    assert out["xlarge"][0] == "agy"
     assert out["paused_override"] == {
         "paused": True,
         "provider": "codex",

@@ -112,6 +112,32 @@ For that reason the agy tier defaults stay on Gemini 4 Hydrogen — `large` on
 `gemini-4-hydrogen-high` and `small` on `gemini-4-hydrogen-low` — while Gemini 3.8 Flash
 and Gemini 4 Argon are now Enterprise-only.
 
+The five shipped size aliases now route Gemini through Neon on `@xlarge` and `@large`
+and Hydrogen on `@medium`, `@small`, and `@xsmall`. Flash is no longer a shipped pool
+member. See the generated [shipped size-alias defaults](models.md#implicit-role-aliases)
+for the current selectors.
+
+A Neon (or Carbon) access error at invocation does **not** rotate to the next pool
+member or the Astra last-resort tail. Alias routing only checks whether the `agy`
+executable is present; it cannot establish plan entitlement, and `agy models` is a
+separate discovery step. If a paid member fails at invoke time, override that size with
+an explicit Hydrogen target such as:
+
+```yaml
+llm_provider:
+  model_aliases:
+    builtin:
+      large:
+        "claude/opus@high | codex/gpt-6.3-astra@xhigh | agy/gemini-4-hydrogen-xhigh"
+```
+
+Antigravity has no `@effort` suffix. Effort is the last token of the slug (`-xhigh`,
+`-high`, `-medium`, `-low`). Attaching `@high` to an `agy/` member raises
+`LLMInvocationError` at invoke time. `%effort:high` and `%model:@xlarge@medium` are
+explicit overlays: they fail on an Antigravity pick for the same reason. Prefer the
+Hydrogen slug above, or a concrete non-agy model, until a shared pre-consumption guard
+rejects incompatible overlays.
+
 ### Environment Variables {#environment-variables-1}
 
 | Variable                                 | Description                                                        |

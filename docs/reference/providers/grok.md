@@ -19,9 +19,9 @@ so it never appears in autodetect candidates: `grok` is a generic executable nam
 with a stale community CLI (`grok-dev`, which also uses `~/.grok/`). Select the provider
 with `llm_provider.provider: grok` or `%model:grok/<model>` (see the generated
 [Built-in Model Catalog](models.md#built-in-model-catalog) for current names); set
-`SASE_GROK_PATH` when you also need to choose the executable. Separately, whichever
-shipped size aliases currently target Grok can select it whenever a `grok` executable is
-available (see the generated
+`SASE_GROK_PATH` when you also need to choose the executable. Shipped size aliases no
+longer include a Grok member; a Grok-only setup needs a custom size route under
+`llm_provider.model_aliases.builtin.<size>` (see the generated
 [shipped size-alias defaults](models.md#implicit-role-aliases)). Routing checks
 executable presence only; it does not verify the binary's identity. Run `sase doctor`
 before launching: its `grok --version` probe reports a distinct wrong-binary advisory,
