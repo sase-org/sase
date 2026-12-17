@@ -24,6 +24,7 @@ from sase.file_hooks.audit import (
     safe_file_hook_error_diagnostic,
 )
 from sase.file_hooks.models import CapturedFileEvent
+from sase.sdd.agent_urls import AgentUrlLookup
 
 
 logger = logging.getLogger(__name__)
@@ -58,6 +59,7 @@ def _batch_payload(
     matching_events = [event.matching_event() for event in events]
     planned = match_events(list(hooks), matching_events, producer=producer)
     captured_by_match = {event.matching_event(): event for event in events}
+    agent_urls = AgentUrlLookup()
     runs: list[dict[str, object]] = []
     for index, planned_run in enumerate(planned):
         captured = captured_by_match[planned_run.event]
@@ -84,6 +86,9 @@ def _batch_payload(
                 "op": captured.op,
                 "cause": captured.cause,
                 "agent_name": captured.agent_name,
+                "agent_url": agent_urls.resolve(
+                    captured.agent_name, directory=captured.repo_root
+                ),
             }
         )
     return {
@@ -242,14 +247,18 @@ def dispatch_file_hook_events(
         matched_names = tuple(dict.fromkeys(hook_names))
         batch_id = _batch_id(captured, hook_names, commit_sha)
         batch_path = file_hooks_root() / "batches" / f"{batch_id}.json"
-        payload = _batch_payload(
-            batch_id=batch_id,
-            events=captured,
-            hooks=configured,
-            commit_sha=commit_sha,
-            producer=producer,
-        )
-        created = atomic_create_json(batch_path, payload)
+        # Reconciliation can skip lookup entirely. Exclusive creation still
+        # arbitrates concurrent producers that both see a missing batch.
+        created = False
+        if not batch_path.exists():
+            payload = _batch_payload(
+                batch_id=batch_id,
+                events=captured,
+                hooks=configured,
+                commit_sha=commit_sha,
+                producer=producer,
+            )
+            created = atomic_create_json(batch_path, payload)
         if not created:
             return finish(
                 "batch_already_present",

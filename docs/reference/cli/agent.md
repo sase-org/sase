@@ -13,7 +13,7 @@ Reference for `sase agent`. Run `sase agent --help` for the exact output on this
 
 ```text
 usage: sase agent [-h]
-                  {archive,artifacts,auto-restart,drain,escalate,escalation,hijack,hold,index,kill,list,load,names,persist-cleanup,persist-directive,persist-hijack,persist-recover,prompts,readopt,recover,restart,revert,search,show,sync,tab,tribe,wait} ...
+                  {archive,artifacts,auto-restart,drain,escalate,escalation,hijack,hold,index,kill,list,load,names,persist-cleanup,persist-directive,persist-hijack,persist-recover,prompts,readopt,recover,restart,revert,search,show,sync,tab,tribe,url,wait} ...
 ```
 
 Inspect and manage agents across projects. Running bare `sase agent` delegates to `sase agent list`.
@@ -57,6 +57,7 @@ Subcommands:
 | `sase agent sync`              | Publish local agent hoods and inspect sidecar git status                                                 |
 | `sase agent tab`               | Move agents between Agents-tab placements (used by the Agents tab)                                       |
 | `sase agent tribe`             | Manage the user-defined tribe on an agent (used by the Agents tab)                                       |
+| `sase agent url`               | Print one agent's hosted page URL                                                                        |
 | `sase agent wait`              | Block until named agents (or every running agent) reach a terminal state                                 |
 
 ## `sase agent archive`
@@ -1234,6 +1235,27 @@ Options:
 | ------------------------ | ----------------------------------------------------- | ------- |
 | `-h`, `--help`           | show this help message and exit                       | —       |
 | `-n NAME`, `--name NAME` | Name of the agent to remove from its tribe (required) | —       |
+
+## `sase agent url`
+
+```text
+usage: sase agent url [-h] [-C DIR] NAME
+```
+
+Print one HTTPS URL for the agent in the project that owns the directory. Uses local metadata without checking publication. Exits nonzero with no output if the URL is unavailable.
+
+Options:
+
+| Option                | Description                                                        | Default |
+| --------------------- | ------------------------------------------------------------------ | ------- |
+| `-C DIR`, `--cwd DIR` | Resolve ownership from this directory (default: current directory) | `.`     |
+| `-h`, `--help`        | show this help message and exit                                    | —       |
+
+Arguments:
+
+| Argument | Description                                                   |
+| -------- | ------------------------------------------------------------- |
+| `name`   | Agent, session or member name (for example research.9n.final) |
 
 ## `sase agent wait`
 

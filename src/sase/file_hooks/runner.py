@@ -21,6 +21,7 @@ from sase.file_hooks.engine import BATCH_SCHEMA_VERSION
 from sase.notifications.models import Notification
 from sase.notifications.senders import upsert_notification_or_reopen
 from sase.notifications.store import reconcile_notification_rows
+from sase.sdd.agent_urls import valid_agent_url
 
 _RETENTION_SECONDS = 30 * 24 * 60 * 60
 
@@ -106,6 +107,7 @@ def _write_run_log(
     output: str,
     outcome: str,
     project: str | None = None,
+    agent_url: str | None = None,
 ) -> None:
     path.write_text(
         "\n".join(
@@ -113,6 +115,7 @@ def _write_run_log(
                 f"command: {command_line}",
                 f"cwd: {cwd}",
                 f"project: {project if project is not None else '-'}",
+                *([f"agent_url: {agent_url}"] if agent_url else []),
                 f"outcome: {outcome}",
                 "",
                 output,
@@ -131,6 +134,14 @@ def _exported_hook_project(run: dict[str, Any]) -> str | None:
     if not raw.strip() or raw.strip() == "unknown":
         return None
     return raw
+
+
+def _exported_hook_agent(run: dict[str, Any]) -> tuple[str | None, str | None]:
+    """Only a named run may export a URL. Older batches can lack either key."""
+    name = run.get("agent_name")
+    if not isinstance(name, str) or not name.strip() or "\x00" in name:
+        return None, None
+    return name.strip(), valid_agent_url(run.get("agent_url"))
 
 
 def _hook_identity(run: dict[str, Any]) -> str:
@@ -333,10 +344,19 @@ def _execute_run(batch_id: str, run: dict[str, Any]) -> dict[str, Any]:
     failure: str | None = None
     output = ""
     hook_project = _exported_hook_project(run)
+    hook_agent, hook_agent_url = _exported_hook_agent(run)
     child_env = os.environ.copy()
     child_env.pop("SASE_FILE_HOOK_PROJECT", None)
+    # Older batches may lack either key, and a replay must never inherit
+    # the parent environment: only the persisted pair is exported.
+    child_env.pop("SASE_FILE_HOOK_AGENT", None)
+    child_env.pop("SASE_FILE_HOOK_AGENT_URL", None)
     if hook_project is not None:
         child_env["SASE_FILE_HOOK_PROJECT"] = hook_project
+    if hook_agent is not None:
+        child_env["SASE_FILE_HOOK_AGENT"] = hook_agent
+        if hook_agent_url is not None:
+            child_env["SASE_FILE_HOOK_AGENT_URL"] = hook_agent_url
     try:
         completed = subprocess.run(
             command_line,
@@ -370,6 +390,7 @@ def _execute_run(batch_id: str, run: dict[str, Any]) -> dict[str, Any]:
         output=output,
         outcome=failure or "success",
         project=hook_project,
+        agent_url=hook_agent_url,
     )
     _notify_run(
         run,

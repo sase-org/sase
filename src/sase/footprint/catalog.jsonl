@@ -1,4 +1,4 @@
-{"count": 3801, "rev": "e354d6a1ccf5", "schema": "sase.footprint.catalog/1"}
+{"count": 3803, "rev": "d53c38e132f3", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -294,6 +294,8 @@
 {"area": "cli.agent", "id": "cli:agent.tribe.set#tribe", "kind": "option", "label": "Option --tribe of cli:agent.tribe.set", "ns": "cli", "parent": "cli:agent.tribe.set", "src": "sase/main/parser_agent.py:register_agent_parser"}
 {"area": "cli.agent", "id": "cli:agent.tribe.unset", "kind": "command", "label": "Clear the tribe on an agent", "ns": "cli", "parent": null, "src": "sase/main/parser_agent.py:register_agent_parser"}
 {"area": "cli.agent", "id": "cli:agent.tribe.unset#name", "kind": "option", "label": "Option --name of cli:agent.tribe.unset", "ns": "cli", "parent": "cli:agent.tribe.unset", "src": "sase/main/parser_agent.py:register_agent_parser"}
+{"area": "cli.agent", "id": "cli:agent.url", "kind": "command", "label": "Print one agent's hosted page URL", "ns": "cli", "parent": null, "src": "sase/main/parser_agent.py:register_agent_parser"}
+{"area": "cli.agent", "id": "cli:agent.url#cwd", "kind": "option", "label": "Option --cwd of cli:agent.url", "ns": "cli", "parent": "cli:agent.url", "src": "sase/main/parser_agent.py:register_agent_parser"}
 {"area": "cli.agent", "id": "cli:agent.wait", "kind": "command", "label": "Block until named agents (or every running agent) reach a terminal state", "ns": "cli", "parent": null, "src": "sase/main/parser_agent.py:register_agent_parser"}
 {"area": "cli.agent", "id": "cli:agent.wait#all", "kind": "option", "label": "Option --all of cli:agent.wait", "ns": "cli", "parent": "cli:agent.wait", "src": "sase/main/parser_agent.py:register_agent_parser"}
 {"area": "cli.agent", "id": "cli:agent.wait#interval", "kind": "option", "label": "Option --interval of cli:agent.wait", "ns": "cli", "parent": "cli:agent.wait", "src": "sase/main/parser_agent.py:register_agent_parser"}

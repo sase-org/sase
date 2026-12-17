@@ -33,6 +33,7 @@ from sase.main.parser_agent_sync import (
 )
 from sase.main.parser_agent_tab import register_agent_tab_parser
 from sase.main.parser_agent_tribe import register_agent_tribe_parser
+from sase.main.parser_agent_url import register_agent_url_parser
 
 _AGENT_SUBCOMMAND_ORDER = (
     "archive",
@@ -62,6 +63,7 @@ _AGENT_SUBCOMMAND_ORDER = (
     "sync",
     "tab",
     "tribe",
+    "url",
     "wait",
 )
 
@@ -107,6 +109,7 @@ def register_agent_parser(subparsers: argparse._SubParsersAction) -> None:
     register_agent_recover_parser(agents_sub)
     register_agent_restart_parser(agents_sub)
     register_agent_search_parser(agents_sub)
+    register_agent_url_parser(agents_sub)
     register_agent_wait_parser(agents_sub)
     _sort_agent_subcommands(agents_sub)
 

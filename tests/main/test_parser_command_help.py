@@ -44,6 +44,7 @@ def test_agents_help_renders_sorted_subcommands() -> None:
         "sync",
         "tab",
         "tribe",
+        "url",
         "wait",
     }
 
@@ -53,7 +54,7 @@ def test_agents_help_renders_sorted_subcommands() -> None:
     assert (
         "{archive,artifacts,auto-restart,drain,escalate,escalation,hijack,hold,index,kill,list,load,names,persist-cleanup,"
         "persist-directive,persist-hijack,persist-recover,prompts,readopt,recover,restart,"
-        "revert,search,show,sync,tab,tribe,wait}" in agents_parser.format_help()
+        "revert,search,show,sync,tab,tribe,url,wait}" in agents_parser.format_help()
     )
 
 

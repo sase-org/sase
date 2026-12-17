@@ -98,6 +98,13 @@ Matching semantics:
   `"$SASE_FILE_HOOK_PROJECT"` (for example
   `command: bob ref create --include-id -P "$SASE_FILE_HOOK_PROJECT"`); a value
   containing spaces or shell punctuation then still arrives as one argument.
+- **Producing agent.** A named run sets `SASE_FILE_HOOK_AGENT`, even without hosting. It
+  also sets `SASE_FILE_HOOK_AGENT_URL` when the event's checkout identifies a hosted
+  HTTPS page. The runner clears both inherited values and uses the saved batch on
+  replay. An unnamed run sets neither variable. To look up a page separately, run
+  `sase agent url NAME [-C DIR|--cwd DIR]`. It prints one HTTPS URL or exits nonzero
+  with no output if unavailable. Lookup uses local metadata, so the page may still be
+  awaiting publication.
 - **Artifact store paths.** Artifact events match against the original
   repository-relative path, but the detached command receives the durable stored copy.
   That copy is content-addressed and may use a digest-suffixed basename such as

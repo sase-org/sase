@@ -17,8 +17,6 @@ from sase.ops.commands._agent_directive import (
     persist_directive_from_payload as _persist_directive_from_payload,
     run_persist_directive,
 )
-from sase.ops.commands._agent_persist_hijack import run_persist_hijack
-from sase.ops.commands._agent_persist_recover import run_persist_recover
 from sase.ops.commands._agent_revert import (
     run_revert,
     serialize_bulk_revert_preview as serialize_bulk_revert_preview,
@@ -123,12 +121,16 @@ def handle_agent_operation(args: argparse.Namespace) -> int:
             args=args,
         )
     if sub == "persist-hijack":
+        from sase.ops.commands._agent_persist_hijack import run_persist_hijack
+
         return run_and_finish(
             operation=AGENT_PERSIST_HIJACK,
             body=lambda: run_persist_hijack(args),
             args=args,
         )
     if sub == "persist-recover":
+        from sase.ops.commands._agent_persist_recover import run_persist_recover
+
         return run_and_finish(
             operation=AGENT_PERSIST_RECOVER,
             body=lambda: run_persist_recover(args),

@@ -537,10 +537,14 @@ with a `file_hooks` entry containing `use: my_sase_plugin@research-highlights` p
 required `command`. Every hook command receives the producing project's display name in
 `SASE_FILE_HOOK_PROJECT` (unset when the project is missing or `unknown`), so a
 `research-highlights` command can route on it, for example with
-`-P "$SASE_FILE_HOOK_PROJECT"` (quoted, so names with spaces stay one argument).
-Provider and kind names must not collide with another installed provider or a reserved
-built-in kind. Use `sase doctor -C config.repos`, `sase doctor -C config.file_hooks`,
-and `sase file-hook list` to verify the effective configuration.
+`-P "$SASE_FILE_HOOK_PROJECT"` (quoted, so names with spaces stay one argument). Named
+runs export `SASE_FILE_HOOK_AGENT` and, when available, the agent's HTTPS page in
+`SASE_FILE_HOOK_AGENT_URL`. The runner clears inherited values and uses the batch's
+saved `agent_name` and `agent_url`. Older batches may lack either key. For a fresh local
+lookup, use `sase agent url NAME [-C DIR|--cwd DIR]`. Provider and kind names must not
+collide with another installed provider or a reserved built-in kind. Use
+`sase doctor -C config.repos`, `sase doctor -C config.file_hooks`, and
+`sase file-hook list` to verify the effective configuration.
 
 ### Example: Job Script Package
 

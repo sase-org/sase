@@ -160,6 +160,11 @@ def handle_agent_command(args: argparse.Namespace) -> None:
 
         sys.exit(handle_agent_operation(args))
 
+    if sub == "url":
+        from sase.agents.cli_url import handle_agent_url
+
+        sys.exit(handle_agent_url(args))
+
     if sub == "wait":
         from sase.agents.cli_wait import handle_agents_wait
 
@@ -169,6 +174,6 @@ def handle_agent_command(args: argparse.Namespace) -> None:
         "Usage: sase agent "
         "{archive,artifacts,auto-restart,drain,escalate,escalation,hijack,hold,index,kill,list,load,names,"
         "persist-cleanup,persist-directive,persist-hijack,persist-recover,prompts,"
-        "readopt,recover,restart,revert,search,show,sync,tab,tribe,wait}"
+        "readopt,recover,restart,revert,search,show,sync,tab,tribe,url,wait}"
     )
     sys.exit(1)

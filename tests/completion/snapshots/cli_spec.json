@@ -5085,6 +5085,68 @@
           {
             "aliases": [],
             "default_child": null,
+            "description_digest": "fcc8c45b715fe434",
+            "hidden": false,
+            "mutex_groups": [],
+            "name": "url",
+            "options": [
+              {
+                "choices": null,
+                "default": null,
+                "dest": "help",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-h",
+                  "--help"
+                ],
+                "takes_value": false,
+                "value_hint": null
+              },
+              {
+                "choices": null,
+                "default": ".",
+                "dest": "cwd",
+                "hidden": false,
+                "kind": "dir",
+                "metavar": "DIR",
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-C",
+                  "--cwd"
+                ],
+                "takes_value": true,
+                "value_hint": "path"
+              }
+            ],
+            "path": [
+              "agent",
+              "url"
+            ],
+            "positionals": [
+              {
+                "choices": null,
+                "dest": "name",
+                "is_remainder": false,
+                "kind": null,
+                "metavar": "NAME",
+                "nargs": null,
+                "required": true,
+                "value_hint": "text"
+              }
+            ],
+            "run_policy": [],
+            "stdin": false,
+            "subcommands": [],
+            "writes": false
+          },
+          {
+            "aliases": [],
+            "default_child": null,
             "description_digest": "4b79d0fb567df70d",
             "hidden": false,
             "mutex_groups": [],
