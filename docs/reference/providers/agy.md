@@ -59,13 +59,22 @@ approve the command" even though the subprocess exits `0`.
 
 `AgyProvider` treats those replies as no-progress, not success. When the supported
 trajectory extractor is available, SASE first checks the structural diff: zero tool-use
-steps or a final pending/backgrounded `run_command` step triggers recovery. When
-trajectory data is unavailable, a conservative text heuristic catches
-planning-only/waiting replies. SASE then restarts `agy --print` with accumulated context
-and a provider-local continuation nudge that asks the model to run tools synchronously
-and output the final answer. If the reply still makes no progress after the bounded
+steps or a final pending/backgrounded `run_command` step triggers recovery. With
+stream-json, a tool still pending at EOF (`stream_pending_run_command`) triggers the
+same recovery, while text mode falls back to a conservative planning-only/waiting
+heuristic. SASE then restarts `agy --print` with accumulated context and a
+provider-local continuation nudge that asks the model to run tools synchronously and
+output the final answer. If the reply still makes no progress after the bounded
 continuation budget, `invoke()` raises `LLMInvocationError` so the run fails loudly
 instead of writing a false-success answer.
+
+A no-progress reply does not always retry. When the cycle ends with a durable staged
+handoff or a new `final_submission.json` acceptance, the turn returns that reply through
+the normal result path — even with a zero or exhausted continuation budget — and the
+host owns validation, finalizers, and any declaration recovery. A malformed staged
+record still fails loudly instead of preparing a second handoff. An unchanged
+pre-existing submission, a rejected attempt, or a missing artifacts directory does not
+suppress the bounded retry.
 
 ### Model Mapping {#model-mapping-1}
 
@@ -162,9 +171,14 @@ artifacts as events arrive:
 - **Live reply:** assistant response deltas append to `live_reply.md`, with chunk
   timestamps in `live_reply_timestamps.jsonl`.
 - **Tool-call timeline:** tool events append normalized rows to `tool_calls.jsonl` with
-  `runtime="agy"` and `source="stream"`. The older plain-stdout fallback may append
-  `source="trajectory"` rows when the guarded local trajectory extractor is enabled for
-  that agy version. The TUI shows these in the
+  `runtime="agy"` and `source="stream"`. A `step_update` with `state: ACTIVE` opens the
+  tool, while `DONE` and `ERROR` both settle it; either terminal state without a prior
+  `ACTIVE` still writes its `ToolUse` row first. `ERROR` always records a `failure`
+  result, even without populated error detail, and clears the tool from pending work so
+  EOF does not add a second `interrupted` row. Tools left without a terminal event keep
+  the existing `interrupted` row at stream close. The older plain-stdout fallback may
+  append `source="trajectory"` rows when the guarded local trajectory extractor is
+  enabled for that agy version. The TUI shows these in the
   [Agents Tab LLM Calls Panel](../tui/agents-deck-panels.md#agents-tab-llm-calls-panel).
 - **Usage:** result token counters populate `InvokeResult.usage` and `usage.json`, using
   the shared `input_tokens`, `output_tokens`, `cache_read_input_tokens`, and

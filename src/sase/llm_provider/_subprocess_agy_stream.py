@@ -21,10 +21,12 @@ priority order:
    as one timestamped chunk per step (``ACTIVE`` and ``DONE`` fragments of one
    step coalesce). Deltas are salvage state: they rebuild a reply when no
    ``result`` arrives and are never returned otherwise.
-3. ``tool`` ``ACTIVE``/``DONE`` pairs write live ``tool_calls.jsonl`` rows
-   with ``source="stream"``. A ``DONE`` with no earlier ``ACTIVE`` still
-   writes its ``ToolUse`` row first. A non-zero ``run_command`` exit or a set
-   ``tool_info.error`` marks the result ``failure``.
+3. ``tool`` terminal pairs write live ``tool_calls.jsonl`` rows with
+   ``source="stream"``. ``ACTIVE`` opens the tool, while ``DONE`` and
+   ``ERROR`` both close it: either terminal state with no earlier ``ACTIVE``
+   still writes its ``ToolUse`` row first. A non-zero ``run_command`` exit,
+   a set ``tool_info.error``, or an ``ERROR`` state marks the result
+   ``failure`` even without populated error detail.
 4. ``result.response`` is the authoritative reply. Its ``usage`` maps into the
    shared keys and is written to ``usage.json``. When no result usage exists,
    per-step DONE usage is retained as the cycle totals. A failed
@@ -50,6 +52,7 @@ from ._subprocess_agy_stream_state import (
     EVENT_STEP_UPDATE as EVENT_STEP_UPDATE,
     STATE_ACTIVE as STATE_ACTIVE,
     STATE_DONE as STATE_DONE,
+    STATE_ERROR as STATE_ERROR,
     STEP_AGENT_RESPONSE as STEP_AGENT_RESPONSE,
     STEP_TOOL as STEP_TOOL,
     STEP_USER_INPUT as STEP_USER_INPUT,
@@ -273,6 +276,7 @@ __all__ = [
     "EVENT_STEP_UPDATE",
     "STATE_ACTIVE",
     "STATE_DONE",
+    "STATE_ERROR",
     "STEP_AGENT_RESPONSE",
     "STEP_TOOL",
     "STEP_USER_INPUT",

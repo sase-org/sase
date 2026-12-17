@@ -24,6 +24,7 @@ from ._subprocess_agy_stream_state import (
     EVENT_STEP_UPDATE,
     STATE_ACTIVE,
     STATE_DONE,
+    STATE_ERROR,
     STEP_AGENT_RESPONSE,
     STEP_TOOL,
     AgyStreamState,
@@ -253,8 +254,15 @@ def _handle_tool_step(payload: Mapping[str, Any], state: AgyStreamState) -> None
     )
     if tool_state == STATE_ACTIVE:
         _append_stream_tool_use(state, tool_name, tool_use_id, tool_info)
-    elif tool_state == STATE_DONE:
-        _append_stream_tool_result(state, tool_name, tool_use_id, tool_info, payload)
+    elif tool_state in (STATE_DONE, STATE_ERROR):
+        _append_stream_tool_result(
+            state,
+            tool_name,
+            tool_use_id,
+            tool_info,
+            payload,
+            force_failure=tool_state == STATE_ERROR,
+        )
     else:
         # Unknown tool state: count it but never fail the run.
         state.ignored_step_count += 1
@@ -309,9 +317,11 @@ def _append_stream_tool_result(
     tool_use_id: str,
     tool_info: Mapping[str, Any],
     payload: Mapping[str, Any],
+    *,
+    force_failure: bool = False,
 ) -> None:
     if tool_use_id not in state.pending_tools:
-        # DONE with no earlier ACTIVE: write the ToolUse row first.
+        # DONE/ERROR with no earlier ACTIVE: write the ToolUse row first.
         _append_stream_tool_use(state, raw_tool_name, tool_use_id, tool_info)
     pending = state.pending_tools.get(tool_use_id, {})
     display_name = str(
@@ -326,7 +336,11 @@ def _append_stream_tool_result(
     error_text = error if isinstance(error, str) and error else ""
     if not error_text and isinstance(error, Mapping):
         error_text = str(error.get("message") or error.get("error") or "")
-    is_failure = bool(error_text) or _run_command_failed(raw_tool_name, output_text)
+    is_failure = (
+        force_failure
+        or bool(error_text)
+        or _run_command_failed(raw_tool_name, output_text)
+    )
     status = "failure" if is_failure else "success"
     response = _stream_tool_response(display_name, output_text, error_text, is_failure)
     record = base_stream_tool_call_record(

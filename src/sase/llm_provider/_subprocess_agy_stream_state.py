@@ -31,6 +31,7 @@ STEP_USER_INPUT = "user_input"
 
 STATE_ACTIVE = "ACTIVE"
 STATE_DONE = "DONE"
+STATE_ERROR = "ERROR"
 
 
 @dataclass
@@ -125,6 +126,7 @@ __all__ = [
     "EVENT_STEP_UPDATE",
     "STATE_ACTIVE",
     "STATE_DONE",
+    "STATE_ERROR",
     "STEP_AGENT_RESPONSE",
     "STEP_TOOL",
     "STEP_USER_INPUT",

@@ -15,6 +15,11 @@ from sase.output import provider_timer
 from ._agy_cli import AGY_PRINT_MODE_DIRECTIVE, resolve_agy_executable
 from ._agy_subprocess import AgySubprocessMixin
 from ._effort_args import effort_cli_args
+from ._subprocess import final_submission_signature
+from ._wait_guard import (
+    log_wait_guard as _log_agy_wait_guard,
+    staged_handoff_blocks_continuation as _agy_staged_handoff_blocks_continuation,
+)
 from ._subprocess_agy import (
     AgyTurnProgress,
     agy_supports_stream_json,
@@ -292,6 +297,7 @@ class AgyInvocationMixin(AgySubprocessMixin, LLMProvider):
         cycle = 0
         no_progress_continuations = 0
         max_no_progress_continuations = _agy_max_no_progress_continuations()
+        initial_submission_signature = final_submission_signature()
 
         while True:
             # The prompt is the value of `--print`, so it must stay adjacent to
@@ -381,6 +387,46 @@ class AgyInvocationMixin(AgySubprocessMixin, LLMProvider):
                 structural_progress,
             )
             if is_no_progress:
+                # A fresh declaration or durable stage ends the turn through
+                # host completion instead of an automatic retry. Check the
+                # stage first (a malformed record raises and never prepares
+                # a second handoff), then a new submission signature. This
+                # runs before the retry budget so a zero or exhausted budget
+                # still returns control to the host.
+                if _agy_staged_handoff_blocks_continuation():
+                    accumulated_response = _join_response_parts(
+                        accumulated_response,
+                        content,
+                    )
+                    _log_agy_wait_guard(
+                        "staged_handoff_after_no_progress",
+                        cycle + no_progress_continuations + 1,
+                    )
+                    if stream_mode:
+                        return InvokeResult(
+                            content=accumulated_response,
+                            usage=dict(total_usage),
+                        )
+                    return InvokeResult(content=accumulated_response, usage=None)
+                current_signature = final_submission_signature()
+                if (
+                    current_signature is not None
+                    and current_signature != initial_submission_signature
+                ):
+                    accumulated_response = _join_response_parts(
+                        accumulated_response,
+                        content,
+                    )
+                    _log_agy_wait_guard(
+                        "accepted_declaration_after_no_progress",
+                        cycle + no_progress_continuations + 1,
+                    )
+                    if stream_mode:
+                        return InvokeResult(
+                            content=accumulated_response,
+                            usage=dict(total_usage),
+                        )
+                    return InvokeResult(content=accumulated_response, usage=None)
                 no_progress_context = _join_response_parts(
                     accumulated_response,
                     content,
