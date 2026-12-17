@@ -141,27 +141,18 @@ def _bead_kind(issue: Issue) -> str:
 
 
 def attach_declared_bead_action(members: list[dict[str, Any]]) -> None:
-    """Record the newest agent member's finalizer bead action, if any."""
-    newest: dict[str, Any] | None = None
-    newest_key = float("-inf")
+    """Attach each agent member's own finalizer bead action.
+
+    Rust's single member-ordering rule decides which member counts; Python
+    only gathers per-member facts and never re-implements that choice.
+    """
     for member in members:
         if member.get("turn_kind") != "agent":
             continue
-        recency = member.get("ended_at")
-        if recency is None:
-            recency = member.get("started_at")
-        key = float(recency) if isinstance(recency, (int, float)) else float("-inf")
-        name = str(member.get("name") or "")
-        newest_name = str(newest.get("name") or "") if newest else ""
-        if key > newest_key or (key == newest_key and name > newest_name):
-            newest = member
-            newest_key = key
-    if newest is None:
-        return
-    artifact_dir = newest.get("artifact_dir")
-    if not isinstance(artifact_dir, str) or not artifact_dir:
-        return
-    newest["declared_bead_action"] = _declared_bead_action(artifact_dir)
+        artifact_dir = member.get("artifact_dir")
+        if not isinstance(artifact_dir, str) or not artifact_dir:
+            continue
+        member["declared_bead_action"] = _declared_bead_action(artifact_dir)
 
 
 def _declared_bead_action(artifact_dir: str) -> str | None:

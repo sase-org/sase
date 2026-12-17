@@ -80,6 +80,99 @@ def test_unclosed_turn_has_no_declared_action(monkeypatch, tmp_path: Path) -> No
     assert member["lifecycle"] == "done"
 
 
+def test_both_agent_members_keep_their_own_declared_action(
+    monkeypatch, tmp_path: Path
+) -> None:
+    planner_dir = _dir(tmp_path, "sase-1zk.8--plan")
+    coder_dir = _dir(tmp_path, "sase-1zk.8--code")
+    write_submission(planner_dir, "close")
+    write_submission(coder_dir, "keep")
+    wire_collector(
+        monkeypatch,
+        tmp_path,
+        [phase("sase-1zk.8", assignee="sase-1zk.8")],
+        [
+            record(
+                planner_dir,
+                name="sase-1zk.8--plan",
+                session="sase-1zk.8",
+                timestamp="20261022120000",
+                done=DoneMarkerWire(outcome="completed", finished_at=_NOW - 3600),
+            ),
+            record(
+                coder_dir,
+                name="sase-1zk.8--code",
+                session="sase-1zk.8",
+                timestamp="20261022120100",
+                done=DoneMarkerWire(outcome="completed", finished_at=_NOW - 3600),
+            ),
+        ],
+    )
+    members = bead_facts(collect_stranded_work_input(PROJECT, now=_NOW), "sase-1zk.8")[
+        "members"
+    ]
+    by_name = {member["name"]: member for member in members}
+    assert by_name["sase-1zk.8--plan"]["declared_bead_action"] == "close"
+    assert by_name["sase-1zk.8--code"]["declared_bead_action"] == "keep"
+
+
+def test_root_mirror_tie_reports_coder_keep_end_to_end(
+    monkeypatch, tmp_path: Path
+) -> None:
+    import json
+
+    from sase.axe.run_agent_exec_finalize import _root_done_marker
+    from sase.core.stranded_work_facade import reduce_stranded_work
+
+    planner_dir = _dir(tmp_path, "sase-1zk.8--plan")
+    coder_dir = _dir(tmp_path, "sase-1zk.8--code")
+    (planner_dir / "agent_meta.json").write_text(
+        json.dumps({"name": "sase-1zk.8--plan"}), encoding="utf-8"
+    )
+    coder_done = {
+        "name": "sase-1zk.8--code",
+        "finished_at": _NOW - 3600,
+        "outcome": "completed",
+    }
+    root_done = _root_done_marker(str(planner_dir), dict(coder_done))
+    assert root_done["finished_at"] == coder_done["finished_at"]
+    write_submission(coder_dir, "keep")
+    wire_collector(
+        monkeypatch,
+        tmp_path,
+        [phase("sase-1zk.8", assignee="sase-1zk.8")],
+        [
+            record(
+                planner_dir,
+                name="sase-1zk.8--plan",
+                session="sase-1zk.8",
+                timestamp="20261022120000",
+                run_started_at="2026-10-22T12:00:00-04:00",
+                done=DoneMarkerWire(
+                    outcome="completed", finished_at=root_done["finished_at"]
+                ),
+            ),
+            record(
+                coder_dir,
+                name="sase-1zk.8--code",
+                session="sase-1zk.8",
+                timestamp="20261022120100",
+                run_started_at="2026-10-22T12:01:00-04:00",
+                done=DoneMarkerWire(
+                    outcome="completed", finished_at=coder_done["finished_at"]
+                ),
+            ),
+        ],
+    )
+    payload = collect_stranded_work_input(PROJECT, now=_NOW)
+    report = reduce_stranded_work(payload)
+    verdict = next(item for item in report.verdicts if item.bead_id == "sase-1zk.8")
+    assert verdict.state == "stranded"
+    assert verdict.reason == "kept"
+    assert verdict.last_turn == "sase-1zk.8--code"
+    assert verdict.last_turn_artifact_dir == str(coder_dir)
+
+
 def test_failed_and_stopped_lifecycles(monkeypatch, tmp_path: Path) -> None:
     failed_dir = _dir(tmp_path, "failed")
     stopped_dir = _dir(tmp_path, "stopped")
