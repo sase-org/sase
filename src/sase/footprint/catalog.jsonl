@@ -1,4 +1,4 @@
-{"count": 3803, "rev": "d53c38e132f3", "schema": "sase.footprint.catalog/1"}
+{"count": 3804, "rev": "0b2d837a5e76", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -3769,6 +3769,7 @@
 {"area": "modals", "id": "view:modal.statistics_footprint_keep_reason", "kind": "modal", "label": "Statistics footprint keep reason dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/statistics_footprint_review_modal.py:StatisticsFootprintKeepReasonModal"}
 {"area": "modals", "id": "view:modal.statistics_help", "kind": "modal", "label": "Statistics help dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/statistics_help_modal.py:StatisticsHelpModal"}
 {"area": "modals", "id": "view:modal.statistics_macro_picker", "kind": "modal", "label": "Statistics macro picker dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/statistics_macro_picker_modal.py:StatisticsMacroPickerModal"}
+{"area": "modals", "id": "view:modal.statistics_view_picker", "kind": "modal", "label": "Statistics view picker dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/statistics_view_picker_modal.py:StatisticsViewPickerModal"}
 {"area": "modals", "id": "view:modal.status", "kind": "modal", "label": "Status dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/status_modal.py:StatusModal"}
 {"area": "modals", "id": "view:modal.stranded_resolve", "kind": "modal", "label": "Stranded resolve dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/stranded_resolve_modal.py:StrandedResolveModal"}
 {"area": "modals", "id": "view:modal.sudo_request", "kind": "modal", "label": "Sudo request dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/sudo_request_modal.py:SudoRequestModal"}

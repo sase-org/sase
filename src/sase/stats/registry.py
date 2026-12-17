@@ -57,6 +57,8 @@ class StatisticsViewSpec:
     micro_label: str
     description: str
     compact_description: str
+    glyph: str
+    keywords: tuple[str, ...] = ()
     cli_name: str = ""
     groupings: tuple[StatisticsGrouping, ...] = ()
     legends: tuple[MetricLegend, ...] = ()
@@ -202,6 +204,8 @@ STATISTICS_VIEW_SPECS: tuple[StatisticsViewSpec, ...] = (
             "and trends at a glance."
         ),
         "Scan run outcomes, work totals, and trends.",
+        glyph="◆",
+        keywords=("home", "summary", "dashboard", "trends"),
         cli_name="overview",
         legends=(
             MetricLegend(
@@ -229,6 +233,8 @@ STATISTICS_VIEW_SPECS: tuple[StatisticsViewSpec, ...] = (
             "and today's global limit."
         ),
         "Track occupancy, peaks, idle time, and limits.",
+        glyph="≡",
+        keywords=("concurrency", "occupancy", "slots", "idle", "peaks", "limits"),
         cli_name="runner",
         legends=(
             MetricLegend(
@@ -267,6 +273,8 @@ STATISTICS_VIEW_SPECS: tuple[StatisticsViewSpec, ...] = (
             "their code, and this machine's runs."
         ),
         "Compare output, models, code, and this machine's runs.",
+        glyph="◫",
+        keywords=("repos", "commits", "code", "languages", "patches", "pace", "loc"),
         cli_name="project",
         groupings=_PROJECTS_GROUPINGS,
         legends=PROJECT_REPORT_LEGENDS,
@@ -281,6 +289,8 @@ STATISTICS_VIEW_SPECS: tuple[StatisticsViewSpec, ...] = (
             "and average runtime."
         ),
         "Compare model usage, success, and runtime.",
+        glyph="◈",
+        keywords=("models", "effort", "runtime", "success"),
         cli_name="provider",
         legends=(
             MetricLegend("Share", "share of all runs"),
@@ -298,6 +308,8 @@ STATISTICS_VIEW_SPECS: tuple[StatisticsViewSpec, ...] = (
         "Act",
         "See which skills, memories, and workspaces agents use most.",
         "See top skills, memories, and workspaces.",
+        glyph="✦",
+        keywords=("skills", "memories", "workspaces"),
         cli_name="activity",
         legends=(
             MetricLegend(
@@ -316,6 +328,8 @@ STATISTICS_VIEW_SPECS: tuple[StatisticsViewSpec, ...] = (
             "pairings, and focused details."
         ),
         "Explore Macro usage, pairings, and focus.",
+        glyph="#",
+        keywords=("x" + "prompts", "workflows", "pairings", "refs", "swarms"),
         cli_name="macro",
         groupings=_MACROS_GROUPINGS,
         legends=(
@@ -344,6 +358,8 @@ STATISTICS_VIEW_SPECS: tuple[StatisticsViewSpec, ...] = (
             "for clarification."
         ),
         "Review plan outcomes, epic shape, and questions.",
+        glyph="?",
+        keywords=("plans", "questions", "epics", "tales", "pq"),
         cli_name="plan",
         legends=(
             MetricLegend(
@@ -363,6 +379,17 @@ STATISTICS_VIEW_SPECS: tuple[StatisticsViewSpec, ...] = (
             "and data health."
         ),
         "Assess responsiveness, latency, stalls, and health.",
+        glyph="◔",
+        keywords=(
+            "performance",
+            "latency",
+            "stalls",
+            "hitches",
+            "p50",
+            "p95",
+            "startup",
+            "telemetry",
+        ),
         cli_name="perf",
         groupings=_PERF_GROUPINGS,
         legends=(
@@ -404,6 +431,16 @@ STATISTICS_VIEW_SPECS: tuple[StatisticsViewSpec, ...] = (
         "Foot",
         "Review feature usage by surface, lens, actor, and coverage.",
         "Review feature usage and coverage.",
+        glyph="◎",
+        keywords=(
+            "features",
+            "unused",
+            "cold",
+            "fading",
+            "coverage",
+            "lenses",
+            "review",
+        ),
         cli_name="footprint",
         groupings=_FOOTPRINT_GROUPINGS,
         legends=(

@@ -183,6 +183,7 @@ def test_statistics_view_description_text_uses_terminal_cells_not_python_len() -
         "Ovr",
         "abcdefgh寬",
         "short",
+        glyph="◆",
     )
     full = statistics_view_description_text(spec, width=10_000)
     python_len = len(full.plain)

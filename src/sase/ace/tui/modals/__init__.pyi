@@ -279,6 +279,9 @@ from .statistics_help_modal import StatisticsHelpModal as StatisticsHelpModal
 from .statistics_macro_picker_modal import (
     StatisticsMacroPickerModal as StatisticsMacroPickerModal,
 )
+from .statistics_view_picker_modal import (
+    StatisticsViewPickerModal as StatisticsViewPickerModal,
+)
 from .status_modal import StatusModal as StatusModal
 from .help_modal import TabName as TabName
 from .tag_input_modal import TagInputModal as TagInputModal

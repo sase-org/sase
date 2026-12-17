@@ -378,6 +378,10 @@ _LAZY_EXPORTS = {
         ".statistics_macro_picker_modal",
         "StatisticsMacroPickerModal",
     ),
+    "StatisticsViewPickerModal": (
+        ".statistics_view_picker_modal",
+        "StatisticsViewPickerModal",
+    ),
     "StatusModal": (".status_modal", "StatusModal"),
     "StrandedResolveModal": (
         ".stranded_resolve_modal",

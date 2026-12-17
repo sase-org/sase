@@ -31,6 +31,9 @@ if TYPE_CHECKING:
     from .schema_object_form import SchemaFieldDiagnostic as SchemaFieldDiagnostic
     from .snippets_panel import SnippetsPanel as SnippetsPanel
     from .macro_item_modal import MacroItemModal as MacroItemModal
+    from .statistics_view_picker_modal import (
+        StatisticsViewPickerModal as StatisticsViewPickerModal,
+    )
 
 __all__ = [
     "BeadCloseModal",
@@ -163,6 +166,7 @@ __all__ = [
     "ProjectsHelpModal",
     "StatisticsHelpModal",
     "StatisticsMacroPickerModal",
+    "StatisticsViewPickerModal",
     "MacroFocusChoice",
     "HookHistoryAction",
     "HookHistoryModal",
