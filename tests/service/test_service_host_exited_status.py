@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import signal
 import threading
 import time
@@ -20,7 +19,7 @@ from tests.service.service_host_scenario_helpers import (
     _compose,
     _layer_spec,
     _preserved_host_globals,
-    _wait_for,
+    _stop_run_host_when_armed,
 )
 
 _SLEEPER = (
@@ -71,22 +70,25 @@ def test_run_host_final_snapshot_reports_stopped(
         "sase.service.host_state.load_service_config", lambda: _compose({})
     )
     host = _ServiceHost()
-
-    def _driver() -> None:
-        try:
-            assert _wait_for(
-                lambda: read_service_state().state.host is not None,
-                timeout=10,
-            )
-        finally:
-            os.kill(os.getpid(), signal.SIGTERM)
+    driver_errors: list[AssertionError] = []
 
     with _preserved_host_globals():
+        pre_host_term = signal.getsignal(signal.SIGTERM)
+
+        def _driver() -> None:
+            _stop_run_host_when_armed(
+                host,
+                driver_errors,
+                lambda: read_service_state().state.host is not None,
+                pre_host_term=pre_host_term,
+            )
+
         driver = threading.Thread(target=_driver, daemon=True)
         driver.start()
         assert run_host(host, 30.0) == 0
         driver.join(timeout=15)
         assert not driver.is_alive()
+        assert not driver_errors, str(driver_errors)
 
     snapshot = read_service_status()
     assert snapshot is not None

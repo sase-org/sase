@@ -90,6 +90,43 @@ def _wait_for(predicate: Callable[[], bool], *, timeout: float = 15.0) -> bool:
         time.sleep(0.05)  # sase-test-wait: poll for child exit or proc-store state
 
 
+def _stop_run_host_when_armed(
+    host: _ServiceHost,
+    errors: list[AssertionError],
+    ready: Callable[[], bool],
+    *,
+    pre_host_term: object,
+    timeout: float = 10.0,
+    after_ready: Callable[[], None] | None = None,
+) -> None:
+    """Signal SIGTERM only after *ready* and after ``run_host`` armed SIGTERM.
+
+    Capture *pre_host_term* on the main thread with ``signal.getsignal`` before
+    starting the driver thread. When the wait times out, record an
+    ``AssertionError`` and stop *host* the same way the installed handler does
+    (``_running = False`` and ``_nudge.set()``) without signaling an unarmed
+    process.
+    """
+
+    def _armed_and_ready() -> bool:
+        return ready() and signal.getsignal(signal.SIGTERM) is not pre_host_term
+
+    if not _wait_for(_armed_and_ready, timeout=timeout):
+        errors.append(
+            AssertionError("service host did not become ready with SIGTERM armed")
+        )
+        host._running = False
+        host._nudge.set()
+        return
+    try:
+        if after_ready is not None:
+            after_ready()
+    except AssertionError as exc:
+        errors.append(exc)
+    finally:
+        os.kill(os.getpid(), signal.SIGTERM)
+
+
 @contextmanager
 def _service_host(
     monkeypatch: pytest.MonkeyPatch,

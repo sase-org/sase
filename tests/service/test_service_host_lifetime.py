@@ -32,6 +32,7 @@ from tests.service.service_host_scenario_helpers import (
     _layer_spec,
     _preserved_host_globals,
     _reaped_pid,
+    _stop_run_host_when_armed,
     _stub_host_spawn,
     _wait_for,
 )
@@ -104,19 +105,29 @@ def test_concurrent_host_starts_converge_on_one_lifetime_lock_holder(
                 and host_record.heartbeat_at >= started_before
             )
 
+        host = _ServiceHost()
+        pre_host_term = signal.getsignal(signal.SIGTERM)
+        stopper_errors: list[AssertionError] = []
+
+        def _after_ready() -> None:
+            assert _is_service_host_lock_held()
+            assert ServiceHostLock.acquire(blocking=False) is None
+
         def _stopper() -> None:
-            try:
-                assert _wait_for(_fresh_heartbeat, timeout=10)
-                assert _is_service_host_lock_held()
-                assert ServiceHostLock.acquire(blocking=False) is None
-            finally:
-                os.kill(os.getpid(), signal.SIGTERM)
+            _stop_run_host_when_armed(
+                host,
+                stopper_errors,
+                _fresh_heartbeat,
+                pre_host_term=pre_host_term,
+                after_ready=_after_ready,
+            )
 
         stopper = threading.Thread(target=_stopper, daemon=True)
         stopper.start()
-        assert run_host(_ServiceHost(), 30.0) == 0
+        assert run_host(host, 30.0) == 0
         stopper.join(timeout=15)
         assert not stopper.is_alive()
+        assert not stopper_errors, str(stopper_errors)
         assert len(attempts) >= 3
 
     assert not _is_service_host_lock_held()
@@ -254,25 +265,34 @@ def test_host_signal_handling_stops_children_and_releases_the_lock(
     host._reconcile_once = _counting_reconcile  # type: ignore[method-assign]
     worker_pids: list[int] = []
 
-    def _driver() -> None:
-        try:
-            assert _wait_for(lambda: reconciles >= 1, timeout=10)
-            assert _wait_for(lambda: "worker" in host._children, timeout=10)
-            worker_pids.append(host._children["worker"].process.pid)
-            time.sleep(1.0)  # sase-test-wait: let the child install its SIGTERM trap
-            os.kill(os.getpid(), signal.SIGUSR1)
-            _wait_for(lambda: reconciles >= 2, timeout=10)
-        finally:
-            # Always release the main thread, even when an assert above fails.
-            os.kill(os.getpid(), signal.SIGTERM)
+    driver_errors: list[AssertionError] = []
+
+    def _after_ready() -> None:
+        assert _wait_for(lambda: "worker" in host._children, timeout=10)
+        worker_pids.append(host._children["worker"].process.pid)
+        time.sleep(1.0)  # sase-test-wait: let the child install its SIGTERM trap
+        os.kill(os.getpid(), signal.SIGUSR1)
+        _wait_for(lambda: reconciles >= 2, timeout=10)
 
     with _preserved_host_globals():
+        pre_host_term = signal.getsignal(signal.SIGTERM)
+
+        def _driver() -> None:
+            _stop_run_host_when_armed(
+                host,
+                driver_errors,
+                lambda: reconciles >= 1,
+                pre_host_term=pre_host_term,
+                after_ready=_after_ready,
+            )
+
         driver = threading.Thread(target=_driver, daemon=True)
         driver.start()
         # A long cadence proves SIGUSR1 (not the timer) triggers the reconcile.
         assert run_host(host, 30.0) == 0
         driver.join(timeout=15)
         assert not driver.is_alive()
+        assert not driver_errors, str(driver_errors)
 
     assert reconciles >= 2
     assert settle_calls == [0]

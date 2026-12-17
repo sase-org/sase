@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -33,8 +34,12 @@ from sase.service.state import read_service_state
 from tests.service.service_host_scenario_helpers import (
     _compose,
     _preserved_host_globals,
-    _wait_for,
+    _stop_run_host_when_armed,
 )
+
+pytest_plugins = ["pytester"]
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture
@@ -211,20 +216,28 @@ def test_run_host_registers_for_its_lifetime_and_removes_on_exit(
     )
     seen: list[_ServiceHostRegistryEntry] = []
     stopper_errors: list[AssertionError] = []
-
-    def _stopper() -> None:
-        # The host installs its SIGTERM handler before publishing its registry
-        # entry, so only signal after this wait confirms it is ready.
-        if not _wait_for(lambda: bool(_live_service_hosts()), timeout=10):
-            stopper_errors.append(AssertionError("service host did not register"))
-            return
-        seen.extend(_live_service_hosts())
-        os.kill(os.getpid(), signal.SIGTERM)
+    host = _ServiceHost()
 
     with _preserved_host_globals():
+        pre_host_term = signal.getsignal(signal.SIGTERM)
+
+        def _stopper() -> None:
+            # Registry publication happens before SIGTERM is armed. Wait for
+            # both the live entry and the installed handler, then signal.
+            def _after_ready() -> None:
+                seen.extend(_live_service_hosts())
+
+            _stop_run_host_when_armed(
+                host,
+                stopper_errors,
+                lambda: bool(_live_service_hosts()),
+                pre_host_term=pre_host_term,
+                after_ready=_after_ready,
+            )
+
         stopper = threading.Thread(target=_stopper, daemon=True)
         stopper.start()
-        assert run_host(_ServiceHost(), 30.0) == 0
+        assert run_host(host, 30.0) == 0
         stopper.join(timeout=15)
 
     assert not stopper.is_alive()
@@ -234,6 +247,124 @@ def test_run_host_registers_for_its_lifetime_and_removes_on_exit(
     ]
     assert _live_service_hosts() == []
     assert read_service_state().state.host is None
+
+
+def test_run_host_lifetime_stop_waits_until_sigterm_is_armed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A delayed handler install still stops via SIGTERM, not an unarmed kill."""
+    import sase.service.host_lifecycle as host_lifecycle
+
+    real_install = host_lifecycle._install_signal_handlers
+
+    def _delayed_install(host: object) -> None:
+        time.sleep(0.5)  # sase-test-wait: widen registry-before-handler window
+        real_install(host)
+
+    monkeypatch.setattr(
+        "sase.service.host_lifecycle._install_signal_handlers", _delayed_install
+    )
+    home = tmp_path / "home"
+    monkeypatch.setenv("SASE_HOME", str(home))
+    monkeypatch.setenv("SASE_SERVICE_UNIT", "sase.service")
+    monkeypatch.setenv("SASE_AGENT_NAME", "launcher-agent")
+    monkeypatch.setattr(
+        "sase.service.host_state.load_service_config", lambda: _compose({})
+    )
+    seen: list[_ServiceHostRegistryEntry] = []
+    stopper_errors: list[AssertionError] = []
+    host = _ServiceHost()
+
+    with _preserved_host_globals():
+        pre_host_term = signal.getsignal(signal.SIGTERM)
+
+        def _stopper() -> None:
+            def _after_ready() -> None:
+                seen.extend(_live_service_hosts())
+
+            _stop_run_host_when_armed(
+                host,
+                stopper_errors,
+                lambda: bool(_live_service_hosts()),
+                pre_host_term=pre_host_term,
+                after_ready=_after_ready,
+            )
+
+        stopper = threading.Thread(target=_stopper, daemon=True)
+        stopper.start()
+        assert run_host(host, 30.0) == 0
+        stopper.join(timeout=15)
+
+    assert not stopper.is_alive()
+    assert not stopper_errors, str(stopper_errors)
+    assert [(h.pid, h.sase_home, h.unit, h.agent_name) for h in seen] == [
+        (os.getpid(), str(home), "sase.service", "launcher-agent")
+    ]
+    assert _live_service_hosts() == []
+    assert read_service_state().state.host is None
+
+
+def test_unarmed_host_timeout_fails_without_killing_the_worker(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A readiness timeout takes the no-signal fallback and fails normally."""
+    monkeypatch.setenv("PYTHONPATH", str(_REPO_ROOT))
+    pytester.makepyfile(
+        """
+        import signal
+        import threading
+
+        from sase.service.host import _ServiceHost
+        from sase.service.host_lifecycle import run_host
+        from tests.service.service_host_scenario_helpers import (
+            _compose,
+            _preserved_host_globals,
+            _stop_run_host_when_armed,
+        )
+
+        def test_timeout_fallback_surfaces_assertion_error(monkeypatch, tmp_path):
+            monkeypatch.setenv("SASE_HOME", str(tmp_path / "home"))
+            monkeypatch.setenv(
+                "SASE_SERVICE_HOST_REGISTRY_DIR", str(tmp_path / "registry")
+            )
+            monkeypatch.setattr(
+                "sase.service.host_state.load_service_config",
+                lambda: _compose({}),
+            )
+            errors: list[AssertionError] = []
+            host = _ServiceHost()
+            with _preserved_host_globals():
+                pre_host_term = signal.getsignal(signal.SIGTERM)
+
+                def _stopper() -> None:
+                    _stop_run_host_when_armed(
+                        host,
+                        errors,
+                        lambda: False,
+                        pre_host_term=pre_host_term,
+                        timeout=0.3,
+                    )
+
+                stopper = threading.Thread(target=_stopper, daemon=True)
+                stopper.start()
+                assert run_host(host, 30.0) == 0
+                stopper.join(timeout=15)
+                assert not stopper.is_alive()
+            assert errors
+            raise errors[0]
+        """
+    )
+    result = pytester.runpytest_subprocess(
+        "-p",
+        "no:randomly",
+        "-p",
+        "no:xdist",
+        "--import-mode=importlib",
+        "-q",
+        timeout=60,
+    )
+    assert result.ret == 1
+    result.assert_outcomes(failed=1)
 
 
 def _scope_lines(*units: tuple[str, str]) -> CommandResult:
