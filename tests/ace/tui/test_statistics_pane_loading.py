@@ -59,10 +59,10 @@ async def test_statistics_loads_only_after_its_tab_becomes_active(
         assert calls[0][0] == "overview"
         _assert_range_scope_matches_selection(pane)
         assert pane._range.display_label == "Last 7 days"
-        title = pane.query_one("#statistics-title", Static).render().plain
+        trigger = pane.query_one("#statistics-view-trigger", Static).render().plain
         status = pane.query_one("#statistics-status", Static).render().plain
-        assert title == "Statistics · Overview"
-        assert pane._range.label not in title
+        assert "Overview" in trigger
+        assert pane._range.label not in trigger
         assert status.startswith("updated ")
 
 
@@ -503,10 +503,10 @@ async def test_blocked_range_then_view_switch_does_not_paint_stale_body(
             pane._repaint_loaded_view_after_layout()
 
             body = _render_plain(pane.query_one("#statistics-body", Static).content)
-            title = pane.query_one("#statistics-title", Static).render().plain
+            trigger = pane.query_one("#statistics-view-trigger", Static).render().plain
             assert "Loading statistics" in body
             assert "Provider → model → effort" not in body
-            assert title == "Statistics · Providers"
+            assert "Providers" in trigger
             assert pane._range.display_label == "Last 30 days"
             assert (
                 "Last 30 days"

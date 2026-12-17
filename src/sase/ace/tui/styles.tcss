@@ -9394,8 +9394,18 @@ StatisticsPane #statistics-heading {
     height: 1;
 }
 
-StatisticsPane #statistics-title {
-    width: 1fr;
+StatisticsPane #statistics-brand {
+    width: auto;
+    height: 1;
+    text-style: bold;
+    text-align: left;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+    margin-right: 1;
+}
+
+StatisticsPane #statistics-view-trigger {
+    width: auto;
     height: 1;
     text-style: bold;
     text-align: left;
@@ -9403,19 +9413,54 @@ StatisticsPane #statistics-title {
     text-overflow: ellipsis;
 }
 
-StatisticsPane #statistics-status {
+StatisticsPane #statistics-view-trigger:hover {
+    background: #29293A;
+}
+
+StatisticsPane #statistics-view-pager {
     width: auto;
     height: 1;
     margin-left: 1;
-    text-align: right;
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
 }
 
-StatisticsPane #statistics-views {
-    width: 100%;
+StatisticsPane #statistics-view-prev {
+    width: auto;
     height: 1;
     text-align: center;
+    padding: 0 1;
+}
+
+StatisticsPane #statistics-view-prev:hover {
+    background: #29293A;
+}
+
+StatisticsPane #statistics-view-count {
+    width: auto;
+    height: 1;
+    text-align: center;
+    text-wrap: nowrap;
+}
+
+StatisticsPane #statistics-view-count:hover {
+    background: #29293A;
+}
+
+StatisticsPane #statistics-view-next {
+    width: auto;
+    height: 1;
+    text-align: center;
+    padding: 0 1;
+}
+
+StatisticsPane #statistics-view-next:hover {
+    background: #29293A;
+}
+
+StatisticsPane #statistics-status {
+    width: 1fr;
+    height: 1;
+    margin-left: 1;
+    text-align: right;
     text-wrap: nowrap;
     text-overflow: ellipsis;
 }
@@ -9424,7 +9469,7 @@ StatisticsPane #statistics-description {
     width: 100%;
     height: 1;
     margin: 0;
-    text-align: center;
+    text-align: left;
     text-wrap: nowrap;
     text-overflow: ellipsis;
 }

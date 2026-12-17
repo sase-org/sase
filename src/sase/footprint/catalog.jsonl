@@ -1,4 +1,4 @@
-{"count": 3804, "rev": "0b2d837a5e76", "schema": "sase.footprint.catalog/1"}
+{"count": 3804, "rev": "4a648299f294", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -3585,7 +3585,7 @@
 {"area": "tui.statistics", "id": "tui:statistics.refresh", "kind": "action", "label": "Refresh", "ns": "tui", "parent": null, "src": null}
 {"area": "tui.statistics", "id": "tui:statistics.scroll_down", "kind": "action", "label": "Scroll Down", "ns": "tui", "parent": null, "src": null}
 {"area": "tui.statistics", "id": "tui:statistics.scroll_up", "kind": "action", "label": "Scroll Up", "ns": "tui", "parent": null, "src": null}
-{"area": "tui.statistics", "id": "tui:statistics.select_view", "kind": "action", "label": "Select View by Number", "ns": "tui", "parent": null, "src": null}
+{"area": "tui.statistics", "id": "tui:statistics.select_view", "kind": "action", "label": "Switch View", "ns": "tui", "parent": null, "src": null}
 {"area": "tui.statistics", "id": "tui:statistics.undo_feature_decision", "kind": "action", "label": "Undo Review Decision", "ns": "tui", "parent": null, "src": null}
 {"area": "tui.tasks", "id": "tui:tasks", "kind": "action", "label": "Open procs panel", "ns": "tui", "parent": null, "src": "ace/action:open_tasks_panel"}
 {"area": "tui.tool_runs", "id": "tui:tool_runs.copy_run_id", "kind": "action", "label": "Copy Run ID", "ns": "tui", "parent": null, "src": null}

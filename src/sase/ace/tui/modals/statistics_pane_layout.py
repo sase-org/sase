@@ -9,11 +9,8 @@ from textual.containers import Horizontal, VerticalScroll
 from textual.events import Resize
 from textual.widgets import Input, Static
 
-from sase.ace.tui.widgets.panel_tab_strip import PanelTab, PanelTabStrip
-
 from sase.stats.registry import (
     STATISTICS_VIEW_BY_ID,
-    STATISTICS_VIEW_SPECS,
     StatisticsView,
     StatisticsViewSpec,
     statistics_view_description_text,
@@ -22,21 +19,6 @@ from sase.stats.registry import (
 from .statistics_pane_rendering import StatisticsPanePresentationBase
 
 _ACCENT = "#FF87D7"
-# The full nine-tab line needs about 145 cells with 01-style shortcuts.
-# Use compact at 130 columns and micro labels below 100 columns.
-_VIEWS_COMPACT_BELOW_WIDTH = 150
-_VIEWS_MICRO_BELOW_WIDTH = 100
-_VIEW_TABS: tuple[PanelTab, ...] = tuple(
-    PanelTab(
-        spec.id,
-        spec.label,
-        _ACCENT,
-        compact_label=spec.compact_label,
-        micro_label=spec.micro_label,
-        shortcut=f"{index:02d}",
-    )
-    for index, spec in enumerate(STATISTICS_VIEW_SPECS, start=1)
-)
 OVERVIEW_TILE_TARGETS: tuple[tuple[str, StatisticsView], ...] = (
     ("Agents Run", "projects"),
     ("Success Rate", "projects"),
@@ -110,19 +92,21 @@ class StatisticsPaneLayoutMixin(StatisticsPanePresentationBase):
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="statistics-heading"):
-            yield Static(self._heading_text(), id="statistics-title", markup=False)
+            yield Static(self._brand_text(), id="statistics-brand", markup=False)
+            yield Static(
+                self._view_trigger_text(),
+                id="statistics-view-trigger",
+                markup=False,
+            )
+            with Horizontal(id="statistics-view-pager"):
+                yield Static("◀", id="statistics-view-prev", markup=False)
+                yield Static(
+                    self._view_position_text(),
+                    id="statistics-view-count",
+                    markup=False,
+                )
+                yield Static("▶", id="statistics-view-next", markup=False)
             yield Static(self._status_text(), id="statistics-status", markup=False)
-        yield PanelTabStrip(
-            _VIEW_TABS,
-            self._view,
-            show_numbers=True,
-            uppercase_active=True,
-            compact_below=_VIEWS_COMPACT_BELOW_WIDTH,
-            compact_separator="│",
-            micro_below=_VIEWS_MICRO_BELOW_WIDTH,
-            micro_separator="│",
-            id="statistics-views",
-        )
         yield _StatisticsDescription(
             STATISTICS_VIEW_BY_ID[self._view],
             id="statistics-description",

@@ -19,7 +19,6 @@ from sase.ace.tui.modals.statistics_pane_data import (
     StatisticsViewData,
     statistics_view_description_text,
 )
-from sase.ace.tui.widgets.panel_tab_strip import PanelTabStrip
 from sase.stats.perf_query import PerfGroupBy
 from sase.stats.ranges import StatsRange
 from tests.ace.tui._statistics_pane_results import result as build_statistics_result
@@ -138,11 +137,17 @@ def rail_text(pane: StatisticsPane) -> Text:
 
 
 def assert_statistics_chrome(pane: StatisticsPane) -> None:
+    from sase.stats.registry import VIEW_ORDER
+
     spec = STATISTICS_VIEW_BY_ID[pane._view]
-    heading = pane.query_one("#statistics-title", Static).render().plain
-    assert heading == f"Statistics · {spec.label}"
-    strip = pane.query_one("#statistics-views", PanelTabStrip)
-    assert strip._active_tab == pane._view
+    brand = pane.query_one("#statistics-brand", Static).render().plain
+    assert "Statistics" in brand
+    trigger = pane.query_one("#statistics-view-trigger", Static).render().plain
+    assert spec.label in trigger
+    assert spec.glyph in trigger
+    count = pane.query_one("#statistics-view-count", Static).render().plain
+    index = VIEW_ORDER.index(pane._view)
+    assert count.strip() == f"{index + 1}/{len(VIEW_ORDER)}"
     rail = rail_widget(pane)
     expected = statistics_view_description_text(spec, width=int(rail.size.width))
     content = rail_text(pane)

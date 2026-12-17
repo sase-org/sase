@@ -81,15 +81,22 @@ def build_app_bindings(
 def build_statistics_bindings(keymaps: StatisticsPaneKeymaps) -> list[Binding]:
     """Build instance-local bindings for the focused Statistics pane."""
 
-    return [
-        Binding(
-            getattr(keymaps, action),
-            action,
-            description,
-            show=False,
+    bindings: list[Binding] = []
+    for action, description in _STATISTICS_BINDING_META:
+        key = getattr(keymaps, action)
+        if is_unbound_key(key):
+            continue
+        priority = action in {"select_view", "jump_to_entry"}
+        bindings.append(
+            Binding(
+                key,
+                action,
+                description,
+                show=False,
+                priority=priority,
+            )
         )
-        for action, description in _STATISTICS_BINDING_META
-    ]
+    return bindings
 
 
 def build_config_hub_bindings(keymaps: ConfigHubKeymaps) -> list[Binding]:

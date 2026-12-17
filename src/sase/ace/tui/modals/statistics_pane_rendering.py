@@ -18,6 +18,7 @@ from sase.project_accents import project_accent
 from sase.stats.loader import StatisticsViewData
 from sase.stats.ranges import PresetKey, StatsRange
 from sase.stats.registry import (
+    STATISTICS_VIEW_BY_ID,
     VIEW_LABELS,
     VIEW_ORDER,
     MacrosGroupBy,
@@ -42,6 +43,8 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
     _SCOPE_COMPACT_BELOW_WIDTH = 100
     _RUNNERS_STACK_BELOW_WIDTH = 108
     _PERF_STACK_BELOW_WIDTH = 108
+    _PAGER_HIDE_BELOW_WIDTH = 80
+    _BRAND_HIDE_BELOW_WIDTH = 68
 
     _keymaps: StatisticsPaneKeymaps
     _view: StatisticsView
@@ -63,7 +66,7 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
     _compact_scope: bool
     _runners_stacked: bool
     _perf_stacked: bool
-    _pending_view_select: bool
+    _picker_open: bool
 
     def _paint_loading(self) -> None:
         show_tiles = self._view in {"overview", "perf", "footprint"}
@@ -373,21 +376,95 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
         heading.append(VIEW_LABELS[self._view], style="bold")
         return heading
 
+    def _brand_text(self) -> Text:
+        brand = Text(no_wrap=True, overflow="ellipsis")
+        brand.append("Statistics", style=f"bold {_ACCENT}")
+        return brand
+
+    def _view_trigger_text(self) -> Text:
+        from sase.ace.tui.keymaps import key_display_name
+        from sase.ace.tui.keymaps.key_validation import is_unbound_key
+
+        trigger = Text(no_wrap=True, overflow="ellipsis")
+        try:
+            raw = str(getattr(self._keymaps, "select_view", ""))
+            primary = ""
+            if not is_unbound_key(raw):
+                from sase.ace.tui.keymaps.key_validation import split_key_alternatives
+
+                parts = split_key_alternatives(raw)
+                if parts:
+                    primary = key_display_name(parts[0])
+            if primary:
+                trigger.append(f"[ {primary} ] ", style=f"bold reverse {_ACCENT}")
+        except Exception:
+            pass
+        try:
+            glyph = STATISTICS_VIEW_BY_ID[self._view].glyph
+        except Exception:
+            glyph = ""
+        if glyph:
+            trigger.append(f"{glyph} ", style=f"bold {_ACCENT}")
+        trigger.append(VIEW_LABELS[self._view], style="bold")
+        trigger.append(" ▾", style=f"bold {_ACCENT}")
+        return trigger
+
+    def _view_position_text(self) -> Text:
+        try:
+            index = VIEW_ORDER.index(self._view)
+        except ValueError:
+            index = 0
+        pos = Text(no_wrap=True, overflow="ellipsis")
+        pos.append(f"{index + 1}/{len(VIEW_ORDER)}", style="dim")
+        return pos
+
+    def _view_tooltip_text(self) -> str:
+        try:
+            from sase.ace.tui.keymaps import key_display_name
+
+            openers = key_display_name(getattr(self._keymaps, "select_view", ""))
+            jump = key_display_name(getattr(self._keymaps, "jump_to_entry", ""))
+            prev = key_display_name(getattr(self._keymaps, "prev_view", ""))
+            nxt = key_display_name(getattr(self._keymaps, "next_view", ""))
+            parts = []
+            if openers:
+                parts.append(f"Open: {openers}")
+            if jump:
+                parts.append(f"Jump: {jump}")
+            if prev or nxt:
+                parts.append(f"Cycle: {prev} / {nxt}")
+            return " · ".join(parts) if parts else "Open the Statistics view picker"
+        except Exception:
+            return "Open the Statistics view picker"
+
+    def _pane_width_cells(self) -> int:
+        try:
+            return int(self.size.width or 0)
+        except Exception:
+            return 0
+
     def _status_text(self) -> Text:
         status = Text(no_wrap=True, overflow="ellipsis")
         if self._loading:
             status.append("refreshing…", style="dim italic")
-        elif self._stale_at is not None:
+            return status
+        if self._stale_at is not None:
             stale = format_local(self._stale_at, "%H:%M:%S")
             status.append(f"stale · {stale}", style=f"italic {_GOLD}")
             if self._last_error:
                 status.append(" · ", style="dim")
                 status.append("load failed", style="red")
-        elif self._last_error:
+            return status
+        if self._last_error:
             status.append("load failed", style="red")
-        elif self._last_result is not None:
+            return status
+        if self._last_result is not None:
+            width = self._pane_width_cells()
             updated = format_local(self._last_result.generated_at, "%H:%M:%S")
-            status.append(f"updated {updated}", style="dim")
+            if width and width < 90:
+                status.append("updated", style="dim")
+            else:
+                status.append(f"updated {updated}", style="dim")
         return status
 
     @staticmethod
@@ -493,17 +570,13 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
 
     def _hints_text(self) -> Text:
         hints = Text(justify="center")
-        if self._pending_view_select:
-            hints.append(
-                f"{self._effective_key('select_view')}… "
-                f"press {self._view_selection_range_text()} to select a view",
-                style=f"bold {_ACCENT}",
-            )
-            return hints
+        view_keys = self._effective_key("select_view")
+        cycle_keys = (
+            f"{self._effective_key('prev_view')} / {self._effective_key('next_view')}"
+        )
         if self._view == "footprint":
             hints.append(
-                f"{self._effective_key('prev_view')} / "
-                f"{self._effective_key('next_view')} views   "
+                f"{view_keys} view   {cycle_keys} cycle   "
                 f"{self._effective_key('cycle_range')} range   "
                 f"{self._effective_key('cycle_group')} lens   "
                 f"{self._effective_key('cycle_actor')} actor   "
@@ -520,12 +593,9 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
             hints.append(f"   {self._effective_key('help')} help")
             return hints
         hints.append(
-            f"{self._effective_key('prev_view')} / "
-            f"{self._effective_key('next_view')} · "
-            f"{self._effective_key('select_view')}N",
+            f"{view_keys} view   {cycle_keys} cycle",
             style=f"bold {_ACCENT}",
         )
-        hints.append(" views")
         for action, description, color in (
             ("custom_range", "custom range", _CYAN),
             ("scroll_down", "scroll", _ACCENT),
@@ -546,11 +616,6 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
             )
             hints.append(" focus")
         return hints
-
-    @staticmethod
-    def _view_selection_range_text() -> str:
-        """Return the valid one-digit Statistics view selection range."""
-        return f"1-{len(VIEW_ORDER)}"
 
     def _effective_scroll_keys(self) -> str:
         """Combine the effective half-page keys without wasting footer width."""
@@ -584,8 +649,45 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
         return key_display_name(getattr(self._keymaps, action))
 
     def _update_heading(self) -> None:
-        self._update_static("#statistics-title", self._heading_text())
+        self._update_static("#statistics-brand", self._brand_text())
+        self._update_static("#statistics-view-trigger", self._view_trigger_text())
+        self._update_static("#statistics-view-count", self._view_position_text())
         self._update_static("#statistics-status", self._status_text())
+        try:
+            tooltip = self._view_tooltip_text()
+            for selector in (
+                "#statistics-view-trigger",
+                "#statistics-view-count",
+                "#statistics-view-prev",
+                "#statistics-view-next",
+            ):
+                try:
+                    self.query_one(selector, Static).tooltip = tooltip
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        try:
+            width = self._pane_width_cells()
+            show_pager = not width or width >= self._PAGER_HIDE_BELOW_WIDTH
+            show_brand = not width or width >= self._BRAND_HIDE_BELOW_WIDTH
+            try:
+                from textual.containers import Horizontal as _H
+
+                pager = self.query_one("#statistics-view-pager", _H)
+                pager.display = show_pager
+            except Exception:
+                for arrow in ("#statistics-view-prev", "#statistics-view-next"):
+                    try:
+                        self.query_one(arrow, Static).display = show_pager
+                    except Exception:
+                        pass
+            try:
+                self.query_one("#statistics-brand", Static).display = show_brand
+            except Exception:
+                pass
+        except Exception:
+            pass
         self._update_scope()
 
     def _update_scope(self) -> None:

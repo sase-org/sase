@@ -6,13 +6,13 @@ from collections.abc import Mapping
 from typing import Any, cast
 
 from textual import on
-from textual.events import Click, Key
+from textual.events import Click
 from textual.widgets import Input, Static
 from textual.worker import Worker, WorkerState
 
 from sase.ace.tui.keymaps import split_key_alternatives
+from sase.ace.tui.keymaps.key_validation import is_unbound_key
 from sase.ace.tui.util.debounce import DetailPanelDebouncer
-from sase.ace.tui.widgets.panel_tab_strip import PanelTabStrip
 from sase.stats.loader import StatisticsViewData
 from sase.stats.ranges import PRESET_ORDER, PresetKey, StatsRange, parse_stats_range
 from sase.stats.registry import (
@@ -52,6 +52,39 @@ class StatisticsPaneActionsViewsMixin(StatisticsPaneLayoutMixin):
     _footprint_finish_review_worker: Worker[Any] | None
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action in {"select_view", "jump_to_entry"}:
+            try:
+                key = getattr(self._keymaps, action, "unbound")
+            except Exception:
+                key = "unbound"
+            if is_unbound_key(str(key)):
+                return False
+            try:
+                from textual.widgets import Input as _Input
+
+                if self.query_one("#statistics-custom-range", _Input).has_focus:
+                    return False
+            except Exception:
+                pass
+            try:
+                if not self._is_active_tab():
+                    return False
+            except Exception:
+                pass
+            try:
+                focused = self.app.focused  # type: ignore[attr-defined]
+                if (
+                    focused is not None
+                    and focused is not self
+                    and not self.is_ancestor_of(focused)
+                ):
+                    # Allow focus on the pane's own header buttons; block other panes.
+                    wid = getattr(focused, "id", "") or ""
+                    if not str(wid).startswith("statistics-view-"):
+                        return False
+            except Exception:
+                pass
+            return True
         review_actions = {
             "keep_feature",
             "later_feature",
@@ -184,47 +217,6 @@ class StatisticsPaneActionsViewsMixin(StatisticsPaneLayoutMixin):
         feature_id = selected.get("id")
         return selected if isinstance(feature_id, str) and ":" in feature_id else None
 
-    def on_key(self, event: Key) -> None:
-        """Resolve one armed numbered-view selection before modal bindings."""
-        try:
-            if self.query_one("#statistics-custom-range", Input).has_focus:
-                return
-        except Exception:
-            pass
-        if not self._pending_view_select:
-            return
-
-        if event.key in split_key_alternatives(self._keymaps.select_view):
-            event.prevent_default()
-            event.stop()
-            return
-
-        if event.key in split_key_alternatives(self._keymaps.jump_to_entry):
-            event.prevent_default()
-            event.stop()
-            self._pending_view_select = False
-            self._update_hints()
-            return
-
-        character = getattr(event, "character", None)
-        selected_digit = (
-            character
-            if isinstance(character, str) and character.isdecimal()
-            else event.key
-        )
-        if isinstance(selected_digit, str) and selected_digit.isdecimal():
-            event.prevent_default()
-            event.stop()
-            self._pending_view_select = False
-            view_index = int(selected_digit) - 1
-            if 0 <= view_index < len(VIEW_ORDER):
-                self._set_view(VIEW_ORDER[view_index])
-            self._update_hints()
-            return
-
-        self._pending_view_select = False
-        self._update_hints()
-
     def action_prev_view(self) -> None:
         """Select the previous Statistics view."""
         self._cycle_view(-1)
@@ -234,19 +226,83 @@ class StatisticsPaneActionsViewsMixin(StatisticsPaneLayoutMixin):
         self._cycle_view(1)
 
     def action_select_view(self) -> None:
-        """Arm one-shot numbered Statistics view selection."""
-        self._pending_view_select = True
-        self._update_hints()
+        """Open the searchable Statistics view picker."""
+        self._open_view_picker()
 
     def action_jump_to_entry(self) -> None:
-        """Arm numbered-view selection via the Admin Center-wide jump key.
+        """Open the picker via the Admin Center-wide jump key."""
+        self._open_view_picker()
 
-        Statistics has no row cursor, so unlike other Admin Center tabs it
-        does not use ``PaneEntryJumpMixin`` — pressing ' just arms the same
-        numbered-view selection ``select_view`` already arms. Do not "fix"
-        this pane onto the mixin without re-reading the epic design notes.
-        """
-        self.action_select_view()
+    def _picker_repeat_key(self) -> str | None:
+        """Return the configured punctuation repeat key for the picker."""
+        try:
+            raw = str(getattr(self._keymaps, "jump_to_entry", ""))
+        except Exception:
+            return "'"
+        for part in split_key_alternatives(raw):
+            text = part.strip()
+            if len(text) == 1 and not text.isalnum() and not text.isspace():
+                return text
+            lowered = text.lower()
+            if lowered == "apostrophe":
+                return "'"
+            if lowered == "quotation_mark":
+                return '"'
+        return "'"
+
+    def _open_view_picker(self) -> None:
+        """Push the picker modal once; ignore duplicate opens and editor focus."""
+        if bool(getattr(self, "_picker_open", False)):
+            return
+        try:
+            if self.query_one("#statistics-custom-range", Input).has_focus:
+                return
+        except Exception:
+            pass
+        try:
+            from .statistics_view_picker_modal import StatisticsViewPickerModal
+            from .statistics_view_picker_model import STATISTICS_VIEW_DIGIT_MAP
+        except Exception:
+            return
+        session = getattr(self, "_session_state", None)
+        current = getattr(self, "_view", "overview")
+        previous = getattr(session, "previous_view", None)
+        recent = getattr(session, "recent_views", ())
+        try:
+            recent_tuple = tuple(recent) if recent else ()
+        except Exception:
+            recent_tuple = ()
+        self._picker_open = True
+        try:
+            picker = StatisticsViewPickerModal(
+                current_view=current,
+                previous_view=previous,
+                recent_views=recent_tuple,
+                digit_by_view=STATISTICS_VIEW_DIGIT_MAP,
+                repeat_key=self._picker_repeat_key(),
+            )
+            self.app.push_screen(picker, self._on_view_picker_result)  # type: ignore[attr-defined]
+        except Exception:
+            self._picker_open = False
+
+    def _on_view_picker_result(self, result: object) -> None:
+        """Commit a valid picker result; restore focus on cancel or commit."""
+        self._picker_open = False
+        try:
+            if not self.is_mounted or not self._is_active_tab():
+                return
+        except Exception:
+            pass
+        try:
+            self.focus()
+        except Exception:
+            pass
+        if result is None:
+            return
+        resolved = validated_statistics_view(result)
+        if resolved is None:
+            return
+        self._set_view(resolved)
 
     def action_cycle_range(self) -> None:
         """Cycle through Today, 24h, 7d, 30d, 90d, and All."""
@@ -274,7 +330,10 @@ class StatisticsPaneActionsViewsMixin(StatisticsPaneLayoutMixin):
         custom_input.display = True
         custom_input.value = self._custom_range_value or ""
         custom_input.cursor_position = len(custom_input.value)
-        custom_input.focus()
+        try:
+            self.screen.set_focus(custom_input)  # type: ignore[attr-defined]
+        except Exception:
+            custom_input.focus()
 
     def action_cycle_group(self) -> None:
         """Cycle the active view's grouping strategy when it supports one."""
@@ -318,16 +377,24 @@ class StatisticsPaneActionsViewsMixin(StatisticsPaneLayoutMixin):
         self._footprint_selected_index = 0
         self._selection_changed(reload=True)
 
-    @on(PanelTabStrip.TabClicked)
-    def _on_view_clicked(self, event: PanelTabStrip.TabClicked) -> None:
-        if event.tab_id in VIEW_ORDER:
-            self._set_view(cast(StatisticsView, event.tab_id))
-
     def on_click(self, event: Click) -> None:
-        """Navigate from Overview tiles only; Perf tiles are non-interactive."""
+        """Navigate from Overview tiles and the header pager controls."""
+        widget_id = getattr(getattr(event, "widget", None), "id", None)
+        if isinstance(widget_id, str):
+            if widget_id in {"statistics-view-trigger", "statistics-view-count"}:
+                event.stop()
+                self._open_view_picker()
+                return
+            if widget_id == "statistics-view-prev":
+                event.stop()
+                self._cycle_view(-1)
+                return
+            if widget_id == "statistics-view-next":
+                event.stop()
+                self._cycle_view(1)
+                return
         if self._view != "overview":
             return
-        widget_id = getattr(event.widget, "id", None)
         if not isinstance(widget_id, str) or not widget_id.startswith(
             "statistics-tile-"
         ):
@@ -383,9 +450,12 @@ class StatisticsPaneActionsViewsMixin(StatisticsPaneLayoutMixin):
                 record(resolved)
         except Exception:
             pass
+        old_view = self._view
         self._view = resolved
         try:
-            self.query_one("#statistics-views", PanelTabStrip).set_active_tab(resolved)
+            session = getattr(self, "_session_state", None)
+            if session is not None and hasattr(session, "record_transition"):
+                session.record_transition(old_view, resolved)
         except Exception:
             pass
         result = self._last_result

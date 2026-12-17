@@ -229,7 +229,7 @@ async def test_project_filter_cycles_ranked_projects_and_survives_range_change(
         assert "sase" in _scope_plain(pane, "project")
         assert "■" in _scope_plain(pane, "project")
         assert "sase" not in (
-            pane.query_one("#statistics-title", Static).render().plain
+            pane.query_one("#statistics-view-trigger", Static).render().plain
         )
 
         pane.action_cycle_range()

@@ -103,7 +103,11 @@ def _statistics_pane_factory(modal: ConfigCenterModal) -> Widget:
 
     registry = getattr(modal.app, "_keymap_registry", None)
     keymaps = getattr(registry, "statistics", None)
-    return StatisticsPane(id="statistics", keymaps=keymaps)
+    return StatisticsPane(
+        id="statistics",
+        keymaps=keymaps,
+        session_state=modal._session_state.statistics,
+    )
 
 
 def _procs_pane_factory(_modal: ConfigCenterModal) -> Widget:

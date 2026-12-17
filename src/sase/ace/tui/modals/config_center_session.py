@@ -126,6 +126,62 @@ class UpdatesSessionState:
 
 
 @dataclass
+class StatisticsSessionState:
+    """Session-only navigation state for the Statistics pane."""
+
+    active_view: str = "overview"
+    previous_view: str | None = None
+    recent_views: tuple[str, ...] = ()
+
+    def normalized(self) -> StatisticsSessionState:
+        """Return a copy with registry-backed view ids, invalid rows dropped."""
+        from sase.stats.registry import VIEW_ORDER, validated_statistics_view
+
+        active = validated_statistics_view(self.active_view)
+        if active is None:
+            active = "overview"
+        previous = (
+            validated_statistics_view(self.previous_view)
+            if self.previous_view
+            else None
+        )
+        if previous == active:
+            previous = None
+        seen: list[str] = []
+        for raw in self.recent_views:
+            normalized = validated_statistics_view(raw)
+            if normalized is None or normalized == active:
+                continue
+            if normalized not in seen:
+                seen.append(normalized)
+        bound = max(1, len(VIEW_ORDER))
+        return StatisticsSessionState(
+            active_view=active,
+            previous_view=previous,
+            recent_views=tuple(seen[:bound]),
+        )
+
+    def record_transition(self, old_view: str, new_view: str) -> None:
+        """Record one real view change, keeping recency duplicate-free."""
+        from sase.stats.registry import VIEW_ORDER, validated_statistics_view
+
+        old = validated_statistics_view(old_view)
+        new = validated_statistics_view(new_view)
+        if old is None or new is None or old == new:
+            return
+        self.previous_view = old
+        self.active_view = new
+        recency = [old]
+        for raw in self.recent_views:
+            normalized = validated_statistics_view(raw)
+            if normalized is None or normalized == new or normalized == old:
+                continue
+            recency.append(normalized)
+        bound = max(1, len(VIEW_ORDER))
+        self.recent_views = tuple(recency[:bound])
+
+
+@dataclass
 class AdminCenterSessionState:
     """Bounded Admin Center entry bookmarks for one ACE process."""
 
@@ -138,6 +194,7 @@ class AdminCenterSessionState:
     updates: UpdatesSessionState = field(default_factory=UpdatesSessionState)
     macros: SelectionBookmark = field(default_factory=SelectionBookmark)
     config_hub: ConfigHubSessionState = field(default_factory=ConfigHubSessionState)
+    statistics: StatisticsSessionState = field(default_factory=StatisticsSessionState)
 
 
 __all__ = [
@@ -147,6 +204,7 @@ __all__ = [
     "ProjectsSessionState",
     "ProjectsSubTab",
     "SelectionBookmark",
+    "StatisticsSessionState",
     "ToolRunsSessionState",
     "UpdatesSessionState",
 ]

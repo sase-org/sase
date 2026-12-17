@@ -21,6 +21,7 @@ from sase.core.time import format_local
 from sase.stats.ranges import StatsRange
 
 from sase.stats.registry import (
+    STATISTICS_VIEW_BY_ID,
     VIEW_DESCRIPTIONS,
     VIEW_LABELS,
     VIEW_LEGENDS,
@@ -146,8 +147,14 @@ class StatisticsHelpModal(ModalScreen[None]):
                 text.append("\n")
             marker = "●" if view == self._current_view else "○"
             marker_style = f"bold {_ACCENT}" if view == self._current_view else "dim"
-            text.append(f"{marker} {number:02d} ", style=marker_style)
+            try:
+                glyph = STATISTICS_VIEW_BY_ID[view].glyph
+            except Exception:
+                glyph = ""
+            text.append(f"{marker} {number} {glyph} ", style=marker_style)
             text.append(VIEW_LABELS[view], style="bold")
+            if view == self._current_view:
+                text.append(" (current)", style=marker_style)
             text.append(f" — {VIEW_DESCRIPTIONS[view]}", style="dim")
         return text
 
@@ -158,6 +165,8 @@ class StatisticsHelpModal(ModalScreen[None]):
         for (action, description), (key, _) in zip(
             _STATISTICS_BINDING_META, bindings, strict=True
         ):
+            if not key:
+                continue
             if action in {
                 "cycle_actor",
                 "next_row",
@@ -209,13 +218,17 @@ class StatisticsHelpModal(ModalScreen[None]):
         if action == "select_view":
             key = key_display_name(self._keymaps.select_view)
             return (
-                f"press {key} then 1-{len(VIEW_ORDER)}; "
-                f"default chords 01-{len(VIEW_ORDER):02d}; "
-                f"current view: {VIEW_LABELS[self._current_view]}"
+                f"press {key} to open picker; type to filter by name or metric; "
+                f"digits 1-{len(VIEW_ORDER)} jump when empty; "
+                f"Enter selects, Esc cancels; current view: {VIEW_LABELS[self._current_view]}"
             )
         if action == "jump_to_entry":
-            key = key_display_name(self._keymaps.select_view)
-            return f"same numbered-view selection as {key}"
+            key = key_display_name(self._keymaps.jump_to_entry)
+            opener = key_display_name(self._keymaps.select_view)
+            return (
+                f"press {key} to open picker like {opener}; "
+                f"empty {key} returns to Last when available; Esc cancels"
+            )
         if action in {"cycle_range", "cycle_range_reverse"}:
             return (
                 f"{self._selected_range.display_label} · {self._selected_range.label}"

@@ -392,7 +392,7 @@ These are the bundled defaults for configurable TUI actions. The key and action 
 | --- | --- | --- |
 | `[` | Previous View | `ace.keymaps.statistics.prev_view` |
 | `]` | Next View | `ace.keymaps.statistics.next_view` |
-| `0` | Select View by Number | `ace.keymaps.statistics.select_view` |
+| `v / 0` | Switch View | `ace.keymaps.statistics.select_view` |
 | `'` | Jump | `ace.keymaps.statistics.jump_to_entry` |
 | `t` | Time Range | `ace.keymaps.statistics.cycle_range` |
 | `T` | Previous Time Range | `ace.keymaps.statistics.cycle_range_reverse` |

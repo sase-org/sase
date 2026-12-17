@@ -2857,11 +2857,11 @@
                 },
                 "select_view": {
                   "type": "string",
-                  "description": "Arm numbered statistics view selection"
+                  "description": "Switch Statistics view"
                 },
                 "jump_to_entry": {
                   "type": "string",
-                  "description": "Arm numbered statistics view selection (Admin Center-wide jump key)"
+                  "description": "Switch Statistics view (Admin Center-wide jump key)"
                 },
                 "cycle_range": {
                   "type": "string",

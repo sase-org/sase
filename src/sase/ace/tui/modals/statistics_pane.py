@@ -30,6 +30,7 @@ from sase.stats.registry import (
     PerfGroupBy,
     ProjectsGroupBy,
     StatisticsView,
+    validated_statistics_view,
 )
 
 from ._statistics_pane_load import StatisticsLoadResult
@@ -74,12 +75,26 @@ class StatisticsPane(StatisticsPaneWorkersMixin):
         *,
         auto_load: bool = True,
         keymaps: StatisticsPaneKeymaps | None = None,
+        session_state: Any | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
         self._keymaps = keymaps or load_keymap_registry({}).statistics
         self._bindings = BindingsMap(build_statistics_bindings(self._keymaps))
-        self._view: StatisticsView = "overview"
+        if session_state is None:
+            from .config_center_session import StatisticsSessionState
+
+            session_state = StatisticsSessionState()
+        self._session_state = session_state
+        normalized = (
+            session_state.normalized()
+            if hasattr(session_state, "normalized")
+            else session_state
+        )
+        initial = validated_statistics_view(
+            getattr(normalized, "active_view", "overview")
+        )
+        self._view: StatisticsView = initial if initial is not None else "overview"
         self._preset_key: PresetKey | None = DEFAULT_PRESET
         self._custom_range_value: str | None = None
         self._range = resolve_preset(DEFAULT_PRESET)
@@ -130,7 +145,7 @@ class StatisticsPane(StatisticsPaneWorkersMixin):
         self._compact_scope = False
         self._runners_stacked = False
         self._perf_stacked = False
-        self._pending_view_select = False
+        self._picker_open = False
 
     def on_mount(self) -> None:
         self.query_one("#statistics-custom-range", Input).display = False
@@ -180,6 +195,30 @@ class StatisticsPane(StatisticsPaneWorkersMixin):
             self._runners_stacked = runners_stacked
         if perf_changed:
             self._perf_stacked = perf_stacked
+        try:
+            width = int(event.size.width or 0)
+            show_pager = width >= getattr(self, "_PAGER_HIDE_BELOW_WIDTH", 80)
+            show_brand = width >= getattr(self, "_BRAND_HIDE_BELOW_WIDTH", 68)
+            try:
+                from textual.containers import Horizontal as _H
+                from textual.widgets import Static as _Static
+
+                try:
+                    self.query_one("#statistics-view-pager", _H).display = show_pager
+                except Exception:
+                    for arrow in ("#statistics-view-prev", "#statistics-view-next"):
+                        try:
+                            self.query_one(arrow, _Static).display = show_pager
+                        except Exception:
+                            pass
+                try:
+                    self.query_one("#statistics-brand", _Static).display = show_brand
+                except Exception:
+                    pass
+            except Exception:
+                pass
+        except Exception:
+            pass
         if self._last_result is None:
             return
         if runners_changed and self._view == "runners":

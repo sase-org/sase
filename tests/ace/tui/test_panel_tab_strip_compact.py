@@ -7,7 +7,6 @@ from textual import on
 from textual.app import App, ComposeResult
 
 from sase.ace.testing import wait_for
-from sase.ace.tui.modals import statistics_pane_layout as layout
 from sase.ace.tui.widgets.panel_tab_strip import PanelTab, PanelTabStrip
 
 
@@ -205,19 +204,30 @@ async def test_compact_labels_preserve_active_treatment_and_click_ranges() -> No
 
 @pytest.mark.parametrize("width", (120, 90))
 def test_nine_statistics_tabs_fit_standard_admin_center_widths(width: int) -> None:
+    tabs = tuple(
+        PanelTab(
+            f"view-{index}",
+            f"View {index}",
+            "cyan",
+            compact_label=f"V{index}",
+            micro_label=f"{index}",
+            shortcut=f"{index}",
+        )
+        for index in range(1, 10)
+    )
     strip = PanelTabStrip(
-        layout._VIEW_TABS,
-        "overview",
+        tabs,
+        "view-1",
         show_numbers=True,
         uppercase_active=True,
-        compact_below=layout._VIEWS_COMPACT_BELOW_WIDTH,
+        compact_below=150,
         compact_separator="│",
-        micro_below=layout._VIEWS_MICRO_BELOW_WIDTH,
+        micro_below=100,
         micro_separator="│",
     )
-    if width < layout._VIEWS_MICRO_BELOW_WIDTH:
+    if width < 100:
         strip._tier = "micro"
-    elif width < layout._VIEWS_COMPACT_BELOW_WIDTH:
+    elif width < 150:
         strip._tier = "compact"
     else:
         strip._tier = "full"

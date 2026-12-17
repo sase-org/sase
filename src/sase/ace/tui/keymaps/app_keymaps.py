@@ -283,7 +283,7 @@ class StatisticsPaneKeymaps:
 
     prev_view: str = "left_square_bracket"
     next_view: str = "right_square_bracket"
-    select_view: str = "0"
+    select_view: str = "v,0"
     jump_to_entry: str = "apostrophe"
     cycle_range: str = "t"
     cycle_range_reverse: str = "T"

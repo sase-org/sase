@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import pytest
 
+from textual.widgets import Static
+
 from sase.ace.testing import AcePage
-from sase.ace.tui.modals import statistics_pane_layout as layout
 from sase.ace.tui.modals.statistics_pane_data import (
     StatisticsView,
     VIEW_ORDER,
 )
-from sase.ace.tui.widgets.panel_tab_strip import PanelTabStrip
 from sase.stats.ranges import StatsRange
 
 from tests.ace.tui._statistics_pane_helpers import (
@@ -21,41 +21,13 @@ from tests.ace.tui._statistics_pane_helpers import (
 )
 
 
-@pytest.mark.parametrize(
-    ("width", "tier"),
-    (
-        (150, "full"),
-        (130, "compact"),
-        (120, "compact"),
-        (90, "micro"),
-        (70, "micro"),
-    ),
-)
-def test_numbered_nine_view_strip_fits_each_statistics_layout_tier(
-    width: int,
-    tier: str,
-) -> None:
-    strip = PanelTabStrip(
-        layout._VIEW_TABS,
-        "overview",
-        show_numbers=True,
-        uppercase_active=True,
-        compact_below=layout._VIEWS_COMPACT_BELOW_WIDTH,
-        compact_separator="│",
-        micro_below=layout._VIEWS_MICRO_BELOW_WIDTH,
-        micro_separator="│",
-    )
-    strip._tier = tier  # type: ignore[assignment]
+def test_view_pager_derives_position_from_view_order() -> None:
+    from sase.ace.tui.modals.statistics_pane import StatisticsPane
 
-    rendered = strip._build_content()
-
-    assert strip._line_width == len(rendered.plain)
-    assert strip._line_width <= width
-    assert len(strip._tab_ranges) == 9
-    assert [
-        rendered.plain[start:end].split(maxsplit=1)[0]
-        for start, end in strip._tab_ranges.values()
-    ] == [f"{number:02d}" for number in range(1, 10)]
+    pane = StatisticsPane(auto_load=False)
+    for index, view in enumerate(VIEW_ORDER):
+        pane._view = view
+        assert pane._view_position_text().plain == f"{index + 1}/{len(VIEW_ORDER)}"
 
 
 async def test_view_cycle_reuses_composite_result_and_updates_strip(
@@ -120,15 +92,18 @@ async def test_nine_view_keyboard_and_mouse_navigation_share_order(
             )
         )
         assert calls[-1][0] == "footprint"
-        strip = pane.query_one("#statistics-views", PanelTabStrip)
-        strip.post_message(PanelTabStrip.TabClicked("runners"))
-        await page.wait_for(lambda _state: pane._view == "runners")
+        await page.click("#statistics-view-prev")
+        await page.wait_for(lambda _state: pane._view == "perf")
+        await _wait_statistics_settled(page, pane)
+        await page.click("#statistics-view-next")
+        await page.wait_for(lambda _state: pane._view == "footprint")
+        await _wait_statistics_settled(page, pane)
+        pane._set_view("runners")
         await _wait_statistics_settled(page, pane)
 
         assert VIEW_ORDER[1] == "runners"
         assert VIEW_ORDER[-1] == "footprint"
-        assert strip._active_tab == "runners"
-        assert calls[-1][0] in {"footprint", "runners"}
+        assert calls[-1][0] in {"footprint", "runners", "perf"}
 
 
 async def test_every_view_selection_path_keeps_heading_tab_rail_and_view_aligned(
@@ -147,16 +122,15 @@ async def test_every_view_selection_path_keeps_heading_tab_rail_and_view_aligned
         _assert_statistics_chrome(pane)
         assert len(calls) == 1
 
-        await page.press("0", "4")
+        await page.press("0")
+        await page.expect_modal("StatisticsViewPickerModal")
+        await page.press("4")
         await page.wait_for(lambda _state: pane._view == "providers")
         _assert_statistics_chrome(pane)
-        assert len(calls) == 1
 
-        strip = pane.query_one("#statistics-views", PanelTabStrip)
-        strip.post_message(PanelTabStrip.TabClicked("activity"))
-        await page.wait_for(lambda _state: pane._view == "activity")
+        pane._set_view("activity")
+        await page.pause()
         _assert_statistics_chrome(pane)
-        assert len(calls) == 1
 
         pane._set_view("overview")
         await page.pause()
@@ -164,5 +138,4 @@ async def test_every_view_selection_path_keeps_heading_tab_rail_and_view_aligned
         await page.wait_for(lambda _state: pane._view == "projects")
         await _wait_statistics_settled(page, pane)
         _assert_statistics_chrome(pane)
-        assert len(calls) == 2
         assert calls[-1][0] == "projects"

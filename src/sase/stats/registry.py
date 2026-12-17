@@ -53,8 +53,6 @@ class StatisticsViewSpec:
 
     id: StatisticsView
     label: str
-    compact_label: str
-    micro_label: str
     description: str
     compact_description: str
     glyph: str
@@ -197,8 +195,6 @@ STATISTICS_VIEW_SPECS: tuple[StatisticsViewSpec, ...] = (
     StatisticsViewSpec(
         "overview",
         "Overview",
-        "Overview",
-        "Ovr",
         (
             "Scan run volume and outcomes, commits, plans, questions, "
             "and trends at a glance."
@@ -226,8 +222,6 @@ STATISTICS_VIEW_SPECS: tuple[StatisticsViewSpec, ...] = (
     StatisticsViewSpec(
         "runners",
         "Runners",
-        "Runners",
-        "Rnrs",
         (
             "Track runner concurrency, occupancy, idle time, peaks, "
             "and today's global limit."
@@ -266,8 +260,6 @@ STATISTICS_VIEW_SPECS: tuple[StatisticsViewSpec, ...] = (
     StatisticsViewSpec(
         "projects",
         "Projects",
-        "Projects",
-        "Proj",
         (
             "Compare what projects produced, which models produced it, "
             "their code, and this machine's runs."
@@ -282,8 +274,6 @@ STATISTICS_VIEW_SPECS: tuple[StatisticsViewSpec, ...] = (
     StatisticsViewSpec(
         "providers",
         "Providers",
-        "Providers",
-        "Prov",
         (
             "Compare provider, model, and effort usage, success rates, "
             "and average runtime."
@@ -304,8 +294,6 @@ STATISTICS_VIEW_SPECS: tuple[StatisticsViewSpec, ...] = (
     StatisticsViewSpec(
         "activity",
         "Activity",
-        "Activity",
-        "Act",
         "See which skills, memories, and workspaces agents use most.",
         "See top skills, memories, and workspaces.",
         glyph="✦",
@@ -321,8 +309,6 @@ STATISTICS_VIEW_SPECS: tuple[StatisticsViewSpec, ...] = (
     StatisticsViewSpec(
         "macros",
         "Macros",
-        "Macros",
-        "Mac",
         (
             "Explore Macro adoption, model and project breakdowns, "
             "pairings, and focused details."
@@ -351,8 +337,6 @@ STATISTICS_VIEW_SPECS: tuple[StatisticsViewSpec, ...] = (
     StatisticsViewSpec(
         "plans_questions",
         "Plans & Questions",
-        "Plans/Q",
-        "P&Q",
         (
             "Review plan decisions, epic structure, and how agents ask "
             "for clarification."
@@ -372,8 +356,6 @@ STATISTICS_VIEW_SPECS: tuple[StatisticsViewSpec, ...] = (
     StatisticsViewSpec(
         "perf",
         "Perf",
-        "Perf",
-        "Prf",
         (
             "Assess TUI responsiveness, launch and agent latency, stalls, "
             "and data health."
@@ -427,8 +409,6 @@ STATISTICS_VIEW_SPECS: tuple[StatisticsViewSpec, ...] = (
     StatisticsViewSpec(
         "footprint",
         "Footprint",
-        "Footprint",
-        "Foot",
         "Review feature usage by surface, lens, actor, and coverage.",
         "Review feature usage and coverage.",
         glyph="◎",
@@ -467,12 +447,6 @@ VIEW_ORDER: tuple[StatisticsView, ...] = tuple(
 )
 VIEW_LABELS: dict[StatisticsView, str] = {
     spec.id: spec.label for spec in STATISTICS_VIEW_SPECS
-}
-VIEW_COMPACT_LABELS: dict[StatisticsView, str] = {
-    spec.id: spec.compact_label for spec in STATISTICS_VIEW_SPECS
-}
-VIEW_MICRO_LABELS: dict[StatisticsView, str] = {
-    spec.id: spec.micro_label for spec in STATISTICS_VIEW_SPECS
 }
 VIEW_DESCRIPTIONS: dict[StatisticsView, str] = {
     spec.id: spec.description for spec in STATISTICS_VIEW_SPECS
@@ -544,11 +518,9 @@ __all__ = [
     "PROJECT_REPORT_OPTION_MAP",
     "STATISTICS_VIEW_BY_ID",
     "STATISTICS_VIEW_SPECS",
-    "VIEW_COMPACT_LABELS",
     "VIEW_DESCRIPTIONS",
     "VIEW_LABELS",
     "VIEW_LEGENDS",
-    "VIEW_MICRO_LABELS",
     "VIEW_ORDER",
     "MacrosGroupBy",
     "MetricLegend",

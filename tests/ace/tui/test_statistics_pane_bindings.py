@@ -60,7 +60,7 @@ async def test_configured_bindings_dispatch_and_render_effective_help(
     assert statistics_help_bindings(registry.statistics) == [
         ("f12", "Previous View"),
         ("f11", "Next View"),
-        ("f13", "Select View by Number"),
+        ("f13", "Switch View"),
         ("'", "Jump"),
         ("f10", "Time Range"),
         ("f9", "Previous Time Range"),
@@ -94,7 +94,7 @@ async def test_configured_bindings_dispatch_and_render_effective_help(
 
         hints = pane.query_one("#statistics-hints", Static).render().plain
         assert hints == (
-            "f12 / f11 · f13N views   f8 custom range   "
+            "f13 view   f12 / f11 cycle   f8 custom range   "
             "f5/f4 scroll   f3 refresh   f2 help"
         )
         assert _scope_plain(pane, "range").startswith(" f10/f9  Range ")

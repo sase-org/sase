@@ -64,7 +64,7 @@ def test_empty_config_uses_builtin_defaults() -> None:
     assert reg.gate.previous_input == "shift+tab"
     assert reg.statistics.prev_view == "left_square_bracket"
     assert reg.statistics.next_view == "right_square_bracket"
-    assert reg.statistics.select_view == "0"
+    assert reg.statistics.select_view == "v,0"
     assert reg.statistics.cycle_range == "t"
     assert reg.statistics.cycle_range_reverse == "T"
     assert reg.statistics.custom_range == "c"

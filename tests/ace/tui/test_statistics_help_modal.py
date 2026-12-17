@@ -29,18 +29,24 @@ def _modal(current_view: StatisticsView = "overview") -> StatisticsHelpModal:
 
 
 def test_help_documents_every_statistics_view_and_legend() -> None:
+    from sase.stats.registry import STATISTICS_VIEW_BY_ID
+
     modal = _modal()
     views = modal._views_text().plain
     glossary = modal._glossary_text().plain
 
     for number, view in enumerate(VIEW_ORDER, start=1):
-        assert f"{number:02d} {VIEW_LABELS[view]}" in views
+        assert (
+            f"{number} {STATISTICS_VIEW_BY_ID[view].glyph} {VIEW_LABELS[view]}" in views
+        )
         assert VIEW_LABELS[view] in views
         assert VIEW_DESCRIPTIONS[view] in views
         assert VIEW_LABELS[view] in glossary
         for legend in VIEW_LEGENDS[view]:
             assert legend.term in glossary
             assert legend.meaning in glossary
+    assert "●" in views
+    assert "(current)" in views
 
 
 def test_help_lists_canonical_full_descriptions_not_compact_variants() -> None:
@@ -79,9 +85,10 @@ def test_help_documents_every_statistics_binding_and_current_scope() -> None:
         else:
             assert description in controls
     assert "Last 7 days · exact range" in controls
-    assert "0  Select View by Number — press 0 then 1-9; default chords 01-09" in (
-        controls
-    )
+    assert "Switch View — press v / 0 to open picker" in controls
+    assert "digits 1-9 jump when empty" in controls
+    assert "Enter selects, Esc cancels" in controls
+    assert "returns to Last when available" in controls
     assert "next ranked project (seeded); current: All projects" in controls
     assert "previous ranked project (seeded); current: All projects" in controls
 

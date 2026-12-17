@@ -11,10 +11,8 @@ from sase.ace.tui.modals.statistics_pane import StatisticsPane
 from sase.ace.tui.modals.statistics_pane_data import (
     STATISTICS_VIEW_BY_ID,
     STATISTICS_VIEW_SPECS,
-    VIEW_COMPACT_LABELS,
     VIEW_DESCRIPTIONS,
     VIEW_LABELS,
-    VIEW_MICRO_LABELS,
     VIEW_ORDER,
     StatisticsViewSpec,
     statistics_view_description_text,
@@ -24,11 +22,9 @@ from sase.ace.tui.modals.statistics_pane_data import (
 from sase.ace.tui.modals.statistics_pane_layout import _StatisticsDescription
 from sase.project_display_names import ProjectDisplaySnapshot
 
-_REVIEWED_COPY: dict[str, tuple[str, str, str, str, str]] = {
+_REVIEWED_COPY: dict[str, tuple[str, str, str]] = {
     "overview": (
         "Overview",
-        "Overview",
-        "Ovr",
         (
             "Scan run volume and outcomes, commits, plans, questions, "
             "and trends at a glance."
@@ -37,8 +33,6 @@ _REVIEWED_COPY: dict[str, tuple[str, str, str, str, str]] = {
     ),
     "runners": (
         "Runners",
-        "Runners",
-        "Rnrs",
         (
             "Track runner concurrency, occupancy, idle time, peaks, "
             "and today's global limit."
@@ -47,8 +41,6 @@ _REVIEWED_COPY: dict[str, tuple[str, str, str, str, str]] = {
     ),
     "projects": (
         "Projects",
-        "Projects",
-        "Proj",
         (
             "Compare what projects produced, which models produced it, "
             "their code, and this machine's runs."
@@ -57,8 +49,6 @@ _REVIEWED_COPY: dict[str, tuple[str, str, str, str, str]] = {
     ),
     "providers": (
         "Providers",
-        "Providers",
-        "Prov",
         (
             "Compare provider, model, and effort usage, success rates, "
             "and average runtime."
@@ -67,15 +57,11 @@ _REVIEWED_COPY: dict[str, tuple[str, str, str, str, str]] = {
     ),
     "activity": (
         "Activity",
-        "Activity",
-        "Act",
         "See which skills, memories, and workspaces agents use most.",
         "See top skills, memories, and workspaces.",
     ),
     "macros": (
         "Macros",
-        "Macros",
-        "Mac",
         (
             "Explore Macro adoption, model and project breakdowns, "
             "pairings, and focused details."
@@ -84,8 +70,6 @@ _REVIEWED_COPY: dict[str, tuple[str, str, str, str, str]] = {
     ),
     "plans_questions": (
         "Plans & Questions",
-        "Plans/Q",
-        "P&Q",
         (
             "Review plan decisions, epic structure, and how agents ask "
             "for clarification."
@@ -94,8 +78,6 @@ _REVIEWED_COPY: dict[str, tuple[str, str, str, str, str]] = {
     ),
     "perf": (
         "Perf",
-        "Perf",
-        "Prf",
         (
             "Assess TUI responsiveness, launch and agent latency, stalls, "
             "and data health."
@@ -104,8 +86,6 @@ _REVIEWED_COPY: dict[str, tuple[str, str, str, str, str]] = {
     ),
     "footprint": (
         "Footprint",
-        "Footprint",
-        "Foot",
         "Review feature usage by surface, lens, actor, and coverage.",
         "Review feature usage and coverage.",
     ),
@@ -127,12 +107,6 @@ def test_statistics_view_catalog_is_the_authoritative_ordered_source() -> None:
     assert len(STATISTICS_VIEW_SPECS) == 9
     assert VIEW_ORDER == tuple(spec.id for spec in STATISTICS_VIEW_SPECS)
     assert VIEW_LABELS == {spec.id: spec.label for spec in STATISTICS_VIEW_SPECS}
-    assert VIEW_COMPACT_LABELS == {
-        spec.id: spec.compact_label for spec in STATISTICS_VIEW_SPECS
-    }
-    assert VIEW_MICRO_LABELS == {
-        spec.id: spec.micro_label for spec in STATISTICS_VIEW_SPECS
-    }
     assert VIEW_DESCRIPTIONS == {
         spec.id: spec.description for spec in STATISTICS_VIEW_SPECS
     }
@@ -144,10 +118,8 @@ def test_statistics_view_catalog_is_the_authoritative_ordered_source() -> None:
         "footprint",
     }
     for spec in STATISTICS_VIEW_SPECS:
-        label, compact_label, micro_label, full, compact = _REVIEWED_COPY[spec.id]
+        label, full, compact = _REVIEWED_COPY[spec.id]
         assert spec.label == label
-        assert spec.compact_label == compact_label
-        assert spec.micro_label == micro_label
         assert spec.description == full
         assert spec.compact_description == compact
         assert STATISTICS_VIEW_BY_ID[spec.id] is spec
@@ -179,8 +151,6 @@ def test_statistics_view_description_text_uses_terminal_cells_not_python_len() -
     spec = StatisticsViewSpec(
         "overview",
         "Overview",
-        "Overview",
-        "Ovr",
         "abcdefgh寬",
         "short",
         glyph="◆",
