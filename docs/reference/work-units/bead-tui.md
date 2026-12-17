@@ -23,20 +23,21 @@ than guessing which relative prefix applies.
 
 ### Task Bead Surfaces
 
-The TUI's Artifacts → Beads pane lists standalone task beads in their own section with
-an orchid `◆` type marker and mint `◇ ready` state. The detail view labels the type as
-`task`. The `s` action only changes status; it cycles a task through
-`open → ready → in_progress → closed → open` (`claimed → ready`) but does not launch a
-worker when it reaches `in_progress`. The `e` action edits its title and description.
-The filing reason stays as filed. `n` creates a task and requires that reason in the
-modal. `w` submits an open or ready task without confirmation. An active dependency
-prevents a new launch and the error names the blocking beads. This check also applies to
-**Launch** in a `TaskTriage` notification and to `sase bead work <task-id>`.
+In Artifacts → Beads, `◆` marks a task, the next glyph identifies its task type, and
+`◇ ready` shows its stored status. A ready task can still have
+[blocking dependencies](bead-triage.md#dependencies).
 
-For an epic with phases, `w` asks for confirmation. Individual phases launch with their
-epic. Closed beads, blocked epics, and epics without phases produce a warning. On a row
-marked as stranded or blocked by stranded work, `w` opens the
-[resolve modal](../tui/artifacts-tab.md#resolving-stranded-work).
+| Key | Action                                                                                                                                                                                                              |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `n` | Opens the task creation dialog for the selected project. A title, filing reason, size, and task type are required. **Ready for triage** is optional.                                                                |
+| `e` | Edits the title, description, status, and other metadata. The filing reason and task type stay fixed. For a snoozed task, the editor defaults to `in_progress`. Saving that status clears the snooze.               |
+| `s` | Cycles a task through `open → ready → in_progress → closed → open`. From `claimed` or `snoozed`, the next status is `ready`. Changing status never starts a worker.                                                 |
+| `w` | Submits or reuses a launch for an `open` or `ready` task without asking for confirmation. A new launch checks dependencies and names any blockers, as do **Launch** in `TaskTriage` and `sase bead work <task-id>`. |
+
+On a row marked as stranded or waiting on stranded work, `w` opens the
+[resolve modal](../tui/artifacts-tab.md#resolving-stranded-work) first. Otherwise, an
+unblocked epic with phases requires confirmation. Closed beads, blocked epics, epics
+without phases, and individual phase rows show a warning. Phases launch with their epic.
 
 Generated bead pages and the mobile bead bridge expose the same literal type and status.
 Default non-closed mobile listings include ready tasks. sase's TUI task detail exposes

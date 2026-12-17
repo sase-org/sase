@@ -331,9 +331,10 @@ stream conflicts are relocated.
 ## `sase bead return <id>`
 
 A return records what the worker did and how to verify it. Its outcome (`done`,
-`partial`, or `declined`) is separate from the bead's status. Even a `done` return
-leaves the bead open for review or closure. A new return replaces the previous one until
-the bead closes. The text and evidence have the same audience as the bead.
+`partial`, or `declined`) leaves the bead's status unchanged. For example, an
+`in_progress` bead stays `in_progress` after a `done` return. A new return replaces the
+previous one while the bead is unclosed. The text and evidence have the same audience as
+the bead.
 
 A return includes a summary, verification instructions, and either evidence references
 or an explanation of why none are available. These examples show alternative records for
@@ -347,9 +348,10 @@ sase bead return "$BEAD_ID" -o partial -s 'Export still fails on empty reports' 
 ```
 
 The [full and JSON views](bead-cli-inspection.md#sase-bead-show-id-id2) show the stored
-return. On a task that [requires a return](beads.md#per-type-triage-bar), a close note
-alone is insufficient. The same rule applies to
-[closure through a commit](../config/finalizers.md#assigned-beads).
+return. On a task that [requires a return](beads.md#per-type-triage-bar), closing as
+`done` checks for a stored return of any outcome. A close note alone is insufficient.
+This includes [closure through a commit](../config/finalizers.md#assigned-beads).
+Closing as `canceled` or `superseded` does not require a return.
 
 See [`sase bead return`](../cli/bead.md#sase-bead-return) for field limits.
 

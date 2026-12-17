@@ -189,19 +189,20 @@ successful retry publishes the original command result.
 ### Supervisor loss
 
 `sase monitor list`, the TUI Agents tab, and the scheduler check for unfinished monitors
-whose supervisors have exited. If the host has stayed up since the command started,
-recovery depends on what the supervisor recorded.
+whose supervisors have exited. **Settlement** records the command result, handles the
+workspace claim, and applies the follow-up policy. On the same boot, recovery depends on
+the saved evidence.
 
 - **Known result.** When a [proc](../glossary.md#proc) enters `settling`, SASE saves the
   command status, reason, exit code, and end time together. Recovery keeps that result
   and applies the original follow-up policy once.
-- **Unknown result.** A monitor tracked by a proc becomes `lost`. A monitor tracked only
-  through its own files becomes `failed`. SASE stops a leftover process group only if
-  there is no evidence the command exited. It finishes the log, handles the workspace
-  claim, and records what happened to the follow-up.
-- **Missing supervisor process ID.** Once the monitor is 60 seconds old, it becomes
-  `lost`. SASE leaves the process and workspace claim alone. A reboot makes this check
-  immediate.
+- **Unknown result.** A running monitor tracked by a proc becomes `lost`. If only the
+  monitor's own files track it and its supervisor ID is known, it becomes `failed`. SASE
+  tries to stop a leftover process group when there is no evidence of command exit.
+- **Missing supervisor process ID.** If the monitor's files show a running command but
+  no supervisor PID, recovery allows 60 seconds from startup for the PID to appear.
+  After that, the monitor becomes `lost` without signalling a process or releasing its
+  claim. A reboot ends this startup grace period.
 
 ### After a reboot
 
@@ -218,19 +219,21 @@ Before that deadline, recovery from the monitor's own records waits. If the proc
 ran the command settles first after a reboot, it can mark the monitor `lost` while time
 remains.
 
-A `lost` monitor is inspection-only. `sase monitor show <id>` displays the record. The
-command may have changed files before the reboot. SASE cannot establish its outcome, and
+`sase monitor show <id>` displays the record of a `lost` monitor. The command may have
+changed files before the reboot. SASE cannot establish its outcome, so
 `sase monitor resume` refuses the lost result.
 
 ### Interrupted settlement
 
-A supervisor can also die after the command's result is recorded but before settlement
-finishes. The next read finishes that settlement once and keeps the recorded state, exit
-code, and timeout.
+If a proc is still in `settling`, SASE uses the result saved by the proc and applies the
+original follow-up policy, even after a reboot. Once the proc no longer owns settlement,
+recovery from the monitor's own files keeps the recorded state, exit code, and timeout
+and checks how far the follow-up got.
 
 - If a follow-up was launched, it is recorded as `launched` and never spawned again.
-- If nothing was dispatched, the follow-up launches as usual on the same boot. After a
-  reboot, SASE marks an unsent follow-up or pending host completion `not-launchable`.
+- If nothing was dispatched, a recorded continuation can proceed on the same boot. After
+  a reboot, recovery from the monitor's files marks an unsent follow-up or pending host
+  completion `not-launchable`.
 - If a follow-up was dispatched but nothing shows it started, SASE waits until 60
   seconds after the dispatch, then fences the delivery as `needs_attention` and records
   `not-launchable`. A receiver that turns up later exits before calling its provider.

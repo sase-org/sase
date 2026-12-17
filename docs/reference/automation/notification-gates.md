@@ -31,10 +31,10 @@ answering the gate; see [Gate actions](#gate-actions) below.
 Manual creation succeeds only after the bundle, notification row, and pending-action
 registration are durable. A partial failure is compensated, and retries are idempotent
 by request ID. Manual and automatic selections use the same hash, input, result, and
-write-once response validation. A gate without `gate_timeout_seconds` waits
-indefinitely, even with a `turn` block. A positive timeout runs from creation. Some
-producers set a deadline, including [sudo requests](sudo.md). Remote controls can
-disappear after 24 hours without ending the wait.
+write-once response validation. A gate without `gate_timeout_seconds` has no deadline of
+its own, even with a `turn` block. A positive timeout runs from creation. Some requests,
+including [sudo requests](sudo.md), set a deadline. Remote controls can expire after 24
+hours without ending the wait.
 
 An answer or cancellation marks the pending action handled and dismisses its
 notification. A replacement gate can take over the row, preserving its read, dismissed,
@@ -155,9 +155,10 @@ only from `sase sudo answer`, while denial works from any surface; see
 `TaskTriage` uses `launch OR close OR snooze`, with Launch as the primary branch. The
 preview shows the task title, description, and any notes. Only a human can decide.
 
-- **Launch** accepts optional feedback and returns the ID of a new or existing global,
-  unattributed proc running `sase bead work <bead-id> --yes-to-all`. Active
-  [blockers](../work-units/bead-triage.md#dependencies) prevent a new launch.
+- **Launch** reuses an active [proc](../glossary.md#proc) for the task or submits
+  `sase bead work <bead-id> --yes-to-all` with optional feedback. The response records
+  the proc ID. Active [blockers](../work-units/bead-triage.md#dependencies) prevent a
+  new submission.
 - **Close** cancels the task with the required feedback as its reason.
 - **Snooze** requires a wake time. The task becomes `snoozed` and the next
   reconciliation replaces the gate with a `BeadSnooze` gate.
@@ -238,8 +239,8 @@ cancel; later stages offer resume only. A later successful attempt dismisses it.
 original review notification was dismissed, and `partial_attempt` plan gates reuse the
 gate retry modal.
 
-- `resume` skips completed option commands and retries only archive and terminal
-  preparation.
+- `resume` skips completed option commands and retries unfinished work, including a
+  [blocked task launch](../work-units/bead-triage.md#standalone-task-workflow).
 - `restart` re-runs the selected commands.
 - `cancel` settles the gate without a follow-up.
 
@@ -338,12 +339,12 @@ claim is released when all relevant repositories are clean or contain only uncha
 pre-existing edits. A gate configured to release its workspace at creation does not
 reacquire it during settlement, and settlement leaves a successor's claim untouched.
 
-The hourly `gate_turn_reclaim` job settles answered or cancelled gates. An unanswered
-gate with a deadline can time out or, after the
-[reclaim grace period](../config/agents-and-runners.md#gate) (one hour by default), be
-marked lost. Reclaim skips a turn while its creator holds the session lock, including
-during inline `%auto` execution. A missing or unreadable bundle after creation can leave
-the turn `lost` even without a deadline.
+The hourly `gate_turn_reclaim` job settles turns for answered or cancelled gates. If an
+unanswered gate has passed its deadline, the job cancels it and marks the turn
+`timeout`. If the [grace period](../config/agents-and-runners.md#gate) has also passed
+(one hour by default), the turn is `lost` instead. A missing or unreadable gate bundle
+can also leave the turn `lost` without a deadline. The job defers that check while the
+creator holds the session lock, including during inline `%auto` execution.
 
 Reclaim settles a failed gate that declares `branches.failed`, including one whose
 answering process died before settling or whose owner it records as lost. Otherwise it
@@ -652,10 +653,10 @@ plus optional `groups` metadata for AND-branch submit controls. It returns a sta
 descriptor with the request identity, owned paths, continuation/auto state, and hashes.
 `sase gate wait -j` emits `status`, `selected_option_ids`, `feedback`, and
 `response_path`; failed execution also emits `failure` and `failure_recovery` with the
-error report path and exact safe recovery commands. The wait ends at the earlier of the
-gate deadline and the caller's `--timeout`. If the wait expires while the gate is still
-awaiting a decision, SASE cancels the gate for all reviewers. The command exits 0 for
-`answered`, 3 for `cancelled`, 4 for `timeout`, or 5 for `failed`.
+error report path and exact safe recovery commands. While the gate awaits a decision,
+the earlier of its deadline and the caller's `--timeout` cancels the gate **for all
+reviewers**. An accepted decision can finish after that deadline. The command exits 0
+for `answered`, 3 for `cancelled`, 4 for `timeout`, or 5 for `failed`.
 
 `--turn`, `--next`, `--next-fork`, `--next-model`, and `--next-output` are documented
 under [Gate turns and continuation](#gate-turns-and-continuation). Use `sase gate wait`

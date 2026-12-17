@@ -40,14 +40,18 @@ dropped without deleting a bead that already exists.
 
 ## External references
 
-SASE matches a mirrored issue by project and issue ID. For example, `42` and `#42` use
-the bead's project. `tools#42` and `bug:tools#42` name the project explicitly. GitHub
-issue and pull request URLs supply their own repository.
+SASE matches an issue by project and issue ID.
 
-Only HTTP and HTTPS URLs can identify a tracker issue. A locator such as `bob:42`
-belongs to another integration. Linking an issue in the TUI adds the canonical `bug:`
-reference to `refs` and fills `external_ref` only if it is blank. An existing locator
-stays intact, so the new link alone gives the mirror no control over the bead's status.
+| Reference                        | Project used for matching  |
+| -------------------------------- | -------------------------- |
+| `42` or `#42`                    | The bead's project         |
+| `tools#42` or `bug:tools#42`     | The named project, `tools` |
+| GitHub issue or pull request URL | The repository in the URL  |
+
+For URLs, SASE accepts HTTP and HTTPS. It ignores other schemes such as `bob:42` when
+matching tracker issues. Linking an issue in the TUI adds a `bug:` reference to `refs`
+and fills `external_ref` only when blank. If another locator already occupies that
+field, the new link is for reference only and cannot change the bead's status.
 
 ## Related
 

@@ -10,14 +10,14 @@ This page describes the status transitions that govern beads and their claims.
 
 ## Status Lifecycle
 
-| Status        | Icon | Description                                                                                      |
-| ------------- | ---- | ------------------------------------------------------------------------------------------------ |
-| `open`        | `○`  | Not started; for task beads, still a draft that is not offered for triage                        |
-| `claimed`     | `◎`  | Reserved by a live agent that has not started work                                               |
-| `ready`       | `◇`  | Task bead explicitly offered for triage; invalid for plan, phase, and `flag` task beads          |
-| `snoozed`     | `◈`  | Task bead deferred to a wake time (or +1 target); invalid for plan, phase, and `flag` task beads |
-| `in_progress` | `◐`  | Being worked on, or preassigned by an epic/task launch checkpoint                                |
-| `closed`      | `✓`  | Completed, canceled, or superseded                                                               |
+| Status        | Icon | Description                                                                            |
+| ------------- | ---- | -------------------------------------------------------------------------------------- |
+| `open`        | `○`  | Work has not started. Ordinary tasks are drafts. Due flag tasks can enter flag review. |
+| `claimed`     | `◎`  | Reserved by a live agent that has not started work                                     |
+| `ready`       | `◇`  | Task offered for ordinary triage                                                       |
+| `snoozed`     | `◈`  | Task deferred to a wake time with an optional additional `+1` target                   |
+| `in_progress` | `◐`  | Being worked on, or preassigned by an epic/task launch checkpoint                      |
+| `closed`      | `✓`  | Completed, canceled, or superseded                                                     |
 
 Status can transition between values via `sase bead update --status=<status>`. A task
 normally moves `open → ready` when its draft is proposed, `ready → open` when retracted,
@@ -31,9 +31,9 @@ timestamp into [close history](bead-triage.md#close-history) instead of discardi
 so a closed parent never sits above reopened work but the reason it was closed is not
 lost either. `claimed` is machine-managed by the agent runner (see
 [Bead Claim Lifecycle](#bead-claim-lifecycle)); do not set it by hand. `snoozed` cannot
-be set through `update --status` either. Snoozing requires a wake time, so
-`sase bead update -s snoozed` points to `sase bead snooze`. See
-[Snoozing a Task Bead](bead-triage.md#snoozing-a-task-bead) for the full workflow.
+be set through `update --status`. The command `sase bead snooze <id> -u <time>` records
+the required wake time. See [Snoozing a Task Bead](bead-triage.md#snoozing-a-task-bead)
+for the full workflow.
 
 When an agent invokes `sase bead open`, the target must be closed; any other status
 exits `2` before mutation and points to `sase bead read` for inspection. A human opening
@@ -64,36 +64,27 @@ Two kinds exist, and the registry default is derived from the kind:
 - **`sunset`** — default **on**. The behavior is already the default; the flag keeps the
   old branch reachable while callers migrate.
 
-Removing a flag deletes the **Off** branch and makes the **On** branch unconditional.
-
 The bead carries seven required fields. `sase flag new` supplies `key`, `kind`,
 `remove_by_date` (today + 90 days), and `remove_by_release` (current minor + 2). The
-author writes the three a removal agent cannot reconstruct: `--when-enabled`,
-`--when-disabled` (the branch deleted at removal), and `--remove-when` (the qualitative
-gate). The typed body block renders those fields. `-d/--description` seeds the registry
-entry's one-line help.
+author describes both branches with `--when-enabled` and `--when-disabled` and the
+removal criteria with `--remove-when`. The typed body block renders those fields.
+`-d/--description` seeds the registry entry's one-line help.
 
 Create feature flags with `sase flag new <key>`, not by hand-editing the registry and
 not with `sase bead create` or `/sase_new_task`. The command creates the typed task
 bead, prints the registry entry to paste, and shows the both-states test checklist.
 `sase bead create -T 'task(flag)'` is refused because the type is not agent-creatable.
 
-Flag task beads stay `open` until someone is working them or they close; they do not use
-`ready` or `snoozed`. A flag becomes due only when both the date and release threshold
-have passed. Due-ness never flips the stored status and never changes the boolean value.
-Extend both thresholds with `sase bead update <id> -b YYYY-MM-DD/release`.
+Flag review requires an `open` flag task. The scheduler skips flag tasks in `ready` or
+`snoozed` status for both flag review and ordinary task triage. A flag becomes due when
+it reaches both the date and release thresholds. Reaching them leaves the status and
+boolean value unchanged. `sase bead update <id> -b YYYY-MM-DD/release` sets both
+thresholds.
 
-AXE's bead-gate reconciler raises one `FlagTriage` gate for a live due flag task bead.
-Its decisions are:
-
-- **Remove** deletes the Off branch, makes the On branch unconditional, removes the
-  registry entry, and closes the flag bead in the same change.
-- **Extend** pushes both `remove_by` thresholds out and records why the flag is still
-  temporary.
-- **Keep** records that the behavior is permanent. It was never a feature flag; make it
-  a config field and close the bead.
-- **Close** abandons the removal. Use this when the flag was already removed or is
-  intentionally orphaned; registry/bead integrity checks catch an inconsistent survivor.
+The scheduler raises a
+[FlagTriage gate](../automation/notification-types.md#flag-triage-notification) for a
+due `open` flag bead. **Remove** lets the reviewer choose which branch to keep. **Keep**
+requests a conversion to a permanent configuration setting.
 
 ## Bead Claim Lifecycle
 
@@ -238,18 +229,19 @@ Stranded causes, first match wins: `followup_failed`, `failed`, `stopped`, `lost
 By default the
 [scheduler](../automation/scheduler-default-routines.md#waits-10-second-interval) can
 recover a bead left `kept` or `unclosed` by an agent below the
-[strand floor](../config/agents.md#escalation-floors-strand). The final agent turn
-determines eligibility. For example, a coder's model counts even if the planner shows
-the same finish time.
+[strand floor](../config/agents.md#escalation-floors-strand). SASE uses the last agent
+turn's model. When a planner and coder have the same finish time, the one that started
+later wins the tie.
 
-Automatic recovery skips work stranded before the project's cutoff, work with no record
-of the last turn, and work already in recovery. By default it also respects a model
-pinned in the original typed prompt. A recovery agent forks the last turn and takes over
-the bead. If it strands again, the [incident](../agents/escalation-outcomes.md) returns
-to you for review.
+The first scan sets a cutoff for each project. Only work stranded after that cutoff
+qualifies. Automatic recovery skips work with no last-turn record and work already in
+recovery. By default it also respects a concrete model pinned in the original typed
+prompt. A recovery agent forks the last turn and takes over the bead. If that agent
+leaves the bead stranded again, SASE [alerts you](../agents/escalation-outcomes.md) for
+review.
 
 The [resolve modal](../tui/artifacts-tab.md#resolving-stranded-work) offers a fork,
-manual escalation, or closure. The equivalent fork prompt starts with
+manual escalation, or closure. The editable **Continue** prompt includes
 `%id(bead=<id>) #fork:<turn>`. `sase doctor` reports stranded beads on the
 `project.beads` check. In the TUI, `status:stranded` in the Beads pane lists the
 stranded backlog as a worklist.

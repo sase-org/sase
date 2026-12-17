@@ -25,10 +25,10 @@ session name, not its root member's `--` name, so a session `foo` and a single a
 would be. Clans use that namespace rule deliberately, while dotted names alone do not
 create clan or session membership.
 
-A numeric clan member such as `audit.2` keeps the number when it hands off work. Its
-first numbered follow-up is `audit.2--1`. Within a session, new turns use the session
-name even when another member requests them. For example, if `audit.2--code` requests a
-successor named `review`, the new turn is `audit.2--review`.
+In `audit.2--1`, the `.2` belongs to the clan member's name, `audit.2`, and `--1`
+identifies its first numbered follow-up. Later turns use the same session name. For
+example, if `audit.2--code` requests a successor named `review`, the new turn is
+`audit.2--review`.
 
 ### Forced Session-Name Reuse
 
@@ -46,12 +46,12 @@ container with members cannot be replaced as though it were one agent. See the
 
 ## Sequential Agent Sessions
 
-An agent session is a strictly sequential chain. A session is created only when
-`%i(suffix, session=parent)` attaches the first follow-up to an existing agent. At that
-point SASE renames the original agent with its own `--<role>` suffix and reserves the
-bare base name as a pure session container. Generic originals become `<session>--0`;
-plan proposers use `<session>--plan`. Because creation requires an attachment, a session
-always has at least two members.
+An agent session is a strictly sequential chain. Attaching the first follow-up to an
+agent creates a session. A handoff can do this automatically, or a prompt can request it
+with `%i(suffix, session=parent)`. SASE gives the original agent a `--<role>` suffix and
+reserves the bare base name as a pure session container. Generic originals become
+`<session>--0`; plan proposers use `<session>--plan`. Because creation requires an
+attachment, a session always has at least two members.
 
 For example, attaching a reviewer to agent `foo` creates session `foo`, renames the
 original to `foo--0`, and names the new member `foo--reviewer`:
@@ -85,8 +85,8 @@ A `--mon` suffix (and `--mon-0`, `--mon-1`, … for later members in the same se
 a **monitor turn**: a session member whose work is one supervised OS command instead of
 an LLM turn, created by `sase monitor start`. See [Monitors](../automation/monitors.md).
 
-A `--esc` suffix (then `--esc-0`, `--esc-1`, …) is an **escalation successor**: the
-session member that takes over a question, plan, or voluntary escalation.
+A `--esc` suffix identifies an **escalation successor**, the session member that takes
+over a question, plan, or voluntary escalation.
 [Stranded work](../work-units/bead-lifecycles.md#stranded-beads) uses a separate fork
 named `escalation-<incident-id>`. See [Escalation outcomes](escalation-outcomes.md).
 

@@ -5,11 +5,12 @@ description: How bead dependencies, follow-ups, corroboration, and snoozes are h
 
 # Bead triage
 
-This page explains how SASE agents and people triage bead work and follow-ups.
+This page lists the rules for task review, dependencies, launches, and follow-ups.
 
 ## Standalone Task Workflow
 
-Task beads separate collecting follow-up work from deciding whether to run it:
+Ordinary tasks start as drafts. [Flag tasks](bead-lifecycles.md#flag-bead-lifecycle)
+have a separate review process.
 
 ```
 open (draft) ──mark ready──▶ ready (triage) ──launch──▶ in_progress ──close──▶ closed
@@ -17,108 +18,108 @@ open (draft) ──mark ready──▶ ready (triage) ──launch──▶ in_p
                                   └──close with reason──▶ closed (canceled)
 ```
 
-1. Invoke `/sase_new_task`. It first checks for semantic duplicates and causally related
-   in-progress epics. Only when neither exists does it create and refine a draft:
+### Draft
 
-   ```bash
-   sase bead create -T 'task(bug)' -t "Remove the compatibility shim" \
-     -w "The new parser has shipped and the old path is still imported" \
-     -d "Verify callers and remove the old path." \
-     -z medium -f location=src/compat.py -f repro='old path still imported'
-   sase bead note <task-id> "Found while landing the current change"
-   sase bead dep add <task-id> <blocking-bead-id>
-   ```
+The `/sase_new_task` skill checks for duplicate work and related in-progress epics
+before creating a task.
 
-   New task beads start `open`. While they are open, edit their title, description,
-   notes, references, dependencies, optional model, and required size without creating a
-   triage notification.
+```bash
+sase bead create -T 'task(bug)' -t "Remove the compatibility shim" \
+  -w "The new parser has shipped and the old path is still imported" \
+  -d "Verify callers and remove the old path." \
+  -z medium -f location=src/compat.py -f repro='old path still imported'
+sase bead note <task-id> "Found while landing the current change"
+sase bead dep add <task-id> <blocking-bead-id>
+```
 
-2. Offer the task for review:
+New tasks start `open`. Editing a draft's title, description, notes, references,
+dependencies, optional model, or required size does not trigger a triage notification.
 
-   ```bash
-   sase bead update <task-id> --status ready
-   sase bead ready
-   ```
+### Ready status
 
-   `sase bead ready` lists only task beads whose stored status is `ready` and whose
-   dependencies are all closed. A task may remain stored as `ready` while blocked; it
-   becomes visible to this command when the last blocker closes.
-   [Approved launch](bead-approved-launch.md) is a separate path for `open` tasks with a
-   grant on the current host.
+Marking a task `ready` offers it for review.
 
-3. Triage it. The default AXE `checks` routine scans enabled non-home projects every
-   five minutes and creates one priority `TaskTriage` gate for each task whose stored
-   status is `ready`, has no active blockers, and has accumulated at least its
-   [effective `+1` bar](beads.md#per-type-triage-bar) — its task type's own
-   `triage.min_plus_ones` (`0` for `ci`, `feature`, and `memory`; `1` for `bug`; `3` for
-   `flake`), or
-   [`bead.task_triage.min_plus_ones`](../config/automation-behavior.md#bead) for an
-   untyped or unregistered type. An unblocked task below the threshold stays visible in
-   `sase bead ready`, but the next scan cancels any pending `TaskTriage` gate and
-   dismisses its notification.
+```bash
+sase bead update <task-id> --status ready
+sase bead ready
+```
 
-   If a blocker appears after the gate opens, the gate stays pending. **Launch** refuses
-   to submit a new worker and names the blockers. Closing the dependencies or removing
-   an incorrect edge with `sase bead dep rm` clears the block.
+`sase bead ready` lists tasks with status `ready` and no
+[active blockers](#dependencies). Adding a blocker hides the task from this list without
+changing its status. Closing or removing the last blocker restores it.
+[Approved launch](bead-approved-launch.md) is a separate path for `open` tasks with a
+grant on the current host.
 
-   The preview shows the task title, description, and notes. **Launch** accepts optional
-   feedback and submits one global unattributed proc that runs
-   `sase bead work <task-id> --yes-to-all`; **Close** requires feedback and closes the
-   bead with `resolution=canceled` and that feedback as the reason. The detached launch
-   survives sase's TUI, CLI, Telegram, or mobile client exit and appears in
-   `sase proc list` and sase's TUI Procs tab. **Snooze** requires a wake time, accepts
-   an optional `+N` wake threshold and reason, and defers the task until either
-   condition is met.
+### Scheduled review
 
-   Only one pending gate is kept per task. If the task leaves stored status `ready`, AXE
-   cancels the pending gate. If a request is answered, canceled, or missing while the
-   task is still `ready`, the next scan creates a new generation-specific request. The
-   same happens if the task leaves `ready` and returns later. After the bead mutation
-   commits, `sase bead close` makes a best-effort attempt to cancel a just-closed task's
-   pending `TaskTriage` or `BeadSnooze` gate. A cancellation failure does not undo or
-   fail the close; the next five-minute scan remains the backstop. Choosing **Launch**
-   in that gate answers it through the normal gate workflow, and a successful launch
-   submission from sase's TUI Beads pane explicitly cancels the matching gate. A direct
-   `sase bead work` command changes the task's status but does not settle an existing
-   gate itself; the scheduled scan remains its cleanup backstop.
+Every five minutes by default, the scheduler scans enabled non-home projects. An
+unblocked `ready` task qualifies for a `TaskTriage` gate once it has enough
+[independent `+1` reports](beads.md#per-type-triage-bar). The task type sets the
+threshold. For untyped or unregistered tasks,
+[`bead.task_triage.min_plus_ones`](../config/automation-behavior.md#bead) applies. Below
+the threshold, the task stays visible in `sase bead ready`, but the next scan cancels
+its pending triage gate and dismisses the notification.
 
-4. Work it. You can bypass scheduled triage and launch directly:
+The preview shows the task title, description, and notes.
 
-   ```bash
-   sase bead work <task-id> --dry-run
-   sase bead work <task-id> --yes
-   ```
+- **Launch** (default) reuses an active launch for this task. Otherwise it checks for
+  blockers and submits a [proc](../glossary.md#proc) running
+  `sase bead work <task-id> --yes-to-all` with any feedback you supplied. It keeps
+  running after you exit the client and appears in `sase proc list` and the Procs tab.
+- **Close** requires feedback and records it as the reason for closing the task with
+  `resolution=canceled`.
+- **Snooze** requires a [wake time](#snoozing-a-task-bead) and accepts an optional `+N`
+  threshold and reason.
 
-   A direct launch accepts `open`, `ready`, or recoverable `in_progress` task beads. It
-   rejects `claimed` and `closed` tasks, and it refuses a task with active dependency
-   blockers (exit 2) with a teaching message that names the blockers and
-   `sase bead dep rm`. The raw `#bd/work_task(<id>)` macro remains the documented human
-   escape hatch. An `in_progress` task assigned to a live agent is an idempotent success
-   with no second launch. If the assignee is stale, SASE previews and, after the
-   required cleanup confirmation, force-reuses the deterministic task-agent name.
-   `--yes` skips only the launch prompt; use `--yes-to-all` when stale-agent cleanup
-   must also be non-interactive.
+A blocker added after the gate opens leaves it pending. If you choose **Launch**, SASE
+records the decision before checking for blockers. A blocked submission names the
+dependencies. Once they close or you remove an incorrect dependency with
+`sase bead dep rm <task-id> <blocking-id>`, the failed launch can be resumed.
 
-   Before spawning, SASE commits the `in_progress` status and `<task-id>` assignee and
-   applies the same target synchronization safety as bead-ID epic launches. A checkpoint
-   failure, or a dispatch failure before any worker is spawned, restores the task's
-   prior status and assignee. A partial dispatch failure terminates the partial launch
-   but preserves the `in_progress` assignment for recovery. The worker receives the task
-   ID, description, and notes through the `work_task_bead` macro and is instructed to
-   close the task with verification evidence. For tasks that require a
-   [return](bead-cli-records.md#sase-bead-return-id), the worker records it before
-   requesting closure. The [commit finalizer](../config/finalizers.md#assigned-beads)
-   can close the task on a successful primary repository commit or PR.
+The scheduler keeps at most one pending gate per task. A launch in flight or a live
+worker suppresses a replacement. See
+[Task triage notifications](../automation/notification-types.md#task-triage-notification)
+for cancellation and replacement rules.
 
-5. Route the worker model. A task's explicit `model` wins. Otherwise a stored size
-   selects the corresponding `@xsmall`, `@small`, `@medium`, `@large`, or `@xlarge`
-   alias directly; a task without stored size uses `@small`. As with epic phases,
-   `large` and `xlarge` task prompts add `#plan`, while smaller tasks implement
-   directly.
+### Worker launch
+
+A direct launch with `sase bead work` bypasses scheduled review.
+
+```bash
+sase bead work <task-id> --dry-run
+sase bead work <task-id> --yes
+```
+
+A direct launch accepts `open`, `ready`, or recoverable `in_progress` task beads. It
+rejects `claimed`, `snoozed`, and `closed` tasks. Active blockers cause exit 2 with a
+message naming the blockers and `sase bead dep rm`. For an unblocked `in_progress` task
+assigned to a live agent, the command succeeds without a second launch. If the assignee
+is stale, SASE requests cleanup confirmation before reusing the task's agent name.
+`--yes` skips the launch prompt. `--yes-to-all` also skips the cleanup prompt.
+
+SASE selects the worker model before launch. An explicit `model` takes precedence.
+Otherwise, the task's size selects the matching model alias, with `@small` as the
+fallback for tasks without a size. The `large` and `xlarge` sizes add `#plan` to the
+worker prompt.
+
+Before spawning, SASE commits the `in_progress` status and `<task-id>` assignee and
+applies the same target synchronization safety as bead-ID epic launches. A checkpoint
+failure, or a dispatch failure before any worker is spawned, restores the task's prior
+status and assignee. A partial dispatch failure terminates the partial launch but
+preserves the `in_progress` assignment for recovery.
+
+### Completion
+
+The default `#bd/work_task` macro receives the task ID and asks the worker to read the
+bead, do the work, and close it with a verification note. If the task requires a
+[return](bead-cli-records.md#sase-bead-return-id), the worker must record it before
+requesting closure as `done`. The
+[commit finalizer](../config/finalizers.md#assigned-beads) can also close the task after
+a successful primary repository commit or PR.
 
 ## Snoozing a Task Bead
 
-An `open` or `ready` task bead can be deferred instead of triaged immediately:
+An `open`, `ready`, or already `snoozed` task can be deferred.
 
 ```bash
 sase bead snooze <task-id> -u 3d
@@ -127,13 +128,21 @@ sase bead snooze <task-id> -u 7d -p 2
 sase bead snooze <task-id> --cancel
 ```
 
-`-u/--until` (a duration such as `30m`, `2h`, `1h30m`, `3d`, or an absolute ISO-8601
-timestamp) is required unless `--cancel` is given; a non-positive duration or a past
-absolute time is rejected. `-p/--plus-ones` adds a second wake condition: the bead also
-wakes when that many **additional** `+1` reports arrive, whichever wake condition is
-reached first. `-r/--reason` is optional free text. `--cancel` returns the bead to
-`ready` immediately and clears the snooze record; the same happens automatically once a
-wake condition fires.
+A snooze sets the status to `snoozed`. The required `-u/--until` takes a positive
+duration such as `30m`, `1h30m`, or `3d`, or a future ISO-8601 timestamp. The optional
+`-r/--reason` records the reason for deferral.
+
+- **Wake time.** On its next scan, the scheduler creates a muted
+  [`BeadSnooze` notification](../automation/notification-types.md#snoozed-task-notification)
+  in the [Snoozed tab](../automation/notifications.md#tabs-and-ordering). At the wake
+  time, the notification returns to the Beads panel with **Close**, **Ready**, and
+  **Snooze** options. The timer alone leaves the task `snoozed`.
+- **Additional reports.** With `-p/--plus-ones N`, reaching `N` more independent `+1`
+  reports moves the task directly to `ready` and adds a note. The next scan cancels the
+  wake gate and checks whether the task qualifies for triage.
+- **Cancellation.** `--cancel` takes no other snooze options. It clears the snooze and
+  moves the task to `ready` immediately, even if it was originally `open`. It adds no
+  note.
 
 Every successful snooze (including a re-snooze) appends one attributed note recording
 the wake time, the deferral length, any `+1` target, and the reason, in the same store
@@ -146,28 +155,8 @@ conditions survive. For example:
 [2026-08-07T13:21:54Z · bryanbugyi34@gmail.com] Snoozed until 2026-08-10T09:21:53-04:00 (in 3d). Reason: waiting on the upstream fix
 ```
 
-`--cancel` appends no note of its own; it only clears the snooze record.
-
-Snoozing always snoozes the bead's own notification in the same step — there is no
-separate scheduler, and the bead's row stays visible in the notification panel's
-`Snoozed` tab (see [Tabs and Ordering](../automation/notifications.md#tabs-and-ordering)
-in the notifications doc) for the whole deferral. When the wake time arrives, the
-notification resurfaces as a `BeadSnooze` gate with three options: **Close** (primary;
-empty feedback uses a preset "stale, no new evidence" reason, any feedback text replaces
-it), **Ready** (returns the bead to `ready`, where the ordinary `TaskTriage` gate takes
-over), and **Snooze** (re-snoozes with one required `duration` line using the same
-`"<wake-time> [+<N>]"` vocabulary as the `-u`/`-p` flags combined into one expression,
-for example `3d`, `2026-08-09T09:00:00-04:00`, or `3d +2`; optional feedback remains the
-deferral reason). Reaching the `+1` target instead of the wake time promotes the bead
-straight to `ready` with a preset note (`"Reopened by +1 threshold: ..."`) and cancels
-the pending `BeadSnooze` gate in favor of a fresh `TaskTriage` gate — the two gate kinds
-are mutually exclusive, and a task bead never holds more than one pending gate at a
-time.
-
-A ready task can also be snoozed directly from its `TaskTriage` gate's **Snooze**
-option, without a separate CLI call; it uses the same required `duration` line and keeps
-optional feedback separate as the reason — the most common time to defer a task is
-exactly when the triage gate is already in front of you.
+The **Snooze** option on either gate accepts the time and optional target on one
+`duration` line, such as `3d +2`. Optional feedback supplies the reason.
 
 `status:snoozed` and `-status:snoozed` work as query and filter tokens like any other
 status. The default bead-list filter (`-status:closed`) does **not** hide snoozed beads:
@@ -288,11 +277,10 @@ Dependencies are one-way relationships: issue A **depends on** issue B. Every ed
 records the source issue, the target issue, when the edge was added, and who added it.
 An issue is:
 
-- **Unblocked** if all its dependencies are `closed`.
-- **Shown by `sase bead ready`** if it is a task with stored status `ready` and all
-  dependencies are `closed`.
 - **Blocked** if it has at least one dependency with status `open`, `claimed`, `ready`,
-  or `in_progress`.
+  `snoozed`, or `in_progress`.
+- **Unblocked** otherwise. Closed or missing dependencies do not block work.
+- **Shown by `sase bead ready`** if it is an unblocked task with stored status `ready`.
 
 `sase bead dep list` prints the forward `DEPENDS ON` view, the reverse `BLOCKS` view, or
 both, including the edge's provenance in `--format full`. `sase bead dep tree` walks the
@@ -330,23 +318,20 @@ artifact link back to the retired umbrella.
 The task stays `open` while its title, description, size, model, references, and
 dependencies are drafted. Marking it `ready` proposes it to the project owner. The
 `bead_task_triage` job scans enabled projects every five minutes and raises one
-human-only `TaskTriage` gate per ready task bead that has accumulated at least its
-[effective `+1` bar](beads.md#per-type-triage-bar) — its task type's own
+human-only `TaskTriage` gate per unblocked ready task bead that has accumulated at least
+its [effective `+1` bar](beads.md#per-type-triage-bar) — its task type's own
 `triage.min_plus_ones`, or
 [`bead.task_triage.min_plus_ones`](../config/automation-behavior.md#bead) for an untyped
-or unregistered type. A sub-threshold task is withheld from triage without any change to
-its stored status, and a gate already raised for a task that later falls below the bar
-is canceled and its notification dismissed. The compact `[bead] <bead-id> — <title>`
-notification lands in the `Beads` panel. Every gate whose subject is a typed task bead
-also carries a type chip (glyph + slug) and a second note with the compact typed facts
-line. The Markdown preview's metadata block includes a **Task type** fact such as
+or unregistered type. The [triage rules](#standalone-task-workflow) also apply when a
+blocker appears or the threshold changes. The compact `<bead-id> — <title>` notification
+lands in the `Beads` panel. Every gate whose subject is a typed task bead also carries a
+type chip (glyph + slug) and a second note with the compact typed facts line. The
+Markdown preview's metadata block includes a **Task type** fact such as
 `**Task type:** ≈ flake` next to **Size** and **References**. The filing agent travels
 with the gate into its Markdown preview when that attribution is known. The job records
-pending gates in lane state so later ticks do not repeat the notification, cancels a
-pending gate if the bead leaves `ready` or falls below the `+1` bar, defers re-gating
-while that task bead's detached launch is still in flight, and uses a new deterministic
-generation if the same task becomes ready again or its pending gate needs a presentation
-refresh.
+pending gates so later scans do not repeat the notification, defers re-gating while that
+task bead's detached launch is still in flight, and uses a new deterministic generation
+if the same task becomes ready again or its pending gate needs a presentation refresh.
 
 A refresh happens only when something the gate renders changes, such as a new `+1`, an
 edited description or note, or new references. Editing a field the gate does not show
@@ -367,9 +352,8 @@ Settled triage, snooze, and flag bundles older than
 [`bead.task_triage.settled_bundle_reap_cap`](../config/automation-behavior.md#bead) per
 pass. Pending bundles are always kept; other gate kinds are only counted.
 
-The hourly `bead_stale_cleanup` job is the other half of that bar. Sub-threshold ready
-task beads stay `ready` and stay visible here; they are not closed automatically. Once
-at least
+The hourly `bead_stale_cleanup` job checks tasks that stay `ready` below the review
+threshold. Once at least
 [`bead.task_triage.stale_cleanup_min_beads`](../config/automation-behavior.md#bead) of
 them have been below the bar for
 [`bead.task_triage.stale_after_days`](../config/automation-behavior.md#bead) days, one
@@ -379,17 +363,6 @@ it when the backlog drops below the bar. See
 [Stale Task Cleanup Notification](../automation/notification-types.md#stale-task-cleanup-notification)
 and the
 [housekeeping lane](../automation/scheduler-housekeeping.md#housekeeping-1-hour-interval).
-
-The gate offers three decisions:
-
-- **Launch** (default) submits an unattributed proc that runs
-  `sase bead work <task-id> --yes-to-all`. Optional feedback is appended to the worker
-  prompt.
-- **Close** requires feedback and closes the task with that reason and
-  `resolution=canceled`.
-- **Snooze** requires a wake time, accepts an optional `+N` wake threshold and reason,
-  and moves the task to `snoozed`. The next reconciliation replaces the settled triage
-  gate with a snoozed `BeadSnooze` gate.
 
 Epic phase workers follow a stricter capture rule: they do not create beads. Instead, a
 phase worker appends `PROPOSED FOLLOW-UP: <one-line summary — detail>` to its own bead

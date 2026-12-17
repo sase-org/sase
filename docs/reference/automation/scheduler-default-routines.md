@@ -67,9 +67,10 @@ Every minute, `escalation_chop` checks
 [escalation outcomes](../agents/escalation-outcomes.md) and retries delivery of withheld
 questions and plans. Automatic
 [stranded bead recovery](../work-units/bead-lifecycles.md#stranded-beads) is enabled by
-default. The job records a cutoff for each project before considering new cases, rotates
-through projects and beads, and attempts at most one recovery submission per pass.
-Disabling automatic recovery leaves incident reconciliation active.
+default. A pass that records a project's first cutoff stops before looking for new
+cases. Later passes rotate through projects and beads and attempt at most one recovery
+submission per pass. Disabling automatic recovery stops the search for new cases. The
+job still handles existing incidents, including pending recovery submissions.
 
 ### Reboot re-arm {#epic-rearm}
 

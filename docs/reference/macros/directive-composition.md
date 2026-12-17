@@ -358,10 +358,10 @@ model — put one model directive in each `%{...}` branch:
 Review this code for edge cases.
 ```
 
-This launches two agents with identical prompts and separate entries in the Agents
-tab. Each branch accepts one launch model. `%m:opus` and `%m(opus)` select the same
-model. A comma in `%m:opus,sonnet` stays in a single model name. Multiple positional
-arguments in `%m(opus,sonnet)` and repeated top-level model selections are rejected.
+Both agents receive the same review request and appear separately in the Agents tab.
+Each branch selects one launch model. `%m:opus` and `%m(opus)` are equivalent.
+`%m:opus,sonnet` looks up a single name, `opus,sonnet`. SASE rejects multiple positional
+arguments such as `%m(opus,sonnet)` and repeated top-level model selections.
 
 When a prompt fans out to multiple models, the spawned agents share a single base name
 and carry a runtime suffix so they can be told apart at a glance. Given
@@ -373,13 +373,9 @@ If `%id` is omitted, a single auto-generated base is allocated and shared (e.g. 
 / `a.cdx`) rather than each agent picking its own letter independently. Single-model
 prompts retain their plain `%id` value unchanged. When two models share a runtime (e.g.
 `%{%m:opus | %m:sonnet}` — both `claude`), the model name disambiguates the suffix:
-`foo.cld-opus` and `foo.cld-sonnet`. Long model slugs are replaced with a short alias
-declared by the provider plugin, so a same-runtime agy fan-out can read as
-`foo.agy-flash36h` / `foo.agy-flash35h` rather than echoing the full model string. Model
-arguments used for naming are first resolved through macro shorthand expansion, while
-the launched prompt keeps the original `%model` value. For example,
-`%i:ag %{%m:#flash | %m:#pro}` can launch agents named `ag.agy-flash35h` and
-`ag.agy-flash36h`.
+`foo.cld_opus` and `foo.cld_sonnet`. A provider plugin can supply a shorter alias for
+a long model name. SASE expands macro shorthand for naming and keeps the original
+`%model` value in the launch prompt.
 
 ## Multi-Value Directives
 

@@ -26,14 +26,16 @@ the bead list loads and on periodic refreshes, even when the bead store is uncha
 `w` on a stranded bead or a row blocked by stranded work opens the same resolve modal
 as [Agents `Enter`](agents-tab.md#resolving-stranded-work). Each action applies to the
 selected stranded bead, even when the modal opened on a waiting epic. `j` and `k` or
-the arrow keys move between beads.
+the down and up arrows move between beads. Keys `1` through `9` select by position.
 
-- **Continue** (`f` or `Enter`) drafts an editable fork of the last turn that claims
-  the bead. A dismissed turn still works. Continue requires a last turn.
+- **Continue** (`f` or `Enter`) opens an editable prompt to fork the last turn.
+  The fork claims the bead when launched. A dismissed turn still works. Without a
+  last turn, Continue is disabled.
 - **Escalate** (`e`) submits a recovery fork at the displayed
   [model floor](../config/agents.md#escalation-floors-strand). The modal explains
-  when escalation is unavailable, for example if the last turn already ran at the
-  floor, there is no target model, or the bead already had a recovery attempt.
+  when escalation is unavailable, for example if the last turn ran at or above the
+  floor, no target model is available, or SASE already recorded an escalation for
+  this episode. Manual escalation can override a pinned model.
 - **Close bead** (`c`) opens the shared closure dialog.
 - **Cancel** (`Esc`) leaves the bead unchanged.
 

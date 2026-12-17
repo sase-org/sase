@@ -44,22 +44,14 @@ The following events generate notifications:
 
 ### Task Triage Notification
 
-The five-minute `bead_task_triage` job creates one human-only `TaskTriage` gate for each
-unblocked ready task bead that has accumulated at least its
-[effective `+1` bar](../work-units/beads.md#per-type-triage-bar) of independent `+1`
-reports — its task type's own `triage.min_plus_ones`, or
-[`bead.task_triage.min_plus_ones`](../config/automation-behavior.md#bead) for an untyped
-or unregistered type. A sub-threshold task is withheld from triage — it stays stored as
-`ready`, only the gate is withheld — and a `TaskTriage` gate already raised for a task
-that later falls below the bar is canceled and its notification dismissed on the job's
-next tick.
+Every five minutes by default, `bead_task_triage` checks for unblocked `ready` tasks
+with the
+[required number of independent `+1` reports](../work-units/beads.md#per-type-triage-bar).
+Flag tasks have a [separate review](#flag-triage-notification). Only a human can answer
+the resulting `TaskTriage` gate. An unblocked task below the threshold stays `ready`.
+The next scan cancels its pending triage gate and dismisses the notification.
 
-After upgrading, gates already raised for beads below the new bar are canceled and their
-notifications dismissed automatically on the first `checks`-lane tick. Run
-`sase axe job run bead_task_triage` to force that tick immediately. To see the matching
-cleanup gate without waiting for the hour, run `sase axe job run bead_stale_cleanup`.
-
-Its compact notification note (`notes[0]`) is `<bead-id> — <title>` and it lands in the
+The compact notification note (`notes[0]`) is `<bead-id> — <title>` and it lands in the
 `Beads` panel while retaining the `bead` and `task` tags. Every gate whose subject is a
 typed task bead also declares a
 [`presentation.chip`](notification-gates.md#command-backed-interaction-gates-1) — the
@@ -71,10 +63,11 @@ with no chip. The filing agent, when known, appears as a **Filed by** line in th
 Markdown preview above the task's description and notes; the notes section is present
 only when the bead has notes. The gate offers three branches:
 
-- **Launch** is the default. It submits or reuses an unattributed proc running
-  `sase bead work <task-id> --yes-to-all`. Optional feedback goes to the worker. A
-  dependency added after the gate opened leaves the gate visible, but a new launch fails
-  with `task_launch_blocked` and names the blockers.
+- **Launch** is the default. It reuses an active launch or starts a background
+  [proc](../glossary.md#proc) running `sase bead work <task-id> --yes-to-all`. Optional
+  feedback goes to a new worker. Adding a blocker leaves the gate visible. If you choose
+  Launch while blocked, a new submission fails with `task_launch_blocked` and names the
+  blockers.
 - **Close** requires feedback and closes the bead with that reason and
   `resolution=canceled`.
 - **Snooze** collects one required `duration` line containing a wake time with an
@@ -124,21 +117,20 @@ The gate offers three branches:
 - **Close** is the default. Empty feedback closes the bead with a preset reason
   (`"Snoozed until <until> with no new evidence; closing as stale."`); any feedback text
   replaces that reason verbatim. Resolution is `canceled`.
-- **Ready** returns the bead to `ready` with a preset note, and the ordinary
-  `TaskTriage` gate takes over on the reconciler's next tick.
+- **Ready** returns the bead to `ready` with a preset note. The next scan applies the
+  usual [triage rules](#task-triage-notification).
 - **Snooze** collects the same required `duration` line as the triage gate's snooze
   option and re-snoozes the bead with a new wake time and optional `+N` target; an
   unparsable value fails the option and leaves the gate pending rather than losing the
   bead. Feedback is optional and replaces the recorded deferral reason.
 
 Reaching a configured `+1` target wakes the bead independently of the wake-time gate:
-the bead promotes straight to `ready` with a preset note, and the pending `BeadSnooze`
-gate is canceled in favor of a fresh `TaskTriage` gate. The two wake conditions race;
-whichever is reached first wins.
+the bead moves to `ready` with a preset note. The next scan cancels the pending
+`BeadSnooze` gate and checks whether the task qualifies for `TaskTriage`.
 
 ### Flag Triage Notification
 
-A due task bead of type `flag` raises one `FlagTriage` gate through the same
+A due `open` task bead of type `flag` raises one `FlagTriage` gate through the same
 `bead_task_triage` reconciler that owns the other two task-bead gate kinds. The
 notification lands in the `Beads` panel with `bead` and `task` tags plus the `flag` type
 chip and tag. Its preview shows the flag key, kind, both-branch prose, `remove_when`,
@@ -148,8 +140,8 @@ sites.
 The gate offers four branches:
 
 - **Remove** is the default. The reviewer chooses the winning branch (`enabled` or
-  `disabled`). The worker removes the other branch and registry entry and closes the
-  flag bead.
+  `disabled`). The decision asks a worker to delete the other branch and registry entry
+  and close the flag bead.
 - **Extend** requires a new date/release threshold and a reason, then pushes both
   thresholds out and leaves the bead live.
 - **Keep** requires a rationale and asks a worker to convert the behavior to an ordinary

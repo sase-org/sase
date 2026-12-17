@@ -5,8 +5,8 @@ description: How to read commit outcomes, notifications, and missing commit reas
 
 # Commit expectation outcomes
 
-SASE tracks whether the coder for an approved tale, an epic phase worker, or a task
-worker landed a commit or explained why the work ended without one.
+SASE tracks whether a worker landed a commit or explained why work ended without one.
+The policy covers coders for approved tales, epic phase workers, and task workers.
 
 ## Outcomes
 
@@ -39,9 +39,9 @@ An agent explains a clean finish through the `NO_COMMIT_REASON`
 
 - **Agents tab.** The row shows `⊘ no commit: <reason>` in amber for loud outcomes and
   dim amber for other explanations or optional work. The detail header shows the full
-  reason and any warnings. `unavailable` appears only in the header. A session displays
-  its most recent outcome until a newer turn starts. Clan containers have no commit
-  badge.
+  reason and any warnings. `unavailable` appears only in the header. A session shows the
+  latest recorded outcome unless a newer turn is in progress. Clan containers have no
+  commit badge.
 - **⊛ FINAL receipt.** Loud and dim outcomes add one line under the finalizer lines: an
   amber `⚠` for loud outcomes, a dim `○` otherwise. Quiet outcomes add nothing.
 - **Notification.** A loud outcome sends one notification from the `commit-expectation`

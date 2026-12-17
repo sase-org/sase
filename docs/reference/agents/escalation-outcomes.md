@@ -10,9 +10,9 @@ finish stranded work.
 
 ## When SASE escalates
 
-A **floor** is the minimum model size configured for a particular decision. SASE
-compares the agent's model with the
-[configured floors and size ladder](../config/agents.md#escalation).
+A **floor** is the minimum model size configured for a trigger. Each step on the
+[size ladder](../config/agents.md#escalation) is a **rung**. SASE treats a model whose
+rank it cannot determine as below the floor.
 
 | Trigger                                                          | What happens                                                                                                                                                          |
 | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -20,17 +20,18 @@ compares the agent's model with the
 | [Stranded bead](../work-units/bead-lifecycles.md#stranded-beads) | The scheduler can fork the last turn to recover the work. The TUI also offers manual recovery.                                                                        |
 | [Voluntary escalation](../cli/agent.md#sase-agent-escalate)      | The agent requests the top rung, optionally passing questions or a draft. An agent already there cannot escalate further.                                             |
 
-By default, a concrete model explicitly named in the session's original typed prompt
-exempts it from automatic escalation. An explicit request to escalate can override that
-pin. The successor still needs your approval for decisions only you can make. It can
-revise a carried plan before submitting it for normal review.
+By default, SASE skips automatic escalation if the session's original typed prompt
+explicitly names a concrete model. A size alias such as `@small` does not pin a model.
+Voluntary escalation and manual escalation of stranded work can override a pin. The
+successor still needs your approval for decisions only you can make. It can revise a
+carried plan before submitting it for normal review.
 
 If a question or plan cannot escalate because no model is available, the handoff chain
-is full, or the session has used its allowance, the original decision goes to the
-reviewer.
+is full, or the session has used its allowance, the original decision follows its usual
+review path. The report calls this `fail_open`.
 
-The Agents tab marks a successor with `⇧ ESCALATED → <rung>`. On a row with a withheld
-question or plan, `Enter` opens the material the successor received.
+The Agents tab marks a successor with `⇧ ESCALATED → <rung>`. During an escalation,
+`Enter` on the agent row offers a view of the withheld question or plan.
 
 ## Command
 
@@ -46,18 +47,18 @@ the incident ledger without changing it.
 | `-s`, `--since DURATION` | Include incidents created during this rolling window. Use seconds or a suffix: `90s`, `45m`, `2h`, `7d`, or `2w`. | `30d`   |
 | `-j`, `--json`           | Print a stable JSON report.                                                                                       | Off     |
 
-The table groups recorded incidents by trigger (`question`, `tale_plan`, `epic_plan`,
-`strand`, or `voluntary`). It shows eligible ledger records, escalations, fail-open
-outcomes, resolutions, forwards, failures, cancellations, provider switches, the median
-time to a human notification, and duplicate launch deliveries stopped by replay
-protection. The report also lists fail-open reasons and forward categories.
+The table groups incidents by trigger (`question`, `tale_plan`, `epic_plan`, `strand`,
+or `voluntary`). It lists outcomes, provider switches, and duplicate launches prevented.
+The report also breaks down fail-open reasons and forwarding categories.
 
-“Eligible incidents” counts records in the selected window. A decision that proceeds
-without an incident is not stored, so this report does not count all boundaries
-considered by the policy. Duplicate launch counts include only replay events recorded in
-the selected window. The median includes forwarded, failed, cancelled, and fail-open
-incidents, whose boundary or failure notification reaches a human; resolved incidents do
-not. A missing median means no such incident in the window has both timestamps.
+- **Eligible** counts recorded incidents. Decisions that proceed without an incident are
+  absent. **Escalated** counts all those records except `fail_open`, including
+  reservations awaiting launch.
+- **Median notice** uses the time from incident creation to its last update for
+  `forwarded`, `failed`, `cancelled`, and `fail_open` incidents. A dash means none of
+  those records has both timestamps.
+- **Dup launches stopped** counts replay events by their own timestamps. The time filter
+  keeps incidents and replays with missing or unreadable timestamps.
 
 ## How outcomes land
 
@@ -69,18 +70,22 @@ carries the question and option labels or the plan file. That notification has n
 decision buttons. The original agent's chat stays intact.
 
 The [scheduler](../automation/scheduler-default-routines.md#waits-10-second-interval)
-checks unfinished incidents after a two-minute grace period.
+checks unfinished incidents every minute by default. It allows two minutes for missing
+evidence of a launch or completion to appear.
 
-- **Reserved but never adopted:** the incident is `cancelled` if you stopped it,
-  otherwise `failed`. SASE passes any withheld decision back to you.
-- **Lost:** a launched successor with no live process, gate, or monitor is `failed`, and
-  any withheld decision goes back to you. A successor waiting on its own gate or monitor
-  is not lost. If that gate or monitor settles and its follow-up fails or never
-  launches, the incident is `failed` too.
+- **Reserved handoff.** If a question, plan, or voluntary handoff never starts, the
+  incident is `cancelled` if you stopped it and `failed` otherwise. SASE passes any
+  withheld decision back to you.
+- **Lost successor.** If the successor disappears without finishing, the incident
+  becomes `failed` and any withheld decision goes back to you. A live gate or monitor
+  keeps the work active. If its requested follow-up fails or never launches, the
+  incident becomes `failed` too.
 
-A **strand** outcome is read from the bead. It is `resolved` once the bead is closed,
-and `forwarded(stranded)` if the bead strands again. Until then the incident stays
-`launched`. A strand has no withheld gate, so a failure restores the stranded alert.
+A **strand** incident tracks a recovery fork. After the fork finishes, the scheduler
+marks the incident `resolved` if the bead is closed or otherwise no longer a recovery
+candidate. If the recovery turn leaves the bead stranded again, the incident becomes
+`forwarded` with category `stranded`. A strand has no withheld gate, so a failure
+restores the stranded alert.
 
 A **voluntary** escalation (`sase_escalate` / `sase agent escalate`) may carry withheld
 questions, a withheld plan, or no payload. The Agents tab Enter target follows that

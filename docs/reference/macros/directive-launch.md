@@ -378,8 +378,9 @@ for safely mixing old admission binaries with new weighted scheduling.
 
 Absolute time waits cannot be combined with duration waits or with each other.
 
-Timed waits use `#t:<value>` or `%wait(time=<value>)`. Positional values such as
-`%wait:4h` and `%wait:1430` name agents or workflows.
+`#t:4h` and `%wait(time=4h)` set a four-hour wait. `%wait(time=1430)` sets a wait
+until the next 14:30 local time. Positional values such as `%wait:4h` and
+`%wait:1430` name agents or workflows.
 
 `%wait:agent_a,agent_b` waits for both targets. Backticks keep a comma inside one
 literal, as in `` %wait:`a,b` ``. Each `%model` selects one launch model.

@@ -113,15 +113,17 @@ When a run has an assigned bead (`SASE_BEAD_ID`), every repository decision need
 
 - `keep` leaves the bead unchanged. Intermediate commits and all non-primary
   repositories use this action.
-- `close` is available only to the primary repository. An in-progress bead closes after
-  a successful commit or PR. An already closed bead needs no further close.
+- `close` requires the primary repository and a bead in `in_progress` or `closed`. After
+  a successful commit or PR, the host closes an `in_progress` bead as `done`. A proposal
+  cannot close a bead.
 
 For `close`, both `sase final submit` and `sase final prepare` check the live bead. If
 it [requires a return](../work-units/beads.md#per-type-triage-bar), the worker must
 [record the return](../work-units/bead-cli-records.md#sase-bead-return-id) before
-submitting or preparing the decision. Missing required returns and unreadable bead
-records block closure. The host checks again when executing or resuming the stitch. A
-manifest cannot supply `return_required` or `return_present`.
+submitting or preparing the decision. This check also applies to an already closed bead,
+which needs no further close once validation passes. An unreadable bead record blocks
+`close`. The host checks again when executing or resuming the stitch. A manifest cannot
+supply `return_required` or `return_present`.
 
 See
 [Explicit bead action](../../contribute/commit-workflow-orchestrator.md#explicit-bead-action)
