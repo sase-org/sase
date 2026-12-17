@@ -23,11 +23,23 @@ the bead list loads and on periodic refreshes, even when the bead store is uncha
 
 ## Resolving stranded work
 
-`w` on a stranded or blocked phase, epic, or task row opens the same resolve modal as
-Agents `Enter`: Continue forks the last turn, Close uses the shared Close-bead modal.
-Healthy phases still launch with their epic. The help label is
-`launch / resolve stranded`. See
-[Stranded beads](../work-units/bead-lifecycles.md#stranded-beads) for states and remedies.
+`w` on a stranded bead or a row blocked by stranded work opens the same resolve modal
+as [Agents `Enter`](agents-tab.md#resolving-stranded-work). Each action applies to the
+selected stranded bead, even when the modal opened on a waiting epic. `j` and `k` or
+the arrow keys move between beads.
+
+- **Continue** (`f` or `Enter`) drafts an editable fork of the last turn that claims
+  the bead. A dismissed turn still works. Continue requires a last turn.
+- **Escalate** (`e`) submits a recovery fork at the displayed
+  [model floor](../config/agents.md#escalation-floors-strand). The modal explains
+  when escalation is unavailable, for example if the last turn already ran at the
+  floor, there is no target model, or the bead already had a recovery attempt.
+- **Close bead** (`c`) opens the shared closure dialog.
+- **Cancel** (`Esc`) leaves the bead unchanged.
+
+The help label is `launch / resolve stranded`. Healthy phases launch with their epic.
+See [Stranded beads](../work-units/bead-lifecycles.md#stranded-beads) for automatic
+recovery and the causes of stranding.
 
 ## Contextual Artifact Links
 

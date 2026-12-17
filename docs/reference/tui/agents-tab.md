@@ -258,14 +258,11 @@ recovery diff paths. This callout can appear even without an assigned bead. Dism
 the agent releases the hold only while the recorded claim still belongs to that turn. See
 [Held workspaces](../agents/workspaces.md#held-workspaces) for recovery and expiry.
 
-`Enter` on a stranded or blocked owner, waiter, or clan row opens a resolve modal
-(or adds **resolve stranded** to the action chooser when a pending gate or Patch is
-also present). `f` / `Enter` prefills the home prompt with
-`%id(bead=<leaf>) #fork:<last turn>` plus an editable stub so the fork claims the
-bead. `c` opens the shared Close-bead modal. Continue stays enabled when the last
-turn is dismissed; it disables only when no last turn exists. The header callout
-ends with `⏎ resolve`. See
-[Stranded beads](../work-units/bead-lifecycles.md#stranded-beads).
+`Enter` on a stranded or blocked owner, waiter, or clan opens the
+[resolve modal](artifacts-tab.md#resolving-stranded-work). With a pending gate or
+Patch, **resolve stranded** appears in the action chooser. The header ends with
+`⏎ resolve`. `f` or `Enter` drafts a fork, `e` escalates the selected bead, and
+`c` opens Close bead. See [Stranded beads](../work-units/bead-lifecycles.md#stranded-beads).
 
 ## Forking Agents and Groups
 

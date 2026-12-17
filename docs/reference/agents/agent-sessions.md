@@ -25,6 +25,11 @@ session name, not its root member's `--` name, so a session `foo` and a single a
 would be. Clans use that namespace rule deliberately, while dotted names alone do not
 create clan or session membership.
 
+A numeric clan member such as `audit.2` keeps the number when it hands off work. Its
+first numbered follow-up is `audit.2--1`. Within a session, new turns use the session
+name even when another member requests them. For example, if `audit.2--code` requests a
+successor named `review`, the new turn is `audit.2--review`.
+
 ### Forced Session-Name Reuse
 
 The bare session name is the part before `--`: `foo` names the session containing
@@ -81,8 +86,9 @@ a **monitor turn**: a session member whose work is one supervised OS command ins
 an LLM turn, created by `sase monitor start`. See [Monitors](../automation/monitors.md).
 
 A `--esc` suffix (then `--esc-0`, `--esc-1`, …) is an **escalation successor**: the
-session member launched to handle a below-floor question, plan, strand, or voluntary
-escalation. It is a canonical plan-chain suffix, like `--mon` and `--gate`.
+session member that takes over a question, plan, or voluntary escalation.
+[Stranded work](../work-units/bead-lifecycles.md#stranded-beads) uses a separate fork
+named `escalation-<incident-id>`. See [Escalation outcomes](escalation-outcomes.md).
 
 A `--gate` suffix (then `--gate-0`, `--gate-1`, …) is a **gate turn**: a named, non-LLM
 session member that owns a durable user decision. The asking agent ends its turn, the

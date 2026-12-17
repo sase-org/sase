@@ -54,8 +54,8 @@
 - [Agent-initiated launches](https://sase.sh/reference/agents/agent-launches/) — Look up how an agent starts another session or workflow.
 - [Agent sessions](https://sase.sh/reference/agents/agent-sessions/) — Look up sequential agent sessions and their shared history.
 - [Agent tribes](https://sase.sh/reference/agents/agent-tribes/) — Look up how agents are grouped into persistent tribes.
-- [Commit expectation outcomes](https://sase.sh/reference/agents/commit-expectation/) — Look up where a commit-expected agent's settled outcome appears and how loud it is.
-- [Escalation outcomes](https://sase.sh/reference/agents/escalation-outcomes/) — Read per-trigger escalation outcomes from the durable incident ledger.
+- [Commit expectation outcomes](https://sase.sh/reference/agents/commit-expectation/) — How to read commit outcomes, notifications, and missing commit reasons.
+- [Escalation outcomes](https://sase.sh/reference/agents/escalation-outcomes/) — Escalation triggers, incident reports, and recovery after a failure.
 - [Agent hood synchronization](https://sase.sh/reference/agents/hood-sync/) — Look up shared hood privacy, layouts, publication, browsing, and recovery.
 - [Host completion](https://sase.sh/reference/agents/host-completion/) — Read the host-owned completion verdict for a named agent session.
 - [Agents and workspaces](https://sase.sh/reference/agents/) — Look up agent sessions, initialization, synchronization, and workspace behavior.
@@ -291,7 +291,7 @@
 - [Commit workflows](https://sase.sh/reference/vcs/commit-workflows/) — Look up commit, proposal, and pull request workflow behavior.
 - [Version control](https://sase.sh/reference/vcs/) — Look up SASE's version control providers, workflows, and repository behavior.
 - [VCS providers](https://sase.sh/reference/vcs/providers/) — Look up provider selection, repository operations, and troubleshooting.
-- [Approved launch](https://sase.sh/reference/work-units/bead-approved-launch/) — How granted task beads are admitted under core caps on the TaskTriage tick.
+- [Approved launch](https://sase.sh/reference/work-units/bead-approved-launch/) — Launch grants, admission limits, holds, and uncertain submissions.
 - [Bead artifacts](https://sase.sh/reference/work-units/bead-artifacts/) — How beads refer to plans, research, and other artifacts.
 - [Bead attachments](https://sase.sh/reference/work-units/bead-attachments/) — Attachment storage, visibility, and troubleshooting for bead records.
 - [Reading beads](https://sase.sh/reference/work-units/bead-cli-inspection/) — Commands for adding notes and reading detailed bead records.

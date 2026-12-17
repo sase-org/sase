@@ -6,7 +6,7 @@ description:
 
 # Command-backed interaction gates
 
-This page describes command-backed interaction gate behavior and lifecycle.
+A gate records a decision and runs the commands for the selected options.
 
 <a id="command-backed-interaction-gates-1"></a>
 
@@ -31,16 +31,15 @@ answering the gate; see [Gate actions](#gate-actions) below.
 Manual creation succeeds only after the bundle, notification row, and pending-action
 registration are durable. A partial failure is compensated, and retries are idempotent
 by request ID. Manual and automatic selections use the same hash, input, result, and
-write-once response validation. The pending-action 24-hour stale threshold is
-transport-only; it may hide remote controls but does not terminate a waiting producer.
-Only cancellation or an explicit per-request gate timeout is terminal. Every terminal
-response or cancellation marks the pending action handled and dismisses the notification
-row, regardless of gate kind or client surface. The one exception is a re-presented
-gate: a successor gate may adopt a pending gate's row, refreshing its content in place
-while its read, dismissed, and snooze state carry over, and the superseded gate is then
-cancelled without settling that row. When sase's TUI opens the notification modal, it
-also repairs live gate rows whose bundles became terminal without a corresponding
-dismissal.
+write-once response validation. A gate without `gate_timeout_seconds` waits
+indefinitely, even with a `turn` block. A positive timeout runs from creation. Some
+producers set a deadline, including [sudo requests](sudo.md). Remote controls can
+disappear after 24 hours without ending the wait.
+
+An answer or cancellation marks the pending action handled and dismisses its
+notification. A replacement gate can take over the row, preserving its read, dismissed,
+and snooze state when the old gate is cancelled. Opening the TUI notification modal
+repairs any rows left active after their gates settled.
 
 Dismissing a pending task-triage, bead-snooze, or flag-triage notification cancels the
 gate with reason `notification_dismissed` on the next `bead_task_triage` pass. The chop
@@ -153,15 +152,15 @@ map kinds to notification actions:
 only from `sase sudo answer`, while denial works from any surface; see
 [Sudo Requests](sudo.md).
 
-`TaskTriage` uses `launch OR close OR snooze`, with Launch as the primary branch. Launch
-accepts optional feedback and submits or reuses one globally visible unattributed proc
-whose command is `sase bead work <bead-id> --yes-to-all`; the gate response records that
-proc ID. Close requires feedback, closes the task bead with `resolution=canceled`, and
-uses the feedback as its close reason. Snooze requires a wake-time expression and moves
-the task to `snoozed`, after which reconciliation replaces this gate with a `BeadSnooze`
-gate. The gate preview is generated from the bead's title, description, and notes, with
-the notes section present only when the bead has notes. Automatic resolution is
-forbidden, and all client surfaces use the same host-side side effects.
+`TaskTriage` uses `launch OR close OR snooze`, with Launch as the primary branch. The
+preview shows the task title, description, and any notes. Only a human can decide.
+
+- **Launch** accepts optional feedback and returns the ID of a new or existing global,
+  unattributed proc running `sase bead work <bead-id> --yes-to-all`. Active
+  [blockers](../work-units/bead-triage.md#dependencies) prevent a new launch.
+- **Close** cancels the task with the required feedback as its reason.
+- **Snooze** requires a wake time. The task becomes `snoozed` and the next
+  reconciliation replaces the gate with a `BeadSnooze` gate.
 
 Inside a running SASE agent, workflow `HITL` now uses the same gate-turn handoff as
 questions and plans. Historical HITL bundles remain readable and use their compatibility
@@ -339,14 +338,12 @@ claim is released when all relevant repositories are clean or contain only uncha
 pre-existing edits. A gate configured to release its workspace at creation does not
 reacquire it during settlement, and settlement leaves a successor's claim untouched.
 
-The hourly `gate_turn_reclaim` housekeeping job settles pending turns whose gates were
-already answered, cancelled, or removed. It also times out gates past their own
-`gate_timeout_seconds` deadline, and it marks a turn lost once
-[`gate.turn.reclaim_grace_seconds`](../config/agents-and-runners.md#gate) (one hour by
-default) has passed after that deadline. Reclaim skips a turn whose gate creation is
-still running (its session's gate-creation lock is held), so an `%auto` gate that is
-still executing its selected commands is never marked lost; a turn whose creator died
-before recording a bundle is still settled lost on a later pass.
+The hourly `gate_turn_reclaim` job settles answered or cancelled gates. An unanswered
+gate with a deadline can time out or, after the
+[reclaim grace period](../config/agents-and-runners.md#gate) (one hour by default), be
+marked lost. Reclaim skips a turn while its creator holds the session lock, including
+during inline `%auto` execution. A missing or unreadable bundle after creation can leave
+the turn `lost` even without a deadline.
 
 Reclaim settles a failed gate that declares `branches.failed`, including one whose
 answering process died before settling or whose owner it records as lost. Otherwise it
@@ -655,8 +652,10 @@ plus optional `groups` metadata for AND-branch submit controls. It returns a sta
 descriptor with the request identity, owned paths, continuation/auto state, and hashes.
 `sase gate wait -j` emits `status`, `selected_option_ids`, `feedback`, and
 `response_path`; failed execution also emits `failure` and `failure_recovery` with the
-error report path and exact safe recovery commands. A CLI timeout can shorten but not
-extend the request timeout.
+error report path and exact safe recovery commands. The wait ends at the earlier of the
+gate deadline and the caller's `--timeout`. If the wait expires while the gate is still
+awaiting a decision, SASE cancels the gate for all reviewers. The command exits 0 for
+`answered`, 3 for `cancelled`, 4 for `timeout`, or 5 for `failed`.
 
 `--turn`, `--next`, `--next-fork`, `--next-model`, and `--next-output` are documented
 under [Gate turns and continuation](#gate-turns-and-continuation). Use `sase gate wait`

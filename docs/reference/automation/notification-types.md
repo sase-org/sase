@@ -32,8 +32,10 @@ The following events generate notifications:
 | `workspace-rescue`             | Healing, replacement, or eviction rescued leftover repository state, an in-place checkout dropped unpublished commits, or sidecar commits could not be rescued; one row per workspace and cause, and repeats add a `+1` naming each rescue dir             |
 | `sidecar-auto-sync`            | A required sidecar repository does not exist remotely (`repo_missing`), or one `{project}:{role}` clone has stayed skipped for at least six hours; one row per project or role, +1 only when the missing set or skip status changes, dismissed on recovery |
 | `mentors`                      | All mentors finished for a Patch entry (or none matched)                                                                                                                                                                                                   |
+| `commit-expectation`           | An [expected commit](../agents/commit-expectation.md) is missing with no explanation, or the agent reported `blocked` or `incomplete`                                                                                                                      |
+| `escalation_chop`              | [Escalation recovery](../agents/escalation-outcomes.md#how-outcomes-land) needs attention or a withheld decision could not be delivered as a gate                                                                                                          |
 | `epic_rearm`                   | A reboot killed an open epic's waiters (one row per re-arm, live owner left alone, or failed re-arm), or an epic waiter crashed in the current boot (one row per waiter); each names `sase bead work <epic> --yes-to-all`                                  |
-| `monitor`                      | A reboot lost a monitor without a frozen command outcome (one row per monitor); each names `sase monitor resume <id>`                                                                                                                                      |
+| `monitor`                      | A [monitor lost after a reboot](monitor-operations.md#after-a-reboot) has no recorded command outcome. One notice per monitor identifies the command.                                                                                                      |
 | `wait_checks`                  | A `%wait` dependency ended in a terminal state that can never satisfy its waiters (one row per failed blocker, with an ExpireWaiters action), or a live waiter is blocked on a stranded bead                                                               |
 | `gate`                         | A gate turn's follow-up handoff failed; the notes name the failed stage and the resume command                                                                                                                                                             |
 | `agent_hold`                   | A `%hold` or `sase agent hold` admission hold was armed or released                                                                                                                                                                                        |
@@ -43,7 +45,7 @@ The following events generate notifications:
 ### Task Triage Notification
 
 The five-minute `bead_task_triage` job creates one human-only `TaskTriage` gate for each
-ready task bead that has accumulated at least its
+unblocked ready task bead that has accumulated at least its
 [effective `+1` bar](../work-units/beads.md#per-type-triage-bar) of independent `+1`
 reports — its task type's own `triage.min_plus_ones`, or
 [`bead.task_triage.min_plus_ones`](../config/automation-behavior.md#bead) for an untyped
@@ -69,9 +71,10 @@ with no chip. The filing agent, when known, appears as a **Filed by** line in th
 Markdown preview above the task's description and notes; the notes section is present
 only when the bead has notes. The gate offers three branches:
 
-- **Launch** is the default. It submits an unattributed proc that runs
-  `sase bead work <task-id> --yes-to-all`; optional feedback is appended to the worker
-  prompt.
+- **Launch** is the default. It submits or reuses an unattributed proc running
+  `sase bead work <task-id> --yes-to-all`. Optional feedback goes to the worker. A
+  dependency added after the gate opened leaves the gate visible, but a new launch fails
+  with `task_launch_blocked` and names the blockers.
 - **Close** requires feedback and closes the bead with that reason and
   `resolution=canceled`.
 - **Snooze** collects one required `duration` line containing a wake time with an
@@ -144,15 +147,19 @@ sites.
 
 The gate offers four branches:
 
-- **Remove** is the primary path. It deletes the Off branch and makes the On branch
-  unconditional, requires the winning branch (`enabled` or `disabled`) for the worker
-  brief, and launches a worker to remove the registry entry and close the flag bead.
+- **Remove** is the default. The reviewer chooses the winning branch (`enabled` or
+  `disabled`). The worker removes the other branch and registry entry and closes the
+  flag bead.
 - **Extend** requires a new date/release threshold and a reason, then pushes both
   thresholds out and leaves the bead live.
-- **Keep** requires a rationale for making the behavior permanent. It was never a
-  feature flag; convert it to an ordinary config field and close the bead.
+- **Keep** requires a rationale and asks a worker to convert the behavior to an ordinary
+  configuration setting and close the bead.
 - **Close** abandons the removal. It requires a reason and closes the bead;
   registry/bead integrity checks catch any surviving orphaned flag.
+
+**Remove** and **Keep** record the decision in a note before requesting a worker. A due
+flag can reach review with active dependencies. They prevent a new worker from launching
+until they are resolved.
 
 ### Stale Task Cleanup Notification
 

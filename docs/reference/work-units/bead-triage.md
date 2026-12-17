@@ -42,30 +42,32 @@ open (draft) ──mark ready──▶ ready (triage) ──launch──▶ in_p
 
    `sase bead ready` lists only task beads whose stored status is `ready` and whose
    dependencies are all closed. A task may remain stored as `ready` while blocked; it
-   becomes visible to this command when the last blocker closes. The scheduled triage
-   scan currently behaves differently, as described next.
+   becomes visible to this command when the last blocker closes.
+   [Approved launch](bead-approved-launch.md) is a separate path for `open` tasks with a
+   grant on the current host.
 
 3. Triage it. The default AXE `checks` routine scans enabled non-home projects every
    five minutes and creates one priority `TaskTriage` gate for each task whose stored
-   status is `ready` and that has accumulated at least its
+   status is `ready`, has no active blockers, and has accumulated at least its
    [effective `+1` bar](beads.md#per-type-triage-bar) — its task type's own
    `triage.min_plus_ones` (`0` for `ci`, `feature`, and `memory`; `1` for `bug`; `3` for
    `flake`), or
    [`bead.task_triage.min_plus_ones`](../config/automation-behavior.md#bead) for an
-   untyped or unregistered type. A sub-threshold task is withheld from triage — it stays
-   stored as `ready` and stays visible to `sase bead ready` and this triage guide's
-   other commands, only the gate is withheld — and a `TaskTriage` gate already raised
-   for a task that later falls below the bar is canceled and its notification dismissed.
-   The scan uses the same active-blocker filter as `sase bead ready`: a ready task with
-   an open dependency does not receive a new `TaskTriage` gate. An already-pending gate
-   stays until **Launch** refuses it with the teaching message that names the blockers
-   and `sase bead dep rm`. The reviewed preview contains the task's title, description,
-   and notes. **Launch** accepts optional feedback and submits one global unattributed
-   proc that runs `sase bead work <task-id> --yes-to-all`; **Close** requires feedback
-   and closes the bead with `resolution=canceled` and that feedback as the reason. The
-   detached launch survives sase's TUI, CLI, Telegram, or mobile client exit and appears
-   in `sase proc list` and sase's TUI Procs tab. **Snooze** requires a wake time,
-   accepts an optional `+N` wake threshold and reason, and defers the task until either
+   untyped or unregistered type. An unblocked task below the threshold stays visible in
+   `sase bead ready`, but the next scan cancels any pending `TaskTriage` gate and
+   dismisses its notification.
+
+   If a blocker appears after the gate opens, the gate stays pending. **Launch** refuses
+   to submit a new worker and names the blockers. Closing the dependencies or removing
+   an incorrect edge with `sase bead dep rm` clears the block.
+
+   The preview shows the task title, description, and notes. **Launch** accepts optional
+   feedback and submits one global unattributed proc that runs
+   `sase bead work <task-id> --yes-to-all`; **Close** requires feedback and closes the
+   bead with `resolution=canceled` and that feedback as the reason. The detached launch
+   survives sase's TUI, CLI, Telegram, or mobile client exit and appears in
+   `sase proc list` and sase's TUI Procs tab. **Snooze** requires a wake time, accepts
+   an optional `+N` wake threshold and reason, and defers the task until either
    condition is met.
 
    Only one pending gate is kept per task. If the task leaves stored status `ready`, AXE
@@ -103,10 +105,10 @@ open (draft) ──mark ready──▶ ready (triage) ──launch──▶ in_p
    prior status and assignee. A partial dispatch failure terminates the partial launch
    but preserves the `in_progress` assignment for recovery. The worker receives the task
    ID, description, and notes through the `work_task_bead` macro and is instructed to
-   close the task with verification evidence. A successful `sase stitch create` commit
-   or PR from the task worker's primary-repo workspace can close the assigned bead only
-   when invoked with `-B close`; intermediate commits use `-B keep` — see
-   [Explicit Bead Action](../../contribute/commit-workflow-orchestrator.md#explicit-bead-action).
+   close the task with verification evidence. For tasks that require a
+   [return](bead-cli-records.md#sase-bead-return-id), the worker records it before
+   requesting closure. The [commit finalizer](../config/finalizers.md#assigned-beads)
+   can close the task on a successful primary repository commit or PR.
 
 5. Route the worker model. A task's explicit `model` wins. Otherwise a stored size
    selects the corresponding `@xsmall`, `@small`, `@medium`, `@large`, or `@xlarge`

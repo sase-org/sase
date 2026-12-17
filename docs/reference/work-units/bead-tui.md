@@ -23,16 +23,20 @@ than guessing which relative prefix applies.
 
 ### Task Bead Surfaces
 
-sase's TUI Artifacts → Plans pane renders standalone task beads in their own section
-with an orchid `◆` type marker and mint `◇ ready` state. The detail view labels the type
-as `task`. The `s` action only changes status; it cycles a task through
+The TUI's Artifacts → Beads pane lists standalone task beads in their own section with
+an orchid `◆` type marker and mint `◇ ready` state. The detail view labels the type as
+`task`. The `s` action only changes status; it cycles a task through
 `open → ready → in_progress → closed → open` (`claimed → ready`) but does not launch a
 worker when it reaches `in_progress`. The `e` action edits its title and description.
 The filing reason stays as filed. `n` creates a task and requires that reason in the
-modal. `w` launches an open or ready task immediately, and asks before launching an epic
-that has phase beads. A phase row says to launch the epic instead. Closed beads, blocked
-epics, and epics with no phases are refused with a toast. The same launch is also
-available from a `TaskTriage` notification or `sase bead work <task-id>`.
+modal. `w` submits an open or ready task without confirmation. An active dependency
+prevents a new launch and the error names the blocking beads. This check also applies to
+**Launch** in a `TaskTriage` notification and to `sase bead work <task-id>`.
+
+For an epic with phases, `w` asks for confirmation. Individual phases launch with their
+epic. Closed beads, blocked epics, and epics without phases produce a warning. On a row
+marked as stranded or blocked by stranded work, `w` opens the
+[resolve modal](../tui/artifacts-tab.md#resolving-stranded-work).
 
 Generated bead pages and the mobile bead bridge expose the same literal type and status.
 Default non-closed mobile listings include ready tasks. sase's TUI task detail exposes

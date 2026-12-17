@@ -5,7 +5,8 @@ description: Inspect, stop, hijack, and recover monitors in the SASE TUI.
 
 # Monitor operations
 
-This page names how to inspect, stop, hijack, and recover monitors in sase's TUI.
+This page lists the CLI and TUI controls for inspecting, stopping, and recovering
+monitors.
 
 ## Inspecting and stopping monitors
 
@@ -185,44 +186,51 @@ changing a known command exit. If settlement runs out of disk space or quota, th
 supervisor retries for up to 70 minutes, allowing housekeeping to reclaim space. A
 successful retry publishes the original command result.
 
-Reading monitors also performs dead-supervisor reconciliation. `sase monitor list`, the
-sase's TUI Agents tab refresh path, and the axe scheduler look for unsettled monitor
-turns whose supervisor identity is no longer alive. Shared outcome freeze lives in the
-Rust proc store: `begin_proc_settlement` persists the observed status, reason, exit
-code, and command-end time under the same lock that moves the proc into `settling`.
-Python keeps process control and settlement side effects and must consume that frozen
-observation. Same-boot dead supervisors whose command was never observed are reconciled
-to `failed` on the artifact path, or `lost` on the proc-backed path: SASE kills a
-leftover process group only when no frozen or sidecar evidence shows the command has
-already exited, finalizes the log, disposes the workspace claim, and launches or records
-the follow-up disposition. A same-boot supervisor that already froze a command result
-resumes that result and applies the original continuation policy once. Pre-reboot
-supervisors without a frozen observation reconcile to `lost`; their command effects are
-unknown, so the follow-up is recorded as not launched. Every such reboot-lost monitor
-posts one `monitor` notice naming `sase monitor resume <id>` as its recovery, deduped on
-the monitor id so a re-read never posts twice. A frozen observation survives reboot
-without changing its facts. The follow-up error for an unknown outcome does not claim a
-reboot unless the persisted termination reason is `reboot`.
+### Supervisor loss
 
-A pure `sleep <duration>` monitor — the `/sase_monitor` wait idiom with argv exactly
-`sleep <duration>` and nothing broader — keeps its promise across a reboot. Before its
-original deadline (command start plus duration) reconciliation waits rather than
-settling. Once that deadline has passed the monitor settles as `completed` with
-termination reason `reboot` and a re-armed marker, and its follow-up launches exactly
-once through the normal settlement path. Every other lost monitor keeps today's `lost`
-and `not-launchable` semantics.
+`sase monitor list`, the TUI Agents tab, and the scheduler check for unfinished monitors
+whose supervisors have exited. If the host has stayed up since the command started,
+recovery depends on what the supervisor recorded.
 
-A running monitor whose supervisor never recorded a process id also reconciles to `lost`
-once it is 60 seconds old or predates the last reboot. SASE signals nothing and leaves
-its workspace claim alone, except for the reboot-lost notice above.
+- **Known result.** When a [proc](../glossary.md#proc) enters `settling`, SASE saves the
+  command status, reason, exit code, and end time together. Recovery keeps that result
+  and applies the original follow-up policy once.
+- **Unknown result.** A monitor tracked by a proc becomes `lost`. A monitor tracked only
+  through its own files becomes `failed`. SASE stops a leftover process group only if
+  there is no evidence the command exited. It finishes the log, handles the workspace
+  claim, and records what happened to the follow-up.
+- **Missing supervisor process ID.** Once the monitor is 60 seconds old, it becomes
+  `lost`. SASE leaves the process and workspace claim alone. A reboot makes this check
+  immediate.
+
+### After a reboot
+
+| Evidence at restart                                                    | Result                                                                                                        |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| SASE saved the command outcome before the reboot                       | The recorded outcome stands. Follow-up delivery depends on [how far settlement got](#interrupted-settlement). |
+| The command was exactly `sleep <duration>` and its deadline has passed | SASE can recover the wait as `completed` with reason `reboot` and run the requested follow-up once.           |
+| The command has an unknown outcome and the wait cannot be recovered    | The monitor becomes `lost`. SASE sends one `monitor` notification and skips the follow-up.                    |
+
+A recoverable sleep uses a single number of seconds or one duration with an `s`, `m`,
+`h`, or `d` suffix. For example, `sleep 90` and `sleep 1.5m` qualify. `sleep 1m 30s` and
+`sh -c 'sleep 90'` do not. Time spent offline counts toward the original deadline.
+Before that deadline, recovery from the monitor's own records waits. If the proc that
+ran the command settles first after a reboot, it can mark the monitor `lost` while time
+remains.
+
+A `lost` monitor is inspection-only. `sase monitor show <id>` displays the record. The
+command may have changed files before the reboot. SASE cannot establish its outcome, and
+`sase monitor resume` refuses the lost result.
+
+### Interrupted settlement
 
 A supervisor can also die after the command's result is recorded but before settlement
 finishes. The next read finishes that settlement once and keeps the recorded state, exit
-code, and timeout:
+code, and timeout.
 
 - If a follow-up was launched, it is recorded as `launched` and never spawned again.
-- If nothing was dispatched, the follow-up launches as usual. After a reboot it does
-  not: it is recorded as `not-launchable`, and so is a pending host completion.
+- If nothing was dispatched, the follow-up launches as usual on the same boot. After a
+  reboot, SASE marks an unsent follow-up or pending host completion `not-launchable`.
 - If a follow-up was dispatched but nothing shows it started, SASE waits until 60
   seconds after the dispatch, then fences the delivery as `needs_attention` and records
   `not-launchable`. A receiver that turns up later exits before calling its provider.

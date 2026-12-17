@@ -31,9 +31,8 @@ timestamp into [close history](bead-triage.md#close-history) instead of discardi
 so a closed parent never sits above reopened work but the reason it was closed is not
 lost either. `claimed` is machine-managed by the agent runner (see
 [Bead Claim Lifecycle](#bead-claim-lifecycle)); do not set it by hand. `snoozed` cannot
-be set through `update --status` either — snoozing requires a wake time, so
-`sase bead update -s snoozed` is refused with a pointer to `sase bead snooze`, the same
-way `update --status=closed` points at `sase bead close`. See
+be set through `update --status` either. Snoozing requires a wake time, so
+`sase bead update -s snoozed` points to `sase bead snooze`. See
 [Snoozing a Task Bead](bead-triage.md#snoozing-a-task-bead) for the full workflow.
 
 When an agent invokes `sase bead open`, the target must be closed; any other status
@@ -42,12 +41,15 @@ an already-open bead gets an `Already open` result without a new commit. A succe
 reopen records the acting opener in the reopen events for the bead and any reopened
 ancestors.
 
-Every new close records a typed `resolution`: `done`, `canceled`, or `superseded`.
-Normal closes default to `done`; `close_reason` remains optional free text for the human
-explanation. Closing an already-closed bead is a verified no-op: the command succeeds
-when any supplied reason or resolution agrees with the recorded close, and fails without
-writing when the request conflicts. Historical closed beads are not backfilled, so their
-resolution remains unset and human-readable detail views show `(unrecorded)`.
+Every new close records a typed `resolution`: `done`, `canceled`, or `superseded`. The
+default is `done`. A task created with
+[return enforcement](beads.md#per-type-triage-bar) needs a
+[worker return](bead-cli-records.md#sase-bead-return-id) before it can close as `done`.
+A note or `close_reason` alone cannot satisfy this requirement. Closing an
+already-closed bead is a verified no-op: the command succeeds when any supplied reason
+or resolution agrees with the recorded close, and fails without writing when the request
+conflicts. Historical closed beads are not backfilled, so their resolution remains unset
+and human-readable detail views show `(unrecorded)`.
 
 ## Flag Bead Lifecycle
 
@@ -233,8 +235,22 @@ Stranded causes, first match wins: `followup_failed`, `failed`, `stopped`, `lost
 `child_landed`, `close_failed`, `kept`, `unclosed`. Completion-failure recovery uses
 `failed`.
 
-Remedies: fork the last turn with `%id(bead=<id>) #fork:<turn>`, or close the bead with
-`sase bead close <id> --note "…"`. `sase doctor` reports stranded beads on the
+By default the
+[scheduler](../automation/scheduler-default-routines.md#waits-10-second-interval) can
+recover a bead left `kept` or `unclosed` by an agent below the
+[strand floor](../config/agents.md#escalation-floors-strand). The final agent turn
+determines eligibility. For example, a coder's model counts even if the planner shows
+the same finish time.
+
+Automatic recovery skips work stranded before the project's cutoff, work with no record
+of the last turn, and work already in recovery. By default it also respects a model
+pinned in the original typed prompt. A recovery agent forks the last turn and takes over
+the bead. If it strands again, the [incident](../agents/escalation-outcomes.md) returns
+to you for review.
+
+The [resolve modal](../tui/artifacts-tab.md#resolving-stranded-work) offers a fork,
+manual escalation, or closure. The equivalent fork prompt starts with
+`%id(bead=<id>) #fork:<turn>`. `sase doctor` reports stranded beads on the
 `project.beads` check. In the TUI, `status:stranded` in the Beads pane lists the
 stranded backlog as a worklist.
 

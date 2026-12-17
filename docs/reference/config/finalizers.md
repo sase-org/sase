@@ -62,6 +62,10 @@ those finalizers settle. If a required submission is missing or stale, the host 
 one bounded recovery turn that explicitly requests `/sase_final`. The host executes and
 verifies finalizers after the model returns.
 
+When the context says no submission is required, a valid manifest with an empty
+`payloads` list counts as an omitted submission. It clears a stale prior submission and
+leaves any staged verification monitor in charge of the prepared completion.
+
 Host finalizer and commit-publication failures do not trigger provider retries, model
 fallback, or provider disabling, even when their error text mentions rate limits or
 server errors. Host completion handles these failures. A saved commit checkpoint lets
@@ -94,15 +98,36 @@ declaration obligations; each repository must receive exactly one `commit` decis
 a Conventional Commit message, and `commit` is the only legal repository action. Typed
 deferrals can name explicit paths that must not be committed, using the adjudicated
 reasons `protected_paths`, `foreign_work`, `unsafe_content`, or
-`belongs_to_another_turn`. When the run has an assigned bead (`SASE_BEAD_ID`), the
-primary repository's commit decision also carries a `keep` or `close` bead action, which
-is forwarded to `sase stitch create -B`; see
-[Explicit Bead Action](../../contribute/commit-workflow-orchestrator.md#explicit-bead-action).
+`belongs_to_another_turn`.
+
 Commit decisions dispatch through `sase stitch create` sequentially, preserve protected
 pre-existing dirt, write stitch evidence, stop on the first conflict for repair/resume,
 and fail completion when a rejected deferral or unrepaired dirty state remains. Later
 mutating finalizers can reactivate commit until the controller reaches its bounded fixed
 point.
+
+### Assigned beads
+
+When a run has an assigned bead (`SASE_BEAD_ID`), every repository decision needs a
+`bead_action`. The host passes it to `sase stitch create -B`.
+
+- `keep` leaves the bead unchanged. Intermediate commits and all non-primary
+  repositories use this action.
+- `close` is available only to the primary repository. An in-progress bead closes after
+  a successful commit or PR. An already closed bead needs no further close.
+
+For `close`, both `sase final submit` and `sase final prepare` check the live bead. If
+it [requires a return](../work-units/beads.md#per-type-triage-bar), the worker must
+[record the return](../work-units/bead-cli-records.md#sase-bead-return-id) before
+submitting or preparing the decision. Missing required returns and unreadable bead
+records block closure. The host checks again when executing or resuming the stitch. A
+manifest cannot supply `return_required` or `return_present`.
+
+See
+[Explicit bead action](../../contribute/commit-workflow-orchestrator.md#explicit-bead-action)
+for checkpoint and retry behavior.
+
+### Finalizer records
 
 When `$SASE_ARTIFACTS_DIR` is set, new runs write generic finalizer artifacts:
 `finalizer_baseline.json`, `final_context.json`, `final_submission.json`,

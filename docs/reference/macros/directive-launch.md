@@ -378,14 +378,13 @@ for safely mixing old admission binaries with new weighted scheduling.
 
 Absolute time waits cannot be combined with duration waits or with each other.
 
-Timed waits use `#t:<value>` or `%wait(time=<value>)`. Every positional `%wait` value is an agent or workflow name,
-including time-shaped values such as `%wait:4h` and `%wait:1430`. Timed waits must use
-`%wait(time=<value>)` or `#t:<value>`.
+Timed waits use `#t:<value>` or `%wait(time=<value>)`. Positional values such as
+`%wait:4h` and `%wait:1430` name agents or workflows.
 
-Multi-value directives (`%wait`, `%model`, `%alt`) accept comma-separated arguments to
-collapse what would otherwise be several lines: `%wait:agent_a,agent_b` is equivalent to
-two separate `%wait:` directives. Backtick-quoted values (e.g. `` %wait:`a,b` ``) are
-treated as a single literal and not split on commas.
+`%wait:agent_a,agent_b` waits for both targets. Backticks keep a comma inside one
+literal, as in `` %wait:`a,b` ``. Each `%model` selects one launch model.
+[Multi-model fan-out](directive-composition.md#multi-model-fan-out) uses separate
+branches, as in `%{%m:opus | %m:sonnet}`.
 
 The `%hide` directive is a boolean flag — it takes no arguments and is simply present or
 absent. The `%auto` directive covers both plan tiers when bare and accepts `:plan`,

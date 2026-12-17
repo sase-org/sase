@@ -251,6 +251,18 @@ counterpart ref, reason, origin, actor, timestamp, and uses. The existing `issue
 outbound storage projection remains unchanged by default. `--no-links` omits both human
 link sections, the top-level `artifact_links` array, and `issue.links`.
 
+When a worker has [recorded a return](bead-cli-records.md#sase-bead-return-id), the full
+view shows a **RETURN** section with the outcome, summary, verification instructions,
+evidence or a reason for its absence, author, timestamp, and run when available. In
+JSON, `bead_return_facts_schema_version: 1` identifies a detail response that supports
+these fields.
+
+| Field                                                 | Meaning when present                                                                                                                   |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `issue.close_requires_return`                         | `true` if a return is required to close as `done`. Otherwise omitted.                                                                  |
+| `issue.return`                                        | The latest record, including `outcome`, `summary`, `verify`, `recorded_by`, `recorded_at`, and optional `run`. Omitted until recorded. |
+| `issue.return.evidence` or `issue.return.no_evidence` | An array of references or a reason for providing none. Exactly one appears.                                                            |
+
 `issue.notes` is a breaking change from earlier releases: it is the list of structured
 note records (`id`, `timestamp`, `author`, `text`, `edited_at`, `edited_by`), not a
 single string. `issue.notes_text` is new and carries the flattened

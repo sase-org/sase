@@ -1,14 +1,12 @@
 ---
 title: Commit expectation outcomes
-description:
-  Look up where a commit-expected agent's settled outcome appears and how loud it is.
+description: How to read commit outcomes, notifications, and missing commit reasons.
 ---
 
 # Commit expectation outcomes
 
-This reference lists the outcomes a commit-expected agent can settle with and the
-surfaces that show them. Coders of approved tales, epic phase workers, and task-bead
-workers are expected to land a commit or say why not.
+SASE tracks whether the coder for an approved tale, an epic phase worker, or a task
+worker landed a commit or explained why the work ended without one.
 
 ## Outcomes
 
@@ -39,6 +37,11 @@ An agent explains a clean finish through the `NO_COMMIT_REASON`
 
 ## Surfaces
 
+- **Agents tab.** The row shows `⊘ no commit: <reason>` in amber for loud outcomes and
+  dim amber for other explanations or optional work. The detail header shows the full
+  reason and any warnings. `unavailable` appears only in the header. A session displays
+  its most recent outcome until a newer turn starts. Clan containers have no commit
+  badge.
 - **⊛ FINAL receipt.** Loud and dim outcomes add one line under the finalizer lines: an
   amber `⚠` for loud outcomes, a dim `○` otherwise. Quiet outcomes add nothing.
 - **Notification.** A loud outcome sends one notification from the `commit-expectation`

@@ -5,7 +5,7 @@ description: How SASE beads can mirror issues from an external tracker.
 
 # Bead mirroring
 
-This page describes how SASE mirrors bead issues to and from external trackers.
+SASE mirrors issues from an external tracker into local task beads.
 
 ## External Issue Mirroring
 
@@ -37,6 +37,17 @@ title drift. The
 surface (empty by default) excludes tracker issues from mirroring by author, label,
 title, or state; filters gate creation only, so clearing one re-examines the issues it
 dropped without deleting a bead that already exists.
+
+## External references
+
+SASE matches a mirrored issue by project and issue ID. For example, `42` and `#42` use
+the bead's project. `tools#42` and `bug:tools#42` name the project explicitly. GitHub
+issue and pull request URLs supply their own repository.
+
+Only HTTP and HTTPS URLs can identify a tracker issue. A locator such as `bob:42`
+belongs to another integration. Linking an issue in the TUI adds the canonical `bug:`
+reference to `refs` and fills `external_ref` only if it is blank. An existing locator
+stays intact, so the new link alone gives the mirror no control over the bead's status.
 
 ## Related
 

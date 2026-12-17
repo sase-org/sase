@@ -1,99 +1,111 @@
 ---
 title: Approved launch
-description: How granted task beads are admitted under core caps on the TaskTriage tick.
+description: Launch grants, admission limits, holds, and uncertain submissions.
 ---
 
 # Approved launch
 
-Approved launch admits granted task beads without a per-launch gate, under caps Bryan
-controls. A bridge (or a human) records a grant; the `bead_task_triage` tick admits it
-by submitting the normal task launch. The host-local journal is the only launch
-authority: grants are not a bead field, so a forged bead field launches nothing.
-
-Admission runs only while the `approved_launch` beta flag is on. With the flag off,
-granted beads are never admitted and grants stay recorded.
+Approved launch lets the scheduler start an `open` task from a recorded grant without
+asking for a separate [triage decision](bead-triage.md#standalone-task-workflow).
 
 ## The domain
 
-- **Grant.** A per-bead record with provenance: `by` (the trusted bridge identity, for
-  example `bridge:bob_sase`, or a human login), `via` (the source tag, for example
-  `bob-tag`), `request_id`, `generation`, and `granted_at`. An exact retry returns the
-  prior row; a second grant for the same `(project, request_id)` with a different bead
-  or generation is refused as a collision.
-- **Source report.** Each bridge reports
-  `{via, intake: on|off|tripped, unreviewed, observed_at}` every tick. A missing or
-  stale report holds that source's grants; unknown never admits.
-- **Reservation.** Admitting reserves `(project, request_id)` in the journal
-  idempotently, submits through `submit_task_launch_task`, then records the proc id and
-  acknowledgement. A submission whose acknowledgement is unknown stays reserved and is
-  never resubmitted. A later pass marks it launched once proven (a live agent names the
-  bead, the bead is in progress, or a `done.json` exists). A human can resolve it with
-  `sase bead approved-launch resolve`.
+- **Grant.** A human or a bridge (an integration that submits work to SASE) authorizes a
+  single task. The grant records who approved it (`by`), the source (`via`), a request
+  ID, a generation, and the grant time. Repeating the same request returns the original
+  grant. Reusing a request ID in the same project for a different bead or generation
+  fails.
+- **Source report.** The bridge reports whether it accepts work and how many returns
+  await review. Even a manual grant needs a current report for its source.
+- **Reservation.** Before submitting work, the scheduler reserves the project and
+  request ID. An acknowledgement records the background process ID. If submission is
+  uncertain, the scheduler keeps the reservation to prevent a duplicate launch.
 
-The journal lives at `approved_launch.sqlite` under the SASE state root, outside every
-git store. Only athena's bridge grants, and the journal is host-local, so admission
-elsewhere finds no grants and does nothing.
+These records live in `approved_launch.sqlite` under the local SASE state directory.
+Other hosts receive no grants through bead synchronization. Editing a bead cannot
+authorize a launch.
 
 ## Admission predicates
 
-The tick evaluates granted beads in grant order. The first failing predicate wins:
+The
+[checks routine](../automation/scheduler-default-routines.md#checks-5-minute-interval)
+evaluates grants in order. A **hold** leaves the grant pending. A **deferral** leaves it
+for another pass. **Retirement** ends consideration of that grant.
 
-| #   | Predicate                                                                    | Hold reason (≤ 6 words)                        |
-| --- | ---------------------------------------------------------------------------- | ---------------------------------------------- |
-| 1   | admission not paused                                                         | `paused`                                       |
-| 2   | bead still `open` (closed or in progress retires the grant)                  | (retired, no hold)                             |
-| 3   | no active blocker                                                            | `waiting on <bead>`                            |
-| 4   | source report present and younger than `report_max_age` (default 10 m)       | `source unknown`                               |
-| 5   | source `intake == on`                                                        | `source paused` / `tripped`                    |
-| 6   | source `unreviewed < unreviewed_hold` (default 8)                            | `review backlog`                               |
-| 7   | today's admitted count `< daily_cap` (default 12, New York day)              | `daily cap`                                    |
-| 8   | this pass's admitted count `< tick_cap` (default 5)                          | (deferred, no hold)                            |
-| 9   | no reservation for `(project, request_id)` yet; no live agent named the bead | `launch unproven` if a reservation lacks proof |
+| Condition                                             | Result                                        |
+| ----------------------------------------------------- | --------------------------------------------- |
+| Admission is paused                                   | Hold with `admission paused`                  |
+| The bead cannot be found                              | Hold with `bead unavailable`                  |
+| The bead has left `open`, including a move to `ready` | Retire                                        |
+| A dependency is active                                | Hold with `waiting on <bead>`                 |
+| The report is missing or older than `report_max_age`  | Hold with `source unknown`                    |
+| The source reports `off` or `tripped`                 | Hold with `source paused` or `source tripped` |
+| Unreviewed returns reach `unreviewed_hold`            | Hold with `review backlog`                    |
+| The daily limit is reached                            | Hold with `daily cap reached`                 |
+| The limit for this pass is reached                    | Defer with `tick cap reached`                 |
+| A launch is proven or its reservation was released    | Retire                                        |
+| A reservation exists without proof of launch          | Hold with `launch unproven`                   |
+| All checks pass                                       | Reserve and submit the task                   |
 
 ## Latency
 
-Admission runs on the TaskTriage tick (every 5 minutes), so a granted request launches
-within about 5 minutes of its grant.
+`bead_task_triage` checks grants every five minutes by default. The interval controls
+when the scheduler considers a grant. Holds, limits, and runner availability can delay
+the start of work.
 
 ## Kill switches
 
-Three independent switches stop launches without deleting grants:
-
-- the `approved_launch` flag off (grants stay recorded),
-- `sase bead approved-launch pause` (grants hold with `paused`),
-- the bridge's source report with `intake` off or tripped, or no fresh report at all
-  (grants hold with `source unknown`).
-
-A hold past the bridge's own horizon hands the bead back to ordinary triage; see the
-bridge runbook.
+The [`approved_launch` flag](../config/integrations.md#feature_flags-approved_launch) is
+off by default. Turning it off stops admission and preserves recorded grants.
+`sase bead approved-launch pause` suspends admission across sources until `resume`. An
+inactive or missing source report affects only grants from that source.
 
 ## Configuration
 
-`bead.approved_launch` in the machine config:
-
-| Key               | Default | Meaning                                                           |
-| ----------------- | ------- | ----------------------------------------------------------------- |
-| `daily_cap`       | `12`    | Task beads admitted per New York day                              |
-| `tick_cap`        | `5`     | Task beads admitted per TaskTriage pass                           |
-| `unreviewed_hold` | `8`     | Unreviewed returns a source may carry before its grants hold      |
-| `report_max_age`  | `10m`   | How long a source report stays fresh (`600`, `600s`, `10m`, `1h`) |
+The [`bead.approved_launch` settings](../config/automation.md#bead-approved_launch) set
+the daily limit (measured from midnight in New York), limit per pass, review backlog
+threshold, and maximum age of source reports.
 
 ## CLI
 
-`sase bead approved-launch {status,dry-run,grant,revoke,pause,resume,resolve}`. Every
-subcommand supports `--json`. `status` and `dry-run` only read; `dry-run` prints the
-decision per granted bead and never submits. `grant`, `revoke`, `pause`, `resume`, and
-`resolve` are human verbs and refuse inside an agent run.
+[`sase bead approved-launch`](../cli/bead.md#sase-bead-approved-launch) supports
+`--json` on every subcommand.
+
+| Subcommand         | Effect                                                                                                                |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| `status`           | Shows pause state, grants, source reports, reservations, and counts. JSON lists each day and count in `daily_counts`. |
+| `dry-run`          | Previews decisions and reasons without submitting work.                                                               |
+| `grant` / `revoke` | Records permission for a task or withdraws an unused grant by request ID.                                             |
+| `pause` / `resume` | Suspends or restores admission on this host.                                                                          |
+| `resolve`          | Settles a single uncertain reservation by bead ID.                                                                    |
+
+A grant uses the specified project, then the project identified by the bead ID, then the
+current project. Revocation requires a project when the request ID matches grants in
+multiple projects.
+
+When a launch is uncertain, a later scan can find evidence from a live agent working the
+bead, an in-progress or closed bead, or a completion marker. For a manual decision,
+`resolve <bead-id> --launched` confirms a proven launch. Without `--launched`, `resolve`
+releases the reservation. A full ID or suffix must match exactly one `reserved` or
+`submitted` entry.
+
+Only `status` and `dry-run` are available inside an agent run. An attempt to change
+launch authority from an agent exits 2.
 
 ## Plugin API
 
-`sase.bead.approved_launch` is the stable bridge-facing API:
+The `sase.bead.approved_launch` module exposes the same journal to integrations.
 
 - `grant(project, bead_id, *, request_id, generation, via, by)` and
-  `revoke(project, request_id)` — the two setters (an axe job, not an agent).
-- `report_source(via, *, intake, unreviewed)` — the per-tick source report.
-- `reservation(project, request_id)`, `status()`, `dry_run(...)` — reads.
-- `pause(reason)`, `resume()`, `resolve(bead_id, launched=...)` — humans.
+  `revoke(project, request_id)` manage grants.
+- `report_source(via, *, intake, unreviewed)` updates the source's report.
+- `reservation(project, request_id)`, `status()`, and `dry_run(...)` read state.
+- `pause(reason)`, `resume()`, and `resolve(bead_id, launched=...)` control admission.
 
-Every writer refuses inside an agent run and fails closed when caller identity cannot be
-read.
+These write operations refuse callers inside an agent run or with unreadable agent
+identity.
+
+## Related
+
+- [Starting bead work](bead-work.md)
+- [Bead lifecycles](bead-lifecycles.md)

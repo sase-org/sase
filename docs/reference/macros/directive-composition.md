@@ -358,10 +358,10 @@ model — put one model directive in each `%{...}` branch:
 Review this code for edge cases.
 ```
 
-This launches two agents with identical prompts, each using a different model. Each
-agent appears as a separate entry in the Agents tab. Each branch accepts one model.
-Comma-separated model arguments and repeated top-level `%model` directives are rejected.
-Colon syntax (`%m:opus`) and single-model parentheses (`%m(opus)`) launch a single agent.
+This launches two agents with identical prompts and separate entries in the Agents
+tab. Each branch accepts one launch model. `%m:opus` and `%m(opus)` select the same
+model. A comma in `%m:opus,sonnet` stays in a single model name. Multiple positional
+arguments in `%m(opus,sonnet)` and repeated top-level model selections are rejected.
 
 When a prompt fans out to multiple models, the spawned agents share a single base name
 and carry a runtime suffix so they can be told apart at a glance. Given

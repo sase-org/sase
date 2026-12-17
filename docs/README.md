@@ -52,8 +52,8 @@
 - [Agent-initiated launches](reference/agents/agent-launches.md) — Look up how an agent starts another session or workflow.
 - [Agent sessions](reference/agents/agent-sessions.md) — Look up sequential agent sessions and their shared history.
 - [Agent tribes](reference/agents/agent-tribes.md) — Look up how agents are grouped into persistent tribes.
-- [Commit expectation outcomes](reference/agents/commit-expectation.md) — Look up where a commit-expected agent's settled outcome appears and how loud it is.
-- [Escalation outcomes](reference/agents/escalation-outcomes.md) — Read per-trigger escalation outcomes from the durable incident ledger.
+- [Commit expectation outcomes](reference/agents/commit-expectation.md) — How to read commit outcomes, notifications, and missing commit reasons.
+- [Escalation outcomes](reference/agents/escalation-outcomes.md) — Escalation triggers, incident reports, and recovery after a failure.
 - [Agent hood synchronization](reference/agents/hood-sync.md) — Look up shared hood privacy, layouts, publication, browsing, and recovery.
 - [Host completion](reference/agents/host-completion.md) — Read the host-owned completion verdict for a named agent session.
 - [Agents and workspaces](reference/agents/index.md) — Look up agent sessions, initialization, synchronization, and workspace behavior.
@@ -289,7 +289,7 @@
 - [Commit workflows](reference/vcs/commit-workflows.md) — Look up commit, proposal, and pull request workflow behavior.
 - [Version control](reference/vcs/index.md) — Look up SASE's version control providers, workflows, and repository behavior.
 - [VCS providers](reference/vcs/providers.md) — Look up provider selection, repository operations, and troubleshooting.
-- [Approved launch](reference/work-units/bead-approved-launch.md) — How granted task beads are admitted under core caps on the TaskTriage tick.
+- [Approved launch](reference/work-units/bead-approved-launch.md) — Launch grants, admission limits, holds, and uncertain submissions.
 - [Bead artifacts](reference/work-units/bead-artifacts.md) — How beads refer to plans, research, and other artifacts.
 - [Bead attachments](reference/work-units/bead-attachments.md) — Attachment storage, visibility, and troubleshooting for bead records.
 - [Reading beads](reference/work-units/bead-cli-inspection.md) — Commands for adding notes and reading detailed bead records.

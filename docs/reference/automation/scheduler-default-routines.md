@@ -41,7 +41,7 @@ PID does not touch any project, claim, or artifact file.
 
 ## waits (10-second interval) {#waits-10-second-interval}
 
-Bead-claim reconciliation, epic-launch flushing, and epic recovery:
+This routine reconciles bead claims and recovers interrupted work.
 
 | Job                  | Description                                                   |
 | -------------------- | ------------------------------------------------------------- |
@@ -49,6 +49,7 @@ Bead-claim reconciliation, epic-launch flushing, and epic recovery:
 | `epic_launch_flush`  | Flush planner completions orphaned by unsettled epic launches |
 | `epic_liveness`      | Recover eligible stranded epic plans through durable procs    |
 | `epic_rearm`         | Relaunch epic waiters a reboot killed, once per epic per boot |
+| `escalation_chop`    | Reconcile escalations and recover eligible stranded beads     |
 | `agent_auto_restart` | Sweep update-skew recoveries; submit the healer as a proc     |
 
 `epic_liveness` runs once a minute with a 30-second work budget. It records a
@@ -61,6 +62,14 @@ from persisted project and candidate cursors after a restart. The proc uses the 
 bead-work path with a close-token guard, so reopened descendants cannot turn recovery
 into a phase launch. The read-only `sase bead zombies` report names plan tiers that
 automatic recovery does not support.
+
+Every minute, `escalation_chop` checks
+[escalation outcomes](../agents/escalation-outcomes.md) and retries delivery of withheld
+questions and plans. Automatic
+[stranded bead recovery](../work-units/bead-lifecycles.md#stranded-beads) is enabled by
+default. The job records a cutoff for each project before considering new cases, rotates
+through projects and beads, and attempts at most one recovery submission per pass.
+Disabling automatic recovery leaves incident reconciliation active.
 
 ### Reboot re-arm {#epic-rearm}
 
@@ -380,7 +389,7 @@ Lower-frequency status checks:
 | Job                       | Description                                                  |
 | ------------------------- | ------------------------------------------------------------ |
 | `agent_state_refresh`     | Refresh already-published runs from verified local state     |
-| `bead_task_triage`        | Reconcile the one pending gate each task bead owns           |
+| `bead_task_triage`        | Reconcile task gates and process approved launches           |
 | `plugins_required`        | Raise one `PluginsRequired` gate per project missing plugins |
 | `pr_submitted_checks`     | Start PR submission status checks                            |
 | `stale_running_cleanup`   | Backstop dead-process claim and proc-row cleanup             |
@@ -394,23 +403,21 @@ a snoozed one gets a `BeadSnooze` gate, and a task bead of type `flag` whose sta
 `FlagTriage` gate. All three kinds are reconciled in the same pass, under one lock and
 one lane state, so no second job can race this one into giving a bead two gates. The
 bead-to-request mapping — including which kind each bead currently holds — lives in the
-checks routine's state directory. This scan does not call the dependency-aware
-`sase bead ready` query, so a stored-ready task with an active blocker still receives a
-gate. A flag task bead's due-ness is derived through the one shared `flag_removal_due`
-predicate, never recomputed here.
+checks routine's state directory.
 
-A ready task bead additionally needs at least its
-[effective `+1` bar](../work-units/beads.md#per-type-triage-bar) of independent `+1`
-reports before it earns a `TaskTriage` gate: its own task type's `triage.min_plus_ones`
-(`0` for `ci`, `feature`, and `memory`; `1` for `bug`; `3` for `flake`), or
-[`bead.task_triage.min_plus_ones`](../config/automation-behavior.md#bead) when the bead
-is untyped or its type is not registered on this machine. A sub-threshold bead is
-withheld from triage without any change to its stored status — it stays `ready` and
-stays visible to `sase bead list`, `sase bead ready`, sase's TUI Beads panel, and its
-bead page — and a `TaskTriage` gate already raised for a bead that later falls below the
-bar is canceled (reason `task_bead_below_plus_one_threshold`) and its notification
-dismissed on the job's next tick. Snoozed beads and `flag` task beads are never subject
-to this bar.
+An active dependency blocks a new `TaskTriage` gate. A pending gate stays visible if a
+blocker appears later. Snoozed tasks and due flag tasks remain eligible for their gates.
+Both task and flag launches check dependencies before submitting new work.
+
+An unblocked `ready` task also needs its
+[required number of independent `+1` reports](../work-units/beads.md#per-type-triage-bar).
+Below that threshold it stays on `sase bead ready`, but the next pass cancels any
+`TaskTriage` gate (`task_bead_below_plus_one_threshold`) and dismisses the notification.
+This threshold applies only to `TaskTriage`.
+
+With [approved launch](../work-units/bead-approved-launch.md) enabled, the job also
+checks grants for `open` tasks after reconciling gates. Its counters distinguish
+`admitted`, `admission_held`, `admission_deferred`, and `admission_retired`.
 
 A still-pending gate is skipped on later ticks, preventing repeated notifications. If a
 bead leaves its gateable status or type through a launch, close, extension, or manual

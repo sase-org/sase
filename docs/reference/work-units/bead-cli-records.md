@@ -330,20 +330,28 @@ stream conflicts are relocated.
 
 ## `sase bead return <id>`
 
-Record what the worker did on an open or in-progress bead. Recording never changes
-status. A later return on the same open bead replaces the stored record. Once the bead
-closes, the return is immutable. Return text and evidence have the same audience as the
-bead.
+A return records what the worker did and how to verify it. Its outcome (`done`,
+`partial`, or `declined`) is separate from the bead's status. Even a `done` return
+leaves the bead open for review or closure. A new return replaces the previous one until
+the bead closes. The text and evidence have the same audience as the bead.
+
+A return includes a summary, verification instructions, and either evidence references
+or an explanation of why none are available. These examples show alternative records for
+the same bead, with `BEAD_ID` set to its ID.
 
 ```bash
-sase bead return sase-ab.1 -o done -s 'Landed the CLI round trip' \
-  -v 'just check and sase bead show sase-ab.1' -e abcdef1
-sase bead return sase-ab.1 -o partial -s 'Blocked on the pin' \
-  -v 'Re-run after the pin moves' -n 'No store mutation to cite yet'
+sase bead return "$BEAD_ID" -o done -s 'Fixed the CSV header' \
+  -v 'Export an empty report and check the column names' -e abcdef1
+sase bead return "$BEAD_ID" -o partial -s 'Export still fails on empty reports' \
+  -v 'Export a report with no rows' -n 'Reproduced locally without a patch'
 ```
 
-See the generated [`sase bead` CLI reference](../cli/bead.md#sase-bead-return) for this
-command's options.
+The [full and JSON views](bead-cli-inspection.md#sase-bead-show-id-id2) show the stored
+return. On a task that [requires a return](beads.md#per-type-triage-bar), a close note
+alone is insufficient. The same rule applies to
+[closure through a commit](../config/finalizers.md#assigned-beads).
+
+See [`sase bead return`](../cli/bead.md#sase-bead-return) for field limits.
 
 ## `sase bead rm <id> [<id2> ...]`
 
