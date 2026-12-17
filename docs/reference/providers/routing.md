@@ -37,15 +37,17 @@ and independent **per-setting** for the three scalar launch-model settings (name
 `setting:big_epic_lander_model` keys in the override store). An override takes effect
 wherever that alias or setting is resolved. For example, an override on `@medium`
 affects only that size alias, and an override on the `epic lander` setting affects only
-below-threshold epic land agents. An active override on `@xlarge` suspends its fallback
-selection for a single concrete target, just as overrides on `@xsmall`, `@small`,
-`@medium`, and `@large` suspend their independent load-balanced rotations for the
-override's duration. The three launch-model settings do not reference a shared alias, so
-an override on the `default model` setting (`llm_provider.default_model`) does not move
-phase/task/tale routing — which resolves through the size aliases directly — or
-epic-land routing — which resolves through `epic_lander_model`/`big_epic_lander_model`;
-override the size alias, or the specific launch-model setting, to move one of those
-lanes. Machine-wide temporary overrides do not change:
+below-threshold epic land agents. An active override on any size alias suspends the
+whole selector for a single concrete target for the override's duration: `@xlarge`
+rotates across equally eligible Opus and Neon, with Astra as last resort when neither
+primary can serve (see the generated
+[shipped size-alias defaults](models.md#implicit-role-aliases)). The three launch-model
+settings do not reference a shared alias, so an override on the `default model` setting
+(`llm_provider.default_model`) does not move phase/task/tale routing — which resolves
+through the size aliases directly — or epic-land routing — which resolves through
+`epic_lander_model`/`big_epic_lander_model`; override the size alias, or the specific
+launch-model setting, to move one of those lanes. Machine-wide temporary overrides do
+not change:
 
 - Already-running agents — they keep whatever provider/model they were launched with.
 - Explicit concrete `%model` prompt targets — they still take precedence. A

@@ -55,7 +55,7 @@ Overrides are per-alias and per-launch-setting, and independent:
   or parenthesized `(A | B) || C` last-resort, such as the shipped size-alias selectors
   (see the generated
   [shipped size-alias defaults](../providers/models.md#implicit-role-aliases)) —
-  suspends that alias's own rotation/fallback for a single concrete target until the
+  suspends the whole selector for a single concrete target until the
   override expires or is cleared.
 - An override on **`epic lander`** or **`big epic lander`** affects only epic land
   agents below, or at/above, `bead.big_epic_phase_threshold`, independently of
@@ -203,8 +203,8 @@ fewer than two pool members or the live validation line reports an error.
   use that target directly, and `big epic lander` (left at its shipped `@xlarge`
   reference) inherits the same change.
 - Leave `@xlarge` implicit — xlarge phases, tasks, and threshold-selected epic landers
-  (which reference `@xlarge` by default) select the first available member of its
-  fallback chain (see the generated
+  (which reference `@xlarge` by default) rotate across equally eligible Opus and Neon,
+  with Astra as last resort when neither primary can serve (see the generated
   [shipped size-alias defaults](../providers/models.md#implicit-role-aliases)).
 - Highlight `@xsmall`, `e`, choose `Custom...`, enter
   `claude/haiku@minimal | codex/gpt-4.1-mini@low`, and confirm — xsmall phases and tasks

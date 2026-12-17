@@ -245,14 +245,18 @@ this section covers both. The current shipped size-alias defaults are generated 
 <!-- END GENERATED: model-alias-defaults -->
 
 The shipped pools no longer include Grok or Gemini Flash. `@xlarge` is a
-`(Opus | Neon) || Astra` last-resort; `@large` is Opus, Astra, and Neon High; `@medium`
-and below use Hydrogen in place of Grok. Muse Contributor membership on `@medium` and
-below is unchanged. Override a paid Neon member with an explicit Hydrogen target such as
-`agy/gemini-4-hydrogen-xhigh` when the signed-in Antigravity account lacks Pro, Ultra,
-or Enterprise access. An access error at invocation does not rotate to the next member
-or the Astra tail: routing only checks CLI presence, and `agy models` is a separate
-entitlement check. Grok remains selectable by `%model:grok/<model>` or a custom size
-route under `llm_provider.model_aliases.builtin.<size>`.
+`(Opus | Neon) || Astra` last-resort where equally eligible Opus and Neon rotate, with
+Astra as last resort when neither primary can serve; `@large` is Opus, Astra, and Neon
+High. Hydrogen replaced Flash on `@xsmall` and Grok on `@small` and `@medium`. Muse
+Contributor membership on `@medium` and below is unchanged. Override a paid Neon member
+with an explicit Hydrogen target such as `agy/gemini-4-hydrogen-xhigh` when the
+signed-in Antigravity account lacks Pro, Ultra, or Enterprise access. An access error at
+invocation does not rotate to the next member or the Astra tail: routing only checks CLI
+presence, and `agy models` is a separate entitlement check. A temporary override
+suspends the whole selector for a single concrete target (see the generated
+[shipped size-alias defaults](#implicit-role-aliases) above). Grok remains selectable by
+`%model:grok/<model>` or a custom size route under
+`llm_provider.model_aliases.builtin.<size>`.
 
 Override any of the five size aliases by configuring
 `llm_provider.model_aliases.builtin.<size>` with a matching name (`xsmall`, `small`,
@@ -460,9 +464,10 @@ whichever member the round-robin cursor currently selects. Override
 The bundled advisories are the manifest's `advisories` entries (see
 [Muse Code Integration](muse.md#muse-code-integration) for the Contributor rationale,
 and [Antigravity (`agy`) Integration](agy.md#antigravity-agy-integration) for the
-informational Gemini 4 Neon, Argon, and Hydrogen entitlement advisories). Muse Wonder
-Full also carries an informational advisory because Muse Code offers it only on Power
-and Maximum plans and Meta does not serve it through the Meta Model API.
+informational Gemini 4 Neon and Carbon paid-access and Argon and 3.8 Flash
+Enterprise-only entitlement advisories; Hydrogen carries no access advisory). Muse
+Wonder Full also carries an informational advisory because Muse Code offers it only on
+Power and Maximum plans and Meta does not serve it through the Meta Model API.
 
 Source: `model_advisory_map()` / `model_advisory_for()` in
 `src/sase/llm_provider/registry.py`, `src/sase/doctor/checks_providers_advisory.py`
