@@ -44,6 +44,11 @@ phases:
     depends_on: [core]
     size: xsmall
     expect_commit: false
+  - id: planning
+    title: Plan the broader follow-up
+    depends_on: [core]
+    description: "planning: propose the larger implementation as a tale."
+    size: large
 ---
 # Plan
 
@@ -107,12 +112,13 @@ def test_opted_out_phases_persist_and_launch_optional(
 ) -> None:
     persisted, segments = _launch_segments(project_dir, monkeypatch)
 
-    assert persisted == [True, False, False]
+    assert persisted == [True, False, False, True]
     requests = [_request(env) for env in segments]
     assert requests == [
         CommitExpectationRequest(source=SOURCE_WORK_PHASE_BEAD, mode=MODE_REQUIRED),
         CommitExpectationRequest(source=f"{PLAN_REF}#verify", mode=MODE_OPTIONAL),
         # A description-less phase gets the generated pointer naming its ID.
         CommitExpectationRequest(source=f"{PLAN_REF}#smoke", mode=MODE_OPTIONAL),
+        None,  # planning phases wait for a proposed tale or child epic
         None,  # the land agent is never stamped
     ]

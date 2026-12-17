@@ -1,8 +1,11 @@
 """Plan-level ``expect_commit`` opt-out for the expected-commit launch stamp.
 
-An approved epic phase or tale may set ``expect_commit: false`` when its work
-only runs commands or verifies state. That plan field is the only thing that
-turns a launch stamp's ``mode`` into ``optional``:
+An approved tale or direct-implementation epic phase (``xsmall``, ``small``,
+or ``medium``) may set ``expect_commit: false`` when its work only runs
+commands or verifies state. ``large`` and ``xlarge`` phase launches run
+``#plan`` as unstamped planners; the proposed tale or child epic carries its
+own commit expectation. That plan field is the only thing that turns a
+launch stamp's ``mode`` into ``optional``:
 
 - ``sase bead work`` reads it from the phase bead (persisted from the approved
   epic plan when the epic was created) and stamps the phase worker with

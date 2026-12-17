@@ -84,6 +84,8 @@ def test_sase_plan_skill_teaches_the_commit_opt_out() -> None:
     assert "only when that work just runs commands or verifies state" in flat
     assert "say why in the tale body or the phase `description`" in flat
     assert "typed `NO_COMMIT_REASON`" in flat
+    assert "`large` and `xlarge` phases launch with `#plan`" in flat
+    assert "`xsmall`, `small`, or `medium` phase" in flat
 
 
 def test_sase_questions_skill_documents_copy_schema_and_authoring_rules() -> None:

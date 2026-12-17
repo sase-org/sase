@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from sase.bead import cli as bead_cli
+from sase.axe.commit_expectation_stamp import SASE_COMMIT_EXPECTATION_ENV
 from sase.bead.cli_work_commit import (
     TaskLaunchCheckpointError,
     checkpoint_task_work_launch,
@@ -195,14 +196,22 @@ def test_task_work_launches_one_checkpointed_agent(
     assert f"✓ Launched agent {task_id} for task {task_id}" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("size", [PhaseSize.LARGE, PhaseSize.XLARGE])
-def test_task_work_launch_query_includes_plan_for_large_tasks(
+@pytest.mark.parametrize(
+    ("size", "stamped"),
+    [
+        (PhaseSize.SMALL, True),
+        (PhaseSize.LARGE, False),
+        (PhaseSize.XLARGE, False),
+    ],
+)
+def test_task_work_launch_query_and_stamp_follow_task_size(
     size: PhaseSize,
+    stamped: bool,
     project_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     task_id = seed_task(project_dir, size=size)
-    captured: dict[str, str] = {}
+    captured: dict[str, Any] = {}
 
     monkeypatch.setattr(
         "sase.bead.cli_work_task.checkpoint_task_work_launch",
@@ -211,6 +220,7 @@ def test_task_work_launch_query_includes_plan_for_large_tasks(
 
     def launch(query: str, **_kwargs: object) -> list[FakeLaunchResult]:
         captured["query"] = query
+        captured.update(_kwargs)
         return [FakeLaunchResult()]
 
     monkeypatch.setattr("sase.bead.cli_work_task.launch_bead_work_agents", launch)
@@ -219,7 +229,9 @@ def test_task_work_launch_query_includes_plan_for_large_tasks(
 
     lines = captured["query"].splitlines()
     assert f"#bd/work_task:{task_id}" in lines
-    assert "#plan" in lines
+    assert ("#plan" in lines) is (size in {PhaseSize.LARGE, PhaseSize.XLARGE})
+    [segment_env] = captured["segment_extra_env"]
+    assert (SASE_COMMIT_EXPECTATION_ENV in segment_env) is stamped
 
 
 def test_task_work_dry_run_is_read_only(

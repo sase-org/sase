@@ -4,15 +4,21 @@ The host stamps a ``commit_expectation`` object into ``agent_meta.json`` for
 every launch that is expected to land a commit:
 
 - role ``code`` tale coders (``source: role:code``);
-- ``work_phase_bead`` launches (``source: tag:work_phase_bead``);
-- ``work_task_bead`` launches (``source: tag:work_task_bead``).
+- direct-implementation ``work_phase_bead`` launches
+  (``source: tag:work_phase_bead``);
+- direct ``work_task_bead`` launches under ``skip_large_task_beads``
+  (``source: tag:work_task_bead``).
 
-The decision comes from launch identity only: the agent-session role the host
+The decision comes from launch identity: the agent-session role the host
 assigned, or a host-only launch request (:data:`SASE_COMMIT_EXPECTATION_ENV`)
 that ``sase bead work`` and the direct-approval coder ladder put in the child
-environment. Prompt text, size, and the finalizer plan never decide it.
-Only an approved plan's ``expect_commit: false`` turns ``mode`` into
-``optional`` (``source: plan:<ref>#<phase>`` or ``plan:<ref>``); see
+environment. Direct-implementation ``work_phase_bead`` launches
+(``xsmall``, ``small``, ``medium``, or legacy sizeless phases) are stamped;
+``large`` and ``xlarge`` phase launches run ``#plan`` as unstamped planners.
+Under ``skip_large_task_beads``, direct task workers are stamped while
+``large`` and ``xlarge`` task planners remain unstamped. An approved tale
+coder receives ``role:code`` by default, or its plan's
+``expect_commit: false`` request (``source: plan:<ref>``); see
 :mod:`sase.axe.commit_expectation_plan`.
 
 The stamp is always a non-empty object, never a bare boolean, so the

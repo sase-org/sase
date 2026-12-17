@@ -112,10 +112,12 @@ A phase's `model` is optional. Set it explicitly only when the user's prompt req
 with no requested model, omit it so size-derived routing can choose the default. The optional top-level `model` selects
 the tale follow-up or the epic's land agent.
 
-Every phase agent is expected to land a commit. Set a phase's optional `expect_commit: false` only when that phase just
-runs commands or verifies state, so finishing without a commit is its intended outcome, and say why in its
-`description`. Never use it to excuse work that might turn out to be unnecessary: a phase agent that finds nothing to
-change reports that itself with a typed `NO_COMMIT_REASON`. The field is per phase; an epic has no top-level
+Every `xsmall`, `small`, and `medium` phase agent is expected to land a commit. `large` and `xlarge` phases launch with
+`#plan` to propose a tale or child epic and are not stamped for commits; each proposed tale or child epic carries its
+own expectations. Set a phase's optional `expect_commit: false` only on an `xsmall`, `small`, or `medium` phase when
+that phase just runs commands or verifies state, so finishing without a commit is its intended outcome, and say why in its
+`description`. Never use it to excuse work that might turn out to be unnecessary: a phase agent that finds nothing
+to change reports that itself with a typed `NO_COMMIT_REASON`. The field is per phase; an epic has no top-level
 `expect_commit`.
 
 """

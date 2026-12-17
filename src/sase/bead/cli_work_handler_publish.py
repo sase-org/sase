@@ -237,11 +237,16 @@ def _opted_out_phase_plan_ids(
     phase bead ID instead of failing the launch.
     """
     from sase.axe.commit_expectation_plan import phase_plan_id
+    from sase.bead.work import phase_requires_plan
 
     phase_ids: dict[str, str] = {}
     for wave in plan.waves:
         for assignment in wave:
-            if assignment.expect_commit or assignment.agent_name not in launch_names:
+            if (
+                assignment.expect_commit
+                or assignment.agent_name not in launch_names
+                or phase_requires_plan(assignment.size)
+            ):
                 continue
             try:
                 description = proj.show(assignment.bead_id).description

@@ -30,10 +30,12 @@ from sase.axe.commit_expectation_stamp import (
     MODE_OPTIONAL,
     MODE_REQUIRED,
     NO_COMMIT_REASON_ARCHIVE_FILENAME,
+    SASE_COMMIT_EXPECTATION_ENV,
     SOURCE_ROLE_CODE,
     SOURCE_WORK_PHASE_BEAD,
     SOURCE_WORK_TASK_BEAD,
     apply_launch_commit_expectation,
+    apply_followup_commit_expectation,
     consume_commit_expectation_request,
     relaunch_commit_expectation_env,
 )
@@ -107,22 +109,39 @@ def notes(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, str]]:
 # -- launch entry points -----------------------------------------------------
 
 
-def _phase(bead_id: str, wave: int, *, expect_commit: bool = True) -> _PhaseAssignment:
+def _phase(
+    bead_id: str,
+    wave: int,
+    *,
+    expect_commit: bool = True,
+    size: PhaseSize = PhaseSize.SMALL,
+) -> _PhaseAssignment:
     return _PhaseAssignment(
         bead_id=bead_id,
         agent_name=bead_id,
         waits_on=(),
         blocker_bead_ids=(),
         wave=wave,
-        size=PhaseSize.SMALL,
+        size=size,
         expect_commit=expect_commit,
     )
 
 
-def _epic_envs(*expect_commits: bool, **kwargs: Any) -> tuple[dict[str, str], ...]:
+def _epic_envs(
+    *expect_commits: bool,
+    sizes: tuple[PhaseSize, ...] | None = None,
+    **kwargs: Any,
+) -> tuple[dict[str, str], ...]:
     """Return ``sase bead work`` segment envs: one per phase, then the lander."""
     waves = tuple(
-        (_phase(f"e1.{index}", index - 1, expect_commit=expect),)
+        (
+            _phase(
+                f"e1.{index}",
+                index - 1,
+                expect_commit=expect,
+                size=(sizes[index - 1] if sizes is not None else PhaseSize.SMALL),
+            ),
+        )
         for index, expect in enumerate(expect_commits, start=1)
     )
     plan = EpicWorkPlan(
@@ -594,6 +613,183 @@ def test_landers_planners_and_researchers_are_never_stamped(
 
     assert _advise(turn) is None
     _finalize(turn)
+
+    assert not (turn / COMMIT_EXPECTATION_STATUS_FILENAME).exists()
+    assert load_agent_commit_expectation(str(turn)) is None
+    assert _ours() == [] and notes == []
+
+
+def test_xlarge_child_epic_planner_and_completed_monitor_are_silent(
+    notes: list[tuple[str, str, str]],
+) -> None:
+    planner_env, _land_env = _epic_envs(True, sizes=(PhaseSize.XLARGE,))
+    assert _launch_stamp(planner_env) is None
+    planner = _turn("20261215101000", None, name="e1.1", phase_bead_id="e1.1")
+    _finalize(planner, "epic_approved")
+
+    monitor = _turn(
+        "20261215101100",
+        None,
+        name="e1.1--mon",
+        parent_timestamp=planner.name,
+        monitor_starter_artifacts_dir=str(planner),
+        role_suffix="mon",
+        monitor_state="completed",
+        monitor_followup_outcome="completed",
+        phase_bead_id="e1.1",
+    )
+    settle_monitor_commit_expectation(str(monitor))
+
+    for turn in (planner, monitor):
+        assert not (turn / COMMIT_EXPECTATION_STATUS_FILENAME).exists()
+        assert load_agent_commit_expectation(str(turn)) is None
+    assert _ours() == [] and notes == []
+
+
+@pytest.mark.parametrize("committed", [True, False], ids=["commit", "clean"])
+def test_large_phase_tale_coder_starts_a_fresh_required_assignment(
+    notes: list[tuple[str, str, str]],
+    committed: bool,
+) -> None:
+    planner_env, _land_env = _epic_envs(True, sizes=(PhaseSize.LARGE,))
+    assert _launch_stamp(planner_env) is None
+    planner = _turn("20261215102000", None, name="e1.1", phase_bead_id="e1.1")
+    base_meta = _read_meta(planner)
+    coder_dir = Path(
+        create_followup_artifacts(
+            PROJECT,
+            base_meta,
+            "--gate",
+            planner.name,
+            agent_name_override="e1.1--gate",
+            workflow_name="e1.1",
+            agent_session_role="code",
+            stamp_creating_process=False,
+            prev_artifacts_dir=str(planner),
+            timestamp="20261215102100",
+        )
+    )
+    coder_meta = _read_meta(coder_dir)
+    apply_followup_commit_expectation(
+        coder_meta,
+        base_meta,
+        agent_session_role="code",
+        predecessor="e1.1",
+    )
+    _write_meta(coder_dir, coder_meta)
+
+    stamp = coder_meta[COMMIT_EXPECTATION_FIELD]
+    assert stamp["mode"] == MODE_REQUIRED and stamp["source"] == SOURCE_ROLE_CODE
+    assert coder_meta["phase_bead_id"] == "e1.1"
+    if committed:
+        (coder_dir / "commit_results.json").write_text(
+            json.dumps([_marker()]), encoding="utf-8"
+        )
+    _finalize(coder_dir)
+
+    assert _status(coder_dir) == ("met" if committed else "unexplained")
+    if committed:
+        assert _ours() == []
+        assert notes == []
+    else:
+        assert len(_ours()) == 1
+        assert notes[0][1] == "e1.1"
+        assert notes[0][2].startswith("NO COMMIT (unexplained):")
+
+
+def test_large_phase_opted_out_tale_starts_optional_and_settles_quietly(
+    tmp_path: Path,
+    notes: list[tuple[str, str, str]],
+) -> None:
+    from sase.axe.commit_expectation_plan import tale_coder_commit_expectation_env
+
+    planner_env, _land_env = _epic_envs(True, sizes=(PhaseSize.LARGE,))
+    assert _launch_stamp(planner_env) is None
+    planner = _turn("20261215103000", None, name="e1.1", phase_bead_id="e1.1")
+    tale_path = tmp_path / "opted-out-tale.md"
+    tale_path.write_text(
+        "---\ntier: tale\ntitle: Verify rollout\ngoal: Verify rollout\n"
+        "size: small\nexpect_commit: false\n---\n# Plan\nRun the checks.\n",
+        encoding="utf-8",
+    )
+    request_env = tale_coder_commit_expectation_env(
+        tale_path, plan_ref="plan:202612/opted-out-tale.md"
+    )
+    base_meta = _read_meta(planner)
+    coder_dir = Path(
+        create_followup_artifacts(
+            PROJECT,
+            base_meta,
+            "--gate",
+            planner.name,
+            agent_name_override="e1.1--gate",
+            workflow_name="e1.1",
+            agent_session_role="code",
+            stamp_creating_process=False,
+            prev_artifacts_dir=str(planner),
+            timestamp="20261215103100",
+        )
+    )
+    coder_meta = _read_meta(coder_dir)
+    apply_followup_commit_expectation(
+        coder_meta,
+        base_meta,
+        agent_session_role="code",
+        predecessor="e1.1",
+        request=consume_commit_expectation_request(request_env),
+    )
+
+    stamp = coder_meta[COMMIT_EXPECTATION_FIELD]
+    assert stamp["mode"] == MODE_OPTIONAL
+    assert stamp["source"] == "plan:202612/opted-out-tale.md"
+    assert coder_meta["phase_bead_id"] == "e1.1"
+    _write_meta(coder_dir, coder_meta)
+    _finalize(coder_dir)
+
+    assert _status(coder_dir) == "optional_none"
+    assert _ours() == [] and notes == []
+
+
+def test_large_phase_rejected_plan_gate_is_silent(
+    gate_home: Path,
+    notes: list[tuple[str, str, str]],
+) -> None:
+    planner_env, _land_env = _epic_envs(True, sizes=(PhaseSize.LARGE,))
+    assert _launch_stamp(planner_env) is None
+    planner = _turn("20261215104000", None, name="lane", phase_bead_id="e1.1")
+    _finalize(planner, "gated")
+    turn = {**DEFAULT_TURN, "branches": {"reject": {"prompt": None}}}
+    gate = create_gate(gate_spec("lane-review", turn=turn))
+    member = Path(
+        make_gate_turn_member(
+            "lane-review",
+            gate.bundle_path,
+            turn=turn,
+            creator_agent="lane",
+            creator_meta=_read_meta(planner),
+            prev_artifacts_timestamp=planner.name,
+        )
+    )
+    execute_gate_selection(gate.bundle_path, ["reject"], {}, source="test")
+    record = read_gate_turn_marker(PROJECT, str(member))
+    assert record is not None
+
+    settle_gate_turn(record, gate_state="answered", reason="gate rejected")
+
+    for artifact in (planner, member):
+        assert not (artifact / COMMIT_EXPECTATION_STATUS_FILENAME).exists()
+        assert load_agent_commit_expectation(str(artifact)) is None
+    assert _ours() == [] and notes == []
+
+
+def test_large_task_planner_is_unstamped_when_proposing_an_epic(
+    notes: list[tuple[str, str, str]],
+) -> None:
+    (env,) = task_work_segment_env("sase-42", size=PhaseSize.LARGE)
+    assert SASE_COMMIT_EXPECTATION_ENV not in env
+    assert _launch_stamp(env) is None
+    turn = _turn("20261215105000", None, name="sase-42", bead_id="sase-42")
+    _finalize(turn, "epic_approved")
 
     assert not (turn / COMMIT_EXPECTATION_STATUS_FILENAME).exists()
     assert load_agent_commit_expectation(str(turn)) is None

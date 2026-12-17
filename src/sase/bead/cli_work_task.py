@@ -394,7 +394,7 @@ def launch_task_bead_work(
         with timer.stage("agent_launch"):
             results = launch_bead_work_agents(
                 query,
-                segment_extra_env=task_work_segment_env(task_id),
+                segment_extra_env=task_work_segment_env(task_id, size=issue.size),
                 expected_names={task_id},
                 launch_context=vcs_context,
             )

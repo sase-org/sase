@@ -10,7 +10,9 @@ from sase.axe.commit_expectation_stamp import (
     SOURCE_WORK_TASK_BEAD,
     commit_expectation_launch_env,
 )
+from sase.bead.model import PhaseSize
 from sase.bead.work_plan import EpicWorkPlan
+from sase.bead.work_prompt import phase_requires_plan
 from sase.bead.work_types import (
     EPIC_CLAN_SUMMARY_SCRIPT,
     EPIC_CLAN_TRIBE,
@@ -38,11 +40,13 @@ def epic_work_segment_env(
     narrowly scoped epic fields are consumed while the child's
     ``agent_meta.json`` marker is written, giving ACE a plan/role association
     without overloading ``SASE_PLAN`` or consulting bead storage. Phase
-    segments also carry the expected-commit launch request; the land segment
-    never does. A phase whose bead carries the approved plan's
-    ``expect_commit: false`` is stamped ``optional`` with source
-    ``plan:<plan_ref>#<phase>``, where *phase_plan_ids* maps its bead ID to
-    the epic-plan phase ID (the bead ID labels it otherwise).
+    Direct-implementation phase segments (``xsmall``, ``small``, ``medium``,
+    or legacy sizeless phases) carry the expected-commit launch request;
+    ``large`` and ``xlarge`` planner segments and the land segment do not. A
+    direct phase whose bead carries the approved plan's ``expect_commit: false``
+    is stamped ``optional`` with source ``plan:<plan_ref>#<phase>``, where
+    *phase_plan_ids* maps its bead ID to the epic-plan phase ID (the bead ID
+    labels it otherwise).
     """
     envs: list[dict[str, str]] = []
     for wave in plan.waves:
@@ -56,14 +60,15 @@ def epic_work_segment_env(
                 plan_snapshot=plan_snapshot,
                 phase_bead_id=assignment.bead_id,
             )
-            env.update(
-                phase_commit_expectation_env(
-                    expect_commit=assignment.expect_commit,
-                    plan_ref=plan_ref,
-                    phase_id=(phase_plan_ids or {}).get(assignment.bead_id)
-                    or assignment.bead_id,
+            if not phase_requires_plan(assignment.size):
+                env.update(
+                    phase_commit_expectation_env(
+                        expect_commit=assignment.expect_commit,
+                        plan_ref=plan_ref,
+                        phase_id=(phase_plan_ids or {}).get(assignment.bead_id)
+                        or assignment.bead_id,
+                    )
                 )
-            )
             if not envs:
                 env[SASE_EPIC_CLAN_SUMMARY_SCRIPT_ENV] = EPIC_CLAN_SUMMARY_SCRIPT
             envs.append(env)
@@ -80,13 +85,24 @@ def epic_work_segment_env(
     return tuple(envs)
 
 
-def task_work_segment_env(bead_id: str) -> tuple[dict[str, str], ...]:
-    """Return the single launch environment for a task-bead worker."""
+def task_work_segment_env(
+    bead_id: str, *, size: PhaseSize | str | None = None
+) -> tuple[dict[str, str], ...]:
+    """Return the task launch environment, stamping direct workers only.
+
+    ``large`` and ``xlarge`` task beads launch ``#plan`` planners and stay
+    unstamped until an approved tale launches a coder. Omitted or legacy
+    sizeless tasks retain the direct-worker stamp.
+    """
     return (
         {
             SASE_BEAD_ID_ENV: bead_id,
             INTERNAL_AGENT_NAME_BYPASS_ENV: "1",
-            **commit_expectation_launch_env(SOURCE_WORK_TASK_BEAD),
+            **(
+                commit_expectation_launch_env(SOURCE_WORK_TASK_BEAD)
+                if not phase_requires_plan(size)
+                else {}
+            ),
         },
     )
 

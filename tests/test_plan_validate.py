@@ -242,7 +242,7 @@ def test_facade_rehydrates_normalized_epic_phases() -> None:
 def test_facade_rehydrates_the_phase_and_tale_commit_opt_out() -> None:
     opted_out_epic = VALID_EPIC.replace(
         "    size: large\n",
-        "    size: large\n    expect_commit: false\n",
+        "    size: medium\n    expect_commit: false\n",
     )
     epic = validate_plan(opted_out_epic, "epic")
     assert epic.ok
@@ -284,7 +284,29 @@ def test_facade_rehydrates_the_phase_and_tale_commit_opt_out() -> None:
     assert phase_field.field_type == "boolean (default true)"
     assert phase_field.required is False
     assert "NO_COMMIT_REASON" in phase_field.description
+    assert "xsmall`, `small`, and `medium` phases" in phase_field.description
+    assert "`large` and `xlarge` phases launch with `#plan`" in phase_field.description
     assert "expect_commit" not in epic_fields
+
+
+@pytest.mark.parametrize("size", ["large", "xlarge"])
+def test_facade_warns_when_planning_phase_sets_expect_commit(size: str) -> None:
+    content = VALID_EPIC.replace(
+        "    size: large\n",
+        f"    size: {size}\n    expect_commit: false\n",
+    )
+
+    for mode in ("authoring", "launch", "archived"):
+        result = validate_plan(content, "epic", mode=mode)
+        assert result.ok
+        ignored = [
+            diagnostic
+            for diagnostic in result.diagnostics
+            if diagnostic.code == "phase-expect-commit-ignored"
+        ]
+        assert len(ignored) == 1
+        assert ignored[0].field_path == "phases[1].expect_commit"
+        assert ignored[0].severity.value == "warning"
 
 
 def test_explain_teaches_the_commit_opt_out_for_both_tiers() -> None:
@@ -295,6 +317,8 @@ def test_explain_teaches_the_commit_opt_out_for_both_tiers() -> None:
         assert "NO_COMMIT_REASON" in explanation
     assert "say why in the plan body" in TALE_PLAN_EXPLANATION
     assert "say why in its\n`description`" in EPIC_PLAN_EXPLANATION
+    assert "Every `xsmall`, `small`, and `medium` phase agent" in EPIC_PLAN_EXPLANATION
+    assert "`large` and `xlarge` phases launch with" in EPIC_PLAN_EXPLANATION
 
 
 def test_facade_surfaces_proposed_by() -> None:

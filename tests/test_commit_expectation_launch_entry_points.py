@@ -38,7 +38,9 @@ def _request(env: dict[str, str] | None) -> CommitExpectationRequest | None:
     )
 
 
-def _epic_plan() -> EpicWorkPlan:
+def _epic_plan(
+    *, phase_size: PhaseSize | None = PhaseSize.MEDIUM, expect_commit: bool = True
+) -> EpicWorkPlan:
     return EpicWorkPlan(
         epic_id="e1",
         launch_tag_id="e1",
@@ -52,7 +54,8 @@ def _epic_plan() -> EpicWorkPlan:
                     waits_on=(),
                     blocker_bead_ids=(),
                     wave=0,
-                    size=PhaseSize.MEDIUM,
+                    size=phase_size,
+                    expect_commit=expect_commit,
                 ),
             ),
             (
@@ -74,33 +77,69 @@ def _epic_plan() -> EpicWorkPlan:
 # -- sase bead work ----------------------------------------------------------
 
 
-def test_phase_workers_are_stamped_and_the_lander_is_not() -> None:
-    phase_one, phase_two, land = epic_work_segment_env(
-        _epic_plan(), plan_ref="sdd/plans/e1.md"
+@pytest.mark.parametrize(
+    ("size", "stamped"),
+    [
+        (PhaseSize.XSMALL, True),
+        (PhaseSize.SMALL, True),
+        (PhaseSize.MEDIUM, True),
+        (None, True),
+        (PhaseSize.LARGE, False),
+        (PhaseSize.XLARGE, False),
+    ],
+)
+def test_phase_stamp_policy_tracks_direct_implementation_size(
+    size: PhaseSize | None, stamped: bool
+) -> None:
+    phase, _planning_phase, land = epic_work_segment_env(
+        _epic_plan(phase_size=size), plan_ref="sdd/plans/e1.md"
     )
 
-    for env in (phase_one, phase_two):
-        request = _request(env)
+    request = _request(phase)
+    if stamped:
         assert request is not None
         assert request.source == SOURCE_WORK_PHASE_BEAD
         assert request.assignment_id is None
+    else:
+        assert request is None
     assert SASE_COMMIT_EXPECTATION_ENV not in land
 
 
-def test_phase_relaunched_by_bead_id_is_stamped() -> None:
+@pytest.mark.parametrize("size", [PhaseSize.LARGE, PhaseSize.XLARGE])
+def test_targeted_planning_phase_is_unstamped_even_when_opted_out(
+    size: PhaseSize,
+) -> None:
     (env,) = epic_work_segment_env(
-        _epic_plan(), plan_ref="sdd/plans/e1.md", launch_names=frozenset({"e1.2"})
+        _epic_plan(phase_size=size, expect_commit=False),
+        plan_ref="sdd/plans/e1.md",
+        launch_names=frozenset({"e1.1"}),
     )
 
+    assert _request(env) is None
+    assert SASE_COMMIT_EXPECTATION_ENV not in env
+
+
+@pytest.mark.parametrize(
+    ("size", "stamped"),
+    [
+        (None, True),
+        (PhaseSize.XSMALL, True),
+        (PhaseSize.SMALL, True),
+        (PhaseSize.MEDIUM, True),
+        (PhaseSize.LARGE, False),
+        (PhaseSize.XLARGE, False),
+    ],
+)
+def test_task_stamp_policy_tracks_direct_implementation_size(
+    size: PhaseSize | None, stamped: bool
+) -> None:
+    (env,) = task_work_segment_env("sase-42", size=size)
+
     request = _request(env)
-    assert request is not None and request.source == SOURCE_WORK_PHASE_BEAD
-
-
-def test_task_workers_are_stamped() -> None:
-    (env,) = task_work_segment_env("sase-42")
-
-    request = _request(env)
-    assert request is not None and request.source == SOURCE_WORK_TASK_BEAD
+    if stamped:
+        assert request is not None and request.source == SOURCE_WORK_TASK_BEAD
+    else:
+        assert request is None
 
 
 # -- direct-approval coder ladder --------------------------------------------

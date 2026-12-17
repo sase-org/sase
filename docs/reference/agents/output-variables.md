@@ -173,8 +173,11 @@ reference for the full cascade semantics.
 ## Reserved `NO_COMMIT_REASON` {#no-commit-reason}
 
 `NO_COMMIT_REASON` is a reserved output variable. It explains a missing commit when the
-host expects one. The host stamps that expectation at launch for coders, phase workers,
-and task workers. An agent cannot opt itself out; only an approved plan's
+host expects one. The host stamps tale coders and direct-implementation epic phase
+workers (`xsmall`, `small`, and `medium`). Under `skip_large_task_beads`, direct task
+workers are stamped too. `large` and `xlarge` phase planners, and `large`/`xlarge` task
+planners under that setting, stay unstamped until an approved tale launches a coder. An
+agent cannot opt itself out; only an approved plan's
 [`expect_commit: false`](../work-units/plan-format.md#plan-frontmatter-schema-and-validation)
 makes the expectation optional, and then no reason is ever requested. The variable's
 value is `<kind>: <detail>`. `<kind>` is one of `already_done`, `no_change_needed`,

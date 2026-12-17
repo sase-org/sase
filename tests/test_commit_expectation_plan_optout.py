@@ -64,14 +64,20 @@ def _request(env: dict[str, str] | None) -> CommitExpectationRequest | None:
     )
 
 
-def _assignment(bead_id: str, *, wave: int, expect_commit: bool) -> _PhaseAssignment:
+def _assignment(
+    bead_id: str,
+    *,
+    wave: int,
+    expect_commit: bool,
+    size: PhaseSize = PhaseSize.XSMALL,
+) -> _PhaseAssignment:
     return _PhaseAssignment(
         bead_id=bead_id,
         agent_name=bead_id,
         waits_on=(),
         blocker_bead_ids=(),
         wave=wave,
-        size=PhaseSize.XSMALL,
+        size=size,
         expect_commit=expect_commit,
     )
 
@@ -152,6 +158,29 @@ def test_opted_out_phase_source_falls_back_to_the_bead_id() -> None:
     assert _request(env) == CommitExpectationRequest(
         source="plan:sdd/plans/rollout.md#e1.1", mode=MODE_OPTIONAL
     )
+
+
+@pytest.mark.parametrize("size", [PhaseSize.LARGE, PhaseSize.XLARGE])
+def test_opted_out_planning_phase_is_unstamped(size: PhaseSize) -> None:
+    planning_plan = EpicWorkPlan(
+        epic_id="e1",
+        launch_tag_id="e1",
+        total_phase_count=1,
+        phase_bead_ids=("e1.1",),
+        waves=((_assignment("e1.1", wave=0, expect_commit=False, size=size),),),
+        land_agent_name="e1.land",
+        land_waits_on=("e1.1",),
+    )
+
+    (env,) = epic_work_segment_env(
+        planning_plan,
+        plan_ref=PLAN_REF,
+        launch_names=frozenset({"e1.1"}),
+        phase_plan_ids={"e1.1": "smoke"},
+    )
+
+    assert _request(env) is None
+    assert SASE_COMMIT_EXPECTATION_ENV not in env
 
 
 def test_opted_out_phase_without_a_plan_ref_keeps_the_tag_source() -> None:
