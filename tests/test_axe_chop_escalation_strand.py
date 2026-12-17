@@ -236,7 +236,10 @@ def test_strand_eligibility_request_uses_core_policy_wire(
     assert request["policy"] == {
         "floors": {"strand": "@xlarge"},
         "ladder": ["@xsmall", "@small", "@medium", "@large", "@xlarge"],
-        "top_models": ["claude/claude-fable-*"],
+        "top_models": [
+            "claude/claude-fable-*",
+            "agy/gemini-4-carbon-high",
+        ],
         "respect_pinned_models": True,
         "strand_causes": ["kept", "unclosed"],
         "rollout_cutoff": 1_600_000_000.0,

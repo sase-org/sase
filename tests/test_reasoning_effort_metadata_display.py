@@ -101,9 +101,11 @@ def test_append_model_field_no_suffix_without_effort() -> None:
 
 
 def test_model_value_text_hides_effort_unsupported_by_provider() -> None:
-    value = model_value_text("gemini-3.8-flash-high", "agy", "xhigh")
+    # Hydrogen carries no access advisory, so this isolates effort-hiding
+    # from the advisory marker (Flash now shows an Enterprise-only ⓘ).
+    value = model_value_text("gemini-4-hydrogen-high", "agy", "xhigh")
     assert value is not None
-    assert value.plain == "AGY(gemini-3.8-flash-high)"
+    assert value.plain == "AGY(gemini-4-hydrogen-high)"
 
 
 def test_model_value_text_keeps_effort_supported_by_provider() -> None:
