@@ -68,7 +68,7 @@ class GrokProvider(GrokInvocationMixin):
     @hookimpl
     def llm_auth_evidence(self) -> dict[str, list[str]]:
         return {
-            "credential_paths": ["~/.grok/auth.json"],
+            "credential_paths": ["$GROK_HOME/auth.json", "~/.grok/auth.json"],
             "api_key_env_vars": ["XAI_API_KEY"],
         }
 

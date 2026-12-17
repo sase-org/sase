@@ -185,7 +185,9 @@ routing disables. `usage_metrics` controls whether SASE probes installed provide
 for included-allowance windows.
 
 `enabled` is the durable user preference; setting it `false` stops probes, isolated
-workers, passive observation writes, scheduled requests, and attention.
+workers, passive observation writes, scheduled requests, and attention. Background
+eligibility also includes providers whose declared local credential file exists,
+alongside model-config references and explicit per-provider enablement.
 
 Claude, Codex, Grok, Muse Code, and Antigravity ship collectors. Muse's is a free local
 probe against `muse serve` — no model call and no tokens — so it costs only about three

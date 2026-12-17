@@ -91,11 +91,12 @@ probe.
 
 Background refreshes, and `sase usage refresh` without `-p`, only probe eligible
 providers: registered providers that are not hidden from model pickers, ship a probe
-collector, have a resolvable CLI, and are either referenced by the default model, an
-epic-lander model, or a built-in or custom model alias, or explicitly enabled with
-`llm_provider.usage_metrics.providers.<name>.enabled: true`. The CLI check resolves the
-executable the same way the launcher does, so Codex counts as ready when it is found
-through `SASE_CODEX_PATH`, `PATH`, or `$NVM_BIN/codex`.
+collector, have a resolvable CLI, and are referenced by model configuration, explicitly
+enabled with `llm_provider.usage_metrics.providers.<name>.enabled: true`, or have a
+local credential file declared by their auth metadata. Setting
+`llm_provider.usage_metrics.providers.<name>.enabled: false` opts out. The CLI check
+resolves the executable the same way the launcher does, so Codex counts as ready when it
+is found through `SASE_CODEX_PATH`, `PATH`, or `$NVM_BIN/codex`.
 
 Each provider summary reports remaining capacity, scope, freshness, and collection
 status. Details show every currently retained allowance window with its reset, age,

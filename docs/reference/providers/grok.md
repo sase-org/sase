@@ -27,6 +27,11 @@ executable presence only; it does not verify the binary's identity. Run `sase do
 before launching: its `grok --version` probe reports a distinct wrong-binary advisory,
 after which you should point `SASE_GROK_PATH` at the `@xai-official/grok` binary.
 
+Grok's subscription usage window is collected automatically while Grok Build is
+installed and logged in, with credentials at `$GROK_HOME/auth.json` or
+`~/.grok/auth.json`. Collection can be toggled with
+`llm_provider.usage_metrics.providers.grok.enabled`.
+
 Grok's provider short name is `grk`, which enables `foo.grk` agent naming.
 
 ### Command Construction {#command-construction-6}

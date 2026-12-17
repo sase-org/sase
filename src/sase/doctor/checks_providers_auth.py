@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-import os
-import re
 from pathlib import Path
 from typing import Any, TYPE_CHECKING
 
 from sase.diagnostics import CheckStatus, DiagnosticCheck
+from sase.llm_provider.auth_evidence import (
+    expand_evidence_path,
+    normalize_auth_evidence_metadata,
+)
 from sase.doctor.checks_providers import (
     _AUTH_EVIDENCE_ONLY,
     _RERUN_LLM_AUTH,
@@ -16,7 +18,6 @@ from sase.doctor.checks_providers import (
     format_selection,
     format_setup_hint,
     llm_registry,
-    metadata_list,
     optional_str,
     provider_readiness,
     provider_readiness_rows,
@@ -27,9 +28,6 @@ from sase.doctor.checks_providers import (
 
 if TYPE_CHECKING:
     from sase.doctor.runner import DoctorContext
-
-
-_ENV_REF_RE = re.compile(r"\$(\w+)|\$\{([^}]+)\}")
 
 
 def check_llm_auth(context: DoctorContext) -> DiagnosticCheck:
@@ -218,13 +216,13 @@ def _collect_auth_evidence(
     metadata: dict[str, Any],
     context: DoctorContext,
 ) -> dict[str, Any]:
-    auth_metadata = _auth_metadata(metadata.get("auth_evidence"))
+    auth_metadata = normalize_auth_evidence_metadata(metadata.get("auth_evidence"))
     found: list[dict[str, str]] = []
     checked_paths: list[dict[str, Any]] = []
     skipped_path_patterns: list[str] = []
 
     for pattern in auth_metadata["credential_paths"]:
-        path = _expand_evidence_path(pattern, env=context.env, cwd=context.cwd)
+        path = expand_evidence_path(pattern, env=context.env, cwd=context.cwd)
         if path is None:
             skipped_path_patterns.append(pattern)
             continue
@@ -257,60 +255,6 @@ def _collect_auth_evidence(
         "checked_env_vars": checked_env_vars,
         "skipped_path_patterns": tuple(skipped_path_patterns),
     }
-
-
-def _auth_metadata(value: Any) -> dict[str, Any]:
-    if not isinstance(value, dict):
-        return {
-            "credential_paths": (),
-            "api_key_env_vars": (),
-            "auth_not_required": False,
-        }
-    return {
-        "credential_paths": tuple(
-            dict.fromkeys(metadata_list(value.get("credential_paths")))
-        ),
-        "api_key_env_vars": tuple(
-            dict.fromkeys(metadata_list(value.get("api_key_env_vars")))
-        ),
-        "auth_not_required": value.get("auth_not_required") is True,
-    }
-
-
-def _expand_evidence_path(
-    pattern: str,
-    *,
-    env: dict[str, str],
-    cwd: Path,
-) -> Path | None:
-    unresolved = False
-
-    def replace(match: re.Match[str]) -> str:
-        nonlocal unresolved
-        name = match.group(1) or match.group(2) or ""
-        value = env.get(name)
-        if value is None:
-            unresolved = True
-            return match.group(0)
-        return value
-
-    expanded = _ENV_REF_RE.sub(replace, pattern)
-    if unresolved:
-        return None
-
-    if expanded == "~" or expanded.startswith("~/"):
-        home = optional_str(env.get("HOME"))
-        if home:
-            expanded = f"{home}{expanded[1:]}"
-        else:
-            expanded = os.path.expanduser(expanded)
-    else:
-        expanded = os.path.expanduser(expanded)
-
-    path = Path(expanded)
-    if not path.is_absolute():
-        path = cwd / path
-    return path
 
 
 def _path_exists(path: Path) -> bool:

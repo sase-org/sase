@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from sase.llm_provider.auth_evidence import has_credential_path_evidence
 from sase.llm_provider.usage._refresh_eligibility import (
     _provider_cli_ready,
     _referenced_provider_ids,
@@ -49,6 +50,33 @@ def _isolate_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("PATH", str(empty))
     monkeypatch.delenv("SASE_CODEX_PATH", raising=False)
     monkeypatch.delenv("NVM_BIN", raising=False)
+
+
+def test_credential_path_evidence_requires_existing_absolute_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    auth_file = tmp_path / ".grok" / "auth.json"
+    auth_file.parent.mkdir()
+    auth_file.touch()
+    metadata = {"auth_evidence": {"credential_paths": ["~/.grok/auth.json"]}}
+    assert has_credential_path_evidence(metadata) is True
+    assert (
+        has_credential_path_evidence(
+            {"auth_evidence": {"credential_paths": ["relative/auth.json"]}}
+        )
+        is False
+    )
+    assert (
+        has_credential_path_evidence(
+            {"auth_evidence": {"api_key_env_vars": ["XAI_API_KEY"]}}
+        )
+        is False
+    )
+    assert (
+        has_credential_path_evidence({"auth_evidence": {"auth_not_required": True}})
+        is False
+    )
 
 
 @pytest.fixture

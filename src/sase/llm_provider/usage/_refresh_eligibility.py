@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from sase.llm_provider.usage.config import get_usage_metrics_settings
+from sase.llm_provider.auth_evidence import has_credential_path_evidence
 
 log = logging.getLogger(__name__)
 
@@ -36,7 +37,11 @@ def eligible_usage_providers(*, include_hidden: bool = False) -> tuple[str, ...]
         if not _provider_cli_ready(name, metadata):
             continue
         explicit_enable = settings.providers.get(name) is True
-        if name not in referenced and not explicit_enable:
+        if (
+            name not in referenced
+            and not explicit_enable
+            and not has_credential_path_evidence(metadata)
+        ):
             continue
         if not settings.provider_enabled(name):
             continue

@@ -72,7 +72,7 @@ def test_grok_provider_metadata_hooks() -> None:
         "provider_native_ask_tool": "ask_user_question",
     }
     assert provider.llm_auth_evidence() == {
-        "credential_paths": ["~/.grok/auth.json"],
+        "credential_paths": ["$GROK_HOME/auth.json", "~/.grok/auth.json"],
         "api_key_env_vars": ["XAI_API_KEY"],
     }
 

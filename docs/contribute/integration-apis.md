@@ -159,7 +159,8 @@ Source: `src/sase/integrations/agent_list_entries.py`,
 the user's configured LLM providers without applying the TUI header's
 `usage_metrics.indicator` always/never/threshold policy. A provider is configured when
 `eligible_usage_providers()` selects it: registered, able to probe usage, with a ready
-CLI, referenced by the model config (or explicitly enabled), and not disabled under
+CLI, referenced by the model config, explicitly enabled, or backed by a local credential
+file declared in its auth metadata, and not disabled under
 `llm_provider.usage_metrics.providers`.
 
 ```python
