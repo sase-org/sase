@@ -169,6 +169,7 @@ def retire_grant(
     return payload
 
 
+# symvision: https://github.com/bobs-org/sase-bob.git
 def report_source(
     via: str,
     *,
@@ -233,6 +234,7 @@ def resume(
     )
 
 
+# symvision: https://github.com/bobs-org/sase-bob.git
 def reservation(
     project: str,
     request_id: str,
