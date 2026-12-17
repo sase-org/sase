@@ -2,21 +2,53 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from sase.workflows.commit.bead_hooks import close_assigned_bead_after_commit
 from sase.workflows.commit.workflow import CommitWorkflow, RunResult
 from tests._commit_workflow_fixtures import (
     commit_artifacts_dir,  # noqa: F401 (imported for fixture discovery)
     no_commit_hooks,  # noqa: F401 (imported for fixture discovery)
 )
 from tests._commit_workflow_resume_helpers import (
+    PENDING_CLOSE_STEPS,
     PROVIDER_TARGET,
     make_resume_provider,
     save_resume_checkpoint,
 )
+
+_BEAD_REPO_ROOT_TARGET = "sase.workflows.commit.bead_hooks.get_repo_root"
+
+
+def _capture_status(bucket: list[str]) -> object:
+    def _print(message: str, *_args: object, **_kwargs: object) -> None:
+        bucket.append(str(message))
+
+    return _print
+
+
+@contextmanager
+def _resume_with_real_close(tmp_path: Path, messages: list[str]) -> Iterator[None]:
+    """Restore the real post-commit close and capture its teaching text."""
+    printer = _capture_status(messages)
+    with (
+        patch(_BEAD_REPO_ROOT_TARGET, return_value=str(tmp_path)),
+        patch.dict("os.environ", {"SASE_ACTIVE_PROJECT_DIR": str(tmp_path)}),
+        patch(
+            "sase.workflows.commit._workflow_tracking.close_assigned_bead_after_commit",
+            close_assigned_bead_after_commit,
+        ),
+        patch("sase.workflows.commit._workflow_tracking.print_status", printer),
+        patch("sase.workflows.commit.bead_hooks.print_status", printer),
+        patch("sase.workflows.commit.workflow_resume.print_status", printer),
+    ):
+        yield
 
 
 @pytest.fixture(autouse=True)
@@ -232,3 +264,58 @@ def test_resume_skips_already_completed_tracking_steps(
     assert mock_marker.call_args.kwargs["commit_cwd"] == str(tmp_path)
     mock_append.assert_called_once()
     mock_refresh.assert_called_once_with(str(tmp_path), "feature", str(tmp_path))
+
+
+@patch(PROVIDER_TARGET)
+def test_resume_close_refuses_stamped_task_without_return_then_succeeds(
+    mock_get: MagicMock,
+    artifacts_dir: Path,
+    tmp_path: Path,
+    stamped_task_registry: object,
+) -> None:
+    from sase.bead.project import BeadProject
+    from tests.test_finalizer_bead_return_helpers import (
+        create_stamped_task,
+        record_task_return,
+    )
+
+    issue_id = create_stamped_task(tmp_path)
+    provider = make_resume_provider(head_subject="fix: bug")
+    mock_get.return_value = provider
+    save_resume_checkpoint(
+        cwd=str(tmp_path),
+        payload={
+            "message": "fix: bug",
+            "bead_id": issue_id,
+            "bead_action": "close",
+        },
+        completed_steps=list(PENDING_CLOSE_STEPS),
+        commit_sha="c" * 40,
+        commit_tree="d" * 40,
+        dispatch_result="c" * 40,
+        entry_id="42",
+        pushed=True,
+        operation_id="op-close-1",
+        run_id="run-1",
+    )
+
+    messages: list[str] = []
+    with _resume_with_real_close(tmp_path, messages):
+        assert CommitWorkflow.resume() == RunResult.FAILED
+
+    with BeadProject(tmp_path) as project:
+        assert project.show(issue_id).status.value == "in_progress"
+    assert any(f"sase bead return {issue_id}" in message for message in messages)
+    checkpoint = json.loads((artifacts_dir / "commit_state.json").read_text())
+    assert "close_bead" not in checkpoint["completed_steps"]
+    provider.finalize_commit.assert_not_called()
+
+    record_task_return(tmp_path, issue_id, no_evidence=True)
+    messages.clear()
+    with _resume_with_real_close(tmp_path, messages):
+        assert CommitWorkflow.resume() == RunResult.OK
+
+    with BeadProject(tmp_path) as project:
+        assert project.show(issue_id).status.value == "closed"
+    provider.finalize_commit.assert_not_called()
+    assert not (artifacts_dir / "commit_state.json").exists()

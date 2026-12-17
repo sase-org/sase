@@ -8,6 +8,17 @@ from sase.workflows.commit import checkpoint
 
 PROVIDER_TARGET = "sase.workflows.commit.workflow.get_vcs_provider"
 
+# A checkpoint that already landed the commit and still owes `-B close`.
+PENDING_CLOSE_STEPS = [
+    "dispatch",
+    "file_hooks",
+    "after_hook",
+    "write_result_marker",
+    "append_commits_entry",
+    "final_result_marker",
+    "publish_bead_pages",
+]
+
 
 def make_resume_provider(
     *,

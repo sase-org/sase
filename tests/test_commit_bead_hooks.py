@@ -40,19 +40,44 @@ _CLOSE_RESULT = subprocess.CompletedProcess(
 )
 
 
+def _return_record() -> dict[str, object]:
+    """Return a syntactically valid stored return for mocked show JSON."""
+    return {
+        "schema_version": 1,
+        "outcome": "done",
+        "summary": "Recorded a return",
+        "verify": "Retry the close",
+        "recorded_by": "test-agent",
+        "recorded_at": "2026-12-16T00:00:00Z",
+        "evidence": ["abcdef1"],
+    }
+
+
 def _show_result(
     status: str,
     issue_type: str = "task",
     *,
     facts_schema_version: int | None = 1,
+    close_requires_return: bool = False,
+    return_record: dict[str, object] | None = None,
+    bead_id: str = "B-123",
 ) -> "subprocess.CompletedProcess[bytes]":
     """Return a fake ``sase bead show --format json`` result."""
-    payload = {"issue": {"id": "B-123", "status": status, "issue_type": issue_type}}
+    issue: dict[str, object] = {
+        "id": bead_id,
+        "status": status,
+        "issue_type": issue_type,
+    }
+    if close_requires_return:
+        issue["close_requires_return"] = True
+    if return_record is not None:
+        issue["return"] = return_record
+    payload: dict[str, object] = {"issue": issue}
     if facts_schema_version is not None:
         payload["bead_return_facts_schema_version"] = facts_schema_version
     detail = json.dumps(payload).encode()
     return subprocess.CompletedProcess(
-        ["sase", "bead", "show", "B-123", "--format", "json"],
+        ["sase", "bead", "show", bead_id, "--format", "json"],
         0,
         stdout=detail,
         stderr=b"",
@@ -265,6 +290,57 @@ class TestBeadActionPreflight:
         assert level == "error"
         assert "--do-not-close-bead is no longer accepted" in message
 
+    def test_close_preflight_refuses_required_return_without_record(
+        self, tmp_path: Path
+    ) -> None:
+        payload = {"message": "fix: bug", "bead_id": "B-123", "bead_action": "close"}
+        with (
+            patch(
+                "sase.workflows.commit.bead_hooks.subprocess.run",
+                return_value=_show_result("in_progress", close_requires_return=True),
+            ),
+            patch(_BEAD_REPO_ROOT_TARGET, return_value=str(tmp_path)),
+            patch.dict("os.environ", {"SASE_ACTIVE_PROJECT_DIR": str(tmp_path)}),
+            patch("sase.workflows.commit.bead_hooks.print_status") as print_status,
+        ):
+            assert not validate_bead_action_before_commit(
+                payload,
+                str(tmp_path),
+                method="create_commit",
+            )
+
+        message, level = print_status.call_args.args
+        assert level == "error"
+        assert "close_requires_return" in message or "sase bead return" in message
+        assert "sase bead return B-123" in message
+
+    def test_close_preflight_allows_required_return_when_present(
+        self, tmp_path: Path
+    ) -> None:
+        payload = {"message": "fix: bug", "bead_id": "B-123", "bead_action": "close"}
+        with (
+            patch(
+                "sase.workflows.commit.bead_hooks.subprocess.run",
+                return_value=_show_result(
+                    "in_progress",
+                    close_requires_return=True,
+                    return_record=_return_record(),
+                ),
+            ),
+            patch(_BEAD_REPO_ROOT_TARGET, return_value=str(tmp_path)),
+            patch.dict("os.environ", {"SASE_ACTIVE_PROJECT_DIR": str(tmp_path)}),
+            patch("sase.workflows.commit.bead_hooks.print_status") as print_status,
+        ):
+            assert validate_bead_action_before_commit(
+                payload,
+                str(tmp_path),
+                method="create_commit",
+            )
+
+        message, level = print_status.call_args.args
+        assert level == "info"
+        assert "will be closed" in message
+
 
 class TestCloseAssignedBeadAfterCommit:
     """Verify post-commit close is explicit, primary-only, and strict when asked."""
@@ -452,3 +528,64 @@ class TestCloseAssignedBeadAfterCommit:
         message, level = print_status.call_args.args
         assert level == "warning"
         assert "there is no assigned bead to close" in message
+
+    def test_strict_close_refuses_required_return_without_record(
+        self, tmp_path: Path
+    ) -> None:
+        payload = {"message": "fix: bug", "bead_id": "B-123", "bead_action": "close"}
+        with (
+            patch(
+                "sase.workflows.commit.bead_hooks.subprocess.run",
+                return_value=_show_result("in_progress", close_requires_return=True),
+            ),
+            patch(_BEAD_REPO_ROOT_TARGET, return_value=str(tmp_path)),
+            patch.dict("os.environ", {"SASE_ACTIVE_PROJECT_DIR": str(tmp_path)}),
+        ):
+            with pytest.raises(BeadActionPolicyError, match="sase bead return B-123"):
+                close_assigned_bead_after_commit(
+                    payload,
+                    str(tmp_path),
+                    method="create_commit",
+                    strict=True,
+                )
+
+    def test_strict_close_uses_store_after_stale_positive_return_facts(
+        self,
+        tmp_path: Path,
+        stamped_task_registry: object,
+    ) -> None:
+        from sase.bead.project import BeadProject
+        from sase.workflows.commit.bead_hooks import BeadCloseFacts
+        from tests.test_finalizer_bead_return_helpers import create_stamped_task
+
+        issue_id = create_stamped_task(tmp_path)
+        payload = {
+            "message": "fix: bug",
+            "bead_id": issue_id,
+            "bead_action": "close",
+        }
+
+        def stale_positive_facts(_bead_id: str, _cwd: str) -> BeadCloseFacts:
+            return BeadCloseFacts("in_progress", True, True)
+
+        with (
+            patch(
+                "sase.workflows.commit.bead_hooks.bead_close_facts",
+                stale_positive_facts,
+            ),
+            patch(_BEAD_REPO_ROOT_TARGET, return_value=str(tmp_path)),
+            patch.dict("os.environ", {"SASE_ACTIVE_PROJECT_DIR": str(tmp_path)}),
+        ):
+            with pytest.raises(BeadActionPolicyError) as exc_info:
+                close_assigned_bead_after_commit(
+                    payload,
+                    str(tmp_path),
+                    method="create_commit",
+                    strict=True,
+                )
+
+        message = str(exc_info.value)
+        assert f"Explicit close failed for bead {issue_id}" in message
+        assert "sase bead return" in message or "exited 2" in message
+        with BeadProject(tmp_path) as project:
+            assert project.show(issue_id).status.value == "in_progress"
