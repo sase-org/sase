@@ -76,7 +76,7 @@ class StatisticsPaneActionsViewsMixin(StatisticsPaneLayoutMixin):
                 if (
                     focused is not None
                     and focused is not self
-                    and not self.is_ancestor_of(focused)
+                    and self not in focused.ancestors
                 ):
                     # Allow focus on the pane's own header buttons; block other panes.
                     wid = getattr(focused, "id", "") or ""
