@@ -217,12 +217,14 @@ _SHIPPED_BALANCED_MEMBERS: dict[str, tuple[str, ...]] = {
         "claude/sonnet@xhigh",
         "codex/gpt-6-luna@xhigh",
         "agy/gemini-4-hydrogen-xhigh",
+        "grok/grok-4.6@xhigh",
         "muse/muse-spark-1.3-contributor@xhigh",
     ),
     SMALL_MODEL_ALIAS_NAME: (
         "claude/sonnet@high",
         "codex/gpt-6-luna@high",
         "agy/gemini-4-hydrogen-high",
+        "grok/grok-4.6@high",
         "muse/muse-spark-1.3-contributor@high",
     ),
     XSMALL_MODEL_ALIAS_NAME: (
@@ -294,7 +296,10 @@ def test_shipped_size_aliases_use_balanced_gemini_pools(
     for alias, expected in _SHIPPED_BALANCED_MEMBERS.items():
         members = _shipped_members(alias)
         assert members == expected, alias
-        assert not any(member.startswith("grok/") for member in members), alias
+        has_grok = any(member.startswith("grok/") for member in members)
+        assert has_grok == (
+            alias in {MEDIUM_MODEL_ALIAS_NAME, SMALL_MODEL_ALIAS_NAME}
+        ), alias
         assert not any("flash" in member for member in members), alias
         agy = [member for member in members if member.startswith("agy/")]
         assert agy, alias

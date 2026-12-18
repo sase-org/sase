@@ -285,20 +285,18 @@ class TestHandlePossibleUsageLimit:
         assert result is None
         assert get_active_provider_disable("fakey") is None
 
-    @patch("sase.llm_provider.usage_limit_disable.detect_usage_limit")
-    def test_codex_captured_failure_disables_small_pool_member(
+    def _assert_captured_failure_disables_small_pool_member(
         self,
-        mock_detect: MagicMock,
         monkeypatch: pytest.MonkeyPatch,
-        registered_providers: None,
-        real_model_alias_defaults: None,
+        *,
+        provider: str,
+        error_text: str,
     ) -> None:
         from sase.llm_provider.config import model_alias_selector_details
         from sase.llm_provider.model_alias_resolution import (
             resolved_target_is_available,
         )
 
-        mock_detect.return_value = _detection(provider="codex", disable_seconds=120.0)
         monkeypatch.setattr(
             "sase.llm_provider._registry_state.provider_cli_available",
             lambda _provider: True,
@@ -309,26 +307,49 @@ class TestHandlePossibleUsageLimit:
         )
         details = model_alias_selector_details(SMALL_MODEL_ALIAS_NAME)
         assert details is not None
-        codex_member = next(
-            member for member in details.members if member.provider == "codex"
-        )
-        codex_target = codex_member.target
-        assert resolved_target_is_available(codex_target) is True
+        member = next(m for m in details.members if m.provider == provider)
+        target = member.target
+        assert resolved_target_is_available(target) is True
 
         result = handle_possible_usage_limit(
+            provider=provider,
+            error_text=error_text,
+        )
+
+        assert result is not None
+        disable = get_active_provider_disable(provider)
+        assert disable is not None
+        assert disable.source == "usage_limit"
+        assert resolved_target_is_available(target) is False
+
+        details = model_alias_selector_details(SMALL_MODEL_ALIAS_NAME)
+        assert details is not None
+        member = next(m for m in details.members if m.target == target)
+        assert member.available is False
+
+    @patch("sase.llm_provider.usage_limit_disable.detect_usage_limit")
+    def test_codex_captured_failure_disables_small_pool_member(
+        self,
+        mock_detect: MagicMock,
+        monkeypatch: pytest.MonkeyPatch,
+        registered_providers: None,
+        real_model_alias_defaults: None,
+    ) -> None:
+        mock_detect.return_value = _detection(provider="codex", disable_seconds=120.0)
+        self._assert_captured_failure_disables_small_pool_member(
+            monkeypatch,
             provider="codex",
             error_text="usage limit reached",
         )
 
-        assert result is not None
-        disable = get_active_provider_disable("codex")
-        assert disable is not None
-        assert disable.source == "usage_limit"
-        assert resolved_target_is_available(codex_target) is False
-
-        details = model_alias_selector_details(SMALL_MODEL_ALIAS_NAME)
-        assert details is not None
-        codex_member = next(
-            member for member in details.members if member.target == codex_target
+    def test_grok_captured_failure_disables_small_pool_member(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        registered_providers: None,
+        real_model_alias_defaults: None,
+    ) -> None:
+        self._assert_captured_failure_disables_small_pool_member(
+            monkeypatch,
+            provider="grok",
+            error_text=_GROK_USAGE_BALANCE_EXHAUSTED,
         )
-        assert codex_member.available is False

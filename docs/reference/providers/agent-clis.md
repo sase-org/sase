@@ -425,8 +425,8 @@ the executable name collides with `grok-dev` (a stale community CLI that also us
 `%model:grok/<model>` (see the generated
 [Built-in Model Catalog](models.md#built-in-model-catalog) for current names); use
 `SASE_GROK_PATH` when you also need to choose the executable. Model-alias routing is
-separate: shipped size aliases no longer include a Grok member, so a Grok-only setup
-needs `%model:grok/<model>` or a custom size route (see the generated
+separate: whichever shipped size aliases currently target Grok can select it whenever a
+`grok` executable is available (see the generated
 [shipped size-alias defaults](models.md#implicit-role-aliases)).
 
 Routing availability checks only whether the executable exists; it does not verify that

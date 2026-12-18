@@ -497,6 +497,35 @@ def test_shipped_large_and_xlarge_honor_priority_and_soft_disable(
     )
 
 
+def test_shipped_medium_and_small_honor_grok_priority(
+    monkeypatch: pytest.MonkeyPatch,
+    real_model_alias_defaults: None,
+) -> None:
+    """Grok priority steers shipped `@medium` and `@small` to Grok 4.6."""
+    _pin_providers(monkeypatch)
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_availability.registered_provider_names",
+        lambda: ["claude", "codex", "agy", "grok", "muse"],
+    )
+    monkeypatch.setattr(
+        "sase.llm_provider._registry_resolution.registered_provider_names",
+        lambda: ["claude", "codex", "agy", "grok", "muse"],
+    )
+    mock_provider_config(monkeypatch, {"provider": "claude", "model_aliases": {}})
+    context = _context(priority="grok")
+
+    assert resolve_model_provider_with_effort("@medium", routing_context=context) == (
+        "grok",
+        "grok-4.6",
+        "xhigh",
+    )
+    assert resolve_model_provider_with_effort("@small", routing_context=context) == (
+        "grok",
+        "grok-4.6",
+        "high",
+    )
+
+
 def test_delegated_and_raw_selector_pools_use_the_same_eligibility(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

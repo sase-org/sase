@@ -246,3 +246,42 @@ def test_large_astra_xhigh_avoids_spurious_provider_switch(
             assert result.get("provider_switched") is False
         else:
             assert result.get("provider_switched") in {False, None}
+
+
+def test_grok46_medium_escalates_to_large_via_floor_alias_fallback(
+    real_model_alias_defaults: None,
+) -> None:
+    candidates = _shipped_alias_candidates("medium", "large", "xlarge")
+    result = escalation_decision(
+        {
+            "schema_version": capability_rung_wire_schema_version(),
+            "trigger": "tale_plan",
+            "model_facts": {
+                "provider": "grok",
+                "model": "grok-4.6",
+                "effort": "xhigh",
+                "alias": "@medium",
+                "alias_trail": ["@medium"],
+            },
+            "alias_candidates": candidates,
+            "policy": {
+                "floors": {"tale_plan": "@large"},
+                "ladder": list(_LADDER),
+                "top_models": list(_TOP_MODELS),
+                "respect_pinned_models": True,
+                "pinned": False,
+                "pipe_depth": 0,
+                "pipe_chain_cap": 8,
+                "incidents_used": 0,
+                "max_incidents_per_session": 1,
+                "cross_provider": "floor_alias_fallback",
+            },
+        }
+    )
+
+    assert result["verdict"] == "escalate"
+    assert result["from_rung"] == "@medium"
+    assert result["to_rung"] == "@large"
+    assert result["provider_switched"] is True
+    assert result["concrete"] in candidates["@large"]
+    assert not result["concrete"].startswith("grok/")

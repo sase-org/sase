@@ -26,8 +26,5 @@ def test_macro_model_comments_avoid_overloaded_explicit_only_wording() -> None:
     assert "%model:muse/muse-spark-1.3" in text
     assert "Meta Muse Code — never auto-detected from PATH" in text
     assert "%model:grok/grok-4.7" in text
-    assert (
-        "xAI Grok Build — never auto-detected; add a custom size alias to route automatically"
-        in text
-    )
+    assert "xAI Grok Build — never auto-detected; also in alias selectors" in text
     assert "explicit-only, never auto-detected" not in text

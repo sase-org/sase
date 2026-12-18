@@ -77,9 +77,9 @@ Prerequisites: Linux or macOS (POSIX; Windows is not supported), Python 3.12+,
 (`agy`), Qwen Code, OpenCode, Meta's Muse Code (`muse`), or xAI's Grok Build (`grok`).
 SASE's default provider autodetection never selects Muse or Grok from `PATH`, because
 those executable names are generic; select either explicitly with a provider/model
-directive. Model-alias routing is a separate mechanism: shipped size aliases still
-include Muse Contributor on `@medium` and below, while Grok needs `%model:grok/<model>`
-or a custom size route (see the generated
+directive. Model-alias routing is a separate mechanism: whichever shipped size aliases
+currently target Grok or Muse can select that provider whenever its executable is
+available (see the generated
 [shipped size-alias defaults](https://sase.sh/reference/providers/models/#implicit-role-aliases)).
 The `+home` examples below run in SASE's built-in `home` sandbox, not in your current
 directory.

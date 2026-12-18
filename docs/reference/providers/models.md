@@ -234,29 +234,29 @@ this section covers both. The current shipped size-alias defaults are generated 
 
 <!-- BEGIN GENERATED: model-alias-defaults -->
 
-| Alias     | Description                                                                          | Shipped default                                                                                                                      |
-| --------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `@xsmall` | Extra-small launch alias for lookup, formatting, and tiny edits with obvious checks. | `claude/claude-haiku-5-5@xhigh \| codex/gpt-6-luna@medium \| agy/gemini-4-hydrogen-medium \| muse/muse-spark-1.3-contributor@medium` |
-| `@small`  | Small launch alias for straightforward task and phase work.                          | `claude/sonnet@high \| codex/gpt-6-luna@high \| agy/gemini-4-hydrogen-high \| muse/muse-spark-1.3-contributor@high`                  |
-| `@medium` | Medium launch alias for ordinary implementation work.                                | `claude/sonnet@xhigh \| codex/gpt-6-luna@xhigh \| agy/gemini-4-hydrogen-xhigh \| muse/muse-spark-1.3-contributor@xhigh`              |
-| `@large`  | Large launch alias for planning-heavy work and default launches.                     | `claude/opus@high \| codex/gpt-6.3-astra@xhigh \| agy/gemini-4-neon-high`                                                            |
-| `@xlarge` | Extra-large launch alias for maximum-effort work.                                    | `(claude/opus@xhigh \| agy/gemini-4-neon-xhigh) \|\| codex/gpt-6.3-astra@xhigh`                                                      |
+| Alias     | Description                                                                          | Shipped default                                                                                                                                |
+| --------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@xsmall` | Extra-small launch alias for lookup, formatting, and tiny edits with obvious checks. | `claude/claude-haiku-5-5@xhigh \| codex/gpt-6-luna@medium \| agy/gemini-4-hydrogen-medium \| muse/muse-spark-1.3-contributor@medium`           |
+| `@small`  | Small launch alias for straightforward task and phase work.                          | `claude/sonnet@high \| codex/gpt-6-luna@high \| agy/gemini-4-hydrogen-high \| grok/grok-4.6@high \| muse/muse-spark-1.3-contributor@high`      |
+| `@medium` | Medium launch alias for ordinary implementation work.                                | `claude/sonnet@xhigh \| codex/gpt-6-luna@xhigh \| agy/gemini-4-hydrogen-xhigh \| grok/grok-4.6@xhigh \| muse/muse-spark-1.3-contributor@xhigh` |
+| `@large`  | Large launch alias for planning-heavy work and default launches.                     | `claude/opus@high \| codex/gpt-6.3-astra@xhigh \| agy/gemini-4-neon-high`                                                                      |
+| `@xlarge` | Extra-large launch alias for maximum-effort work.                                    | `(claude/opus@xhigh \| agy/gemini-4-neon-xhigh) \|\| codex/gpt-6.3-astra@xhigh`                                                                |
 
 <!-- END GENERATED: model-alias-defaults -->
 
-The shipped pools no longer include Grok or Gemini Flash. `@xlarge` is a
-`(Opus | Neon) || Astra` last-resort where equally eligible Opus and Neon rotate, with
-Astra as last resort when neither primary can serve; `@large` is Opus, Astra, and Neon
-High. Hydrogen replaced Flash on `@xsmall` and Grok on `@small` and `@medium`. Muse
-Contributor membership on `@medium` and below is unchanged. Override a paid Neon member
-with an explicit Hydrogen target such as `agy/gemini-4-hydrogen-xhigh` when the
-signed-in Antigravity account lacks Pro, Ultra, or Enterprise access. An access error at
-invocation does not rotate to the next member or the Astra tail: routing only checks CLI
-presence, and `agy models` is a separate entitlement check. A temporary override
-suspends the whole selector for a single concrete target (see the generated
-[shipped size-alias defaults](#implicit-role-aliases) above). Grok remains selectable by
-`%model:grok/<model>` or a custom size route under
-`llm_provider.model_aliases.builtin.<size>`.
+Gemini Flash is no longer a shipped pool member, while Grok 4.6 is included on `@medium`
+and `@small`. `@xlarge` is a `(Opus | Neon) || Astra` last-resort where equally eligible
+Opus and Neon rotate, with Astra as last resort when neither primary can serve; `@large`
+is Opus, Astra, and Neon High — both `@xlarge` and `@large` stay on Claude, Codex, and
+Gemini Neon (no Grok). `@medium` and `@small` include Grok 4.6 alongside Sonnet, Luna,
+Hydrogen, and Muse Contributor; `@xsmall` stays on Haiku, Luna, Hydrogen Medium, and
+Muse Contributor. Override a paid Neon member with an explicit Hydrogen target such as
+`agy/gemini-4-hydrogen-xhigh` when the signed-in Antigravity account lacks Pro, Ultra,
+or Enterprise access. An access error at invocation does not rotate to the next member
+or the Astra tail: routing only checks CLI presence, and `agy models` is a separate
+entitlement check. A temporary override suspends the whole selector for a single
+concrete target (see the generated [shipped size-alias defaults](#implicit-role-aliases)
+above).
 
 Override any of the five size aliases by configuring
 `llm_provider.model_aliases.builtin.<size>` with a matching name (`xsmall`, `small`,
