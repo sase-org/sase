@@ -446,6 +446,10 @@ def test_agent_meta_omits_unhonored_default_effort_for_agy_concrete_and_pool(
     monkeypatch.setattr(
         llm_config, "_resolved_target_is_available", lambda _target: True
     )
+    monkeypatch.setattr(
+        "sase.llm_provider.launch_selection.resolved_target_is_available",
+        lambda _target, **_kwargs: True,
+    )
     monkeypatch.setattr(llm_config, "_get_default_effort", lambda: "xhigh")
     llm_config._get_model_aliases_for_token.cache_clear()
 
@@ -572,6 +576,10 @@ def test_reservation_redemption_sanitizes_prefix_agy_effort(
     )
     monkeypatch.setattr(
         llm_config, "_resolved_target_is_available", lambda _target: True
+    )
+    monkeypatch.setattr(
+        "sase.llm_provider.launch_selection.resolved_target_is_available",
+        lambda _target, **_kwargs: True,
     )
     monkeypatch.setattr(llm_config, "_get_default_effort", lambda: "xhigh")
     llm_config._get_model_aliases_for_token.cache_clear()
