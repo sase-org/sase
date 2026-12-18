@@ -24,7 +24,8 @@ Rules (see ``docs/contribute/writing-docs.md`` for the human version):
    ``mkdocs*.yml``.
 
 Words are counted outside frontmatter, fenced code, HTML comments, and
-generated blocks.
+generated blocks. HTML/SVG tags and their attributes are stripped; inline
+code spans are retained as reader-facing source text.
 """
 
 from __future__ import annotations
@@ -110,7 +111,56 @@ GENERATED_BLOCK_RE = re.compile(
 WHOLE_FILE_GENERATED_RE = re.compile(r"generated,?\s+do not edit", re.IGNORECASE)
 GENERATED_STUB_MARKER = "<!-- generated, do not edit; source: docs/_meta/moves.yml -->"
 INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
+COUNT_INLINE_CODE_RE = re.compile(
+    r"(?P<ticks>`+)(?P<body>.*?)(?<!`)(?P=ticks)(?!`)", re.DOTALL
+)
 WORD_RE = re.compile(r"\S+")
+HTML_TAG_RE = re.compile(
+    r"</?[A-Za-z][A-Za-z0-9-]*(?=[\s/>])(?:\"[^\"]*\"|'[^']*'|[^'\">])*?>",
+    re.DOTALL,
+)
+HTML_TAG_NAME_RE = re.compile(r"</?([A-Za-z][A-Za-z0-9-]*)")
+STRUCTURAL_HTML_TAGS = frozenset(
+    {
+        "address",
+        "article",
+        "aside",
+        "blockquote",
+        "br",
+        "dd",
+        "div",
+        "dl",
+        "dt",
+        "fieldset",
+        "figcaption",
+        "figure",
+        "footer",
+        "form",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "header",
+        "hr",
+        "li",
+        "main",
+        "nav",
+        "ol",
+        "p",
+        "pre",
+        "section",
+        "table",
+        "tbody",
+        "td",
+        "tfoot",
+        "th",
+        "thead",
+        "tr",
+        "ul",
+    }
+)
 INLINE_LINK_DEST_RE = re.compile(
     r"\]\((?:<[^>\n]*>|[^\s)]+)(?:\s+(?:\"[^\n\"]*\"|'[^\n']*'|\([^\n)]*\)))?\)"
 )
@@ -215,11 +265,28 @@ def _parse_frontmatter(text: str) -> tuple[dict[str, object], str]:
 
 
 def count_words(text: str) -> int:
-    """Count contract words: outside frontmatter, fences, comments, blocks."""
+    """Count source-text words after excluding non-prose markup and blocks."""
     _, body = _parse_frontmatter(text)
     body = GENERATED_BLOCK_RE.sub("", body)
     body = FENCED_CODE_RE.sub("", body)
     body = HTML_COMMENT_RE.sub("", body)
+
+    inline_code: list[str] = []
+
+    def protect_inline_code(match: re.Match[str]) -> str:
+        inline_code.append(match.group(0))
+        return f"\x00INLINE_CODE_{len(inline_code) - 1}\x00"
+
+    body = COUNT_INLINE_CODE_RE.sub(protect_inline_code, body)
+
+    def strip_html_tag(match: re.Match[str]) -> str:
+        name_match = HTML_TAG_NAME_RE.match(match.group(0))
+        assert name_match is not None
+        return " " if name_match.group(1).lower() in STRUCTURAL_HTML_TAGS else ""
+
+    body = HTML_TAG_RE.sub(strip_html_tag, body)
+    for index, code_span in enumerate(inline_code):
+        body = body.replace(f"\x00INLINE_CODE_{index}\x00", code_span)
     return len(WORD_RE.findall(body))
 
 

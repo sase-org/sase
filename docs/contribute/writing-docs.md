@@ -68,7 +68,8 @@ Every page opens with one sentence saying what it is for and closes with a "Next
 Typed pages need `title` and a one-line `description` of at most 160 characters. Unknown
 frontmatter keys fail the lint; `covers:` is allowed only under `reference/`.
 
-Words are counted outside frontmatter, fenced code, HTML comments, and generated blocks:
+Words are counted outside frontmatter, fenced code, HTML comments, and generated blocks;
+HTML/SVG tags and attributes are stripped while inline code examples remain counted:
 
 | Tier                        | Per-page words               | Tier total |
 | --------------------------- | ---------------------------- | ---------- |

@@ -11,7 +11,11 @@ hide:
 
 <section class="sase-hero">
   <div class="sase-hero__copy">
-    <p class="sase-kicker">SASE</p>
+    <p class="sase-kicker">
+      <span class="sase-kicker__code">SASE</span>
+      <span class="sase-kicker__sep" aria-hidden="true">&middot;</span>
+      <span class="sase-kicker__full">Structured Agentic Software Engineering</span>
+    </p>
 
     <h1>Run a team of coding agents. Keep every change reviewable.</h1>
 
@@ -47,6 +51,89 @@ sase tui
       sase's TUI.
     </video>
     <figcaption>One prompt, three live agents, three models — supervised from one terminal UI.</figcaption>
+  </figure>
+</section>
+
+<section class="sase-acronym-band" aria-labelledby="sase-acronym-label">
+  <figure class="sase-acronym">
+    <div class="sase-acronym__header">
+      <p id="sase-acronym-label" class="sase-acronym__eyebrow">What SASE stands for</p>
+      <p class="sase-acronym__pronunciation">pronounced <em>&ldquo;sassy&rdquo;</em></p>
+    </div>
+
+    <div class="sase-acronym__diagram">
+      <div class="sase-acronym__monogram" aria-hidden="true">
+        <span class="sase-acronym__key sase-acronym__key--1">S</span>
+        <span class="sase-acronym__key sase-acronym__key--2">A</span>
+        <span class="sase-acronym__key sase-acronym__key--3">S</span>
+        <span class="sase-acronym__key sase-acronym__key--4">E</span>
+      </div>
+
+      <svg
+        class="sase-acronym__bus"
+        viewBox="0 0 1000 52"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path
+          class="sase-acronym__rail sase-acronym__rail--1"
+          d="M 395 0 V 14 Q 395 20 385 20 H 135 Q 125 20 125 26 V 52"
+        />
+        <path
+          class="sase-acronym__rail sase-acronym__rail--2"
+          d="M 465 0 V 28 Q 465 34 455 34 H 385 Q 375 34 375 40 V 52"
+        />
+        <path
+          class="sase-acronym__rail sase-acronym__rail--3"
+          d="M 535 0 V 28 Q 535 34 545 34 H 615 Q 625 34 625 40 V 52"
+        />
+        <path
+          class="sase-acronym__rail sase-acronym__rail--4"
+          d="M 605 0 V 14 Q 605 20 615 20 H 865 Q 875 20 875 26 V 52"
+        />
+      </svg>
+
+      <div class="sase-acronym__pillars" role="list">
+        <div class="sase-acronym__item sase-acronym__item--1" role="listitem">
+          <div class="sase-acronym__card">
+            <div class="sase-acronym__head">
+              <span class="sase-acronym__badge" aria-hidden="true">S</span>
+              <dfn class="sase-acronym__word"><span class="sase-acronym__initial">S</span>tructured</dfn>
+            </div>
+            <p class="sase-acronym__desc">Durable plans, beads, and isolated workspaces.</p>
+          </div>
+        </div>
+        <div class="sase-acronym__item sase-acronym__item--2" role="listitem">
+          <div class="sase-acronym__card">
+            <div class="sase-acronym__head">
+              <span class="sase-acronym__badge" aria-hidden="true">A</span>
+              <dfn class="sase-acronym__word"><span class="sase-acronym__initial">A</span>gentic</dfn>
+            </div>
+            <p class="sase-acronym__desc">Parallel coding agents from reusable prompts.</p>
+          </div>
+        </div>
+        <div class="sase-acronym__item sase-acronym__item--3" role="listitem">
+          <div class="sase-acronym__card">
+            <div class="sase-acronym__head">
+              <span class="sase-acronym__badge" aria-hidden="true">S</span>
+              <dfn class="sase-acronym__word"><span class="sase-acronym__initial">S</span>oftware</dfn>
+            </div>
+            <p class="sase-acronym__desc">Real repos, clean diffs, and reviewable Patches.</p>
+          </div>
+        </div>
+        <div class="sase-acronym__item sase-acronym__item--4" role="listitem">
+          <div class="sase-acronym__card">
+            <div class="sase-acronym__head">
+              <span class="sase-acronym__badge" aria-hidden="true">E</span>
+              <dfn class="sase-acronym__word"><span class="sase-acronym__initial">E</span>ngineering</dfn>
+            </div>
+            <p class="sase-acronym__desc">Reviewed, verified, and repeatable work that lands.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
   </figure>
 </section>
 

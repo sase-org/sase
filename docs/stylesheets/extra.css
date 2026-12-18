@@ -11,6 +11,15 @@
   --sase-warm-soft: #fff2dc;
   --sase-code: #23312c;
   --sase-shadow: 0 18px 45px rgba(23, 32, 28, 0.1);
+  --sase-acronym-s1: #0f766e;
+  --sase-acronym-s1-soft: #e3f3ef;
+  --sase-acronym-a: #0369a1;
+  --sase-acronym-a-soft: #e0f2fe;
+  --sase-acronym-s2: #15803d;
+  --sase-acronym-s2-soft: #e6f6ec;
+  --sase-acronym-e: #b45309;
+  --sase-acronym-e-soft: #fff2dc;
+  --sase-acronym-grid: rgba(23, 32, 28, 0.055);
 }
 
 [data-md-color-scheme="slate"] {
@@ -26,6 +35,15 @@
   --sase-warm-soft: #3b2d1b;
   --sase-code: #d7e4dc;
   --sase-shadow: 0 18px 45px rgba(0, 0, 0, 0.28);
+  --sase-acronym-s1: #2dd4bf;
+  --sase-acronym-s1-soft: #133531;
+  --sase-acronym-a: #38bdf8;
+  --sase-acronym-a-soft: #112c3e;
+  --sase-acronym-s2: #4ade80;
+  --sase-acronym-s2-soft: #133222;
+  --sase-acronym-e: #f6ad55;
+  --sase-acronym-e-soft: #382817;
+  --sase-acronym-grid: rgba(238, 245, 239, 0.055);
 }
 
 /* ============================================================================
@@ -142,7 +160,7 @@
   gap: 1.6rem;
   align-items: start;
   justify-items: start;
-  margin: -0.6rem 0 2.8rem;
+  margin: -0.6rem 0 1.5rem;
   padding: 2.4rem;
   overflow: hidden;
   border: 1px solid var(--sase-border);
@@ -355,5 +373,406 @@
   .md-typeset .sase-actions .md-button {
     width: 100%;
     text-align: center;
+  }
+}
+
+/* SASE acronym blueprint */
+.md-typeset .sase-home .sase-kicker {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0 0.65rem;
+  color: var(--sase-accent-strong);
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1.35;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.md-typeset .sase-home .sase-kicker__code {
+  font-family: var(--md-code-font-family, monospace);
+}
+
+.md-typeset .sase-home .sase-kicker__sep {
+  color: var(--sase-accent);
+}
+
+.md-typeset .sase-home .sase-kicker__full {
+  overflow-wrap: anywhere;
+}
+
+.md-typeset .sase-acronym {
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  padding: 1.1rem 1.25rem 1.2rem;
+  overflow: hidden;
+  border: 1px solid var(--sase-border);
+  border-radius: 0.5rem;
+  background:
+    radial-gradient(circle, var(--sase-acronym-grid) 1px, transparent 1.2px) 0 0 / 14px 14px,
+    var(--sase-surface);
+  color: var(--sase-text);
+  text-align: left;
+}
+
+.md-typeset .sase-acronym::before {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    var(--sase-acronym-s1),
+    var(--sase-acronym-a) 34%,
+    var(--sase-acronym-s2) 67%,
+    var(--sase-acronym-e)
+  );
+  content: "";
+}
+
+.md-typeset .sase-home .sase-acronym__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.3rem 1rem;
+  margin-bottom: 0.65rem;
+}
+
+.md-typeset .sase-home .sase-acronym__eyebrow,
+.md-typeset .sase-home .sase-acronym__pronunciation {
+  margin: 0;
+  font-size: 0.74rem;
+  line-height: 1.4;
+}
+
+.md-typeset .sase-home .sase-acronym__eyebrow {
+  color: var(--sase-accent-strong);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.md-typeset .sase-home .sase-acronym__pronunciation {
+  color: var(--sase-muted);
+  font-family: var(--md-text-font-family, sans-serif);
+}
+
+.md-typeset .sase-home .sase-acronym__pronunciation em {
+  color: var(--sase-text);
+  font-style: normal;
+  font-weight: 700;
+}
+
+.md-typeset .sase-acronym__monogram {
+  display: grid;
+  width: 28%;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0 auto;
+  padding-bottom: 0.3rem;
+}
+
+.md-typeset .sase-acronym__key {
+  position: relative;
+  display: grid;
+  width: clamp(2.15rem, 3.3vw, 2.7rem);
+  height: clamp(2.15rem, 3.3vw, 2.7rem);
+  place-items: center;
+  justify-self: center;
+  border: 1px solid var(--sase-border);
+  border-radius: 0.4rem;
+  background: var(--sase-surface-strong);
+  color: var(--sase-text);
+  font-family: var(--md-code-font-family, monospace);
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.md-typeset .sase-acronym__key::after,
+.md-typeset .sase-acronym__card::before {
+  position: absolute;
+  z-index: 1;
+  width: 0.48rem;
+  height: 0.48rem;
+  border: 2px solid var(--sase-surface);
+  border-radius: 50%;
+  background: var(--sase-acronym-current, var(--sase-accent-strong));
+  content: "";
+}
+
+.md-typeset .sase-acronym__key::after {
+  bottom: -0.38rem;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.md-typeset .sase-acronym__key--1,
+.md-typeset .sase-acronym__rail--1,
+.md-typeset .sase-acronym__badge--1 {
+  --sase-acronym-current: var(--sase-acronym-s1);
+  --sase-acronym-current-soft: var(--sase-acronym-s1-soft);
+}
+
+.md-typeset .sase-acronym__key--2,
+.md-typeset .sase-acronym__rail--2,
+.md-typeset .sase-acronym__badge--2 {
+  --sase-acronym-current: var(--sase-acronym-a);
+  --sase-acronym-current-soft: var(--sase-acronym-a-soft);
+}
+
+.md-typeset .sase-acronym__key--3,
+.md-typeset .sase-acronym__rail--3,
+.md-typeset .sase-acronym__badge--3 {
+  --sase-acronym-current: var(--sase-acronym-s2);
+  --sase-acronym-current-soft: var(--sase-acronym-s2-soft);
+}
+
+.md-typeset .sase-acronym__key--4,
+.md-typeset .sase-acronym__rail--4,
+.md-typeset .sase-acronym__badge--4 {
+  --sase-acronym-current: var(--sase-acronym-e);
+  --sase-acronym-current-soft: var(--sase-acronym-e-soft);
+}
+
+.md-typeset .sase-acronym__bus {
+  display: block;
+  width: 100%;
+  height: 52px;
+  overflow: visible;
+}
+
+.md-typeset .sase-acronym__rail {
+  fill: none;
+  stroke: var(--sase-acronym-current);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.75px;
+  vector-effect: non-scaling-stroke;
+  transition: stroke-opacity 160ms ease, stroke-width 160ms ease;
+}
+
+.md-typeset .sase-acronym__pillars {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+}
+
+.md-typeset .sase-acronym__item {
+  min-width: 0;
+  padding: 0 0.38rem;
+}
+
+.md-typeset .sase-acronym__card {
+  position: relative;
+  box-sizing: border-box;
+  height: 100%;
+  min-width: 0;
+  padding: 0.8rem 0.85rem;
+  border: 1px solid var(--sase-border);
+  border-radius: 0.42rem;
+  background: var(--sase-surface-strong);
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.md-typeset .sase-acronym__card::before {
+  top: -0.38rem;
+  left: 50%;
+  background: var(--sase-acronym-current);
+  transform: translateX(-50%);
+}
+
+.md-typeset .sase-acronym__item--1 .sase-acronym__card {
+  --sase-acronym-current: var(--sase-acronym-s1);
+  --sase-acronym-current-soft: var(--sase-acronym-s1-soft);
+}
+
+.md-typeset .sase-acronym__item--2 .sase-acronym__card {
+  --sase-acronym-current: var(--sase-acronym-a);
+  --sase-acronym-current-soft: var(--sase-acronym-a-soft);
+}
+
+.md-typeset .sase-acronym__item--3 .sase-acronym__card {
+  --sase-acronym-current: var(--sase-acronym-s2);
+  --sase-acronym-current-soft: var(--sase-acronym-s2-soft);
+}
+
+.md-typeset .sase-acronym__item--4 .sase-acronym__card {
+  --sase-acronym-current: var(--sase-acronym-e);
+  --sase-acronym-current-soft: var(--sase-acronym-e-soft);
+}
+
+.md-typeset .sase-acronym__head {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.md-typeset .sase-home .sase-acronym__word {
+  color: var(--sase-acronym-current);
+  font-size: 1rem;
+  font-style: normal;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.md-typeset .sase-acronym__initial {
+  font-family: var(--md-code-font-family, monospace);
+}
+
+.md-typeset .sase-home .sase-acronym__desc {
+  margin: 0.4rem 0 0;
+  color: var(--sase-muted);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.md-typeset .sase-acronym__badge {
+  display: none;
+  flex: 0 0 auto;
+  width: 2.15rem;
+  height: 2.15rem;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--sase-border);
+  border-radius: 0.35rem;
+  background: var(--sase-acronym-current-soft, var(--sase-surface));
+  color: var(--sase-acronym-current, var(--sase-text));
+  font-family: var(--md-code-font-family, monospace);
+  font-size: 0.86rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+@media screen and (hover: hover) {
+  .md-typeset .sase-acronym:has(.sase-acronym__key--1:hover, .sase-acronym__item--1:hover) .sase-acronym__rail,
+  .md-typeset .sase-acronym:has(.sase-acronym__key--2:hover, .sase-acronym__item--2:hover) .sase-acronym__rail,
+  .md-typeset .sase-acronym:has(.sase-acronym__key--3:hover, .sase-acronym__item--3:hover) .sase-acronym__rail,
+  .md-typeset .sase-acronym:has(.sase-acronym__key--4:hover, .sase-acronym__item--4:hover) .sase-acronym__rail {
+    stroke-opacity: 0.16;
+  }
+
+  .md-typeset .sase-acronym:has(.sase-acronym__key--1:hover, .sase-acronym__item--1:hover) .sase-acronym__rail--1,
+  .md-typeset .sase-acronym:has(.sase-acronym__key--2:hover, .sase-acronym__item--2:hover) .sase-acronym__rail--2,
+  .md-typeset .sase-acronym:has(.sase-acronym__key--3:hover, .sase-acronym__item--3:hover) .sase-acronym__rail--3,
+  .md-typeset .sase-acronym:has(.sase-acronym__key--4:hover, .sase-acronym__item--4:hover) .sase-acronym__rail--4 {
+    stroke-opacity: 1;
+    stroke-width: 2.4px;
+  }
+
+  .md-typeset .sase-acronym:has(.sase-acronym__key--1:hover, .sase-acronym__item--1:hover) .sase-acronym__key--1,
+  .md-typeset .sase-acronym:has(.sase-acronym__key--2:hover, .sase-acronym__item--2:hover) .sase-acronym__key--2,
+  .md-typeset .sase-acronym:has(.sase-acronym__key--3:hover, .sase-acronym__item--3:hover) .sase-acronym__key--3,
+  .md-typeset .sase-acronym:has(.sase-acronym__key--4:hover, .sase-acronym__item--4:hover) .sase-acronym__key--4 {
+    border-color: var(--sase-acronym-current);
+    background: var(--sase-acronym-current-soft);
+  }
+
+  .md-typeset .sase-acronym:has(.sase-acronym__key--1:hover, .sase-acronym__item--1:hover) .sase-acronym__item--1 .sase-acronym__card,
+  .md-typeset .sase-acronym:has(.sase-acronym__key--2:hover, .sase-acronym__item--2:hover) .sase-acronym__item--2 .sase-acronym__card,
+  .md-typeset .sase-acronym:has(.sase-acronym__key--3:hover, .sase-acronym__item--3:hover) .sase-acronym__item--3 .sase-acronym__card,
+  .md-typeset .sase-acronym:has(.sase-acronym__key--4:hover, .sase-acronym__item--4:hover) .sase-acronym__item--4 .sase-acronym__card {
+    border-color: var(--sase-acronym-current);
+    background: var(--sase-acronym-current-soft);
+  }
+
+  @supports (color: color-mix(in srgb, black, white)) {
+    .md-typeset .sase-acronym:has(.sase-acronym__key--1:hover, .sase-acronym__item--1:hover) .sase-acronym__item--1 .sase-acronym__card,
+    .md-typeset .sase-acronym:has(.sase-acronym__key--2:hover, .sase-acronym__item--2:hover) .sase-acronym__item--2 .sase-acronym__card,
+    .md-typeset .sase-acronym:has(.sase-acronym__key--3:hover, .sase-acronym__item--3:hover) .sase-acronym__item--3 .sase-acronym__card,
+    .md-typeset .sase-acronym:has(.sase-acronym__key--4:hover, .sase-acronym__item--4:hover) .sase-acronym__item--4 .sase-acronym__card {
+      background: color-mix(in srgb, var(--sase-acronym-current-soft) 72%, var(--sase-surface-strong));
+    }
+  }
+}
+
+@media screen and (max-width: 60em) {
+  .md-typeset .sase-acronym__monogram,
+  .md-typeset .sase-acronym__bus,
+  .md-typeset .sase-acronym__card::before {
+    display: none;
+  }
+
+  .md-typeset .sase-acronym__pillars {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+
+  .md-typeset .sase-acronym__item {
+    padding: 0;
+  }
+
+  .md-typeset .sase-acronym__head {
+    align-items: center;
+  }
+
+  .md-typeset .sase-acronym__badge {
+    display: inline-flex;
+  }
+}
+
+@media screen and (max-width: 34em) {
+  .md-typeset .sase-acronym {
+    padding: 1rem;
+  }
+
+  .md-typeset .sase-acronym__pillars {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.65rem;
+    --sase-acronym-card-pad-x: 0.9rem;
+    --sase-acronym-card-border: 2px;
+    --sase-acronym-badge-size: 2.15rem;
+  }
+
+  .md-typeset .sase-acronym__pillars::before {
+    position: absolute;
+    z-index: 0;
+    top: 1rem;
+    bottom: 1rem;
+    left: calc(var(--sase-acronym-card-pad-x, 0.9rem) + var(--sase-acronym-card-border, 2px) + var(--sase-acronym-badge-size, 2.15rem) / 2);
+    width: 1.5px;
+    background: linear-gradient(
+      180deg,
+      var(--sase-acronym-s1),
+      var(--sase-acronym-a) 34%,
+      var(--sase-acronym-s2) 67%,
+      var(--sase-acronym-e)
+    );
+    content: "";
+    transform: translateX(-50%);
+  }
+
+  .md-typeset .sase-acronym__item {
+    position: relative;
+    z-index: 1;
+    padding: 0;
+  }
+
+  .md-typeset .sase-acronym__card {
+    padding: 0.65rem var(--sase-acronym-card-pad-x);
+    border-width: var(--sase-acronym-card-border);
+  }
+
+  .md-typeset .sase-acronym__badge {
+    width: var(--sase-acronym-badge-size);
+    height: var(--sase-acronym-badge-size);
+  }
+}
+
+@media screen and (prefers-reduced-motion: reduce) {
+  .md-typeset .sase-acronym__key,
+  .md-typeset .sase-acronym__rail,
+  .md-typeset .sase-acronym__card {
+    transition: none;
   }
 }

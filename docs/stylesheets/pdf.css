@@ -229,6 +229,86 @@ body {
   page-break-inside: avoid;
 }
 
+/* The homepage acronym diagram prints as a compact, theme-independent 2×2 grid. */
+.md-typeset .sase-acronym {
+  --sase-acronym-s1: #0f5f58;
+  --sase-acronym-s1-soft: #e3f3ef;
+  --sase-acronym-a: #075985;
+  --sase-acronym-a-soft: #e0f2fe;
+  --sase-acronym-s2: #166534;
+  --sase-acronym-s2-soft: #e6f6ec;
+  --sase-acronym-e: #92400e;
+  --sase-acronym-e-soft: #fff2dc;
+  --sase-acronym-grid: transparent;
+  --sase-text: #17201c;
+  --sase-muted: #53615a;
+  --sase-border: #d8ded6;
+  --sase-surface: #f7f8f5;
+  --sase-surface-strong: #ffffff;
+  box-sizing: border-box;
+  border-radius: 0;
+  background: #f7f8f5 !important;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.md-typeset .sase-acronym::before {
+  background: var(--sase-pdf-accent);
+}
+
+.md-typeset .sase-acronym__monogram,
+.md-typeset .sase-acronym__bus,
+.md-typeset .sase-acronym__card::before,
+.md-typeset .sase-acronym__pillars::before {
+  display: none !important;
+}
+
+.md-typeset .sase-acronym__pillars {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.md-typeset .sase-acronym__item {
+  padding: 0;
+}
+
+.md-typeset .sase-acronym__card {
+  height: auto;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0;
+  box-shadow: none !important;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.md-typeset .sase-acronym__badge {
+  display: inline-flex !important;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 0;
+}
+
+.md-typeset .sase-home .sase-acronym__word {
+  font-size: 10.5pt;
+}
+
+.md-typeset .sase-home .sase-acronym__desc {
+  margin: 0.3rem 0 0;
+  color: #53615a;
+  font-size: 8.8pt;
+  line-height: 1.35;
+}
+
+.md-typeset .sase-home .sase-acronym__eyebrow,
+.md-typeset .sase-home .sase-acronym__pronunciation {
+  color: #53615a;
+}
+
+.md-typeset .sase-home .sase-acronym__pronunciation em {
+  color: #17201c;
+}
+
 .pdf-cover {
   box-sizing: border-box;
   min-height: 9.2in;

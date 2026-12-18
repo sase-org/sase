@@ -119,6 +119,54 @@ def test_homepage_requires_frontmatter_and_has_400_word_cap(tmp_path: Path) -> N
     errors = _errors(_check(tool, fix))
     assert any("index.md" in e and "400-word cap" in e for e in errors)
 
+    wrapped_words = " ".join("<span>word</span>" for _ in range(401))
+    _write(fix["docs"] / "index.md", GOOD_FM + wrapped_words)
+    errors = _errors(_check(tool, fix))
+    assert any("index.md" in e and "400-word cap" in e for e in errors)
+
+
+def test_count_words_strips_html_svg_tags_and_attributes() -> None:
+    tool = _load_tool()
+    text = (
+        '<span title="hidden attribute words">Visible</span> '
+        '<svg aria-label="also hidden"><path d="M 0 0" /></svg> '
+        '<img\n  src="image.png"\n  alt="not counted"\n/> text'
+    )
+    assert tool.count_words(text) == 2
+
+
+def test_count_words_handles_quoted_greater_than_in_attributes() -> None:
+    tool = _load_tool()
+    assert tool.count_words('<span title="a > b and c">Visible text</span>') == 2
+
+
+def test_count_words_preserves_inline_word_boundaries_and_block_boundaries() -> None:
+    tool = _load_tool()
+    assert tool.count_words("<span>S</span>tructured") == 1
+    assert tool.count_words("<p>One</p><p>Two</p>") == 2
+    assert tool.count_words("One<br>Two") == 2
+
+
+def test_count_words_preserves_inline_code_and_markdown_autolinks() -> None:
+    tool = _load_tool()
+    text = (
+        '`<span>literal tag</span>` ``<svg title="one two">`` '
+        "<https://sase.sh/> <user@example.com>"
+    )
+    assert tool.count_words(text) == 7
+
+
+def test_count_words_keeps_existing_nonprose_exclusions() -> None:
+    tool = _load_tool()
+    text = (
+        "---\ntitle: hidden frontmatter\n---\n"
+        "Visible <!-- hidden comment --> text\n"
+        "<!-- BEGIN GENERATED -->hidden generated block<!-- END GENERATED -->\n"
+        "```html\n<div>hidden fenced code</div>\n```\n"
+        "After"
+    )
+    assert tool.count_words(text) == 3
+
 
 def test_stale_budget_entries_are_reported_and_removed(tmp_path: Path) -> None:
     tool = _load_tool()
