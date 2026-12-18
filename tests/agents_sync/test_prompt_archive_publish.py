@@ -403,3 +403,44 @@ def test_publish_prompt_archive_logs_warning_when_final_cleanup_fails(
         "Could not clean prompt archive worktree" in record.getMessage()
         for record in caplog.records
     )
+
+
+@pytest.mark.parametrize(
+    ("agent_name", "expected_local_agent", "expected_hood"),
+    [
+        ("research.9o.final", "research.9o.final", "research.9o"),
+        ("alice.athena.research.9o.final", "research.9o.final", "research.9o"),
+        ("athena.research.9o.final", "research.9o.final", "research.9o"),
+        ("research.9o.sess--code", "research.9o.sess", "research.9o"),
+        ("research.9o--plan", "research.9o", "research.9o"),
+        ("research--plan.9o", "research--plan.9o", "research"),
+        ("research.9o--code.sub", "research.9o--code.sub", "research"),
+        ("researcher.9o", "researcher.9o", "researcher"),
+    ],
+)
+def test_publish_prompt_archive_enqueues_research_swarm_local_hood(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    agent_name: str,
+    expected_local_agent: str,
+    expected_hood: str,
+) -> None:
+    target, _remote, artifacts_dir = _publish_environment(
+        tmp_path,
+        monkeypatch,
+        "Research prompt archive.\n",
+    )
+
+    outcome = publish_prompt_archive(
+        agent_name,
+        "a" * 40,
+        project="Project",
+        commit_cwd=target.primary_checkout,
+        agent_artifacts_dir=artifacts_dir,
+    )
+
+    assert outcome.published and outcome.error is None
+    [request] = list_agent_publications(target.project_key)
+    assert request.local_agent == expected_local_agent
+    assert request.global_agent == f"alice.athena.{expected_local_agent}"
+    assert request.local_hood == expected_hood

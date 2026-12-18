@@ -9,6 +9,7 @@ from pathlib import Path
 from sase.agents_sync.io import AgentsSyncFormatError, AgentsSyncRepositoryFormatError
 from sase.agents_sync.publication_hoods import (
     PUBLICATION_SHARDED_HOOD_ROOTS,
+    in_publication_hood,
     publication_hood,
     sharded_hood_root,
 )
@@ -129,7 +130,7 @@ def split_legacy_research_snapshot(
                     (owner.username, owner.machine_name, hood),
                 )
             for run in destination.runs:
-                if publication_hood(run.local_name, _LOCAL_IDENTITY) != hood:
+                if not in_publication_hood(run.local_name, hood, _LOCAL_IDENTITY):
                     raise AgentsSyncFormatError(
                         f"existing shard {hood!r} contains a run routed to another hood"
                     )

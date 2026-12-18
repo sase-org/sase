@@ -15,7 +15,7 @@ from sase.agents_sync.io import AgentsSyncRepositoryFormatError
 from sase.agents_sync.models import ProjectTarget
 from sase.agents_sync.publication_outbox import AgentPublicationOutboxItem
 from sase.agents_sync.publication import publish_agent_hood, reconcile_agent_hoods
-from sase.agents_sync.publication_hoods import publication_hood
+from sase.agents_sync.publication_hoods import in_publication_hood, publication_hood
 from sase.agents_sync.publication_planning import (
     plan_hoods,
     plan_targeted_hoods,
@@ -674,3 +674,184 @@ def test_failed_split_apply_replans_from_disk_without_stale_root_cache(
         assert not _snapshot_path(repo, "research").exists()
         assert _snapshot_path(repo, "research.alpha").is_file()
         assert _snapshot_path(repo, "research.beta").is_file()
+
+
+def test_in_publication_hood_covers_prefixes_sessions_fallback_and_similar_names() -> (
+    None
+):
+    identity = AgentIdentitySnapshot(OWNER)
+    assert in_publication_hood("research.9o.final", "research.9o", identity)
+    assert in_publication_hood(
+        "alice.athena.research.9o.final", "research.9o", identity
+    )
+    assert in_publication_hood("athena.research.9o.final", "research.9o", identity)
+    assert in_publication_hood("research.9o.linker.w0--plan", "research.9o", identity)
+    assert in_publication_hood("research.9o--plan", "research.9o", identity)
+    assert not in_publication_hood("research.9o.final", "research", identity)
+    assert not in_publication_hood("research.9o.final", "research.9", identity)
+    assert not in_publication_hood("research.9o2.final", "research.9o", identity)
+    assert not in_publication_hood("researcher.9o", "research", identity)
+    assert in_publication_hood("researcher.9o", "researcher", identity)
+    assert in_publication_hood("research--plan", "research", identity)
+    assert in_publication_hood("research--plan.9o", "research", identity)
+    assert in_publication_hood("research.9o--code.sub", "research", identity)
+    assert not in_publication_hood("research.9o--code.sub", "research.9o", identity)
+    assert not in_publication_hood(
+        "bob.zeus.research.9o.final", "research.9o", identity
+    )
+    assert in_publication_hood("bob.zeus.research.9o.final", "bob", identity)
+
+
+def test_legacy_split_rejects_existing_destination_containing_misrouted_run(
+    tmp_path: Path,
+) -> None:
+    from sase.agents_sync.io import AgentsSyncFormatError
+
+    repo = tmp_path / "sidecar"
+    repo.mkdir()
+    legacy = V2HoodSnapshot(
+        OWNER,
+        PROJECT,
+        "research",
+        "alice.athena.research",
+        ("alice.athena.research",),
+        (_run("alpha", "research.alpha--code"),),
+    )
+    wrong_shard = V2HoodSnapshot(
+        OWNER,
+        PROJECT,
+        "research.alpha",
+        "alice.athena.research.alpha",
+        ("alice.athena.research.alpha",),
+        (_run("stray", "research.beta.stray"),),
+    )
+    entries = _write_snapshot_and_manifest(
+        repo, {"research": legacy, "research.alpha": wrong_shard}
+    )
+
+    with pytest.raises(
+        AgentsSyncFormatError,
+        match="existing shard 'research.alpha' contains a run routed to another hood",
+    ):
+        split_legacy_research_snapshot(
+            repo,
+            OWNER,
+            PROJECT,
+            entries,
+            selected_hoods=frozenset({"research.alpha"}),
+        )
+
+
+def test_two_research_swarms_in_one_prepare_split_publish_and_record_digests(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase.agents_sync import v2_io
+
+    target = _target(tmp_path)
+    repo = target.sidecar_path
+    repo.mkdir()
+    legacy = V2HoodSnapshot(
+        OWNER,
+        PROJECT,
+        "research",
+        "alice.athena.research",
+        ("alice.athena.research",),
+        (
+            _run("alpha-prior", "research.alpha.old"),
+            _run("gamma-prior", "research.gamma.old"),
+        ),
+    )
+    _write_snapshot_and_manifest(repo, {"research": legacy})
+    inventory = ProjectHoodInventory(
+        OWNER,
+        "proj",
+        (
+            _inventory_run("research.alpha--code", "31"),
+            _inventory_run("research.beta.worker", "32"),
+        ),
+    )
+    alpha_req = AgentPublicationOutboxItem(
+        project_key="proj",
+        project="Project",
+        local_agent="research.alpha",
+        global_agent="alice.athena.research.alpha",
+        primary_revision="a" * 40,
+        local_hood="research.alpha",
+        last_error="prior transient error",
+    )
+    beta_req = AgentPublicationOutboxItem(
+        project_key="proj",
+        project="Project",
+        local_agent="research.beta.worker",
+        global_agent="alice.athena.research.beta.worker",
+        primary_revision="b" * 40,
+        local_hood="research.beta",
+    )
+    updates: list[tuple[tuple[str, str], str | None, str | None]] = []
+    monkeypatch.setattr(
+        "sase.agents_sync._commit_publication_transaction_steps.prepare_deferred_prompt_archive",
+        lambda *_args, **_kwargs: None,
+    )
+
+    def record_update(
+        _project_key: str,
+        keys,
+        *,
+        hood_digest: str | None = None,
+        error: str | None = None,
+        **_kwargs: object,
+    ) -> None:
+        for key in keys:
+            updates.append((key, hood_digest, error))
+
+    hooks = PublicationTransactionHooks(
+        build_inventory=lambda *_a, **_k: inventory,
+        publish_hood=publish_agent_hood,
+        update_publications=record_update,
+        acknowledge_publications=lambda *_a, **_k: None,
+        configured_max_attempts=lambda: 3,
+    )
+
+    prepared, errors, withheld_runs, withheld_hoods = prepare_publications(
+        target,
+        OWNER,
+        (alpha_req, beta_req),
+        AgentIdentitySnapshot(OWNER),
+        inventory=inventory,
+        git_runner=run_git,
+        hooks=hooks,
+    )
+
+    assert errors == ()
+    assert withheld_runs == ()
+    assert withheld_hoods == ()
+    assert [item.logical_key for item in prepared] == [
+        alpha_req.logical_key,
+        beta_req.logical_key,
+    ]
+    assert not _snapshot_path(repo, "research").exists()
+    assert _snapshot_path(repo, "research.alpha").is_file()
+    assert _snapshot_path(repo, "research.beta").is_file()
+    assert _snapshot_path(repo, "research.gamma").is_file()
+
+    manifest = v2_io.read_owner_manifest(repo, OWNER, PROJECT).by_hood()
+    assert set(manifest) == {"research.alpha", "research.beta", "research.gamma"}
+    assert updates == [
+        (
+            alpha_req.logical_key,
+            manifest["research.alpha"].digest,
+            "prior transient error",
+        ),
+        (beta_req.logical_key, manifest["research.beta"].digest, None),
+    ]
+    alpha_runs = {
+        run.local_name
+        for run in v2_io.read_hood_snapshot(_snapshot_path(repo, "research.alpha")).runs
+    }
+    assert alpha_runs == {"research.alpha.old", "research.alpha--code"}
+    beta_runs = {
+        run.local_name
+        for run in v2_io.read_hood_snapshot(_snapshot_path(repo, "research.beta")).runs
+    }
+    assert beta_runs == {"research.beta.worker"}

@@ -43,6 +43,8 @@ def read_publication_outbox_document(
         payload = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return PublicationOutboxDocument(())
+    except PublicationDrainTimedOut:
+        raise
     except (OSError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"could not read agents publication outbox: {exc}") from exc
     if not isinstance(payload, dict):

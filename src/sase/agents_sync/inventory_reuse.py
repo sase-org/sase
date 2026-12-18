@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Set as AbstractSet
 from pathlib import Path
 
+from sase._interruptions import PublicationDrainTimedOut
 from sase.agents_sync.git import GitRunner
 from sase.agents_sync.inventory import build_project_hood_inventory
 from sase.agents_sync.inventory_models import ProjectHoodInventory
@@ -90,6 +91,8 @@ def _inventory_input_token(
         dismissed_index_path = dismissed_bundles_dir() / "index.sqlite"
         artifact_index = _sqlite_generation(artifact_index_path)
         dismissed_index = _sqlite_generation(dismissed_index_path)
+    except PublicationDrainTimedOut:
+        raise
     except (OSError, RuntimeError, ValueError, ImportError):
         return None
     owner = identity.owner

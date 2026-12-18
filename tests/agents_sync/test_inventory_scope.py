@@ -14,6 +14,7 @@ from sase.agents_sync import (
     _commit_publication_locked as publication_locked,
     _commit_publication_support as publication_support,
     inventory,
+    inventory_scope,
     inventory_sources,
     publication,
     repository_inspection,
@@ -616,3 +617,323 @@ def test_commit_record_reuses_known_and_cached_lookups(tmp_path: Path) -> None:
     assert first == second == CommitRecord(_EXTRA_SHA, "fresh", 3)
     assert calls.count("agents_sync.commit_record") == 1
     assert calls.count("agents_sync.resolve_sha") == 1
+
+
+def test_research_swarm_scoped_inventory_parity_prefixes_and_hydration(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("SASE_HOME", str(home))
+    artifacts = home / "projects" / "proj" / "artifacts" / "ace-run"
+    target = make_target(tmp_path)
+    primary = target.primary_checkout
+
+    identity = AgentIdentitySnapshot(
+        _OWNER,
+        known_owner_roots=("athena", "alice.athena", "zeus", "bob.zeus"),
+    )
+    selected_solo = write_artifact(artifacts, "20260723120001", "research.9o.final")
+    selected_global = write_artifact(
+        artifacts, "20260723120002", "alice.athena.research.9o.worker"
+    )
+    selected_machine = write_artifact(
+        artifacts, "20260723120003", "athena.research.9o.sess--code"
+    )
+    selected_nested = write_artifact(
+        artifacts, "20260723120004", "research.9o.linker.w0--plan"
+    )
+    similar_prefix = write_artifact(artifacts, "20260723120005", "research.9o2.agent")
+    shorter_prefix = write_artifact(artifacts, "20260723120006", "research.9.agent")
+    fallback_dot = write_artifact(artifacts, "20260723120007", "research.9o--code.sub")
+    fallback_root = write_artifact(artifacts, "20260723120008", "research--plan.9o")
+    other_swarm = write_artifact(artifacts, "20260723120009", "research.beta.agent")
+    similar_root = write_artifact(artifacts, "20260723120010", "researcher.9o")
+    foreign = write_artifact(
+        artifacts, "20260723120011", "bob.zeus.research.9o.foreign"
+    )
+
+    unrelated_chat = tmp_path / "unrelated-research-chat.md"
+    unrelated_chat.write_text("UNRELATED RESEARCH CHAT\n", encoding="utf-8")
+    for artifact in (
+        similar_prefix,
+        shorter_prefix,
+        fallback_dot,
+        fallback_root,
+        other_swarm,
+        similar_root,
+    ):
+        _attach_payloads(
+            artifact, chat_path=unrelated_chat, commit_sha=_UNRELATED_SHA, cwd=primary
+        )
+    _attach_payloads(selected_solo, commit_sha=_EXTRA_SHA, cwd=primary)
+
+    dismissed = tuple(
+        (
+            {"agent_name": agent, "raw_suffix": f"2026072311000{i}", "status": "DONE"},
+            filename,
+        )
+        for i, (agent, filename) in enumerate(
+            (
+                ("alice.athena.research.9o.old", "9o-dismissed.json"),
+                ("research.9o--code.sub", "fallback-dismissed.json"),
+                ("research.9o2.old", "9o2-dismissed.json"),
+                ("researcher.9o", "researcher-dismissed.json"),
+            )
+        )
+    )
+    all_artifacts = (
+        selected_solo,
+        selected_global,
+        selected_machine,
+        selected_nested,
+        similar_prefix,
+        shorter_prefix,
+        fallback_dot,
+        fallback_root,
+        other_swarm,
+        similar_root,
+        foreign,
+    )
+    _install_records(monkeypatch, all_artifacts, dismissed)
+    log = (
+        git_log(
+            (
+                "alice.athena.research.9o.final",
+                "athena.research.9o.worker",
+                "research.9o.ghost",
+                "research.9o--code.sub",
+                "research--plan.9o",
+                "researcher.9o",
+            )
+        )
+        + _session_lane_log("research.9o.sess", "e" * 40, 20)
+        + _session_lane_log("research.9o.linker.w0", "f" * 40, 21)
+        + _session_lane_log("research", "d" * 40, 22)
+    )
+    probe = _git_probe(
+        primary,
+        log,
+        extra_commits={_EXTRA_SHA: (9, "marker"), _UNRELATED_SHA: (8, "unrelated")},
+    )
+    full = inventory.build_project_hood_inventory(
+        target,
+        AgentIdentitySnapshot(_OWNER),
+        git_runner=probe.runner,
+    )
+
+    marker_dirs: list[str] = []
+    real_markers = inventory_sources.commit_markers
+
+    def spy_markers(artifact_dir: Path) -> list[dict[str, object]]:
+        marker_dirs.append(str(artifact_dir))
+        return real_markers(artifact_dir)
+
+    monkeypatch.setattr(inventory_sources, "commit_markers", spy_markers)
+
+    scoped_9o = inventory.build_project_hood_inventory(
+        target,
+        identity,
+        git_runner=probe.runner,
+        requested_hoods={"research.9o"},
+    )
+
+    assert {run.local_name for run in scoped_9o.runs} == {
+        "research.9o.final",
+        "research.9o.worker",
+        "research.9o.sess--code",
+        "research.9o.linker.w0--plan",
+        "research.9o.old",
+        "research.9o.ghost",
+    }
+    assert any("skipped unclassified record" in line for line in scoped_9o.diagnostics)
+    assert full.hood_runs("research.9o") == scoped_9o.hood_runs("research.9o")
+    assert full.agent_session_lane_commits(
+        "research.9o"
+    ) == scoped_9o.agent_session_lane_commits("research.9o")
+    for skipped_dir in (
+        similar_prefix,
+        shorter_prefix,
+        fallback_dot,
+        fallback_root,
+        other_swarm,
+        similar_root,
+        foreign,
+    ):
+        assert str(skipped_dir) not in marker_dirs
+
+    # Fallback syntax and bare root remain in ``research``, never ``research.9o``.
+    _install_records(
+        monkeypatch,
+        (
+            selected_solo,
+            fallback_dot,
+            fallback_root,
+            similar_root,
+        ),
+        dismissed,
+    )
+    scoped_root = inventory.build_project_hood_inventory(
+        target,
+        identity,
+        git_runner=probe.runner,
+        requested_hoods={"research"},
+    )
+    assert {run.local_name for run in scoped_root.runs} == {
+        "research.9o--code.sub",
+        "research--plan.9o",
+    }
+    assert full.hood_runs("research") == scoped_root.hood_runs("research")
+
+
+def test_indexed_and_dismissed_scope_helpers_cover_fallbacks_and_reuse(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    artifact_dir = tmp_path / "run-disk"
+    artifact_dir.mkdir()
+    (artifact_dir / "done.json").write_text(
+        json.dumps({"name": "alice.athena.research.9o.disk"}),
+        encoding="utf-8",
+    )
+    wire_whitespace = SimpleNamespace(
+        artifact_dir=str(artifact_dir),
+        agent_meta=SimpleNamespace(name="   "),
+        done=None,
+    )
+    assert (
+        inventory_scope.indexed_record_in_requested_hoods(
+            wire_whitespace, {"research.9o"}, _IDENTITY
+        )
+        is True
+    )
+    assert (
+        inventory_scope.indexed_record_in_requested_hoods(
+            wire_whitespace, {"research"}, _IDENTITY
+        )
+        is False
+    )
+
+    empty_summary = SimpleNamespace(agent_name="", cl_name=None, agent_session=None)
+    assert (
+        inventory_scope.dismissed_summary_in_requested_hoods(
+            empty_summary, {"research.9o"}, _IDENTITY
+        )
+        is None
+    )
+    mismatch_summary = SimpleNamespace(
+        agent_name="research.9o--code.sub",
+        cl_name="proj",
+        agent_session=None,
+    )
+    assert (
+        inventory_scope.dismissed_summary_in_requested_hoods(
+            mismatch_summary, {"research.9o"}, _IDENTITY
+        )
+        is False
+    )
+    assert (
+        inventory_scope.dismissed_summary_in_requested_hoods(
+            mismatch_summary, {"research"}, _IDENTITY
+        )
+        is True
+    )
+    assert (
+        inventory_scope.dismissed_payload_in_requested_hoods(
+            {"patch_name": "athena.research.9o.patch"},
+            {"research.9o"},
+            _IDENTITY,
+        )
+        is True
+    )
+    assert (
+        inventory_scope.dismissed_payload_in_requested_hoods(
+            {},
+            {"research.9o"},
+            _IDENTITY,
+        )
+        is None
+    )
+
+    # Bounded classification reuse stays capped at 8192 and hits on repeated names.
+    inventory_scope._cached_publication_hood.cache_clear()
+    calls: list[str] = []
+    real_pub_hood = inventory_scope.publication_hood
+
+    def spy_pub_hood(name: str) -> str:
+        calls.append(name)
+        return real_pub_hood(name)
+
+    monkeypatch.setattr(inventory_scope, "publication_hood", spy_pub_hood)
+    assert inventory_scope._local_name_in_requested_hoods(
+        "research.9o.reuse", {"research.9o"}, _IDENTITY
+    )
+    assert (
+        inventory_scope._local_name_in_requested_hoods(
+            "research.9o.reuse", {"research.other"}, _IDENTITY
+        )
+        is False
+    )
+    assert calls == ["research.9o.reuse"]
+    info = inventory_scope._cached_publication_hood.cache_info()
+    assert info.maxsize == 8192
+    assert info.hits >= 1
+
+
+def test_dismissed_records_pushes_research_prefixes_before_hydration(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hit_path = tmp_path / "hit.json"
+    similar_path = tmp_path / "similar.json"
+    fallback_path = tmp_path / "fallback.json"
+    hit_path.write_text(
+        json.dumps({"agent_name": "alice.athena.research.9o.final", "raw_suffix": "1"})
+    )
+    similar_path.write_text(
+        json.dumps({"agent_name": "research.9o2.other", "raw_suffix": "2"})
+    )
+    fallback_path.write_text(
+        json.dumps({"agent_name": "research.9o--code.sub", "raw_suffix": "3"})
+    )
+    reads: list[str] = []
+    real = inventory_sources._read_json_object
+
+    def spy(path: Path, required: bool = True):
+        reads.append(str(path))
+        return real(path, required=required)
+
+    monkeypatch.setattr(inventory_sources, "_read_json_object", spy)
+    monkeypatch.setattr(
+        inventory_sources,
+        "load_dismissed_bundle_summaries",
+        lambda **_kwargs: [
+            SimpleNamespace(
+                bundle_path=str(hit_path),
+                agent_name="alice.athena.research.9o.final",
+                cl_name="proj",
+                agent_session=None,
+            ),
+            SimpleNamespace(
+                bundle_path=str(similar_path),
+                agent_name="research.9o2.other",
+                cl_name="proj",
+                agent_session=None,
+            ),
+            SimpleNamespace(
+                bundle_path=str(fallback_path),
+                agent_name="research.9o--code.sub",
+                cl_name="proj",
+                agent_session=None,
+            ),
+        ],
+    )
+
+    loaded = inventory_sources.dismissed_records(
+        make_target(tmp_path),
+        identity=_IDENTITY,
+        requested_hoods=frozenset({"research.9o"}),
+    )
+
+    assert [source for _raw, source in loaded] == [str(hit_path)]
+    assert reads == [str(hit_path)]

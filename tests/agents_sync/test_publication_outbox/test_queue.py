@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
+import json
 import threading
 from dataclasses import replace
 
 from sase.agents_sync.publication_outbox import (
+    PUBLICATION_OUTBOX_SCHEMA_VERSION,
     PUBLICATION_SCOPE_LINKED,
     PUBLICATION_SCOPE_REVISION,
     acknowledge_agent_publications,
     clear_quarantined_agent_publications,
     enqueue_agent_publication,
     list_agent_publications,
+    park_agent_publications,
     publication_quarantine_diagnostics,
+    revive_agent_publications,
+    select_and_revive_agent_publications,
     update_agent_publications,
 )
 from tests.agents_sync.test_publication_outbox._helpers import make_outbox_item
@@ -322,3 +327,142 @@ def test_two_workers_enqueue_without_lost_or_duplicate_requests(
     queued = list_agent_publications("proj")
     assert len(queued) == 3
     assert len({item.logical_key for item in queued}) == 3
+
+
+def test_legacy_research_row_preserves_key_id_dedup_and_lifecycle_until_digest_update(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("SASE_HOME", str(tmp_path))
+    path = tmp_path / "projects" / "proj" / "agents-publication-outbox.json"
+    path.parent.mkdir(parents=True)
+
+    parked_raw = replace(
+        make_outbox_item(
+            local_agent="research.9o.parked",
+            global_agent="alice.athena.research.9o.parked",
+            revision="1" * 40,
+            local_hood="research",
+            scope=PUBLICATION_SCOPE_LINKED,
+        ),
+        attempts=1,
+        last_error="run withheld by publication protection",
+        parked_reason="run withheld by publication protection",
+        parked_since=10.0,
+        parked_checked_at=20.0,
+        parked_rules_version=3,
+    )
+    quarantined_raw = replace(
+        make_outbox_item(
+            local_agent="research.9o.quar",
+            global_agent="alice.athena.research.9o.quar",
+            revision="2" * 40,
+            local_hood="research",
+        ),
+        attempts=3,
+        last_error="old hood failure",
+        quarantined=True,
+        quarantined_at=30.0,
+    )
+    retired_raw = replace(
+        make_outbox_item(
+            local_agent="research.9o.ret",
+            global_agent="alice.athena.research.9o.ret",
+            revision="3" * 40,
+            local_hood="research",
+        ),
+        attempts=2,
+        last_error="hood 'research' has no publishable runs",
+        terminal=True,
+        terminal_reason="hood 'research' has no publishable runs",
+    )
+    path.write_text(
+        json.dumps(
+            {
+                "schema_version": PUBLICATION_OUTBOX_SCHEMA_VERSION,
+                "items": [
+                    parked_raw.to_json_dict(),
+                    quarantined_raw.to_json_dict(),
+                    retired_raw.to_json_dict(),
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    loaded = {item.logical_key: item for item in list_agent_publications("proj")}
+    assert loaded[parked_raw.logical_key].local_hood == "research.9o"
+    assert loaded[parked_raw.logical_key].id == parked_raw.id
+    assert loaded[quarantined_raw.logical_key].id == quarantined_raw.id
+    assert loaded[retired_raw.logical_key].id == retired_raw.id
+
+    # Re-enqueuing against the normalized legacy row deduplicates by logical_key,
+    # preserves quarantined/retired/attempts/digest, and upgrades scope to revision.
+    deduped = enqueue_agent_publication(
+        make_outbox_item(
+            local_agent="research.9o.quar",
+            global_agent="alice.athena.research.9o.quar",
+            revision="2" * 40,
+            local_hood="research.9o",
+            scope=PUBLICATION_SCOPE_REVISION,
+        )
+    )
+    assert deduped.logical_key == quarantined_raw.logical_key
+    assert deduped.id == quarantined_raw.id
+    assert deduped.local_hood == "research.9o"
+    assert deduped.attempts == 3
+    assert deduped.quarantined and deduped.quarantined_at == 30.0
+    assert deduped.last_error == "old hood failure"
+    assert len(list_agent_publications("proj")) == 3
+
+    # Uncharged error/parked updates keep id identical until hood_digest changes.
+    reparked = {
+        item.logical_key: item
+        for item in park_agent_publications(
+            "proj",
+            {parked_raw.logical_key: "run withheld by publication protection"},
+            now=40.0,
+            rules_version=3,
+        )
+    }
+    assert reparked[parked_raw.logical_key].id == parked_raw.id
+    assert reparked[parked_raw.logical_key].parked_since == 10.0
+    assert reparked[retired_raw.logical_key].terminal
+
+    # Updating hood_digest changes id while keeping logical_key stable.
+    rekeyed = {
+        item.logical_key: item
+        for item in update_agent_publications(
+            "proj",
+            (parked_raw.logical_key,),
+            hood_digest="digest-shard-v2",
+            error=reparked[parked_raw.logical_key].last_error,
+        )
+    }
+    assert rekeyed[parked_raw.logical_key].logical_key == parked_raw.logical_key
+    assert rekeyed[parked_raw.logical_key].id != parked_raw.id
+    assert rekeyed[parked_raw.logical_key].is_parked
+    assert rekeyed[quarantined_raw.logical_key].quarantined
+    assert rekeyed[retired_raw.logical_key].terminal
+
+    # Revive/clear helpers still target normalized rows accurately.
+    revive_agent_publications("proj", retry_retired=True, retry_quarantined=False)
+    after_revive = {item.logical_key: item for item in list_agent_publications("proj")}
+    assert not after_revive[retired_raw.logical_key].terminal
+    assert after_revive[quarantined_raw.logical_key].quarantined
+    assert after_revive[parked_raw.logical_key].is_parked
+
+    clear_quarantined_agent_publications("proj")
+    after_clear = {item.logical_key: item for item in list_agent_publications("proj")}
+    assert not after_clear[quarantined_raw.logical_key].quarantined
+    assert after_clear[parked_raw.logical_key].is_parked
+
+    # Bounded selection also works on normalized legacy rows.
+    batch = select_and_revive_agent_publications(
+        "proj",
+        limit=1,
+        retry_retired=True,
+        retry_quarantined=True,
+        exact_key=retired_raw.logical_key,
+    )
+    assert batch.logical_keys == (retired_raw.logical_key,)

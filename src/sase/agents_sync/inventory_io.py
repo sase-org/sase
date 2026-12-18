@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from sase._interruptions import PublicationDrainTimedOut
 from sase.agents_sync.inventory_models import InventoryRelationship
 from sase.agents_sync.io import AgentsSyncFormatError
 from sase.agents_sync.v2_io import (
@@ -136,6 +137,8 @@ def read_json_object(path: Path, *, required: bool = True) -> dict[str, Any] | N
         if required:
             raise AgentsSyncFormatError(f"missing {path.name}") from None
         return None
+    except PublicationDrainTimedOut:
+        raise
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise AgentsSyncFormatError(f"could not read {path.name}: {exc}") from exc
     if not isinstance(value, dict):
@@ -153,6 +156,8 @@ def read_text_bytes(path: Path) -> bytes | None:
         payload.decode("utf-8")
         return payload
     except AgentsSyncFormatError:
+        raise
+    except PublicationDrainTimedOut:
         raise
     except (OSError, UnicodeDecodeError) as exc:
         raise AgentsSyncFormatError(f"could not read {path.name}: {exc}") from exc
@@ -209,6 +214,8 @@ def _read_json_value(path: Path) -> object | None:
             raise AgentsSyncFormatError(f"{path.name} exceeds the byte limit")
         return json.loads(path.read_text(encoding="utf-8"))
     except AgentsSyncFormatError:
+        raise
+    except PublicationDrainTimedOut:
         raise
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise AgentsSyncFormatError(f"could not read {path.name}: {exc}") from exc

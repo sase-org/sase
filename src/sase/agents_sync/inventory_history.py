@@ -281,6 +281,8 @@ def _read_history_cache(
         if path.stat().st_size > _HISTORY_CACHE_MAX_BYTES:
             return None
         payload = json.loads(path.read_text(encoding="utf-8"))
+    except PublicationDrainTimedOut:
+        raise
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return None
     if (
@@ -374,6 +376,8 @@ def _write_history_cache(
             os.replace(temporary, path)
         finally:
             temporary.unlink(missing_ok=True)
+    except PublicationDrainTimedOut:
+        raise
     except (OSError, TypeError, ValueError):
         return
 
@@ -381,6 +385,8 @@ def _write_history_cache(
 def _discard_history_cache(path: Path) -> None:
     try:
         path.unlink(missing_ok=True)
+    except PublicationDrainTimedOut:
+        raise
     except OSError:
         return
 
@@ -398,6 +404,8 @@ def _reserved_agent_session_names_once() -> set[str] | None:
         from sase.agent.names import get_reserved_agent_session_names_for_display
 
         return get_reserved_agent_session_names_for_display()
+    except PublicationDrainTimedOut:
+        raise
     except Exception:  # noqa: BLE001 - best-effort history boundary.
         return None
 

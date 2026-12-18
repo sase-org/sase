@@ -67,27 +67,46 @@ def stale_requested_revision_rows(
     """
 
     stale: list[AgentPublicationOutboxItem] = []
-    snapshots: dict[str, V2HoodSnapshot | None] = {}
+    # Cache decoded authorities separately from per-item legacy-root membership so
+    # an absent sibling never suppresses a later matching request in the same shard.
+    authorities: dict[str, tuple[bool, V2HoodSnapshot | None]] = {}
     observed: dict[str, tuple[list[dict[str, object]], list[dict[str, object]]]] = {}
-    legacy_roots: dict[str, V2HoodSnapshot | None] = {}
     for item in items:
         if item.scope != PUBLICATION_SCOPE_REVISION:
             continue
-        if item.local_hood not in snapshots:
-            snapshots[item.local_hood] = _load_request_snapshot(
+        cached = authorities.get(item.local_hood)
+        if cached is None:
+            cached = _read_exact_hood_snapshot(
                 target.sidecar_path,
                 owner,
                 item.local_hood,
-                item=item,
-                allow_legacy_root=True,
-                legacy_roots=legacy_roots,
             )
-        snapshot = snapshots[item.local_hood]
+            authorities[item.local_hood] = cached
+        present, snapshot = cached
+        authority_hood = item.local_hood
+        if not present and (
+            sharded_hood_root(item.local_hood) == "research"
+            and item.local_hood != "research"
+        ):
+            legacy_cached = authorities.get("research")
+            if legacy_cached is None:
+                legacy_cached = _read_exact_hood_snapshot(
+                    target.sidecar_path,
+                    owner,
+                    "research",
+                )
+                authorities["research"] = legacy_cached
+            _, legacy_snapshot = legacy_cached
+            if legacy_snapshot is not None and _snapshot_contains_request(
+                legacy_snapshot, item
+            ):
+                snapshot = legacy_snapshot
+                authority_hood = "research"
         if snapshot is None:
             continue
-        if item.local_hood not in observed:
-            observed[item.local_hood] = _completion_observations(snapshot)
-        run_observations, container_observations = observed[item.local_hood]
+        if authority_hood not in observed:
+            observed[authority_hood] = _completion_observations(snapshot)
+        run_observations, container_observations = observed[authority_hood]
         decision = decide_publication_request_completion(
             global_agent=item.global_agent,
             local_agent=item.local_agent,
@@ -221,6 +240,39 @@ def snapshot_prompt_file_present(
     return any(kind == "prompt" for run in matching for kind, _ref in run.files)
 
 
+def _read_exact_hood_snapshot(
+    repo: Path,
+    owner: AgentOwnerIdentity,
+    local_hood: str,
+) -> tuple[bool, V2HoodSnapshot | None]:
+    """Read one exact hood snapshot, distinguishing absence from invalid disk state."""
+
+    try:
+        validate_component(local_hood, label="publication hood")
+    except PublicationDrainTimedOut:
+        raise
+    except Exception:
+        return True, None
+    path = _safe_snapshot_path(repo, owner, local_hood)
+    if path is None:
+        return True, None
+    if not (path.exists() or path.is_symlink()):
+        return False, None
+    if not path.is_file():
+        return True, None
+    try:
+        snapshot = read_hood_snapshot(path)
+    except PublicationDrainTimedOut:
+        raise
+    except Exception:
+        # An invalid existing shard is authoritative evidence of a
+        # publication problem; never hide it with the old root.
+        return True, None
+    if snapshot.owner != owner or snapshot.local_hood != local_hood:
+        return True, None
+    return True, snapshot
+
+
 def _load_request_snapshot(
     repo: Path,
     owner: AgentOwnerIdentity,
@@ -230,28 +282,8 @@ def _load_request_snapshot(
     allow_legacy_root: bool = False,
     legacy_roots: dict[str, V2HoodSnapshot | None] | None = None,
 ) -> V2HoodSnapshot | None:
-    try:
-        validate_component(local_hood, label="publication hood")
-    except PublicationDrainTimedOut:
-        raise
-    except Exception:
-        return None
-    path = _safe_snapshot_path(repo, owner, local_hood)
-    if path is None:
-        return None
-    if path.exists() or path.is_symlink():
-        if not path.is_file():
-            return None
-        try:
-            snapshot = read_hood_snapshot(path)
-        except PublicationDrainTimedOut:
-            raise
-        except Exception:
-            # An invalid existing shard is authoritative evidence of a
-            # publication problem; never hide it with the old root.
-            return None
-        if snapshot.owner != owner or snapshot.local_hood != local_hood:
-            return None
+    present, snapshot = _read_exact_hood_snapshot(repo, owner, local_hood)
+    if present:
         return snapshot
     if not allow_legacy_root or item is None:
         return None
@@ -262,20 +294,7 @@ def _load_request_snapshot(
     if legacy_roots is not None and root in legacy_roots:
         legacy_snapshot = legacy_roots[root]
     else:
-        root_path = _safe_snapshot_path(repo, owner, root)
-        if root_path is None or not root_path.is_file():
-            legacy_snapshot = None
-        else:
-            try:
-                legacy_snapshot = read_hood_snapshot(root_path)
-            except PublicationDrainTimedOut:
-                raise
-            except Exception:
-                legacy_snapshot = None
-            if legacy_snapshot is not None and (
-                legacy_snapshot.owner != owner or legacy_snapshot.local_hood != root
-            ):
-                legacy_snapshot = None
+        _, legacy_snapshot = _read_exact_hood_snapshot(repo, owner, root)
         if legacy_roots is not None:
             legacy_roots[root] = legacy_snapshot
     if legacy_snapshot is None or not _snapshot_contains_request(legacy_snapshot, item):

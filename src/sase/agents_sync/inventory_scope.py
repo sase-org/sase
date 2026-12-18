@@ -155,26 +155,32 @@ def dismissed_summary_in_requested_hoods(
 ) -> bool | None:
     """Classify a dismissed-bundle summary before reading its JSON payload."""
 
+    saw_name = False
     known: bool | None = False
     for attr in ("agent_name", "cl_name", "agent_session"):
         raw_name = getattr(summary, attr, None)
-        if not isinstance(raw_name, str) or not raw_name:
+        if not isinstance(raw_name, str) or not raw_name.strip():
             continue
+        saw_name = True
         decision = _raw_name_in_requested_hoods(raw_name, requested_hoods, identity)
         if decision is True:
             return True
         if decision is None:
             known = None
-    return known
+    return known if saw_name else None
 
 
 def _indexed_record_raw_name(record: AgentArtifactRecordWire) -> str | None:
     """Return the cheapest available identity name for an indexed artifact."""
 
-    if record.agent_meta is not None and record.agent_meta.name:
-        return record.agent_meta.name
-    if record.done is not None and record.done.name:
-        return record.done.name
+    if record.agent_meta is not None:
+        name = _text(record.agent_meta.name)
+        if name is not None:
+            return name
+    if record.done is not None:
+        name = _text(record.done.name)
+        if name is not None:
+            return name
     artifact = Path(record.artifact_dir)
     for filename in ("agent_meta.json", "done.json"):
         payload = _soft_json_object(artifact / filename)

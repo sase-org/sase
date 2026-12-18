@@ -87,17 +87,28 @@ the `families/` redirect stubs. It is a second accepted shape only when the curr
 contains `sessions/` paths. A hood with no session or family container has one set, and
 that set is current. Any other list is a mismatch. A matching list does not skip the
 other checks: a changed snapshot digest or a changed referenced file still fails
-publication. Owner manifests have their own read caps (16 MiB and 16,384 hoods), and a
-write that would exceed them fails before anything lands. SASE versions that predate the
-optional list treat a slim manifest as malformed and skip that owner when they rebuild
-shared indexes, so upgrade every machine that publishes to a shared sidecar.
+publication. Owner manifests enforce a 16 MiB and 16,384-hood read cap and fail before
+writing when exceeded. SASE versions predating slim manifests skip owners without the
+legacy explicit list when rebuilding indexes, and versions predating research sharding
+would recreate a monolithic `research` hood, so coordinate upgrades across every writer
+machine publishing for the same owner before or alongside the split.
+
+When publishing a `research.<swarm>` shard for an owner whose monolithic `research`
+snapshot still exists on disk, the planner performs an owner-local split across
+`research.<swarm>` destination shards (retaining `research` only for fallback runs that
+route there, otherwise removing it) and refreshes the owner manifest; it rejects if a
+destination shard already exists or holds misrouted runs. Reading legacy snapshots
+allows up to 16 MiB so oversized roots can be parsed and split, whereas every serialized
+hood snapshot write stays bounded at 4 MiB. Targeted commit-drain applies also enforce a
+128 MiB combined payload cap; if splitting a legacy `research` snapshot would exceed it,
+the targeted drain refuses with a repository-scoped error naming
+`sase agent sync -p <project>`, which applies bounded full reconciliation across
+multi-batch payloads.
 
 Snapshot and per-run JSON is strictly versioned, canonically encoded, size/count
-bounded, and content-addressed with SHA-256. Names and paths are validated as single
-components, and every relationship/container batch passes through the Rust identity
-facade before publication. A publication re-reads the referenced files only for the
-hoods it is writing; every other hood still has its snapshot digest and identity
-checked, so a drifted file in one hood does not block publication of another.
+bounded, and content-addressed with SHA-256. Single-component paths and Rust-facade
+identity batches are validated before writes; unchanged hoods still have their manifest
+digest and identity checked without re-reading every referenced file.
 
 The allowlist excludes PIDs, workspace numbers, credentials, absolute paths, checkout
 paths, and other host-local execution state. A publication is fully built and validated
@@ -321,25 +332,27 @@ sase agent sync
 sase agent sync -p project-alias -p another-project
 ```
 
-The repository transaction acquires a bounded lock, fetches and pulls with rebase,
-publishes eligible locally owned hoods, restores deferred prompt archives, rebuilds
-deterministic indexes, commits with the full owner identity, pushes, and drains queued
-Referenced By work. Unfenced projects still refresh cited artifact sidecars. Fenced
-projects convert leftover outbox rows into cites link events and never take those
-sidecar locks. In inline commit mode, the commit workflow publishes the prompt archive
-and records the resulting citations (legacy outbox or link events) before draining
-agent-hood publication. In background mode, the durable hood request carries the prompt,
-and the publisher records and drains its citations after the run's `done.json` exists or
-the request is ten minutes old. In both modes, the prompt's agents-sidecar publication
-completes before its back-reference drain begins. `sase agent sync` is the explicit
-recovery command for queued requests a commit could not immediately resolve and the
-full-reconciliation command for hoods with no recent commit. A non-fast-forward
-rejection triggers one pull/recompute/commit/push retry. Conflicts confined to
-regenerable browsing and index pages can be resolved automatically after preserving the
-pre-rebase HEAD in a recovery ref. Conflicts involving prompts, artifacts, owner
-content, archive objects, or unknown paths require manual recovery. A failure in one
-project does not prevent the others from running. The Updates pane's `a` action is
-sase's TUI equivalent for all enabled projects.
+The repository transaction locks the sidecar, rebases on upstream, publishes eligible
+locally owned hoods, restores deferred prompt archives, rebuilds deterministic indexes,
+commits with owner identity, pushes, and drains queued Referenced By work. Unfenced
+projects refresh cited artifact sidecars; fenced projects emit link events instead.
+Inline commit mode publishes the prompt archive and records citations before draining
+agent-hood work, whereas background mode lets the queued hood request carry the prompt
+and drains citations once `done.json` exists or after ten minutes; prompt publication
+always finishes before back-reference drains begin.
+
+Full reconciliation selects hoods with primary-repo commit history plus queued
+`scope: linked` hoods with local runs (normalizing legacy `research` rows to their
+target `research.<swarm>`), without blanket-publishing unrequested commit-free swarms.
+`sase agent sync` is both the explicit recovery command for unresolved or oversized
+(>128 MiB) targeted migrations (applying bounded multi-batch payloads when invoked as
+`sase agent sync -p <project>`) and the full-reconciliation path for commit-free hoods.
+See
+[agent sidecar synchronization internals](../../contribute/agents-sidecar-sync.md#scope-and-reconciliation)
+for worker boundaries. A non-fast-forward rejection triggers one pull/recompute/retry
+cycle; conflicts outside regenerable browsing/index pages require manual recovery after
+preserving HEAD in a recovery ref. Project failures are isolated. In the TUI, Admin
+Center's Updates `a` action runs unscoped sync.
 
 Use `--json` to audit the complete schema-version-2 result. Each project reports the
 legacy publication counters (`exported`, `export_refreshed`) plus v2 publication counts
@@ -575,48 +588,26 @@ transaction and touch only the current owner's `users/<username>/machines/<machi
 files. Revision and planner-scope repairs run under the same bounded lock, operate on
 exactly one project per call, report by default, and write only with `--apply`.
 
-- `--repair-digests` handles a published file that was rewritten out of band, such as a
-  hand-edited `chat.md`. It trusts the file on disk and re-signs the stale file
-  references in that hood's snapshot, plus the owner-manifest digest that covers the
-  snapshot. The `state.agent_publication_digest` check in `sase doctor` detects this
-  drift and names the command.
-- `--repair-manifest` restores owner-manifest entries for hood directories that exist on
-  disk but are missing from the manifest, and normalizes stale explicit file lists to
-  the supported slim entry. A stale list is repaired only after its snapshot digest and
-  owner/project/hood identity, path safety, and every referenced file's size and digest
-  are verified. Current and supported legacy lists are preserved; corrupt or unsafe
-  candidates are skipped and reported. The command only reads and writes the current
-  owner's subtree. Publication also refuses to start from a missing owner manifest while
-  that owner's hood directories still exist, rather than republishing from an empty
-  manifest.
-- `--repair-revisions` maps stale pre-commit outbox revisions to the agent's committed
-  revision without dropping any request. Each revision-scope row classifies as
-  `unchanged`, `linked` (takes linked scope), `repaired` (the earliest recorded run
-  commit descending from the requested revision replaces the row's key, keeping the
-  original in `requested_revision`), or `unresolved` (kept exactly as is). Logical-key
-  collisions merge deterministically. Lifecycle, attempts, and prior errors are never
-  reset, and no row is revived, retried, or dropped. Apply mode appends every change to
-  `agents-publication-repair-audit.jsonl` beside the outbox. The
-  `state.agent_publication_outbox` check in `sase doctor` counts rows whose requested
-  revision is absent from their published run's commits and names this command.
-- `--repair-planner-scopes` (`-P`) changes only evidence-proven planner rows from
-  `revision` to `linked`. Proof comes from an approved matching `--plan` metadata record
-  whose `workspace_head` is the row revision, or a matching sidecar archive commit
-  within 10 seconds of enqueue. It does not scan hood inventories or test revision
-  ancestry. Rows without proof are reported and left unchanged. Apply preserves each
-  row's key, attempts, errors, and quarantine or retirement state, and appends one entry
-  per change to `agents-publication-planner-scope-repair-audit.jsonl` beside the outbox.
-  The doctor stale-revision hint names `-P` for these planner rows.
-- `--repair-states` converges already-published runs to verified terminal state without
-  a new commit. Preview reads the cached sidecar snapshot plus local evidence with no
-  network, sidecar writes, audit writes, or checkpoint advancement. Apply refreshes
-  upstream under the existing agents lock, rebuilds one bounded window, and publishes
-  only state changes with regenerated pages. The window defaults to 100 examined runs
-  across at most 5 hoods; `--state-limit` accepts 1 through 500 and `--state-after`
-  resumes from a report's `next_cursor`. Preview is advisory: apply revalidates and may
-  report different counts. The scheduler's
-  [`agent_state_refresh` job](../automation/scheduler-default-routines.md#published-agent-state-refresh)
-  runs this repair once per tick for one project.
+- `--repair-digests` trusts out-of-band edited files (such as `chat.md`) and re-signs
+  their snapshot references and owner-manifest digest
+  (`state.agent_publication_digest`).
+- `--repair-manifest` restores owner-manifest entries for on-disk hood directories,
+  verifies identity/path/digest safety, upgrades stale explicit file lists to slim
+  entries while preserving supported sets, and touches only the owner's subtree.
+  Publication refuses to start from a missing manifest when owner hoods exist on disk.
+- `--repair-revisions` re-keys stale pre-commit `revision` rows as `unchanged`,
+  `linked`, `repaired` (recording `requested_revision`), or `unresolved`, merges key
+  collisions deterministically without resetting lifecycle/attempts, and logs applies to
+  `agents-publication-repair-audit.jsonl`.
+- `--repair-planner-scopes` (`-P`) switches evidence-proven planner rows (matching
+  approved `--plan` `workspace_head` or archive commit within 10 s) from `revision` to
+  `linked`, preserving keys/attempts/lifecycle and logging applies to
+  `agents-publication-planner-scope-repair-audit.jsonl`.
+- `--repair-states` converges published runs to terminal state without new commits:
+  preview uses cached snapshots with no side effects, while apply refreshes upstream and
+  republishes changed hoods (100-run/5-hood default window, `--state-limit` 1–500,
+  `--state-after` cursor). Scheduled daily via
+  [`agent_state_refresh`](../automation/scheduler-default-routines.md#published-agent-state-refresh).
 
 CLI status checks maintain `~/.sase/agents_sync/status_snapshot.json`:
 

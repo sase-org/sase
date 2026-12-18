@@ -6,6 +6,7 @@ import subprocess
 
 import pytest
 
+from sase._interruptions import PublicationDrainTimedOut
 from sase.agents_sync import inventory, inventory_history, inventory_models
 from sase.agents_sync.models import CommitRecord
 from sase.agents_sync.publication import reconcile_agent_hoods
@@ -643,3 +644,135 @@ def test_history_rewrite_falls_back_to_full_cache_rebuild(
         ["log", inventory_history._HISTORY_LOG_FORMAT],
         ["log", inventory_history._HISTORY_LOG_FORMAT],
     ]
+
+
+def test_historical_associations_routes_research_swarms_fallbacks_and_foreign_owners(
+    tmp_path: Path,
+) -> None:
+    owner = AgentOwnerIdentity("alice", "athena")
+    identity = AgentIdentitySnapshot(owner)
+    target = make_target(tmp_path)
+    shas = {index: f"{index:040x}" for index in range(1, 9)}
+    log = "".join(
+        (
+            f"{shas[1]}\x001\x00solo\x00solo\n\nSASE_AGENT=alice.athena.research.9o.final\x00",
+            f"{shas[2]}\x002\x00machine\x00machine\n\nSASE_AGENT=athena.research.9o.worker\nSASE_MACHINE=athena\x00",
+            f"{shas[3]}\x003\x00member\x00member\n\nSASE_AGENT=alice.athena.research.9o.sess--code\x00",
+            (
+                f"{shas[4]}\x004\x00lane\x00lane\n\n"
+                "SASE_AGENT=[alice.athena.research.9o.sess][2]\n\n"
+                "[2]: https://github.com/acme/project--agents/blob/main/"
+                "sessions/alice.athena.research.9o.sess.md\x00"
+            ),
+            f"{shas[5]}\x005\x00fb-dot\x00fb-dot\n\nSASE_AGENT=alice.athena.research.9o--code.sub\x00",
+            f"{shas[6]}\x006\x00fb-root\x00fb-root\n\nSASE_AGENT=alice.athena.research--plan.9o\x00",
+            f"{shas[7]}\x007\x00foreign\x00foreign\n\nSASE_AGENT=bob.zeus.research.9o.foreign\nSASE_MACHINE=zeus\x00",
+            f"{shas[8]}\x008\x00sim\x00sim\n\nSASE_AGENT=researcher.9o\x00",
+        )
+    )
+
+    def runner(
+        _cwd: Path,
+        args: list[str],
+        *,
+        network: bool = False,
+        op: str = "",
+    ) -> subprocess.CompletedProcess[str]:
+        del network, op
+        if args[0] == "log":
+            return subprocess.CompletedProcess(args, 0, log, "")
+        return subprocess.CompletedProcess(args, 1, "", "unused")
+
+    history = inventory_history.historical_associations(target, identity, runner)
+
+    assert set(history.run_commits) == {
+        "research.9o.final",
+        "research.9o.worker",
+        "research.9o.sess--code",
+        "research.9o--code.sub",
+        "research--plan.9o",
+        "researcher.9o",
+    }
+    assert [
+        lane.local_name for lane in history.lane_commits if lane.is_agent_session
+    ] == ["research.9o.sess"]
+
+    def _run(
+        name: str,
+        suffix: str,
+        commits: tuple[CommitRecord, ...],
+        *,
+        agent_session_name: str | None = None,
+    ) -> inventory_models.InventoryRun:
+        return inventory_models.InventoryRun(
+            f"run-{suffix}",
+            name,
+            f"alice.athena.{name}",
+            "completed",
+            "2026-07-23T12:00:00+00:00",
+            "2026-07-23T12:01:00+00:00",
+            None,
+            (),
+            commits,
+            None,
+            None,
+            agent_session_name,
+            None,
+            (),
+            f"2026072312000{suffix}",
+        )
+
+    runs = (
+        _run(
+            "research.9o.sess--code",
+            "1",
+            (CommitRecord(shas[3], "member", 3),),
+            agent_session_name="research.9o.sess",
+        ),
+        _run("research.9o.final", "2", (CommitRecord(shas[1], "solo", 1),)),
+        _run("research.9o--code.sub", "3", (CommitRecord(shas[5], "fb-dot", 5),)),
+        _run("research--plan.9o", "4", (CommitRecord(shas[6], "fb-root", 6),)),
+        _run("researcher.9o", "5", (CommitRecord(shas[8], "sim", 8),)),
+    )
+    model = inventory_models.ProjectHoodInventory(
+        owner, "proj", runs, lane_commits=history.lane_commits
+    )
+    assert model.eligible_hoods() == ("research", "research.9o", "researcher")
+    assert [
+        lane.local_name for lane in model.agent_session_lane_commits("research.9o")
+    ] == ["research.9o.sess"]
+    assert model.agent_session_lane_commits("research") == ()
+    assert [run.local_name for run in model.hood_runs("research")] == [
+        "research.9o--code.sub",
+        "research--plan.9o",
+    ]
+
+
+def test_inventory_history_propagates_timeout(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    target = make_target(tmp_path)
+    identity = AgentIdentitySnapshot(AgentOwnerIdentity("alice", "athena"))
+
+    def raise_timeout(*_args: object, **_kwargs: object) -> None:
+        raise PublicationDrainTimedOut("history alarm")
+
+    monkeypatch.setattr(
+        inventory_history, "_reserved_agent_session_names_once", raise_timeout
+    )
+
+    def runner(
+        _cwd: Path,
+        args: list[str],
+        *,
+        network: bool = False,
+        op: str = "",
+    ) -> subprocess.CompletedProcess[str]:
+        del network, op
+        if args[0] == "log":
+            return subprocess.CompletedProcess(args, 0, git_log(("research.9o.a",)), "")
+        return subprocess.CompletedProcess(args, 1, "", "unused")
+
+    with pytest.raises(PublicationDrainTimedOut, match="history alarm"):
+        inventory_history.historical_associations(target, identity, runner)

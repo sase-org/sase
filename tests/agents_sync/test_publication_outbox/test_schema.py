@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 
 import pytest
+from sase._interruptions import PublicationDrainTimedOut
+from sase.agents_sync import publication_outbox_serialization
 from sase.agents_sync.publication_outbox import (
     PUBLICATION_OUTBOX_SCHEMA_VERSION,
+    PUBLICATION_SCOPE_LINKED,
     PUBLICATION_SCOPE_REVISION,
     list_agent_publications,
     snapshot_agent_publications_from_path,
@@ -367,3 +371,100 @@ def test_schema_v5_row_without_scope_defaults_to_revision(
 
     [loaded] = list_agent_publications("proj")
     assert loaded.scope == PUBLICATION_SCOPE_REVISION
+
+
+@pytest.mark.parametrize(
+    ("local_agent", "stored_hood", "expected_hood"),
+    [
+        ("research.9o.final", "research", "research.9o"),
+        ("research.9o--plan", "research", "research.9o"),
+        ("research--plan", "research", "research"),
+        ("research--plan.9o", "research", "research"),
+        ("research.9o--code.sub", "research", "research"),
+        ("researcher.9o", "researcher", "researcher"),
+        ("bad/agent", "research", "research"),
+    ],
+)
+def test_legacy_research_row_normalizes_in_memory_without_writes(
+    tmp_path,
+    monkeypatch,
+    local_agent: str,
+    stored_hood: str,
+    expected_hood: str,
+) -> None:
+    monkeypatch.setenv("SASE_HOME", str(tmp_path))
+    path = tmp_path / "projects" / "proj" / "agents-publication-outbox.json"
+    path.parent.mkdir(parents=True)
+    raw_item = dataclasses.replace(
+        make_outbox_item(
+            local_agent=local_agent,
+            global_agent=f"alice.athena.{local_agent}",
+            local_hood=stored_hood,
+            scope=PUBLICATION_SCOPE_LINKED,
+        ),
+        attempts=2,
+        last_error="old failure",
+        quarantined=True,
+        quarantined_at=123.0,
+        terminal=True,
+        terminal_reason="retired reason",
+        parked_reason="run withheld by publication protection",
+        parked_since=50.0,
+        parked_checked_at=60.0,
+        parked_rules_version=4,
+    )
+    payload = json.dumps(
+        {
+            "schema_version": PUBLICATION_OUTBOX_SCHEMA_VERSION,
+            "items": [raw_item.to_json_dict()],
+        }
+    )
+    path.write_text(payload, encoding="utf-8")
+
+    [snap] = snapshot_agent_publications_from_path(path, "proj")
+    [doc_item] = snapshot_publication_document_from_path(path, "proj").items
+    [listed] = list_agent_publications("proj")
+
+    assert snap.local_hood == expected_hood
+    assert doc_item == snap
+    assert listed == snap
+    assert snap.logical_key == raw_item.logical_key
+    assert snap.id == raw_item.id
+    assert snap.attempts == 2
+    assert snap.last_error == "old failure"
+    assert snap.quarantined and snap.quarantined_at == 123.0
+    assert snap.terminal and snap.terminal_reason == "retired reason"
+    assert snap.parked_reason == "run withheld by publication protection"
+    assert snap.parked_since == 50.0
+    assert snap.parked_checked_at == 60.0
+    assert snap.parked_rules_version == 4
+    assert path.read_text(encoding="utf-8") == payload
+
+
+def test_outbox_serialization_propagates_drain_timeout(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("SASE_HOME", str(tmp_path))
+    path = tmp_path / "projects" / "proj" / "agents-publication-outbox.json"
+    path.parent.mkdir(parents=True)
+    row = make_outbox_item(
+        local_agent="research.9o.final",
+        global_agent="alice.athena.research.9o.final",
+        local_hood="research",
+    ).to_json_dict()
+    path.write_text(
+        json.dumps(
+            {"schema_version": PUBLICATION_OUTBOX_SCHEMA_VERSION, "items": [row]}
+        ),
+        encoding="utf-8",
+    )
+
+    def raise_timeout(*_args, **_kwargs):
+        raise PublicationDrainTimedOut("drain expired")
+
+    monkeypatch.setattr(
+        "sase.agents_sync.publication_hoods.publication_hood", raise_timeout
+    )
+    with pytest.raises(PublicationDrainTimedOut, match="drain expired"):
+        publication_outbox_serialization.read_publication_outbox(path, "proj")
