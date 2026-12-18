@@ -32,6 +32,8 @@ class StatisticsPaneWorkersMixin(StatisticsPaneActionsMixin):
     _worker: Worker[Any] | None
     _load_generation: int
     _loaded_once: bool
+    _inflight_identity: tuple[object, ...] | None
+    _load_debouncer: Any | None
 
     def _maybe_seed_project_filter(self) -> None:
         """Adopt the current project once, before the user has cycled away."""
@@ -80,7 +82,19 @@ class StatisticsPaneWorkersMixin(StatisticsPaneActionsMixin):
         elif event.state == WorkerState.ERROR:
             if not self._generation_matches_worker(event.worker.result):
                 return
+            if (
+                self._inflight_identity is not None
+                and self._inflight_identity != self._selection_identity()
+            ):
+                self._loading = False
+                self._pending_load = True
+                if not self.is_mounted or self._is_active_tab():  # type: ignore[attr-defined]
+                    self._schedule_load()
+                else:
+                    self._update_heading()
+                return
             self._loading = False
+            self._pending_load = False
             self._loaded_once = True
             message = str(event.worker.error) if event.worker.error else "load failed"
             self._paint_error(message)
@@ -108,10 +122,15 @@ class StatisticsPaneWorkersMixin(StatisticsPaneActionsMixin):
         if not self._result_matches_selection(result) or not self._result_paints_view(
             result, self._view
         ):
+            self._pending_load = True
+            if self.is_mounted and not self._is_active_tab():  # type: ignore[attr-defined]
+                self._loading = False
+                self._update_heading()
+                return
             # Keep the pane loading until a result for the current
-            # selection lands. Clearing `_loading` here races the next
-            # range cycle: settle waits see idle while a reload is still
-            # debounced.
+            # selection lands when this tab is active (or in unmounted tests).
+            # Clearing `_loading` here races the next range cycle: settle waits
+            # see idle while a reload is still debounced.
             self._loading = True
             self._schedule_load()
             return
@@ -125,6 +144,9 @@ class StatisticsPaneWorkersMixin(StatisticsPaneActionsMixin):
         )
         already_complete = same_primary and self._code_complete
         self._loading = False
+        self._pending_load = False
+        if self._load_debouncer is not None:
+            self._load_debouncer.cancel()
         self._loaded_once = True
         self._last_error = ""
         self._stale_at = None

@@ -49,6 +49,7 @@ class StatisticsPaneActionsViewsMixin(StatisticsPaneLayoutMixin):
     _footprint_pending_highlight: str | None
     _footprint_decision_worker: Worker[Any] | None
     _footprint_finish_review_worker: Worker[Any] | None
+    _load_debouncer: DetailPanelDebouncer | None
 
     @property
     def _picker_open(self) -> bool:
@@ -483,11 +484,18 @@ class StatisticsPaneActionsViewsMixin(StatisticsPaneLayoutMixin):
 
     def _selection_changed(self, *, reload: bool) -> None:
         self._last_error = ""
+        if reload:
+            self._pending_load = True
+            self._stale_at = None
+            if self._is_active_tab():
+                self._paint_loading()
+        elif self._painted_matches_current():
+            self._pending_load = False
+            if self._load_debouncer is not None:
+                self._load_debouncer.cancel()
         self._update_heading()
         self._update_hints()
         if reload:
-            if self._is_active_tab():
-                self._paint_loading()
             self._schedule_load()
         else:
             self._paint_current_view()

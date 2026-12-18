@@ -127,6 +127,7 @@ class StatisticsPane(StatisticsPaneWorkersMixin):
         self._macro_focus_options: tuple[str, ...] = ()
         self._auto_load = auto_load
         self._loading = False
+        self._pending_load = False
         self._loaded_once = False
         self._worker: Worker[Any] | None = None
         self._code_worker: Worker[Any] | None = None
@@ -222,12 +223,41 @@ class StatisticsPane(StatisticsPaneWorkersMixin):
                 self._load_debouncer.cancel()
             if self._footprint_card_debouncer is not None:
                 self._footprint_card_debouncer.cancel()
+            if not self._worker_is_running(self._worker):
+                self._loading = False
+
+    def _selection_needs_load(self) -> bool:
+        if not self._loaded_once or self._pending_load:
+            return True
+        if self._last_error:
+            return False
+        if self._last_result is None:
+            return True
+        if not self._result_paints_view(self._last_result, self._view):
+            return True
+        return not self._painted_matches_current()
+
+    def _has_pending_or_matching_inflight_load(self) -> bool:
+        if self._load_debouncer is not None and self._load_debouncer.is_pending:
+            return True
+        if not self._loading:
+            return False
+        return (
+            self._worker_is_running(self._worker)
+            and self._inflight_identity == self._selection_identity()
+        )
 
     def _ensure_loaded(self) -> None:
-        if self._auto_load and not self._loaded_once and not self._loading:
+        if not self._auto_load or not self._is_active_tab():
+            return
+        if (
+            self._selection_needs_load()
+            and not self._has_pending_or_matching_inflight_load()
+        ):
             self._start_load()
 
     def _schedule_load(self) -> None:
+        self._pending_load = True
         if not self._is_active_tab():
             return
         if self._load_debouncer is None:
@@ -336,6 +366,7 @@ class StatisticsPane(StatisticsPaneWorkersMixin):
     def _start_load(self) -> None:
         if not self._is_active_tab():
             return
+        self._pending_load = False
         self._range = self._resolve_current_range()
         selection = self._current_selection()
         identity = self._selection_identity()

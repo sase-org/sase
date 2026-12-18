@@ -154,6 +154,75 @@ def test_registry_aliases_groupings_and_description_searches() -> None:
     assert multi.label_runs
 
 
+def test_mixed_label_and_alias_queries_across_both_token_orders() -> None:
+    cases = (
+        ("pj code", "code pj", "projects", "code", ((0, 1), (3, 4))),
+        ("pf latency", "latency pf", "perf", "latency", ((0, 1), (3, 4))),
+        ("pv models", "models pv", "providers", "models", ((0, 1), (3, 4))),
+        ("proj lang", "lang proj", "projects", "languages", ((0, 4),)),
+    )
+    for forward, reverse, view_id, expected_term, expected_runs in cases:
+        res_a = search_statistics_views(forward)
+        res_b = search_statistics_views(reverse)
+        assert _ids(res_a) == (view_id,)
+        assert _ids(res_b) == (view_id,)
+        match_a = res_a.matches[0]
+        match_b = res_b.matches[0]
+        assert match_a.field_group == match_b.field_group == 1
+        assert match_a.tier == match_b.tier
+        assert match_a.score == match_b.score
+        assert match_a.label_runs == match_b.label_runs == expected_runs
+        assert match_a.matched_term == match_b.matched_term == expected_term
+        assert res_a.entries[0].label_runs == expected_runs
+        assert res_a.entries[0].matched_term == expected_term
+
+
+def test_mixed_query_unmatched_tokens_pl_label_preference_and_pro_tie() -> None:
+    for missing in ("pj zzzz", "zzzz pj", "pf unknown_metric", "pv missing"):
+        result = search_statistics_views(missing)
+        assert result.matches == ()
+        assert result.entries == ()
+        assert result.initial_option_id is None
+
+    pl_default = search_statistics_views("pl")
+    assert _ids(pl_default)[0] == "plans_questions"
+    assert pl_default.matches[0].field_group == 0
+    assert pl_default.matches[0].matched_term is None
+    assert all(match.field_group == 2 for match in pl_default.matches[1:])
+
+    pl_current = search_statistics_views("pl", current_view="plans_questions")
+    assert _ids(pl_current)[0] == "plans_questions"
+
+    pro_default = search_statistics_views("pro")
+    assert _ids(pro_default) == ("projects", "providers", "macros", "perf")
+    macros_match, perf_match = pro_default.matches[2], pro_default.matches[3]
+    assert (macros_match.field_group, macros_match.tier, macros_match.score) == (
+        perf_match.field_group,
+        perf_match.tier,
+        perf_match.score,
+    )
+    assert macros_match.matched_term == "project"
+    assert perf_match.matched_term == "provider"
+
+    pro_macros_current = search_statistics_views("pro", current_view="macros")
+    assert _ids(pro_macros_current) == ("projects", "providers", "perf", "macros")
+
+
+def test_whole_query_priority_and_non_label_tier_cap() -> None:
+    # "plans questions" hits the Plans & Questions label as a single query (group 0)
+    # ahead of Overview's description hit (group 2), rather than token splitting.
+    whole = search_statistics_views("plans questions")
+    assert _ids(whole) == ("plans_questions", "overview")
+    assert whole.matches[0].field_group == 0
+    assert whole.matches[0].matched_term is None
+    assert whole.matches[0].label_runs
+    assert whole.matches[1].field_group == 2
+
+    # Subsequence ("ltc" -> "latency") is tier 3, which is capped on non-label fields.
+    assert search_statistics_views("ltc").matches == ()
+    assert search_statistics_views("pj ltc").matches == ()
+
+
 def test_synthetic_catalog_uses_explicit_digits_when_reordered() -> None:
     ten = replace(
         STATISTICS_VIEW_SPECS[0],

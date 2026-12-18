@@ -59,6 +59,7 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
     _preset_key: PresetKey | None
     _range: StatsRange
     _loading: bool
+    _pending_load: bool
     _last_result: StatisticsViewData | None
     _last_error: str
     _stale_at: float | None
@@ -464,7 +465,7 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
         status = Text(no_wrap=True, overflow="ellipsis")
         pane_width = self._pane_width_cells() if width is None else width
         available = self._heading_available_status_width(pane_width)
-        if self._loading:
+        if self._loading or self._pending_load:
             status.append("refreshing…", style="dim italic")
             return status
         if self._stale_at is not None:
@@ -492,18 +493,26 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
         if self._last_error:
             status.append("load failed", style="red")
             return status
-        if self._last_result is not None:
-            generated_at = getattr(self._last_result, "generated_at", None)
-            if isinstance(generated_at, (int, float)):
-                updated = format_local(generated_at, "%H:%M:%S")
-                full_updated = f"updated {updated}"
-                short_hm = format_local(generated_at, "%H:%M")
-                if not pane_width or available >= len(full_updated):
-                    status.append(full_updated, style="dim")
-                elif available >= len(updated):
-                    status.append(updated, style="dim")
-                elif available >= len(short_hm):
-                    status.append(short_hm, style="dim")
+        result_obj: object = self._last_result
+        if isinstance(result_obj, StatisticsViewData):
+            if not (
+                self._result_paints_view(result_obj, self._view)
+                and self._painted_matches_current()
+            ):
+                return status
+        elif self._painted_identity is not None and not self._painted_matches_current():
+            return status
+        generated_at = getattr(result_obj, "generated_at", None)
+        if result_obj is not None and isinstance(generated_at, (int, float)):
+            updated = format_local(generated_at, "%H:%M:%S")
+            full_updated = f"updated {updated}"
+            short_hm = format_local(generated_at, "%H:%M")
+            if not pane_width or available >= len(full_updated):
+                status.append(full_updated, style="dim")
+            elif available >= len(updated):
+                status.append(updated, style="dim")
+            elif available >= len(short_hm):
+                status.append(short_hm, style="dim")
         return status
 
     @staticmethod

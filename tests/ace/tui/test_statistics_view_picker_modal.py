@@ -7,6 +7,7 @@ from typing import cast
 
 from rich.text import Text
 from textual.app import App, ComposeResult
+from textual.containers import Container, Horizontal
 from textual.events import Paste
 from textual.widgets import Input, OptionList, Static
 
@@ -104,6 +105,34 @@ async def test_filter_ranks_aliases_and_keeps_manual_movement() -> None:
             option_list.get_option_at_index(option_list.highlighted or 0).id
             == "view:projects"
         )
+        await pilot.press("enter")
+        await pilot.pause()
+
+    assert host.result == ["projects"]
+
+
+async def test_mixed_query_incremental_typing_shows_runs_and_alias_and_commits() -> (
+    None
+):
+    modal = StatisticsViewPickerModal()
+    host = _ModalHost(modal)
+
+    async with host.run_test(size=(120, 40)) as pilot:
+        picker_input = modal.query_one("#statistics-view-picker-filter", Input)
+        option_list = modal.query_one("#statistics-view-picker-list", OptionList)
+        for char in "pj code":
+            await pilot.press(char)
+        await pilot.pause()
+
+        assert picker_input.value == "pj code"
+        assert option_list.option_count == 1
+        assert option_list.get_option_at_index(0).id == "view:projects"
+        prompt = option_list.get_option_at_index(0).prompt
+        assert isinstance(prompt, Text)
+        assert "Projects" in prompt.plain
+        assert "· code" in prompt.plain
+        assert any("#FFD700" in str(span.style) for span in prompt.spans)
+
         await pilot.press("enter")
         await pilot.pause()
 
@@ -313,7 +342,7 @@ async def test_tall_catalog_scrolls_and_compacts_on_small_terminals() -> None:
         option_list = modal.query_one("#statistics-view-picker-list", OptionList)
         assert option_list.option_count == 12
         assert modal._show_descriptions is False
-        assert option_list.styles.max_height.value == 4
+        assert option_list.styles.max_height.value == 8
         assert "Type" in _plain(modal, "#statistics-view-picker-legend")
         await pilot.press(*("down",) * 10)
         assert modal._selected_option_id == "view:synthetic_10"
@@ -349,3 +378,220 @@ async def test_stale_option_click_and_duplicate_dismissal_are_ignored() -> None:
         await pilot.press("enter", "enter")
         await pilot.pause()
         assert host.result == ["perf"]
+
+
+async def test_burst_backspace_paste_navigation_and_click_enter_in_modal() -> None:
+    modal = StatisticsViewPickerModal(
+        current_view="overview", previous_view="providers"
+    )
+    host = _ModalHost(modal)
+    async with host.run_test(size=(120, 40)) as pilot:
+        await pilot.press("p", "backspace", "4")
+        await pilot.pause()
+    assert host.result == ["providers"]
+
+    modal = StatisticsViewPickerModal(
+        current_view="overview", previous_view="providers"
+    )
+    host = _ModalHost(modal)
+    async with host.run_test(size=(120, 40)) as pilot:
+        await pilot.press("p", "backspace", "'")
+        await pilot.pause()
+    assert host.result == ["providers"]
+
+    modal = StatisticsViewPickerModal()
+    host = _ModalHost(modal)
+    async with host.run_test(size=(120, 40)) as pilot:
+        picker_input = modal.query_one("#statistics-view-picker-filter", Input)
+        picker_input.post_message(Paste("04"))
+        await pilot.press("backspace", "backspace", "2")
+        await pilot.pause()
+    assert host.result == ["runners"]
+
+    modal = StatisticsViewPickerModal()
+    host = _ModalHost(modal)
+    async with host.run_test(size=(120, 40)) as pilot:
+        option_list = modal.query_one("#statistics-view-picker-list", OptionList)
+        await pilot.click(option_list, offset=(10, 2))
+        await pilot.press("enter")
+        await pilot.pause()
+    assert len(host.result) == 1
+
+
+def _relative_luminance(rgb: tuple[int, int, int]) -> float:
+    channels = []
+    for value in rgb:
+        srgb = value / 255.0
+        channels.append(
+            srgb / 12.92 if srgb <= 0.03928 else ((srgb + 0.055) / 1.055) ** 2.4
+        )
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+
+
+def _contrast_ratio(rgb1: tuple[int, int, int], rgb2: tuple[int, int, int]) -> float:
+    l1 = _relative_luminance(rgb1)
+    l2 = _relative_luminance(rgb2)
+    lighter, darker = max(l1, l2), min(l1, l2)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+async def test_picker_selection_marker_filtering_contrast_and_layout_in_ace() -> None:
+    # Fresh mount at a tight terminal size plus responsive resizes across every
+    # height/width tier and the 72-cell container breakpoint (max-width: 92%).
+    sizes = ((70, 17), (72, 18), (80, 19), (90, 24), (90, 30), (120, 40))
+    async with AcePage(size=sizes[0]) as page:
+        modal = StatisticsViewPickerModal(
+            current_view="projects",
+            previous_view="providers",
+        )
+        page.app.push_screen(modal)
+        await page.expect_modal("StatisticsViewPickerModal")
+        container = modal.query_one("#statistics-view-picker-container", Container)
+        title = modal.query_one("#statistics-view-picker-title", Static)
+        query_row = modal.query_one("#statistics-view-picker-query-row", Horizontal)
+        option_list = modal.query_one("#statistics-view-picker-list", OptionList)
+        legend = modal.query_one("#statistics-view-picker-legend", Static)
+
+        for width, height in sizes:
+            if page.app.size != (width, height):
+                await page._pilot.resize_terminal(width, height)
+                await page._pilot.pause()
+
+            assert container.region.y >= 0
+            assert container.region.bottom <= height
+            assert container.region.x >= 0
+            assert container.region.right <= width
+            content = container.content_region
+            for child in (title, query_row, option_list, legend):
+                assert child.region.x >= content.x
+                assert child.region.right <= content.right
+                assert child.region.y >= content.y
+                assert child.region.bottom <= content.bottom
+            assert query_row.region.bottom <= option_list.region.y
+            assert option_list.region.bottom <= legend.region.y
+
+            legend_text = legend.render().plain
+            assert legend_text.endswith("Esc cancel")
+            assert "1–9 jump" in legend_text
+
+            if height <= 24:
+                await page._pilot.press(*("down",) * 9)
+                await page._pilot.pause()
+                assert option_list.scroll_y > 0
+                assert (
+                    modal._selected_option_id == f"view:{STATISTICS_VIEW_SPECS[-1].id}"
+                )
+                await page._pilot.press(*("up",) * 9)
+                await page._pilot.pause()
+
+        # Check the 72-cell container width breakpoint (max-width: 92%).
+        for width, expect_descriptions in ((78, False), (79, True)):
+            await page._pilot.resize_terminal(width, 25)
+            await page._pilot.pause()
+            assert modal._show_descriptions is expect_descriptions
+            overview_entry = modal._results.entries[2]
+            assert overview_entry.description
+            overview_prompt = option_list.get_option_at_index(2).prompt
+            assert isinstance(overview_prompt, Text)
+            if expect_descriptions:
+                assert container.region.width == 72
+                assert overview_entry.description in overview_prompt.plain
+            else:
+                assert container.region.width < 72
+                assert overview_entry.description not in overview_prompt.plain
+
+    # Selection leading marker movement, shortcut gutter + jump hint suppression
+    # while filtering, mouse acceptance, and resize state preservation.
+    async with AcePage(size=(90, 24)) as page:
+        outcomes: list[object] = []
+        modal = StatisticsViewPickerModal(
+            current_view="projects",
+            previous_view="providers",
+        )
+        page.app.push_screen(modal, outcomes.append)
+        await page.expect_modal("StatisticsViewPickerModal")
+        option_list = modal.query_one("#statistics-view-picker-list", OptionList)
+        picker_input = modal.query_one("#statistics-view-picker-filter", Input)
+        legend = modal.query_one("#statistics-view-picker-legend", Static)
+
+        last_prompt = option_list.get_option_at_index(0).prompt
+        overview_prompt = option_list.get_option_at_index(2).prompt
+        assert isinstance(last_prompt, Text) and last_prompt.plain.startswith("▌ ↩ ")
+        assert isinstance(overview_prompt, Text) and overview_prompt.plain.startswith(
+            "  1 "
+        )
+
+        await page._pilot.press("down")
+        last_prompt = option_list.get_option_at_index(0).prompt
+        overview_prompt = option_list.get_option_at_index(2).prompt
+        assert isinstance(last_prompt, Text) and last_prompt.plain.startswith("  ↩ ")
+        assert isinstance(overview_prompt, Text) and overview_prompt.plain.startswith(
+            "▌ 1 "
+        )
+
+        await page._pilot.press("p", "r", "o")
+        assert picker_input.value == "pro"
+        assert "jump" not in legend.render().plain
+        assert legend.render().plain.endswith("Esc cancel")
+        filtered_0 = option_list.get_option_at_index(0).prompt
+        filtered_1 = option_list.get_option_at_index(1).prompt
+        assert isinstance(filtered_0, Text) and filtered_0.plain.startswith(
+            "▌ ◈ Providers"
+        )
+        assert isinstance(filtered_1, Text) and filtered_1.plain.startswith(
+            "  ◫ Projects"
+        )
+
+        await page._pilot.press("down")
+        assert modal._selected_option_id == "view:projects"
+        await page._pilot.resize_terminal(76, 18)
+        await page._pilot.pause()
+        assert picker_input.value == "pro"
+        assert modal._selected_option_id == "view:projects"
+        assert "jump" not in legend.render().plain
+        container = modal.query_one("#statistics-view-picker-container", Container)
+        assert legend.region.bottom <= container.content_region.bottom
+        resized_1 = option_list.get_option_at_index(1).prompt
+        assert isinstance(resized_1, Text) and resized_1.plain.startswith(
+            "▌ ◫ Projects"
+        )
+
+        await page._pilot.resize_terminal(100, 30)
+        await page._pilot.pause()
+        assert modal._show_descriptions is True
+        assert picker_input.value == "pro"
+        assert modal._selected_option_id == "view:projects"
+
+        await page._pilot.press("backspace", "backspace", "backspace")
+        assert picker_input.value == ""
+        assert "1–9 jump" in legend.render().plain
+
+        # Mouse click directly accepts the clicked row inside ACE.
+        await page._pilot.click(option_list, offset=(10, 3))
+        await page._pilot.pause()
+        assert outcomes == ["overview"]
+
+    # Highlighted row background adapts across dark and light themes with high contrast.
+    for theme, expect_light_bg in (("textual-dark", False), ("textual-light", True)):
+        async with AcePage(size=(90, 24)) as page:
+            page.app.theme = theme
+            modal = StatisticsViewPickerModal(
+                current_view="projects",
+                previous_view="providers",
+            )
+            page.app.push_screen(modal)
+            await page.expect_modal("StatisticsViewPickerModal")
+            option_list = modal.query_one("#statistics-view-picker-list", OptionList)
+            hl_style = option_list.get_component_rich_style(
+                "option-list--option-highlighted"
+            )
+            assert hl_style.color is not None and hl_style.bgcolor is not None
+            fg = hl_style.color.get_truecolor()
+            bg = hl_style.bgcolor.get_truecolor()
+            bg_rgb = (bg.red, bg.green, bg.blue)
+            fg_rgb = (fg.red, fg.green, fg.blue)
+            assert _contrast_ratio(fg_rgb, bg_rgb) >= 7.0
+            if expect_light_bg:
+                assert _relative_luminance(bg_rgb) > 0.5
+            else:
+                assert _relative_luminance(bg_rgb) < 0.2

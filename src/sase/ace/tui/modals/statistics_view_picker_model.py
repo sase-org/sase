@@ -254,12 +254,14 @@ def _rank_one(
     weakest_group = max(hit.group for hit in token_hits)
     weakest_tier = max(hit.tier for hit in token_hits)
     weakest = min(
-        (
-            hit
-            for hit in token_hits
-            if (hit.group, hit.tier) == (weakest_group, weakest_tier)
+        (hit for hit in token_hits if hit.group == weakest_group),
+        key=lambda hit: (
+            -hit.tier,
+            hit.score,
+            hit.order,
+            hit.term.casefold(),
+            hit.term,
         ),
-        key=lambda hit: (hit.order, hit.term.casefold(), hit.term),
     )
     label_runs = _merge_runs(
         run for hit in token_hits if hit.group == 0 for run in hit.match.runs

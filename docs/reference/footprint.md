@@ -178,15 +178,15 @@ Who used a feature never affects the Cold lens: use by anyone keeps a feature of
 ## Reviewing in the TUI
 
 Open Admin Center → Statistics → Footprint for the same report with drill-down. In
-Statistics, press `v` or `0`, type `cold`, and press Enter to open Footprint's Cold
-lens. The header shows the actor, window, observed active days, and a `PREVIEW` /
-`READY` chip; tiles jump to the Map, Cold, and Agent-only lenses. `g` cycles the nine
-lenses, `a` cycles the actor scope, and `t` / `T` cycle the shared range presets (the
-report default is `60d`). `enter` drills from the Map into an area, `backspace` returns,
-`/` finds a feature, and `y` copies its ID. `k` opens the keep-reason picker, `l`
-snoozes, `x` marks for cut, and `u` clears the decision. `F` launches the
-`#footprint_review` agent in the configured review project to turn cut decisions into
-deletion task beads and keep decisions into overlay reasons.
+Statistics, press `v` or `0`, type `cold`, and press Enter to select Footprint (it opens
+on its current lens—Map initially—and `g` cycles to Cold). The header shows the actor,
+window, observed active days, and a `PREVIEW` / `READY` chip; tiles jump to the Map,
+Cold, and Agent-only lenses. `g` cycles the nine lenses, `a` cycles the actor scope, and
+`t` / `T` cycle the shared range presets (the report default is `60d`). `enter` drills
+from the Map into an area, `backspace` returns, `/` finds a feature, and `y` copies its
+ID. `k` opens the keep-reason picker, `l` snoozes, `x` marks for cut, and `u` clears the
+decision. `F` launches the `#footprint_review` agent in the configured review project to
+turn cut decisions into deletion task beads and keep decisions into overlay reasons.
 
 Related: [`sase footprint`](cli/footprint.md) ·
 [Environment variables](environment-variables.md).

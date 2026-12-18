@@ -5,11 +5,13 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
+from rich.cells import cell_len
 from rich.text import Text
 from textual import events
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Container, Horizontal
+from textual.geometry import Size
 from textual.screen import ModalScreen
 from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
@@ -70,7 +72,7 @@ class _StatisticsViewPickerInput(FilterInput):
                 if self.value == "" and self.message_queue_size == 0:
                     return False
                 return True
-            if key in _ORDERED_KEYS:
+            if key in _ORDERED_KEYS or key == "backspace":
                 return True
         return super().check_consume_key(key, character)
 
@@ -131,6 +133,7 @@ class StatisticsViewPickerModal(ModalScreen[StatisticsView | None]):
         self._dismiss_result: StatisticsView | None = None
         self._show_descriptions = True
         self._short_layout = False
+        self._container_width = 84
 
     def compose(self) -> ComposeResult:
         with Container(id="statistics-view-picker-container"):
@@ -227,6 +230,9 @@ class StatisticsViewPickerModal(ModalScreen[StatisticsView | None]):
         )
         if input_widget.value != "" or input_widget.message_queue_size:
             return
+        self._select_digit(digit)
+
+    def _select_digit(self, digit: str) -> None:
         target_id = self._view_by_digit.get(digit)
         if target_id is not None:
             self._accept_target(target_id)
@@ -237,6 +243,13 @@ class StatisticsViewPickerModal(ModalScreen[StatisticsView | None]):
         event: events.Key,
     ) -> bool:
         if self._dismissed:
+            event.prevent_default()
+            event.stop()
+            return True
+        if event.key == "backspace":
+            event.prevent_default()
+            event.stop()
+            input_widget.action_delete_left()
             return True
         if event.key in _ORDERED_KEYS:
             event.prevent_default()
@@ -252,21 +265,16 @@ class StatisticsViewPickerModal(ModalScreen[StatisticsView | None]):
             return True
 
         digit = event.key if event.key in _DIGITS else None
-        if (
-            digit is not None
-            and input_widget.value == ""
-            and not input_widget.message_queue_size
-        ):
+        if digit is not None and input_widget.value == "":
             event.prevent_default()
             event.stop()
-            self.action_select_digit(digit)
+            self._select_digit(digit)
             return True
 
         if (
             self._repeat_key is not None
             and event.character == self._repeat_key
             and input_widget.value == ""
-            and not input_widget.message_queue_size
         ):
             event.prevent_default()
             event.stop()
@@ -298,6 +306,7 @@ class StatisticsViewPickerModal(ModalScreen[StatisticsView | None]):
         self._selected_option_id = self._results.initial_option_id
         self._render_entries()
         self._update_counter()
+        self._update_legend()
         filter_input = self.query_one(
             "#statistics-view-picker-filter", _StatisticsViewPickerInput
         )
@@ -317,7 +326,10 @@ class StatisticsViewPickerModal(ModalScreen[StatisticsView | None]):
             if self._results.entries:
                 for entry in self._results.entries:
                     option = Option(
-                        self._entry_text(entry),
+                        self._entry_text(
+                            entry,
+                            selected=(entry.option_id == self._selected_option_id),
+                        ),
                         id=entry.option_id,
                         disabled=entry.divider,
                     )
@@ -339,19 +351,29 @@ class StatisticsViewPickerModal(ModalScreen[StatisticsView | None]):
         if option_list.highlighted is not None:
             option_list.scroll_to_highlight()
 
-    def _entry_text(self, entry: StatisticsViewPickerEntry) -> Text:
+    def _entry_text(
+        self,
+        entry: StatisticsViewPickerEntry,
+        *,
+        selected: bool = False,
+    ) -> Text:
         text = Text(no_wrap=True, overflow="ellipsis")
         if entry.divider:
             text.append("  ┄────────────────────────────", style="dim")
             return text
 
-        if entry.is_return:
-            text.append("↩ ", style="bold #FF87D7")
+        if selected:
+            text.append("▌ ", style="bold #FF87D7")
         else:
-            text.append(
-                f"{entry.shortcut or ' '} ",
-                style="bold #FF87D7" if entry.shortcut else "dim",
-            )
+            text.append("  ")
+        if not self._query_snapshot:
+            if entry.is_return:
+                text.append("↩ ", style="bold #FF87D7")
+            else:
+                text.append(
+                    f"{entry.shortcut or ' '} ",
+                    style="bold #FF87D7" if entry.shortcut else "dim",
+                )
         text.append(entry.glyph, style="bold #FF87D7")
         text.append(" ")
         append_highlighted(
@@ -363,7 +385,7 @@ class StatisticsViewPickerModal(ModalScreen[StatisticsView | None]):
         )
         if entry.is_current:
             text.append("  ●", style="bold #FF87D7")
-        if entry.matched_term is not None and not entry.label_runs:
+        if entry.matched_term is not None:
             text.append(f"  · {entry.matched_term}", style="dim")
         elif self._show_descriptions and entry.description:
             text.append(f"  {entry.description}", style="dim")
@@ -404,6 +426,23 @@ class StatisticsViewPickerModal(ModalScreen[StatisticsView | None]):
         option_list = self.query_one(
             "#statistics-view-picker-list", _StatisticsViewPickerOptionList
         )
+        if (
+            current_index is not None
+            and current_index != next_index
+            and 0 <= current_index < len(entries)
+        ):
+            prev_entry = entries[current_index]
+            if prev_entry.option_id in self._options_by_id:
+                option_list.replace_option_prompt(
+                    prev_entry.option_id,
+                    self._entry_text(prev_entry, selected=False),
+                )
+        next_entry = entries[next_index]
+        if next_entry.option_id in self._options_by_id:
+            option_list.replace_option_prompt(
+                next_entry.option_id,
+                self._entry_text(next_entry, selected=True),
+            )
         option_list.set_highlighted(next_index)
         filter_input = self.query_one(
             "#statistics-view-picker-filter", _StatisticsViewPickerInput
@@ -458,55 +497,138 @@ class StatisticsViewPickerModal(ModalScreen[StatisticsView | None]):
     ) -> None:
         screen_width = self.size.width if width is None else width
         screen_height = self.size.height if height is None else height
-        self._short_layout = screen_height <= 18
-        self.styles.padding = (max(0, min(4, screen_height - 16)), 0, 0, 0)
-        self._show_descriptions = int(screen_width * 0.92) >= 72
+        self._short_layout = screen_height <= 19
+        padding_top = (
+            0 if self._short_layout else min(4, max(1, (screen_height - 19) // 2))
+        )
+        self.styles.padding = (padding_top, 0, 0, 0)
+        self.set_class(self._short_layout, "-short")
+        container_width = max(1, min(84, int(screen_width * 0.92)))
+        self._container_width = container_width
+        self._show_descriptions = container_width >= 72
         if self.is_mounted:
+            container = self.query_one("#statistics-view-picker-container", Container)
+            title = self.query_one("#statistics-view-picker-title", Static)
+            query_row = self.query_one("#statistics-view-picker-query-row", Horizontal)
             option_list = self.query_one(
                 "#statistics-view-picker-list", _StatisticsViewPickerOptionList
             )
-            max_list_height = (
-                int(screen_height * 0.82) - 9
-                if self._short_layout
-                else int(screen_height * 0.82) - 12
+            legend = self.query_one("#statistics-view-picker-legend", Static)
+            legend.set_class(self._short_layout, "-short")
+            avail_screen_h = max(1, screen_height - padding_top)
+            viewport = Size(screen_width, avail_screen_h)
+            has_css = container.styles.gutter.width > 0
+            if container.styles.max_height is not None:
+                container_cap_h = int(
+                    container.styles.max_height.resolve(viewport, viewport)
+                )
+            else:
+                container_cap_h = int(
+                    avail_screen_h * (0.94 if self._short_layout else 0.92)
+                )
+            legend_budget_h = self._update_legend(
+                screen_size=viewport,
+                has_css=has_css,
             )
+            if has_css:
+                fixed_chrome_h = (
+                    container.styles.gutter.height
+                    + 1
+                    + title.styles.margin.height
+                    + 3
+                    + query_row.styles.margin.height
+                    + legend_budget_h
+                )
+            else:
+                fixed_chrome_h = 7 if self._short_layout else 14
+            max_list_height = container_cap_h - fixed_chrome_h
             option_list.styles.max_height = max(1, min(21, max_list_height))
             self._render_entries()
-            self._update_legend()
 
     def _update_counter(self) -> None:
         self.query_one("#statistics-view-picker-count", Static).update(
             f"{self._results.matched_count} / {self._results.total_count}"
         )
 
-    def _update_legend(self) -> None:
+    def _update_legend(
+        self,
+        *,
+        screen_size: Size | None = None,
+        has_css: bool | None = None,
+    ) -> int:
         if not self.is_mounted:
-            return
-        shortcuts = tuple(dict.fromkeys(self._digit_by_view.values()))
-        jump_hint = f"{shortcuts[0]}–{shortcuts[-1]} jump" if shortcuts else ""
+            return 1 if self._short_layout else 4
+        container = self.query_one("#statistics-view-picker-container", Container)
         legend = self.query_one("#statistics-view-picker-legend", Static)
         legend.set_class(self._short_layout, "-short")
-        if self._short_layout:
-            parts = [
-                part
-                for part in ("Type", jump_hint, "↑↓ move", "Enter select", "Esc cancel")
-                if part
-            ]
+        styled = (container.styles.gutter.width > 0) if has_css is None else has_css
+        if styled:
+            cont_inner_w = max(1, self._container_width - container.styles.gutter.width)
+            legend_h_gutter = legend.styles.gutter.width
+            legend_v_gutter = legend.styles.gutter.height
+            legend_v_margin = legend.styles.margin.height
+            size = screen_size or Size(self._container_width, max(1, self.size.height))
+            if legend.styles.max_height is not None:
+                legend_cap_h = int(legend.styles.max_height.resolve(size, size))
+            else:
+                legend_cap_h = 1 if self._short_layout else 3
         else:
-            parts = [
-                part
-                for part in (
-                    "Type to filter",
-                    jump_hint,
-                    "↑↓ / ^P / ^N / Tab move",
-                    "Enter select",
-                    "Esc cancel",
-                )
-                if part
-            ]
-        self.query_one("#statistics-view-picker-legend", Static).update(
-            " · ".join(parts)
+            cont_inner_w = max(1, self._container_width - 6)
+            legend_h_gutter = 0 if self._short_layout else 4
+            legend_v_gutter = 0 if self._short_layout else 2
+            legend_v_margin = 0 if self._short_layout else 1
+            legend_cap_h = 1 if self._short_layout else 3
+        avail_w = max(1, cont_inner_w - legend_h_gutter)
+        avail_lines = max(1, legend_cap_h - legend_v_gutter)
+
+        shortcuts = tuple(dict.fromkeys(self._digit_by_view.values()))
+        jump_hint = (
+            f"{shortcuts[0]}–{shortcuts[-1]} jump"
+            if shortcuts and not self._query_snapshot
+            else ""
         )
+        candidates = (
+            (
+                "Type to filter",
+                jump_hint,
+                "↑↓ / ^P / ^N / Tab move",
+                "Enter select",
+                "Esc cancel",
+            ),
+            (
+                "Type to filter",
+                jump_hint,
+                "↑↓ / Tab move",
+                "Enter select",
+                "Esc cancel",
+            ),
+            ("Type to filter", jump_hint, "↑↓ move", "Enter select", "Esc cancel"),
+            ("Type", jump_hint, "↑↓ move", "Enter select", "Esc cancel"),
+            ("Type", jump_hint, "↑↓ move", "Enter", "Esc cancel"),
+            (jump_hint, "↑↓", "Enter", "Esc cancel"),
+            ("↑↓", "Enter", "Esc cancel"),
+            ("Enter select", "Esc cancel"),
+            ("Esc cancel",),
+            ("Esc",),
+        )
+        chosen = "Esc"
+        for parts in candidates:
+            candidate = " · ".join(part for part in parts if part)
+            if not candidate:
+                continue
+            wrapped_lines = Text(candidate).wrap(
+                self.app.console, avail_w, no_wrap=False
+            )
+            if len(wrapped_lines) <= avail_lines and all(
+                cell_len(line.plain) <= avail_w for line in wrapped_lines
+            ):
+                chosen = candidate
+                used_lines = len(wrapped_lines)
+                break
+        else:
+            used_lines = 1
+        legend.update(chosen)
+        return min(legend_cap_h, used_lines + legend_v_gutter) + legend_v_margin
 
     @staticmethod
     def _normalize_repeat_key(key: str | None) -> str | None:
