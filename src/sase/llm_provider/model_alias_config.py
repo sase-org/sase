@@ -255,9 +255,10 @@ def implicit_model_alias_value(name: str) -> str | None:
 
 def format_model_directive_value(value: str) -> str:
     """Return *value* formatted for a user-facing ``%model`` directive."""
-    bare_value = strip_model_alias_prefix(value)
+    clean_value, effort = split_model_effort(value)
+    bare_value = strip_model_alias_prefix(clean_value)
     if bare_value in model_alias_names():
-        return f"@{bare_value}"
+        return f"@{bare_value}@{effort}" if effort else f"@{bare_value}"
     return value
 
 

@@ -625,6 +625,10 @@ _lint-patch-stitch-terminology: _setup
 # sase-1yx.8.1 (bob-loop-epic4): phase sase-plan-research exports the
 # research-clan completion and explicit report lookup helpers consumed by
 # sase-bob in phase bridge-research. Drop each row once sase-bob consumes it.
+# sase-204.1 exports tale follow-up route types; sase-204.3 (surfaces) consumes
+# TaleFollowupModelRoute and validated_tale_followup_model_route in
+# ApproveOptionsModal and PlanApprovalModal. Drop each row once that phase
+# lands its production consumer.
 _lint-symvision *args: _setup
     @{{ venv_bin }}/python tools/check_epic_symbol_freshness
     SASE_SYMVISION_BEAD_STATUS_ONLY=1 BD_COMMAND=tools/sase_bead {{ venv_bin }}/symvision src/sase \
@@ -634,6 +638,8 @@ _lint-symvision *args: _setup
         --epic-symbol "sase-1yx.8.1(ResearchReportRecord)" \
         --epic-symbol "sase-1yx.8.1(lookup_research_clan)" \
         --epic-symbol "sase-1yx.8.1(lookup_research_report)" \
+        --epic-symbol "sase-204.3(TaleFollowupModelRoute)" \
+        --epic-symbol "sase-204.3(validated_tale_followup_model_route)" \
         {{ args }}
 
 # Check Python file line counts (private, extracted for per-stage wrapping)

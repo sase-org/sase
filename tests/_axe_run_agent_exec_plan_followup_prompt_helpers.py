@@ -24,7 +24,11 @@ def patch_plan_deps():
 
 
 def write_plan_file(
-    tmp_path, name: str = "plan.md", *, size: str | None = "small"
+    tmp_path,
+    name: str = "plan.md",
+    *,
+    size: str | None = "small",
+    model: str | None = None,
 ) -> str:
     plan_file = tmp_path / name
     content = VALID_TALE_PLAN
@@ -32,6 +36,16 @@ def write_plan_file(
         content = content.replace("size: small\n", "")
     else:
         content = content.replace("size: small", f"size: {size}")
+    if model is not None:
+        if size is None:
+            content = content.replace(
+                "goal: Deliver the approved implementation\n",
+                f"goal: Deliver the approved implementation\nmodel: {model}\n",
+            )
+        else:
+            content = content.replace(
+                f"size: {size}\n", f"size: {size}\nmodel: {model}\n"
+            )
     plan_file.write_text(content, encoding="utf-8")
     return str(plan_file)
 

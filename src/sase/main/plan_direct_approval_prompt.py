@@ -16,6 +16,7 @@ def compose_coder_prompt(
     placement: CoderPlacement,
 ) -> str:
     """Compose the ``#coder`` prompt used for previews and recovery hints."""
+    from sase.macro._directive_edit_model import format_model_directive
     from sase.macro._parsing_args import escape_for_macro
 
     argument = plan_argument.strip()
@@ -27,7 +28,7 @@ def compose_coder_prompt(
         id_part = f"%id(bead={bead})"
     else:
         id_part = ""
-    model_part = f"%model:{model_directive}" if model_directive else ""
+    model_part = format_model_directive(model_directive) if model_directive else ""
     head = " ".join(part for part in (project_tag.strip(), model_part, id_part) if part)
     lines = [f"{head} #coder({argument})" if head else f"#coder({argument})"]
     if extra_prompt and extra_prompt.strip():

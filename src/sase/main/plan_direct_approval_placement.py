@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from sase.main.plan_direct_approval_types import (
     CoderPlacement,
     DirectApprovalRefusal,
 )
+
+if TYPE_CHECKING:
+    from sase.sdd.plan_validate import PlanValidationResult
 
 
 def resolve_placement(
@@ -116,13 +120,15 @@ def resolve_model_directive(
     source_path: Path,
     coder_model: str | None,
     coder_prompt: str | None,
+    *,
+    validation: PlanValidationResult | None = None,
 ) -> str:
     if coder_prompt and _has_custom_prompt_model(coder_prompt):
         # The -p text already carries the directive; no prefix is added.
         return ""
     if coder_model:
         if coder_model.strip() == "worker":
-            return _size_directive(source_path)
+            return _tale_model_directive(source_path, validation=validation)
         try:
             from sase.llm_provider.model_alias_config import (
                 format_model_directive_value,
@@ -131,7 +137,7 @@ def resolve_model_directive(
             return format_model_directive_value(coder_model.strip())
         except Exception:
             return coder_model.strip()
-    return _size_directive(source_path)
+    return _tale_model_directive(source_path, validation=validation)
 
 
 def resolve_bead(
@@ -199,13 +205,21 @@ def _has_custom_prompt_model(coder_prompt: str) -> bool:
         return False
 
 
-def _size_directive(source_path: Path) -> str:
-    try:
-        from sase.tale_followup_routing import validated_tale_followup_model_directive
+def _tale_model_directive(
+    source_path: Path,
+    *,
+    validation: PlanValidationResult | None = None,
+) -> str:
+    from sase.tale_followup_routing import (
+        tale_followup_model_route_from_plan,
+        validated_tale_followup_model_directive,
+    )
 
-        return validated_tale_followup_model_directive(source_path)
-    except Exception:
-        return "@medium"
+    if validation is not None and validation.plan is not None:
+        return tale_followup_model_route_from_plan(
+            validation.plan, plan_label=str(source_path)
+        ).directive
+    return validated_tale_followup_model_directive(source_path)
 
 
 __all__ = ["resolve_bead", "resolve_model_directive", "resolve_placement"]

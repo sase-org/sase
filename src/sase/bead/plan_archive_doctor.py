@@ -8,7 +8,11 @@ from typing import TYPE_CHECKING, Literal
 
 from sase.bead.model import BeadTier, Issue, IssueType
 from sase.sdd._paths import is_month_dir_name
-from sase.sdd.frontmatter import parse_frontmatter, set_frontmatter_fields
+from sase.sdd.frontmatter import (
+    parse_frontmatter,
+    remove_frontmatter_fields,
+    set_frontmatter_fields,
+)
 from sase.sdd.plan_refs import (
     PLAN_REFERENCE_KIND,
     PLAN_REFERENCE_PREFIX,
@@ -476,6 +480,8 @@ def _archive_validation_detail(
     if tier == "tale" and authored_tier != "tale" and "size" not in frontmatter:
         normalized_fields["size"] = "medium"
     content = set_frontmatter_fields(content, normalized_fields)
+    if tier == "tale" and authored_tier == "epic":
+        content = remove_frontmatter_fields(content, ("model",))
     errors = tuple(
         issue
         for issue in inspect_committed_plan(

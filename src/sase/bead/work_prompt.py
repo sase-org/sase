@@ -23,6 +23,7 @@ from sase.bead.work_types import (
 from sase.core.model_route_facade import size_model_route_alias
 from sase.llm_provider.config import format_model_directive_value
 from sase.llm_provider.config import select_epic_land_model_expression
+from sase.macro._directive_edit_model import format_model_directive
 
 if TYPE_CHECKING:
     from sase.macro.directive_edit import PromptWaitDirective
@@ -91,7 +92,9 @@ def render_task_prompt(
     lines = [
         vcs_launch_prefix(vcs_context.vcs_workflow, vcs_context.project_name),
         f"%id(!{bead_id}, bead={bead_id})",
-        f"%m:{task_model_directive_value(model, size=size)}",
+        format_model_directive(
+            task_model_directive_value(model, size=size), short=True
+        ),
         f"#{work_task_macro.name}:{bead_id}",
     ]
     if phase_requires_plan(size):
@@ -193,7 +196,7 @@ def render_multi_prompt(
                 assignment.model,
                 size=assignment.size,
             )
-            lines.append(f"%model:{model_value}")
+            lines.append(format_model_directive(model_value))
             lines.append(phase_directive)
             lines.extend(
                 _queue_capacity_lines(
@@ -232,7 +235,7 @@ def render_multi_prompt(
             plan.land_model,
             total_phase_count=plan.total_phase_count,
         )
-        land_lines.append(f"%model:{land_model}")
+        land_lines.append(format_model_directive(land_model))
         land_lines.append(land_directive)
         land_lines.extend(
             _queue_capacity_lines(

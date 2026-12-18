@@ -38,6 +38,7 @@ from sase.main.plan_direct_approval_types import (
 if TYPE_CHECKING:
     from sase.main.plan_direct_approval_recovery import CoderRecovery, PriorCoder
     from sase.main.plan_pending_diagnosis import PlanGateHistory
+    from sase.sdd.plan_validate import PlanValidationResult
 
 
 def resolve_direct_approval(
@@ -123,6 +124,7 @@ def resolve_direct_approval(
         planner,
         project,
         project_tag,
+        validation=validation,
     )
     if recovered is not None:
         if (
@@ -179,7 +181,10 @@ def resolve_direct_approval(
     )
 
     model_directive = resolve_model_directive(
-        source_path, request.coder_model, request.coder_prompt
+        source_path,
+        request.coder_model,
+        request.coder_prompt,
+        validation=validation,
     )
     bead = resolve_bead(source_path, placement, project)
     predicted_ref = predicted_plan_ref(source_path, kind, location)
@@ -228,6 +233,8 @@ def _resolve_recovery(
     planner: str | None,
     project: str,
     project_tag: str,
+    *,
+    validation: PlanValidationResult | None = None,
 ) -> DirectApprovalPlan | DirectApprovalRefusal | None:
     """Return a recovery plan, a coder-state refusal, or ``None``.
 
@@ -259,7 +266,10 @@ def _resolve_recovery(
             reason="agent session lookup failed",
         )
     model_directive = resolve_model_directive(
-        source_path, request.coder_model, request.coder_prompt
+        source_path,
+        request.coder_model,
+        request.coder_prompt,
+        validation=validation,
     )
     bead = resolve_bead(source_path, placement, project)
     wait_spec = _parse_wait(request.wait)

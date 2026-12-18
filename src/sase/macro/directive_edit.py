@@ -19,7 +19,7 @@ from ._tab_inheritance import (
     scan_tab_directive,
     set_agent_tab_directive,
 )
-from ._directive_edit_model import set_prompt_model
+from ._directive_edit_model import format_model_directive, set_prompt_model
 from ._directive_edit_wait import (
     AutoMode,
     PromptWaitDirective,
@@ -36,6 +36,7 @@ __all__ = [
     "TabDirectiveScan",
     "apply_inherited_agent_tab",
     "demote_prompt_clan_declaration",
+    "format_model_directive",
     "inherited_agent_tab",
     "prompt_declares_clan",
     "rewrite_prompt_clan_member_name",

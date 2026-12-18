@@ -233,6 +233,73 @@ def test_attach_error_falls_back_standalone(tmp_path: Path, monkeypatch) -> None
     assert "Cannot attach" not in (outcome.placement.reason or "")
 
 
+def test_plan_model_wins_over_size_in_direct_approval(
+    tmp_path: Path, monkeypatch
+) -> None:
+    content = VALID_TALE_PLAN.replace(
+        "size: small\n", "size: medium\nmodel: claude/opus@xhigh\n"
+    )
+    plan = _write_plan(tmp_path, "modeled.md", content)
+    monkeypatch.chdir(tmp_path)
+    outcome = resolve_direct_approval(_request(str(plan)))
+    assert not isinstance(outcome, (DirectApprovalRefusal, type(None)))
+    assert outcome.model_directive == "claude/opus@xhigh"
+    assert outcome.coder_prompt_preview.startswith(
+        f"{outcome.project_tag} %model:claude/opus@xhigh"
+    )
+
+
+def test_direct_approval_worker_sentinel_falls_through_to_plan_model(
+    tmp_path: Path, monkeypatch
+) -> None:
+    content = VALID_TALE_PLAN.replace(
+        "size: small\n", "size: medium\nmodel: claude/opus@xhigh\n"
+    )
+    plan = _write_plan(tmp_path, "worker.md", content)
+    monkeypatch.chdir(tmp_path)
+    outcome = resolve_direct_approval(_request(str(plan), coder_model="worker"))
+    assert not isinstance(outcome, (DirectApprovalRefusal, type(None)))
+    assert outcome.model_directive == "claude/opus@xhigh"
+
+
+def test_direct_approval_picker_wins_over_plan_model(
+    tmp_path: Path, monkeypatch
+) -> None:
+    content = VALID_TALE_PLAN.replace(
+        "size: small\n", "size: medium\nmodel: claude/opus@xhigh\n"
+    )
+    plan = _write_plan(tmp_path, "picker.md", content)
+    monkeypatch.chdir(tmp_path)
+    outcome = resolve_direct_approval(_request(str(plan), coder_model="sonnet"))
+    assert not isinstance(outcome, (DirectApprovalRefusal, type(None)))
+    assert outcome.model_directive == "sonnet"
+
+
+def test_direct_approval_epic_to_tale_drops_land_model(
+    tmp_path: Path, monkeypatch
+) -> None:
+    content = VALID_EPIC_PLAN.replace(
+        "title: Approved implementation\n",
+        "title: Approved implementation\nmodel: claude/opus@xhigh\n",
+    )
+    plan = _write_plan(tmp_path, "epic.md", content)
+    monkeypatch.chdir(tmp_path)
+    outcome = resolve_direct_approval(
+        _request(str(plan), kind="tale", kind_explicit=True)
+    )
+    assert not isinstance(outcome, (DirectApprovalRefusal, type(None)))
+    assert outcome.model_directive == "@medium"
+    assert plan.read_text(encoding="utf-8") == content
+
+
+def test_resolve_model_directive_fails_closed_on_invalid_tale(tmp_path: Path) -> None:
+    from sase.main.plan_direct_approval_placement import resolve_model_directive
+
+    plan = _write_plan(tmp_path, "bad.md", "---\ntier: tale\n---\n")
+    with pytest.raises(PlanApprovalValidationError):
+        resolve_model_directive(plan, None, None)
+
+
 def test_custom_prompt_model_wins(tmp_path: Path, monkeypatch) -> None:
     plan = _write_plan(tmp_path, "model.md", VALID_TALE_PLAN)
     monkeypatch.chdir(tmp_path)

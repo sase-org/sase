@@ -150,3 +150,84 @@ class TestPlanFollowupModelSelection:
 
         assert state.current_prompt.startswith("%model:@fast\n")
         assert "%model:@small" not in state.current_prompt
+
+    def test_explicit_plan_model_wins_over_size_alias(self, tmp_path) -> None:
+        """A tale ``model:`` routes the coder instead of ``@<size>``."""
+        plan_file = write_plan_file(tmp_path, size="medium", model="claude/opus@xhigh")
+        approval = PlanApprovalResult(action="approve", plan_file=plan_file)
+        _, state, _ = run_plan_approval(
+            tmp_path,
+            approval=approval,
+            agent_model="opus",
+            agent_llm_provider="claude",
+        )
+        assert state.current_prompt.startswith("%model:claude/opus@xhigh\n")
+        assert "%model:@medium" not in state.current_prompt
+        assert "#plan" not in state.current_prompt
+
+    def test_plan_model_pool_alias_keeps_at_spelling(self, tmp_path) -> None:
+        plan_file = write_plan_file(tmp_path, size="small", model='"@xlarge"')
+        approval = PlanApprovalResult(action="approve", plan_file=plan_file)
+        _, state, _ = run_plan_approval(
+            tmp_path,
+            approval=approval,
+            agent_model="opus",
+            agent_llm_provider="claude",
+        )
+        assert state.current_prompt.startswith("%model:@xlarge\n")
+        assert "%model:@small" not in state.current_prompt
+
+    def test_plan_model_pool_alias_preserves_effort_overlay(self, tmp_path) -> None:
+        plan_file = write_plan_file(tmp_path, size="medium", model='"@xlarge@high"')
+        approval = PlanApprovalResult(action="approve", plan_file=plan_file)
+        _, state, _ = run_plan_approval(
+            tmp_path,
+            approval=approval,
+            agent_model="opus",
+        )
+        assert state.current_prompt.startswith("%model:@xlarge@high\n")
+
+    def test_picker_model_wins_over_plan_model(self, tmp_path) -> None:
+        plan_file = write_plan_file(tmp_path, size="medium", model="claude/opus@xhigh")
+        approval = PlanApprovalResult(
+            action="approve",
+            plan_file=plan_file,
+            coder_model="sonnet",
+        )
+        _, state, _ = run_plan_approval(
+            tmp_path,
+            approval=approval,
+            agent_model="opus",
+        )
+        assert state.current_prompt.startswith("%model:sonnet\n")
+        assert "claude/opus@xhigh" not in state.current_prompt
+
+    def test_worker_sentinel_falls_through_to_plan_model(self, tmp_path) -> None:
+        plan_file = write_plan_file(tmp_path, size="medium", model="claude/opus@xhigh")
+        approval = PlanApprovalResult(
+            action="approve",
+            plan_file=plan_file,
+            coder_model="worker",
+        )
+        _, state, _ = run_plan_approval(
+            tmp_path,
+            approval=approval,
+            agent_model="opus",
+        )
+        assert state.current_prompt.startswith("%model:claude/opus@xhigh\n")
+        assert "%model:@worker" not in state.current_prompt
+
+    def test_custom_prompt_model_wins_over_plan_model(self, tmp_path) -> None:
+        plan_file = write_plan_file(tmp_path, size="medium", model="claude/opus@xhigh")
+        approval = PlanApprovalResult(
+            action="approve",
+            plan_file=plan_file,
+            coder_prompt="%model:sonnet\nFocus on tests.",
+        )
+        _, state, _ = run_plan_approval(
+            tmp_path,
+            approval=approval,
+            agent_model="opus",
+        )
+        assert not state.current_prompt.startswith("%model:claude/opus@xhigh")
+        assert "%model:sonnet" in state.current_prompt

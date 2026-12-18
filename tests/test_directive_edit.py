@@ -9,6 +9,7 @@ import pytest
 from sase.macro.directive_edit import (
     PromptWaitDirective,
     demote_prompt_clan_declaration,
+    format_model_directive,
     prompt_declares_clan,
     rewrite_prompt_clan_member_name,
     set_prompt_auto_mode,
@@ -35,6 +36,17 @@ def test_set_prompt_model_with_effort_removes_standalone_effort() -> None:
 
 def test_set_prompt_model_quotes_values_with_spaces() -> None:
     assert set_prompt_model("Do work", "my model") == '%model("my model")\nDo work'
+
+
+def test_format_model_directive_quotes_delimiter_and_whitespace_values() -> None:
+    assert format_model_directive("opus") == "%model:opus"
+    assert format_model_directive("@xlarge@high") == "%model:@xlarge@high"
+    assert format_model_directive("my model") == '%model("my model")'
+    assert format_model_directive("a,b") == '%model("a,b")'
+    assert format_model_directive("foo(bar)") == '%model("foo(bar)")'
+    assert format_model_directive("a=b") == '%model("a=b")'
+    assert format_model_directive("my model", short=True) == '%m("my model")'
+    assert format_model_directive("@small", short=True) == "%m:@small"
 
 
 def test_set_prompt_name_inserts_when_absent() -> None:

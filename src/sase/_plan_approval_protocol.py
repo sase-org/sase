@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import shlex
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -142,8 +142,10 @@ def _validate_plan_for_approval(
     A cross-tier approval override replaces only the authored ``tier`` scalar
     in the validation copy. This lets an epic-authored plan be intentionally
     downgraded (its epic fields become tale warnings), while upgrading a tale
-    still fails on missing epic structure. The source file is never changed by
-    the gate.
+    still fails on missing epic structure. Epic-to-tale downgrades also drop
+    top-level ``plan.model`` on the returned plan so the epic lander model
+    cannot leak into the tale coder. The source file is never changed by the
+    gate.
     """
     from sase.sdd.plan_tiers import read_plan_tier
 
@@ -163,7 +165,13 @@ def _validate_plan_for_approval(
     )
     if replacements != 1:
         return validate_plan_file(plan_path, tier, mode="launch")
-    return validate_plan(target_content, tier, mode="launch")
+    validation = validate_plan(target_content, tier, mode="launch")
+    if authored_tier == "epic" and tier == "tale" and validation.plan is not None:
+        return replace(
+            validation,
+            plan=replace(validation.plan, model=None),
+        )
+    return validation
 
 
 def _approval_diagnostic_text(plan_path: Path, diagnostic: Any) -> str:

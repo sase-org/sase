@@ -10,6 +10,7 @@ from sase.llm_provider.config import (
     format_model_directive_value,
     normalize_model_alias_reference,
 )
+from sase.macro._directive_edit_model import format_model_directive
 from sase.tale_followup_routing import validated_tale_followup_model_directive
 
 if TYPE_CHECKING:
@@ -41,12 +42,12 @@ def resolve_model_alias_provenance(model_directive: str) -> tuple[tuple[str, ...
 
 
 def _resolve_tale_size_followup(plan_file: str | Path) -> FollowupModel:
-    """Route a coder follow-up through the tale's size-specific worker alias."""
+    """Route a coder follow-up through ``plan.model``, else ``@<plan.size>``."""
     directive = validated_tale_followup_model_directive(plan_file)
     model_alias, _ = normalize_model_alias_reference(directive)
     model_alias_trail, model_alias_origin = resolve_model_alias_provenance(directive)
     return FollowupModel(
-        model_prefix=f"%model:{directive}\n",
+        model_prefix=f"{format_model_directive(directive)}\n",
         meta=resolve_model_meta(directive),
         model_alias=model_alias,
         model_alias_trail=model_alias_trail,
@@ -62,15 +63,16 @@ def resolve_followup_model(
 ) -> FollowupModel:
     """Decide the follow-up agent's ``%model`` prefix and recorded metadata.
 
-    An explicit approval-picker model wins. Otherwise, coder follow-ups route
-    through the handoff tale's size-specific phase-worker alias. A model
+    An explicit approval-picker model wins (the ``"worker"`` sentinel falls
+    through). Otherwise, coder follow-ups prefer the tale's frontmatter
+    ``plan.model`` over the size-derived ``@<plan.size>`` alias. A model
     directive embedded in a custom coder prompt is handled by the caller and
     supersedes this result.
     """
     coder_model = plan_result.coder_model
     if coder_model and coder_model.strip() != "worker":
         directive_value = format_model_directive_value(coder_model)
-        prefix = f"%model:{directive_value}\n"
+        prefix = f"{format_model_directive(directive_value)}\n"
         model_alias, _ = normalize_model_alias_reference(directive_value)
         model_alias_trail, model_alias_origin = resolve_model_alias_provenance(
             directive_value

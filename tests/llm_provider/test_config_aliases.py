@@ -234,3 +234,7 @@ def test_format_model_directive_value_adds_alias_prefix(
     assert format_model_directive_value("@medium") == "@medium"
     assert format_model_directive_value("opus") == "opus"
     assert format_model_directive_value("claude/opus") == "claude/opus"
+    assert format_model_directive_value("medium@high") == "@medium@high"
+    assert format_model_directive_value("@medium@high") == "@medium@high"
+    assert format_model_directive_value("xlarge@high") == "@xlarge@high"
+    assert format_model_directive_value("@xlarge@high") == "@xlarge@high"
