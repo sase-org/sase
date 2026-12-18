@@ -285,9 +285,10 @@ def test_targeted_shares_validation_within_transaction(
     reconcile_agent_hoods(target, repo, identity=_identity(), inventory=inventory)
 
     import sase.agents_sync.publication_validation as validation
+    import sase.agents_sync.v2_snapshot_io as snapshot_io
 
     real_read = validation.read_hood_snapshot
-    real_decode = validation.decode_hood_snapshot
+    real_decode = snapshot_io.decode_hood_snapshot
     calls: list[tuple[str, str, str]] = []
 
     def counting(path: Path):  # type: ignore[no-untyped-def]
@@ -306,6 +307,7 @@ def test_targeted_shares_validation_within_transaction(
 
     monkeypatch.setattr(validation, "read_hood_snapshot", counting)
     monkeypatch.setattr(validation, "decode_hood_snapshot", counting_decode)
+    monkeypatch.setattr(snapshot_io, "decode_hood_snapshot", counting_decode)
     import sase.agents_sync.publication_planning as planning
 
     monkeypatch.setattr(planning, "read_hood_snapshot", counting, raising=False)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from sase._interruptions import PublicationDrainTimedOut
 from sase.agents_sync.io import AgentsSyncFormatError
 from sase.agents_sync.models import CommitRecord
 from sase.agents_sync.v2_models import (
@@ -19,17 +20,19 @@ from sase.agents_sync.v2_models import (
 from sase.agents_sync.v2_validation import (
     MAX_CONTAINERS,
     MAX_FILES,
+    MAX_JSON_BYTES,
     MAX_RELATIONSHIPS,
     MAX_RUNS,
+    MAX_SNAPSHOT_READ_BYTES,
     V2_METADATA_FIELDS,
     decode_owner_identity,
     decode_project_identity,
     exact_object,
+    json_from_bytes,
     json_list,
     json_object,
     nonnegative_int,
     optional_string,
-    read_json,
     string_list,
     validate_digest,
     validate_component,
@@ -61,8 +64,89 @@ _FILE_KINDS = {
 }
 
 
+def _snapshot_label(path: Path) -> str:
+    """Return the canonical owner/machine/hood path when recognizable."""
+
+    parts = path.parts
+    if (
+        len(parts) >= 7
+        and parts[-7] == "users"
+        and parts[-5] == "machines"
+        and parts[-3] == "hoods"
+        and parts[-1] == "snapshot.json"
+    ):
+        return "/".join(parts[-7:])
+    return str(path)
+
+
+def read_hood_snapshot_bytes(
+    path: Path,
+    *,
+    label: str | None = None,
+    max_bytes: int | None = None,
+) -> bytes:
+    """Read raw hood-snapshot bytes under a strict byte ceiling."""
+
+    cap = MAX_SNAPSHOT_READ_BYTES if max_bytes is None else max_bytes
+    display_label = label if label is not None else _snapshot_label(path)
+    try:
+        size = path.stat().st_size
+    except PublicationDrainTimedOut:
+        raise
+    except OSError as exc:
+        raise AgentsSyncFormatError(
+            f"could not read hood snapshot {display_label!r}: {exc}"
+        ) from exc
+    if size > cap:
+        raise AgentsSyncFormatError(
+            f"hood snapshot {display_label!r} ({size} bytes) "
+            f"exceeds the byte limit ({cap} bytes)"
+        )
+    try:
+        with path.open("rb") as stream:
+            payload = stream.read(cap + 1)
+    except PublicationDrainTimedOut:
+        raise
+    except OSError as exc:
+        raise AgentsSyncFormatError(
+            f"could not read hood snapshot {display_label!r}: {exc}"
+        ) from exc
+    if len(payload) > cap:
+        raise AgentsSyncFormatError(
+            f"hood snapshot {display_label!r} exceeds the byte limit ({cap} bytes)"
+        )
+    return payload
+
+
+def decode_hood_snapshot_bytes(
+    payload: bytes,
+    *,
+    label: str = "hood snapshot",
+    max_bytes: int | None = None,
+) -> V2HoodSnapshot:
+    """Decode and validate raw hood-snapshot JSON bytes."""
+
+    cap = MAX_SNAPSHOT_READ_BYTES if max_bytes is None else max_bytes
+    return decode_hood_snapshot(json_from_bytes(payload, label, max_bytes=cap))
+
+
+def check_snapshot_write_size(hood: str, snapshot_bytes: bytes) -> None:
+    """Reject hood snapshot serializations larger than the 4 MiB write limit."""
+
+    if len(snapshot_bytes) > MAX_JSON_BYTES:
+        raise AgentsSyncFormatError(
+            f"hood {hood!r} snapshot write of {len(snapshot_bytes)} bytes "
+            f"exceeds the byte limit ({MAX_JSON_BYTES} bytes)"
+        )
+
+
 def read_hood_snapshot(path: Path) -> V2HoodSnapshot:
-    return decode_hood_snapshot(read_json(path, "hood snapshot"))
+    display_label = _snapshot_label(path)
+    payload = read_hood_snapshot_bytes(path, label=display_label)
+    return decode_hood_snapshot_bytes(
+        payload,
+        label=f"hood snapshot {display_label!r}",
+    )
 
 
 def decode_hood_snapshot(value: object) -> V2HoodSnapshot:
@@ -326,4 +410,10 @@ def _commits(value: object, label: str) -> tuple[CommitRecord, ...]:
     return output
 
 
-__all__ = ["read_hood_snapshot", "validate_snapshot"]
+__all__ = [
+    "check_snapshot_write_size",
+    "decode_hood_snapshot_bytes",
+    "read_hood_snapshot",
+    "read_hood_snapshot_bytes",
+    "validate_snapshot",
+]

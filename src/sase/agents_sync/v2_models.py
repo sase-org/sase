@@ -324,6 +324,7 @@ class V2PublicationCounts:
     withheld_runs: tuple[tuple[str, str], ...] = ()
     withheld_hoods: tuple[tuple[str, str], ...] = ()
     schema_version: int = V2_SCHEMA_VERSION
+    deleted_paths: tuple[str, ...] = ()
 
     @property
     def changed(self) -> int:

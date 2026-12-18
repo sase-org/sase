@@ -6,6 +6,7 @@ import subprocess
 
 from sase.agents_sync.git import GitRunner
 from sase.agents_sync.inventory import ProjectHoodInventory
+from sase.agents_sync.io import AgentsSyncRepositoryFormatError
 from sase.agents_sync.models import ProjectTarget
 from sase.agents_sync.publication_outbox import AgentPublicationOutboxItem
 from sase.agents_sync.publication_planning import invalidate_shared_targeted_planning
@@ -167,8 +168,22 @@ def retry_rejected_publication(
     # Upstream may have changed: rebuild shared indexes from fresh upstream
     # plus the local selected snapshots instead of reusing stale validation.
     invalidate_shared_targeted_planning(target.sidecar_path)
-    if timer is not None:
-        with timer.record_stage("retry_prepare"):
+    try:
+        if timer is not None:
+            with timer.record_stage("retry_prepare"):
+                retry_prepared, retry_errors, withheld_runs, withheld_hoods = (
+                    prepare_publications(
+                        target,
+                        owner,
+                        prepared,
+                        identity,
+                        inventory,
+                        git_runner,
+                        hooks=hooks,
+                        timer=timer,
+                    )
+                )
+        else:
             retry_prepared, retry_errors, withheld_runs, withheld_hoods = (
                 prepare_publications(
                     target,
@@ -178,20 +193,15 @@ def retry_rejected_publication(
                     inventory,
                     git_runner,
                     hooks=hooks,
-                    timer=timer,
                 )
             )
-    else:
-        retry_prepared, retry_errors, withheld_runs, withheld_hoods = (
-            prepare_publications(
-                target,
-                owner,
-                prepared,
-                identity,
-                inventory,
-                git_runner,
-                hooks=hooks,
-            )
+    except AgentsSyncRepositoryFormatError as exc:
+        return DrainResult(
+            item_errors=(*item_errors, *exc.item_errors),
+            error=str(exc),
+            error_keys=prepared_keys,
+            failure_scope=REPOSITORY_FAILURE_SCOPE,
+            failure_stage="retry_prepare",
         )
     all_item_errors = (*item_errors, *retry_errors)
     retry_keys = tuple(item.logical_key for item in retry_prepared)

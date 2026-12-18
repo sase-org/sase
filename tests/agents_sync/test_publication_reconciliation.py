@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
@@ -52,7 +53,9 @@ def test_full_reconciliation_uses_bounded_apply(
         payload: dict[str, bytes],
         *,
         batch_budget_bytes: int,
+        deletions: Iterable[str] = (),
     ) -> bool:
+        del deletions
         calls.append((repo_root, batch_budget_bytes, tuple(sorted(payload))))
         return True
 

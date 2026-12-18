@@ -5,7 +5,7 @@ from __future__ import annotations
 from sase._interruptions import PublicationDrainTimedOut
 from sase.agents_sync.git import GitRunner
 from sase.agents_sync.inventory import ProjectHoodInventory
-from sase.agents_sync.io import AgentsSyncFormatError
+from sase.agents_sync.io import AgentsSyncFormatError, AgentsSyncRepositoryFormatError
 from sase.agents_sync.models import ProjectTarget
 from sase.agents_sync.prompt_archive.deferred import (
     prepare_deferred_prompt_archive,
@@ -116,6 +116,10 @@ def prepare_publications(
                 published_by_hood[request.local_hood] = hood_requests
             except PublicationDrainTimedOut:
                 raise
+            except AgentsSyncRepositoryFormatError as exc:
+                if errors:
+                    exc.item_errors = (*errors, *exc.item_errors)
+                raise
             except Exception as exc:  # noqa: BLE001 - durable auxiliary boundary
                 error = f"could not publish agent hood {request.local_hood!r}: {exc}"
                 hooks.update_publications(
@@ -154,18 +158,15 @@ def prepare_publications(
                 if published_by_hood
                 else {}
             )
-    except PublicationDrainTimedOut:
+    except (PublicationDrainTimedOut, AgentsSyncRepositoryFormatError):
         raise
     except Exception as exc:  # noqa: BLE001 - durable auxiliary boundary
         # Shared manifest validation is repository-wide: report without charging.
         error = f"could not verify agent publication manifest: {exc}"
-        errors.append(error)
-        return (
-            (),
-            tuple(errors),
-            tuple(dict.fromkeys(withheld_runs)),
-            tuple(dict.fromkeys(withheld_hoods)),
-        )
+        raise AgentsSyncRepositoryFormatError(
+            error,
+            item_errors=tuple(errors),
+        ) from exc
     for hood, hood_requests in published_by_hood.items():
         request = hood_requests[0]
         try:

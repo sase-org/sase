@@ -27,6 +27,7 @@ from sase.plan_chain import (
 )
 
 MAX_JSON_BYTES = 4 * 1024 * 1024
+MAX_SNAPSHOT_READ_BYTES = 16 * 1024 * 1024
 MAX_TEXT_BYTES = 16 * 1024 * 1024
 MAX_RUNS = 4_096
 MAX_CONTAINERS = 2_048
@@ -34,11 +35,13 @@ MAX_RELATIONSHIPS = 16_384
 MAX_FILES = 32_768
 MAX_PAYLOAD_BYTES = 128 * 1024 * 1024
 
-# Dedicated, larger owner-manifest read caps. Slim per-hood entries (no
-# `files` list) run ~100 bytes each, so 16384 hoods is roughly 2 MB; this
-# also keeps today's ~4.19 MB fat manifest readable long enough to be
-# slimmed by its next write. Do not reuse these for snapshots or other
-# payloads, which keep MAX_JSON_BYTES/MAX_CONTAINERS.
+# Dedicated, larger read caps for owner manifests and legacy hood snapshots:
+# - Slim owner-manifest entries (no `files` list) run ~100 bytes each, so 16384
+#   hoods is roughly 2 MB, while keeping ~4.19 MB fat manifests readable until
+#   re-written slim.
+# - MAX_SNAPSHOT_READ_BYTES keeps legacy >4 MiB monolithic hood snapshots
+#   readable for split/repair while all new snapshot writes and ordinary JSON
+#   remain capped at MAX_JSON_BYTES (4 MiB) and structural limits stay intact.
 MAX_MANIFEST_JSON_BYTES = 16 * 1024 * 1024
 MAX_MANIFEST_HOODS = 16_384
 

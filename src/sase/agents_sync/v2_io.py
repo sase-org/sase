@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+import errno
 import hashlib
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import shutil
 import tempfile
 
@@ -26,8 +27,11 @@ from sase.agents_sync.v2_manifest_io import (
 )
 from sase.agents_sync.v2_models import V2FileReference, V2_SCHEMA_VERSION
 from sase.agents_sync.v2_snapshot_io import (
+    check_snapshot_write_size as check_snapshot_write_size,
     decode_hood_snapshot as _hood_snapshot_from_json,
+    decode_hood_snapshot_bytes as decode_hood_snapshot_bytes,
     read_hood_snapshot as read_hood_snapshot,
+    read_hood_snapshot_bytes as read_hood_snapshot_bytes,
     validate_snapshot as validate_snapshot,
 )
 from sase.agents_sync.v2_validation import (
@@ -44,6 +48,7 @@ from sase.agents_sync.v2_validation import (
     MAX_PAYLOAD_BYTES as MAX_PAYLOAD_BYTES,
     MAX_RELATIONSHIPS as MAX_RELATIONSHIPS,
     MAX_RUNS as MAX_RUNS,
+    MAX_SNAPSHOT_READ_BYTES as MAX_SNAPSHOT_READ_BYTES,
     MAX_TEXT_BYTES as MAX_TEXT_BYTES,
     V2_METADATA_FIELDS as V2_METADATA_FIELDS,
     is_valid_output_variable_key as is_valid_output_variable_key,
@@ -62,6 +67,12 @@ class _PayloadWrite:
     relative: str
     destination: Path
     content: bytes
+
+
+@dataclass(frozen=True)
+class _PayloadDeletion:
+    relative: str
+    destination: Path
 
 
 def v2_json_bytes(value: object) -> bytes:
@@ -90,20 +101,31 @@ def v2_schema_document() -> dict[str, object]:
     }
 
 
-def apply_payload_atomic(repo_root: Path, payload: Mapping[str, bytes]) -> bool:
+def apply_payload_atomic(
+    repo_root: Path,
+    payload: Mapping[str, bytes],
+    *,
+    deletions: Iterable[str] = (),
+) -> bool:
     """Apply a complete prebuilt payload, restoring prior bytes on failure."""
 
+    deletion_inputs = tuple(deletions)
     ordered = sorted(payload.items())
     if sum(len(value) for _path, value in ordered) > MAX_PAYLOAD_BYTES:
         raise AgentsSyncFormatError("publication payload exceeds the byte limit")
     resolved = _resolve_payload(repo_root, ordered)
+    resolved_deletions = _resolve_deletions(repo_root, deletion_inputs, resolved)
     changed = _changed_payload(resolved)
-    if not changed:
+    if not changed and not resolved_deletions:
         return False
+    batches: tuple[tuple[str, ...], ...] = (
+        (tuple(item.relative for item in changed),) if changed else ()
+    )
     return _apply_changed_payload(
         repo_root,
         changed,
-        (tuple(item.relative for item in changed),),
+        batches,
+        resolved_deletions,
     )
 
 
@@ -112,31 +134,38 @@ def apply_payload_batched_atomic(
     payload: Mapping[str, bytes],
     *,
     batch_budget_bytes: int = MAX_PAYLOAD_BYTES,
+    deletions: Iterable[str] = (),
 ) -> bool:
     """Apply a full reconciliation payload in byte-bounded write batches."""
 
+    deletion_inputs = tuple(deletions)
     resolved = _resolve_payload(repo_root, sorted(payload.items()))
+    resolved_deletions = _resolve_deletions(repo_root, deletion_inputs, resolved)
     changed = _changed_payload(resolved)
-    if not changed:
+    if not changed and not resolved_deletions:
         return False
-    plan = plan_agent_publication_batches(
-        (
-            AgentPublicationPathRecord(item.relative, len(item.content))
-            for item in changed
-        ),
-        budget_bytes=batch_budget_bytes,
-    )
-    batches = tuple(batch.paths for batch in plan.batches)
-    if tuple(path for batch in batches for path in batch) != tuple(
-        item.relative for item in changed
-    ):
-        raise RuntimeError(
-            "sase_core_rs returned an invalid agent publication batch plan"
+    if changed:
+        plan = plan_agent_publication_batches(
+            (
+                AgentPublicationPathRecord(item.relative, len(item.content))
+                for item in changed
+            ),
+            budget_bytes=batch_budget_bytes,
         )
+        batches = tuple(batch.paths for batch in plan.batches)
+        if tuple(path for batch in batches for path in batch) != tuple(
+            item.relative for item in changed
+        ):
+            raise RuntimeError(
+                "sase_core_rs returned an invalid agent publication batch plan"
+            )
+    else:
+        batches = ()
     return _apply_changed_payload(
         repo_root,
         changed,
         batches,
+        resolved_deletions,
     )
 
 
@@ -152,6 +181,74 @@ def _resolve_payload(
             raise AgentsSyncFormatError(f"publication escapes repository: {relative!r}")
         resolved.append(_PayloadWrite(relative, destination, bytes(content)))
     return resolved
+
+
+def _resolve_deletions(
+    repo_root: Path,
+    deletions: tuple[str, ...],
+    resolved_writes: list[_PayloadWrite],
+) -> list[_PayloadDeletion]:
+    if not deletions:
+        return []
+    root = repo_root.resolve(strict=False)
+    write_relatives = {item.relative for item in resolved_writes}
+    write_destinations = {
+        item.destination.resolve(strict=False) for item in resolved_writes
+    }
+    existing: dict[str, Path] = {}
+    seen_resolved: dict[Path, str] = {}
+    for relative in deletions:
+        validate_relative_path(relative)
+        posix = PurePosixPath(relative)
+        parts = posix.parts
+        if (
+            posix.as_posix() != relative
+            or len(parts) != 7
+            or parts[0] != "users"
+            or parts[2] != "machines"
+            or parts[4] != "hoods"
+            or parts[6] not in {"snapshot.json", "README.md"}
+        ):
+            raise AgentsSyncFormatError(
+                f"unsafe or non-hood deletion path: {relative!r}"
+            )
+        destination = repo_root / relative
+        cursor = repo_root
+        for part in parts[:-1]:
+            cursor = cursor / part
+            if cursor.is_symlink():
+                raise AgentsSyncFormatError(
+                    f"unsafe deletion symlink in path: {relative!r}"
+                )
+            if cursor.exists() and not cursor.is_dir():
+                raise AgentsSyncFormatError(
+                    f"deletion parent is not a directory: {relative!r}"
+                )
+        if destination.is_symlink():
+            raise AgentsSyncFormatError(f"unsafe deletion symlink: {relative!r}")
+        resolved_dest = destination.resolve(strict=False)
+        if not resolved_dest.is_relative_to(root):
+            raise AgentsSyncFormatError(f"deletion escapes repository: {relative!r}")
+        if relative in write_relatives or resolved_dest in write_destinations:
+            raise AgentsSyncFormatError(
+                f"deletion overlaps write destination: {relative!r}"
+            )
+        prior = seen_resolved.get(resolved_dest)
+        if prior is not None and prior != relative:
+            raise AgentsSyncFormatError(
+                f"deletion aliases another deletion path: {relative!r}"
+            )
+        seen_resolved[resolved_dest] = relative
+        if destination.exists():
+            if not destination.is_file():
+                raise AgentsSyncFormatError(
+                    f"deletion destination is not a file: {relative!r}"
+                )
+            existing[relative] = destination
+    return [
+        _PayloadDeletion(relative, destination)
+        for relative, destination in sorted(existing.items())
+    ]
 
 
 def _changed_payload(resolved: list[_PayloadWrite]) -> list[_PayloadWrite]:
@@ -173,25 +270,33 @@ def _apply_changed_payload(
     repo_root: Path,
     changed: list[_PayloadWrite],
     batches: tuple[tuple[str, ...], ...],
+    deletions: Sequence[_PayloadDeletion] = (),
 ) -> bool:
     stage = Path(tempfile.mkdtemp(prefix=".sase-v2-stage-", dir=repo_root))
     backup_root = Path(tempfile.mkdtemp(prefix=".sase-v2-backup-", dir=repo_root))
     changed_by_relative = {item.relative: item for item in changed}
     backups: dict[str, Path | None] = {}
-    writes_started = False
+    unlinked_deletions: list[_PayloadDeletion] = []
+    attempted_writes: list[_PayloadWrite] = []
     try:
         _stage_changed_payload(stage, changed)
-        backups = _backup_changed_payload(backup_root, changed)
+        backups = _backup_changed_payload(backup_root, changed, deletions)
+        for deletion in deletions:
+            deletion.destination.unlink()
+            unlinked_deletions.append(deletion)
         for batch in batches:
             for relative in batch:
                 item = changed_by_relative[relative]
-                writes_started = True
+                attempted_writes.append(item)
                 atomic_write_bytes(
                     item.destination, (stage / item.relative).read_bytes()
                 )
-    except Exception as error:
+        _prune_empty_hood_dirs(unlinked_deletions)
+    except BaseException as error:
         rollback_errors = (
-            _rollback_changed_payload(changed, backups) if writes_started else ()
+            _rollback_changed_payload(attempted_writes, backups, unlinked_deletions)
+            if unlinked_deletions or attempted_writes
+            else ()
         )
         cleanup_errors = _cleanup_transaction_dirs((stage, backup_root))
         if rollback_errors or cleanup_errors:
@@ -209,6 +314,17 @@ def _apply_changed_payload(
     return True
 
 
+def _prune_empty_hood_dirs(deletions: Sequence[_PayloadDeletion]) -> None:
+    for hood_dir in sorted({item.destination.parent for item in deletions}):
+        if hood_dir.is_symlink() or not hood_dir.is_dir():
+            continue
+        try:
+            hood_dir.rmdir()
+        except OSError as exc:
+            if exc.errno not in {errno.ENOENT, errno.ENOTEMPTY, errno.EEXIST}:
+                raise
+
+
 def _stage_changed_payload(stage: Path, changed: list[_PayloadWrite]) -> None:
     for item in changed:
         staged = stage / item.relative
@@ -217,7 +333,9 @@ def _stage_changed_payload(stage: Path, changed: list[_PayloadWrite]) -> None:
 
 
 def _backup_changed_payload(
-    backup_root: Path, changed: list[_PayloadWrite]
+    backup_root: Path,
+    changed: list[_PayloadWrite],
+    deletions: Sequence[_PayloadDeletion] = (),
 ) -> dict[str, Path | None]:
     backups: dict[str, Path | None] = {}
     for item in changed:
@@ -228,11 +346,18 @@ def _backup_changed_payload(
             backups[item.relative] = backup
         else:
             backups[item.relative] = None
+    for deletion in deletions:
+        backup = backup_root / deletion.relative
+        backup.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(deletion.destination, backup)
+        backups[deletion.relative] = backup
     return backups
 
 
 def _rollback_changed_payload(
-    changed: list[_PayloadWrite], backups: dict[str, Path | None]
+    changed: Sequence[_PayloadWrite],
+    backups: dict[str, Path | None],
+    deletions: Sequence[_PayloadDeletion] = (),
 ) -> tuple[str, ...]:
     errors: list[str] = []
     for item in reversed(changed):
@@ -247,6 +372,17 @@ def _rollback_changed_payload(
                 atomic_write_bytes(item.destination, original.read_bytes())
         except Exception as exc:  # pragma: no cover - defensive diagnostic path
             errors.append(f"rollback failed for {item.relative!r}: {exc}")
+    for deletion in reversed(deletions):
+        try:
+            original = backups.get(deletion.relative)
+            if original is None:  # pragma: no cover - defensive diagnostic path
+                errors.append(
+                    f"rollback failed for {deletion.relative!r}: missing backup"
+                )
+                continue
+            atomic_write_bytes(deletion.destination, original.read_bytes())
+        except Exception as exc:  # pragma: no cover - defensive diagnostic path
+            errors.append(f"rollback failed for {deletion.relative!r}: {exc}")
     return tuple(errors)
 
 
@@ -271,12 +407,15 @@ __all__ = [
     "MAX_OUTPUT_VARIABLE_NODES",
     "MAX_OUTPUT_VARIABLES",
     "MAX_OUTPUT_VARIABLE_VALUE_BYTES",
+    "MAX_SNAPSHOT_READ_BYTES",
     "MAX_TEXT_BYTES",
     "V2_METADATA_FIELDS",
     "apply_payload_atomic",
     "apply_payload_batched_atomic",
     "check_manifest_write_size",
+    "check_snapshot_write_size",
     "content_digest",
+    "decode_hood_snapshot_bytes",
     "file_reference",
     "owner_hood_directory_names",
     "owner_manifest_path",
@@ -284,6 +423,7 @@ __all__ = [
     "read_all_owner_manifests",
     "read_all_owner_manifests_lenient",
     "read_hood_snapshot",
+    "read_hood_snapshot_bytes",
     "read_owner_manifest",
     "is_valid_output_variable_key",
     "v2_json_bytes",

@@ -138,9 +138,14 @@ def _publish_hoods(
             repo_root,
             payload,
             batch_budget_bytes=batch_budget_bytes,
+            deletions=counts.deleted_paths,
         )
     else:
-        apply_payload_atomic(repo_root, payload)
+        apply_payload_atomic(
+            repo_root,
+            payload,
+            deletions=counts.deleted_paths,
+        )
     return counts
 
 

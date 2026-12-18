@@ -178,8 +178,8 @@ def _replay_export_pass(
     inventory = ProjectHoodInventory(owner, target.project_key, merged)
     selected = hoods or inventory.eligible_hoods()
     payload, published = plan_targeted_hoods(target, repo, inventory, selected, owner)
-    if payload:
-        apply_payload_atomic(repo, payload)
+    if payload or published.deleted_paths:
+        apply_payload_atomic(repo, payload, deletions=published.deleted_paths)
     return ExportCounts(
         diagnostics=published.diagnostics,
         hoods_published=published.hoods_published,

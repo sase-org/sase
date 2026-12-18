@@ -6,6 +6,7 @@ from sase._interruptions import PublicationDrainTimedOut
 from sase.agent.names._registry import name_registry_load_session
 from sase.agents_sync.git import GitRunner
 from sase.agents_sync.inventory import ProjectHoodInventory
+from sase.agents_sync.io import AgentsSyncRepositoryFormatError
 from sase.agents_sync.models import ProjectTarget
 from sase.agents_sync.publication_outbox import AgentPublicationOutboxItem
 from sase.agents_sync.publication_timing import (
@@ -136,8 +137,22 @@ def publish_queued_transaction(
     if timer is not None:
         _record_inventory_counters(timer, inventory)
 
-    if timer is not None:
-        with timer.record_stage("prepare"):
+    try:
+        if timer is not None:
+            with timer.record_stage("prepare"):
+                prepared, item_errors, withheld_runs, withheld_hoods = (
+                    prepare_publications(
+                        target,
+                        owner,
+                        requests,
+                        identity,
+                        inventory,
+                        git_runner,
+                        hooks=hooks,
+                        timer=timer,
+                    )
+                )
+        else:
             prepared, item_errors, withheld_runs, withheld_hoods = prepare_publications(
                 target,
                 owner,
@@ -146,17 +161,14 @@ def publish_queued_transaction(
                 inventory,
                 git_runner,
                 hooks=hooks,
-                timer=timer,
             )
-    else:
-        prepared, item_errors, withheld_runs, withheld_hoods = prepare_publications(
-            target,
-            owner,
-            requests,
-            identity,
-            inventory,
-            git_runner,
-            hooks=hooks,
+    except AgentsSyncRepositoryFormatError as exc:
+        return DrainResult(
+            item_errors=exc.item_errors,
+            error=str(exc),
+            error_keys=logical_keys,
+            failure_scope=REPOSITORY_FAILURE_SCOPE,
+            failure_stage="prepare",
         )
     prepared_keys = tuple(item.logical_key for item in prepared)
     if not prepared:

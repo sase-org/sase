@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 from sase._git_remote import github_commit_url
 from sase.agents_sync.bead_links import build_bead_page_links
 from sase.agents_sync.inventory import ProjectHoodInventory
-from sase.agents_sync.io import AgentsSyncFormatError
+from sase.agents_sync.io import AgentsSyncFormatError, AgentsSyncRepositoryFormatError
 from sase.agents_sync.links import hosted_provider
 from sase.agents_sync.models import ProjectTarget
 from sase.agents_sync.publication_validation import (
@@ -28,9 +29,11 @@ from sase.agents_sync.rendering import (
 )
 from sase.agents_sync.v2_io import (
     check_manifest_write_size,
+    check_snapshot_write_size,
     content_digest,
     owner_hood_directory_names,
     owner_manifest_path,
+    read_hood_snapshot_bytes,
     read_owner_manifest,
     v2_json_bytes,
     v2_schema_document,
@@ -47,13 +50,20 @@ from sase.core.agent_identity_facade import AgentOwnerIdentity
 
 _SnapshotKey = tuple[str, str, str]
 
+
+@dataclass(frozen=True, slots=True)
+class _CachedSnapshot:
+    digest: str
+    snapshot: V2HoodSnapshot
+
+
 # Transaction-scoped reuse of already-validated unselected snapshots. The
 # commit-drain transaction enables this around its per-hood publishes so
 # several selected hoods share one validation/index load instead of
 # re-reading every snapshot file per hood. Cleared on context exit and
 # before retry prepares (upstream may have changed). No on-disk schema.
 _TARGETED_CACHE_ENABLED = False
-_TARGETED_SNAPSHOT_CACHE: dict[str, dict[_SnapshotKey, V2HoodSnapshot]] = {}
+_TARGETED_SNAPSHOT_CACHE: dict[str, dict[_SnapshotKey, _CachedSnapshot]] = {}
 _TARGETED_ROSTER_CACHE: dict[str, dict[RosterSummaryKey, HoodRosterSummary]] = {}
 
 
@@ -94,11 +104,55 @@ def invalidate_shared_targeted_planning(repo_root: Path | None = None) -> None:
     _TARGETED_ROSTER_CACHE.pop(key, None)
 
 
-def _targeted_cache_for(repo_root: Path) -> dict[_SnapshotKey, V2HoodSnapshot] | None:
+def _targeted_cache_for(repo_root: Path) -> dict[_SnapshotKey, _CachedSnapshot] | None:
     if not _TARGETED_CACHE_ENABLED:
         return None
     key = str(repo_root.resolve())
     return _TARGETED_SNAPSHOT_CACHE.setdefault(key, {})
+
+
+def _read_local_manifest_strict(
+    repo_root: Path,
+    owner: AgentOwnerIdentity,
+    project: V2ProjectIdentity,
+) -> tuple[V2OwnerManifest, tuple[str, ...]]:
+    on_disk_hoods = owner_hood_directory_names(repo_root, owner)
+    manifest_relative_path = owner_manifest_path(owner)
+    if not (repo_root / manifest_relative_path).is_file() and on_disk_hoods:
+        raise AgentsSyncRepositoryFormatError(
+            f"owner manifest {manifest_relative_path!r} is missing but "
+            f"{len(on_disk_hoods)} on-disk hood director"
+            f"{'y' if len(on_disk_hoods) == 1 else 'ies'} exist; refusing to "
+            "republish from an empty manifest"
+        )
+    try:
+        previous_manifest = read_owner_manifest(repo_root, owner, project)
+    except AgentsSyncRepositoryFormatError:
+        raise
+    except AgentsSyncFormatError as exc:
+        raise AgentsSyncRepositoryFormatError(str(exc)) from exc
+    entries = previous_manifest.by_hood()
+    unreferenced_hoods = sorted(set(on_disk_hoods) - set(entries))
+    if not unreferenced_hoods:
+        return previous_manifest, ()
+    return previous_manifest, (
+        f"owner manifest {manifest_relative_path!r} omits "
+        f"{len(unreferenced_hoods)} on-disk hood(s) "
+        f"({', '.join(unreferenced_hoods)}); run "
+        "`sase agent sync --repair-manifest` to restore them",
+    )
+
+
+def _check_local_manifest_write_size(
+    hood_count: int,
+    manifest_bytes: bytes,
+) -> None:
+    try:
+        check_manifest_write_size(hood_count, manifest_bytes)
+    except AgentsSyncRepositoryFormatError:
+        raise
+    except AgentsSyncFormatError as exc:
+        raise AgentsSyncRepositoryFormatError(str(exc)) from exc
 
 
 def _targeted_roster_cache_for(
@@ -118,26 +172,10 @@ def plan_hoods(
     owner: AgentOwnerIdentity,
 ) -> tuple[dict[str, bytes], V2PublicationCounts]:
     project = V2ProjectIdentity(target.project_key, target.project)
-    on_disk_hoods = owner_hood_directory_names(repo_root, owner)
-    manifest_relative_path = owner_manifest_path(owner)
-    if not (repo_root / manifest_relative_path).is_file() and on_disk_hoods:
-        raise AgentsSyncFormatError(
-            f"owner manifest {manifest_relative_path!r} is missing but "
-            f"{len(on_disk_hoods)} on-disk hood director"
-            f"{'y' if len(on_disk_hoods) == 1 else 'ies'} exist; refusing to "
-            "republish from an empty manifest"
-        )
-    previous_manifest = read_owner_manifest(repo_root, owner, project)
+    previous_manifest, manifest_diagnostics = _read_local_manifest_strict(
+        repo_root, owner, project
+    )
     entries = previous_manifest.by_hood()
-    manifest_diagnostics: tuple[str, ...] = ()
-    unreferenced_hoods = sorted(set(on_disk_hoods) - set(entries))
-    if unreferenced_hoods:
-        manifest_diagnostics = (
-            f"owner manifest {manifest_relative_path!r} omits "
-            f"{len(unreferenced_hoods)} on-disk hood(s) "
-            f"({', '.join(unreferenced_hoods)}); run "
-            "`sase agent sync --repair-manifest` to restore them",
-        )
     payload: dict[str, bytes] = {
         "schema.json": v2_json_bytes(v2_schema_document()),
         "agents/.gitkeep": b"",
@@ -186,6 +224,7 @@ def plan_hoods(
         withheld_runs.extend(hood_withheld)
         hood_snapshot_path = snapshot_path(owner, hood)
         snapshot_bytes = v2_json_bytes(hood_snapshot.to_json_dict())
+        check_snapshot_write_size(hood, snapshot_bytes)
         hood_payload[hood_snapshot_path] = snapshot_bytes
         # Owner-manifest writes always omit the per-hood file list; old
         # explicit lists on disk are still read and validated.
@@ -211,7 +250,7 @@ def plan_hoods(
 
     manifest = V2OwnerManifest(owner, project, tuple(sorted(entries.items())))
     manifest_bytes = v2_json_bytes(manifest.to_json_dict())
-    check_manifest_write_size(len(manifest.hoods), manifest_bytes)
+    _check_local_manifest_write_size(len(manifest.hoods), manifest_bytes)
     payload[owner_manifest_path(owner)] = manifest_bytes
     manifests, snapshots, _summaries, diagnostics = load_validated_publication(
         repo_root,
@@ -285,26 +324,10 @@ def plan_targeted_hoods(
             "sessions/.gitkeep": b"",
         }, V2PublicationCounts()
     project = V2ProjectIdentity(target.project_key, target.project)
-    on_disk_hoods = owner_hood_directory_names(repo_root, owner)
-    manifest_relative_path = owner_manifest_path(owner)
-    if not (repo_root / manifest_relative_path).is_file() and on_disk_hoods:
-        raise AgentsSyncFormatError(
-            f"owner manifest {manifest_relative_path!r} is missing but "
-            f"{len(on_disk_hoods)} on-disk hood director"
-            f"{'y' if len(on_disk_hoods) == 1 else 'ies'} exist; refusing to "
-            "republish from an empty manifest"
-        )
-    previous_manifest = read_owner_manifest(repo_root, owner, project)
+    previous_manifest, manifest_diagnostics = _read_local_manifest_strict(
+        repo_root, owner, project
+    )
     entries = previous_manifest.by_hood()
-    manifest_diagnostics: tuple[str, ...] = ()
-    unreferenced_hoods = sorted(set(on_disk_hoods) - set(entries))
-    if unreferenced_hoods:
-        manifest_diagnostics = (
-            f"owner manifest {manifest_relative_path!r} omits "
-            f"{len(unreferenced_hoods)} on-disk hood(s) "
-            f"({', '.join(unreferenced_hoods)}); run "
-            "`sase agent sync --repair-manifest` to restore them",
-        )
     payload: dict[str, bytes] = {
         "schema.json": v2_json_bytes(v2_schema_document()),
         "agents/.gitkeep": b"",
@@ -357,6 +380,7 @@ def plan_targeted_hoods(
         withheld_runs.extend(hood_withheld)
         hood_snapshot_path = snapshot_path(owner, hood)
         snapshot_bytes = v2_json_bytes(hood_snapshot.to_json_dict())
+        check_snapshot_write_size(hood, snapshot_bytes)
         hood_payload[hood_snapshot_path] = snapshot_bytes
         entry_new = V2OwnerHoodEntry(
             content_digest(snapshot_bytes),
@@ -381,18 +405,35 @@ def plan_targeted_hoods(
 
     manifest = V2OwnerManifest(owner, project, tuple(sorted(entries.items())))
     manifest_bytes = v2_json_bytes(manifest.to_json_dict())
-    check_manifest_write_size(len(manifest.hoods), manifest_bytes)
+    _check_local_manifest_write_size(len(manifest.hoods), manifest_bytes)
     payload[owner_manifest_path(owner)] = manifest_bytes
-    base = dict(cache) if cache is not None else None
-    if base is not None:
-        for key in current_snapshots:
-            base.pop(key, None)
+    base = (
+        {
+            key: item.snapshot
+            for key, item in cache.items()
+            if key not in current_snapshots
+        }
+        if cache is not None
+        else None
+    )
+    base_digests = (
+        {
+            key: item.digest
+            for key, item in cache.items()
+            if key not in current_snapshots
+        }
+        if cache is not None
+        else None
+    )
     base_rosters = dict(roster_cache) if roster_cache is not None else None
     if base_rosters is not None:
         selected_identity = (owner.username, owner.machine_name)
         for roster_key in tuple(base_rosters):
             if roster_key[:2] == selected_identity and roster_key[4] in selected:
                 base_rosters.pop(roster_key, None)
+    validated_digests: dict[_SnapshotKey, str] | None = (
+        {} if cache is not None else None
+    )
     manifests, snapshots, summaries, diagnostics = load_validated_publication(
         repo_root,
         override_manifest=manifest,
@@ -403,14 +444,19 @@ def plan_targeted_hoods(
         base_summaries=base_rosters,
         summary_cache_stats=summary_cache_stats,
         summary_cache_path=summary_cache_path,
+        base_snapshot_digests=base_digests,
+        validated_digests=validated_digests,
     )
     # Cache unselected snapshots and summaries only. Selected hoods are rebuilt
     # fresh on every plan (and applied by the caller), so retaining their new
     # bytes could serve unapplied state to a later plan.
     if cache is not None:
+        assert validated_digests is not None
+        for key in current_snapshots:
+            cache.pop(key, None)
         cache.update(
             {
-                key: value
+                key: _CachedSnapshot(validated_digests[key], value)
                 for key, value in snapshots.items()
                 if key not in current_snapshots
             }
@@ -478,7 +524,7 @@ def _cached_previous_snapshot(
     owner: AgentOwnerIdentity,
     hood: str,
     entry: V2OwnerHoodEntry | None,
-    cache: dict[tuple[str, str, str], V2HoodSnapshot] | None,
+    cache: dict[tuple[str, str, str], _CachedSnapshot] | None,
 ) -> V2HoodSnapshot | None:
     if cache is None or entry is None:
         return None
@@ -486,20 +532,17 @@ def _cached_previous_snapshot(
     cached = cache.get(key)
     if cached is None:
         return None
-    if cached.owner != owner or cached.local_hood != hood:
+    if cached.snapshot.owner != owner or cached.snapshot.local_hood != hood:
         return None
-    if content_digest(v2_json_bytes(cached.to_json_dict())) == entry.digest:
-        return cached
-    # On-disk snapshot bytes may be non-canonical, so a canonical
-    # re-serialization can mismatch a valid manifest digest. Fall back to the
-    # on-disk bytes before discarding the cached snapshot.
-    try:
-        raw = (repo_root / snapshot_path(owner, hood)).read_bytes()
-    except OSError:
+    if cached.digest != entry.digest:
         return None
+    relative = snapshot_path(owner, hood)
+    raw = read_hood_snapshot_bytes(repo_root / relative, label=relative)
     if content_digest(raw) != entry.digest:
-        return None
-    return cached
+        raise AgentsSyncFormatError(
+            f"existing snapshot digest mismatch for hood {hood!r}"
+        )
+    return cached.snapshot
 
 
 def _commit_url_base(remote_url: str | None) -> str | None:

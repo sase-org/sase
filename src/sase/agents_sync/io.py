@@ -12,6 +12,19 @@ class AgentsSyncFormatError(ValueError):
     """Raised when untrusted sidecar data violates a persisted contract."""
 
 
+class AgentsSyncRepositoryFormatError(AgentsSyncFormatError):
+    """Raised when repository-wide or unselected sidecar state violates its contract."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        item_errors: tuple[str, ...] = (),
+    ) -> None:
+        super().__init__(message)
+        self.item_errors = item_errors
+
+
 def canonical_json_bytes(value: object) -> bytes:
     """Return the canonical UTF-8 JSON representation used for digests."""
 
@@ -65,6 +78,7 @@ def atomic_write_bytes(path: Path, payload: bytes) -> None:
 
 __all__ = [
     "AgentsSyncFormatError",
+    "AgentsSyncRepositoryFormatError",
     "atomic_write_bytes",
     "atomic_write_json",
     "canonical_json_bytes",

@@ -5,15 +5,17 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 
-from sase.agents_sync.io import AgentsSyncFormatError
+from sase.agents_sync.io import AgentsSyncFormatError, AgentsSyncRepositoryFormatError
 from sase.agents_sync.v2_io import (
-    MAX_JSON_BYTES,
+    MAX_SNAPSHOT_READ_BYTES,
     content_digest,
+    decode_hood_snapshot_bytes,
     read_all_owner_manifests_lenient,
-    read_hood_snapshot,
+    read_hood_snapshot as read_hood_snapshot,
+    read_hood_snapshot_bytes,
     v2_json_bytes,
 )
-from sase.agents_sync.v2_snapshot_io import decode_hood_snapshot
+from sase.agents_sync.v2_snapshot_io import decode_hood_snapshot as decode_hood_snapshot
 from sase.agents_sync.publication_roster import (
     HoodRosterSummary,
     RosterSummaryKey,
@@ -21,7 +23,6 @@ from sase.agents_sync.publication_roster import (
     roster_summary_key,
     write_roster_summary_cache,
 )
-from sase.agents_sync.v2_validation import json_from_bytes
 from sase.agents_sync.v2_models import (
     V2HoodSnapshot,
     V2OwnerHoodEntry,
@@ -44,32 +45,13 @@ def previous_snapshot(
 ) -> V2HoodSnapshot | None:
     if entry is None:
         return None
-    path = repo_root / snapshot_path(owner, hood)
-    try:
-        size = path.stat().st_size
-    except OSError as exc:
-        raise AgentsSyncFormatError(
-            f"could not read existing snapshot for hood {hood!r}: {exc}"
-        ) from exc
-    if size > MAX_JSON_BYTES:
-        raise AgentsSyncFormatError(
-            f"existing snapshot for hood {hood!r} exceeds the JSON byte limit"
-        )
-    try:
-        payload = path.read_bytes()
-    except OSError as exc:
-        raise AgentsSyncFormatError(
-            f"could not read existing snapshot for hood {hood!r}: {exc}"
-        ) from exc
-    if len(payload) > MAX_JSON_BYTES:
-        raise AgentsSyncFormatError(
-            f"existing snapshot for hood {hood!r} exceeds the JSON byte limit"
-        )
+    relative = snapshot_path(owner, hood)
+    payload = read_hood_snapshot_bytes(repo_root / relative, label=relative)
     if content_digest(payload) != entry.digest:
         raise AgentsSyncFormatError(
             f"existing snapshot digest mismatch for hood {hood!r}"
         )
-    snapshot = decode_hood_snapshot(json_from_bytes(payload, "hood snapshot"))
+    snapshot = decode_hood_snapshot_bytes(payload, label=f"hood snapshot {relative!r}")
     if snapshot.owner != owner or snapshot.local_hood != hood:
         raise AgentsSyncFormatError(
             f"existing snapshot identity mismatch for hood {hood!r}"
@@ -83,11 +65,13 @@ def load_validated_publication(
     override_manifest: V2OwnerManifest | None = None,
     override_snapshots: dict[tuple[str, str, str], V2HoodSnapshot] | None = None,
     override_payload: dict[str, bytes] | None = None,
-    base_snapshots: dict[tuple[str, str, str], V2HoodSnapshot] | None = None,
+    base_snapshots: Mapping[tuple[str, str, str], V2HoodSnapshot] | None = None,
     summarize_unselected: bool = False,
     base_summaries: Mapping[RosterSummaryKey, HoodRosterSummary] | None = None,
     summary_cache_stats: dict[str, int] | None = None,
     summary_cache_path: Path | None = None,
+    base_snapshot_digests: Mapping[tuple[str, str, str], str] | None = None,
+    validated_digests: dict[tuple[str, str, str], str] | None = None,
 ) -> tuple[
     tuple[V2OwnerManifest, ...],
     dict[tuple[str, str, str], V2HoodSnapshot],
@@ -117,6 +101,7 @@ def load_validated_publication(
     snapshots: dict[tuple[str, str, str], V2HoodSnapshot] = {}
     summaries: dict[tuple[str, str, str], HoodRosterSummary] = {}
     overrides = override_snapshots or {}
+    has_overrides = override_snapshots is not None or override_manifest is not None
     base = base_snapshots or {}
     memory_summaries = base_summaries or {}
     scoped_verification = override_snapshots is not None
@@ -140,6 +125,7 @@ def load_validated_publication(
     for manifest in manifests.values():
         for hood, entry in manifest.hoods:
             key = (manifest.owner.username, manifest.owner.machine_name, hood)
+            is_override = key in overrides
             snapshot = overrides.get(key)
             from_base = False
             if snapshot is None:
@@ -147,9 +133,7 @@ def load_validated_publication(
                 from_base = snapshot is not None
             path = snapshot_path(manifest.owner, hood)
             cache_key = roster_summary_key(manifest, hood, entry.digest)
-            cacheable = (
-                summarize_unselected and key not in overrides and entry.files is None
-            )
+            cacheable = summarize_unselected and not is_override and entry.files is None
             if summarize_unselected and entry.files is None:
                 cacheable_current_keys.add(cache_key)
             summary: HoodRosterSummary | None = None
@@ -165,40 +149,69 @@ def load_validated_publication(
                     summary_cache_hit = True
                 elif candidate is not None and roster_cache is not None:
                     roster_cache.summaries.pop(cache_key, None)
-            if from_base:
-                # Reused snapshots were validated when they entered the cache.
-                # The manifest digest covers the on-disk bytes, which may be
-                # non-canonical, so verify those bytes rather than a canonical
-                # re-serialization of the cached snapshot.
-                raw = _payload_bytes(repo_root, payload, path)
-            else:
-                raw = (
-                    v2_json_bytes(snapshot.to_json_dict())
-                    if snapshot is not None
-                    else _payload_bytes(repo_root, payload, path)
-                )
-            if content_digest(raw) != entry.digest:
-                raise AgentsSyncFormatError(
-                    f"snapshot digest mismatch for {'.'.join(key)!r}"
-                )
-            if snapshot is None and summary is None:
-                snapshot = read_hood_snapshot(repo_root / path)
-            if snapshot is not None:
-                if (
-                    snapshot.owner != manifest.owner
-                    or snapshot.project != manifest.project
-                    or snapshot.local_hood != hood
-                ):
-                    raise AgentsSyncFormatError(
-                        f"snapshot identity mismatch for {'.'.join(key)!r}"
+            try:
+                if snapshot is not None and not from_base:
+                    raw = (
+                        payload[path]
+                        if path in payload
+                        else v2_json_bytes(snapshot.to_json_dict())
                     )
-                if entry.files is not None:
-                    _check_explicit_file_set(snapshot, entry, key)
-                if not scoped_verification or key in overrides:
-                    for run in snapshot.runs:
-                        verify_run_files(repo_root, run, payload)
-                summary = HoodRosterSummary.from_snapshot(snapshot)
-                snapshots[key] = snapshot
+                else:
+                    if path in payload:
+                        raw = payload[path]
+                        if len(raw) > MAX_SNAPSHOT_READ_BYTES:
+                            raise AgentsSyncFormatError(
+                                f"hood snapshot {path!r} ({len(raw)} bytes) "
+                                f"exceeds the byte limit ({MAX_SNAPSHOT_READ_BYTES} bytes)"
+                            )
+                    else:
+                        raw = read_hood_snapshot_bytes(repo_root / path, label=path)
+                raw_digest = content_digest(raw)
+                if raw_digest != entry.digest:
+                    raise AgentsSyncFormatError(
+                        f"snapshot digest mismatch for {'.'.join(key)!r}"
+                    )
+                if from_base:
+                    assert snapshot is not None
+                    expected_base_digest = (
+                        base_snapshot_digests.get(key)
+                        if base_snapshot_digests is not None
+                        else content_digest(v2_json_bytes(snapshot.to_json_dict()))
+                    )
+                    if expected_base_digest != raw_digest:
+                        snapshot = None
+                        from_base = False
+                if snapshot is None and summary is None:
+                    snapshot = decode_hood_snapshot_bytes(
+                        raw,
+                        label=f"hood snapshot {path!r}",
+                    )
+                if snapshot is not None:
+                    if (
+                        snapshot.owner != manifest.owner
+                        or snapshot.project != manifest.project
+                        or snapshot.local_hood != hood
+                    ):
+                        raise AgentsSyncFormatError(
+                            f"snapshot identity mismatch for {'.'.join(key)!r}"
+                        )
+                    if entry.files is not None:
+                        _check_explicit_file_set(snapshot, entry, key)
+                    if not scoped_verification or is_override:
+                        for run in snapshot.runs:
+                            verify_run_files(repo_root, run, payload)
+                    summary = HoodRosterSummary.from_snapshot(snapshot)
+                    snapshots[key] = snapshot
+                    if validated_digests is not None:
+                        validated_digests[key] = raw_digest
+            except AgentsSyncRepositoryFormatError:
+                raise
+            except AgentsSyncFormatError as exc:
+                if has_overrides and not is_override:
+                    raise AgentsSyncRepositoryFormatError(
+                        f"unselected snapshot format error for {'.'.join(key)}: {exc}"
+                    ) from exc
+                raise
             assert summary is not None
             summaries[key] = summary
             if cacheable:

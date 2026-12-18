@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
+from sase._interruptions import PublicationDrainTimedOut
 from sase.agents_sync.git import GitRunner, run_git
 from sase.agents_sync.git_sync_ops import (
     agents_git_dir,
@@ -37,11 +38,14 @@ from sase.agents_sync.targets import resolve_sync_targets
 from sase.agents_sync.v2_io import (
     apply_payload_atomic,
     check_manifest_write_size,
+    check_snapshot_write_size,
     content_digest,
+    decode_hood_snapshot_bytes,
     file_reference,
     owner_hood_directory_names,
     owner_manifest_path,
     read_hood_snapshot,
+    read_hood_snapshot_bytes,
     read_owner_manifest,
     v2_json_bytes,
 )
@@ -90,6 +94,7 @@ def repair_owner_hood_digests(
         if not drifted:
             continue
         snapshot_bytes = v2_json_bytes(repaired.to_json_dict())
+        check_snapshot_write_size(hood, snapshot_bytes)
         payload[relative] = snapshot_bytes
         updated_hoods[hood] = replace(
             entry,
@@ -161,6 +166,8 @@ def _repair_owner_manifest(
             repaired = _repair_explicit_hood_entry(
                 repo_root, owner, project, hood, entry
             )
+        except PublicationDrainTimedOut:
+            raise
         except (AgentsSyncFormatError, OSError, ValueError) as exc:
             report.append(f"{hood}: skipped explicit-list repair: {exc}")
             continue
@@ -173,6 +180,8 @@ def _repair_owner_manifest(
             continue
         try:
             updated[hood] = _recovered_hood_entry(repo_root, owner, project, hood)
+        except PublicationDrainTimedOut:
+            raise
         except (AgentsSyncFormatError, OSError, ValueError) as exc:
             report.append(f"{hood}: skipped recovery: {exc}")
             continue
@@ -193,8 +202,11 @@ def _recovered_hood_entry(
     hood: str,
 ) -> V2OwnerHoodEntry:
     relative = snapshot_path(owner, hood)
-    snapshot_bytes = (repo_root / relative).read_bytes()
-    snapshot = read_hood_snapshot(repo_root / relative)
+    snapshot_bytes = read_hood_snapshot_bytes(repo_root / relative, label=relative)
+    snapshot = decode_hood_snapshot_bytes(
+        snapshot_bytes,
+        label=f"hood snapshot {relative!r}",
+    )
     _require_repair_snapshot_identity(snapshot, owner, project, hood)
     decision = _manifest_repair_decision(snapshot, explicit_files=None)
     if decision.action != SESSION_MANIFEST_REPAIR_NORMALIZE_SLIM:
@@ -220,10 +232,13 @@ def _repair_explicit_hood_entry(
     entry: V2OwnerHoodEntry,
 ) -> V2OwnerHoodEntry | None:
     relative = snapshot_path(owner, hood)
-    snapshot_bytes = (repo_root / relative).read_bytes()
+    snapshot_bytes = read_hood_snapshot_bytes(repo_root / relative, label=relative)
     if content_digest(snapshot_bytes) != entry.digest:
         raise AgentsSyncFormatError(f"hood {hood!r} snapshot digest mismatch")
-    snapshot = read_hood_snapshot(repo_root / relative)
+    snapshot = decode_hood_snapshot_bytes(
+        snapshot_bytes,
+        label=f"hood snapshot {relative!r}",
+    )
     _require_repair_snapshot_identity(snapshot, owner, project, hood)
     decision = _manifest_repair_decision(snapshot, explicit_files=entry.files)
     if decision.action == SESSION_MANIFEST_REPAIR_KEEP:

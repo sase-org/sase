@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 from sase.agents_sync.io import AgentsSyncFormatError
 from sase.agents_sync.models import ProjectTarget
 from sase.agents_sync.v2_io import (
-    MAX_JSON_BYTES,
     content_digest,
     file_reference,
     v2_json_bytes,
@@ -205,21 +204,17 @@ def plan_state_payload(
             snapshot.relationships,
         )
         try:
-            from sase.agents_sync.v2_io import validate_snapshot
+            from sase.agents_sync.v2_io import (
+                check_snapshot_write_size,
+                validate_snapshot,
+            )
 
             validate_snapshot(updated_snapshot)
             snapshot_bytes = v2_json_bytes(updated_snapshot.to_json_dict())
+            check_snapshot_write_size(hood, snapshot_bytes)
         except (AgentsSyncFormatError, RuntimeError, ValueError) as exc:
             failed += len(replacements)
             diagnostics.append(f"hood {hood!r} repair snapshot is not valid: {exc}")
-            for run_id in replacements:
-                payload.pop(f"agents/{by_id[run_id].global_name}/state.json", None)
-            continue
-        if len(snapshot_bytes) > MAX_JSON_BYTES:
-            failed += len(replacements)
-            diagnostics.append(
-                f"hood {hood!r} repair snapshot exceeds the JSON byte limit"
-            )
             for run_id in replacements:
                 payload.pop(f"agents/{by_id[run_id].global_name}/state.json", None)
             continue
