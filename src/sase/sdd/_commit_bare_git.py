@@ -35,6 +35,8 @@ def ensure_bare_git_sdd_initialized(
     git_root = git_toplevel(workspace)
     if git_root is None:
         return ()
+    if _uses_external_sdd_store(git_root):
+        return ()
 
     init = ensure_sdd_initialized if initializer is None else initializer
     refreshed = init(git_root)
@@ -54,6 +56,19 @@ def ensure_bare_git_sdd_initialized(
         _logger.warning(message)
 
     return refreshed
+
+
+def _uses_external_sdd_store(git_root: Path) -> bool:
+    """Return true when *git_root* (or its primary) uses non-in-tree SDD storage."""
+    from sase.sdd._paths import get_primary_workspace_dir
+    from sase.sdd._store_records import is_materialized_record, read_sdd_store_record
+
+    if is_materialized_record(read_sdd_store_record(git_root)):
+        return True
+    primary = Path(get_primary_workspace_dir(str(git_root), 0)).expanduser().resolve()
+    if primary != git_root:
+        return is_materialized_record(read_sdd_store_record(primary))
+    return False
 
 
 def _resolve_origin_bare_path(origin_url: str, workspace: Path) -> Path | None:

@@ -331,3 +331,49 @@ def test_is_local_bare_git_accepts_relative_bare_origin(tmp_path: Path) -> None:
     _git(repo, "remote", "set-url", "origin", "../remote.git")
 
     assert is_local_bare_git_workspace(repo) is True
+
+
+@pytest.mark.skipif(not _GIT_AVAILABLE, reason="git not available")
+def test_ensure_bare_git_sdd_initialized_skips_external_sdd_store(
+    tmp_path: Path,
+) -> None:
+    """Bare-git repos backed by sidecar/separate SDD storage never init in-tree sdd/."""
+    from sase.sdd._store_records import (
+        SddSidecar,
+        SddStoreRecord,
+        write_sdd_store_record,
+    )
+
+    bare = tmp_path / "remote.git"
+    _git(None, "init", "--bare", str(bare))
+    repo = tmp_path / "repo"
+    _git(None, "clone", str(bare), str(repo))
+    exclude = repo / ".git" / "info" / "exclude"
+    exclude.parent.mkdir(parents=True, exist_ok=True)
+    exclude.write_text("sdd/\n", encoding="utf-8")
+    write_sdd_store_record(
+        repo,
+        SddStoreRecord(
+            schema_version=3,
+            storage="sidecar_repos",
+            provider="github",
+            host="github.com",
+            discovery="found",
+            sidecars={
+                "plans": SddSidecar(
+                    repo="org/repo--plans",
+                    remote_url="git@github.com:org/repo--plans.git",
+                ),
+            },
+        ),
+    )
+
+    refreshed = ensure_bare_git_sdd_initialized(
+        repo,
+        commit=True,
+        push=True,
+        raise_on_error=True,
+    )
+
+    assert refreshed == ()
+    assert not (repo / "sdd" / "README.md").exists()
