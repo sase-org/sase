@@ -85,6 +85,15 @@ def approve_pending_plan(
                     "model",
                     f"{diag.message}. Pass `-m <model>` or pick a model in Custom Approval to override.",
                 )
+        model_directive: str | None = None
+        if selected_kind in ("tale", "approve"):
+            from sase.main.plan_direct_approval_placement import (
+                resolve_model_directive,
+            )
+
+            model_directive = resolve_model_directive(
+                Path(notification.files[0]), coder_model, coder_prompt
+            )
         render_gate_approval_dry_run(
             plan,
             selected_kind,
@@ -93,6 +102,7 @@ def approve_pending_plan(
                 plan_name=plan.display_name,
                 dry_run=True,
             ),
+            model_directive=model_directive,
         )
         return None
     option_inputs: dict[str, dict[str, object]] | None = None

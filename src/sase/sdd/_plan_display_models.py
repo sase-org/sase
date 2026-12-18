@@ -62,6 +62,7 @@ class PlanFileMetadata:
     size: PhaseSizeValue | None = None
     # True when launch-mode compatibility supplied a legacy tale's missing size.
     size_defaulted: bool = False
+    model: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +87,7 @@ class PlanDisplay:
     size: PhaseSizeValue | None = None
     # True when launch-mode compatibility supplied a legacy tale's missing size.
     size_defaulted: bool = False
+    model: str | None = None
 
 
 __all__ = [

@@ -11,7 +11,10 @@ actions live in
 from __future__ import annotations
 
 import os
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from sase.tale_followup_routing import TaleFollowupModelRoute
 
 from rich.text import Text
 from textual.app import ComposeResult
@@ -168,16 +171,100 @@ class PlanApprovalViewMixin:
             f"{label} · {short}", self._gate_keymaps.submit_primary
         )
 
+    def _tale_coder_route(self) -> TaleFollowupModelRoute | None:
+        """Return the cached tale coder route for the reviewed content.
+
+        Computed once from ``validate_plan(content, "tale", mode="launch")`` plus
+        :func:`tale_followup_model_route_from_plan` and keyed on the exact
+        content string, so keypress paths reuse the cached value without disk
+        I/O or re-validation. Returns ``None`` when the document has no valid
+        tale frontmatter.
+        """
+        try:
+            content = getattr(self, "_plan_content", None)
+            if content is None:
+                cached_content = getattr(self, "_tale_coder_route_content", None)
+                if cached_content is not None:
+                    return getattr(self, "_cached_tale_coder_route", None)
+                if hasattr(self, "_cached_tale_coder_route"):
+                    return getattr(self, "_cached_tale_coder_route", None)
+                try:
+                    content = self._read_plan_file()  # type: ignore[attr-defined]
+                except Exception:
+                    return None
+                if not isinstance(content, str):
+                    return None
+            cached_content = getattr(self, "_tale_coder_route_content", None)
+            if cached_content == content:
+                return getattr(self, "_cached_tale_coder_route", None)
+            try:
+                from sase.sdd.plan_validate import validate_plan
+                from sase.tale_followup_routing import (
+                    tale_followup_model_route_from_plan,
+                )
+
+                validation = validate_plan(content, "tale", mode="launch")
+                if not validation.ok or validation.plan is None:
+                    self._cached_tale_coder_route = None  # type: ignore[attr-defined]
+                    self._tale_coder_route_content = content  # type: ignore[attr-defined]
+                    return None
+                route = tale_followup_model_route_from_plan(validation.plan)
+            except Exception:
+                try:
+                    self._cached_tale_coder_route = None  # type: ignore[attr-defined]
+                    self._tale_coder_route_content = content  # type: ignore[attr-defined]
+                except Exception:
+                    pass
+                return None
+            try:
+                self._cached_tale_coder_route = route  # type: ignore[attr-defined]
+                self._tale_coder_route_content = content  # type: ignore[attr-defined]
+            except Exception:
+                pass
+            return route
+        except Exception:
+            return None
+
     def _verdict_summary_text(self, sheet: dict[str, Any] | None = None) -> Text:
         verdict = self._current_verdict()
         if not self.has_decisions:  # type: ignore[attr-defined]
             # No decisions: still render the verdict sentence so line 3 exists.
-            return Text(f"→ {verdict}", style="dim")
+            base = Text(f"→ {verdict}", style="dim")
+        else:
+            try:
+                sentence = self._decision_draft.full_summary(verdict, sheet)
+            except Exception:
+                sentence = f"→ {verdict}"
+            base = Text(sentence, style="dim")
         try:
-            sentence = self._decision_draft.full_summary(verdict, sheet)
+            if getattr(self, "_default_choice", "tale") == "epic":
+                return base
+            try:
+                controls = self.query_one(GateBranchControls)  # type: ignore[attr-defined]
+                branch_index = next(
+                    index
+                    for index, branch in enumerate(self._gate.branches)
+                    if "approve" in branch
+                )
+                selected = set(controls.selected_option_ids(branch_index))
+                from sase.plan_gate import PLAN_APPROVE_OPTION_ID
+
+                run = PLAN_APPROVE_OPTION_ID in selected
+            except Exception:
+                run = True
+            if not run:
+                return base
+            route = self._tale_coder_route()
+            if route is None:
+                return base
+            from sase.sdd.plan_display import PLAN_PHASE_MODEL_STYLE
+
+            base.append(" · model ", style="dim")
+            style = PLAN_PHASE_MODEL_STYLE if route.explicit_model else "dim"
+            base.append(route.directive, style=style)
+            return base
         except Exception:
-            sentence = f"→ {verdict}"
-        return Text(sentence, style="dim")
+            return base
 
     def _ensure_fold_cache(self, content: str) -> str:
         """Fold *content* only when it changed since the last fold."""
@@ -502,6 +589,20 @@ class PlanApprovalViewMixin:
         try:
             self.query_one("#plan-approval-content", Static).update(  # type: ignore[attr-defined]
                 self._document_renderable(folded)
+            )
+        except Exception:
+            pass
+        # Reload, not a keypress: refresh the cached coder route so in-gate
+        # edits to `model:` appear immediately in the verdict summary.
+        try:
+            self._tale_coder_route_content = None  # type: ignore[attr-defined]
+            self._cached_tale_coder_route = None  # type: ignore[attr-defined]
+            self._tale_coder_route()
+        except Exception:
+            pass
+        try:
+            self.query_one("#plan-verdict-summary", Static).update(  # type: ignore[attr-defined]
+                self._verdict_summary_text()
             )
         except Exception:
             pass

@@ -41,6 +41,7 @@ from sase.sdd.plan_display import (
     COLOR_PLAN_PRIMARY,
     COLOR_PLAN_REASON,
     COLOR_PLAN_SUMMARY,
+    PLAN_MODEL_ROW_LABEL,
     PLAN_SIZE_ROW_LABEL,
     PlanDisplay,
     PlanDisplayPhase,
@@ -62,6 +63,7 @@ def _plan_display(record: PlanShowRecord) -> PlanDisplay:
     """Bridge a show record into the value the TUI PLAN-lane renderers take."""
     plan = record.plan
     size, size_defaulted = _plan_size(plan)
+    model = _plan_model(plan)
     phases = tuple(
         PlanDisplayPhase(
             id=phase.id,
@@ -109,7 +111,17 @@ def _plan_display(record: PlanShowRecord) -> PlanDisplay:
         provenance=provenance,
         size=size,
         size_defaulted=size_defaulted,
+        model=model,
     )
+
+
+def _plan_model(plan: PlanShowPlan) -> str | None:
+    """Return the trimmed top-level ``model`` frontmatter value, if any."""
+    value = plan.frontmatter.get("model")
+    if not isinstance(value, str):
+        return None
+    stripped = value.strip()
+    return stripped or None
 
 
 def _plan_size(plan: PlanShowPlan) -> tuple[PhaseSizeValue | None, bool]:
@@ -223,6 +235,9 @@ def _properties(record: PlanShowRecord) -> Table:
     size_value = field_values.get(PLAN_SIZE_ROW_LABEL)
     if size_value is not None:
         table.add_row("", "size", size_value)
+    model_value = field_values.get(PLAN_MODEL_ROW_LABEL)
+    if model_value is not None:
+        table.add_row("", "model", model_value)
     _add_row(table, "tier", plan.tier or "unavailable")
     _add_row(table, "status", plan.status or "-")
     _add_row(table, "created", plan.created_at or "-")

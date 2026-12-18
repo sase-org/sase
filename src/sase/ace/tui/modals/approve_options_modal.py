@@ -22,27 +22,51 @@ from .plan_approval_results import (
 from ..widgets.single_line_vim_text_area import SingleLineVimTextArea
 
 
-def _tale_followup_lane(plan_file: str | None) -> tuple[str | None, str]:
+def _format_provider_model_with_effort(
+    provider: str | None,
+    model: str,
+    effort: str | None,
+) -> str:
+    """Format ``PROVIDER(model)`` with a uniform ``@ <effort>`` suffix."""
+    from sase.llm_provider.registry import format_provider_model_label
+
+    base = format_provider_model_label(provider, model)
+    if effort:
+        return f"{base} @ {effort}"
+    return base
+
+
+def _tale_followup_lane(
+    plan_file: str | None,
+) -> tuple[str | None, str, str | None, bool]:
     """Resolve the default follow-up model for the plan under review."""
     from sase.llm_provider.config import (
         MEDIUM_MODEL_ALIAS_NAME,
         role_model_directive_value,
     )
     from sase.llm_provider.registry import resolve_model_provider
+    from sase.macro.effort import split_model_effort
 
     if plan_file:
-        from sase.tale_followup_routing import validated_tale_followup_model_directive
+        from sase.tale_followup_routing import validated_tale_followup_model_route
 
         try:
-            directive = validated_tale_followup_model_directive(plan_file)
+            route = validated_tale_followup_model_route(plan_file)
         except Exception:
-            return None, "invalid tale plan"
-    else:
-        directive = role_model_directive_value(MEDIUM_MODEL_ALIAS_NAME)
+            return None, "invalid tale plan", None, False
+        clean_directive, effort = split_model_effort(route.directive)
+        try:
+            provider, model = resolve_model_provider(clean_directive)
+        except Exception:
+            return None, route.directive, effort, route.explicit_model
+        return provider, model, effort, route.explicit_model
+    directive = role_model_directive_value(MEDIUM_MODEL_ALIAS_NAME)
+    clean_directive, effort = split_model_effort(directive)
     try:
-        return resolve_model_provider(directive)
+        provider, model = resolve_model_provider(clean_directive)
     except Exception:
-        return None, directive
+        return None, directive, effort, False
+    return provider, model, effort, False
 
 
 def _model_display_label(
@@ -57,20 +81,25 @@ def _model_display_label(
     handoff will actually use. Epic execution models live in plan frontmatter,
     so Epic approval has no follow-up-model picker lane.
     """
-    from sase.llm_provider.registry import (
-        format_provider_model_label,
-        resolve_model_provider,
-    )
+    from sase.llm_provider.registry import resolve_model_provider
+    from sase.macro.effort import split_model_effort
 
     if coder_model is None:
         if choice == "epic":
             return "Configured by epic plan frontmatter"
-        coder_provider, coder_lane_model = _tale_followup_lane(plan_file)
-        label = format_provider_model_label(coder_provider, coder_lane_model)
+        coder_provider, coder_lane_model, effort, explicit = _tale_followup_lane(
+            plan_file
+        )
+        label = _format_provider_model_with_effort(
+            coder_provider, coder_lane_model, effort
+        )
+        if explicit:
+            return f"Plan model — {label}"
         return f"Follow-up — {label}"
 
-    provider, model = resolve_model_provider(coder_model)
-    return format_provider_model_label(provider, model)
+    clean_coder_model, effort = split_model_effort(coder_model)
+    provider, model = resolve_model_provider(clean_coder_model)
+    return _format_provider_model_with_effort(provider, model, effort)
 
 
 def _canonical_wait_spec(wait_spec: str | None) -> str | None:

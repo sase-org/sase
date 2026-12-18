@@ -30,6 +30,7 @@ PLAN_SECTION_LABEL = "PLAN"
 PLAN_SECTION_MAX_WIDTH = 80
 PLAN_FIELD_LABEL_WIDTH = cell_len("  Title: ")
 PLAN_SIZE_ROW_LABEL = "   Size: "
+PLAN_MODEL_ROW_LABEL = "  Model: "
 BEAD_PAGE_ROW_LABEL = "   Page: "
 
 COLOR_PLAN_SUBHEADER = "bold #AF87FF"
@@ -129,6 +130,10 @@ def plan_field_rows(
     ]
     if summary.authored_tier == "tale":
         rows.append((PLAN_SIZE_ROW_LABEL, _size_value(summary)))
+    if summary.authored_tier == "epic" and summary.model:
+        rows.append(
+            (PLAN_MODEL_ROW_LABEL, Text(summary.model, style=PLAN_PHASE_MODEL_STYLE))
+        )
     if (
         include_counts
         and summary.authored_tier != "tale"
@@ -362,6 +367,9 @@ def _size_value(summary: PlanDisplay) -> Text:
     text = phase_size_chip(summary.size, unavailable_style=COLOR_PLAN_EMPTY)
     if summary.size_defaulted:
         text.append(f" {PHASE_SIZE_DEFAULT_MARKER}", style=COLOR_PLAN_EMPTY)
+    if summary.authored_tier == "tale" and summary.model:
+        text.append(" · model ", style=COLOR_PLAN_SUMMARY)
+        text.append(summary.model, style=PLAN_PHASE_MODEL_STYLE)
     return text
 
 
@@ -543,6 +551,7 @@ def _pluralized_unit(count: int, singular: str) -> str:
 
 
 __all__ = [
+    "PLAN_MODEL_ROW_LABEL",
     "BEAD_PAGE_ROW_LABEL",
     "COLOR_PLAN_EMPTY",
     "COLOR_PLAN_PATH",

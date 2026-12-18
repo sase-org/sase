@@ -625,10 +625,6 @@ _lint-patch-stitch-terminology: _setup
 # sase-1yx.8.1 (bob-loop-epic4): phase sase-plan-research exports the
 # research-clan completion and explicit report lookup helpers consumed by
 # sase-bob in phase bridge-research. Drop each row once sase-bob consumes it.
-# sase-204.1 exports tale follow-up route types; sase-204.3 (surfaces) consumes
-# TaleFollowupModelRoute and validated_tale_followup_model_route in
-# ApproveOptionsModal and PlanApprovalModal. Drop each row once that phase
-# lands its production consumer.
 # sase-203.3 (usage-config-loader) exports the usage stats envelope consumed
 # by sase-203.4 (usage-renderers-and-cli). Drop the row once that phase lands
 # its production consumer.
@@ -646,8 +642,6 @@ _lint-symvision *args: _setup
         --epic-symbol "sase-1yx.8.1(ResearchReportRecord)" \
         --epic-symbol "sase-1yx.8.1(lookup_research_clan)" \
         --epic-symbol "sase-1yx.8.1(lookup_research_report)" \
-        --epic-symbol "sase-204.3(TaleFollowupModelRoute)" \
-        --epic-symbol "sase-204.3(validated_tale_followup_model_route)" \
         --epic-symbol "sase-203.4(usage_stats_envelope)" \
         --epic-symbol "sase-209.3(RelaunchHoldRecord)" \
         --epic-symbol "sase-209.3(RelaunchHoldTarget)" \

@@ -92,6 +92,7 @@ def load_plan_display(
         provenance=metadata.provenance,
         size=metadata.size,
         size_defaulted=metadata.size_defaulted,
+        model=metadata.model,
     )
 
 
@@ -155,6 +156,7 @@ def plan_file_metadata_from_content(
     authored_size = normalize_phase_size(frontmatter.get("size"))
     size = authored_size
     size_defaulted = False
+    model = _normalized_optional_text(frontmatter.get("model"))
     normalized_tier = normalize_plan_tier(frontmatter.get("tier"))
     authored_tier: AuthoredPlanTier | None = None
     if normalized_tier == "tale":
@@ -186,6 +188,7 @@ def plan_file_metadata_from_content(
                 assert validation.plan is not None
                 title = _normalized_optional_text(validation.plan.title)
                 goal = _normalized_optional_text(validation.plan.goal)
+                model = _normalized_optional_text(validation.plan.model)
                 if authored_tier == "epic":
                     try:
                         phases = tuple(
@@ -223,6 +226,7 @@ def plan_file_metadata_from_content(
         provenance=_plan_provenance_sections(content),
         size=size,
         size_defaulted=size_defaulted,
+        model=model,
     )
 
 

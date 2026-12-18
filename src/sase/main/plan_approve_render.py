@@ -86,7 +86,11 @@ def render_gate_approval(
 
 
 def render_gate_approval_dry_run(
-    plan: PendingPlan, kind: str, *, decision_lines: list[str] | None = None
+    plan: PendingPlan,
+    kind: str,
+    *,
+    decision_lines: list[str] | None = None,
+    model_directive: str | None = None,
 ) -> None:
     """Render a read-only preview of a live-gate approval."""
     out = _console(stderr=False)
@@ -99,6 +103,15 @@ def render_gate_approval_dry_run(
     )
     if plan.title:
         out.print(f"  {plan.title}")
+    if model_directive is not None:
+        from sase.macro._directive_edit_model import format_model_directive
+
+        coder_value = (
+            format_model_directive(model_directive)
+            if model_directive
+            else "%model:custom"
+        )
+        out.print(f"  [dim]coder[/dim]   {coder_value}")
     out.print(
         f"  [dim]gate[/dim]    {plan.notification.id[:8]} · the gate turn launches the coder"
     )
