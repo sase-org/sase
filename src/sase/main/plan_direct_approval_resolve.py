@@ -172,6 +172,13 @@ def resolve_direct_approval(
     if isinstance(placement, DirectApprovalRefusal):
         return placement
 
+    if kind in ("tale", "approve"):
+        model_refusal = _invalid_model_refusal(
+            request, source_path, name, validation=validation
+        )
+        if model_refusal is not None:
+            return model_refusal
+
     decided = resolve_direct_decisions(validation, raw_map, caller=caller)
     decide_values: dict[str, object] = dict(decided[0]) if decided else {}
     decide_rows: tuple[dict[str, object], ...] = tuple(decided[1]) if decided else ()
@@ -284,6 +291,11 @@ def _resolve_recovery(
     )
     if recovery.verdict == "succeeded":
         return already_implemented_refusal(name, title or name, recovery, prompt)
+    model_refusal = _invalid_model_refusal(
+        request, source_path, name, validation=validation
+    )
+    if model_refusal is not None:
+        return model_refusal
     from typing import cast
 
     return DirectApprovalPlan(
@@ -304,6 +316,34 @@ def _resolve_recovery(
         predicted_plan_ref=recovery.plan_argument or str(source_path),
         coder_prompt_preview=prompt,
         recovery=recovery,
+    )
+
+
+def _invalid_model_refusal(
+    request: DirectApprovalRequest,
+    source_path: Path,
+    name: str,
+    *,
+    validation: PlanValidationResult | None,
+) -> DirectApprovalRefusal | None:
+    from sase.sdd.plan_model_validation import preflight_tale_plan_model
+
+    diag = preflight_tale_plan_model(
+        source_path,
+        coder_model=request.coder_model,
+        coder_prompt=request.coder_prompt,
+        validation=validation,
+    )
+    if diag is None:
+        return None
+    return DirectApprovalRefusal(
+        code="invalid_model",
+        header=f"\u2717 {name} has invalid frontmatter model",
+        detail_lines=(
+            diag.message,
+            "Pass `-m <model>` or embed `%model:<model>` in `-p` to override.",
+        ),
+        hints=(f"sase plan approve {request.selector.strip()} -m <model>",),
     )
 
 

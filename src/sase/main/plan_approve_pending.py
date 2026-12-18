@@ -65,10 +65,26 @@ def approve_pending_plan(
     raw_map = parse_decide_assignments(list(decide or ()))
     decision_context = _live_decision_context(plan, raw_map)
     if dry_run:
+        from pathlib import Path
+
         from sase.main.plan_approve_render import render_gate_approval_dry_run
         from sase._plan_approval_protocol import resolve_plan_approval_choice
 
         resolve_plan_approval_choice(notification.files[0], selected_kind)
+        if selected_kind in ("tale", "approve"):
+            from sase.sdd.plan_model_validation import preflight_tale_plan_model
+
+            diag = preflight_tale_plan_model(
+                Path(notification.files[0]),
+                coder_model=coder_model,
+                coder_prompt=coder_prompt,
+            )
+            if diag is not None:
+                raise PlanApprovalActionError(
+                    "invalid_model",
+                    "model",
+                    f"{diag.message}. Pass `-m <model>` or pick a model in Custom Approval to override.",
+                )
         render_gate_approval_dry_run(
             plan,
             selected_kind,

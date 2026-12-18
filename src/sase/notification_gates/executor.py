@@ -229,7 +229,13 @@ def execute_gate_selection(
         if not response_path.exists():
             # A published response means terminal preparation already ran, so a
             # resumed side-effects retry has no archive left to authenticate.
-            adapter.preflight_decision(selected_option_ids=[o.id for o in selected])
+            adapter.preflight_decision(
+                selected_option_ids=[o.id for o in selected],
+                envelope=envelope,
+                bundle_path=bundle_path,
+                input_data=input_data if isinstance(input_data, Mapping) else None,
+                option_inputs=option_inputs,
+            )
     except Exception as exc:
         code = exc.code if isinstance(exc, GateError) else "adapter_rejected"
         try:

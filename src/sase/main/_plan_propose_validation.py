@@ -20,35 +20,38 @@ def validate_plan_text(
     A failing host check (or an exception from it) comes back as a failed
     result carrying the extra diagnostics, with no validated plan.
     """
+    from sase.sdd.plan_model_validation import validate_plan_models
     from sase.sdd.plan_validate import PlanValidationResult, validate_plan
 
     validation = validate_plan(text, target_tier)
-    if validation.plan is None or not getattr(
-        validation.plan, "decisions", cast(Any, ())
-    ):
+    if validation.plan is None:
         return validation
 
-    from sase.sdd.plan_decisions import validate_host_checks
+    extra = validate_plan_models(text, validation)
+    if getattr(validation.plan, "decisions", cast(Any, ())):
+        from sase.sdd.plan_decisions import validate_host_checks
 
-    try:
-        extra = validate_host_checks(
-            text,
-            validation,
-            artifacts_dir,
-            strict_quotes=True,
-        )
-    except Exception as exc:
-        from sase.sdd.plan_validate import PlanDiagnostic, PlanDiagnosticSeverity
-
-        extra = [
-            PlanDiagnostic(
-                severity=PlanDiagnosticSeverity.ERROR,
-                code="decision-host-check-failed",
-                field_path="decisions",
-                message=f"plan decision host checks failed: {exc}",
-                line=None,
+        try:
+            extra.extend(
+                validate_host_checks(
+                    text,
+                    validation,
+                    artifacts_dir,
+                    strict_quotes=True,
+                )
             )
-        ]
+        except Exception as exc:
+            from sase.sdd.plan_validate import PlanDiagnostic, PlanDiagnosticSeverity
+
+            extra.append(
+                PlanDiagnostic(
+                    severity=PlanDiagnosticSeverity.ERROR,
+                    code="decision-host-check-failed",
+                    field_path="decisions",
+                    message=f"plan decision host checks failed: {exc}",
+                    line=None,
+                )
+            )
     if not extra:
         return validation
     return PlanValidationResult(

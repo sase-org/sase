@@ -75,12 +75,21 @@ class GateAdapter:
             caller=caller,
         )
 
-    def preflight_decision(self, *, selected_option_ids: Sequence[str]) -> None:
+    def preflight_decision(
+        self,
+        *,
+        selected_option_ids: Sequence[str],
+        envelope: Mapping[str, Any] | None = None,
+        bundle_path: Path | None = None,
+        input_data: Mapping[str, Any] | None = None,
+        option_inputs: Mapping[str, object] | None = None,
+    ) -> None:
         """Refuse a decision the host already knows it cannot carry out.
 
         Runs before the decision is accepted, so a refusal leaves the gate
         pending instead of failing it after acceptance.
         """
+        del envelope
         if self.kind != "plan":
             return
         from sase.plan_approval_actions import (
@@ -92,6 +101,40 @@ class GateAdapter:
             preflight_plan_archive_credential(selected_option_ids)
         except PlanApprovalActionError as exc:
             raise GateError(exc.code, exc.target, str(exc)) from exc
+
+        if "approve" not in selected_option_ids or bundle_path is None:
+            return
+        plan_file = bundle_path / "plan.md"
+        if not plan_file.is_file():
+            return
+        effective_input: Mapping[str, Any] | None = None
+        if isinstance(option_inputs, Mapping):
+            approve_input = option_inputs.get("approve")
+            if isinstance(approve_input, Mapping):
+                effective_input = approve_input
+        if effective_input is None and isinstance(input_data, Mapping):
+            effective_input = input_data
+        raw_model = effective_input.get("coder_model") if effective_input else None
+        raw_prompt = effective_input.get("coder_prompt") if effective_input else None
+        coder_model = raw_model if isinstance(raw_model, str) else None
+        coder_prompt = raw_prompt if isinstance(raw_prompt, str) else None
+
+        from sase.sdd.plan_model_validation import preflight_tale_plan_model
+
+        try:
+            diag = preflight_tale_plan_model(
+                plan_file,
+                coder_model=coder_model,
+                coder_prompt=coder_prompt,
+            )
+        except PlanApprovalActionError as exc:
+            raise GateError(exc.code, exc.target, str(exc)) from exc
+        if diag is not None:
+            raise GateError(
+                "invalid_model",
+                "model",
+                f"{diag.message}. Pass `-m <model>` or pick a model in Custom Approval to override.",
+            )
 
     def apply_side_effects(
         self,

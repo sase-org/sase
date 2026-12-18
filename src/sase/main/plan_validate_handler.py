@@ -17,6 +17,7 @@ from sase.main.plan_validate_render import (
     validation_json_payload,
 )
 from sase.output import console, error_console
+from sase.sdd.plan_model_validation import validate_plan_models
 from sase.sdd.plan_validate import (
     PlanValidationResult,
     plan_frontmatter_schema,
@@ -38,9 +39,21 @@ def handle_plan_validate_command(args: argparse.Namespace) -> NoReturn:
     except (OSError, UnicodeError):
         raw_content = ""
     is_json = bool(args.json)
+    model_diagnostics = (
+        validate_plan_models(raw_content, validation)
+        if validation.plan is not None
+        else []
+    )
     validation = _apply_decision_host_checks(
         raw_content, validation, path_arg, tier, json_mode=is_json
     )
+    if model_diagnostics:
+        validation = PlanValidationResult(
+            schema_version=validation.schema_version,
+            ok=False,
+            diagnostics=(*validation.diagnostics, *model_diagnostics),
+            plan=None,
+        )
     tier_hint = (
         INVALID_PLAN_TIER_HINT
         if authored_tier is None
