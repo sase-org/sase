@@ -189,14 +189,19 @@ sase telemetry status
 ## Admin Center Statistics tab
 
 Open the SASE Admin Center with `#` or the command palette, then press `6` or select
-**Statistics**. Six of the first seven views aggregate durable agent run and activity
-records. **Projects** loads the shared project-stats report instead: default-branch
-output, committed plans, lifetime code, and this machine's runs. The eighth, **Perf**,
-combines bounded TUI diagnostic logs with the telemetry metric store described above.
-The ninth, **Footprint**, is the local usage census and reads the separate Footprint
-ledger, never the telemetry store. The pane loads only while visible, performs
-aggregation off the UI thread, refreshes every 30 seconds, and shows loading,
-empty-range, and query-error states in place.
+**Statistics**. Press `v` or `0` to open its picker, search a name or metric such as
+`latency`, and press Enter to open Perf. With an empty filter, `1`–`9` select views by
+their assigned shortcut; typed digits filter the search. Bare top-level digits still
+switch Admin Center tabs outside the picker. Navigation history survives closing and
+reopening Admin Center in the same ACE process, while range and filter state reset. Six
+of the first seven views aggregate durable agent run and activity records. **Projects**
+loads the shared project-stats report instead: default-branch output, committed plans,
+lifetime code, and this machine's runs. The eighth, **Perf**, combines bounded TUI
+diagnostic logs with the telemetry metric store described above. The ninth,
+**Footprint**, is the local usage census and reads the separate Footprint ledger, never
+the telemetry store. The pane loads only while visible, performs aggregation off the UI
+thread, refreshes every 30 seconds, and shows loading, empty-range, and query-error
+states in place.
 
 The scope header makes the current controls explicit: **Range** shows a friendly summary
 and, when space permits, its absolute span; **Group** appears only in the Projects,
@@ -262,8 +267,9 @@ The default focused-pane keys are:
 | Key                 | Action                                                                                   |
 | ------------------- | ---------------------------------------------------------------------------------------- |
 | `[`/`]`             | Cycle statistic views.                                                                   |
-| `0`, then `1`–`9`   | Select the corresponding `01`–`09` Statistics view.                                      |
-| `'`                 | Arm the same numbered-view selection as `0`.                                             |
+| `v` / `0`           | Open the searchable view picker (default `select_view` keys).                            |
+| `1`–`9`             | In an empty picker, jump to the assigned view; otherwise type into the search.           |
+| `'`                 | Open the same view picker from the Admin Center-wide jump key.                           |
 | `t`/`T`             | Cycle Today, 24h, 7d, 30d, 90d, and All forward / backward.                              |
 | `c`                 | Enter a custom absolute or relative time range.                                          |
 | `g`                 | Cycle grouping in Projects, Macros, or Perf; cycle the lens on the Footprint view.       |
@@ -326,7 +332,7 @@ ace:
     statistics:
       prev_view: "["
       next_view: "]"
-      select_view: "0"
+      select_view: "v,0"
       jump_to_entry: "apostrophe"
       cycle_range: "t"
       cycle_range_reverse: "T"

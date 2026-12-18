@@ -93,16 +93,19 @@ credentialed enrollment and recovery procedures.
 ## Statistics Tab
 
 Open the SASE Admin Center with `#`, then press `6` or switch to **Statistics**. Its
-eight sub-tabs summarize overview, runners, projects, providers, agent activity, macro
-usage, plan/question activity, and performance for the selected time range. The strip is
-numbered **01 Overview · 02 Runners · 03 Projects · 04 Providers · 05 Activity · 06
-Macros · 07 Plans & Questions · 08 Perf**; press `0` and then the second digit to jump
-straight to a view. The Admin Center-wide `'` entry-jump key arms this same
-numbered-view selection instead of painting row hints — Statistics has no row cursor, so
-the already visible strip numbers act as its jump hints; `Esc` or any non-digit cancels.
-Use `[` / `]` to move between views, `t` / `T` to cycle time ranges, `c` to enter a
-custom range, `p` / `P` to cycle project scope, `Ctrl+D` / `Ctrl+U` to scroll, `r` to
-refresh, and `?` for the pane's key help. First open seeds the project filter from the
+nine views summarize overview, runners, projects, providers, agent activity, macro
+usage, plan/question activity, performance, and the local feature census for the
+selected time range. The header names the current view and shows its position. Press
+`v` or `0` to open the view picker, type a name or metric such as `latency`, and press
+Enter to open Perf. With an empty filter, `1`–`9` jump directly to the matching view;
+digits after typing are search text. The Admin Center-wide `'` opener also opens the
+picker. Top-level digits continue to select Admin Center tabs outside the picker. The
+empty picker starts on the previous view when available. Navigation history survives
+closing and reopening Admin Center in the same ACE process, while range and filter state
+reset. Use `[` / `]` or the header arrows to move between views, `t` / `T` to cycle time
+ranges, `c` to enter a custom range, `p` / `P` to cycle project scope,
+`Ctrl+D` / `Ctrl+U` to scroll, `r` to refresh, and `?` for the pane's key help. First
+open seeds the project filter from the
 [current project](projects-tab.md#current-project) when `ace.current_project.seed_filters` is on; `p` /
 `P` can always cycle away from that seed, including back to **All projects**. On Overview, Agents Run, Success Rate, and **Run commits (this machine)** open
 Projects; Plans Proposed and Questions open Plans & Questions. The Projects sub-tab

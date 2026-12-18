@@ -2080,7 +2080,8 @@ both methods next to each other and let the public name stay the trace span name
 ## Reading the Admin Center Perf view
 
 Perf is the eighth view in the **Statistics** tab of the Admin Center in sase's TUI.
-Open Admin Center with `#`, press `6` for Statistics, then press `0` followed by `8`;
+Open Admin Center with `#`, press `6` for Statistics, then press `v` (or `0`) and type
+`latency`; press Enter to open Perf. With an empty picker, `8` jumps to Perf directly.
 `[` / `]` also cycle to it. The selected Statistics range applies, and `g` groups
 latency by subsystem, provider, or workflow. Perf is global rather than project-scoped:
 the project chip stays visible but is marked **not applied** because the underlying

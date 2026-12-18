@@ -40,10 +40,11 @@ Both the top-level resume target and the alternate are persisted machine-locally
 survive across sase's TUI process restarts. Within one running sase's TUI process,
 closing and reopening Admin Center also remembers each selectable pane's last logical
 entry by stable identity, plus the minimal scope or sub-tab needed to show it again.
-Filters, marks, scroll position, loaded data, pane instances, Statistics controls, and
-other pane-local state still end with the modal. If `ace.keymaps.app.open_config_center`
-is rebound, repeat that configured key instead; the footer and landing page display the
-effective binding and destination.
+Filters, marks, scroll position, loaded data, pane instances, and other pane-local state
+end with the modal. Statistics keeps only its view navigation history across modal
+lifetimes; its range, filters, groups, results, and review state reset on reopen. If
+`ace.keymaps.app.open_config_center` is rebound, repeat that configured key instead; the
+footer and landing page display the effective binding and destination.
 
 Inside every working section, `'` is an Admin Center-wide entry-jump key: it paints
 adaptive hints over that section's selectable rows using the same hint alphabet
@@ -52,8 +53,8 @@ described under
 a hint character moves the selection there, `'` again returns to the previous position
 (or the first hint with an empty back stack), and `Esc` cancels. Each working section's
 own keybindings table names its jump targets; two are deliberate exceptions. The
-Statistics tab has no row cursor, so `'` there arms the same numbered-view selection the
-`0` prefix already arms, using the visible strip numbers as hints. Config's nested
+Statistics tab has no row cursor, so `'` there opens its searchable view picker.
+Config's nested
 catalog is ordered **01 All · 02 Flags · 03 Holds · 04 Launch · 05 Memory · 06 Snippets
 · 07 Macros**; `0` then the matching digits selects those children, while bare digits
 continue to belong to the active child or the Admin Center's top-level tabs. The Updates
@@ -255,7 +256,7 @@ ace:
     statistics:
       prev_view: "left_square_bracket"
       next_view: "right_square_bracket"
-      select_view: "0"
+      select_view: "v,0"
       jump_to_entry: "apostrophe"
       cycle_range: "f11"
       cycle_range_reverse: "shift+f11"
@@ -278,12 +279,14 @@ want to change.
 
 These keys dispatch only while the Admin Center Statistics pane is focused. They may
 overlap app-level bindings without creating a global conflict, and the pane's hint bar
-always shows the effective keys. Press the configured `select_view` prefix and then
-`1`–`9` to select the matching view displayed as `01` through `09`; bare digits continue
-to switch the Admin Center's top-level tabs. `jump_to_entry` arms that same
-numbered-view selection, which is how the Admin Center-wide `'` behaves on a pane that
-has no row cursor to jump between — the visible strip numbers serve as its hints. The
-group control is visible and active only in Projects, Macros, and Perf. On the Macros
+always shows the effective keys. By default, `select_view` is `v,0`, and both keys open
+the searchable view picker. The Admin Center-wide `'` opener opens it as well. Search a
+view name or metric (for example, type `latency` and press Enter for Perf). With an
+empty filter, `1`–`9` jump to the corresponding view; digits typed after a query remain
+search text. Bare digits outside the picker continue to switch Admin Center tabs. The
+empty picker highlights the previous view as **Last** when available, and navigation
+history persists across Admin Center modal lifetimes in the same ACE process. The group
+control is visible and active only in Projects, Macros, and Perf. On the Macros
 view, the focus key opens a filterable picker and the clear-focus key restores **All
 macros**. Project filtering cycles through **All projects** and the latest cached
 unfiltered ranking: the configured forward key moves toward the first ranked project,

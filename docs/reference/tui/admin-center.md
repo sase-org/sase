@@ -40,8 +40,9 @@ alternate are persisted machine-locally and survive sase's TUI process restarts.
 bookmarks for Config, Logs, Machines, Projects, Procs, Tools, and Updates last only for
 the current sase's TUI process. They restore by stable identity, along with minimal
 scope or sub-tab context when needed, but reset when sase's TUI restarts. Filters,
-marks, scroll positions, loaded data, pane instances, Statistics controls, and other
-pane-local state are never carried between modal lifetimes.
+marks, scroll positions, loaded data, pane instances, and other pane-local state are
+never carried between modal lifetimes. Statistics preserves only its view navigation
+history across modal lifetimes; the rest of its controls reset when it closes.
 
 ### Config tab
 
@@ -183,9 +184,9 @@ and `R` refreshes the off-thread cached inventory.
 ### Statistics tab
 
 The Statistics tab aggregates durable agent run and activity records over a selectable
-time range. Its nine numbered views are **01 Overview**, **02 Runners**, **03
-Projects**, **04 Providers**, **05 Activity**, **06 Macros**, **07 Plans & Questions**,
-**08 Perf**, and **09 Footprint**. The Runners view uses today's effective global limit—including a
+time range. Its nine picker shortcuts are **1 Overview**, **2 Runners**, **3 Projects**,
+**4 Providers**, **5 Activity**, **6 Macros**, **7 Plans & Questions**, **8 Perf**, and
+**9 Footprint**. The Runners view uses today's effective global limit—including a
 temporary override—as present-day context, never as historical configuration. The
 Projects view reports default-branch output, committed plans, lifetime code, and this
 machine's runs. Press `g` to group by project, repo, language, model, or Project →
@@ -210,9 +211,18 @@ omit these pace surfaces. The same report
 is available through [`sase stats project`](../cli/stats.md#sase-stats-project).
 
 The pane loads only while visible, refreshes every 30 seconds, and performs its queries
-off the UI thread. Use `[` / `]` to change views or press `0` followed by `1`–`9` to
-select the view displayed as `01` through `09`. Use `t`/`T` or `c` to choose a preset or
-custom range, `g` to change the Projects, Macros, Perf, or Footprint lens grouping, `a`
+off the UI thread. The header shows the selected view, its position, and clickable
+previous/next arrows. Use `[` / `]` or the arrows to cycle. The default `v` and `0`
+open the view picker; the Admin Center-wide `'` opener works here too. Type a name or
+metric such as `latency`, then press Enter to open Perf. With an empty filter, `1`–`9`
+select a view immediately; after typing, digits are ordinary search text. Bare top-level
+digits still switch Admin Center tabs, while the focused Statistics pane routes its
+configured picker openers first. The empty picker starts on **Last** when another view
+was previously active; browsing and canceling do not change the view or start a load.
+Navigation history survives closing and reopening Admin Center in the same ACE process;
+the range, filters, group, results, and review state reset when it reopens. Use `t`/`T`
+or `c` to choose a preset or custom range, `g` to change the Projects, Macros, Perf, or
+Footprint lens grouping, `a`
 to cycle the Footprint actor scope, `p`/`P` to cycle the
 project filter forward or backward, and `r` to refresh immediately. On the Footprint
 view, `enter` drills into an area, `backspace` returns, `/` finds a feature, `y` copies

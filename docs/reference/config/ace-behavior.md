@@ -59,7 +59,7 @@ ace:
     statistics:
       prev_view: "left_square_bracket" # active only while Statistics is focused
       next_view: "right_square_bracket"
-      select_view: "0"
+      select_view: "v,0"
       jump_to_entry: "apostrophe"
       cycle_range: "t"
       cycle_range_reverse: "T"
