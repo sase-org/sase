@@ -8,11 +8,10 @@ from sase.workflows.commit import CommitWorkflow
 
 
 def _resolve_env_bead_id() -> str | None:
-    """Return the SASE_BEAD_ID value for new commit attempts, if set."""
-    import os
+    """Return the assigned bead for new commit attempts, if set."""
+    from sase.bead.assigned_bead import resolve_assigned_bead_id
 
-    bead_id = os.environ.get("SASE_BEAD_ID", "").strip()
-    return bead_id or None
+    return resolve_assigned_bead_id()
 
 
 def _normalize_excludes(raw_excludes: list[str]) -> list[str]:

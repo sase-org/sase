@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from sase.commit_instructions import (
@@ -163,6 +165,30 @@ def test_build_commit_details_matches_finalizer_message(
     assert details == (
         "Uncommitted changes detected:\nsrc/x.py\nsrc/y.py\n\n" + expected_instr
     )
+
+
+def test_build_commit_details_uses_live_mid_turn_bead_binding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    (artifacts / "agent_meta.json").write_text(
+        '{"bead_id": "sase-bound.1"}', encoding="utf-8"
+    )
+    monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(artifacts))
+    monkeypatch.delenv("SASE_BEAD_ID", raising=False)
+    monkeypatch.delenv("SASE_PHASE_BEAD_ID", raising=False)
+
+    has, _files, instruction, _details = build_commit_details(
+        "/some/dir",
+        commit_method="create_commit",
+        get_changed_files=lambda _: (True, ["src/x.py"]),
+        resolve_commit_skill=lambda _: "/sase_git_commit",
+        build_name_instruction=lambda: None,
+    )
+
+    assert has is True
+    assert "sase-bound.1" in instruction
 
 
 def test_build_commit_details_appends_name_instruction(

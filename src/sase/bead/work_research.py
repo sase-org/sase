@@ -419,7 +419,7 @@ def _append_lead_delivery_instructions(
         "(never pass `--no-evidence` when a report exists):\n"
         f'   `sase bead return {task_id} -o done -s "<concise summary>" '
         '-v "<verification>" -e <file:explicit:<id>> '
-        "research:<YYYYMM>/<name>/<name>.md`\n"
+        "-e research:<YYYYMM>/<name>/<name>.md`\n"
         f"3. Close only `{task_id}` with "
         f'`sase bead close {task_id} --note "<summary>"` '
         '(or finish with `bead_action: "close"` in `/sase_final` after '
@@ -441,7 +441,7 @@ def _append_linker_delivery_instructions(segment: str, *, task_id: str) -> str:
         "(never pass `--no-evidence` when publishing a canonical report):\n"
         f'   `sase bead return {task_id} -o done -s "<concise summary>" '
         '-v "<verification>" -e <file:explicit:<id>> '
-        "research:<YYYYMM>/<name>/<name>.md`\n"
+        "-e research:<YYYYMM>/<name>/<name>.md`\n"
         f'2. Close `{task_id}` via `sase bead close {task_id} --note "<summary>"`.'
     )
     return body + block

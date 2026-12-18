@@ -167,6 +167,37 @@ def test_create_followup_with_name_override(tmp_path) -> None:
     assert meta[PLAN_CHAIN_PARENT_TIMESTAMP_FIELD] == "20260326120000"
 
 
+def test_create_followup_inherits_live_mid_turn_bead_binding(tmp_path: Path) -> None:
+    prev_dir = tmp_path / "prev"
+    prev_dir.mkdir()
+    (prev_dir / "agent_meta.json").write_text(
+        json.dumps({"name": "a", "bead_id": "sase-bound.1"}),
+        encoding="utf-8",
+    )
+    new_dir = tmp_path / "new"
+    new_dir.mkdir()
+
+    with (
+        patch(
+            "sase.axe.run_agent_helpers.create_artifacts_directory",
+            return_value=str(new_dir),
+        ),
+        patch(
+            "sase.axe.run_agent_helpers.update_agent_artifact_index_for_marker_mutation"
+        ),
+    ):
+        create_followup_artifacts(
+            "proj",
+            {"name": "a"},
+            ".code",
+            "20260326120000",
+            prev_artifacts_dir=str(prev_dir),
+        )
+
+    meta = json.loads((new_dir / "agent_meta.json").read_text(encoding="utf-8"))
+    assert meta["bead_id"] == "sase-bound.1"
+
+
 def test_create_followup_persists_custom_role_override(tmp_path) -> None:
     """Ambiguous numeric rows persist the caller's custom agent-session role."""
     new_dir = tmp_path / "new"

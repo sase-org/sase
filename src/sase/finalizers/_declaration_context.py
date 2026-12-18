@@ -319,7 +319,9 @@ def _assigned_bead_context(
     dirty_state: DirtyState,
     obligations: list[FinalizerObligationWire],
 ) -> FinalizerAssignedBeadWire | None:
-    bead_id = (os.environ.get("SASE_BEAD_ID") or "").strip()
+    from sase.bead.assigned_bead import resolve_assigned_bead_id
+
+    bead_id = resolve_assigned_bead_id()
     if not bead_id:
         return None
 

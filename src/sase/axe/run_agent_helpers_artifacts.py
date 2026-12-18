@@ -291,6 +291,12 @@ def create_followup_artifacts(
     ):
         if base_meta.get(key):
             followup_meta[key] = base_meta[key]
+    if not followup_meta.get("bead_id") and prev_artifacts_dir:
+        from sase.axe.agent_meta import read_live_agent_meta
+
+        live_bead_id = read_live_agent_meta(prev_artifacts_dir).get("bead_id")
+        if isinstance(live_bead_id, str) and live_bead_id.strip():
+            followup_meta["bead_id"] = live_bead_id
     raw_reasoning_effort = base_meta.get("reasoning_effort")
     if isinstance(raw_reasoning_effort, str) and raw_reasoning_effort:
         from sase.llm_provider.registry import honoured_reasoning_effort

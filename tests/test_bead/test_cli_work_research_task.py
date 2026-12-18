@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import argparse
+import re
+import shlex
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -13,6 +16,10 @@ from sase.agent.launch_validation import (
     iter_explicit_launch_name_directives,
 )
 from sase.bead import cli as bead_cli
+from sase.bead.work_research import (
+    _append_lead_delivery_instructions,
+    _append_linker_delivery_instructions,
+)
 from sase.bead.cli_work_task import TaskBeadWorkError, launch_task_bead_work
 from sase.bead.model import Issue, IssueType, PhaseSize, Status
 from sase.bead.project import BeadProject
@@ -25,6 +32,7 @@ from sase.bead.work import (
 )
 from sase.macro.directives import extract_prompt_directives
 from sase.macro.models import InputArg, InputType, Macro
+from sase.main.parser_bead_lifecycle_state import register_bead_return_parser
 
 from .cli_work_helpers import (
     FakeLaunchResult,
@@ -33,6 +41,39 @@ from .cli_work_helpers import (
 )
 
 pytestmark = pytest.mark.usefixtures("fake_cli_work_macros")
+
+
+@pytest.mark.parametrize(
+    "rendered",
+    [
+        _append_lead_delivery_instructions(
+            "Report text",
+            task_id="sase-report.1",
+            use_linker=False,
+            linker_name="sase-report.linker",
+        ),
+        _append_linker_delivery_instructions("Report text", task_id="sase-report.1"),
+    ],
+)
+def test_rendered_research_return_commands_parse_repeated_evidence(
+    rendered: str,
+) -> None:
+    match = re.search(r"`(sase bead return [^`]+)`", rendered)
+    assert match is not None
+    argv = shlex.split(match.group(1))
+    parser = argparse.ArgumentParser()
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    register_bead_return_parser(subparsers)
+
+    args = parser.parse_args(argv[2:])
+
+    assert args.command == "return"
+    assert args.id == "sase-report.1"
+    assert args.evidence == [
+        "<file:explicit:<id>>",
+        "research:<YYYYMM>/<name>/<name>.md",
+    ]
+
 
 _RESEARCH_SWARM_CONTENT = """\
 {%- set researchers = [

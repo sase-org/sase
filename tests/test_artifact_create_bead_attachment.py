@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 
 import pytest
@@ -45,6 +46,7 @@ def agent_workspace(
     monkeypatch.setenv("SASE_AGENT", "1")
     monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(artifacts_dir))
     monkeypatch.delenv(SASE_BEAD_ID_ENV, raising=False)
+    monkeypatch.delenv("SASE_PHASE_BEAD_ID", raising=False)
     monkeypatch.chdir(workspace)
 
     # This fixture is a bare bead store, not a registered SASE project, so
@@ -132,6 +134,22 @@ def test_a_bare_flag_attaches_to_the_agents_own_bead(
     stored = _stored_links(Path.cwd(), bead_id)
     assert len(stored) == 1
     assert stored[0].startswith("file:explicit:")
+
+
+def test_a_bare_flag_uses_a_live_mid_turn_bead_binding(
+    agent_workspace: tuple[Path, str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    source, bead_id = agent_workspace
+    artifacts_dir = Path(os.environ["SASE_ARTIFACTS_DIR"])
+    (artifacts_dir / "agent_meta.json").write_text(
+        '{"bead_id": "' + bead_id + '"}', encoding="utf-8"
+    )
+
+    assert handle_create(_args(source, bead="")) == 0
+
+    assert f"bead: {bead_id}" in capsys.readouterr().out
+    assert len(_stored_links(Path.cwd(), bead_id)) == 1
 
 
 def test_a_bare_flag_without_a_bead_in_the_environment_fails_loudly(

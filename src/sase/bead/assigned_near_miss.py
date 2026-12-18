@@ -7,11 +7,8 @@ warning / refusal surface for that shape.
 
 from __future__ import annotations
 
-import json
-import os
 import sys
 from collections.abc import Sequence
-from pathlib import Path
 
 
 def _near_miss_of_assigned(requested: str, assigned: str) -> bool:
@@ -45,16 +42,9 @@ def _assigned_bead_id() -> str | None:
     ``SASE_PHASE_BEAD_ID``, then ``SASE_BEAD_ID``, then ``phase_bead_id`` /
     ``bead_id`` on ``agent_meta.json``.
     """
-    from sase.bead.work_types import SASE_BEAD_ID_ENV, SASE_PHASE_BEAD_ID_ENV
+    from sase.bead.assigned_bead import resolve_assigned_bead_id
 
-    phase = os.environ.get(SASE_PHASE_BEAD_ID_ENV, "").strip()
-    if phase:
-        return phase
-    bead = os.environ.get(SASE_BEAD_ID_ENV, "").strip()
-    if bead:
-        return bead
-    meta = _read_agent_meta_associations()
-    return meta.get("phase_bead_id") or meta.get("bead_id") or None
+    return resolve_assigned_bead_id()
 
 
 def _near_miss_banner(requested: str, assigned: str) -> str:
@@ -194,23 +184,3 @@ def _not_found_target(message: str) -> str | None:
         return None
     target = message[index + len(marker) :].strip()
     return target or None
-
-
-def _read_agent_meta_associations() -> dict[str, str]:
-    artifacts_dir = os.environ.get("SASE_ARTIFACTS_DIR", "").strip()
-    if not artifacts_dir:
-        return {}
-    try:
-        raw_meta = json.loads(
-            (Path(artifacts_dir) / "agent_meta.json").read_text(encoding="utf-8")
-        )
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        return {}
-    if not isinstance(raw_meta, dict):
-        return {}
-    associations: dict[str, str] = {}
-    for key in ("phase_bead_id", "bead_id"):
-        value = raw_meta.get(key)
-        if isinstance(value, str) and (stripped := value.strip()):
-            associations[key] = stripped
-    return associations

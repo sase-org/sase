@@ -32,7 +32,7 @@ def _run_handler(
     mock_workflow = MagicMock()
     mock_workflow.run.return_value = RunResult.OK
     requested_env = env or {}
-    test_env = {"SASE_BEAD_ID": "", **requested_env}
+    test_env = {"SASE_BEAD_ID": "", "SASE_PHASE_BEAD_ID": "", **requested_env}
 
     with patch.dict("os.environ", test_env, clear=False):
         if "SASE_COMMIT_METHOD" not in requested_env:
@@ -133,6 +133,17 @@ class TestStitchCreateCLI:
     def test_bead_id_from_env(self, tmp_path: Path) -> None:
         msg_file = _write_msg(tmp_path, "msg")
         payload, _ = _run_handler(["-M", msg_file], env={"SASE_BEAD_ID": "sase-42"})
+        assert payload["bead_id"] == "sase-42"
+
+    def test_bead_id_from_live_agent_meta(self, tmp_path: Path, monkeypatch) -> None:
+        msg_file = _write_msg(tmp_path, "msg")
+        artifacts = tmp_path / "artifacts"
+        artifacts.mkdir()
+        (artifacts / "agent_meta.json").write_text(
+            '{"bead_id": "sase-42"}', encoding="utf-8"
+        )
+        monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(artifacts))
+        payload, _ = _run_handler(["-M", msg_file])
         assert payload["bead_id"] == "sase-42"
 
     def test_bead_id_env_unset_omitted(self, tmp_path: Path) -> None:

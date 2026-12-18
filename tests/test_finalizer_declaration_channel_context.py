@@ -114,6 +114,23 @@ def test_context_publishes_assigned_bead_and_template_action_placeholder(
     }
 
 
+def test_context_publishes_live_mid_turn_bead_binding(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prepare_dirty_declaration(monkeypatch, tmp_path)
+    (tmp_path / "agent_meta.json").write_text(
+        '{"bead_id": "sase-bound.1"}', encoding="utf-8"
+    )
+    monkeypatch.delenv("SASE_BEAD_ID", raising=False)
+    monkeypatch.delenv("SASE_PHASE_BEAD_ID", raising=False)
+
+    publication = publish_final_context()
+
+    assert publication.context.assigned_bead is not None
+    assert publication.context.assigned_bead.bead_id == "sase-bound.1"
+
+
 def test_load_accepted_commit_declaration_validates_assigned_bead_binding(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

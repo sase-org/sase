@@ -68,6 +68,7 @@ def _proposal_bead_inputs(artifacts_dir: str) -> dict[str, str]:
         SASE_EPIC_PLAN_REF_ENV,
         SASE_PHASE_BEAD_ID_ENV,
     )
+    from sase.bead.assigned_bead import resolve_assigned_bead_id
 
     meta_associations = _read_agent_meta_associations(artifacts_dir)
     phase_bead = os.environ.get(
@@ -82,7 +83,12 @@ def _proposal_bead_inputs(artifacts_dir: str) -> dict[str, str]:
     agent_bead = os.environ.get(SASE_BEAD_ID_ENV, "").strip() or meta_associations.get(
         "bead_id", ""
     )
-    active_bead = phase_bead or epic_bead or agent_bead
+    active_bead = (
+        phase_bead
+        or epic_bead
+        or resolve_assigned_bead_id(artifacts_dir=artifacts_dir)
+        or ""
+    )
     return {
         "phase_bead": phase_bead,
         "epic_bead": epic_bead,

@@ -195,30 +195,26 @@ def _warn_when_source_outside_commit_scan(
 def _resolve_bead_target(bead: str | None) -> str | None:
     """Return the bead ``--bead`` names, or ``None`` when it was not passed.
 
-    A bare ``--bead`` means "the bead this agent is working", which only the
-    launch environment knows. Attaching to the wrong bead is silent data
-    corruption, so an absent ``SASE_BEAD_ID`` is an error, never a fallback.
+    A bare ``--bead`` means "the bead this agent is working". It resolves
+    from launch environment first, then durable agent metadata.
     """
 
     if bead is None:
         return None
     bead_id = bead.strip()
     if not bead_id:
-        bead_id = (os.environ.get(_bead_id_env()) or "").strip()
+        from sase.bead.assigned_bead import resolve_assigned_bead_id
+
+        bead_id = resolve_assigned_bead_id() or ""
         if not bead_id:
             raise ValueError(
                 "sase artifact create --bead was passed without a bead id and "
-                f"{_bead_id_env()} is not set; pass the bead id explicitly"
+                "no assigned bead could be resolved from SASE_BEAD_ID or "
+                "agent_meta.json; pass the bead id explicitly"
             )
     if not _bead_exists(bead_id):
         raise ValueError(f"bead not found: {bead_id}")
     return bead_id
-
-
-def _bead_id_env() -> str:
-    from sase.bead.work import SASE_BEAD_ID_ENV
-
-    return SASE_BEAD_ID_ENV
 
 
 def _bead_exists(bead_id: str) -> bool:

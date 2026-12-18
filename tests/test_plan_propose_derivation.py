@@ -7,6 +7,8 @@ from unittest.mock import patch
 
 import pytest
 
+from sase.agent.bead_binding import bind_turn_bead
+from sase.main.plan_propose_handler import _proposal_bead_inputs
 from sase.sdd.artifact_link_store import ArtifactLinkStore
 from tests.conftest import redirect_sase_home
 from tests.sdd._artifact_link_event_helpers import (
@@ -75,3 +77,30 @@ def test_derives_an_implements_row_for_the_archived_plan(
     payload = _read_staged_plan_payload(artifacts_dir)
     archived_name = Path(payload["plan_file"]).name
     assert rows[0]["source_ref"].endswith(archived_name)
+
+
+def test_plan_propose_reads_a_live_mid_turn_bead_binding(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    artifacts_dir = tmp_path / "artifacts"
+    artifacts_dir.mkdir()
+    (artifacts_dir / "agent_meta.json").write_text(
+        '{"name": "agent-x"}', encoding="utf-8"
+    )
+    monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(artifacts_dir))
+    clear_bead_work_association_env(monkeypatch)
+    monkeypatch.setattr(
+        "sase.agent._staged_handoff_admission._native_helper_is_active",
+        lambda: False,
+    )
+    monkeypatch.setattr(
+        "sase.core.agent_artifact_index_lifecycle.update_agent_artifact_index_for_marker_mutation",
+        lambda _path: None,
+    )
+    bind_turn_bead(artifacts_dir, "sase-bound.1", env={})
+
+    bead_inputs = _proposal_bead_inputs(str(artifacts_dir))
+
+    assert bead_inputs["agent_bead"] == "sase-bound.1"
+    assert bead_inputs["active_bead"] == "sase-bound.1"

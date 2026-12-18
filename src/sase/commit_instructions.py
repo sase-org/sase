@@ -45,7 +45,13 @@ def build_commit_details(
         if commit_method is not None
         else os.environ.get("SASE_COMMIT_METHOD", "")
     )
-    resolved_bead = bead_id if bead_id is not None else os.environ.get("SASE_BEAD_ID")
+    resolved_bead: str | None
+    if bead_id is not None:
+        resolved_bead = bead_id
+    else:
+        from sase.bead.assigned_bead import resolve_assigned_bead_id
+
+        resolved_bead = resolve_assigned_bead_id()
     commit_instruction = build_commit_instruction_message(skill, method, resolved_bead)
     name_instruction = name_instruction_fn()
     if name_instruction:

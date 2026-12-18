@@ -44,7 +44,7 @@ def _read_disk_meta(
     try:
         with open(Path(artifacts_dir) / "agent_meta.json", encoding="utf-8") as stream:
             loaded = json.load(stream)
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
+    except (FileNotFoundError, UnicodeError, json.JSONDecodeError, OSError):
         return None
     return loaded if isinstance(loaded, dict) else None
 
@@ -55,7 +55,7 @@ def overlay_live_auto_keys(
     *,
     disk_meta: Mapping[str, Any] | None = None,
 ) -> MutableMapping[str, Any]:
-    """Overlay the on-disk auto keys onto an in-memory meta dict.
+    """Overlay live auto keys and a mid-turn bead binding onto runner metadata.
 
     The live ``agent_meta.json`` values of :data:`AUTO_STATE_KEYS` win,
     including their absence: a key the toggle removed from disk is removed
@@ -64,7 +64,9 @@ def overlay_live_auto_keys(
     second read; otherwise the file is read fresh. When no usable disk
     meta exists (the file is not written yet, or it is corrupt), *agent_meta*
     passes through unchanged: there is no live state to win, and a corrupt
-    file must not destroy the only good copy.
+    file must not destroy the only good copy. A non-empty in-memory bead id
+    remains authoritative; otherwise a live mid-turn bead binding is carried
+    forward.
     """
     live = disk_meta if disk_meta is not None else _read_disk_meta(artifacts_dir)
     if live is None:
@@ -74,6 +76,27 @@ def overlay_live_auto_keys(
             agent_meta[key] = live[key]
         else:
             agent_meta.pop(key, None)
+    _overlay_live_turn_keys(agent_meta, live)
+    return agent_meta
+
+
+def _overlay_live_turn_keys(
+    agent_meta: MutableMapping[str, Any],
+    disk_meta: Mapping[str, Any],
+) -> MutableMapping[str, Any]:
+    """Preserve a mid-turn bead binding without erasing launch-time state.
+
+    A non-empty in-memory ``bead_id`` is authoritative. When it is absent,
+    copy a live binding made after launch into the runner's stale metadata.
+    """
+    live_bead_id = disk_meta.get("bead_id")
+    memory_bead_id = agent_meta.get("bead_id")
+    if (
+        isinstance(live_bead_id, str)
+        and live_bead_id.strip()
+        and not (isinstance(memory_bead_id, str) and memory_bead_id.strip())
+    ):
+        agent_meta["bead_id"] = live_bead_id
     return agent_meta
 
 

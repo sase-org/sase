@@ -633,6 +633,8 @@ _lint-patch-stitch-terminology: _setup
 # consumes the acquire/transition/attach/rename/restore/settle/release
 # lifecycle plus the prompt/agent target derivation in the TUI ,x/,X/w
 # flows. Drop each row once that phase lands its production consumer.
+# sase-20d.1 exports the turn-binding API consumed by the linked sase-bob
+# adapters in sase-20d.2. Drop these rows once that phase lands its consumer.
 _lint-symvision *args: _setup
     @{{ venv_bin }}/python tools/check_epic_symbol_freshness
     SASE_SYMVISION_BEAD_STATUS_ONLY=1 BD_COMMAND=tools/sase_bead {{ venv_bin }}/symvision src/sase \
@@ -645,16 +647,10 @@ _lint-symvision *args: _setup
         --epic-symbol "sase-203.4(usage_stats_envelope)" \
         --epic-symbol "sase-209(RelaunchHoldRecord)" \
         --epic-symbol "sase-209(RelaunchHoldTarget)" \
-        --epic-symbol "sase-209(acquire_relaunch_bead_holds)" \
-        --epic-symbol "sase-209(attach_relaunch_hold_procs)" \
-        --epic-symbol "sase-209(extract_relaunch_bead_ids_from_prompt)" \
-        --epic-symbol "sase-209(relaunch_hold_target_for_agent)" \
-        --epic-symbol "sase-209(release_relaunch_holds)" \
-        --epic-symbol "sase-209(release_tui_relaunch_holds)" \
-        --epic-symbol "sase-209(rename_relaunch_hold_proc_id)" \
-        --epic-symbol "sase-209(restore_relaunch_holds_to_editing)" \
-        --epic-symbol "sase-209(settle_relaunch_holds_for_proc)" \
-        --epic-symbol "sase-209(transition_relaunch_holds_to_launching)" \
+        --epic-symbol "sase-20d.2(BeadBindingConflictError)" \
+        --epic-symbol "sase-20d.2(BeadBindingError)" \
+        --epic-symbol "sase-20d.2(BindTurnBeadResult)" \
+        --epic-symbol "sase-20d.2(bind_turn_bead)" \
         {{ args }}
 
 # Check Python file line counts (private, extracted for per-stage wrapping)
