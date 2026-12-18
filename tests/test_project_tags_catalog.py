@@ -13,6 +13,7 @@ import pytest
 from sase.project_accents import PROJECT_ACCENTS, project_accent_index
 from sase.project_tags import (
     ProjectTagCatalog,
+    build_targets,
     is_project_tag_name,
     load_project_tag_catalog,
     peek_project_tag_catalog,
@@ -29,6 +30,7 @@ __all__ = [
     "test_build_catalog_keeps_a_real_home_spec",
     "test_catalog_known_tags_are_sorted",
     "test_catalog_peek_never_builds",
+    "test_catalog_preserves_multiword_project_ref",
     "test_catalog_targets_carry_d2_fields",
     "test_catalog_wire_targets_match_core_shape",
     "test_home_target_is_synthetic_before_its_spec_exists",
@@ -55,6 +57,17 @@ def test_catalog_targets_carry_d2_fields(tag_catalog: ProjectTagCatalog) -> None
     home = by_key["home"]
     assert home.state == "system"
     assert home.accent is None and home.accent_index is None
+
+
+def test_catalog_preserves_multiword_project_ref() -> None:
+    from sase.agent.multi_prompt_vcs import extract_vcs_ref
+
+    target = build_targets(
+        [make_project_record("git_lab", display_name="Sase Lab")],
+        detect_workflow_type=lambda _: "git",
+    )[0]
+    assert target.tag is None
+    assert extract_vcs_ref(f"{target.vcs_ref}\nDo work") == ("git", "Sase Lab")
 
 
 def test_catalog_wire_targets_match_core_shape(

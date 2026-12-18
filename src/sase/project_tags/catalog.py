@@ -167,7 +167,14 @@ def build_targets(
         if state == "enabled" and record.project_name.casefold() != "home":
             accent = project_accent(record.project_name, among=among)
             accent_index = project_accent_index(record.project_name, among=among)
-        vcs_ref = f"#{workflow_type}:{display_name}" if workflow_type else None
+        vcs_ref = None
+        if workflow_type:
+            # Colon shorthand stops at whitespace. Keep a multiword project
+            # together so the launcher cannot resolve just its first word.
+            if any(char.isspace() for char in display_name):
+                vcs_ref = f"#{workflow_type}({display_name})"
+            else:
+                vcs_ref = f"#{workflow_type}:{display_name}"
         targets.append(
             ProjectTagTarget(
                 key=record.project_name,
