@@ -470,6 +470,31 @@ def _find_prompt_artifacts(sase_home: Path, marker: str) -> Path | None:
     return max(matches, key=lambda d: d.stat().st_mtime)
 
 
+def _await_prompt_artifacts(
+    sase_home: Path,
+    marker: str,
+    *,
+    timeout_s: int = 120,
+    poll_s: float = 0.5,
+) -> Path | None:
+    """Wait for a detached runner to materialize its durable prompt artifact.
+
+    ``sase run`` spawns ``run_agent_runner`` asynchronously and returns
+    ``Agent started (PID ...)`` before the child finishes Python startup and
+    writes ``agent_meta.json`` and ``submitted_prompt.md``. Waiting here
+    prevents ``sase agent wait -a`` from scanning an empty artifacts tree and
+    exiting early with ``nothing to wait for``.
+    """
+    deadline = time.monotonic() + timeout_s
+    while True:
+        found = _find_prompt_artifacts(sase_home, marker)
+        if found is not None:
+            return found
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(poll_s)
+
+
 def _launch_fakey(
     ctx: LegContext, exe: str, marker: str, *, timeout: int = 240
 ) -> Completed:
@@ -511,6 +536,11 @@ def step_durable_reload(ctx: LegContext) -> StepResult:
             False,
             f"fakey launch failed: {(launched.stderr or launched.stdout).strip()}",
         )
+    run_dir = _await_prompt_artifacts(ctx.sase_home, marker)
+    if run_dir is None:
+        return ctx.record(
+            "durable-reload", False, "no durable run record carries the marker prompt"
+        )
     waited = _wait_for_agents(ctx, str(ctx.exe))
     if waited.returncode != 0:
         return ctx.record(
@@ -518,7 +548,11 @@ def step_durable_reload(ctx: LegContext) -> StepResult:
             False,
             f"agent wait failed: {(waited.stderr or waited.stdout).strip()}",
         )
-    # A new process reloads the durable record: list, then read the files.
+    if not _await_done(run_dir):
+        return ctx.record(
+            "durable-reload", False, "durable run record has no done.json"
+        )
+    # A new process reloads the settled durable record.
     listed = ctx.runner.run(
         [str(ctx.exe), "agent", "list", "-a", "-j"], env=ctx.env, timeout=120
     )
@@ -530,15 +564,6 @@ def step_durable_reload(ctx: LegContext) -> StepResult:
         entries = json.loads(listed.stdout)
     except json.JSONDecodeError as exc:
         return ctx.record("durable-reload", False, f"agent list is not JSON: {exc}")
-    run_dir = _find_prompt_artifacts(ctx.sase_home, marker)
-    if run_dir is None:
-        return ctx.record(
-            "durable-reload", False, "no durable run record carries the marker prompt"
-        )
-    if not _await_done(run_dir):
-        return ctx.record(
-            "durable-reload", False, "durable run record has no done.json"
-        )
     names = {
         str(entry.get("artifacts_dir", ""))
         for entry in entries
@@ -711,12 +736,25 @@ def step_upgrade_nminus1(ctx: LegContext) -> StepResult:
             f"sase=={prev} fakey launch failed: "
             f"{(launched.stderr or launched.stdout).strip()}",
         )
+    prev_run_dir = _await_prompt_artifacts(ctx.sase_home, marker)
+    if prev_run_dir is None:
+        return ctx.record(
+            "upgrade-nminus1",
+            False,
+            f"sase=={prev} wrote no durable run record carrying the marker prompt",
+        )
     waited = _wait_for_agents(ctx, str(prev_exe))
     if waited.returncode != 0:
         return ctx.record(
             "upgrade-nminus1",
             False,
             f"sase=={prev} agent wait failed: {(waited.stderr or waited.stdout).strip()}",
+        )
+    if not _await_done(prev_run_dir):
+        return ctx.record(
+            "upgrade-nminus1",
+            False,
+            f"sase=={prev} durable run record has no done.json",
         )
     upgraded = ctx.runner.run(
         [uv, "tool", "install", "--python", "3.12", "--refresh", str(ctx.config.dist_path)],

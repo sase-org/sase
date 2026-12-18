@@ -326,6 +326,138 @@ def test_await_done_times_out_when_missing(tool: ModuleType, tmp_path: Path) -> 
     assert tool._await_done(tmp_path / "norun", timeout_s=0) is False
 
 
+def test_await_prompt_artifacts_times_out_when_missing(
+    tool: ModuleType, tmp_path: Path
+) -> None:
+    assert tool._await_prompt_artifacts(tmp_path, "missing-marker", timeout_s=0) is None
+
+
+def test_durable_reload_waits_for_delayed_prompt_artifacts_and_lists_after_done(
+    tool: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = _isolate_env(monkeypatch, tmp_path, tool)
+    runner = FakeRunner(tool)
+    (tmp_path / "tool-bin" / "sase").write_bytes(b"exe")
+    run_dir = home / "projects" / "home" / "artifacts" / "run-delayed"
+    events: list[str] = []
+
+    real_find = tool._find_prompt_artifacts
+    polls = 0
+
+    def delayed_find(sase_home: Path, prompt_marker: str) -> Path | None:
+        nonlocal polls
+        polls += 1
+        if polls == 2:
+            run_dir.mkdir(parents=True, exist_ok=True)
+            (run_dir / "submitted_prompt.md").write_text(
+                prompt_marker + "\n", encoding="utf-8"
+            )
+            (run_dir / "agent_meta.json").write_text(
+                json.dumps({"llm_provider": "fakey", "model": "fakey-large"}),
+                encoding="utf-8",
+            )
+            events.append("prompt-materialized")
+        return real_find(sase_home, prompt_marker)
+
+    monkeypatch.setattr(tool, "_find_prompt_artifacts", delayed_find)
+    monkeypatch.setattr(tool.time, "sleep", lambda _s: None)
+
+    base_run = runner.run
+
+    def scripted_run(
+        argv: Any, *, env: Any = None, cwd: Any = None, timeout: int = 300
+    ) -> Any:
+        words = list(argv)
+        tail = words[1:]
+        if tail[:2] == ["agent", "wait"]:
+            events.append("wait")
+            assert (run_dir / "submitted_prompt.md").is_file()
+            (run_dir / "done.json").write_text(
+                json.dumps({"outcome": "completed", "exec_llm_provider": "fakey"}),
+                encoding="utf-8",
+            )
+            runner.list_entries = [{"artifacts_dir": str(run_dir), "status": "DONE"}]
+        elif tail[:2] == ["agent", "list"]:
+            events.append("list")
+            assert (run_dir / "done.json").is_file()
+        return base_run(argv, env=env, cwd=cwd, timeout=timeout)
+
+    runner.run = scripted_run  # type: ignore[method-assign]
+    ctx = tool.LegContext(
+        config=_leg_config(tool, tmp_path),
+        runner=runner,
+        env=tool.build_leg_env(dict(os.environ)),
+        sase_home=home,
+        tool_bin=tmp_path / "tool-bin",
+        tool_python=tmp_path / "tool-bin" / "python",
+        exe=tmp_path / "tool-bin" / "sase",
+    )
+    step = tool.step_durable_reload(ctx)
+    assert step.ok is True
+    assert events == ["prompt-materialized", "wait", "list"]
+    assert polls >= 2
+
+
+def test_upgrade_nminus1_waits_for_prev_artifacts_before_wait_and_upgrade(
+    tool: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = _isolate_env(monkeypatch, tmp_path, tool)
+    runner = FakeRunner(tool)
+    (tmp_path / "tool-bin" / "sase").write_bytes(b"exe")
+    run_dir = home / "projects" / "home" / "artifacts" / "run-prev-delayed"
+    events: list[str] = []
+
+    real_find = tool._find_prompt_artifacts
+    polls = 0
+
+    def delayed_find(sase_home: Path, prompt_marker: str) -> Path | None:
+        nonlocal polls
+        polls += 1
+        if polls == 2:
+            run_dir.mkdir(parents=True, exist_ok=True)
+            (run_dir / "submitted_prompt.md").write_text(
+                prompt_marker + "\n", encoding="utf-8"
+            )
+            events.append("prev-prompt-materialized")
+        return real_find(sase_home, prompt_marker)
+
+    monkeypatch.setattr(tool, "_find_prompt_artifacts", delayed_find)
+    monkeypatch.setattr(tool.time, "sleep", lambda _s: None)
+
+    base_run = runner.run
+
+    def scripted_run(
+        argv: Any, *, env: Any = None, cwd: Any = None, timeout: int = 300
+    ) -> Any:
+        words = list(argv)
+        tail = words[1:]
+        if tail[:2] == ["agent", "wait"]:
+            events.append("prev-wait")
+            assert (run_dir / "submitted_prompt.md").is_file()
+            (run_dir / "done.json").write_text(
+                json.dumps({"outcome": "completed", "exec_llm_provider": "fakey"}),
+                encoding="utf-8",
+            )
+        elif tail[:2] == ["tool", "install"] and "--refresh" in tail:
+            events.append("upgrade")
+            assert (run_dir / "done.json").is_file()
+        return base_run(argv, env=env, cwd=cwd, timeout=timeout)
+
+    runner.run = scripted_run  # type: ignore[method-assign]
+    ctx = tool.LegContext(
+        config=_leg_config(tool, tmp_path),
+        runner=runner,
+        env=tool.build_leg_env(dict(os.environ)),
+        sase_home=home,
+        tool_bin=tmp_path / "tool-bin",
+        tool_python=tmp_path / "tool-bin" / "python",
+        exe=tmp_path / "tool-bin" / "sase",
+    )
+    step = tool.step_upgrade_nminus1(ctx)
+    assert step.ok is True
+    assert events == ["prev-prompt-materialized", "prev-wait", "upgrade"]
+
+
 def test_session_env_is_scrubbed(tool: ModuleType) -> None:
     env = {
         "PATH": "/usr/bin",
