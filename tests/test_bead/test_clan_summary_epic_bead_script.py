@@ -10,7 +10,7 @@ from rich.console import Console
 from rich.text import Text
 
 from sase.bead.config import load_config
-from sase.bead.model import BeadTier, Issue, IssueType, PhaseSize, Status
+from sase.bead.model import BeadTier, Issue, IssueType, PhaseSize, Resolution, Status
 from sase.bead.project import BeadProject
 from sase.core.time import parse_local, to_local
 from sase.scripts._rich_summary import render_markdown_lines
@@ -573,3 +573,66 @@ def test_epic_summary_says_plainly_when_the_plan_is_missing(
 
     assert "Plan: plans:202607/gone.md" in plain
     assert "→ (unresolved: no plan file found)" in plain
+
+
+def test_legend_summary_tracks_promised_epics_and_nests_support_child_epic() -> None:
+    epic = Issue(
+        id="sase-legend",
+        title="Legend program",
+        issue_type=IssueType.PLAN,
+        tier=BeadTier.EPIC,
+        description="Coordinate the commissioned work.",
+        design="plans:202612/legend.md",
+    )
+    promised = tuple(
+        Issue(
+            id=f"{epic.id}.xl{index}",
+            title=f"Commissioned epic {index}",
+            issue_type=IssueType.PHASE,
+            parent_id=epic.id,
+            size=PhaseSize.XLARGE,
+            status=Status.CLOSED if index < 3 else Status.OPEN,
+            resolution=Resolution.DONE if index < 3 else None,
+        )
+        for index in range(1, 5)
+    )
+    support = tuple(
+        Issue(
+            id=f"{epic.id}.support{index}",
+            title=f"Supporting phase {index}",
+            issue_type=IssueType.PHASE,
+            parent_id=epic.id,
+            size=PhaseSize.LARGE if index == 2 else PhaseSize.SMALL,
+            status=Status.CLOSED if index < 3 else Status.OPEN,
+            resolution=Resolution.DONE if index < 3 else None,
+        )
+        for index in range(1, 8)
+    )
+    incidental = Issue(
+        id="sase-legend.support2.child",
+        title="Incidental supporting epic",
+        issue_type=IssueType.PLAN,
+        tier=BeadTier.EPIC,
+        parent_id=support[1].id,
+    )
+
+    rendered = Text.from_markup(
+        _render_epic_summary(
+            epic,
+            (*promised, *support),
+            authored_tier="legend",
+            research=("research:202612/program.md",),
+            phase_child_epics=((support[1].id, (incidental,)),),
+        )
+    ).plain
+    lines = rendered.splitlines()
+
+    assert lines[0] == "✵ LEGEND · sase-legend"
+    assert "Research: research:202612/program.md" in lines
+    assert "2/4 epics landed · 2/7 support done" in lines
+    child_index = next(
+        index for index, line in enumerate(lines) if incidental.id in line
+    )
+    assert lines[child_index].startswith("  └ ")
+    assert any(support[1].title in line for line in lines[:child_index])
+    assert "CHILD EPICS · 1" not in lines

@@ -15,7 +15,7 @@ from rich.markup import escape
 from rich.text import Text
 
 from sase.bead.cli_common import get_read_view, status_icon
-from sase.bead.model import BeadTier, Issue, IssueType, PhaseSize, Status
+from sase.bead.model import BeadTier, Issue, IssueType, PhaseSize, Resolution, Status
 from sase.bead_status_presentation import bead_status_presentation
 from sase.bead_time_presentation import bead_created_chip
 from sase.bead.sync import bead_refresh_mode, refresh_current_bead_store
@@ -60,6 +60,9 @@ class _EpicSnapshot:
     epic: Issue
     phases: tuple[Issue, ...]
     child_epics: tuple[Issue, ...]
+    authored_tier: str | None = None
+    research: tuple[str, ...] = ()
+    phase_child_epics: tuple[tuple[str, tuple[Issue, ...]], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -80,11 +83,29 @@ def main() -> int:
     if plan_ref:
         try:
             plan = _load_plan_reference(plan_ref)
-            rendered = _render_plan_summary(
-                epic_id,
-                plan,
-                page_url=_plan_bead_page_url(plan),
-            )
+            if plan.authored_tier == "legend":
+                try:
+                    snapshot = _load_epic_with_refresh(epic_id)
+                except Exception:
+                    snapshot = None
+                if snapshot is not None:
+                    rendered = _render_epic_summary(
+                        snapshot.epic,
+                        snapshot.phases,
+                        snapshot.child_epics,
+                        page_url=_plan_bead_page_url(plan),
+                        authored_tier="legend",
+                        research=plan.research,
+                        phase_child_epics=snapshot.phase_child_epics,
+                    )
+                else:
+                    rendered = _render_plan_summary(epic_id, plan)
+            else:
+                rendered = _render_plan_summary(
+                    epic_id,
+                    plan,
+                    page_url=_plan_bead_page_url(plan),
+                )
         except Exception as exc:
             plan_error = exc
         else:
@@ -114,6 +135,9 @@ def main() -> int:
             snapshot.phases,
             snapshot.child_epics,
             page_url=_resolve_bead_page_url(snapshot.epic.id),
+            authored_tier=snapshot.authored_tier,
+            research=snapshot.research,
+            phase_child_epics=snapshot.phase_child_epics,
         )
     )
     return 0
@@ -210,10 +234,12 @@ def _render_plan_summary(
         bead_page_url=page_url,
         include_counts=True,
     )
-    intro = (
-        _plan_header_line(epic_id),
-        *document.intro_lines[1:],
+    header = (
+        Text(f"✵ LEGEND · {epic_id or _UNKNOWN_EPIC_ID}", style="bold #FF8700")
+        if summary.authored_tier == "legend"
+        else _plan_header_line(epic_id)
     )
+    intro = (header, *document.intro_lines[1:])
     return _fit_plan_document(intro, document.phase_blocks)
 
 
@@ -314,7 +340,56 @@ def _load_epic(epic_id: str) -> _EpicSnapshot:
             for child in children
             if child.issue_type is IssueType.PLAN and child.tier is BeadTier.EPIC
         )
-    return _EpicSnapshot(epic, phases, child_epics)
+        plan = _plan_display_for_issue(epic)
+        phase_child_epics = ()
+        if plan is not None and plan.authored_tier == "legend":
+            phase_child_epics = tuple(
+                (
+                    phase.id,
+                    _ordered_children(
+                        child
+                        for child in project.get_epic_children(phase.id)
+                        if child.issue_type is IssueType.PLAN
+                        and child.tier is BeadTier.EPIC
+                    ),
+                )
+                for phase in phases
+            )
+    return _EpicSnapshot(
+        epic,
+        phases,
+        child_epics,
+        authored_tier=None if plan is None else plan.authored_tier,
+        research=() if plan is None else plan.research,
+        phase_child_epics=phase_child_epics,
+    )
+
+
+def _plan_display_for_issue(epic: Issue) -> PlanDisplay | None:
+    """Load the plan linked from an epic bead when its reference resolves."""
+    reference = epic.design.strip()
+    if not reference:
+        return None
+    try:
+        from sase.sdd.plan_ref_display import describe_design_reference
+        from sase.sdd.plan_refs import (
+            resolve_plan_roots,
+            workspace_context_for_plan_resolution,
+        )
+
+        cwd, workspace_num = workspace_context_for_plan_resolution(Path.cwd())
+        display = describe_design_reference(
+            reference,
+            roots=resolve_plan_roots(cwd, workspace_num),
+            cwd=cwd,
+        )
+        if display.resolved_path is not None:
+            summary = load_plan_display(display.resolved_path, display_path=reference)
+            if summary.validation_ok:
+                return summary
+        return _load_plan_reference(reference)
+    except Exception:
+        return None
 
 
 def _ordered_children(children: Iterable[Issue]) -> tuple[Issue, ...]:
@@ -327,8 +402,12 @@ def _render_epic_summary(
     child_epics: tuple[Issue, ...] = (),
     *,
     page_url: str | None = None,
+    authored_tier: str | None = None,
+    research: tuple[str, ...] = (),
+    phase_child_epics: tuple[tuple[str, tuple[Issue, ...]], ...] = (),
 ) -> str:
-    intro = [_header_line(epic)]
+    is_legend = authored_tier == "legend"
+    intro = [_legend_header_line(epic) if is_legend else _header_line(epic)]
     goal = render_markdown_lines(epic.description, width=_SUMMARY_WIDTH).cap(
         _GOAL_MAX_LINES,
         width=_SUMMARY_WIDTH,
@@ -337,21 +416,38 @@ def _render_epic_summary(
     if goal.lines:
         intro.append(Text())
 
-    closed = sum(phase.status is Status.CLOSED for phase in phases)
-    intro.append(
-        shorten_text(
-            Text(
-                f"PHASES · {closed}/{len(phases)} done at launch",
-                style=_SECTION_STYLE,
-            ),
-            width=_SUMMARY_WIDTH,
-        )
-    )
+    if is_legend and research:
+        row = Text("Research: ", style="bold dim")
+        row.append(", ".join(research), style="#87AFFF")
+        intro.append(shorten_text(row, width=_SUMMARY_WIDTH))
+        intro.append(Text())
 
-    blocks = [
-        _DocumentBlock(_phase_lines(index, phase), omission_kind="phase")
-        for index, phase in enumerate(phases, start=1)
-    ]
+    if is_legend:
+        intro.append(_legend_progress_line(phases))
+        intro.append(Text())
+
+    closed = sum(phase.status is Status.CLOSED for phase in phases)
+    if not is_legend:
+        intro.append(
+            shorten_text(
+                Text(
+                    f"PHASES · {closed}/{len(phases)} done at launch",
+                    style=_SECTION_STYLE,
+                ),
+                width=_SUMMARY_WIDTH,
+            )
+        )
+
+    nested_by_phase = dict(phase_child_epics)
+    blocks: list[_DocumentBlock] = []
+    for index, phase in enumerate(phases, start=1):
+        phase_lines = list(_phase_lines(index, phase))
+        if is_legend and phase.size is not PhaseSize.XLARGE:
+            for child in nested_by_phase.get(phase.id, ()):
+                child_line = Text("  └ ", style=_MUTED_STYLE)
+                child_line.append_text(_child_epic_line(child))
+                phase_lines.append(shorten_text(child_line, width=_SUMMARY_WIDTH))
+        blocks.append(_DocumentBlock(tuple(phase_lines), omission_kind="phase"))
     for index, child in enumerate(child_epics):
         child_lines: list[Text] = []
         if index == 0:
@@ -439,6 +535,34 @@ def _header_line(epic: Issue) -> Text:
     line = shorten_text(title, width=max(_SUMMARY_WIDTH - visible_width(suffix), 1))
     line.append_text(suffix)
     return line
+
+
+def _legend_header_line(epic: Issue) -> Text:
+    """Render the mythic-orange legend clan heading."""
+    title = Text(f"✵ LEGEND · {epic.id}", style="bold #FF8700")
+    created = bead_created_chip(epic.created_at)
+    if not created.plain:
+        return shorten_text(title, width=_SUMMARY_WIDTH)
+    suffix = Text(" · ", style=_MUTED_STYLE)
+    suffix.append_text(created)
+    line = shorten_text(title, width=max(_SUMMARY_WIDTH - visible_width(suffix), 1))
+    line.append_text(suffix)
+    return line
+
+
+def _legend_progress_line(phases: tuple[Issue, ...]) -> Text:
+    promised = tuple(phase for phase in phases if phase.size is PhaseSize.XLARGE)
+    support = tuple(phase for phase in phases if phase.size is not PhaseSize.XLARGE)
+    epics_landed = sum(phase.resolution is Resolution.DONE for phase in promised)
+    support_done = sum(phase.resolution is Resolution.DONE for phase in support)
+    return shorten_text(
+        Text(
+            f"{epics_landed}/{len(promised)} epics landed · "
+            f"{support_done}/{len(support)} support done",
+            style=_SECTION_STYLE,
+        ),
+        width=_SUMMARY_WIDTH,
+    )
 
 
 def _phase_lines(index: int, phase: Issue) -> tuple[Text, ...]:

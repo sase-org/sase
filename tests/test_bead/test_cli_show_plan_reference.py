@@ -11,6 +11,7 @@ import pytest
 from sase.bead import cli as bead_cli
 from sase.bead.model import BeadTier, Issue, IssueType
 from sase.bead.project import BeadProject
+from tests.plan_validation_helpers import VALID_LEGEND_PLAN
 
 
 @pytest.fixture
@@ -162,6 +163,27 @@ def test_show_renders_the_parent_epic_reference_for_a_phase(
 
     assert "EPIC PLAN" in out
     assert f"  plans:202607/durable.md\n  → {plan}\n" in out
+
+
+@pytest.mark.usefixtures("store")
+def test_show_surfaces_legend_research_on_epic_and_phase_beads(
+    plans_root: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    plan = plans_root / "202607/legend.md"
+    plan.write_text(VALID_LEGEND_PLAN, encoding="utf-8")
+    epic = _epic("plans:202607/legend.md")
+    with BeadProject(Path.cwd()) as project:
+        phase = project.create("Commissioned epic", IssueType.PHASE, parent_id=epic.id)
+
+    epic_out = _show(epic, capsys)
+    phase_out = _show(phase, capsys)
+
+    assert "Tier: epic (legend plan)" in epic_out
+    assert "RESEARCH\n  research:202612/program_research.md" in epic_out
+    assert "EPIC PLAN" in phase_out
+    assert "RESEARCH\n  research:202612/program_research.md" in phase_out
+    assert phase_out.index("EPIC PLAN") < phase_out.index("RESEARCH")
 
 
 def _rust_plan_section(issue: Issue, plans_root: Path) -> str:

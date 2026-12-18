@@ -86,6 +86,17 @@ def _validated_capacity_or_none(capacity: int | None) -> int | None:
     return validate_queue_capacity(capacity)
 
 
+def _created_status_for_plan(plan_file: str | Path) -> str:
+    """Return the completion status matching the authored plan-file tier."""
+    from sase.sdd.plan_tiers import read_plan_tier
+
+    return (
+        "LEGEND CREATED"
+        if read_plan_tier(Path(plan_file)) == "legend"
+        else "EPIC CREATED"
+    )
+
+
 def _write_epic_launch_argv(
     artifacts_dir: str | Path | None,
     argv: list[str],
@@ -226,7 +237,7 @@ def start_epic_launch_monitor(
                             label=label,
                             next_action=None,
                             start_status="EPIC APPROVED",
-                            stop_status="EPIC CREATED",
+                            stop_status=_created_status_for_plan(plan_file),
                             inherit_lane_workspace_claim=False,
                             transfer_claim_from_pid=lease.claim_pid,
                             queue_weight_override=0.0,

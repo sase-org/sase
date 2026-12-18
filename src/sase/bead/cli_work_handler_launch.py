@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sase.bead._cli_work_handler_shared import (
@@ -140,6 +141,7 @@ def launch_epic_bead_work(
 
     timer.add_fields(resolved_epic_id=epic_id)
     issue = proj.show(epic_id)
+    legend_plan = _is_legend_plan(issue, bead_context)
     if recovery_guard is not None:
         with timer.stage("recovery_guard"):
             from sase.bead.recovery_submit import (
@@ -247,6 +249,7 @@ def launch_epic_bead_work(
                 extra_waits=extra_waits,
                 capacity=rendered_capacity,
                 segment_capacity=rendered_segment_capacity,
+                legend_plan=legend_plan,
             ),
             inherited_agent_tab(),
         )
@@ -466,6 +469,29 @@ def launch_epic_bead_work(
         defer_push=defer_push,
         before_agent_launch=before_agent_launch,
     )
+
+
+def _is_legend_plan(issue: Any, bead_context: Any) -> bool:
+    """Read the linked plan tier for prompt guidance, degrading on old links."""
+    if not getattr(issue, "design", ""):
+        return False
+    workspace = getattr(bead_context, "primary_workspace", None) or Path.cwd()
+    try:
+        from sase.bead.cli_detail_context import plan_reference_roots
+        from sase.sdd.plan_ref_display import describe_design_reference
+        from sase.sdd.plan_tiers import cached_plan_tier
+
+        display = describe_design_reference(
+            issue.design,
+            roots=plan_reference_roots(workspace),
+            cwd=workspace,
+        )
+        return (
+            display.resolved_path is not None
+            and cached_plan_tier(display.resolved_path) == "legend"
+        )
+    except (OSError, RuntimeError, ValueError):
+        return False
 
 
 __all__ = [

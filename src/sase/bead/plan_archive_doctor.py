@@ -20,6 +20,7 @@ from sase.sdd.plan_refs import (
     parse_plan_reference,
 )
 from sase.sdd.plan_tiers import normalize_plan_tier, read_plan_tier_from_content
+from sase.sdd.plan_archive import PlanTier
 from sase.sdd.referenced_by_index import REFERENCED_BY_LINKS_DIR
 
 if TYPE_CHECKING:
@@ -46,7 +47,7 @@ class _PlanArchiveFinding:
     sidecar_path: Path
     source_path: Path | None = None
     bead_id: str | None = None
-    plan_tier: Literal["tale", "epic"] | None = None
+    plan_tier: PlanTier | None = None
     source_machine: str | None = None
     detail: str = ""
 
@@ -398,7 +399,7 @@ def _archive_finding(
         destination_name=filename,
         preserve_existing=True,
         primary_root=primary_root,
-        expect_prompt_snapshot=(tier == "epic"),
+        expect_prompt_snapshot=(tier in {"epic", "legend"}),
     )
     return archived.path if archived.written else None
 
@@ -437,14 +438,14 @@ def _ensure_source_bead_id(source_path: Path, bead_id: str | None) -> Path:
 def _tier_for_archive(
     source_path: Path,
     finding: _PlanArchiveFinding,
-) -> Literal["tale", "epic"]:
+) -> PlanTier:
     return _tier_for_source(source_path, finding.plan_tier)
 
 
 def _tier_for_source(
     source_path: Path,
-    fallback_tier: Literal["tale", "epic"] | None,
-) -> Literal["tale", "epic"]:
+    fallback_tier: PlanTier | None,
+) -> PlanTier:
     try:
         content = source_path.read_text(encoding="utf-8")
     except OSError:
@@ -452,8 +453,8 @@ def _tier_for_source(
     tier = read_plan_tier_from_content(content)
     if tier == "tale":
         return "tale"
-    if tier == "epic":
-        return "epic"
+    if tier in {"epic", "legend"}:
+        return tier
     return fallback_tier or "tale"
 
 
@@ -461,7 +462,7 @@ def _archive_validation_detail(
     source_path: Path,
     *,
     relpath: str,
-    fallback_tier: Literal["tale", "epic"] | None,
+    fallback_tier: PlanTier | None,
 ) -> str:
     month, _filename = relpath.split("/", 1)
     tier = _tier_for_source(source_path, fallback_tier)
@@ -480,7 +481,7 @@ def _archive_validation_detail(
     if tier == "tale" and authored_tier != "tale" and "size" not in frontmatter:
         normalized_fields["size"] = "medium"
     content = set_frontmatter_fields(content, normalized_fields)
-    if tier == "tale" and authored_tier == "epic":
+    if tier == "tale" and authored_tier in {"epic", "legend"}:
         content = remove_frontmatter_fields(content, ("model",))
     errors = tuple(
         issue
@@ -500,7 +501,7 @@ def _archive_validation_detail(
     return f"committed plan validation failed: {details}"
 
 
-def _issue_plan_tier(issue: Issue | None) -> Literal["tale", "epic"] | None:
+def _issue_plan_tier(issue: Issue | None) -> PlanTier | None:
     if issue is None:
         return None
     return "epic" if issue.tier is BeadTier.EPIC else "tale"

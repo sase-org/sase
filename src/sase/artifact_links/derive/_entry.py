@@ -8,6 +8,7 @@ from pathlib import Path
 from sase.artifact_links.derive._agent_cites_plan import derive_agent_cites_plan
 from sase.artifact_links.derive._model import DerivableDocument, DerivedLinkCandidate
 from sase.artifact_links.derive._plan_implements import derive_plan_implements_bead
+from sase.artifact_links.derive._plan_research import derive_plan_research
 from sase.artifact_links.derive._research_lineage import derive_research_swarm_lineage
 
 
@@ -34,6 +35,7 @@ def derive_candidate_links(
         candidates.extend(
             derive_plan_implements_bead(document, known_bead_ids=known_bead_ids)
         )
+        candidates.extend(derive_plan_research(document))
         candidates.extend(
             derive_agent_cites_plan(
                 document,

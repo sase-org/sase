@@ -11,7 +11,11 @@ from unittest.mock import patch
 
 import pytest
 
-from sase.bead.epic_launch import build_epic_launch_argv, start_epic_launch_monitor
+from sase.bead.epic_launch import (
+    _created_status_for_plan,
+    build_epic_launch_argv,
+    start_epic_launch_monitor,
+)
 from sase.dev_update.code_swap_lock import (
     guarded_exec_argv,
     logical_argv_from_guarded_exec,
@@ -19,6 +23,14 @@ from sase.dev_update.code_swap_lock import (
 from sase.macro.directive_edit import PromptWaitDirective
 
 from .epic_launch_test_helpers import fake_lease, start_epic_launch_monitor_request
+from tests.plan_validation_helpers import VALID_LEGEND_PLAN
+
+
+def test_legend_launch_uses_legend_created_stop_status(tmp_path: Path) -> None:
+    plan = tmp_path / "legend.md"
+    plan.write_text(VALID_LEGEND_PLAN, encoding="utf-8")
+
+    assert _created_status_for_plan(plan) == "LEGEND CREATED"
 
 
 def test_start_epic_launch_monitor_starts_literal_monitor_command(

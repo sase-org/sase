@@ -66,6 +66,9 @@ def render_issue_detail(
     """Render the established human-readable bead detail block."""
     issue = detail.issue
     palette = DetailPalette.for_style(style)
+    legend_research = _legend_research_for_detail(
+        detail, plan_roots=plan_roots, design_cwd=design_cwd
+    )
     status = bead_status_presentation(issue.status)
     badge = plus_one_badge(issue.plus_one_count)
     reopened = reopen_badge(len(issue.close_history))
@@ -95,6 +98,7 @@ def render_issue_detail(
     tier = (
         f" {palette.separator('·')} {palette.label('Tier:')} "
         f"{palette.tier(issue.tier.value)}"
+        f"{' (legend plan)' if legend_research is not None and issue.issue_type is IssueType.PLAN else ''}"
         if issue.tier
         else ""
     )
@@ -358,6 +362,13 @@ def render_issue_detail(
                 cwd=design_cwd,
             )
         )
+        if legend_research is not None:
+            lines.extend(["", palette.section("RESEARCH")])
+            lines.extend(
+                f"  {palette.path(reference)}" for reference in legend_research
+            )
+            if not legend_research:
+                lines.append(f"  {palette.placeholder('(none recorded)')}")
 
     decisions_wire = decisions_wire_for_detail(
         detail, plan_roots=plan_roots, design_cwd=design_cwd
@@ -390,3 +401,29 @@ def render_issue_detail(
         )
 
     return "\n".join(lines) + "\n"
+
+
+def _legend_research_for_detail(
+    detail: IssueDetail,
+    *,
+    plan_roots: tuple[Path, ...],
+    design_cwd: Path | None,
+) -> tuple[str, ...] | None:
+    """Return the linked legend plan's research refs, if this bead uses one."""
+    plan = detail.plan
+    if plan is None:
+        return None
+    from sase.sdd.plan_ref_display import describe_design_reference
+    from sase.sdd.plan_display import load_plan_display
+
+    cwd = Path.cwd() if design_cwd is None else design_cwd
+    try:
+        reference = describe_design_reference(plan.path, roots=plan_roots, cwd=cwd)
+        if reference.resolved_path is None:
+            return None
+        summary = load_plan_display(reference.resolved_path)
+    except (OSError, RuntimeError, ValueError):
+        return None
+    if summary.authored_tier != "legend":
+        return None
+    return summary.research

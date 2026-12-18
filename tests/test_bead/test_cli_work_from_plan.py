@@ -15,6 +15,7 @@ from sase.bead.cli_work_from_plan import (
 from sase.bead.model import BeadTier, IssueType, PhaseSize
 from sase.bead.project import BeadProject
 from sase.sdd.frontmatter import parse_frontmatter
+from tests.plan_validation_helpers import VALID_LEGEND_PLAN
 from tests.test_bead.cli_work_from_plan_helpers import (
     EPIC_PLAN,
     MALFORMED_HEADER_EPIC_PLAN,
@@ -104,6 +105,47 @@ def test_plan_file_mode_creates_links_and_launches_in_tree(
             PhaseSize.MEDIUM,
             PhaseSize.LARGE,
         ]
+
+
+def test_plan_file_mode_preserves_legend_tier_through_archive_and_bead_launch(
+    project_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = project_dir / "incoming" / "legend.md"
+    source.parent.mkdir()
+    source.write_text(VALID_LEGEND_PLAN, encoding="utf-8")
+    monkeypatch.setattr(
+        "sase.bead.cli_work_from_plan._commit_plan_file",
+        lambda *_args, **_kwargs: True,
+    )
+    monkeypatch.setattr(
+        "sase.bead.cli_work_from_plan._write_and_commit_plan_file",
+        write_plan_update,
+    )
+    launches: list[str] = []
+    monkeypatch.setattr(
+        "sase.bead.cli_work_handler.launch_epic_bead_work",
+        lambda _project, epic_id, **_kwargs: not launches.append(epic_id),
+    )
+
+    result = work_from_plan_file(
+        str(source),
+        dry_run=False,
+        yes=True,
+        no_push=False,
+        render=False,
+    )
+
+    frontmatter, _body, _had_frontmatter = parse_frontmatter(
+        result.archived_plan_path.read_text(encoding="utf-8")
+    )
+    assert frontmatter["tier"] == "legend"
+    assert frontmatter["bead_id"] == result.epic_id
+    assert result.epic_id is not None
+    assert launches == [result.epic_id]
+    with BeadProject(project_dir) as project:
+        epic = project.show(result.epic_id)
+        assert epic.tier is BeadTier.EPIC
 
 
 def test_plan_file_mode_rejects_malformed_header_block_before_lock_or_archive(

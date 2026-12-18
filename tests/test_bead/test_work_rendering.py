@@ -6,6 +6,7 @@ import sqlite3
 
 import pytest
 
+from sase.bead.model import PhaseSize
 from sase.bead.work import (
     PatchLaunchContext,
     EPIC_CLAN_SUMMARY_SCRIPT,
@@ -38,6 +39,49 @@ def _bead_wait_lines(rendered: str) -> list[str]:
 
 
 class TestRenderEdgeCases:
+    def test_legend_guidance_is_limited_to_xlarge_phase_segments(self) -> None:
+        plan = EpicWorkPlan(
+            epic_id="sase-legend",
+            launch_tag_id="sase-legend",
+            total_phase_count=2,
+            phase_bead_ids=("sase-legend.1", "sase-legend.2"),
+            waves=(
+                (
+                    PhaseAssignment(
+                        bead_id="sase-legend.1",
+                        agent_name="sase-legend.1",
+                        waits_on=(),
+                        blocker_bead_ids=(),
+                        wave=0,
+                        size=PhaseSize.XLARGE,
+                    ),
+                    PhaseAssignment(
+                        bead_id="sase-legend.2",
+                        agent_name="sase-legend.2",
+                        waits_on=(),
+                        blocker_bead_ids=(),
+                        wave=0,
+                        size=PhaseSize.SMALL,
+                    ),
+                ),
+            ),
+            land_agent_name="sase-legend.land",
+            land_waits_on=("sase-legend.1", "sase-legend.2"),
+        )
+
+        rendered = render_multi_prompt(
+            plan,
+            work_phase_macro=Workflow(name="bd/work_phase_bead"),
+            land_epic_macro=Workflow(name="bd/land_epic"),
+            legend_plan=True,
+        )
+        epic_phase, support_phase, _land = rendered.split("\n---\n")
+
+        assert "Legend phase: own one commissioned child epic" in epic_phase
+        assert "RESEARCH in `sase bead read`" in epic_phase
+        assert "Use a tale if earlier phases covered most of this scope." in epic_phase
+        assert "Legend phase:" not in support_phase
+
     def test_vcs_context_prefixes_every_regular_epic_segment(
         self, conn: sqlite3.Connection
     ) -> None:

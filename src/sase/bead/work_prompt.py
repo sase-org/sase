@@ -121,6 +121,7 @@ def render_multi_prompt(
     extra_waits: PromptWaitDirective | None = None,
     capacity: int | None = None,
     segment_capacity: Mapping[str, int] | None = None,
+    legend_plan: bool = False,
 ) -> str:
     """Render *plan* as a ``---``-separated multi-prompt string.
 
@@ -198,6 +199,12 @@ def render_multi_prompt(
             )
             lines.append(format_model_directive(model_value))
             lines.append(phase_directive)
+            if legend_plan and _phase_size(assignment.size) is PhaseSize.XLARGE:
+                lines.append(
+                    "Legend phase: own one commissioned child epic; see RESEARCH in "
+                    "`sase bead read`. Use a tale if earlier phases covered most "
+                    "of this scope."
+                )
             lines.extend(
                 _queue_capacity_lines(
                     _capacity_for_agent(

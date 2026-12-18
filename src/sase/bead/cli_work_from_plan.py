@@ -97,18 +97,24 @@ def work_from_plan_file(
             )
 
     from sase.sdd.plan_archive import plan_archive_destination
+    from sase.sdd.plan_tiers import read_plan_tier
     from sase.sdd.plan_validate import validate_plan_file
 
     source_path = Path(target).expanduser().resolve(strict=False)
     timer.fields["plan_path"] = str(source_path)
     destination_name = _neutral_gate_destination_name(source_path)
+    authored_tier = read_plan_tier(source_path)
+    if authored_tier not in {"epic", "legend"}:
+        raise PlanFileWorkError(
+            f"plan-file bead work requires tier: epic or legend: {source_path}"
+        )
     with timer.stage("plan_validation"):
-        validation = validate_plan_file(source_path, "epic", mode="launch")
+        validation = validate_plan_file(source_path, authored_tier, mode="launch")
     if not validation.ok or validation.plan is None:
         if render:
-            _render_validation_failure(source_path, validation)
+            _render_validation_failure(source_path, validation, tier=authored_tier)
         raise PlanFileWorkError(
-            f"epic plan validation failed: {source_path}",
+            f"{authored_tier} plan validation failed: {source_path}",
             validation=validation,
         )
     from sase.bead.cli_work_from_plan_project import (
@@ -125,7 +131,9 @@ def work_from_plan_file(
         parent=parent,
         capacity=capacity,
     )
-    _stamp_bead_work_decisions(source_path, validation, dry_run=dry_run)
+    _stamp_bead_work_decisions(
+        source_path, validation, tier=authored_tier, dry_run=dry_run
+    )
 
     with ExitStack() as stack:
         plan = validation.plan
@@ -133,10 +141,11 @@ def work_from_plan_file(
         waves = _preview_waves(plan)
         dependency_count = sum(len(phase.depends_on) for phase in plan.phases)
         if render:
-            Console().print(f"[bold]Epic plan[/bold]  {source_path}")
+            plan_label = "Legend plan" if authored_tier == "legend" else "Epic plan"
+            Console().print(f"[bold]{plan_label}[/bold]  {source_path}")
             Console().print(
                 "[green]✓[/green] Validated       "
-                f"tier: epic · {len(plan.phases)} phases · "
+                f"tier: {authored_tier} · {len(plan.phases)} phases · "
                 f"{dependency_count} dependency edges"
             )
 
@@ -229,6 +238,7 @@ def work_from_plan_file(
                 _require_matching_plan_identity(
                     source_path,
                     source_title=plan.title,
+                    source_tier=authored_tier,
                     archived_path=archive_destination,
                     no_push=no_push,
                     capacity=capacity,
@@ -317,6 +327,7 @@ def work_from_plan_file(
                 workspace_dir=workspace_dir,
                 source_path=source_path,
                 destination_name=destination_name,
+                tier=authored_tier,
                 plan=plan,
                 phase_ids=phase_ids,
                 waves=waves,
@@ -353,7 +364,7 @@ def _has_acceptance_stamp(frontmatter: dict[str, object], had: bool) -> bool:
 
 
 def _stamp_bead_work_decisions(
-    source_path: Path, validation: object, *, dry_run: bool
+    source_path: Path, validation: object, *, tier: str, dry_run: bool
 ) -> None:
     """Stamp effective defaults for a gateless epic approval, once.
 
@@ -379,7 +390,9 @@ def _stamp_bead_work_decisions(
     if plan is None or not getattr(plan, "decisions", ()):
         return
     if _has_acceptance_stamp(frontmatter, had):
-        _reuse_stamped_bead_work_answers(source_path, frontmatter, validation)
+        _reuse_stamped_bead_work_answers(
+            source_path, frontmatter, validation, tier=tier
+        )
         return
     from sase.main.plan_decide import caller_for_decide
 
@@ -422,7 +435,11 @@ def _stamp_bead_work_decisions(
 
 
 def _reuse_stamped_bead_work_answers(
-    source_path: Path, frontmatter: dict[str, object], validation: object
+    source_path: Path,
+    frontmatter: dict[str, object],
+    validation: object,
+    *,
+    tier: str,
 ) -> None:
     """Reuse an already-stamped plan's accepted answers without resolution.
 
@@ -473,7 +490,7 @@ def _reuse_stamped_bead_work_answers(
     try:
         from sase.sdd.plan_validate import validate_plan_file
 
-        archived = validate_plan_file(source_path, "epic", mode="archived")
+        archived = validate_plan_file(source_path, tier, mode="archived")
     except Exception as exc:
         raise PlanFileWorkError(
             f"stamped plan failed archived validation: {exc}"
@@ -488,7 +505,7 @@ def _reuse_stamped_bead_work_answers(
             f"stamped plan answers failed validation: {exc}"
         ) from exc
     try:
-        stamped = load_stamped_decisions(source_path, "epic")
+        stamped = load_stamped_decisions(source_path, tier)
     except Exception as exc:
         raise PlanFileWorkError(
             f"stamped plan answers failed validation: {exc}"
@@ -532,6 +549,7 @@ def _work_from_plan_file_locked(
     workspace_dir: Path,
     source_path: Path,
     destination_name: str | None,
+    tier: str,
     plan: Any,
     phase_ids: tuple[str, ...],
     waves: tuple[tuple[str, ...], ...],
@@ -556,6 +574,7 @@ def _work_from_plan_file_locked(
         workspace_dir=workspace_dir,
         source_path=source_path,
         destination_name=destination_name,
+        tier=tier,
         plan=plan,
         phase_ids=phase_ids,
         waves=waves,

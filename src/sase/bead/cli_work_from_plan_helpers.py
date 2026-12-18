@@ -52,6 +52,7 @@ def require_matching_plan_identity(
     source_path: Path,
     *,
     source_title: str,
+    source_tier: str = "epic",
     archived_path: Path,
     no_push: bool,
     capacity: int | None = None,
@@ -74,13 +75,13 @@ def require_matching_plan_identity(
     )
     raw_title = frontmatter.get("title") if error is None else None
     archived_title = raw_title.strip() if isinstance(raw_title, str) else None
-    if archived_tier == "epic" and archived_title == source_title.strip():
+    if archived_tier == source_tier and archived_title == source_title.strip():
         return
 
     raise error_with_resume(
         (
             f"epic plan archive collision: source {source_path} "
-            f"(tier epic, title {source_title!r}) maps to existing {archived_path} "
+            f"(tier {source_tier}, title {source_title!r}) maps to existing {archived_path} "
             f"(tier {archived_tier or 'unknown'}, title {archived_title!r}); "
             "the existing archive belongs to a different plan"
         ),

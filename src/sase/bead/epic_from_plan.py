@@ -95,11 +95,17 @@ def create_and_launch_epic_from_plan(
     explicit resume.
     """
     from sase.sdd.frontmatter import parse_frontmatter, set_frontmatter_fields
+    from sase.sdd.plan_tiers import read_plan_tier
     from sase.sdd.plan_validate import validate_plan_file
 
     plan_path = plan_path.expanduser().resolve()
     original_content = plan_path.read_text(encoding="utf-8")
-    validation = validate_plan_file(plan_path, "epic", mode="launch")
+    authored_tier = read_plan_tier(plan_path)
+    if authored_tier not in {"epic", "legend"}:
+        raise EpicFromPlanError(
+            f"approved plan requires tier: epic or legend: {plan_path}"
+        )
+    validation = validate_plan_file(plan_path, authored_tier, mode="launch")
     if not validation.ok or validation.plan is None:
         details = "; ".join(
             f"[{diagnostic.code}] {diagnostic.message}"

@@ -19,6 +19,7 @@ from sase.sdd.plan_header_block import (
 )
 from sase.sdd.plan_header_writes import upsert_parent_plan_section
 from sase.sdd.store import SddStore
+from tests.plan_validation_helpers import VALID_LEGEND_PLAN
 
 _MONTH = "202607"
 _PROMPT_URL = (
@@ -421,3 +422,19 @@ def test_archive_preserves_both_no_op_contracts(tmp_path: Path) -> None:
     assert preserved_result.path == existing
     assert not preserved_result.written
     assert existing.read_text(encoding="utf-8") == "existing sentinel\n"
+
+
+def test_archive_preserves_authored_legend_tier(tmp_path: Path) -> None:
+    store = _sidecar_store(tmp_path)
+    source = _write_source(tmp_path, VALID_LEGEND_PLAN, name="legend.md")
+
+    result = archive_plan_file(
+        source,
+        store,
+        tier="legend",
+        yyyymm=_MONTH,
+        primary_root=tmp_path,
+    )
+
+    assert result.written
+    assert "tier: legend" in result.path.read_text(encoding="utf-8")

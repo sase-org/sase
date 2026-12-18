@@ -17,15 +17,17 @@ if TYPE_CHECKING:
 def render_validation_failure(
     plan_path: Path,
     validation: PlanValidationResult,
+    *,
+    tier: str = "epic",
 ) -> None:
     from sase.main.plan_validate_render import render_validation_human
     from sase.sdd.plan_validate import plan_frontmatter_schema
 
     render_validation_human(
         validation,
-        tier="epic",
+        tier=tier,
         path=str(plan_path),
-        schema=plan_frontmatter_schema("epic"),
+        schema=plan_frontmatter_schema(tier),
         console=Console(stderr=True),
     )
 

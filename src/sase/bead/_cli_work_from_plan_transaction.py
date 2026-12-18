@@ -45,6 +45,7 @@ def work_from_plan_file_locked(
     workspace_dir: Path,
     source_path: Path,
     destination_name: str | None,
+    tier: str,
     plan: Any,
     phase_ids: tuple[str, ...],
     waves: tuple[tuple[str, ...], ...],
@@ -84,7 +85,7 @@ def work_from_plan_file_locked(
             archive_result = archive_plan_file(
                 source_path,
                 store,
-                tier="epic",
+                tier=tier,
                 destination_name=destination_name,
                 preserve_existing=True,
                 primary_root=workspace_dir,
@@ -104,6 +105,7 @@ def work_from_plan_file_locked(
         plan_helpers.require_matching_plan_identity(
             source_path,
             source_title=plan.title,
+            source_tier=tier,
             archived_path=archived_path,
             no_push=no_push,
             capacity=capacity,
