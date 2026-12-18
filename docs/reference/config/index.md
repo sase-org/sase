@@ -17,7 +17,7 @@ Exact configuration keys generated from the schema and bundled defaults.
 | [Memory and instructions](memory.md)                | Project memory, generated instruction templates, and their compatibility aliases.        | 10           |
 | [TUI](tui.md)                                       | Settings for SASE's terminal interface and its configurable panes.                       | 362          |
 | [Scheduler](scheduler.md)                           | AXE scheduler routines, jobs, and execution limits.                                      | 631          |
-| [LLM provider](llm-provider.md)                     | Provider selection, model defaults, and model execution policy.                          | 103          |
+| [LLM provider](llm-provider.md)                     | Provider selection, model defaults, and model execution policy.                          | 104          |
 | [Agents and runners](agents.md)                     | Agent launch, completion, capacity, restart, and process-scope settings.                 | 76           |
 | [Repositories and version control](repositories.md) | Repository relationships, VCS providers, dispatch, commits, and workspace configuration. | 242          |
 | [Prompts and tools](prompts.md)                     | Macros, named tools, plugins, hooks, and mentor selection.                               | 110          |

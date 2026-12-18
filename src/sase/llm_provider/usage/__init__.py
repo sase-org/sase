@@ -7,6 +7,7 @@ from sase.llm_provider.usage.config import (
     get_usage_indicator_settings,
     get_usage_metrics_settings,
 )
+from sase.llm_provider.usage.config import DEFAULT_USAGE_HISTORY_DAYS
 from sase.llm_provider.usage.probe import (
     default_probe_context,
     record_passive_usage_observation,
@@ -57,7 +58,10 @@ from sase.llm_provider.usage.store import (
     provider_usage_project_indicator,
     provider_usage_remaining_percent,
     provider_usage_state_path,
+    provider_usage_stats_wire_schema_version,
     provider_usage_validate_indicator_config,
+    prune_provider_usage_history,
+    query_provider_usage_stats,
     record_provider_usage_observation,
     record_provider_usage_refresh_attempt,
     release_provider_usage_refresh,
@@ -69,6 +73,7 @@ from sase.llm_provider.usage.types import UsageProbeContext, UsageProbeResult
 __all__ = [
     "DEFAULT_USAGE_CADENCE_SECONDS",
     "DEFAULT_USAGE_CRITICAL_PERCENT",
+    "DEFAULT_USAGE_HISTORY_DAYS",
     "DEFAULT_USAGE_WARN_PERCENT",
     "JsonLineSession",
     "JsonLineTransportError",
@@ -120,7 +125,10 @@ __all__ = [
     "provider_usage_project_indicator",
     "provider_usage_remaining_percent",
     "provider_usage_state_path",
+    "provider_usage_stats_wire_schema_version",
     "provider_usage_validate_indicator_config",
+    "prune_provider_usage_history",
+    "query_provider_usage_stats",
     "record_passive_usage_observation",
     "record_provider_usage_observation",
     "record_provider_usage_refresh_attempt",

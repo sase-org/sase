@@ -629,6 +629,9 @@ _lint-patch-stitch-terminology: _setup
 # TaleFollowupModelRoute and validated_tale_followup_model_route in
 # ApproveOptionsModal and PlanApprovalModal. Drop each row once that phase
 # lands its production consumer.
+# sase-203.3 (usage-config-loader) exports the usage stats envelope consumed
+# by sase-203.4 (usage-renderers-and-cli). Drop the row once that phase lands
+# its production consumer.
 _lint-symvision *args: _setup
     @{{ venv_bin }}/python tools/check_epic_symbol_freshness
     SASE_SYMVISION_BEAD_STATUS_ONLY=1 BD_COMMAND=tools/sase_bead {{ venv_bin }}/symvision src/sase \
@@ -640,6 +643,7 @@ _lint-symvision *args: _setup
         --epic-symbol "sase-1yx.8.1(lookup_research_report)" \
         --epic-symbol "sase-204.3(TaleFollowupModelRoute)" \
         --epic-symbol "sase-204.3(validated_tale_followup_model_route)" \
+        --epic-symbol "sase-203.4(usage_stats_envelope)" \
         {{ args }}
 
 # Check Python file line counts (private, extracted for per-stage wrapping)

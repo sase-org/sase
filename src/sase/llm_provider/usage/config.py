@@ -23,6 +23,7 @@ DEFAULT_ACTIVE_REFRESH_SECONDS = 120.0
 MIN_ACTIVE_REFRESH_SECONDS = 60.0
 DEFAULT_WARN_PERCENT = 75.0
 DEFAULT_CRITICAL_PERCENT = 90.0
+DEFAULT_USAGE_HISTORY_DAYS = 90
 
 _indicator_settings_cache: tuple[tuple[Any, ...], UsageIndicatorSettings] | None = None
 _indicator_diagnostics_token: tuple[Any, ...] | None = None
@@ -37,6 +38,7 @@ class UsageMetricsSettings:
     active_refresh_seconds: float = DEFAULT_ACTIVE_REFRESH_SECONDS
     warn_percent: float = DEFAULT_WARN_PERCENT
     critical_percent: float = DEFAULT_CRITICAL_PERCENT
+    history_days: int = DEFAULT_USAGE_HISTORY_DAYS
     providers: Mapping[str, bool] = field(default_factory=dict)
 
     def provider_enabled(self, provider: str) -> bool:
@@ -74,6 +76,7 @@ def get_usage_metrics_settings() -> UsageMetricsSettings:
     critical_percent = _as_number(
         section.get("critical_percent"), defaults.critical_percent
     )
+    history_days = _as_history_days(section.get("history_days"), defaults.history_days)
     try:
         _validate_metrics(refresh_seconds, warn_percent, critical_percent)
     except (TypeError, ValueError, AttributeError) as exc:
@@ -90,6 +93,7 @@ def get_usage_metrics_settings() -> UsageMetricsSettings:
         active_refresh_seconds=active_refresh_seconds,
         warn_percent=warn_percent,
         critical_percent=critical_percent,
+        history_days=history_days,
         providers=_provider_overrides(section.get("providers")),
     )
 
@@ -200,6 +204,22 @@ def _clamp_active_cadence(
     ):
         active = default
     return min(active, float(refresh_seconds))
+
+
+def _as_history_days(value: object, default: int) -> int:
+    """Return non-negative integer history retention, falling back to default."""
+    if isinstance(value, bool):
+        return default
+    if isinstance(value, int):
+        return value if value >= 0 else default
+    if isinstance(value, float):
+        if value != value or value in (float("inf"), float("-inf")):
+            return default
+        number = int(value)
+        if float(number) != value or number < 0:
+            return default
+        return number
+    return default
 
 
 def _as_bool(value: object, default: bool) -> bool:

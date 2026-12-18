@@ -1,4 +1,4 @@
-{"count": 3804, "rev": "4a648299f294", "schema": "sase.footprint.catalog/1"}
+{"count": 3805, "rev": "66381c2b144d", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -2910,6 +2910,7 @@
 {"area": "config.llm_provider", "id": "config:llm_provider.usage_metrics.active_refresh_seconds", "kind": "config", "label": "Active refresh seconds", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.llm_provider", "id": "config:llm_provider.usage_metrics.critical_percent", "kind": "config", "label": "Critical percent", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.llm_provider", "id": "config:llm_provider.usage_metrics.enabled", "kind": "config", "label": "Enabled", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.llm_provider", "id": "config:llm_provider.usage_metrics.history_days", "kind": "config", "label": "History days", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.llm_provider", "id": "config:llm_provider.usage_metrics.indicator.default.below_remaining_percent", "kind": "config", "label": "Below remaining percent", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.llm_provider", "id": "config:llm_provider.usage_metrics.indicator.enabled", "kind": "config", "label": "Enabled", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.llm_provider", "id": "config:llm_provider.usage_metrics.indicator.providers.muse.windows.session", "kind": "config", "label": "Session", "ns": "config", "parent": null, "src": "sase/default_config.yml"}

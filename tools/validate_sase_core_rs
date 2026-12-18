@@ -69,6 +69,11 @@ EXPECTED_LOCAL_COMMAND_TRUST_WIRE_SCHEMA_VERSION = 1
 # sase.core.disk_inventory.DISK_INVENTORY_WIRE_SCHEMA_VERSION.
 EXPECTED_DISK_INVENTORY_WIRE_SCHEMA_VERSION = 2
 
+# Usage statistics wire version. Keep in lockstep with
+# sase_core::provider_usage::history::wire::PROVIDER_USAGE_STATS_WIRE_SCHEMA_VERSION
+# and the sase stats usage loader envelope.
+EXPECTED_PROVIDER_USAGE_STATS_WIRE_SCHEMA_VERSION = 1
+
 REQUIRED_BINDINGS = (
     "release_steward_decide",
     "release_steward_wire_schema_version",
@@ -407,6 +412,9 @@ REQUIRED_BINDINGS = (
     "provider_usage_window_applies",
     "provider_usage_summarize_for_model",
     "provider_usage_normalize_grok_billing",
+    "provider_usage_stats_wire_schema_version",
+    "provider_usage_stats_query",
+    "provider_usage_history_prune",
     "runner_capacity_policy_schema_version",
     "runner_capacity_snapshot",
     "finalizer_wire_schema_version",
@@ -3885,6 +3893,56 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _validate_provider_usage_stats_wire_schema(module: ModuleType) -> bool:
+    try:
+        actual_version = int(module.provider_usage_stats_wire_schema_version())
+    except Exception as exc:
+        _error(f"provider_usage_stats_wire_schema_version() probe failed: {exc}")
+        return False
+    if actual_version != EXPECTED_PROVIDER_USAGE_STATS_WIRE_SCHEMA_VERSION:
+        _error(
+            "provider_usage_stats_wire_schema_version() returned stale schema: "
+            f"got {actual_version}, expected "
+            f"{EXPECTED_PROVIDER_USAGE_STATS_WIRE_SCHEMA_VERSION}"
+        )
+        return False
+    with tempfile.TemporaryDirectory(prefix="sase-core-rs-usage-stats-probe-") as tmp:
+        now = 1_800_000_000.0
+        try:
+            payload = module.provider_usage_stats_query(
+                tmp,
+                {
+                    "schema_version": EXPECTED_PROVIDER_USAGE_STATS_WIRE_SCHEMA_VERSION,
+                    "start_ts": now - 3600.0,
+                    "end_ts": now,
+                    "now": now,
+                },
+            )
+        except Exception as exc:
+            _error(f"provider_usage_stats_query() cold-start probe failed: {exc}")
+            return False
+    if not isinstance(payload, dict):
+        _error("provider_usage_stats_query() cold-start probe returned non-dict")
+        return False
+    if payload.get("schema_version") != EXPECTED_PROVIDER_USAGE_STATS_WIRE_SCHEMA_VERSION:
+        _error(
+            "provider_usage_stats_query() cold-start probe returned stale schema: "
+            f"got {payload.get('schema_version')!r}"
+        )
+        return False
+    coverage = payload.get("coverage")
+    if not isinstance(coverage, dict) or coverage.get("store_exists") is not False:
+        _error(
+            "provider_usage_stats_query() cold-start probe must report "
+            "store_exists=false without creating a history file"
+        )
+        return False
+    if not isinstance(payload.get("providers"), list):
+        _error("provider_usage_stats_query() cold-start probe has no providers list")
+        return False
+    return True
+
+
 def _validate_release_steward_wire_schema(module: ModuleType) -> bool:
     try:
         actual = module.release_steward_wire_schema_version()
@@ -3910,6 +3968,8 @@ def main(argv: list[str] | None = None) -> int:
     if module is None:
         return 1
     if not _validate_bindings(module):
+        return 1
+    if not _validate_provider_usage_stats_wire_schema(module):
         return 1
     if not _validate_release_steward_wire_schema(module):
         return 1

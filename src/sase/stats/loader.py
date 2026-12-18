@@ -51,6 +51,7 @@ class StatisticsViewData:
     )
     perf: PerfView | None = None
     project_stats: ProjectStatsView | None = None
+    usage_stats: Any | None = None
     footprint: dict[str, Any] | None = None
     footprint_lens: str = "map"
     footprint_actor: str = "you"
@@ -99,6 +100,12 @@ def load_statistics_view(
             footprint_lens=footprint_lens,
             footprint_actor=footprint_actor,
             footprint_area=footprint_area,
+        )
+
+    if view == "usage":
+        return _load_usage_statistics_view(
+            selected_range,
+            preset=preset,
         )
 
     from sase.config.core import get_max_running_agents
@@ -199,6 +206,39 @@ def _load_projects_statistics_view(
         project_filter=project_filter,
         project_display_snapshot=report.display_snapshot,
         project_stats=report,
+    )
+
+
+def _load_usage_statistics_view(
+    selected_range: StatsRange,
+    *,
+    preset: str | None = None,
+) -> StatisticsViewData:
+    """Load the Usage view offline, ignoring any project filter.
+
+    Usage is subscription-allowance data, so the project filter stays visible
+    but dimmed (``not applied``) in the TUI and the payload is invariant to
+    it. Overview skips the generic run/activity scans entirely.
+    """
+    from sase.stats.registry import DEFAULT_USAGE_GROUP_BY
+    from sase.stats.usage.loader import load_usage_stats
+    from sase.stats.usage.models import UsageStatsQuery
+
+    report = load_usage_stats(
+        UsageStatsQuery(
+            range=selected_range,
+            preset=preset,
+            group_by=DEFAULT_USAGE_GROUP_BY,
+        ),
+    )
+    return StatisticsViewData(
+        view="usage",  # type: ignore[arg-type]
+        selected_range=selected_range,
+        generated_at=time.time(),
+        views=None,
+        project_filter=None,
+        project_display_snapshot=report.display_snapshot,
+        usage_stats=report,
     )
 
 

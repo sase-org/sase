@@ -10,6 +10,7 @@ import sase
 from sase.stats.project.view import ProjectStatsView
 
 PROJECT_STATS_SCHEMA = "sase.stats.project"
+USAGE_STATS_SCHEMA = "sase.stats.usage"
 STATS_ENVELOPE_SCHEMA_VERSION = 1
 
 
@@ -58,13 +59,56 @@ def project_stats_envelope(view: ProjectStatsView) -> dict[str, Any]:
     )
 
 
+def usage_stats_envelope(view: object) -> dict[str, Any]:
+    """Wrap a Usage report in the shared stats envelope.
+
+    The payload carries no merged multi-window percentage field: per-window
+    percentages stay nested under each provider window and missing bucket
+    values remain ``null``. ``project_filter_applied`` is always ``False``
+    because Usage ignores the project filter by design.
+    """
+    from sase.stats.usage.models import UsageStatsView
+
+    assert isinstance(view, UsageStatsView)
+    query = view.query
+    return _build_stats_envelope(
+        schema=USAGE_STATS_SCHEMA,
+        generated_at=view.generated_at,
+        machine=view.machine,
+        query={
+            "providers": list(query.providers)
+            or [
+                item.get("provider")
+                for item in view.data.get("providers", [])
+                if isinstance(item, dict)
+            ],
+            "windows": list(query.windows),
+            "range": {
+                "preset": query.preset,
+                "start_ts": query.range.start_ts,
+                "end_ts": query.range.end_ts,
+                "label": query.range.display_label,
+            },
+            "timezone": view.timezone,
+            "group_by": view.group_by,
+            "drilldown_provider": view.drilldown_provider,
+            "project_filter_applied": False,
+        },
+        versions=stats_runtime_versions(),
+        data=view.data,
+    )
+
+
 def stats_runtime_versions(
     view: ProjectStatsView | None = None,
 ) -> dict[str, Any]:
     """Host, core, and metric-policy versions stamped on every envelope."""
     metric_policy = 1
     if view is not None:
-        metric_policy = int(view.data.get("metric_policy_version") or 1)
+        try:
+            metric_policy = int(view.data.get("metric_policy_version") or 1)
+        except Exception:
+            metric_policy = 1
     return {
         "sase": str(sase.__version__),
         "sase_core": _sase_core_version(),
@@ -82,6 +126,8 @@ def _sase_core_version() -> str:
 __all__ = [
     "PROJECT_STATS_SCHEMA",
     "STATS_ENVELOPE_SCHEMA_VERSION",
+    "USAGE_STATS_SCHEMA",
     "project_stats_envelope",
     "stats_runtime_versions",
+    "usage_stats_envelope",
 ]

@@ -47,6 +47,7 @@ def query_run_stats(
     macro_top_n: int = 40,
     macro_breakdown_top_n: int = 5,
     macro_focus: str | None = None,
+    provider: str | None = None,
     index_path: Path | str | None = None,
 ) -> dict[str, Any]:
     """Return the composite run-backed statistics payload for one window."""
@@ -61,22 +62,22 @@ def query_run_stats(
         else bucket_seconds_for(start_ts, end_ts)
     )
     binding = require_rust_binding("agent_stats_query_runs")
+    request: dict[str, Any] = {
+        "start_ts": int(start_ts),
+        "end_ts": int(end_ts),
+        "runtime_group_by": _normalize_runtime_group_by(runtime_group_by),
+        "bucket_seconds": int(resolved_bucket_seconds),
+        "top_n": int(top_n),
+        "project": project,
+        "work_top_n": int(work_top_n),
+        "macro_top_n": int(macro_top_n),
+        "macro_breakdown_top_n": int(macro_breakdown_top_n),
+        "macro_focus": macro_focus,
+    }
+    if provider is not None:
+        request["provider"] = provider
     with agent_artifact_index_operation_lock():
-        payload: dict[str, Any] = binding(
-            str(resolved_index),
-            {
-                "start_ts": int(start_ts),
-                "end_ts": int(end_ts),
-                "runtime_group_by": _normalize_runtime_group_by(runtime_group_by),
-                "bucket_seconds": int(resolved_bucket_seconds),
-                "top_n": int(top_n),
-                "project": project,
-                "work_top_n": int(work_top_n),
-                "macro_top_n": int(macro_top_n),
-                "macro_breakdown_top_n": int(macro_breakdown_top_n),
-                "macro_focus": macro_focus,
-            },
-        )
+        payload: dict[str, Any] = binding(str(resolved_index), request)
     return payload
 
 

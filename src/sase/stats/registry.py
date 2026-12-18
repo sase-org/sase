@@ -28,6 +28,7 @@ StatisticsView = Literal[
 ]
 ProjectsGroupBy = Literal["project", "repo", "language", "model", "patch"]
 MacrosGroupBy = Literal["usage", "model", "project", "pairing"]
+UsageGroupBy = Literal["weekly", "session", "all"]
 _STATISTICS_ACCENT = "#FF87D7"
 
 
@@ -467,6 +468,39 @@ MACROS_GROUP_ORDER: tuple[MacrosGroupBy, ...] = (
     "project",
     "pairing",
 )
+DEFAULT_USAGE_GROUP_BY: UsageGroupBy = "weekly"
+USAGE_REPORT_GROUPINGS: tuple[UsageGroupBy, ...] = (
+    "weekly",
+    "session",
+    "all",
+)
+USAGE_GROUP_ORDER: tuple[UsageGroupBy, ...] = USAGE_REPORT_GROUPINGS
+USAGE_REPORT_LEGENDS: tuple[MetricLegend, ...] = (
+    MetricLegend(
+        "Peak used",
+        "peak % used per bin on a 0% floor to 100% cap axis; idle plans stay quiet and cap hits spike red",
+    ),
+    MetricLegend(
+        "Left",
+        "Tightest Now and Low show % left using usage_percent_color, with <1% below one percent and 0% at the cap",
+    ),
+    MetricLegend(
+        "Burn",
+        "burned percentage points plus window equivalents per window; overlapping windows never merge percentages",
+    ),
+    MetricLegend(
+        "Pace",
+        "single active-cycle linear burn rate, classified idle, flat, depleting, exhausted, or insufficient",
+    ),
+    MetricLegend(
+        "Resets",
+        "jitter-tolerant resets with 300s tolerance and early resets on drops of 15 points or more",
+    ),
+    MetricLegend(
+        "Coverage",
+        "cold start renders live Now values with history start and pre-history markers when samples are missing",
+    ),
+)
 
 
 def validated_statistics_view(value: object) -> StatisticsView | None:
@@ -507,6 +541,7 @@ def statistics_view_description_text(
 
 
 __all__ = [
+    "DEFAULT_USAGE_GROUP_BY",
     "FOOTPRINT_ACTOR_ORDER",
     "FOOTPRINT_LENS_ORDER",
     "MACROS_GROUP_ORDER",
@@ -516,6 +551,9 @@ __all__ = [
     "PROJECT_REPORT_GROUPINGS",
     "PROJECT_REPORT_LEGENDS",
     "PROJECT_REPORT_OPTION_MAP",
+    "USAGE_GROUP_ORDER",
+    "USAGE_REPORT_GROUPINGS",
+    "USAGE_REPORT_LEGENDS",
     "STATISTICS_VIEW_BY_ID",
     "STATISTICS_VIEW_SPECS",
     "VIEW_DESCRIPTIONS",
@@ -529,6 +567,7 @@ __all__ = [
     "StatisticsGrouping",
     "StatisticsView",
     "StatisticsViewSpec",
+    "UsageGroupBy",
     "statistics_group_label",
     "statistics_view_description_text",
     "statistics_view_supports_grouping",

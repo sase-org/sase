@@ -484,6 +484,27 @@ def test_passive_observation_validates_when_collection_is_enabled(
     assert validated["windows"][0]["key"] == "week"
 
 
+def test_usage_metrics_history_days_default_and_parsing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mock_provider_config(monkeypatch, {})
+    assert get_usage_metrics_settings().history_days == 90
+
+    mock_provider_config(monkeypatch, {"usage_metrics": {"history_days": 14}})
+    assert get_usage_metrics_settings().history_days == 14
+
+    mock_provider_config(monkeypatch, {"usage_metrics": {"history_days": 0}})
+    assert get_usage_metrics_settings().history_days == 0
+
+
+def test_usage_metrics_history_days_falls_back_on_invalid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for invalid in (-1, "90", 1.5, float("nan"), True):
+        mock_provider_config(monkeypatch, {"usage_metrics": {"history_days": invalid}})
+        assert get_usage_metrics_settings().history_days == 90
+
+
 def test_worker_environ_strips_secret_values(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPENAI_API_KEY", SECRET_CANARY)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-secret")

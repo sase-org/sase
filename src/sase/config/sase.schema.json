@@ -4771,6 +4771,12 @@
               "minimum": 0,
               "maximum": 100
             },
+            "history_days": {
+              "type": "integer",
+              "description": "Raw allowance-sample retention in days before folding into hourly rollups. 0 disables history writes.",
+              "default": 90,
+              "minimum": 0
+            },
             "indicator": {
               "type": "object",
               "description": "Top-bar usage-window display preferences. Display selection is independent from collection and from warn/critical attention thresholds.",
