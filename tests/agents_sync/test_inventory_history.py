@@ -422,10 +422,20 @@ def test_inventory_diagnoses_and_drops_stale_solo_legacy_session_metadata(
         / "machines"
         / "athena"
         / "hoods"
-        / "research"
+        / "research.g"
         / "snapshot.json"
     )
     assert snapshot.containers == ()
+    assert not (
+        repo
+        / "users"
+        / "alice"
+        / "machines"
+        / "athena"
+        / "hoods"
+        / "research"
+        / "snapshot.json"
+    ).exists()
 
 
 def test_inventory_selection_excludes_and_diagnoses_classifier_errors(
@@ -436,12 +446,12 @@ def test_inventory_selection_excludes_and_diagnoses_classifier_errors(
     bad = make_inventory_run("bad.agent", "2", source_label="/artifacts/bad")
     hoods = inventory_models.ProjectHoodInventory(owner, "proj", (good, bad))
 
-    def local_hood(name: str) -> str:
+    def local_hood(name: str, *_args: object) -> str:
         if name == "bad.agent":
             raise RuntimeError("bad local hood")
         return "good"
 
-    monkeypatch.setattr(inventory_models, "agent_local_hood", local_hood)
+    monkeypatch.setattr(inventory_models, "publication_hood", local_hood)
 
     assert hoods.eligible_hoods() == ("good",)
     assert hoods.diagnostics == (
@@ -450,12 +460,12 @@ def test_inventory_selection_excludes_and_diagnoses_classifier_errors(
 
     runs = inventory_models.ProjectHoodInventory(owner, "proj", (good, bad))
 
-    def name_in_hood(name: str, hood: str) -> bool:
+    def name_in_hood(name: str, *_args: object) -> str:
         if name == "bad.agent":
             raise RuntimeError("bad hood membership")
-        return hood == "good"
+        return "good"
 
-    monkeypatch.setattr(inventory_models, "agent_name_in_hood", name_in_hood)
+    monkeypatch.setattr(inventory_models, "publication_hood", name_in_hood)
 
     assert runs.hood_runs("good") == (good,)
     assert runs.diagnostics == (

@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from json import loads
 from pathlib import Path
 
 from sase.agents_sync.git import GitBytesRunner, GitRunner
 from sase.agents_sync.git_sync_ops import agents_git_error
 from sase.agents_sync.io import AgentsSyncFormatError
 from sase.agents_sync.publication_validation import snapshot_path
+from sase.agents_sync.publication_hoods import sharded_hood_root
 from sase.agents_sync.v2_models import V2RunRecord
-from sase.agents_sync.v2_snapshot_io import decode_hood_snapshot
+from sase.agents_sync.v2_snapshot_io import (
+    MAX_SNAPSHOT_READ_BYTES,
+    decode_hood_snapshot_bytes,
+)
 from sase.core.agent_identity_facade import AgentOwnerIdentity
 
 
@@ -85,7 +88,12 @@ def read_merge_base_runs(
     if merge_base is None:
         return {}
     runs: dict[str, ReplayBaseRun] = {}
-    for hood in hoods:
+    selected_hoods = set(hoods)
+    if "research" in selected_hoods:
+        selected_hoods.update(
+            _revision_research_hoods(repo, owner, merge_base, git_runner)
+        )
+    for hood in sorted(selected_hoods):
         snapshot_bytes = _git_blob_bytes(
             repo,
             git_runner,
@@ -95,10 +103,19 @@ def read_merge_base_runs(
         )
         if snapshot_bytes is None:
             continue
+        if len(snapshot_bytes) > MAX_SNAPSHOT_READ_BYTES:
+            raise AgentsSyncFormatError(
+                f"merge-base snapshot {hood!r} exceeds the byte limit "
+                f"({MAX_SNAPSHOT_READ_BYTES} bytes)"
+            )
         try:
-            snapshot = decode_hood_snapshot(loads(snapshot_bytes.decode()))
-        except (UnicodeDecodeError, AgentsSyncFormatError, ValueError):
-            continue
+            snapshot = decode_hood_snapshot_bytes(
+                snapshot_bytes, label=f"merge-base snapshot {hood!r}"
+            )
+        except (UnicodeDecodeError, AgentsSyncFormatError, ValueError) as exc:
+            raise AgentsSyncFormatError(
+                f"could not decode merge-base snapshot {hood!r}: {exc}"
+            ) from exc
         for record in snapshot.runs:
             payloads: dict[str, bytes] = {}
             for kind, reference in record.files:
@@ -113,3 +130,32 @@ def read_merge_base_runs(
                     payloads[kind] = content
             runs[record.global_name] = ReplayBaseRun(record, payloads)
     return runs
+
+
+def _revision_research_hoods(
+    repo: Path,
+    owner: AgentOwnerIdentity,
+    revision: str,
+    git_runner: GitBytesRunner,
+) -> tuple[str, ...]:
+    root = f"users/{owner.username}/machines/{owner.machine_name}/hoods"
+    listing = git_optional_bytes(
+        repo,
+        git_runner,
+        ["ls-tree", "-r", "--name-only", revision, "--", root],
+        "replay_research_layout",
+    )
+    if listing is None:
+        return ()
+    hoods: set[str] = set()
+    for raw_path in listing.decode("utf-8", errors="replace").splitlines():
+        parts = Path(raw_path).parts
+        if (
+            len(parts) == 7
+            and parts[:5]
+            == ("users", owner.username, "machines", owner.machine_name, "hoods")
+            and parts[6] == "snapshot.json"
+            and sharded_hood_root(parts[5]) == "research"
+        ):
+            hoods.add(parts[5])
+    return tuple(sorted(hoods))

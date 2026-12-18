@@ -24,9 +24,9 @@ from sase.agents_sync.publication_outbox import (
     list_agent_publications,
 )
 from sase.agents_sync.repository_inspection import repository_root
+from sase.agents_sync.publication_hoods import publication_hood
 from sase.core.agent_identity_facade import (
     AgentIdentitySnapshot,
-    agent_local_hood,
     normalize_agent_archive_name,
     normalize_owned_agent_name,
 )
@@ -155,8 +155,8 @@ def _enqueue_committed_agent_publication(
     )
     # The request's identity is the committing agent's sase-agent projection:
     # a session member publishes as its session, a solo agent as itself.  The
-    # publication scope is unchanged either way -- it was already whole-hood,
-    # and a member and its sase agent share a hood -- but the recorded identity
+    # publication scope remains the complete routed hood, and a member and its
+    # sase agent share that key -- but the recorded identity
     # flows into the request's logical key and notification subject.
     agent_ref = sase_agent_ref_for_turn(normalized, identity)
     item = AgentPublicationOutboxItem(
@@ -165,7 +165,7 @@ def _enqueue_committed_agent_publication(
         local_agent=agent_ref.local_name,
         global_agent=agent_ref.global_name,
         primary_revision=primary_revision,
-        local_hood=agent_local_hood(agent_ref.local_name, identity),
+        local_hood=publication_hood(agent_ref.local_name, identity),
         scope=fulfillment_scope_for_commit_cwd(commit_cwd),
         commit_cwd=_recorded_path(commit_cwd),
         artifacts_dir=_recorded_path(

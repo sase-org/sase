@@ -33,6 +33,7 @@ from sase.agents_sync.io import AgentsSyncFormatError
 from sase.agents_sync.models import ExportCounts, ProjectTarget
 from sase.agents_sync.prompt_archive.archive_objects import ARCHIVE_OBJECT_ROOT
 from sase.agents_sync.publication_planning import plan_targeted_hoods
+from sase.agents_sync.publication_hoods import publication_hood, sharded_hood_root
 from sase.agents_sync.publication_validation import snapshot_path
 from sase.agents_sync.v2_io import apply_payload_atomic, read_hood_snapshot
 from sase.agents_sync.v2_models import V2HoodSnapshot
@@ -167,7 +168,19 @@ def _replay_export_pass(
 ) -> ExportCounts:
     del git_runner
     live_runs: list[InventoryRun] = []
-    for hood in hoods:
+    live_hoods = set(hoods)
+    if "research" in live_hoods:
+        hood_root = (
+            repo / "users" / owner.username / "machines" / owner.machine_name / "hoods"
+        )
+        if hood_root.is_dir():
+            live_hoods.update(
+                child.name
+                for child in hood_root.iterdir()
+                if sharded_hood_root(child.name) == "research"
+                and (child / "snapshot.json").is_file()
+            )
+    for hood in sorted(live_hoods):
         snapshot_file = repo / snapshot_path(owner, hood)
         if not snapshot_file.is_file():
             continue
@@ -176,7 +189,18 @@ def _replay_export_pass(
     if not merged:
         return ExportCounts()
     inventory = ProjectHoodInventory(owner, target.project_key, merged)
-    selected = hoods or inventory.eligible_hoods()
+    if hoods:
+        selected_hoods = {hood for hood in hoods if hood != "research"}
+        if "research" in hoods:
+            selected_hoods.update(
+                local_hood
+                for run in merged
+                if sharded_hood_root(local_hood := publication_hood(run.local_name))
+                == "research"
+            )
+        selected = tuple(sorted(selected_hoods))
+    else:
+        selected = inventory.eligible_hoods()
     payload, published = plan_targeted_hoods(target, repo, inventory, selected, owner)
     if payload or published.deleted_paths:
         apply_payload_atomic(repo, payload, deletions=published.deleted_paths)
@@ -468,10 +492,12 @@ def _relationships_for(
         if relationship.source_run_id != source_run_id:
             continue
         target = relationship.target
-        name = target.global_name or target.source_run_id or ""
         items.append(
             InventoryRelationship(
-                relationship.kind, name, target.kind, relationship.required
+                relationship.kind,
+                target.global_name or target.source_run_id or "",
+                target.kind,
+                relationship.required,
             )
         )
     return tuple(items)

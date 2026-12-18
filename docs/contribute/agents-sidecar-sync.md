@@ -9,23 +9,39 @@ This page documents the implementation boundaries behind agent sidecar synchroni
 
 ## Scope and reconciliation
 
-Targeted publication refreshes exactly the committing agent's complete top-level hood.
-Full reconciliation publishes every locally owned project hood with at least one
-primary-repository commit association. Commit-less plan members, active siblings,
-failed/waiting runs, dismissed archives, and structural session/clan containers are
-included when they belong to that hood.
+Targeted publication refreshes exactly the committing agent's complete publication hood.
+Most names use their top-level hood; `research.<swarm>...` names use `research.<swarm>`,
+while bare `research` and fallback plan names stay in `research`. Full reconciliation
+publishes hoods with primary-repository commit evidence plus requested linked-scope
+hoods that contain local runs. Commit-less plan members, active siblings, failed/waiting
+runs, dismissed archives, and structural session/clan containers are included when they
+belong to a selected hood. Linked requests do not cause a blanket publish of all
+commit-free swarms.
+
+The first full reconciliation for an owner splits a persisted legacy `research` root
+from its validated snapshots, even when that owner has no eligible local research runs.
+A targeted research publication performs the same split before refreshing its selected
+shard; unrelated targeted hoods leave the root untouched. The migration preserves
+historical run bytes, sessions, clan memberships, and cross-shard relationships, and it
+deletes the old root snapshot and hood page only when no bare or fallback runs remain.
+It changes only the publishing owner's authority files. Upgrade all writers for one
+owner before migration: an older writer can recreate the monolithic root and duplicate
+page ownership. If a destination exists on disk but is omitted from the manifest, repair
+the owner manifest before publishing. The reader accepts up to 16 MiB for legacy
+snapshots; new snapshot writes remain capped at 4 MiB.
 
 After an agent-backed commit or pull-request operation records its first durable result
 marker, the commit workflow resolves the project's agents target. When that target is
-available, SASE records an outbox request for the exact hood at the created commit SHA.
-Commit publication selects background enqueue when that path is available, and falls
-back to an inline drain under the bounded agents lock when it is not. A linked-repo
-commit uses the same host-project outbox with `scope: linked`, so acknowledgment
-requires the published page rather than a primary-revision match. A publication that
-cannot even be queued fails the commit with a `sase stitch create --resume` hint; a
-request that remains queued after the selected path — because of a transient,
-hood-specific, or repository-wide failure — prints a warning naming the recovery command
-and is retried by a later drain or by an explicit `sase agent sync`. See
+available, SASE records an outbox request for the exact publication hood at the created
+commit SHA. Commit publication selects background enqueue when that path is available,
+and falls back to an inline drain under the bounded agents lock when it is not. A
+linked-repo commit uses the same host-project outbox with `scope: linked`; full sync
+includes its requested hood when local runs exist, and acknowledgment requires the
+published page rather than a primary-revision match. A publication that cannot even be
+queued fails the commit with a `sase stitch create --resume` hint; a request that
+remains queued after the selected path — because of a transient, hood-specific, or
+repository-wide failure — prints a warning naming the recovery command and is retried by
+a later drain or by an explicit `sase agent sync`. See
 [runtime provenance and publication](commit-workflow-orchestrator.md#cli-inputs-and-internal-payload).
 
 Published runs that are temporarily missing from local inventory are retained. New

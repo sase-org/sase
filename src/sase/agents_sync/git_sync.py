@@ -40,6 +40,7 @@ from sase.agents_sync.prompt_archive.deferred import (
     restore_deferred_prompt_archives,
 )
 from sase.agents_sync.publication import reconcile_agent_hoods
+from sase.agents_sync.publication_outbox_models import PUBLICATION_SCOPE_LINKED
 from sase.agents_sync.targets import resolve_sync_targets
 from sase.config import require_agent_owner_identity
 from sase.core.agent_identity_facade import (
@@ -576,6 +577,15 @@ def _integrate_export_pass(
             identity=identity,
             inventory=inventory,
             git_runner=git_runner,
+            requested_hoods=(
+                tuple(
+                    item.local_hood
+                    for item in deferred_prompts.requests
+                    if item.scope == PUBLICATION_SCOPE_LINKED
+                )
+                if deferred_prompts is not None
+                else ()
+            ),
         )
     # A queued publication request also owns any prompt archive that was
     # deferred when the primary commit landed. This sync acknowledges the

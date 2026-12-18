@@ -353,12 +353,13 @@ After an agent-backed primary operation and its first durable result marker, the
 workflow first refreshes the committed bead's generated page lineage when the message
 carries `SASE_BEAD=`. It then resolves the immutable primary revision through the VCS
 provider and resolves the project's agents target. When that target is available, SASE
-records a project-scoped outbox request for only that agent's top-level hood before
-attempting publication. The attempt also drains older requests for the project. A
-failure after enqueueing does not invalidate the primary commit; the request remains for
-a later agent commit or full `sase agent sync`. Target-resolution and outbox-persistence
-failures occur before that durability guarantee, so they can instead skip publication or
-require `sase stitch create --resume`.
+records a project-scoped outbox request for only that agent's publication hood before
+attempting publication. Research agents use their `research.<swarm>` shard. The attempt
+also drains older requests for the project. A failure after enqueueing does not
+invalidate the primary commit; the request remains for a later agent commit or full
+`sase agent sync`. Target-resolution and outbox-persistence failures occur before that
+durability guarantee, so they can instead skip publication or require
+`sase stitch create --resume`.
 
 **Footer tag prefix:** All SASE-authored commit footer tags (`TYPE`, `BEAD`, `AGENT`,
 `MODEL`, `PLAN`, `BUG`, and any configured or inherited PR tag keys) are written with a

@@ -25,10 +25,13 @@ from sase.agents_sync.v2_models import (
     V2RunRecord,
 )
 from sase.core.agent_identity_facade import (
+    AgentIdentitySnapshot,
     AgentOwnerIdentity,
     agent_name_ancestors,
     globalize_agent_name,
 )
+
+_LOCAL_IDENTITY = AgentIdentitySnapshot.unconfigured()
 
 if TYPE_CHECKING:
     from sase.agents_sync.publication_protection import PublicationProtectionScope
@@ -217,7 +220,7 @@ def build_hood_snapshot(
             {
                 globalize_agent_name(ancestor, owner)
                 for run in combined
-                for ancestor in agent_name_ancestors(run.local_name)
+                for ancestor in agent_name_ancestors(run.local_name, _LOCAL_IDENTITY)
             }
         )
     )

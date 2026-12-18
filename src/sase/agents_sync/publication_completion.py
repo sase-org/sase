@@ -11,6 +11,8 @@ from sase.agents_sync.publication_outbox_models import (
     AgentPublicationOutboxItem,
 )
 from sase.agents_sync.publication_validation import snapshot_path
+from sase.agents_sync.publication_hoods import sharded_hood_root
+from sase.agents_sync.v2_io import validate_component
 from sase.agents_sync.v2_io import read_hood_snapshot
 from sase.agents_sync.v2_models import SESSION_CONTAINER_KINDS, V2HoodSnapshot
 from sase.core.agent_identity_facade import AgentOwnerIdentity
@@ -67,12 +69,18 @@ def stale_requested_revision_rows(
     stale: list[AgentPublicationOutboxItem] = []
     snapshots: dict[str, V2HoodSnapshot | None] = {}
     observed: dict[str, tuple[list[dict[str, object]], list[dict[str, object]]]] = {}
+    legacy_roots: dict[str, V2HoodSnapshot | None] = {}
     for item in items:
         if item.scope != PUBLICATION_SCOPE_REVISION:
             continue
         if item.local_hood not in snapshots:
             snapshots[item.local_hood] = _load_request_snapshot(
-                target.sidecar_path, owner, item.local_hood
+                target.sidecar_path,
+                owner,
+                item.local_hood,
+                item=item,
+                allow_legacy_root=True,
+                legacy_roots=legacy_roots,
             )
         snapshot = snapshots[item.local_hood]
         if snapshot is None:
@@ -184,7 +192,13 @@ def snapshot_prompt_file_present(
     local source cannot prove there was no prompt obligation.
     """
 
-    snapshot = _load_request_snapshot(target.sidecar_path, owner, item.local_hood)
+    snapshot = _load_request_snapshot(
+        target.sidecar_path,
+        owner,
+        item.local_hood,
+        item=item,
+        allow_legacy_root=True,
+    )
     if snapshot is None:
         return None
     matching = [
@@ -211,16 +225,95 @@ def _load_request_snapshot(
     repo: Path,
     owner: AgentOwnerIdentity,
     local_hood: str,
+    *,
+    item: AgentPublicationOutboxItem | None = None,
+    allow_legacy_root: bool = False,
+    legacy_roots: dict[str, V2HoodSnapshot | None] | None = None,
 ) -> V2HoodSnapshot | None:
-    path = repo / snapshot_path(owner, local_hood)
-    if not path.is_file():
-        return None
     try:
-        return read_hood_snapshot(path)
+        validate_component(local_hood, label="publication hood")
     except PublicationDrainTimedOut:
         raise
     except Exception:
         return None
+    path = _safe_snapshot_path(repo, owner, local_hood)
+    if path is None:
+        return None
+    if path.exists() or path.is_symlink():
+        if not path.is_file():
+            return None
+        try:
+            snapshot = read_hood_snapshot(path)
+        except PublicationDrainTimedOut:
+            raise
+        except Exception:
+            # An invalid existing shard is authoritative evidence of a
+            # publication problem; never hide it with the old root.
+            return None
+        if snapshot.owner != owner or snapshot.local_hood != local_hood:
+            return None
+        return snapshot
+    if not allow_legacy_root or item is None:
+        return None
+    if sharded_hood_root(local_hood) != "research" or local_hood == "research":
+        return None
+    root = "research"
+    legacy_snapshot: V2HoodSnapshot | None
+    if legacy_roots is not None and root in legacy_roots:
+        legacy_snapshot = legacy_roots[root]
+    else:
+        root_path = _safe_snapshot_path(repo, owner, root)
+        if root_path is None or not root_path.is_file():
+            legacy_snapshot = None
+        else:
+            try:
+                legacy_snapshot = read_hood_snapshot(root_path)
+            except PublicationDrainTimedOut:
+                raise
+            except Exception:
+                legacy_snapshot = None
+            if legacy_snapshot is not None and (
+                legacy_snapshot.owner != owner or legacy_snapshot.local_hood != root
+            ):
+                legacy_snapshot = None
+        if legacy_roots is not None:
+            legacy_roots[root] = legacy_snapshot
+    if legacy_snapshot is None or not _snapshot_contains_request(legacy_snapshot, item):
+        return None
+    return legacy_snapshot
+
+
+def _snapshot_contains_request(
+    snapshot: V2HoodSnapshot,
+    item: AgentPublicationOutboxItem,
+) -> bool:
+    if any(
+        run.global_name == item.global_agent or run.local_name == item.local_agent
+        for run in snapshot.runs
+    ):
+        return True
+    return any(
+        container.kind in SESSION_CONTAINER_KINDS
+        and container.global_name == item.global_agent
+        for container in snapshot.containers
+    )
+
+
+def _safe_snapshot_path(
+    repo: Path,
+    owner: AgentOwnerIdentity,
+    hood: str,
+) -> Path | None:
+    """Return a canonical owner snapshot path without symlink components."""
+
+    candidate = repo
+    for part in snapshot_path(owner, hood).split("/"):
+        candidate = candidate / part
+        if candidate.is_symlink():
+            return None
+    if not candidate.resolve(strict=False).is_relative_to(repo.resolve(strict=False)):
+        return None
+    return candidate
 
 
 def _safe_sidecar_file(repo: Path, relative: str) -> Path:

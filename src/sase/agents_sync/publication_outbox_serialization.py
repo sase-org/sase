@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import math
 from pathlib import Path
 
+from sase._interruptions import PublicationDrainTimedOut
 from sase.agents_sync.publication_outbox_models import (
     PUBLICATION_SCOPE_REVISION,
     AgentPublicationOutboxItem,
@@ -160,6 +161,25 @@ def _item_from_json(
         else None,
     )
     validate_publication_item(item, project_key)
+    # Historical rows used the shared research key. Normalize in memory only
+    # when their validated local name resolves to a child of that root.
+    if item.local_hood == "research":
+        from sase.agents_sync.publication_hoods import (
+            publication_hood,
+            sharded_hood_root,
+        )
+
+        try:
+            normalized_hood = publication_hood(item.local_agent)
+        except PublicationDrainTimedOut:
+            raise
+        except Exception:
+            return item
+        if (
+            normalized_hood != "research"
+            and sharded_hood_root(normalized_hood) == "research"
+        ):
+            item = replace(item, local_hood=normalized_hood)
     return item
 
 

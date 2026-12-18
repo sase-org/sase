@@ -26,6 +26,7 @@ from sase.agents_sync.publication_outbox import (
     AgentPublicationOutboxItem,
     enqueue_agent_publication,
 )
+from sase.agents_sync.publication_hoods import publication_hood
 from sase.agents_sync.referenced_by_outbox import (
     ReferencedByOutboxItem,
     enqueue_referenced_by_request,
@@ -34,7 +35,6 @@ from sase.agents_sync.targets import resolve_sync_targets
 from sase.config import require_agent_owner_identity
 from sase.core.agent_identity_facade import (
     AgentIdentitySnapshot,
-    agent_local_hood,
     globalize_owned_agent_name,
     normalize_agent_archive_name,
     normalize_owned_agent_name,
@@ -158,7 +158,7 @@ def _publish_prompt_archive(
             local_agent=agent_ref.local_name,
             global_agent=agent_ref.global_name,
             primary_revision=primary_revision,
-            local_hood=agent_local_hood(agent_ref.local_name, identity),
+            local_hood=publication_hood(agent_ref.local_name, identity),
             scope=publication_scope,
             commit_cwd=str(commit_cwd),
             artifacts_dir=str(artifacts_dir),

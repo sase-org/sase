@@ -115,6 +115,8 @@ def build_relationships(
 ) -> tuple[V2RelationshipRecord, ...]:
     by_local = {run.local_name: run for run in inventory.runs}
     by_timestamp = {run.timestamp: run for run in inventory.runs}
+    by_id = {run.source_run_id: run for run in inventory.runs}
+    by_global = {run.global_name: run for run in inventory.runs}
     inside_ids = {run.source_run_id for run in combined}
     rows: list[V2RelationshipRecord] = []
     one_to_one: set[tuple[str, str]] = set()
@@ -123,12 +125,50 @@ def build_relationships(
             key = (relation.kind, run.source_run_id)
             if relation.kind != "wait" and key in one_to_one:
                 continue
-            target_run = (
-                by_local.get(relation.target)
-                if relation.target_kind == "name"
-                else by_timestamp.get(relation.target)
-            )
-            if target_run is None or target_run.source_run_id == run.source_run_id:
+            if relation.target_kind == "name":
+                target_run = by_local.get(relation.target)
+            elif relation.target_kind == "source_run_id":
+                target_run = by_id.get(relation.target)
+            elif relation.target_kind == "global_name":
+                target_run = by_global.get(relation.target)
+            else:
+                target_run = by_timestamp.get(relation.target)
+            if target_run is None:
+                if relation.target_kind == "name" and previous is not None:
+                    try:
+                        external_name = globalize_agent_name(relation.target, owner)
+                    except (ValueError, RuntimeError):
+                        external_name = None
+                    if external_name is not None:
+                        rows.extend(
+                            replace(previous_relation, required=False)
+                            for previous_relation in previous.relationships
+                            if previous_relation.source_run_id == run.source_run_id
+                            and previous_relation.kind == relation.kind
+                            and previous_relation.target.kind == "global_name"
+                            and previous_relation.target.global_name == external_name
+                        )
+                elif previous is not None and relation.target_kind in {
+                    "source_run_id",
+                    "global_name",
+                }:
+                    rows.extend(
+                        replace(previous_relation, required=False)
+                        for previous_relation in previous.relationships
+                        if previous_relation.source_run_id == run.source_run_id
+                        and previous_relation.kind == relation.kind
+                        and (
+                            relation.target_kind == "source_run_id"
+                            and previous_relation.target.kind == "source_run_id"
+                            and previous_relation.target.source_run_id
+                            == relation.target
+                            or relation.target_kind == "global_name"
+                            and previous_relation.target.kind == "global_name"
+                            and previous_relation.target.global_name == relation.target
+                        )
+                    )
+                continue
+            if target_run.source_run_id == run.source_run_id:
                 continue
             if target_run.source_run_id in inside_ids:
                 target = V2RelationshipTarget(

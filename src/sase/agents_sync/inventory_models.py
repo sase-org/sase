@@ -10,10 +10,12 @@ from sase.agents_sync.models import CommitRecord
 from sase.core.agent_identity_facade import (
     AgentSessionNameKind,
     AgentOwnerIdentity,
-    agent_local_hood,
-    agent_name_in_hood,
+    AgentIdentitySnapshot,
     parse_agent_session_name,
 )
+from sase.agents_sync.publication_hoods import publication_hood
+
+_LOCAL_IDENTITY = AgentIdentitySnapshot.unconfigured()
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +72,12 @@ class ProjectHoodInventory:
         compare=False,
         repr=False,
     )
+    _publication_hood_cache: dict[str, str] = field(
+        default_factory=dict,
+        init=False,
+        compare=False,
+        repr=False,
+    )
 
     def hood_runs(self, hood: str) -> tuple[InventoryRun, ...]:
         selected: list[InventoryRun] = []
@@ -77,7 +85,7 @@ class ProjectHoodInventory:
             if run.source_run_id in self._selection_exclusions:
                 continue
             try:
-                in_hood = agent_name_in_hood(run.local_name, hood)
+                in_hood = self._publication_hood(run.local_name) == hood
             except PublicationDrainTimedOut:
                 raise
             except Exception as exc:  # noqa: BLE001 - defensive history boundary.
@@ -93,7 +101,7 @@ class ProjectHoodInventory:
             if not run.commits or run.source_run_id in self._selection_exclusions:
                 continue
             try:
-                hoods.add(agent_local_hood(run.local_name))
+                hoods.add(self._publication_hood(run.local_name))
             except PublicationDrainTimedOut:
                 raise
             except Exception as exc:  # noqa: BLE001 - defensive history boundary.
@@ -106,7 +114,7 @@ class ProjectHoodInventory:
             ):
                 continue
             try:
-                hoods.add(agent_local_hood(history.local_name))
+                hoods.add(self._publication_hood(history.local_name))
             except PublicationDrainTimedOut:
                 raise
             except Exception:
@@ -124,7 +132,7 @@ class ProjectHoodInventory:
             if not history.is_agent_session or not history.commits:
                 continue
             try:
-                in_hood = agent_name_in_hood(history.local_name, hood)
+                in_hood = self._publication_hood(history.local_name) == hood
             except PublicationDrainTimedOut:
                 raise
             except Exception:
@@ -147,6 +155,13 @@ class ProjectHoodInventory:
             ):
                 return True
         return False
+
+    def _publication_hood(self, local_name: str) -> str:
+        cached = self._publication_hood_cache.get(local_name)
+        if cached is None:
+            cached = publication_hood(local_name, _LOCAL_IDENTITY)
+            self._publication_hood_cache[local_name] = cached
+        return cached
 
     def _record_selection_exclusion(self, run: InventoryRun, exc: Exception) -> None:
         source = run.source_label or run.source_run_id

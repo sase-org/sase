@@ -15,9 +15,10 @@ launched agents or copied into numbered workspaces.
 ## Privacy and configuration
 
 One publication includes every locally owned active, waiting, terminal, failed, and
-dismissed run in the committing agent's complete top-level hood. Active prompts can
-therefore appear before a transcript exists; later syncs can refresh the stable run with
-terminal state, commits, or a readable chat. Portable metadata and session/clan
+dismissed run in the committing agent's publication hood. Research names publish by
+swarm (for example, `research.9o`); other names use their top-level hood. Active prompts
+can therefore appear before a transcript exists; later syncs can refresh the stable run
+with terminal state, commits, or a readable chat. Portable metadata and session/clan
 relationships are included as well. Creating or pushing the sidecar publishes that data
 to everyone who can read the configured remote.
 
@@ -26,8 +27,7 @@ Before running `sase repo init`, set the intrinsic `agents` sidecar's
 opt out entirely. Synchronization never creates a remote and cannot bypass the explicit
 consent requested by repository initialization.
 
-Both the initial privacy-forward scaffold and the manifest-derived root browsing index
-display the same static infographic. `sase repo init` owns
+Scaffolds and root indexes use the same static infographic. `sase repo init` owns
 `assets/agents-directory-map.png`: rerunning it creates or repairs the image without
 replacing a populated sidecar's derived `README.md`. Agent synchronization owns only the
 dynamic publication paths.
@@ -227,7 +227,8 @@ An agent page uses this anatomy:
 - Files: links to the published prompt and chat when each file exists.
 - Commits: the run's commit table, when any commits were attributed to the run.
 - Variables: sanitized output variables, when the run published any.
-- Neighbors: related sase agents in the same owner/machine hood, when any exist.
+- Neighbors: related sase agents in the same publication hood; research neighbors stay
+  within the same swarm.
 
 A session page keeps the `Lineage` diagram and accessible member table first, then uses
 the same optional artifact order: `Commits`, `Variables`, and `Neighbors`. Session

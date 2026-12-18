@@ -23,6 +23,8 @@ from sase.agents_sync.publication_roster import (
     RosterSummaryKey,
     roster_summary_key,
 )
+from sase.agents_sync.publication_timing import DrainTiming
+from sase.agents_sync._publication_legacy_split import split_legacy_research_snapshot
 from sase.agents_sync.rendering import (
     render_browsing_payload,
     render_targeted_browsing_payload,
@@ -175,15 +177,28 @@ def plan_hoods(
     previous_manifest, manifest_diagnostics = _read_local_manifest_strict(
         repo_root, owner, project
     )
-    entries = previous_manifest.by_hood()
+    original_entries = previous_manifest.by_hood()
+    split = split_legacy_research_snapshot(
+        repo_root,
+        owner,
+        project,
+        original_entries,
+        selected_hoods=None,
+    )
+    entries = split.entries
     payload: dict[str, bytes] = {
         "schema.json": v2_json_bytes(v2_schema_document()),
         "agents/.gitkeep": b"",
         "families/.gitkeep": b"",
         "sessions/.gitkeep": b"",
     }
-    current_snapshots: dict[tuple[str, str, str], V2HoodSnapshot] = {}
-    published = refreshed = unchanged = sessions = runs = 0
+    payload.update(split.payload)
+    current_snapshots: dict[tuple[str, str, str], V2HoodSnapshot] = {
+        (owner.username, owner.machine_name, hood): snapshot
+        for hood, snapshot in split.snapshots.items()
+    }
+    affected_hoods = set(split.affected_hoods)
+    deleted_paths = list(split.deleted_paths)
     withheld_runs: list[tuple[str, str]] = []
     withheld_hoods: list[tuple[str, str]] = []
 
@@ -200,7 +215,13 @@ def plan_hoods(
     )
     protection_notes: list[str] = []
     for hood in sorted(set(hoods)):
-        previous = previous_snapshot(repo_root, owner, hood, entries.get(hood))
+        previous: V2HoodSnapshot | None
+        if hood in split.snapshots:
+            previous = split.snapshots[hood]
+        else:
+            if snapshot_path(owner, hood) not in split.deleted_paths:
+                _refuse_omitted_snapshot(repo_root, owner, hood, entries)
+            previous = previous_snapshot(repo_root, owner, hood, entries.get(hood))
         try:
             hood_snapshot, hood_payload, hood_notes, hood_withheld = (
                 build_hood_snapshot(
@@ -234,19 +255,10 @@ def plan_hoods(
             len(hood_snapshot.runs),
             sum(is_session_container(item.kind) for item in hood_snapshot.containers),
         )
-        existing = entries.get(hood)
-        if existing is None:
-            published += 1
-        elif existing.digest == entry.digest:
-            unchanged += 1
-        else:
-            refreshed += 1
-        if existing is None or existing.digest != entry.digest:
-            sessions += entry.agent_session_count
-            runs += entry.run_count
         entries[hood] = entry
         payload.update(hood_payload)
         current_snapshots[(owner.username, owner.machine_name, hood)] = hood_snapshot
+        affected_hoods.add(hood)
 
     manifest = V2OwnerManifest(owner, project, tuple(sorted(entries.items())))
     manifest_bytes = v2_json_bytes(manifest.to_json_dict())
@@ -272,6 +284,10 @@ def plan_hoods(
             bead_links=bead_links,
         )
     )
+    published, refreshed, unchanged, sessions, runs = _count_changed_snapshots(
+        affected_hoods, current_snapshots, original_entries
+    )
+    deleted_paths = [path for path in deleted_paths if path not in payload]
     counts = V2PublicationCounts(
         hoods_published=published,
         hoods_refreshed=refreshed,
@@ -291,6 +307,8 @@ def plan_hoods(
         ),
         withheld_runs=tuple(dict.fromkeys(withheld_runs)),
         withheld_hoods=tuple(dict.fromkeys(withheld_hoods)),
+        deleted_paths=tuple(deleted_paths),
+        legacy_migrated=bool(split.affected_hoods),
     )
     return payload, counts
 
@@ -304,6 +322,7 @@ def plan_targeted_hoods(
     *,
     summary_cache_stats: dict[str, int] | None = None,
     summary_cache_path: Path | None = None,
+    drain_timing: DrainTiming | None = None,
 ) -> tuple[dict[str, bytes], V2PublicationCounts]:
     """Plan a targeted payload for exactly the selected hoods.
 
@@ -314,7 +333,6 @@ def plan_targeted_hoods(
     for every unselected hood and owner, and aggregate indexes keep complete
     totals and machine states.
     """
-
     selected = tuple(sorted(set(hoods)))
     if not selected:
         return {
@@ -327,17 +345,38 @@ def plan_targeted_hoods(
     previous_manifest, manifest_diagnostics = _read_local_manifest_strict(
         repo_root, owner, project
     )
-    entries = previous_manifest.by_hood()
+    original_entries = previous_manifest.by_hood()
+    migration_selected = any(
+        hood == "research" or hood.startswith("research.") for hood in selected
+    )
+    with _repository_stage(
+        drain_timing,
+        migration_selected and "research" in original_entries,
+        "research_migration",
+    ):
+        split = split_legacy_research_snapshot(
+            repo_root,
+            owner,
+            project,
+            original_entries,
+            selected_hoods=frozenset(selected),
+        )
+    entries = split.entries
     payload: dict[str, bytes] = {
         "schema.json": v2_json_bytes(v2_schema_document()),
         "agents/.gitkeep": b"",
         "families/.gitkeep": b"",
         "sessions/.gitkeep": b"",
     }
+    payload.update(split.payload)
     cache = _targeted_cache_for(repo_root)
     roster_cache = _targeted_roster_cache_for(repo_root)
-    current_snapshots: dict[tuple[str, str, str], V2HoodSnapshot] = {}
-    published = refreshed = unchanged = sessions = runs = 0
+    current_snapshots: dict[tuple[str, str, str], V2HoodSnapshot] = {
+        (owner.username, owner.machine_name, hood): snapshot
+        for hood, snapshot in split.snapshots.items()
+    }
+    affected_hoods = set(split.affected_hoods)
+    deleted_paths = list(split.deleted_paths)
     withheld_runs: list[tuple[str, str]] = []
     withheld_hoods: list[tuple[str, str]] = []
     # Deferred so the protection and snapshot modules stay out of the TUI startup closure.
@@ -354,9 +393,15 @@ def plan_targeted_hoods(
     protection_notes: list[str] = []
     for hood in selected:
         entry = entries.get(hood)
-        previous = _cached_previous_snapshot(repo_root, owner, hood, entry, cache)
-        if previous is None:
-            previous = previous_snapshot(repo_root, owner, hood, entry)
+        previous: V2HoodSnapshot | None
+        if hood in split.snapshots:
+            previous = split.snapshots[hood]
+        else:
+            if snapshot_path(owner, hood) not in split.deleted_paths:
+                _refuse_omitted_snapshot(repo_root, owner, hood, entries)
+            previous = _cached_previous_snapshot(repo_root, owner, hood, entry, cache)
+            if previous is None:
+                previous = previous_snapshot(repo_root, owner, hood, entry)
         try:
             hood_snapshot, hood_payload, hood_notes, hood_withheld = (
                 build_hood_snapshot(
@@ -388,20 +433,11 @@ def plan_targeted_hoods(
             len(hood_snapshot.runs),
             sum(is_session_container(item.kind) for item in hood_snapshot.containers),
         )
-        existing = entries.get(hood)
-        if existing is None:
-            published += 1
-        elif existing.digest == entry_new.digest:
-            unchanged += 1
-        else:
-            refreshed += 1
-        if existing is None or existing.digest != entry_new.digest:
-            sessions += entry_new.agent_session_count
-            runs += entry_new.run_count
         entries[hood] = entry_new
         payload.update(hood_payload)
         key = (owner.username, owner.machine_name, hood)
         current_snapshots[key] = hood_snapshot
+        affected_hoods.add(hood)
 
     manifest = V2OwnerManifest(owner, project, tuple(sorted(entries.items())))
     manifest_bytes = v2_json_bytes(manifest.to_json_dict())
@@ -412,6 +448,10 @@ def plan_targeted_hoods(
             key: item.snapshot
             for key, item in cache.items()
             if key not in current_snapshots
+            and not (
+                key[:2] == (owner.username, owner.machine_name)
+                and key[2] in affected_hoods
+            )
         }
         if cache is not None
         else None
@@ -421,6 +461,10 @@ def plan_targeted_hoods(
             key: item.digest
             for key, item in cache.items()
             if key not in current_snapshots
+            and not (
+                key[:2] == (owner.username, owner.machine_name)
+                and key[2] in affected_hoods
+            )
         }
         if cache is not None
         else None
@@ -429,24 +473,29 @@ def plan_targeted_hoods(
     if base_rosters is not None:
         selected_identity = (owner.username, owner.machine_name)
         for roster_key in tuple(base_rosters):
-            if roster_key[:2] == selected_identity and roster_key[4] in selected:
+            if roster_key[:2] == selected_identity and roster_key[4] in affected_hoods:
                 base_rosters.pop(roster_key, None)
     validated_digests: dict[_SnapshotKey, str] | None = (
         {} if cache is not None else None
     )
-    manifests, snapshots, summaries, diagnostics = load_validated_publication(
-        repo_root,
-        override_manifest=manifest,
-        override_snapshots=current_snapshots,
-        override_payload=payload,
-        base_snapshots=base,
-        summarize_unselected=True,
-        base_summaries=base_rosters,
-        summary_cache_stats=summary_cache_stats,
-        summary_cache_path=summary_cache_path,
-        base_snapshot_digests=base_digests,
-        validated_digests=validated_digests,
-    )
+    with _repository_stage(
+        drain_timing,
+        bool(split.affected_hoods),
+        "research_migration_validate_render",
+    ):
+        manifests, snapshots, summaries, diagnostics = load_validated_publication(
+            repo_root,
+            override_manifest=manifest,
+            override_snapshots=current_snapshots,
+            override_payload=payload,
+            base_snapshots=base,
+            summarize_unselected=True,
+            base_summaries=base_rosters,
+            summary_cache_stats=summary_cache_stats,
+            summary_cache_path=summary_cache_path,
+            base_snapshot_digests=base_digests,
+            validated_digests=validated_digests,
+        )
     # Cache unselected snapshots and summaries only. Selected hoods are rebuilt
     # fresh on every plan (and applied by the caller), so retaining their new
     # bytes could serve unapplied state to a later plan.
@@ -464,7 +513,7 @@ def plan_targeted_hoods(
     if roster_cache is not None:
         selected_identity = (owner.username, owner.machine_name)
         for roster_key in tuple(roster_cache):
-            if roster_key[:2] == selected_identity and roster_key[4] in selected:
+            if roster_key[:2] == selected_identity and roster_key[4] in affected_hoods:
                 roster_cache.pop(roster_key, None)
         for manifest_item in manifests:
             for hood, entry in manifest_item.hoods:
@@ -480,22 +529,31 @@ def plan_targeted_hoods(
     selected_keys = frozenset(current_snapshots)
     # Bead links stay best-effort and scoped: only pages being written need
     # link resolution, so only selected snapshots are gathered.
-    bead_links, bead_diagnostics = build_bead_page_links(
-        tuple(snapshots[key] for key in sorted(selected_keys) if key in snapshots),
-        primary_root=target.primary_checkout,
-        project=target.project,
-    )
-    payload.update(
-        render_targeted_browsing_payload(
-            manifests,
-            snapshots,
-            summaries,
-            selected_keys,
-            commit_url_base=_commit_url_base(inventory.primary_remote_url),
-            commit_repo_name=inventory.primary_repo_name,
-            bead_links=bead_links,
+    with _repository_stage(
+        drain_timing,
+        bool(split.affected_hoods),
+        "research_migration_validate_render",
+    ):
+        bead_links, bead_diagnostics = build_bead_page_links(
+            tuple(snapshots[key] for key in sorted(selected_keys) if key in snapshots),
+            primary_root=target.primary_checkout,
+            project=target.project,
         )
+        payload.update(
+            render_targeted_browsing_payload(
+                manifests,
+                snapshots,
+                summaries,
+                selected_keys,
+                commit_url_base=_commit_url_base(inventory.primary_remote_url),
+                commit_repo_name=inventory.primary_repo_name,
+                bead_links=bead_links,
+            )
+        )
+    published, refreshed, unchanged, sessions, runs = _count_changed_snapshots(
+        affected_hoods, current_snapshots, original_entries
     )
+    deleted_paths = [path for path in deleted_paths if path not in payload]
     counts = V2PublicationCounts(
         hoods_published=published,
         hoods_refreshed=refreshed,
@@ -515,6 +573,8 @@ def plan_targeted_hoods(
         ),
         withheld_runs=tuple(dict.fromkeys(withheld_runs)),
         withheld_hoods=tuple(dict.fromkeys(withheld_hoods)),
+        deleted_paths=tuple(deleted_paths),
+        legacy_migrated=bool(split.affected_hoods),
     )
     return payload, counts
 
@@ -543,6 +603,81 @@ def _cached_previous_snapshot(
             f"existing snapshot digest mismatch for hood {hood!r}"
         )
     return cached.snapshot
+
+
+def _refuse_omitted_snapshot(
+    repo_root: Path,
+    owner: AgentOwnerIdentity,
+    hood: str,
+    entries: dict[str, V2OwnerHoodEntry],
+) -> None:
+    """Do not replace an on-disk authority absent from the owner manifest."""
+
+    if hood in entries:
+        return
+    relative = snapshot_path(owner, hood)
+    path = repo_root / relative
+    if path.exists() or (path.parent / "README.md").exists():
+        raise AgentsSyncRepositoryFormatError(
+            f"publication destination {relative!r} is absent from the owner manifest; "
+            "run `sase agent sync --repair-manifest` before publishing"
+        )
+
+
+@contextmanager
+def _repository_stage(
+    timer: DrainTiming | None,
+    enabled: bool,
+    name: str,
+) -> Iterator[None]:
+    """Time shared migration work without changing selected-hood attribution."""
+
+    if timer is None or not enabled:
+        yield
+        return
+    previous_stage = timer.stage
+    try:
+        with timer.record_stage(name):
+            yield
+    finally:
+        # DrainTiming.record_stage accumulates duration but intentionally keeps
+        # the last stage name; selected-only work must restore its hood stage.
+        timer.stage = previous_stage
+
+
+def _count_changed_snapshots(
+    hoods: set[str],
+    snapshots: dict[_SnapshotKey, V2HoodSnapshot],
+    original_entries: dict[str, V2OwnerHoodEntry],
+) -> tuple[int, int, int, int, int]:
+    """Count final affected outputs once against the pre-plan manifest."""
+
+    published = refreshed = unchanged = sessions = runs = 0
+    snapshots_by_hood = {key[2]: value for key, value in snapshots.items()}
+    for hood in sorted(hoods):
+        snapshot = snapshots_by_hood.get(hood)
+        if snapshot is None:
+            # The root is intentionally absent after a successful split.
+            continue
+        encoded = v2_json_bytes(snapshot.to_json_dict())
+        check_snapshot_write_size(hood, encoded)
+        entry = V2OwnerHoodEntry(
+            content_digest(encoded),
+            None,
+            len(snapshot.runs),
+            sum(is_session_container(item.kind) for item in snapshot.containers),
+        )
+        prior = original_entries.get(hood)
+        if prior is None:
+            published += 1
+        elif prior.digest == entry.digest:
+            unchanged += 1
+        else:
+            refreshed += 1
+        if prior is None or prior.digest != entry.digest:
+            sessions += entry.agent_session_count
+            runs += entry.run_count
+    return published, refreshed, unchanged, sessions, runs
 
 
 def _commit_url_base(remote_url: str | None) -> str | None:

@@ -196,7 +196,7 @@ def load_validated_publication(
                             f"snapshot identity mismatch for {'.'.join(key)!r}"
                         )
                     if entry.files is not None:
-                        _check_explicit_file_set(snapshot, entry, key)
+                        check_explicit_file_set(snapshot, entry, key)
                     if not scoped_verification or is_override:
                         for run in snapshot.runs:
                             verify_run_files(repo_root, run, payload)
@@ -275,7 +275,7 @@ def _payload_bytes(repo_root: Path, payload: dict[str, bytes], path: str) -> byt
         raise AgentsSyncFormatError(f"could not read referenced file {path!r}") from exc
 
 
-def _check_explicit_file_set(
+def check_explicit_file_set(
     snapshot: V2HoodSnapshot,
     entry: V2OwnerHoodEntry,
     key: tuple[str, str, str],

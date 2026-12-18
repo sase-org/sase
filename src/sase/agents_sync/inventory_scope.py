@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Set as AbstractSet
+from functools import lru_cache
 import json
 from pathlib import Path
 from typing import Any
@@ -20,8 +21,8 @@ from sase.agents_sync.v2_io import MAX_JSON_BYTES
 from sase.core.agent_identity_facade import (
     AgentIdentitySnapshot,
     AgentOwnerIdentity,
-    agent_name_in_hood,
 )
+from sase.agents_sync.publication_hoods import publication_hood
 from sase.core.agent_scan_wire import AgentArtifactRecordWire
 
 UNRELATED_CLASSIFY_LIMIT = 8
@@ -48,15 +49,19 @@ def _local_name_in_requested_hoods(
 ) -> bool:
     """Return whether *local_name* belongs to any requested hood."""
 
-    for hood in requested_hoods:
-        try:
-            if agent_name_in_hood(local_name, hood, identity):
-                return True
-        except PublicationDrainTimedOut:
-            raise
-        except Exception:
-            continue
-    return False
+    try:
+        # Inventory records have already been normalized to local names.
+        # Avoid rediscovering owner roots for each requested hood.
+        return _cached_publication_hood(local_name) in requested_hoods
+    except PublicationDrainTimedOut:
+        raise
+    except Exception:
+        return False
+
+
+@lru_cache(maxsize=8192)
+def _cached_publication_hood(local_name: str) -> str:
+    return publication_hood(local_name)
 
 
 def _raw_name_in_requested_hoods(

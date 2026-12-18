@@ -34,8 +34,12 @@ from sase.agents_sync.git import GitBytesRunner, GitRunner
 from sase.agents_sync.git_sync_ops import agents_ahead_count, agents_git_error
 from sase.agents_sync.io import AgentsSyncFormatError, atomic_write_json
 from sase.agents_sync.publication_validation import snapshot_path
+from sase.agents_sync.publication_hoods import sharded_hood_root
 from sase.agents_sync.v2_io import read_hood_snapshot
-from sase.agents_sync.v2_snapshot_io import decode_hood_snapshot
+from sase.agents_sync.v2_snapshot_io import (
+    MAX_SNAPSHOT_READ_BYTES,
+    decode_hood_snapshot_bytes,
+)
 from sase.core.agent_identity_facade import AgentOwnerIdentity
 from sase.core.agent_publication_recovery import (
     REPLAY_BYTES_REFUSE,
@@ -229,9 +233,18 @@ def refused_same_run_divergences(
         )
         if upstream_bytes is None:
             continue
+        if len(upstream_bytes) > MAX_SNAPSHOT_READ_BYTES:
+            refused.append(
+                f"{hood}: upstream snapshot exceeds the byte limit "
+                f"({MAX_SNAPSHOT_READ_BYTES} bytes)"
+            )
+            continue
         try:
-            upstream_snapshot = decode_hood_snapshot(loads(upstream_bytes.decode()))
-        except (OSError, UnicodeDecodeError, AgentsSyncFormatError, ValueError):
+            upstream_snapshot = decode_hood_snapshot_bytes(
+                upstream_bytes, label=f"upstream snapshot {hood!r}"
+            )
+        except (OSError, UnicodeDecodeError, AgentsSyncFormatError, ValueError) as exc:
+            refused.append(f"{hood}: could not decode upstream snapshot: {exc}")
             continue
         merge: ReplayHoodMergeDecision = decide_replay_hood_merge(
             local_owner_username=owner.username,
@@ -303,7 +316,103 @@ def refused_same_run_divergences(
                 )
                 if run_decision.action == REPLAY_BYTES_REFUSE:
                     refused.append(f"{run.global_name}:{kind}: {run_decision.reason}")
+    refused.extend(_research_layout_divergences(repo, owner, hoods, git_bytes_runner))
     return tuple(refused)
+
+
+def _research_layout_divergences(
+    repo: Path,
+    owner: AgentOwnerIdentity,
+    hoods: tuple[str, ...],
+    git_bytes_runner: GitBytesRunner,
+) -> tuple[str, ...]:
+    """Refuse a replay where a research run moved between snapshot paths."""
+
+    if not any(sharded_hood_root(hood) == "research" for hood in hoods):
+        return ()
+    root = repo / "users" / owner.username / "machines" / owner.machine_name / "hoods"
+    local_by_path: dict[str, dict[str, str]] = {}
+    for candidate in root.iterdir() if root.is_dir() else ():
+        hood = candidate.name
+        if sharded_hood_root(hood) != "research":
+            continue
+        snapshot_path_local = candidate / "snapshot.json"
+        if not snapshot_path_local.is_file():
+            continue
+        try:
+            snapshot = read_hood_snapshot(snapshot_path_local)
+        except AgentsSyncFormatError as exc:
+            return (f"{hood}: could not validate local research snapshot: {exc}",)
+        local_by_path[hood] = {
+            run.global_name: run.source_run_id for run in snapshot.runs
+        }
+
+    listing = git_optional_bytes(
+        repo,
+        git_bytes_runner,
+        [
+            "ls-tree",
+            "-r",
+            "--name-only",
+            "@{upstream}",
+            "--",
+            f"users/{owner.username}/machines/{owner.machine_name}/hoods",
+        ],
+        "replay_research_layout",
+    )
+    if listing is None:
+        return ()
+    upstream_by_path: dict[str, dict[str, str]] = {}
+    for raw_path in listing.decode("utf-8", errors="replace").splitlines():
+        parts = Path(raw_path).parts
+        if (
+            len(parts) != 7
+            or parts[:5]
+            != ("users", owner.username, "machines", owner.machine_name, "hoods")
+            or parts[6] != "snapshot.json"
+            or sharded_hood_root(parts[5]) != "research"
+        ):
+            continue
+        raw = git_optional_bytes(
+            repo,
+            git_bytes_runner,
+            ["show", f"@{{upstream}}:{raw_path}"],
+            "replay_upstream_snap",
+        )
+        if raw is None:
+            continue
+        if len(raw) > MAX_SNAPSHOT_READ_BYTES:
+            return (
+                f"{parts[5]}: upstream snapshot exceeds the byte limit "
+                f"({MAX_SNAPSHOT_READ_BYTES} bytes)",
+            )
+        try:
+            snapshot = decode_hood_snapshot_bytes(
+                raw, label=f"upstream snapshot {parts[5]!r}"
+            )
+        except AgentsSyncFormatError as exc:
+            return (
+                f"{parts[5]}: could not validate upstream research snapshot: {exc}",
+            )
+        upstream_by_path[parts[5]] = {
+            run.global_name: run.source_run_id for run in snapshot.runs
+        }
+    local_paths: dict[str, str] = {
+        name: hood for hood, names in local_by_path.items() for name in names
+    }
+    upstream_paths: dict[str, str] = {
+        name: hood for hood, names in upstream_by_path.items() for name in names
+    }
+    moved = sorted(
+        name
+        for name in local_paths.keys() & upstream_paths.keys()
+        if local_paths[name] != upstream_paths[name]
+    )
+    return tuple(
+        f"research run {name!r} moved from {upstream_paths[name]!r} to "
+        f"{local_paths[name]!r}; refusing ambiguous mixed-layout replay"
+        for name in moved
+    )
 
 
 def _copy_repo_file(repo: Path, destination_root: Path, relative: str) -> None:

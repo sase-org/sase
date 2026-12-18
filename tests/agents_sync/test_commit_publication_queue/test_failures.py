@@ -258,14 +258,14 @@ def test_repeated_format_publication_failure_retires_and_doctor_says_drop(
     error_detail = (
         "invalid hood relationships: duplicate or inconsistent container global name"
     )
-    full_error = f"could not publish agent hood 'research': {error_detail}"
+    full_error = f"could not publish agent hood 'research.cdx': {error_detail}"
     item = AgentPublicationOutboxItem(
         project_key="proj",
         project="Project",
         local_agent="research.cdx",
         global_agent="alice.athena.research.cdx",
         primary_revision="a" * 40,
-        local_hood="research",
+        local_hood="research.cdx",
     )
     monkeypatch.setattr(
         "sase.agents_sync.publication_outbox_operations.time.time",

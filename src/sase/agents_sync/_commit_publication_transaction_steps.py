@@ -78,6 +78,7 @@ def prepare_publications(
                             identity=identity,
                             inventory=inventory,
                             git_runner=git_runner,
+                            drain_timing=timer,
                         )
                 else:
                     counts = hooks.publish_hood(
