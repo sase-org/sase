@@ -52,6 +52,13 @@ type TaskLaunchState = Literal[
 ]
 
 
+def _task_output_title(issue: Any) -> str:
+    """Return a terminal-safe title for task work launch messages."""
+    if getattr(issue, "task_type", None) == "bob":
+        return "private Bob task"
+    return str(getattr(issue, "title", ""))
+
+
 @dataclass(frozen=True)
 class TaskWorkResult:
     """Outcome of one standalone task-bead work request."""
@@ -255,7 +262,8 @@ def launch_task_bead_work(
             raise TaskBeadWorkError(str(exc)) from exc
 
     model = task_model_directive_value(issue.model, size=issue.size)
-    print_task_work_summary(task_id, issue.title, model=model)
+    display_title = _task_output_title(issue)
+    print_task_work_summary(task_id, display_title, model=model)
     if research_plan is not None:
         claim_assignee = research_plan.lead_name
         slots = _research_task_work_slots(task_id, issue.assignee, research_plan)
@@ -558,12 +566,12 @@ def launch_task_bead_work(
     if research_plan is not None:
         print(
             f"✓ Launched research swarm {claim_assignee} "
-            f"({len(results)} agent(s)) for task {task_id} — {issue.title} "
+            f"({len(results)} agent(s)) for task {task_id} — {display_title} "
             f"(workspace {workspace_num})"
         )
     else:
         print(
-            f"✓ Launched agent {task_id} for task {task_id} — {issue.title} "
+            f"✓ Launched agent {task_id} for task {task_id} — {display_title} "
             f"(workspace {workspace_num})"
         )
     return TaskWorkResult(

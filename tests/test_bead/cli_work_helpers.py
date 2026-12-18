@@ -88,12 +88,12 @@ def seed_task(
     status: Status = Status.READY,
     assignee: str = "",
     size: PhaseSize | None = PhaseSize.SMALL,
+    title: str = "Standalone task",
+    task_type: str = "bug",
 ) -> str:
     """Create one task bead with the requested launch state."""
     with BeadProject(project_dir) as proj:
-        task = proj.create(
-            "Standalone task", IssueType.TASK, task_type="bug", size=size
-        )
+        task = proj.create(title, IssueType.TASK, task_type=task_type, size=size)
         if status is Status.CLOSED:
             proj.close([task.id])
         elif status is not Status.OPEN or assignee:
