@@ -361,7 +361,10 @@ def _research_layout_divergences(
         "replay_research_layout",
     )
     if listing is None:
-        return ()
+        return (
+            "could not enumerate the upstream research layout; "
+            "refusing ambiguous mixed-layout replay",
+        )
     upstream_by_path: dict[str, dict[str, str]] = {}
     for raw_path in listing.decode("utf-8", errors="replace").splitlines():
         parts = Path(raw_path).parts
@@ -397,22 +400,95 @@ def _research_layout_divergences(
         upstream_by_path[parts[5]] = {
             run.global_name: run.source_run_id for run in snapshot.runs
         }
-    local_paths: dict[str, str] = {
-        name: hood for hood, names in local_by_path.items() for name in names
-    }
-    upstream_paths: dict[str, str] = {
-        name: hood for hood, names in upstream_by_path.items() for name in names
-    }
+    diagnostics = _duplicate_layout_identities(local_by_path, upstream_by_path)
+    local_paths: dict[str, str] = {}
+    for hood, names in local_by_path.items():
+        for name in names:
+            local_paths.setdefault(name, hood)
+    upstream_paths: dict[str, str] = {}
+    for hood, names in upstream_by_path.items():
+        for name in names:
+            upstream_paths.setdefault(name, hood)
     moved = sorted(
         name
         for name in local_paths.keys() & upstream_paths.keys()
         if local_paths[name] != upstream_paths[name]
     )
-    return tuple(
+    diagnostics.extend(
         f"research run {name!r} moved from {upstream_paths[name]!r} to "
         f"{local_paths[name]!r}; refusing ambiguous mixed-layout replay"
         for name in moved
     )
+    moved_globals = set(moved)
+    local_ids = _identity_paths(local_by_path, by_source=True)
+    upstream_ids = _identity_paths(upstream_by_path, by_source=True)
+    for source_id in sorted(local_ids.keys() & upstream_ids.keys()):
+        if local_ids[source_id] == upstream_ids[source_id]:
+            continue
+        local_global = _global_for_source(local_by_path, source_id)
+        upstream_global = _global_for_source(upstream_by_path, source_id)
+        if local_global in moved_globals or upstream_global in moved_globals:
+            continue
+        diagnostics.append(
+            f"research run identity {source_id!r} moved from "
+            f"{upstream_ids[source_id]!r} to {local_ids[source_id]!r}; "
+            "refusing ambiguous mixed-layout replay"
+        )
+    return tuple(diagnostics)
+
+
+def _duplicate_layout_identities(
+    local_by_path: dict[str, dict[str, str]],
+    upstream_by_path: dict[str, dict[str, str]],
+) -> list[str]:
+    """Refuse research layouts that repeat one identity across shard paths."""
+
+    diagnostics: list[str] = []
+    for side, by_path in (("local", local_by_path), ("upstream", upstream_by_path)):
+        globals_to_paths: dict[str, list[str]] = {}
+        ids_to_paths: dict[str, list[str]] = {}
+        for hood in sorted(by_path):
+            for global_name, source_id in sorted(by_path[hood].items()):
+                globals_to_paths.setdefault(global_name, []).append(hood)
+                ids_to_paths.setdefault(source_id, []).append(hood)
+        for global_name in sorted(globals_to_paths):
+            paths = globals_to_paths[global_name]
+            if len(paths) > 1:
+                diagnostics.append(
+                    f"{side} research run {global_name!r} appears in "
+                    f"{', '.join(repr(path) for path in paths)}; "
+                    "refusing ambiguous mixed-layout replay"
+                )
+        for source_id in sorted(ids_to_paths):
+            paths = ids_to_paths[source_id]
+            if len(paths) > 1:
+                diagnostics.append(
+                    f"{side} research run identity {source_id!r} appears in "
+                    f"{', '.join(repr(path) for path in paths)}; "
+                    "refusing ambiguous mixed-layout replay"
+                )
+    return diagnostics
+
+
+def _identity_paths(
+    by_path: dict[str, dict[str, str]], *, by_source: bool
+) -> dict[str, str]:
+    paths: dict[str, str] = {}
+    for hood, names in by_path.items():
+        for global_name, source_id in names.items():
+            key = source_id if by_source else global_name
+            paths.setdefault(key, hood)
+    return paths
+
+
+def _global_for_source(
+    by_path: dict[str, dict[str, str]], source_id: str
+) -> str | None:
+    for names in by_path.values():
+        for global_name, candidate in names.items():
+            if candidate == source_id:
+                return global_name
+    return None
 
 
 def _copy_repo_file(repo: Path, destination_root: Path, relative: str) -> None:

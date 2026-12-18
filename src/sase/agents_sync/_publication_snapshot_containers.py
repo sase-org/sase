@@ -7,7 +7,10 @@ from typing import cast
 
 from sase.plan_chain import agent_session_value
 from sase.agents_sync.inventory import InventoryRun, ProjectHoodInventory
-from sase.agents_sync.inventory_models import InventoryLaneCommitHistory
+from sase.agents_sync.inventory_models import (
+    InventoryLaneCommitHistory,
+    InventoryRelationship,
+)
 from sase.agents_sync.models import CommitRecord
 from sase.agents_sync.v2_models import (
     ContainerKind,
@@ -119,56 +122,20 @@ def build_relationships(
     by_global = {run.global_name: run for run in inventory.runs}
     inside_ids = {run.source_run_id for run in combined}
     rows: list[V2RelationshipRecord] = []
-    one_to_one: set[tuple[str, str]] = set()
+    authoritative: set[tuple[str, str]] = set()
+    covered_targets: set[str] = set()
+    timestamp_misses: set[tuple[str, str]] = set()
     for run in current:
         for relation in run.relationships:
             key = (relation.kind, run.source_run_id)
-            if relation.kind != "wait" and key in one_to_one:
+            if relation.kind != "wait" and key in authoritative:
                 continue
-            if relation.target_kind == "name":
-                target_run = by_local.get(relation.target)
-            elif relation.target_kind == "source_run_id":
-                target_run = by_id.get(relation.target)
-            elif relation.target_kind == "global_name":
-                target_run = by_global.get(relation.target)
-            else:
-                target_run = by_timestamp.get(relation.target)
-            if target_run is None:
-                if relation.target_kind == "name" and previous is not None:
-                    try:
-                        external_name = globalize_agent_name(relation.target, owner)
-                    except (ValueError, RuntimeError):
-                        external_name = None
-                    if external_name is not None:
-                        rows.extend(
-                            replace(previous_relation, required=False)
-                            for previous_relation in previous.relationships
-                            if previous_relation.source_run_id == run.source_run_id
-                            and previous_relation.kind == relation.kind
-                            and previous_relation.target.kind == "global_name"
-                            and previous_relation.target.global_name == external_name
-                        )
-                elif previous is not None and relation.target_kind in {
-                    "source_run_id",
-                    "global_name",
-                }:
-                    rows.extend(
-                        replace(previous_relation, required=False)
-                        for previous_relation in previous.relationships
-                        if previous_relation.source_run_id == run.source_run_id
-                        and previous_relation.kind == relation.kind
-                        and (
-                            relation.target_kind == "source_run_id"
-                            and previous_relation.target.kind == "source_run_id"
-                            and previous_relation.target.source_run_id
-                            == relation.target
-                            or relation.target_kind == "global_name"
-                            and previous_relation.target.kind == "global_name"
-                            and previous_relation.target.global_name == relation.target
-                        )
-                    )
-                continue
-            if target_run.source_run_id == run.source_run_id:
+            target_run = _resolve_relationship_target(
+                relation, by_local, by_timestamp, by_id, by_global
+            )
+            if target_run is None or target_run.source_run_id == run.source_run_id:
+                if relation.target_kind == "timestamp":
+                    timestamp_misses.add(key)
                 continue
             if target_run.source_run_id in inside_ids:
                 target = V2RelationshipTarget(
@@ -190,7 +157,48 @@ def build_relationships(
                     required,
                 )
             )
-            one_to_one.add(key)
+            authoritative.add(key)
+            covered_targets.add(target_run.source_run_id)
+            covered_targets.add(target_run.global_name)
+    previous_relationships = previous.relationships if previous is not None else ()
+    for run in current:
+        for relation in run.relationships:
+            key = (relation.kind, run.source_run_id)
+            if relation.kind != "wait" and key in authoritative:
+                # An authoritative replacement already describes this
+                # edge; a stale fallback must not shadow it.
+                continue
+            _retain_unresolved_fallback(
+                rows,
+                relation,
+                run.source_run_id,
+                previous_relationships,
+                owner,
+                covered_targets,
+            )
+        for kind, source_run_id in sorted(timestamp_misses):
+            if kind != "wait" and (kind, source_run_id) in authoritative:
+                continue
+            for previous_relation in previous_relationships:
+                if (
+                    previous_relation.source_run_id != source_run_id
+                    or previous_relation.kind != kind
+                ):
+                    continue
+                # The refresh still references the target by timestamp alone,
+                # so the previously resolved edge is the durable record even
+                # when its target sits outside this snapshot.
+                if previous_relation.target.kind == "source_run_id":
+                    covered = (
+                        previous_relation.target.source_run_id or ""
+                    ) in covered_targets
+                else:
+                    covered = (
+                        previous_relation.target.global_name or ""
+                    ) in covered_targets
+                if covered:
+                    continue
+                rows.append(previous_relation)
     if previous is not None:
         rows.extend(
             relation
@@ -220,6 +228,98 @@ def build_relationships(
             ),
         )
     )
+
+
+def _resolve_relationship_target(
+    relation: InventoryRelationship,
+    by_local: dict[str, InventoryRun],
+    by_timestamp: dict[str, InventoryRun],
+    by_id: dict[str, InventoryRun],
+    by_global: dict[str, InventoryRun],
+) -> InventoryRun | None:
+    if relation.target_kind == "name":
+        return by_local.get(relation.target)
+    if relation.target_kind == "source_run_id":
+        return by_id.get(relation.target)
+    if relation.target_kind == "global_name":
+        return by_global.get(relation.target)
+    return by_timestamp.get(relation.target)
+
+
+def _retain_unresolved_fallback(
+    rows: list[V2RelationshipRecord],
+    relation: InventoryRelationship,
+    source_run_id: str,
+    previous_relationships: tuple[V2RelationshipRecord, ...],
+    owner: AgentOwnerIdentity,
+    covered_targets: set[str],
+) -> None:
+    """Retain a previously resolved edge the refresh can no longer resolve.
+
+    Name references fall back to the matching migrated global edge. Exact ID
+    references keep the previous edge unchanged so optionality survives.
+    Unresolved optional IDs are preserved as external edges without
+    fabricating names; unresolved required IDs stay dropped.
+    """
+
+    if relation.target_kind == "name":
+        try:
+            external_name = globalize_agent_name(relation.target, owner)
+        except (ValueError, RuntimeError):
+            return
+        if external_name in covered_targets:
+            return
+        rows.extend(
+            replace(previous_relation, required=False)
+            for previous_relation in previous_relationships
+            if previous_relation.source_run_id == source_run_id
+            and previous_relation.kind == relation.kind
+            and previous_relation.target.kind == "global_name"
+            and previous_relation.target.global_name == external_name
+        )
+        return
+    if relation.target_kind in {"source_run_id", "global_name"}:
+        for previous_relation in previous_relationships:
+            if (
+                previous_relation.source_run_id != source_run_id
+                or previous_relation.kind != relation.kind
+            ):
+                continue
+            if (
+                relation.target_kind == "source_run_id"
+                and previous_relation.target.kind == "source_run_id"
+                and previous_relation.target.source_run_id == relation.target
+                or relation.target_kind == "global_name"
+                and previous_relation.target.kind == "global_name"
+                and previous_relation.target.global_name == relation.target
+            ):
+                rows.append(previous_relation)
+                return
+        if not relation.required:
+            if relation.target_kind == "global_name":
+                rows.append(
+                    V2RelationshipRecord(
+                        cast(RelationshipKind, relation.kind),
+                        source_run_id,
+                        V2RelationshipTarget(
+                            "global_name",
+                            global_name=relation.target,
+                            owner=owner,
+                        ),
+                        False,
+                    )
+                )
+            else:
+                rows.append(
+                    V2RelationshipRecord(
+                        cast(RelationshipKind, relation.kind),
+                        source_run_id,
+                        V2RelationshipTarget(
+                            "source_run_id", source_run_id=relation.target
+                        ),
+                        False,
+                    )
+                )
 
 
 def _target_is_retained(relation: V2RelationshipRecord, inside_ids: set[str]) -> bool:

@@ -136,7 +136,16 @@ def _recover_locked(
                 "could not fetch upstream before replay recovery", fetched
             ),
         )
-    observed = observe_clone(repo, git_runner)
+    try:
+        observed = observe_clone(repo, git_runner)
+    except AgentsSyncFormatError as exc:
+        return error_report(
+            target,
+            expected_head,
+            backup_root,
+            apply,
+            f"could not inventory the clone before replay recovery: {exc}",
+        )
     progress = read_progress(backup_root)
     merge_base = _replay_merge_base(repo, backup_root, progress, observed, git_runner)
     already_complete = (
@@ -151,20 +160,45 @@ def _recover_locked(
     refused: tuple[str, ...] = ()
     hoods: tuple[str, ...] = ()
     if not already_complete and mutation_started and progress is not None:
+        continuity_error = _resume_continuity_error(observed, progress)
+        if continuity_error is not None:
+            return error_report(
+                target,
+                expected_head,
+                backup_root,
+                apply,
+                continuity_error,
+                observed=observed,
+                hoods=tuple(str(item) for item in progress.get("hoods") or ()),
+                refused=tuple(str(item) for item in progress.get("refused") or ()),
+            )
         classified, hoods = _classified_from_progress(progress)
         refused = tuple(str(item) for item in progress.get("refused") or ())
     elif not already_complete:
-        paths = collect_paths(repo, git_runner)
-        classified = classify_replay_paths(paths)
-        hoods = _owner_hoods(classified.owner_content, owner)
-        refused = refused_same_run_divergences(
-            repo,
-            owner,
-            hoods,
-            classified.owner_content,
-            merge_base,
-            git_bytes_runner,
-        )
+        try:
+            paths = collect_paths(repo, git_runner)
+            classified = classify_replay_paths(paths)
+            hoods = _owner_hoods(classified.owner_content, owner)
+            refused = refused_same_run_divergences(
+                repo,
+                owner,
+                hoods,
+                classified.owner_content,
+                merge_base,
+                git_bytes_runner,
+            )
+        except AgentsSyncFormatError as exc:
+            return error_report(
+                target,
+                expected_head,
+                backup_root,
+                apply,
+                str(exc),
+                observed=observed,
+                classified=classified,
+                hoods=hoods,
+                refused=refused,
+            )
         try:
             ensure_backup(
                 repo,
@@ -270,6 +304,32 @@ def _replay_merge_base(
                 return result.stdout.strip()
     value = observed.get("merge_base")
     return value if isinstance(value, str) else None
+
+
+def _resume_continuity_error(
+    observed: dict[str, Any],
+    progress: dict[str, Any],
+) -> str | None:
+    """Refuse resumption when upstream moved after the backup was taken.
+
+    The reset already rewound local history, so replaying onto a moved
+    upstream would publish stale content and risk another rejected push.
+    Re-inventory with a fresh backup directory instead.
+    """
+
+    stored_upstream = progress.get("upstream")
+    current_upstream = observed.get("upstream")
+    if (
+        isinstance(stored_upstream, str)
+        and isinstance(current_upstream, str)
+        and stored_upstream != current_upstream
+    ):
+        return (
+            "upstream moved during recovery "
+            f"({stored_upstream[:12]} -> {current_upstream[:12]}); "
+            "re-inventory with a fresh backup directory before retrying"
+        )
+    return None
 
 
 def _classified_from_progress(

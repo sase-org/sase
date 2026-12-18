@@ -28,7 +28,10 @@ from sase.agents_sync.git import GitBytesRunner, GitRunner
 from sase.agents_sync.git_sync_ops import abort_agents_rebase, agents_git_error
 from sase.agents_sync.git_sync_transaction import sync_project_locked
 from sase.agents_sync.inventory import InventoryRun, ProjectHoodInventory
-from sase.agents_sync.inventory_models import InventoryRelationship
+from sase.agents_sync.inventory_models import (
+    InventoryLaneCommitHistory,
+    InventoryRelationship,
+)
 from sase.agents_sync.io import AgentsSyncFormatError
 from sase.agents_sync.models import ExportCounts, ProjectTarget
 from sase.agents_sync.prompt_archive.archive_objects import ARCHIVE_OBJECT_ROOT
@@ -188,7 +191,10 @@ def _replay_export_pass(
     merged = _merge_runs(preserved_runs, tuple(live_runs), base_runs)
     if not merged:
         return ExportCounts()
-    inventory = ProjectHoodInventory(owner, target.project_key, merged)
+    lane_histories = _lane_histories_from_backup(backup_root, owner, hoods)
+    inventory = ProjectHoodInventory(
+        owner, target.project_key, merged, lane_commits=lane_histories
+    )
     if hoods:
         selected_hoods = {hood for hood in hoods if hood != "research"}
         if "research" in hoods:
@@ -204,6 +210,7 @@ def _replay_export_pass(
     payload, published = plan_targeted_hoods(target, repo, inventory, selected, owner)
     if payload or published.deleted_paths:
         apply_payload_atomic(repo, payload, deletions=published.deleted_paths)
+    _verify_preserved_replayed(repo, owner, selected, preserved_runs)
     return ExportCounts(
         diagnostics=published.diagnostics,
         hoods_published=published.hoods_published,
@@ -315,9 +322,49 @@ def _choose_run_bytes(
     previous: InventoryRun,
     base_run: ReplayBaseRun | None,
 ) -> InventoryRun:
+    # ``current`` is the live post-reset run, ``previous`` the preserved
+    # unpublished run. Payload bytes merge through the audited byte decision
+    # in both branches; scalar identity fields refuse true conflicts.
     if base_run is None:
+        metadata = _choose_replay_value(
+            previous.metadata,
+            current.metadata,
+            None,
+            current.global_name,
+            "metadata",
+        )
         return replace(
             current,
+            state=_choose_replay_value(
+                previous.state,
+                current.state,
+                None,
+                current.global_name,
+                "state",
+            ),
+            started_at=_choose_replay_value(
+                previous.started_at,
+                current.started_at,
+                None,
+                current.global_name,
+                "started_at",
+            ),
+            finished_at=_choose_replay_value(
+                previous.finished_at,
+                current.finished_at,
+                None,
+                current.global_name,
+                "finished_at",
+            ),
+            dismissed_at=_choose_replay_value(
+                previous.dismissed_at,
+                current.dismissed_at,
+                None,
+                current.global_name,
+                "dismissed_at",
+            ),
+            metadata=metadata,  # type: ignore[arg-type]
+            commits=_merge_commit_histories(current.commits, previous.commits),
             prompt_bytes=_choose_payload_bytes(
                 current.prompt_bytes,
                 previous.prompt_bytes,
@@ -341,6 +388,30 @@ def _choose_run_bytes(
                 previous.prompt_steps_bytes,
                 current.global_name,
                 "prompt_steps_bytes",
+            ),
+            agent_session_name=_merge_optional_identity(
+                current.agent_session_name,
+                previous.agent_session_name,
+                current.global_name,
+                "agent_session_name",
+            ),
+            clan_name=_merge_optional_identity(
+                current.clan_name,
+                previous.clan_name,
+                current.global_name,
+                "clan_name",
+            ),
+            relationships=_merge_relationship_rows(
+                current.relationships,
+                previous.relationships,
+                current.global_name,
+            ),
+            timestamp=_choose_replay_value(
+                previous.timestamp,
+                current.timestamp,
+                None,
+                current.global_name,
+                "timestamp",
             ),
         )
     base_record = base_run.record
@@ -384,13 +455,7 @@ def _choose_run_bytes(
             "dismissed_at",
         ),
         metadata=metadata,  # type: ignore[arg-type]
-        commits=_choose_replay_value(
-            previous.commits,
-            current.commits,
-            base_record.commits,
-            current.global_name,
-            "commits",
-        ),
+        commits=_merge_commit_histories(current.commits, previous.commits),
         prompt_bytes=_choose_payload_bytes(
             current.prompt_bytes,
             previous.prompt_bytes,
@@ -419,11 +484,140 @@ def _choose_run_bytes(
             "prompt_steps_bytes",
             base=base_run.payloads.get("prompt_steps"),
         ),
-        agent_session_name=_text(agent_session_value(metadata_values))
-        or _text(metadata_values.get(AGENT_SESSION_KEY)),
-        clan_name=_text(metadata_values.get("agent_clan")),
+        agent_session_name=_merge_optional_identity(
+            _text(agent_session_value(metadata_values))
+            or _text(metadata_values.get(AGENT_SESSION_KEY)),
+            previous.agent_session_name,
+            current.global_name,
+            "agent_session_name",
+        ),
+        clan_name=_merge_optional_identity(
+            _text(metadata_values.get("agent_clan")),
+            previous.clan_name,
+            current.global_name,
+            "clan_name",
+        ),
+        relationships=_merge_relationship_rows(
+            current.relationships,
+            previous.relationships,
+            current.global_name,
+        ),
         timestamp=started_at or current.source_run_id,
     )
+
+
+def _merge_commit_histories(
+    current: tuple[Any, ...], previous: tuple[Any, ...]
+) -> tuple[Any, ...]:
+    """Union content-addressed commit histories deterministically."""
+
+    by_sha = {commit.sha: commit for commit in (*previous, *current)}
+    return tuple(
+        sorted(by_sha.values(), key=lambda item: (item.committed_at, item.sha))
+    )
+
+
+def _merge_optional_identity(
+    current: str | None,
+    previous: str | None,
+    run_name: str,
+    field: str,
+) -> str | None:
+    """Fill an empty session/clan identity; refuse genuine conflicts."""
+
+    if current and previous and current != previous:
+        raise AgentsSyncFormatError(
+            f"{run_name} {field} conflicts: {previous!r} != {current!r}"
+        )
+    return current or previous
+
+
+def _merge_relationship_rows(
+    current: tuple[InventoryRelationship, ...],
+    previous: tuple[InventoryRelationship, ...],
+    run_name: str,
+) -> tuple[InventoryRelationship, ...]:
+    """Union preserved and live relationships; refuse competing one-to-one edges."""
+
+    targets_by_kind: dict[str, set[tuple[str, str]]] = {}
+    for relation in (*current, *previous):
+        targets_by_kind.setdefault(relation.kind, set()).add(
+            (relation.target_kind, relation.target)
+        )
+    for kind, targets in targets_by_kind.items():
+        if kind != "wait" and len(targets) > 1:
+            raise AgentsSyncFormatError(
+                f"{run_name} conflicting {kind} relationships: {sorted(targets)}"
+            )
+    required_by_edge: dict[tuple[str, str, str], bool] = {}
+    for relation in (*current, *previous):
+        key = (relation.kind, relation.target_kind, relation.target)
+        required_by_edge[key] = required_by_edge.get(key, False) or relation.required
+    return tuple(
+        InventoryRelationship(kind, target, target_kind, required)
+        for (kind, target_kind, target), required in sorted(required_by_edge.items())
+    )
+
+
+def _lane_histories_from_backup(
+    backup_root: Path,
+    owner: AgentOwnerIdentity,
+    hoods: tuple[str, ...],
+) -> tuple[InventoryLaneCommitHistory, ...]:
+    """Rebuild session lane histories from preserved snapshot containers."""
+
+    prefix = f"{owner.username}.{owner.machine_name}."
+    commits_by_lane: dict[str, dict[str, Any]] = {}
+    for hood in hoods:
+        snapshot_file = backup_root / PRESERVED_DIR / snapshot_path(owner, hood)
+        if not snapshot_file.is_file():
+            continue
+        snapshot = read_hood_snapshot(snapshot_file)
+        for container in snapshot.containers:
+            if container.kind != "session" or not container.commits:
+                continue
+            if not container.global_name.startswith(prefix):
+                continue
+            lane = container.global_name[len(prefix) :]
+            if not lane:
+                continue
+            commits = commits_by_lane.setdefault(lane, {})
+            commits.update({commit.sha: commit for commit in container.commits})
+    return tuple(
+        InventoryLaneCommitHistory(
+            lane,
+            True,
+            tuple(
+                sorted(commits.values(), key=lambda item: (item.committed_at, item.sha))
+            ),
+        )
+        for lane, commits in sorted(commits_by_lane.items())
+    )
+
+
+def _verify_preserved_replayed(
+    repo: Path,
+    owner: AgentOwnerIdentity,
+    selected: tuple[str, ...],
+    preserved_runs: tuple[InventoryRun, ...],
+) -> None:
+    """Refuse to report success unless every preserved run reached an output."""
+
+    expected = {run.global_name for run in preserved_runs}
+    if not expected:
+        return
+    published: set[str] = set()
+    for hood in selected:
+        snapshot_file = repo / snapshot_path(owner, hood)
+        if not snapshot_file.is_file():
+            continue
+        snapshot = read_hood_snapshot(snapshot_file)
+        published.update(run.global_name for run in snapshot.runs)
+    missing = sorted(expected - published)
+    if missing:
+        raise AgentsSyncFormatError(
+            "replay output is missing preserved runs: " + ", ".join(missing)
+        )
 
 
 def _choose_replay_value(

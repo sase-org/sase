@@ -13,7 +13,12 @@ import sase_core_rs
 
 from sase.agents_sync.git import run_git
 from sase.agents_sync.inventory import InventoryRun, ProjectHoodInventory
-from sase.agents_sync.models import ProjectTarget
+from sase.agents_sync.io import AgentsSyncFormatError
+from sase.agents_sync.inventory_models import (
+    InventoryLaneCommitHistory,
+    InventoryRelationship,
+)
+from sase.agents_sync.models import CommitRecord, ProjectTarget
 from sase.agents_sync.publication import publish_agent_hood
 from sase.agents_sync.publication_replay_recovery import (
     BUNDLE_NAME,
@@ -24,7 +29,25 @@ from sase.agents_sync.publication_replay_recovery import (
     REVISIONS_NAME,
     recover_stale_replay,
 )
-from sase.agents_sync.publication_validation import load_validated_publication
+from sase.agents_sync.publication_validation import (
+    load_validated_publication,
+    snapshot_path,
+)
+from sase.agents_sync.v2_io import (
+    content_digest,
+    read_hood_snapshot,
+    v2_json_bytes,
+)
+from sase.agents_sync.v2_models import (
+    V2HoodSnapshot,
+    V2OwnerHoodEntry,
+    V2OwnerManifest,
+    V2ProjectIdentity,
+    V2RelationshipRecord,
+    V2RelationshipTarget,
+    V2RunRecord,
+    is_session_container,
+)
 from sase.core.agent_identity_facade import AgentIdentitySnapshot, AgentOwnerIdentity
 from sase.core.agent_publication_recovery import (
     REPLAY_APPLY_ACTION_ALREADY_COMPLETE,
@@ -46,6 +69,204 @@ REMOTE_CHAT = b"REMOTE UNIQUE CHAT\n"
 SESSION_CHAT = b"LOCAL SESSION CHAT\n"
 STALE_BROWSING = "STALE LOCAL BROWSING\n"
 PENDING_OBJECT = b"pending unique object\n"
+
+RESEARCH_PROJECT = V2ProjectIdentity("proj", "Project")
+RESEARCH_SESSION_COMMIT = CommitRecord(
+    "d" * 40, "research.alpha session work", 1753099200
+)
+ALPHA_CHAT = b"alpha member chat\n"
+BETA_CHAT = b"beta agent chat\n"
+EXTRA_CHAT = None
+EXTERNAL_WAIT = "alice.athena.zzz.external.agent"
+
+
+def _research_run(
+    owner: AgentOwnerIdentity,
+    source_id: str,
+    local_name: str,
+    *,
+    chat: bytes | None,
+    agent_session: str | None = None,
+    clan: str | None = None,
+    commit: bool = False,
+    relationships: tuple[InventoryRelationship, ...] = (),
+) -> InventoryRun:
+    metadata: tuple[tuple[str, object], ...] = (("model", "gpt"),)
+    if agent_session is not None:
+        metadata += ((AGENT_SESSION_KEY, agent_session),)
+    if clan is not None:
+        metadata += (("agent_clan", clan),)
+    return InventoryRun(
+        source_id,
+        local_name,
+        f"{owner.username}.{owner.machine_name}.{local_name}",
+        "completed",
+        "2026-07-23T12:00:00+00:00",
+        "2026-07-23T12:01:00+00:00",
+        None,
+        metadata,
+        (CommitRecord("e" * 40, local_name, 1753099201),) if commit else (),
+        f"prompt for {local_name}\n".encode(),
+        chat,
+        agent_session,
+        clan,
+        relationships,
+        f"20260723120{source_id[-2:]}",
+    )
+
+
+def _research_pair(owner: AgentOwnerIdentity) -> tuple[InventoryRun, ...]:
+    return (
+        _research_run(
+            owner,
+            "run-alpha-1",
+            "research.alpha--code",
+            chat=ALPHA_CHAT,
+            agent_session="research.alpha",
+            clan="alpha-clan",
+            relationships=(
+                InventoryRelationship("parent", "run-beta-1", "source_run_id", True),
+                InventoryRelationship("wait", EXTERNAL_WAIT, "global_name"),
+            ),
+        ),
+        _research_run(
+            owner,
+            "run-beta-1",
+            "research.beta.agent",
+            chat=BETA_CHAT,
+            clan="beta-clan",
+        ),
+    )
+
+
+def _research_inventory(owner: AgentOwnerIdentity) -> ProjectHoodInventory:
+    lane = InventoryLaneCommitHistory(
+        "research.alpha", True, (RESEARCH_SESSION_COMMIT,)
+    )
+    return ProjectHoodInventory(
+        owner, "proj", _research_pair(owner), lane_commits=(lane,)
+    )
+
+
+def _publish_research_pair(
+    sync_target: ProjectTarget,
+    repo: Path,
+    owner: AgentOwnerIdentity,
+    inventory: ProjectHoodInventory,
+) -> None:
+    identity = AgentIdentitySnapshot(owner)
+    publish_agent_hood(
+        sync_target,
+        repo,
+        "research.alpha--code",
+        identity=identity,
+        inventory=inventory,
+    )
+    publish_agent_hood(
+        sync_target,
+        repo,
+        "research.beta.agent",
+        identity=identity,
+        inventory=inventory,
+    )
+
+
+def _hood_snapshot(repo: Path, owner: AgentOwnerIdentity, hood: str) -> V2HoodSnapshot:
+    return read_hood_snapshot(repo / snapshot_path(owner, hood))
+
+
+def _write_hood_snapshots(
+    repo: Path,
+    owner: AgentOwnerIdentity,
+    snapshots: dict[str, V2HoodSnapshot],
+) -> None:
+    entries: dict[str, V2OwnerHoodEntry] = {}
+    for hood, snapshot in snapshots.items():
+        encoded = v2_json_bytes(snapshot.to_json_dict())
+        path = repo / snapshot_path(owner, hood)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(encoded)
+        entries[hood] = V2OwnerHoodEntry(
+            content_digest(encoded),
+            None,
+            len(snapshot.runs),
+            sum(is_session_container(item.kind) for item in snapshot.containers),
+        )
+    manifest = V2OwnerManifest(owner, RESEARCH_PROJECT, tuple(sorted(entries.items())))
+    from sase.agents_sync.v2_io import owner_manifest_path
+
+    manifest_path = repo / owner_manifest_path(owner)
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_bytes(v2_json_bytes(manifest.to_json_dict()))
+
+
+def _clone_peer(tmp_path: Path, remote: Path, name: str) -> Path:
+    peer = tmp_path / name
+    git(tmp_path, "clone", str(remote), str(peer))
+    git(peer, "config", "user.name", "Tests")
+    git(peer, "config", "user.email", "tests@example.test")
+    return peer
+
+
+def _move_run_between_shards(
+    repo: Path, owner: AgentOwnerIdentity, source_id: str, hood: str
+) -> None:
+    """Move one run record into another shard snapshot, fixing the manifest."""
+    from dataclasses import replace
+
+    snapshots: dict[str, V2HoodSnapshot] = {}
+    moved = None
+    moving_relationships: list[V2RelationshipRecord] = []
+    for candidate in ("research.alpha", "research.beta"):
+        snapshot = _hood_snapshot(repo, owner, candidate)
+        remaining = tuple(
+            run for run in snapshot.runs if run.source_run_id != source_id
+        )
+        if len(remaining) != len(snapshot.runs):
+            moved = next(run for run in snapshot.runs if run.source_run_id == source_id)
+        remaining_ids = {run.source_run_id for run in remaining}
+        staying = []
+        for relationship in snapshot.relationships:
+            if relationship.source_run_id == source_id:
+                moving_relationships.append(relationship)
+            else:
+                staying.append(relationship)
+        snapshots[candidate] = replace(
+            snapshot,
+            runs=remaining,
+            relationships=tuple(staying),
+            containers=tuple(
+                container
+                for container in snapshot.containers
+                if set(container.member_source_run_ids) <= remaining_ids
+            ),
+        )
+    assert moved is not None
+    target = snapshots[hood]
+    snapshots[hood] = replace(
+        target,
+        runs=tuple(sorted((*target.runs, moved), key=lambda item: item.source_run_id)),
+        relationships=tuple(
+            sorted(
+                (*target.relationships, *moving_relationships),
+                key=lambda item: (
+                    item.kind,
+                    item.source_run_id,
+                    item.target.kind,
+                    item.target.source_run_id or item.target.global_name or "",
+                ),
+            )
+        ),
+    )
+    _write_hood_snapshots(repo, owner, snapshots)
+
+
+def replace_snapshot_runs(
+    snapshot: V2HoodSnapshot, runs: tuple[V2RunRecord, ...]
+) -> V2HoodSnapshot:
+    from dataclasses import replace
+
+    return replace(snapshot, runs=runs)
 
 
 @dataclass(frozen=True, slots=True)
@@ -555,3 +776,430 @@ def test_recover_replay_cli_prints_json_report(
     assert payload["action"] == REPLAY_APPLY_ACTION_REPORT
     assert payload["project"] == "proj"
     assert payload["ahead"] == 1
+
+
+def _reassemble_legacy_research_root(repo: Path, owner: AgentOwnerIdentity) -> None:
+    """Fold the published research shards back into one legacy root snapshot."""
+    from dataclasses import replace
+
+    alpha = _hood_snapshot(repo, owner, "research.alpha")
+    beta = _hood_snapshot(repo, owner, "research.beta")
+    relationships = []
+    for snapshot in (alpha, beta):
+        for relationship in snapshot.relationships:
+            target = relationship.target
+            if (
+                relationship.kind == "parent"
+                and target.kind == "global_name"
+                and target.global_name
+                == f"{owner.username}.{owner.machine_name}.research.beta.agent"
+            ):
+                relationships.append(
+                    replace(
+                        relationship,
+                        target=V2RelationshipTarget(
+                            "source_run_id", source_run_id="run-beta-1"
+                        ),
+                        required=True,
+                    )
+                )
+            else:
+                relationships.append(relationship)
+    runs = tuple(sorted((*alpha.runs, *beta.runs), key=lambda item: item.source_run_id))
+    containers = tuple(
+        sorted(
+            (*alpha.containers, *beta.containers),
+            key=lambda item: (item.kind, item.global_name),
+        )
+    )
+    ancestors = tuple(sorted({*alpha.structural_ancestors, *beta.structural_ancestors}))
+    legacy = V2HoodSnapshot(
+        owner,
+        RESEARCH_PROJECT,
+        "research",
+        f"{owner.username}.{owner.machine_name}.research",
+        ancestors,
+        runs,
+        containers,
+        tuple(relationships),
+    )
+    for hood in ("research.alpha", "research.beta"):
+        (repo / snapshot_path(owner, hood)).unlink()
+    _write_hood_snapshots(repo, owner, {"research": legacy})
+
+
+def _snapshot_edge_targets(
+    snapshot: V2HoodSnapshot,
+) -> set[tuple[str, str | None]]:
+    return {
+        (
+            relationship.kind,
+            relationship.target.source_run_id or relationship.target.global_name,
+        )
+        for relationship in snapshot.relationships
+    }
+
+
+def test_apply_replays_preserved_only_legacy_root_losslessly(
+    tmp_path: Path,
+) -> None:
+    from sase.agents_sync._publication_replay_recovery_backup import verify_backup
+
+    remote, _seed, sidecar = setup_repo(tmp_path)
+    owner = AgentOwnerIdentity("alice", "athena")
+    sync_target = target(tmp_path, remote, sidecar)
+    inventory = _research_inventory(owner)
+    _publish_research_pair(sync_target, sidecar, owner, inventory)
+    _reassemble_legacy_research_root(sidecar, owner)
+    alpha_chat = (
+        sidecar / "agents" / "alice.athena.research.alpha--code" / "chat.md"
+    ).read_bytes()
+    beta_chat = (
+        sidecar / "agents" / "alice.athena.research.beta.agent" / "chat.md"
+    ).read_bytes()
+    assert alpha_chat == ALPHA_CHAT
+    assert beta_chat == BETA_CHAT
+    head = _commit(sidecar, "unpublished two-run legacy research root")
+    git(sidecar, "fetch")
+    backup = tmp_path / "backup"
+
+    applied = recover_stale_replay(
+        expected_head=head,
+        backup_dir=backup,
+        target=sync_target,
+        apply=True,
+        owner=owner,
+        git_runner=run_git,
+        lock_timeout_seconds=2.0,
+    )
+
+    assert applied.error is None
+    assert applied.action == REPLAY_APPLY_ACTION_APPLY
+    assert applied.outcome is not None
+    assert applied.outcome.committed and applied.outcome.pushed
+    assert verify_backup(backup) == (True, None)
+    alpha = _hood_snapshot(sidecar, owner, "research.alpha")
+    beta = _hood_snapshot(sidecar, owner, "research.beta")
+    assert {run.global_name for run in alpha.runs} == {
+        "alice.athena.research.alpha--code"
+    }
+    assert {run.global_name for run in beta.runs} == {
+        "alice.athena.research.beta.agent"
+    }
+    assert (
+        sidecar / "agents" / "alice.athena.research.alpha--code" / "chat.md"
+    ).read_bytes() == alpha_chat
+    assert (
+        sidecar / "agents" / "alice.athena.research.beta.agent" / "chat.md"
+    ).read_bytes() == beta_chat
+    edges = _snapshot_edge_targets(alpha)
+    assert ("parent", "alice.athena.research.beta.agent") in edges
+    assert ("wait", EXTERNAL_WAIT) in edges
+    sessions = [item for item in alpha.containers if item.kind == "session"]
+    assert len(sessions) == 1
+    assert [commit.sha for commit in sessions[0].commits] == [
+        RESEARCH_SESSION_COMMIT.sha
+    ]
+    clans = [item for item in alpha.containers if item.kind == "clan"]
+    assert {item.global_name for item in clans} == {"alice.athena.alpha-clan"}
+    session_page = sidecar / agent_session_page_path("alice.athena.research.alpha")
+    assert session_page.is_file()
+    assert "research.alpha session work" in session_page.read_text(encoding="utf-8")
+    verify = tmp_path / "verify"
+    git(tmp_path, "clone", str(remote), str(verify))
+    load_validated_publication(verify)
+
+
+def test_apply_replays_dotted_research_selection_without_touching_sibling(
+    tmp_path: Path,
+) -> None:
+    remote, _seed, sidecar = setup_repo(tmp_path)
+    owner = AgentOwnerIdentity("alice", "athena")
+    sync_target = target(tmp_path, remote, sidecar)
+    inventory = _research_inventory(owner)
+    _publish_research_pair(sync_target, sidecar, owner, inventory)
+    _commit(sidecar, "research pair")
+    git(sidecar, "push", "origin", "HEAD")
+    beta_before = (sidecar / snapshot_path(owner, "research.beta")).read_bytes()
+
+    extra = _research_run(owner, "run-extra-1", "research.alpha.extra", chat=EXTRA_CHAT)
+    dotted_inventory = ProjectHoodInventory(
+        owner,
+        "proj",
+        (*_research_pair(owner), extra),
+        lane_commits=inventory.lane_commits,
+    )
+    publish_agent_hood(
+        sync_target,
+        sidecar,
+        "research.alpha--code",
+        identity=AgentIdentitySnapshot(owner),
+        inventory=dotted_inventory,
+    )
+    head = _commit(sidecar, "unpublished dotted research.alpha change")
+    git(sidecar, "fetch")
+    backup = tmp_path / "backup"
+
+    applied = recover_stale_replay(
+        expected_head=head,
+        backup_dir=backup,
+        target=sync_target,
+        apply=True,
+        owner=owner,
+        git_runner=run_git,
+        lock_timeout_seconds=2.0,
+    )
+
+    assert applied.error is None
+    assert applied.action == REPLAY_APPLY_ACTION_APPLY
+    assert applied.preserved_hoods == ("research.alpha",)
+    alpha = _hood_snapshot(sidecar, owner, "research.alpha")
+    assert {run.global_name for run in alpha.runs} == {
+        "alice.athena.research.alpha--code",
+        "alice.athena.research.alpha.extra",
+    }
+    sessions = [item for item in alpha.containers if item.kind == "session"]
+    assert [commit.sha for commit in sessions[0].commits] == [
+        RESEARCH_SESSION_COMMIT.sha
+    ]
+    assert ("wait", EXTERNAL_WAIT) in _snapshot_edge_targets(alpha)
+    assert (sidecar / snapshot_path(owner, "research.beta")).read_bytes() == beta_before
+
+
+def test_moved_research_run_between_shards_refuses_before_reset(
+    tmp_path: Path,
+) -> None:
+    from sase.agents_sync._publication_replay_recovery_backup import verify_backup
+
+    remote, _seed, sidecar = setup_repo(tmp_path)
+    owner = AgentOwnerIdentity("alice", "athena")
+    sync_target = target(tmp_path, remote, sidecar)
+    inventory = _research_inventory(owner)
+    _publish_research_pair(sync_target, sidecar, owner, inventory)
+    _commit(sidecar, "research pair")
+    git(sidecar, "push", "origin", "HEAD")
+
+    peer = _clone_peer(tmp_path, remote, "peer")
+    _move_run_between_shards(peer, owner, "run-alpha-1", "research.beta")
+    git(peer, "add", "-A")
+    git(peer, "commit", "-m", "upstream moves alpha run into beta")
+    git(peer, "push", "origin", "HEAD")
+
+    lone = _research_run(
+        owner, "run-local-1", "research.alpha.local", chat=b"local chat\n"
+    )
+    moved_inventory = ProjectHoodInventory(
+        owner,
+        "proj",
+        (*_research_pair(owner), lone),
+        lane_commits=inventory.lane_commits,
+    )
+    publish_agent_hood(
+        sync_target,
+        sidecar,
+        "research.alpha--code",
+        identity=AgentIdentitySnapshot(owner),
+        inventory=moved_inventory,
+    )
+    head = _commit(sidecar, "unpublished local research.alpha change")
+    git(sidecar, "fetch")
+    backup = tmp_path / "backup"
+
+    refused = recover_stale_replay(
+        expected_head=head,
+        backup_dir=backup,
+        target=sync_target,
+        apply=True,
+        owner=owner,
+        git_runner=run_git,
+        lock_timeout_seconds=2.0,
+    )
+
+    assert refused.action == REPLAY_APPLY_ACTION_REFUSE
+    assert refused.error is not None
+    assert refused.refused_divergences
+    assert any(
+        "alice.athena.research.alpha--code" in entry
+        for entry in refused.refused_divergences
+    )
+    assert git(sidecar, "rev-parse", "HEAD").stdout.strip() == head
+    assert verify_backup(backup) == (True, None)
+    progress = json.loads((backup / PROGRESS_NAME).read_text(encoding="utf-8"))
+    assert progress["stage"] != "complete"
+    assert not refused.already_complete
+
+
+def test_duplicate_identity_across_shards_refuses_before_reset(
+    tmp_path: Path,
+) -> None:
+    remote, _seed, sidecar = setup_repo(tmp_path)
+    owner = AgentOwnerIdentity("alice", "athena")
+    sync_target = target(tmp_path, remote, sidecar)
+    inventory = _research_inventory(owner)
+    _publish_research_pair(sync_target, sidecar, owner, inventory)
+    alpha = _hood_snapshot(sidecar, owner, "research.alpha")
+    beta = _hood_snapshot(sidecar, owner, "research.beta")
+    duplicated = replace_snapshot_runs(
+        beta,
+        tuple(
+            sorted(
+                (*beta.runs, alpha.runs[0]),
+                key=lambda item: item.source_run_id,
+            )
+        ),
+    )
+    _write_hood_snapshots(
+        sidecar, owner, {"research.alpha": alpha, "research.beta": duplicated}
+    )
+    head = _commit(sidecar, "unpublished duplicated research run")
+    git(sidecar, "fetch")
+    backup = tmp_path / "backup"
+
+    refused = recover_stale_replay(
+        expected_head=head,
+        backup_dir=backup,
+        target=sync_target,
+        apply=True,
+        owner=owner,
+        git_runner=run_git,
+        lock_timeout_seconds=2.0,
+    )
+
+    assert refused.action == REPLAY_APPLY_ACTION_REFUSE
+    assert refused.error is not None
+    assert refused.refused_divergences
+    assert any("run-alpha-1" in entry for entry in refused.refused_divergences)
+    assert git(sidecar, "rev-parse", "HEAD").stdout.strip() == head
+
+
+def test_upstream_layout_change_between_report_and_apply_refuses(
+    tmp_path: Path,
+) -> None:
+    remote, _seed, sidecar = setup_repo(tmp_path)
+    owner = AgentOwnerIdentity("alice", "athena")
+    sync_target = target(tmp_path, remote, sidecar)
+    inventory = _research_inventory(owner)
+    _publish_research_pair(sync_target, sidecar, owner, inventory)
+    _commit(sidecar, "research pair")
+    git(sidecar, "push", "origin", "HEAD")
+
+    extra = _research_run(
+        owner, "run-extra-1", "research.alpha.extra", chat=b"extra chat\n"
+    )
+    changed_inventory = ProjectHoodInventory(
+        owner,
+        "proj",
+        (*_research_pair(owner), extra),
+        lane_commits=inventory.lane_commits,
+    )
+    publish_agent_hood(
+        sync_target,
+        sidecar,
+        "research.alpha--code",
+        identity=AgentIdentitySnapshot(owner),
+        inventory=changed_inventory,
+    )
+    head = _commit(sidecar, "unpublished dotted research.alpha change")
+    git(sidecar, "fetch")
+    backup = tmp_path / "backup"
+
+    reported = recover_stale_replay(
+        expected_head=head,
+        backup_dir=backup,
+        target=sync_target,
+        apply=False,
+        owner=owner,
+        git_runner=run_git,
+        lock_timeout_seconds=2.0,
+    )
+    assert reported.error is None
+
+    peer = _clone_peer(tmp_path, remote, "peer")
+    _move_run_between_shards(peer, owner, "run-beta-1", "research.alpha")
+    git(peer, "add", "-A")
+    git(peer, "commit", "-m", "upstream moves beta run into alpha")
+    git(peer, "push", "origin", "HEAD")
+
+    refused = recover_stale_replay(
+        expected_head=head,
+        backup_dir=backup,
+        target=sync_target,
+        apply=True,
+        owner=owner,
+        git_runner=run_git,
+        lock_timeout_seconds=2.0,
+    )
+
+    assert refused.action == REPLAY_APPLY_ACTION_REFUSE
+    assert refused.error is not None
+    assert refused.refused_divergences
+    assert any(
+        "alice.athena.research.beta.agent" in entry
+        for entry in refused.refused_divergences
+    )
+    assert git(sidecar, "rev-parse", "HEAD").stdout.strip() == head
+    assert not refused.already_complete
+
+
+def test_resumed_replay_refuses_when_upstream_moves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sase.agents_sync._publication_replay_recovery_backup import verify_backup
+
+    fixture = _prepare_stale_replay(tmp_path)
+    _recover(fixture, apply=False)
+
+    def boom(*_args: object, **_kwargs: object) -> object:
+        raise RuntimeError("interrupted export pass")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(
+            "sase.agents_sync._publication_replay_recovery_apply._replay_export_pass",
+            boom,
+        )
+        interrupted = _recover(fixture, apply=True)
+        assert interrupted.error is not None
+
+    peer = _clone_peer(tmp_path, fixture.remote, "late-peer")
+    (peer / "unrelated.txt").write_text("upstream moved on\n", encoding="utf-8")
+    git(peer, "add", "-A")
+    git(peer, "commit", "-m", "upstream advances during recovery")
+    git(peer, "push", "origin", "HEAD")
+
+    resumed = _recover(fixture, apply=True)
+
+    assert resumed.action == REPLAY_APPLY_ACTION_REFUSE
+    assert resumed.error is not None
+    assert "upstream moved" in resumed.error
+    assert not resumed.already_complete
+    assert verify_backup(fixture.backup) == (True, None)
+    progress = json.loads((fixture.backup / PROGRESS_NAME).read_text(encoding="utf-8"))
+    assert progress["stage"] != "complete"
+
+
+def test_verify_preserved_replayed_requires_every_preserved_run(
+    tmp_path: Path,
+) -> None:
+    from sase.agents_sync._publication_replay_recovery_apply import (
+        _verify_preserved_replayed,
+    )
+
+    remote, _seed, sidecar = setup_repo(tmp_path)
+    owner = AgentOwnerIdentity("alice", "athena")
+    sync_target = target(tmp_path, remote, sidecar)
+    inventory = _research_inventory(owner)
+    _publish_research_pair(sync_target, sidecar, owner, inventory)
+    preserved = inventory.runs
+
+    _verify_preserved_replayed(
+        sidecar, owner, ("research.alpha", "research.beta"), preserved
+    )
+
+    ghost = _research_run(owner, "run-ghost-1", "research.alpha.ghost", chat=b"ghost\n")
+    with pytest.raises(AgentsSyncFormatError):
+        _verify_preserved_replayed(
+            sidecar,
+            owner,
+            ("research.alpha", "research.beta"),
+            (*preserved, ghost),
+        )

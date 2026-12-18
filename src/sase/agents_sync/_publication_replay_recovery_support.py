@@ -89,7 +89,7 @@ def read_merge_base_runs(
         return {}
     runs: dict[str, ReplayBaseRun] = {}
     selected_hoods = set(hoods)
-    if "research" in selected_hoods:
+    if any(sharded_hood_root(hood) == "research" for hood in selected_hoods):
         selected_hoods.update(
             _revision_research_hoods(repo, owner, merge_base, git_runner)
         )
@@ -146,7 +146,10 @@ def _revision_research_hoods(
         "replay_research_layout",
     )
     if listing is None:
-        return ()
+        raise AgentsSyncFormatError(
+            "could not enumerate the research layout at the merge base; "
+            "refusing ambiguous mixed-layout replay"
+        )
     hoods: set[str] = set()
     for raw_path in listing.decode("utf-8", errors="replace").splitlines():
         parts = Path(raw_path).parts
