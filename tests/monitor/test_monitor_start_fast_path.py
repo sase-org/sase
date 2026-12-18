@@ -16,10 +16,13 @@ from pathlib import Path
 
 import pytest
 
+from sase.agent.staged_handoff import STAGED_HANDOFF_FILENAME
 from sase.core.agent_scan_wire_records import AgentArtifactRecordWire
+from sase.gate_turn._transaction_creator import resolve_creator
 from sase.monitor import store, store_lane
 from sase.monitor.models import MonitorLaneError
 from sase.monitor.start import StartMonitorRequest, start_monitor
+from sase.monitor.start_stage import stage_monitor
 from sase.monitor.start_timing import MONITOR_START_TIMING_FILENAME, StartTimer
 from sase.running_field import WorkspaceClaim
 
@@ -268,3 +271,94 @@ def test_lane_monitor_records_keep_only_the_exact_lane(
     records = store.lane_monitor_records("proj", "lane")
 
     assert [record.timestamp for record in records] == ["20260812120000"]
+
+
+_SIBLING_SESSION = "sase-1yx.8.1.8.1.land"
+
+
+def _sibling_session_dirs(tmp_path: Path) -> tuple[Path, str, str]:
+    caller_ws = tmp_path / "ws12"
+    caller_ws.mkdir()
+    write_project_file(
+        "proj",
+        running_claims=[
+            WorkspaceClaim(12, "ace-run", _SIBLING_SESSION, pid=os.getpid())
+        ],
+    )
+    predecessor_dir = make_starter_agent(
+        "proj",
+        "20260812120000",
+        f"{_SIBLING_SESSION}--1",
+        agent_session=_SIBLING_SESSION,
+        model="caller-model",
+        workspace_dir=str(caller_ws),
+        workspace_num=12,
+        pid=os.getpid(),
+        cl_name=_SIBLING_SESSION,
+    )
+    code_dir = make_starter_agent(
+        "proj",
+        "20260812130000",
+        f"{_SIBLING_SESSION}--code",
+        agent_session=_SIBLING_SESSION,
+        model="caller-model",
+        workspace_dir=str(caller_ws),
+        workspace_num=12,
+        pid=os.getpid(),
+        cl_name=_SIBLING_SESSION,
+    )
+    Path(predecessor_dir, STAGED_HANDOFF_FILENAME).write_text(
+        json.dumps({"kind": "plan", "staged_id": "predecessor"}),
+        encoding="utf-8",
+    )
+    return caller_ws, predecessor_dir, code_dir
+
+
+def test_resolve_caller_agent_pins_suffixed_sibling_without_scanning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, predecessor_dir, code_dir = _sibling_session_dirs(tmp_path)
+    scans = _RecordScans([predecessor_dir, code_dir])
+    monkeypatch.setattr(store, "project_records", scans)
+
+    ctx = store_lane.resolve_caller_agent(
+        "proj", f"{_SIBLING_SESSION}--1", artifacts_dir=code_dir
+    )
+
+    assert ctx.record.artifact_dir == code_dir
+    assert scans.calls == []
+
+
+def test_stage_monitor_from_suffixed_sibling_writes_to_successor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    caller_ws, predecessor_dir, code_dir = _sibling_session_dirs(tmp_path)
+    scans = _RecordScans([predecessor_dir, code_dir])
+    monkeypatch.setattr(store, "project_records", scans)
+    monkeypatch.setenv("SASE_AGENT", "1")
+    monkeypatch.setenv("SASE_AGENT_NAME", f"{_SIBLING_SESSION}--1")
+    monkeypatch.setenv("SASE_ARTIFACTS_DIR", code_dir)
+
+    staged = stage_monitor(_implicit_request(caller_ws))
+
+    assert staged.record.lane == _SIBLING_SESSION
+    assert staged.record.starter_agent == f"{_SIBLING_SESSION}--code"
+    assert Path(code_dir, STAGED_HANDOFF_FILENAME).is_file()
+    assert scans.full_scans == []
+
+
+def test_resolve_creator_from_suffixed_sibling_uses_successor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, predecessor_dir, code_dir = _sibling_session_dirs(tmp_path)
+    scans = _RecordScans([predecessor_dir, code_dir])
+    monkeypatch.setattr(store, "project_records", scans)
+    monkeypatch.setenv("SASE_AGENT_NAME", f"{_SIBLING_SESSION}--1")
+    monkeypatch.setenv("SASE_ARTIFACTS_DIR", code_dir)
+
+    creator = resolve_creator("proj")
+
+    assert creator.artifacts_dir == code_dir
+    assert creator.target_name == f"{_SIBLING_SESSION}--code"
+    assert creator.durable_lane == _SIBLING_SESSION
+    assert scans.calls == []

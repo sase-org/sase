@@ -11,6 +11,7 @@ import pytest
 from sase.monitor.models import MonitorLaneError
 from sase.monitor.store import get_monitor, list_monitors, read_monitor_marker
 from sase.monitor.store_lane import (
+    _pinned_caller_record,
     active_monitor_for_lane,
     caller_artifacts_dir,
     default_caller,
@@ -22,7 +23,7 @@ from sase.monitor.store_lane import (
     resolve_lane,
 )
 
-from ._fixtures import make_starter_agent, patch_project_records
+from ._fixtures import make_starter_agent, patch_project_records, record_from_disk
 
 
 @pytest.fixture(autouse=True)
@@ -509,3 +510,79 @@ def test_has_any_monitor_ignores_false_positive_role_only_rows(
     assert list_monitors() == []
     assert active_monitor_for_lane("proj", "acme") is None
     assert monitor_blocking_start_for_lane("proj", "acme") is None
+
+
+_SIBLING_SESSION = "sase-1yx.8.1.8.1.land"
+
+
+def test_resolve_caller_agent_pins_suffixed_sibling_to_inprocess_successor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    predecessor = make_starter_agent(
+        "proj",
+        "20260812120000",
+        f"{_SIBLING_SESSION}--1",
+        agent_session=_SIBLING_SESSION,
+    )
+    successor = make_starter_agent(
+        "proj",
+        "20260812130000",
+        f"{_SIBLING_SESSION}--code",
+        agent_session=_SIBLING_SESSION,
+    )
+    patch_project_records(monkeypatch, [predecessor, successor])
+
+    ctx = resolve_caller_agent(
+        "proj", f"{_SIBLING_SESSION}--1", artifacts_dir=successor
+    )
+
+    assert ctx.record.artifact_dir == successor
+    assert ctx.record.agent_meta is not None
+    assert ctx.record.agent_meta.name == f"{_SIBLING_SESSION}--code"
+
+
+@pytest.mark.parametrize(
+    ("caller", "name", "meta"),
+    [
+        ("other--1", "acme--code", {"agent_session": "acme"}),
+        ("acme--1", "acme--code", {"agent_session": "other"}),
+        ("acme--1", "acme", {}),
+        (
+            "acme--1",
+            "acme--mon",
+            {
+                "agent_session": "acme",
+                "agent_session_role": "monitor",
+                "monitor_id": "mon1",
+                "monitor_state": "running",
+            },
+        ),
+        (
+            "acme--1",
+            "acme--gate",
+            {
+                "agent_session": "acme",
+                "agent_session_role": "gate",
+                "turn_kind": "gate",
+            },
+        ),
+        ("research.6h", "research.6h.plan", {"agent_clan": "research.6h"}),
+    ],
+    ids=[
+        "foreign-session-sibling",
+        "mismatched-agent-session",
+        "bare-solo",
+        "monitor-member",
+        "gate-turn",
+        "clan-member",
+    ],
+)
+def test_pinned_caller_record_rejects_foreign_and_non_agent_pins(
+    caller: str,
+    name: str,
+    meta: dict[str, object],
+) -> None:
+    artifacts_dir = make_starter_agent("proj", "20260812140000", name, **meta)
+    record = record_from_disk(artifacts_dir)
+
+    assert _pinned_caller_record([record], caller, artifacts_dir) is None

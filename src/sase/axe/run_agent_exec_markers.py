@@ -14,18 +14,46 @@ from sase.core.atomic_json import write_json_marker_atomic
 from sase.core.patch_metadata import canonicalize_patch_metadata
 
 
-def publish_phase_env(artifacts_dir: str) -> None:
+def _read_phase_agent_name(artifacts_dir: str) -> str | None:
+    """Return the concrete turn name from ``agent_meta.json``, if present."""
+    path = Path(artifacts_dir) / "agent_meta.json"
+    try:
+        with open(path, encoding="utf-8") as handle:
+            payload = json.load(handle)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    name = payload.get("name")
+    if isinstance(name, str):
+        stripped = name.strip()
+        if stripped:
+            return stripped
+    return None
+
+
+def publish_phase_env(artifacts_dir: str, *, agent_name: str | None = None) -> None:
     """Publish env vars that identify the current phase of the agent run.
 
     Both ``SASE_ARTIFACTS_DIR`` and ``SASE_AGENT_TIMESTAMP`` refer to the
     *current* phase. ``SASE_AGENT_ROOT_TIMESTAMP`` is set once by
     ``run_execution_loop`` and is intentionally left unchanged here.
+
+    ``SASE_AGENT_NAME`` is set to the current concrete turn when
+    ``agent_meta.json`` carries a name, or when *agent_name* is supplied as
+    a fallback. It is left untouched when neither is present, so standalone
+    review runners keep whatever they already exported.
     """
     from sase.ace.tui.models._timestamps import normalize_to_14_digit
 
     os.environ["SASE_ARTIFACTS_DIR"] = artifacts_dir
     basename = os.path.basename(artifacts_dir.rstrip("/"))
     os.environ["SASE_AGENT_TIMESTAMP"] = normalize_to_14_digit(basename) or basename
+    phase_agent_name = _read_phase_agent_name(artifacts_dir)
+    if phase_agent_name is None and isinstance(agent_name, str) and agent_name.strip():
+        phase_agent_name = agent_name.strip()
+    if phase_agent_name is not None:
+        os.environ["SASE_AGENT_NAME"] = phase_agent_name
 
 
 def write_done_marker_and_update_index(

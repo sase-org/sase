@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass
 import json
 import os
@@ -269,6 +269,21 @@ def continuation_delivery_env(
     }
 
 
+def clear_monitor_continuation_env(
+    env: MutableMapping[str, str] | None = None,
+) -> None:
+    """Drop Turn-1-only ordinary-continuation delivery env vars from *env*."""
+
+    runtime = os.environ if env is None else env
+    for key in (
+        MONITOR_CONTINUATION_ENV,
+        DELIVERY_ARTIFACTS_ENV,
+        DELIVERY_KEY_ENV,
+        DELIVERY_IDENTITY_ENV,
+    ):
+        runtime.pop(key, None)
+
+
 def queue_launch_prefix(meta: Mapping[str, Any]) -> str:
     """Return a live ``%queue`` prefix carrying parent weight/priority/capacity."""
 
@@ -360,6 +375,7 @@ __all__ = [
     "DELIVERY_KEY_ENV",
     "adopt_ordinary_continuation_delivery",
     "claim_ordinary_continuation_dispatch",
+    "clear_monitor_continuation_env",
     "continuation_delivery_env",
     "launch_wire_extra",
     "mark_ordinary_continuation_terminal",

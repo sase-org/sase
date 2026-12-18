@@ -15,8 +15,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from sase.core.agent_scan_wire import AgentArtifactRecordWire
-from sase.plan_chain import agent_session_base
+from sase.core.agent_identity_facade import (
+    AgentIdentitySnapshot,
+    AgentSessionNameKind,
+    current_owner_agent_name_key,
+    parse_agent_session_name,
+)
+from sase.core.agent_scan_wire import AgentArtifactRecordWire, AgentMetaWire
+from sase.plan_chain import AGENT_SESSION_SEPARATOR, agent_session_base
 from sase.procs.models import ProcStoreSnapshot
 
 from sase.monitor import store
@@ -84,6 +90,9 @@ def resolve_caller_agent(
     1. *artifacts_dir* (the caller's own ``SASE_ARTIFACTS_DIR``), when the
        record it names belongs to *caller* -- a stale or foreign value
        falls through to the next step instead of hijacking resolution.
+       A suffixed sibling of the same session (``<session>--1`` pinning
+       ``<session>--code``) is accepted here. Monitor members and gate
+       turns match this pin only on exact ``agent_meta.name``.
     2. An exact ``agent_meta.name`` match for *caller* (bare agents, and
        callers whose env already carries the member name, e.g.
        ``02i--code``).
@@ -371,6 +380,49 @@ def _record_session_is(record: AgentArtifactRecordWire, session: str) -> bool:
     return meta is not None and meta.agent_session == session
 
 
+def _caller_session_name(caller: str) -> str | None:
+    """Return the session container for a suffixed *caller*, or ``None``."""
+    if AGENT_SESSION_SEPARATOR not in caller:
+        return None
+    parsed = parse_agent_session_name(caller, AgentIdentitySnapshot.unconfigured())
+    if parsed.kind is AgentSessionNameKind.MEMBER:
+        return parsed.agent_session_name
+    return None
+
+
+def _record_session_name(meta: AgentMetaWire) -> str | None:
+    """Return the durable session for *meta*, preferring ``agent_session``."""
+    session = (meta.agent_session or "").strip()
+    if session:
+        return session
+    name = meta.name
+    if not isinstance(name, str) or AGENT_SESSION_SEPARATOR not in name:
+        return None
+    parsed = parse_agent_session_name(name, AgentIdentitySnapshot.unconfigured())
+    if parsed.kind is AgentSessionNameKind.MEMBER:
+        return parsed.agent_session_name
+    return None
+
+
+def _sessions_match(left: str, right: str) -> bool:
+    """Return whether *left* and *right* name the same current-owned session."""
+    if left == right:
+        return True
+    if "." not in left and "." not in right:
+        return False
+    return current_owner_agent_name_key(left) == current_owner_agent_name_key(right)
+
+
+def _is_non_agent_session_turn(record: AgentArtifactRecordWire) -> bool:
+    """Return whether *record* is a monitor member or a gate turn."""
+    if is_monitor_member_record(record):
+        return True
+    meta = record.agent_meta
+    return meta is not None and (
+        meta.agent_session_role == "gate" or meta.turn_kind == "gate"
+    )
+
+
 def _pinned_caller_record(
     records: Sequence[AgentArtifactRecordWire],
     caller: str,
@@ -378,10 +430,11 @@ def _pinned_caller_record(
 ) -> AgentArtifactRecordWire | None:
     """Return the record at *artifacts_dir* if it belongs to *caller*.
 
-    A record only counts as pinned when its own name, agent session, or
-    agent-session base matches the caller -- a stale or foreign
-    ``SASE_ARTIFACTS_DIR`` must fall through to the name/agent-session steps
-    instead of hijacking start.
+    A record belongs to *caller* on exact name, as a same-session sibling of
+    a suffixed caller, or as a session-container / agent-session-base match.
+    Monitor members and gate turns match only on exact name. A stale or
+    foreign ``SASE_ARTIFACTS_DIR`` must fall through to the name/agent-session
+    steps instead of hijacking start.
     """
     if not artifacts_dir:
         return None
@@ -391,10 +444,22 @@ def _pinned_caller_record(
         meta = record.agent_meta
         if meta is None:
             return None
+        if meta.name == caller:
+            return record
+        if _is_non_agent_session_turn(record):
+            return None
+        record_session = _record_session_name(meta)
+        if record_session is not None and _sessions_match(caller, record_session):
+            return record
+        if not (meta.agent_session or "").strip() and (
+            agent_session_base(meta.name, agent_clan=meta.agent_clan) == caller
+        ):
+            return record
+        caller_session = _caller_session_name(caller)
         if (
-            meta.name == caller
-            or meta.agent_session == caller
-            or agent_session_base(meta.name) == caller
+            caller_session is not None
+            and record_session is not None
+            and _sessions_match(caller_session, record_session)
         ):
             return record
         return None

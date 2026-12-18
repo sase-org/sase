@@ -353,6 +353,9 @@ def _run_execution_loop_bound(
             workspace_dir=workspace_dir,
         )
 
+    from sase.axe.run_agent_exec_names import exec_turn_name
+
+    previous_artifacts_dir = state.current_artifacts_dir
     turn_index = 0
     while True:
         turn_index += 1
@@ -367,8 +370,22 @@ def _run_execution_loop_bound(
                 logging.getLogger(__name__).exception(
                     "Agent scope sweep between turns failed"
                 )
+        if state.current_artifacts_dir != previous_artifacts_dir:
+            from sase.monitor.continuation_delivery import (
+                clear_monitor_continuation_env,
+            )
+
+            clear_monitor_continuation_env()
+            previous_artifacts_dir = state.current_artifacts_dir
         reset_killed()
-        _publish_phase_env(state.current_artifacts_dir)
+        _publish_phase_env(
+            state.current_artifacts_dir,
+            agent_name=(
+                exec_turn_name(ctx, state)
+                if state.current_role_suffix
+                else ctx.agent_name
+            ),
+        )
         anon_workflow = create_anonymous_workflow(state.current_prompt)
         if ctx.local_macros:
             anon_workflow.macros = ctx.local_macros
