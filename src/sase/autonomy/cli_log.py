@@ -21,7 +21,7 @@ from sase.autonomy.record import COVERAGE_LINE, decision_sentence, read_decision
 #: Gate kinds the log can filter on. Mirrors the service's auto-allowable
 #: kinds plus the privileged kinds that always ask (they never log rows,
 #: so filtering on one is an honest empty result).
-LOG_KIND_CHOICES = ("plan", "epic_plan", "question")
+LOG_KIND_CHOICES = ("plan", "epic_plan", "legend_plan", "question")
 
 #: Decision outcomes the log can filter on.
 LOG_OUTCOME_CHOICES = ("auto", "ask")

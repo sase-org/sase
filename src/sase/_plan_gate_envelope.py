@@ -12,6 +12,7 @@ from sase.notification_gates.models import GateError
 from ._plan_gate_shared import (
     PLAN_APPROVE_OPTION_ID,
     PLAN_RESOURCE_PATH,
+    authored_tier_from_payload,
     plan_gate_optional_text,
 )
 
@@ -119,9 +120,13 @@ def translate_plan_gate_response(
     )
 
     try:
+        payload = envelope.get("payload")
         translated, _message = plan_response_json_for_selection(
             selected,
-            tier="epic" if envelope.get("kind") == "epic_plan" else "tale",
+            tier=authored_tier_from_payload(
+                payload if isinstance(payload, Mapping) else None,
+                str(envelope.get("kind") or "plan"),
+            ),
             feedback=normalized_feedback,
             coder_prompt=plan_gate_optional_text(approve_result.get("coder_prompt")),
             coder_model=plan_gate_optional_text(approve_result.get("coder_model")),

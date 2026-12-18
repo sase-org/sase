@@ -171,14 +171,18 @@ def prepare_plan_terminal_response(
 
 
 def validate_plan_edited_resource(*, kind: str, path: Path) -> None:
-    """Validate a plan editable target before advancing its review revision."""
+    """Validate a plan editable target before advancing its review revision.
+
+    The authored tier pins validation: legend edits cannot downgrade or
+    drop ``research:`` or fall below two ``xlarge`` phases.
+    """
     if kind not in {"plan", "epic_plan"}:
         return
     from sase.plan_approval_actions import require_plan_approval_validation
 
     validation = require_plan_approval_validation(
         path,
-        "epic" if kind == "epic_plan" else "tale",
+        _authored_tier_for_bundle(kind, path.parent),
     )
     try:
         from sase.notification_gates.durability import read_json_object
@@ -246,6 +250,184 @@ def validate_plan_edited_resource(*, kind: str, path: Path) -> None:
         raise
     except Exception as exc:
         raise GateError("decision-frozen", str(path), str(exc)) from exc
+
+
+def _authored_tier_for_bundle(kind: str, bundle_path: Path) -> str:
+    """Return the authored plan tier pinned in a gate bundle envelope.
+
+    ``e`` edits revalidate against the authored tier (never the transport
+    kind), so a legend edit cannot silently downgrade the plan. Legacy
+    bundles without an authored tier fall back to the transport kind.
+    """
+    from sase._plan_gate_shared import authored_tier_from_payload
+    from sase.notification_gates.durability import read_json_object
+
+    try:
+        envelope = read_json_object(bundle_path / "request.json")
+    except Exception:  # noqa: BLE001 - fall back to the transport kind.
+        return "epic" if kind == "epic_plan" else "tale"
+    payload = envelope.get("payload") if isinstance(envelope, dict) else None
+    return authored_tier_from_payload(
+        payload if isinstance(payload, dict) else None, kind
+    )
+
+
+def legend_child_epic_expansion_hold(spec: object) -> str | None:
+    """Return the human-review policy note for legend supporting-phase expansion.
+
+    When a non-``xlarge`` phase bead whose parent plan has ``tier: legend``
+    proposes ``tier: epic``, the proposal is allowed — nested under that
+    supporting phase, outside the legend's promised ``xlarge`` epic
+    denominator — but auto-execution is declined so a human reviews the
+    unplanned expansion, even under ``epic_phase: standard``.
+
+    Returns the policy note when the hold applies, else ``None``. Every
+    lookup is best-effort: unresolvable context fails open with no hold.
+    """
+    try:
+        return _legend_expansion_hold_inner(spec)
+    except Exception:  # noqa: BLE001 - expansion holds fail open.
+        return None
+
+
+def _legend_expansion_hold_inner(spec: object) -> str | None:
+    """Implement :func:`legend_child_epic_expansion_hold` (may raise)."""
+    from sase._plan_gate_shared import authored_tier_from_payload
+
+    kind = spec.get("kind") if isinstance(spec, dict) else getattr(spec, "kind", None)
+    if kind != "epic_plan":
+        return None
+    payload = (
+        spec.get("payload")
+        if isinstance(spec, dict)
+        else getattr(spec, "payload", None)
+    )
+    payload_map = payload if isinstance(payload, dict) else {}
+    if authored_tier_from_payload(payload_map or None, str(kind)) == "legend":
+        # Legend proposals are human-only by autonomy, not by this hold.
+        return None
+    producer = (
+        spec.get("producer")
+        if isinstance(spec, dict)
+        else getattr(spec, "producer", None)
+    )
+    producer_map = producer if isinstance(producer, dict) else {}
+    artifacts_dir = producer_map.get("artifacts_dir")
+    if not isinstance(artifacts_dir, str) or not artifacts_dir.strip():
+        return None
+    from sase.sdd.plan_tiers import cached_plan_tier
+
+    proposed_path = payload_map.get("original_plan_file")
+    if not isinstance(proposed_path, str) or not proposed_path.strip():
+        return None
+    if cached_plan_tier(proposed_path) != "epic":
+        return None
+    meta = _read_producer_agent_meta(artifacts_dir)
+    phase_bead_id = meta.get("phase_bead_id")
+    parent_plan_ref = meta.get("epic_plan_ref")
+    if not phase_bead_id or not parent_plan_ref:
+        return None
+    phase = _read_bead_issue(phase_bead_id)
+    if phase is None:
+        return None
+    issue_type = getattr(getattr(phase, "issue_type", ""), "value", "")
+    if str(issue_type or "").lower() != "phase":
+        return None
+    size = getattr(phase, "size", None)
+    size_value = getattr(size, "value", size)
+    if not isinstance(size_value, str) or not size_value.strip():
+        return None
+    if size_value.strip().lower() == "xlarge":
+        return None
+    parent_plan_path = _resolve_parent_plan_path(parent_plan_ref)
+    if parent_plan_path is None or cached_plan_tier(parent_plan_path) != "legend":
+        return None
+    return (
+        "Epic proposal from supporting phase "
+        f"{phase_bead_id} of legend plan {parent_plan_ref}: unplanned legend "
+        "expansion requires human approval, even under epic_phase: standard; "
+        "the gate parks for review"
+    )
+
+
+def _read_producer_agent_meta(artifacts_dir: str) -> dict[str, str]:
+    """Return the string-valued bead associations for a producer run."""
+    import json as _json
+    from pathlib import Path as _Path
+
+    try:
+        raw = _json.loads(
+            (_Path(artifacts_dir) / "agent_meta.json").read_text(encoding="utf-8")
+        )
+    except (OSError, UnicodeError, ValueError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    meta: dict[str, str] = {}
+    for key in ("phase_bead_id", "epic_plan_ref"):
+        value = raw.get(key)
+        if isinstance(value, str) and value.strip():
+            meta[key] = value.strip()
+    return meta
+
+
+def _read_bead_issue(bead_id: str) -> object | None:
+    """Return the bead issue for *bead_id* through a best-effort read view."""
+    import os as _os
+    from pathlib import Path as _Path
+
+    candidates: list[_Path] = []
+    gate_workspace = _os.environ.get("SASE_GATE_WORKSPACE_DIR")
+    if gate_workspace:
+        candidates.append(_Path(gate_workspace))
+    try:
+        from sase.env_contracts import provider_project_dir_from_env
+
+        project_dir = provider_project_dir_from_env()
+    except Exception:  # noqa: BLE001 - fall through to the process directory.
+        project_dir = None
+    if project_dir:
+        candidates.append(_Path(project_dir))
+    candidates.append(_Path.cwd())
+    from sase.bead.cli_common import get_read_view
+
+    for candidate in candidates:
+        try:
+            return get_read_view(cwd=candidate).show(bead_id)
+        except Exception:  # noqa: BLE001 - try the next candidate root.
+            continue
+    return None
+
+
+def _resolve_parent_plan_path(plan_ref: str) -> Path | None:
+    """Resolve a parent plan reference to a filesystem path, if possible."""
+    import os as _os
+    from pathlib import Path as _Path
+
+    workspace_dir = _os.environ.get("SASE_GATE_WORKSPACE_DIR")
+    if not workspace_dir:
+        try:
+            from sase.env_contracts import provider_project_dir_from_env
+
+            workspace_dir = provider_project_dir_from_env() or None
+        except Exception:  # noqa: BLE001 - fall back to the process directory.
+            workspace_dir = None
+    workspace_num = 1
+    try:
+        workspace_num = int(_os.environ.get("SASE_AGENT_WORKSPACE_NUM") or 1)
+    except ValueError:
+        workspace_num = 1
+    try:
+        from sase.sdd.plan_refs import resolve_plan_reference
+
+        resolution = resolve_plan_reference(
+            plan_ref,
+            workspace_dir=_Path(workspace_dir) if workspace_dir else _Path.cwd(),
+            workspace_num=workspace_num,
+        )
+    except Exception:  # noqa: BLE001 - unresolvable references fail open.
+        return None
+    return resolution.resolved_path
 
 
 def _publish_shell_terminal_before_epic_launch(
@@ -376,7 +558,12 @@ def _post_plan_auto_receipt_best_effort(
             if str(original or "").strip()
             else bundle_path.name
         )
-        tier = "epic" if kind == "epic_plan" else "tale"
+        from sase._plan_gate_shared import authored_tier_from_payload
+
+        payload = envelope.get("payload")
+        tier = authored_tier_from_payload(
+            payload if isinstance(payload, dict) else None, kind
+        )
         post_auto_approval_receipt(
             request_id=bundle_path.name,
             plan_label=f"{tier} \u00b7 {name}",

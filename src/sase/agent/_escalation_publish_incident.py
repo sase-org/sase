@@ -43,7 +43,7 @@ def plan_draft_from_incident(incident: Mapping[str, Any]) -> dict[str, Any] | No
         if (
             isinstance(draft_path, str)
             and draft_path.strip()
-            and tier in {"tale", "epic"}
+            and tier in {"tale", "epic", "legend"}
         ):
             association = draft.get("bead_association")
             rank = draft.get("asker_rank")
@@ -65,7 +65,13 @@ def plan_draft_from_incident(incident: Mapping[str, Any]) -> dict[str, Any] | No
         and isinstance(tier, str)
         and tier.strip()
     ):
-        mapped = "epic" if tier.strip() in {"epic", "epic_plan"} else "tale"
+        normalized = tier.strip()
+        if normalized in {"epic", "epic_plan"}:
+            mapped = "epic"
+        elif normalized in {"legend", "legend_plan"}:
+            mapped = "legend"
+        else:
+            mapped = "tale"
         rank = payload.get("asker_rank")
         return {
             "draft_path": path.strip(),

@@ -30,7 +30,7 @@ from sase.agent.escalation_ledger import (
     update_publishing_claim,
 )
 
-_PLAN_TRIGGERS = frozenset({"tale_plan", "epic_plan"})
+_PLAN_TRIGGERS = frozenset({"tale_plan", "epic_plan", "legend_plan"})
 _QUESTION_TRIGGERS = frozenset({"question"})
 
 

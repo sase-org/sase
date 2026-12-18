@@ -19,6 +19,8 @@ from sase.agent.status_buckets import (
     EPIC_APPROVED_STATUS,
     EPIC_FAILED_STATUS,
     FEEDBACK_STATUS,
+    LEGEND_APPROVED_STATUS,
+    LEGEND_FAILED_STATUS,
     PLAN_APPROVED_STATUS,
     PLAN_COMMITTED_STATUS,
     PLAN_FAILED_STATUS,
@@ -36,29 +38,57 @@ log = logging.getLogger(__name__)
 
 _PLAN_REJECTED_STATUS = "PLAN REJECTED"
 _EPIC_REJECTED_STATUS = "EPIC REJECTED"
+_LEGEND_REJECTED_STATUS = "LEGEND REJECTED"
 
 _COMMIT_ACTION = "commit"
 _FAILED_ACTION = "failed"
 _EPIC_FAILED_ACTION = "epic_failed"
+_LEGEND_FAILED_ACTION = "legend_failed"
 _PLAN_KINDS = frozenset({"plan", "epic_plan"})
+
+
+def _authored_tier(envelope: Mapping[str, Any]) -> str:
+    """Return the authored plan tier pinned in a gate envelope.
+
+    The shared ``epic_plan`` transport carries epic and legend gates;
+    legacy bundles without an authored tier read as ``"epic"``.
+    """
+    payload = envelope.get("payload")
+    if isinstance(payload, Mapping):
+        authored = payload.get("authored_tier")
+        if authored in {"tale", "epic", "legend"}:
+            return str(authored)
+    return "epic"
 
 
 def _decision_projection(
     kind: str,
     selected_option_ids: Sequence[str],
+    *,
+    authored_tier: str = "epic",
 ) -> tuple[str | None, str | None]:
     """Return ``(plan_action, display_label)`` for one accepted selection.
 
     ``plan_action`` is the planner metadata value. ``display_label`` is the
     gate-turn status to show from the receipt. Commit-only selections return
     ``("commit", None)``: the committed label waits for archive success.
+    Legend approvals persist the ``epic`` transport action (core maps it
+    with a legend plan tier to ``LEGEND APPROVED``) with legend labels.
     """
     selected = frozenset(selected_option_ids)
+    legend = authored_tier == "legend"
     if kind == "epic_plan":
         if selected == frozenset({"approve"}):
-            return "epic", EPIC_APPROVED_STATUS
+            return (
+                ("epic", LEGEND_APPROVED_STATUS)
+                if legend
+                else ("epic", EPIC_APPROVED_STATUS)
+            )
         if selected == frozenset({"reject"}):
-            return None, _EPIC_REJECTED_STATUS
+            return (
+                None,
+                _LEGEND_REJECTED_STATUS if legend else _EPIC_REJECTED_STATUS,
+            )
         if selected == frozenset({"feedback"}):
             return None, FEEDBACK_STATUS
         return None, None
@@ -77,9 +107,11 @@ def _decision_projection(
     return None, None
 
 
-def _failure_projection(kind: str) -> tuple[str, str]:
+def _failure_projection(kind: str, *, authored_tier: str = "epic") -> tuple[str, str]:
     """Return ``(plan_action, display_label)`` for a failed execution."""
     if kind == "epic_plan":
+        if authored_tier == "legend":
+            return _LEGEND_FAILED_ACTION, LEGEND_FAILED_STATUS
         return _EPIC_FAILED_ACTION, EPIC_FAILED_STATUS
     return _FAILED_ACTION, PLAN_FAILED_STATUS
 
@@ -94,7 +126,9 @@ def project_accepted_decision(
     if kind not in _PLAN_KINDS:
         return
     selected = _selected_option_ids(receipt)
-    action, label = _decision_projection(kind, selected)
+    action, label = _decision_projection(
+        kind, selected, authored_tier=_authored_tier(envelope)
+    )
     try:
         if action is not None and action != _COMMIT_ACTION:
             _write_planner_projection(
@@ -134,7 +168,9 @@ def project_plan_committed(
         if resolved_action is None:
             receipt = _receipt(bundle_path)
             selected = _selected_option_ids(receipt) if receipt is not None else ()
-            resolved_action, _label = _decision_projection(kind, selected)
+            resolved_action, _label = _decision_projection(
+                kind, selected, authored_tier=_authored_tier(resolved)
+            )
         if resolved_action == _COMMIT_ACTION:
             fields["plan_approved"] = True
             fields["plan_action"] = _COMMIT_ACTION
@@ -162,7 +198,7 @@ def project_execution_failure(
     kind = str(resolved.get("kind") or "")
     if kind not in _PLAN_KINDS:
         return
-    action, label = _failure_projection(kind)
+    action, label = _failure_projection(kind, authored_tier=_authored_tier(resolved))
     try:
         _write_planner_projection(
             resolved,
@@ -200,7 +236,9 @@ def projected_gate_status(bundle_path: Path) -> str | None:
     if receipt is None:
         return None
     selected = _selected_option_ids(receipt)
-    action, label = _decision_projection(kind, selected)
+    action, label = _decision_projection(
+        kind, selected, authored_tier=_authored_tier(envelope)
+    )
     if action == _COMMIT_ACTION:
         return PLAN_COMMITTED_STATUS if _archive_succeeded(bundle_path) else None
     return label

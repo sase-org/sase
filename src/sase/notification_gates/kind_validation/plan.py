@@ -14,7 +14,20 @@ if TYPE_CHECKING:
 
 def validate_plan_spec(spec: GateSpec, adapter: GateAdapter) -> None:
     """Keep plan gates on their tier-specific trusted command contract."""
-    tier: PlanGateTier = "epic" if adapter.kind == "epic_plan" else "tale"
+    from sase._plan_gate_shared import authored_tier_from_payload
+
+    payload = spec.payload if isinstance(spec.payload, dict) else {}
+    if adapter.kind == "epic_plan":
+        authored = payload.get("authored_tier")
+        if authored not in {"epic", "legend"}:
+            raise GateError(
+                "plan_tier_mismatch",
+                "payload.authored_tier",
+                "epic_plan gates require authored tier epic or legend",
+            )
+        tier: PlanGateTier = authored_tier_from_payload(payload, adapter.kind)
+    else:
+        tier = "tale"
     _validate_plan_payload(spec, tier, adapter.kind)
     expected_commands = _validate_plan_options(spec, tier)
     _validate_plan_groups(spec, tier)
@@ -45,10 +58,12 @@ def _validate_plan_options(spec: GateSpec, tier: PlanGateTier) -> dict[str, str]
     """Check the query and options, returning the expected command resources."""
     from sase.plan_gate import plan_gate_option_ids, plan_gate_query
 
+    from sase.sdd.plan_tiers import is_multi_phase_tier
+
     expected_query = plan_gate_query(tier)
     expected_branches = (
         (("approve",), ("reject",), ("feedback",))
-        if tier == "epic"
+        if is_multi_phase_tier(tier)
         else (("approve", "commit"), ("reject",), ("feedback",))
     )
     if spec.query != expected_query or spec.branches != expected_branches:
@@ -101,9 +116,13 @@ def _validate_plan_groups(spec: GateSpec, tier: PlanGateTier) -> None:
                 "groups[0].icon",
                 f"tale plan submit group icon must be {TALE_PLAN_SUBMIT_GROUP.icon!r}",
             )
-    if tier == "epic" and spec.groups:
+    from sase.sdd.plan_tiers import is_multi_phase_tier
+
+    if is_multi_phase_tier(tier) and spec.groups:
         raise GateError(
-            "invalid_plan_group", "groups", "epic plan gates do not define groups"
+            "invalid_plan_group",
+            "groups",
+            f"{tier} plan gates do not define groups",
         )
 
 

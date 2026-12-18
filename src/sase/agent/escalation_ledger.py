@@ -520,7 +520,9 @@ _TERMINAL_STATES = frozenset(
     {"failed", "resolved", "forwarded", "cancelled", "fail_open"}
 )
 _LIVE_STATES = frozenset({"reserved", "launched"})
-_BOUNDARY_TRIGGERS = frozenset({"question", "tale_plan", "epic_plan", "voluntary"})
+_BOUNDARY_TRIGGERS = frozenset(
+    {"question", "tale_plan", "epic_plan", "legend_plan", "voluntary"}
+)
 
 
 def list_active_boundary_incidents() -> list[dict[str, Any]]:

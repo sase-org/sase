@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, cast, get_args
 
 from sase._plan_approval_protocol import EpicLaunchMode
 from sase.env_contracts import provider_project_dir_from_env
+from sase.sdd.plan_tiers import is_multi_phase_tier
 from sase.notification_gates.models import GateError
 
 from ._plan_gate_command import execute_plan_gate_command, plan_gate_command_script
@@ -47,6 +48,7 @@ from ._plan_gate_shared import (
     PLAN_RESOURCE_PATH,
     PlanGateTier,
     TALE_PLAN_SUBMIT_GROUP,
+    authored_tier_from_payload,
 )
 
 _LIVE_AUTO_POLICY = object()
@@ -78,11 +80,11 @@ def build_plan_approval_gate_spec(
     from sase.sdd.plan_tiers import read_plan_tier
 
     tier = read_plan_tier(plan_path)
-    if tier not in {"tale", "epic"}:
+    if tier not in {"tale", "epic", "legend"}:
         raise GateError(
             "invalid_plan_tier",
             str(plan_path),
-            "plan frontmatter must declare tier: tale or tier: epic",
+            "plan frontmatter must declare tier: tale, tier: epic, or tier: legend",
         )
 
     typed_tier = cast(PlanGateTier, tier)
@@ -183,10 +185,13 @@ def _build_plan_gate_spec(
                 f"plan decisions failed to resolve: {exc}",
             ) from exc
         decision_properties = compile_input_properties(definitions)
-    notes = [
-        ("Epic ready for review: " if tier == "epic" else "Tale ready for review: ")
-        + plan_name
-    ]
+    if tier == "legend":
+        ready_note = "Legend ready for review: "
+    elif tier == "epic":
+        ready_note = "Epic ready for review: "
+    else:
+        ready_note = "Tale ready for review: "
+    notes = [ready_note + plan_name]
     if definitions:
         total = len(definitions)
         memos = count_memory(definitions)
@@ -227,14 +232,16 @@ def _build_plan_gate_spec(
         "payload": payload,
         "presentation": {
             "notes": notes,
-            "tags": ["epic" if tier == "epic" else "plan"],
+            "tags": [
+                "legend" if tier == "legend" else ("epic" if tier == "epic" else "plan")
+            ],
             "files": [PLAN_RESOURCE_PATH],
             "action_data": action_data,
         },
         "query": plan_gate_query(tier),
         "primary_branch": (
             [PLAN_APPROVE_OPTION_ID]
-            if tier == "epic"
+            if is_multi_phase_tier(tier)
             else [PLAN_APPROVE_OPTION_ID, PLAN_COMMIT_OPTION_ID]
         ),
         "options": [
@@ -431,9 +438,11 @@ def _plan_input_schema(
                 "wait": {"type": "string"},
             }
         )
-    if tier == "epic" and option_id == PLAN_APPROVE_OPTION_ID:
+    if is_multi_phase_tier(tier) and option_id == PLAN_APPROVE_OPTION_ID:
         # Mirror EpicLaunchMode exactly; a schema narrower than the domain type
         # rejects submissions the responder and prepare_epic_launch both accept.
+        # Legends ride the shared EpicApproval transport, so they offer the
+        # same launch controls as epics.
         properties["epic_launch_mode"] = {"enum": list(get_args(EpicLaunchMode))}
         properties["wait"] = {"type": "string"}
         properties["capacity"] = dict(PLAN_GATE_CAPACITY_SCHEMA)
@@ -466,7 +475,12 @@ def _plan_result_schema(
             "properties": properties,
             "additionalProperties": False,
         }
-    action = "epic" if tier == "epic" else "approve"
+    if tier == "legend":
+        action = "legend"
+    elif tier == "epic":
+        action = "epic"
+    else:
+        action = "approve"
     approve_properties: dict[str, Any] = {
         "action": {"const": action},
         "commit_plan": {"type": "boolean"},
@@ -479,7 +493,7 @@ def _plan_result_schema(
         "wait_hoods": {"type": "array", "items": {"type": "string"}},
         "wait_turn_agents": {"type": "array", "items": {"type": "string"}},
     }
-    if tier == "epic":
+    if is_multi_phase_tier(tier):
         approve_properties["capacity"] = dict(PLAN_GATE_CAPACITY_SCHEMA)
     required = ["action", "commit_plan", "run_coder"]
     if decision_properties and option_id in {
@@ -506,6 +520,7 @@ def _plan_result_schema(
 
 
 __all__ = [
+    "authored_tier_from_payload",
     "PLAN_APPROVE_OPTION_ID",
     "PLAN_COMMIT_OPTION_ID",
     "PLAN_CONTINUATION_MODE",

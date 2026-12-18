@@ -19,6 +19,7 @@ from ._plan_gate_shared import (
     PLAN_REJECT_OPTION_ID,
     PLAN_RESOURCE_PATH,
     PlanGateTier,
+    authored_tier_from_payload,
     plan_gate_optional_capacity,
     plan_gate_optional_text,
 )
@@ -49,7 +50,11 @@ def execute_plan_gate_command(option_id: str) -> int:
         if not isinstance(envelope, dict):
             raise ValueError("request envelope is not an object")
         kind = envelope.get("kind")
-        tier: PlanGateTier = "epic" if kind == "epic_plan" else "tale"
+        payload = envelope.get("payload")
+        tier: PlanGateTier = authored_tier_from_payload(
+            payload if isinstance(payload, dict) else None,
+            str(kind or "plan"),
+        )
         if option_id not in plan_gate_option_ids(tier):
             raise ValueError(f"option {option_id!r} is not valid for a {tier} plan")
 
@@ -62,16 +67,21 @@ def execute_plan_gate_command(option_id: str) -> int:
         from sase.plan_approval_actions import plan_response_json
         from sase.wait_spec import parse_wait_spec
 
-        protocol_choice = (
-            "epic"
-            if tier == "epic" and option_id == PLAN_APPROVE_OPTION_ID
-            else option_id
-        )
+        if tier == "legend" and option_id == PLAN_APPROVE_OPTION_ID:
+            # Legends ride the shared EpicApproval transport, so the runner
+            # response carries the legend action with epic launch controls.
+            protocol_choice = "legend"
+        else:
+            protocol_choice = (
+                "epic"
+                if tier == "epic" and option_id == PLAN_APPROVE_OPTION_ID
+                else option_id
+            )
         wait_text = plan_gate_optional_text(raw_input.get("wait"))
         wait_spec = parse_wait_spec(wait_text) if wait_text is not None else None
         _reject_turn_waits_on_pre_upgrade_bundle(envelope, option_id, wait_spec)
         capacity = None
-        if protocol_choice == "epic" and "capacity" in raw_input:
+        if protocol_choice in ("epic", "legend") and "capacity" in raw_input:
             capacity = plan_gate_optional_capacity(raw_input.get("capacity"))
         result, _message = plan_response_json(
             protocol_choice,
@@ -91,7 +101,7 @@ def execute_plan_gate_command(option_id: str) -> int:
             }
             if decisions:
                 result["decisions"] = decisions
-        if protocol_choice == "epic":
+        if protocol_choice in ("epic", "legend"):
             mode = raw_input.get("epic_launch_mode", "launch")
             if mode not in {"launch", "detached", "skip"}:
                 raise ValueError(f"unsupported epic launch mode: {mode}")

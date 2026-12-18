@@ -35,6 +35,27 @@ _LEGACY_PLAN_QA_ROUNDS_FILENAME = "plan_shell_qa_rounds.json"
 
 def plan_gate_turn_block(tier: PlanGateTier) -> dict[str, Any]:
     """Return the additive turn block for the trusted plan gate contract."""
+    if tier == "legend":
+        return {
+            "pending_status": "LEGEND",
+            "settled_status": "LEGEND APPROVED",
+            "accent": "#FF8700",
+            "workspace": "inherit",
+            "next": {"fork": "session", "output": ["results"], "prompt": None},
+            "branches": {
+                "approve": {
+                    "status": "LEGEND APPROVED",
+                    "accent": "#5FD7AF",
+                    "prompt": None,
+                    "fork": "none",
+                },
+                "reject": _terminal_branch("LEGEND REJECTED", "#FF5F5F"),
+                "feedback": _feedback_branch("#FF5FD7"),
+                "timeout": _terminal_branch("LEGEND TIMED OUT", "#FFAF00"),
+                "stopped": _terminal_branch("LEGEND CANCELLED", "#FFAF00"),
+                "failed": _terminal_branch("LEGEND FAILED", "#FF5F5F"),
+            },
+        }
     if tier == "epic":
         return {
             "pending_status": "EPIC",
@@ -154,12 +175,18 @@ def create_plan_gate_turn(
         )
     elif not allow_auto:
         spec_kwargs["auto_policy_snapshot"] = None
+    from sase._plan_gate_shared import authored_tier_from_payload
+
     spec = build_plan_approval_gate_spec(
         plan_file,
         session_id,
         **spec_kwargs,
     )
-    tier: PlanGateTier = "epic" if spec["kind"] == "epic_plan" else "tale"
+    raw_payload = spec.get("payload")
+    tier: PlanGateTier = authored_tier_from_payload(
+        raw_payload if isinstance(raw_payload, Mapping) else None,
+        str(spec.get("kind") or "plan"),
+    )
     spec["turn"] = plan_gate_turn_block(tier)
 
     # Pending readers render from this sibling, never from their own
@@ -227,7 +254,12 @@ def restore_plan_gate_context(
     meta = _read_meta(artifacts_dir)
     if meta.get("plan_gate_turn_plan_path"):
         return
-    tier: PlanGateTier = "epic" if meta.get("gate_kind") == "epic_plan" else "tale"
+    recorded_tier = meta.get("tier")
+    if recorded_tier in {"tale", "epic", "legend"}:
+        tier: PlanGateTier = recorded_tier
+    else:
+        gate_kind = meta.get("gate_kind")
+        tier = "epic" if gate_kind == "epic_plan" else "tale"
     _write_shell_context(
         artifacts_dir,
         **_shell_context_inputs(

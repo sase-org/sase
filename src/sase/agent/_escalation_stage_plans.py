@@ -30,7 +30,7 @@ from sase.agent._escalation_stage_shared import (
     resolve_session_id,
 )
 
-PLAN_TRIGGERS = ("tale_plan", "epic_plan")
+PLAN_TRIGGERS = ("tale_plan", "epic_plan", "legend_plan")
 
 _PLAN_ESCALATION_STAGED_MESSAGE = (
     "Staged escalation to {to_rung} (below {floor} floor). Finish with /sase_final."
@@ -39,6 +39,7 @@ _PLAN_ESCALATION_STAGED_MESSAGE = (
 _PLAN_TRIGGER_FLOOR_LABEL = {
     "tale_plan": "tale plan",
     "epic_plan": "epic plan",
+    "legend_plan": "legend plan",
 }
 
 

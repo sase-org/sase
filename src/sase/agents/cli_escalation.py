@@ -18,7 +18,7 @@ from sase.agent.escalation_ledger import (
     list_incidents,
 )
 
-_TRIGGERS = ("question", "tale_plan", "epic_plan", "strand", "voluntary")
+_TRIGGERS = ("question", "tale_plan", "epic_plan", "legend_plan", "strand", "voluntary")
 _DURATION = re.compile(r"^(\d+(?:\.\d+)?)([smhdw]?)$")
 _UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
 

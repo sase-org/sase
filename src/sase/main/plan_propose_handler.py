@@ -211,7 +211,29 @@ def _handle_plan_propose_after_guard(
     )
 
     bead_inputs = _proposal_bead_inputs(artifacts_dir)
-    plan_trigger = "epic_plan" if target_tier == "epic" else "tale_plan"
+    if target_tier == "legend":
+        # Legends are never nested: a phase- or plan-bead parent (active or
+        # explicit frontmatter) parks the proposal before any floor check.
+        from sase.main._plan_propose_nesting import (
+            NESTED_LEGEND_CODE,
+            nested_legend_proposal_error,
+        )
+
+        nested_error = nested_legend_proposal_error(
+            target_tier=target_tier,
+            active_bead=bead_inputs["active_bead"],
+            parent_bead=getattr(validation.plan, "parent_bead", None),
+        )
+        if nested_error is not None:
+            print(
+                f"Error [{NESTED_LEGEND_CODE}]: {nested_error}",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+    if target_tier == "legend":
+        plan_trigger = "legend_plan"
+    else:
+        plan_trigger = "epic_plan" if target_tier == "epic" else "tale_plan"
     plan_decision: PlanStagedDecision = stage_plan_handoff(
         artifacts_dir=artifacts_dir,
         trigger=plan_trigger,

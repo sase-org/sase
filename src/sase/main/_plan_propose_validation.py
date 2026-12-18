@@ -52,6 +52,25 @@ def validate_plan_text(
                     line=None,
                 )
             )
+    if target_tier == "legend":
+        # Layer-2 research resolution and anti-self-creation run only in
+        # authoring (``sase plan propose``), never in CI ``mode="archived"``.
+        from sase.sdd.plan_research_host import validate_plan_research
+
+        try:
+            extra.extend(validate_plan_research(text, validation, artifacts_dir))
+        except Exception as exc:
+            from sase.sdd.plan_validate import PlanDiagnostic, PlanDiagnosticSeverity
+
+            extra.append(
+                PlanDiagnostic(
+                    severity=PlanDiagnosticSeverity.ERROR,
+                    code="legend-research-host-check-failed",
+                    field_path="research",
+                    message=f"legend research host checks failed: {exc}",
+                    line=None,
+                )
+            )
     if not extra:
         return validation
     return PlanValidationResult(

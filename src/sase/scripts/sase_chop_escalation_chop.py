@@ -34,7 +34,7 @@ _TERMINAL_STATES = frozenset(
     {"failed", "resolved", "forwarded", "cancelled", "fail_open"}
 )
 _NON_STRAND_RESERVED_TRIGGERS = frozenset(
-    {"question", "tale_plan", "epic_plan", "voluntary"}
+    {"question", "tale_plan", "epic_plan", "legend_plan", "voluntary"}
 )
 
 CHOP_NAME = "escalation_chop"

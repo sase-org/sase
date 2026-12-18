@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from collections.abc import Mapping
+from typing import Any, Literal, cast
 
 from sase.notification_gates.models import GateGroup
 
@@ -20,7 +21,23 @@ TALE_PLAN_SUBMIT_GROUP = GateGroup(
     icon="✅",
 )
 
-PlanGateTier = Literal["tale", "epic"]
+PlanGateTier = Literal["tale", "epic", "legend"]
+
+
+def authored_tier_from_payload(
+    payload: Mapping[str, Any] | None, kind: str
+) -> PlanGateTier:
+    """Return the authored plan tier pinned in a gate payload.
+
+    The shared ``epic_plan`` transport carries both epic and legend gates;
+    ``payload["authored_tier"]`` tells them apart. Legacy bundles without
+    an authored tier fall back to the transport kind.
+    """
+    raw = payload.get("authored_tier") if isinstance(payload, Mapping) else None
+    if raw in ("tale", "epic", "legend"):
+        return cast(PlanGateTier, raw)
+    return "epic" if kind == "epic_plan" else "tale"
+
 
 #: Optional epic-approve capacity. Same nonnegative integer domain as
 #: ``%queue(capacity=N)`` / ``validate_queue_capacity``.

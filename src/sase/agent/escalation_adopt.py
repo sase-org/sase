@@ -21,7 +21,7 @@ from sase.axe._run_agent_exec_staged_shared import (
     StagedAdoptionOutcome,
 )
 
-PLAN_ESCALATION_TRIGGERS = frozenset({"tale_plan", "epic_plan"})
+PLAN_ESCALATION_TRIGGERS = frozenset({"tale_plan", "epic_plan", "legend_plan"})
 
 
 def _optional_text(value: object) -> str | None:

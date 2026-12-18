@@ -7,7 +7,9 @@ from typing import Any, Literal, TypedDict
 
 from sase.core.rust import require_rust_binding
 
-EscalationTrigger = Literal["question", "tale_plan", "epic_plan", "strand", "voluntary"]
+EscalationTrigger = Literal[
+    "question", "tale_plan", "epic_plan", "legend_plan", "strand", "voluntary"
+]
 
 
 class EscalationDecisionRequest(TypedDict):

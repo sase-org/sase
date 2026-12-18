@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from sase.notification_gates.adapter_plan import (
     apply_plan_side_effects,
+    legend_child_epic_expansion_hold,
     prepare_plan_terminal_response,
     validate_plan_edited_resource,
 )
@@ -301,9 +302,13 @@ class GateAdapter:
         round containing an option-less (free-text) question: the automatic
         answer (empty selection, no feedback) fails response validation,
         so the gate parks exactly like an ``ask`` outcome instead of
-        failing creation. No answer is fabricated.
+        failing creation. No answer is fabricated. Plan adapters decline
+        when an epic proposal expands a legend's supporting phase, so the
+        unplanned expansion always waits for a human.
         """
         del decision
+        if self.kind in {"plan", "epic_plan"}:
+            return legend_child_epic_expansion_hold(spec) is not None
         if self.kind != "question":
             return False
         try:

@@ -3,11 +3,50 @@
 from __future__ import annotations
 
 import dataclasses
+import logging
 from collections.abc import Mapping
 from typing import Any
 
 from sase.notification_gates.models import GateError, GateSpec
 from sase.notification_gates.registry import GateAdapter
+
+log = logging.getLogger(__name__)
+
+
+def _effective_gate_kind(spec: GateSpec, adapter: GateAdapter) -> str:
+    """Return the autonomy gate kind for one gate creation.
+
+    Legend gates share the EpicApproval (``epic_plan``) transport, but
+    autonomy evaluates and logs them under the privileged ``legend_plan``
+    kind, which always asks for a human.
+    """
+    if adapter.kind != "epic_plan":
+        return adapter.kind
+    try:
+        payload = spec.payload
+    except Exception:
+        return adapter.kind
+    if isinstance(payload, Mapping) and payload.get("authored_tier") == "legend":
+        return "legend_plan"
+    return adapter.kind
+
+
+def _expansion_hold_note(spec: GateSpec, adapter: GateAdapter) -> str | None:
+    """Return the legend-expansion hold note when auto-execution is declined.
+
+    A non-``xlarge`` legend phase proposing ``tier: epic`` stays allowed
+    but parks for a human; the note records why.
+    """
+    if adapter.kind not in {"plan", "epic_plan"}:
+        return None
+    try:
+        from sase.notification_gates.adapter_plan import (
+            legend_child_epic_expansion_hold,
+        )
+
+        return legend_child_epic_expansion_hold(spec)
+    except Exception:  # noqa: BLE001 - holds fail open.
+        return None
 
 
 def _evaluate_gate_request(
@@ -24,6 +63,7 @@ def _evaluate_gate_request(
     stays an ``invalid_auto_argument`` error.
     """
     from sase.autonomy.gates import (
+        capabilities_for_kind,
         evaluate_gate,
         policy_block_for_decision,
         record_for_auto_block,
@@ -39,19 +79,24 @@ def _evaluate_gate_request(
         )
     except ValueError as exc:
         raise GateError("invalid_auto_argument", "auto.argument", str(exc)) from exc
+    gate_kind = _effective_gate_kind(spec, adapter)
     try:
-        capabilities = sorted(adapter.auto_capabilities)
+        if gate_kind == "legend_plan":
+            # Legends are privileged: no auto capabilities, so core asks.
+            capabilities = sorted(capabilities_for_kind(gate_kind))
+        else:
+            capabilities = sorted(adapter.auto_capabilities)
     except Exception:
         capabilities = None
     decision = evaluate_gate(
         record,
-        gate_kind=adapter.kind,
+        gate_kind=gate_kind,
         option_ids=[option.id for option in spec.options],
         capabilities=capabilities,
     )
     if decision.get("profile") != "manual":
         _append_gate_decision_log(
-            spec, adapter, record, decision, request_id=request_id
+            spec, adapter, record, decision, request_id=request_id, gate_kind=gate_kind
         )
     return record, decision, policy_block_for_decision(decision)
 
@@ -63,6 +108,7 @@ def _append_gate_decision_log(
     decision: dict[str, Any],
     *,
     request_id: str | None = None,
+    gate_kind: str | None = None,
 ) -> None:
     """Append the host decision-log row for one non-manual evaluation."""
     from sase.autonomy.gates import append_decision_log, creator_meta_for_producer
@@ -76,7 +122,7 @@ def _append_gate_decision_log(
     gate_id = request_id or spec.request_id or ""
     append_decision_log(
         decision=decision,
-        gate_kind=adapter.kind,
+        gate_kind=gate_kind or adapter.kind,
         gate_id=gate_id,
         creator_meta=creator_meta_for_producer(producer),
     )
@@ -121,6 +167,11 @@ def effective_auto_state(
     auto_execute = should_auto_execute(spec, adapter, decision)
     if auto_execute:
         return spec, decision, block, True
+    hold_note = _expansion_hold_note(spec, adapter)
+    if hold_note is not None:
+        log.warning("legend expansion parks for human review: %s", hold_note)
+        if isinstance(decision, dict):
+            decision = {**decision, "decline_note": hold_note}
     return (
         dataclasses.replace(
             spec,

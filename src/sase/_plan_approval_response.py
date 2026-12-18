@@ -12,6 +12,7 @@ from sase._plan_approval_protocol import PlanApprovalActionContext
 from sase._plan_approval_protocol import PlanApprovalActionError
 from sase._plan_approval_protocol import PlanApprovalActionResult
 from sase._plan_approval_protocol import resolve_plan_approval_choice
+from sase._plan_gate_shared import authored_tier_from_payload
 from sase.plan_approval_choices import plan_approval_response_message_for_selection
 from sase.plan_approval_choices import plan_approval_selection_for_choice
 
@@ -57,8 +58,10 @@ def execute_neutral_plan_approval_response(
         envelope, _adapter = load_and_verify_bundle(bundle_path)
     except GateError as exc:
         raise PlanApprovalActionError(exc.code, exc.target, str(exc)) from exc
-    tier: Literal["tale", "epic"] = (
-        "epic" if envelope.get("kind") == "epic_plan" else "tale"
+    payload = envelope.get("payload")
+    tier: Literal["tale", "epic", "legend"] = authored_tier_from_payload(
+        payload if isinstance(payload, Mapping) else None,
+        str(envelope.get("kind") or "plan"),
     )
     from sase.gate_turn.log import bind_gate_turn_execution_callbacks
     from sase.gate_turn.settlement import settle_gate_turn
@@ -105,7 +108,7 @@ def execute_neutral_plan_approval_response(
         and any(option_id in selected_option_ids for option_id in ("approve", "commit"))
     ):
         input_data["wait"] = wait
-    if tier == "epic" and selected_option_ids == ("approve",):
+    if tier in ("epic", "legend") and selected_option_ids == ("approve",):
         input_data["epic_launch_mode"] = epic_launch_mode
         if capacity is not None:
             input_data["capacity"] = capacity

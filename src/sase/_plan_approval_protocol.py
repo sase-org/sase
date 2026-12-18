@@ -293,10 +293,10 @@ def plan_response_json_for_selection(
             coder_model=coder_model,
         )
         _add_optional_wait_fields(response, wait_spec)
-    elif protocol.action == "epic":
+    elif protocol.action in {"epic", "legend"}:
         _add_optional_wait_fields(response, wait_spec)
     _add_optional_capacity_field(response, capacity)
-    if protocol.action == "epic" and epic_launch_owner == "host":
+    if protocol.action in {"epic", "legend"} and epic_launch_owner == "host":
         response["epic_launch_owner"] = "host"
     return response, message
 
@@ -333,16 +333,23 @@ def _add_optional_capacity_field(
     response: dict[str, Any],
     capacity: int | None,
 ) -> None:
-    if capacity is None or response.get("action") != "epic":
+    if capacity is None or response.get("action") not in {"epic", "legend"}:
         return
     response["capacity"] = capacity
 
 
 def persisted_plan_action(response_json: dict[str, Any]) -> str | None:
-    """Return the canonical persisted action for a plan response."""
+    """Return the canonical persisted action for a plan response.
+
+    Legend approvals persist as ``"epic"``: the shared EpicApproval
+    transport launches child epics, and core maps ``plan_action == "epic"``
+    with a ``legend`` plan tier to ``LEGEND APPROVED``.
+    """
     action = response_json.get("action")
-    if action in {"epic", "legend"}:
+    if action == "epic":
         return str(action)
+    if action == "legend":
+        return "epic"
     if action != "approve":
         return None
 
