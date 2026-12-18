@@ -13,6 +13,7 @@ from sase.ace.tui.actions.navigation.jump_hints import normalize_jump_key
 from sase.bead.plus_one_presentation import PLUS_ONE_RICH_STYLE, plus_one_badge
 from sase.notification_gates import PRIVILEGED_GATE_ACTIONS
 from sase.notification_gates.presentation import gate_chip_from_action_data
+from sase.plan_tier_presentation import plan_tier_presentation
 from sase.notifications import (
     Notification,
     format_relative_time,
@@ -135,7 +136,12 @@ class NotificationOptionMixin(KeyedPaneEntryJumpMixin[int]):
             notification.action_data,
         )
         if badge:
-            badge_style = "dim" if notification.muted else "bold #00D7FF"
+            if notification.muted:
+                badge_style = "dim"
+            elif badge == "[legend]":
+                badge_style = plan_tier_presentation("legend").rich_style
+            else:
+                badge_style = "bold #00D7FF"
             text.append(f"  {badge}", style=badge_style)
 
         if notification.files:

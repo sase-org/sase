@@ -167,6 +167,10 @@ def _apply_stale_reloaded(
                 modal._review_revision = getattr(  # type: ignore[attr-defined]
                     reloaded, "review_revision", None
                 )
+                modal._legend_summary = getattr(  # type: ignore[attr-defined]
+                    reloaded, "legend_summary", None
+                )
+                modal._legend_summary_cache = None  # type: ignore[attr-defined]
                 modal._decision_draft = PlanDecisionDraft(  # type: ignore[attr-defined]
                     list(new_definitions),
                     values=merged or None,
@@ -230,6 +234,7 @@ def _apply_stale_reloaded(
             except Exception:
                 pass
             try:
+                modal._refresh_legend_subheader()  # type: ignore[attr-defined]
                 modal._refresh_verdict_summary()  # type: ignore[attr-defined]
             except Exception:
                 pass

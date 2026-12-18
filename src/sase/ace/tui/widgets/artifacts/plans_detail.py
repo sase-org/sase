@@ -13,6 +13,10 @@ from rich.text import Text
 from sase.artifact_refs import parse_artifact_ref
 from sase.bead_status_presentation import bead_status_presentation
 from sase.plan_search.model import PlanSearchMatch
+from sase.plan_tier_presentation import (
+    normalize_plan_tier_value,
+    plan_tier_presentation,
+)
 from sase.sdd.plan_properties import ordered_plan_property_items, plan_property_label
 from sase.sdd.plan_refs import PLAN_REFERENCE_KIND
 
@@ -30,14 +34,24 @@ def proposal_properties_header(
     detail_fields: Sequence[str] | None = None,
 ) -> RenderableType:
     """Build a proposal title and complete property grid."""
-    title = Text("◆ ", style="bold #FFD700")
+    is_legend = normalize_plan_tier_value(proposal.tier) == "legend"
+    title = (
+        Text("✵ ", style="bold #FF8700")
+        if is_legend
+        else Text("◆ ", style="bold #FFD700")
+    )
     title.append(proposal.title, style="bold white")
     proposed = proposal.timestamp or "—"
     if proposal.age:
         proposed += f"  ·  {proposal.age}"
+    tier_value: str | Text = (
+        Text(proposal.tier, style=plan_tier_presentation("legend").rich_style)
+        if is_legend
+        else proposal.tier
+    )
     properties: list[DetailProperty] = [
         ("State", _chip("pending approval", "#FFD700", glyph="◆")),
-        ("Tier", proposal.tier),
+        ("Tier", tier_value),
         ("Agent", proposal.agent),
         ("Model", proposal.provider_model),
         ("Proposed", proposed),
@@ -56,7 +70,15 @@ def active_plan_properties_header(
 ) -> RenderableType:
     """Build properties for one plan linked from a live bead."""
     document = active.document
-    title = Text("▤ ", style="bold #AF87FF")
+    active_tier = document.frontmatter.get("tier") or getattr(
+        active.owner, "plan_tier", None
+    )
+    is_legend = normalize_plan_tier_value(active_tier) == "legend"
+    title = (
+        Text("✵ ", style="bold #FF8700")
+        if is_legend
+        else Text("▤ ", style="bold #AF87FF")
+    )
     title.append(
         _document_title(document.path, document.frontmatter), style="bold white"
     )
@@ -83,7 +105,15 @@ def archive_properties_header(
 ) -> RenderableType:
     """Build an archived-plan title and complete property grid."""
     plan = match.plan
-    title = Text("▤ ", style="bold #00D7AF")
+    is_legend = (
+        normalize_plan_tier_value(plan.kind or plan.frontmatter.get("tier", ""))
+        == "legend"
+    )
+    title = (
+        Text("✵ ", style="bold #FF8700")
+        if is_legend
+        else Text("▤ ", style="bold #00D7AF")
+    )
     title.append(plan.title or plan.name, style="bold white")
     properties = list(_frontmatter_properties(plan.frontmatter, detail_fields))
     if owner is not None:

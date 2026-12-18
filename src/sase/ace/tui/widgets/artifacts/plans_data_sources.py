@@ -207,7 +207,7 @@ def load_project_archive(
     """Load one bounded document-sidecar archive."""
     from sase.plan_search.facade import SOURCE_REPO, search
 
-    kinds = ("tale", "epic") if role == "plans" else (role,)
+    kinds = ("tale", "epic", "legend") if role == "plans" else (role,)
     return tuple(
         search(
             None,

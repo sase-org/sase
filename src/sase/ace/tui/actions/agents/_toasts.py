@@ -152,9 +152,20 @@ def _size_count_markup(size: PhaseSizeValue, count: int) -> str:
 
 
 def _epic_detail_line(action_data: Mapping[str, str]) -> str | None:
-    """Return the epic phase/wave/size summary line, or ``None`` if unstored."""
+    """Return the multi-phase plan summary line, or ``None`` if unstored."""
     summary = decode_plan_counts(action_data)
-    if summary is None or summary.tier != "epic":
+    if summary is None:
+        return None
+    if summary.tier == "legend":
+        epic_unit = "epic" if summary.epic_phase_count == 1 else "epics"
+        parts = [
+            f"[{COLOR_PLAN_PRIMARY}]{summary.epic_phase_count}[/] [dim]{epic_unit} (XL)[/]",
+            f"[{COLOR_PLAN_PRIMARY}]{summary.support_phase_count}[/] [dim]support[/]",
+        ]
+        if summary.wave_count is not None:
+            parts.append(_count_phrase_markup(summary.wave_count, "wave"))
+        return " [dim]·[/] ".join(parts)
+    if summary.tier != "epic":
         return None
 
     parts = [_count_phrase_markup(summary.phase_count, "phase")]
@@ -192,7 +203,7 @@ def _plan_toast(n: Notification) -> tuple[str, Severity]:
     else:
         message = f"{tier_markup} ready for review"
 
-    if tier == "epic":
+    if tier in {"epic", "legend"}:
         detail_line = _epic_detail_line(n.action_data)
         if detail_line:
             message = f"{message}\n{detail_line}"

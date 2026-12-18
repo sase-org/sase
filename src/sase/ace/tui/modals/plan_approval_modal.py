@@ -23,7 +23,7 @@ from __future__ import annotations
 from typing import Any
 
 from rich.text import Text
-from textual.binding import BindingsMap
+from textual.binding import Binding, BindingsMap
 from textual.screen import ModalScreen
 
 from sase.notification_gates.debug import GateDebugContext
@@ -32,6 +32,7 @@ from ..keymaps import (
     GateModalKeymaps,
     build_gate_modal_bindings,
     build_gate_numbered_branch_bindings,
+    split_key_alternatives,
 )
 from ._plan_approval_modal_state import esc_drafts
 from .base import CopyModeForwardingMixin
@@ -48,6 +49,7 @@ from .plan_approval_gate_data import (
     PLAN_GATE_STATIC_BINDINGS,
     default_plan_gate_data,
 )
+from .plan_approval_legend import LegendReviewSummary
 from .plan_approval_modal_controls import PlanApprovalControlsMixin
 from .plan_approval_modal_view import PlanApprovalViewMixin
 from .plan_approval_results import (
@@ -56,6 +58,21 @@ from .plan_approval_results import (
     PlanApprovalResult,
 )
 from .plan_decision_sheet import PlanDecisionDraft
+
+
+def _plan_modal_base_bindings(keymaps: GateModalKeymaps) -> list[Any]:
+    static = [
+        binding
+        for binding in PLAN_GATE_STATIC_BINDINGS
+        if binding[1] != "preview_research"
+    ]
+    return [
+        *static,
+        Binding("R", "preview_research", "Research", show=False, priority=True),
+        Binding("shift+r", "preview_research", "Research", show=False, priority=True),
+        *build_gate_modal_bindings(keymaps),
+        *build_gate_numbered_branch_bindings(),
+    ]
 
 
 class PlanApprovalModal(
@@ -75,11 +92,7 @@ class PlanApprovalModal(
         (100, "-gate-review-wide"),
     ]
 
-    BINDINGS = [
-        *PLAN_GATE_STATIC_BINDINGS,
-        *build_gate_modal_bindings(DEFAULT_GATE_KEYMAPS),
-        *build_gate_numbered_branch_bindings(),
-    ]
+    BINDINGS = _plan_modal_base_bindings(DEFAULT_GATE_KEYMAPS)
 
     def __init__(
         self,
@@ -101,6 +114,7 @@ class PlanApprovalModal(
         request_id: str | None = None,
         settled_text: str | None = None,
         escalation_unavailable: str | None = None,
+        legend_summary: LegendReviewSummary | None = None,
     ) -> None:
         """Initialize the plan approval modal.
 
@@ -154,6 +168,9 @@ class PlanApprovalModal(
         self._folded_line: int | None = None
         self._callout_spans: list[dict[str, Any]] = []
         self._cached_enter_badge: Text | None = None
+        self._legend_summary: LegendReviewSummary | None = legend_summary
+        self._legend_summary_cache: LegendReviewSummary | None = None
+        self._research_refs_cache: tuple[str, tuple[str, ...]] | None = None
         self._init_gate_actions(
             actions,
             action_runner,
@@ -163,12 +180,21 @@ class PlanApprovalModal(
         )
         self._bindings = BindingsMap(
             [
-                *PLAN_GATE_STATIC_BINDINGS,
-                *build_gate_modal_bindings(self._gate_keymaps),
-                *build_gate_numbered_branch_bindings(),
+                *_plan_modal_base_bindings(self._gate_keymaps),
                 *self._gate_action_bindings(),
             ]
         )
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "preview_research":
+            return self._has_research()
+        if action == "decision_reset_all" and self._has_research():
+            reset_keys = set(
+                split_key_alternatives(self._gate_keymaps.decision_reset_all)
+            )
+            if {"R", "shift+r"} & reset_keys:
+                return False
+        return super().check_action(action, parameters)
 
     @property
     def has_decisions(self) -> bool:

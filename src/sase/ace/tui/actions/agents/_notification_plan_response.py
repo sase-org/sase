@@ -37,7 +37,7 @@ def build_plan_approval_response(
         response_data["coder_prompt"] = result.coder_prompt
     if result.coder_model is not None:
         response_data["coder_model"] = result.coder_model
-    if action == "epic" and epic_launch_owner is not None:
+    if action in {"epic", "legend"} and epic_launch_owner is not None:
         response_data["epic_launch_owner"] = epic_launch_owner
     _add_optional_wait_fields(
         response_data,
@@ -45,7 +45,7 @@ def build_plan_approval_response(
         action=action,
         run_coder=run_coder,
     )
-    if action == "epic" and result.capacity is not None:
+    if action in {"epic", "legend"} and result.capacity is not None:
         response_data["capacity"] = result.capacity
     return response_data
 
@@ -71,7 +71,7 @@ def _add_optional_wait_fields(
 ) -> None:
     if wait_spec is None:
         return
-    if action != "epic" and not (action == "approve" and run_coder):
+    if action not in {"epic", "legend"} and not (action == "approve" and run_coder):
         return
     if wait_spec.agents:
         response_data["wait_agents"] = list(wait_spec.agents)
@@ -93,7 +93,7 @@ def plan_approval_protocol_fields(
         protocol = approval_protocol_for_choice(result.choice)
         return protocol.action, protocol.commit_plan, protocol.run_coder
 
-    if result.action == "epic":
+    if result.action in {"epic", "legend"}:
         return result.action, True, True
 
     return result.action, result.commit_plan, result.run_coder
@@ -107,7 +107,7 @@ def plan_approval_persist_action(result: PlanApprovalResult) -> str | None:
 
 def plan_approval_choice_for_status(result: PlanApprovalResult) -> str | None:
     """Infer the product-level approval choice for persisted action metadata."""
-    if result.choice in {"tale", "epic"}:
+    if result.choice in {"tale", "epic", "legend"}:
         return result.choice
     if result.action == "approve" and result.commit_plan and not result.run_coder:
         return "commit"
@@ -117,7 +117,7 @@ def plan_approval_choice_for_status(result: PlanApprovalResult) -> str | None:
         return "approve"
     if result.action == "approve" and not result.commit_plan and not result.run_coder:
         return "approve"
-    if result.action == "epic":
+    if result.action in {"epic", "legend"}:
         return result.action
     return None
 

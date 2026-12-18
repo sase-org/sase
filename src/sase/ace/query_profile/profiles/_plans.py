@@ -30,7 +30,7 @@ def plans_query_schema() -> ArtifactQuerySchema:
         for key, hint in (
             ("kind", "proposal, active, archive, plans, research"),
             ("status", "proposed or plan frontmatter status"),
-            ("tier", "tale, epic, plan"),
+            ("tier", "tale, epic, legend, plan"),
             ("project", "project key or display name"),
             ("path", "document path or provider identity"),
         )

@@ -2,7 +2,10 @@
 
 from typing import Any
 
-from sase.agent.status_buckets import EPIC_APPROVED_STATUS
+from sase.agent.status_buckets import (
+    EPIC_APPROVED_STATUS,
+    LEGEND_APPROVED_STATUS,
+)
 from sase.core.agent_scan_wire import (
     DONE_WORKFLOW_DIR_NAMES,
     DONE_WORKFLOW_DIR_PREFIXES,
@@ -128,6 +131,10 @@ def build_done_agent_from_record(
         error_traceback = None
     elif outcome == "epic_approved":
         status = EPIC_APPROVED_STATUS
+        error_message = None
+        error_traceback = None
+    elif outcome == "legend_approved":
+        status = LEGEND_APPROVED_STATUS
         error_message = None
         error_traceback = None
     elif outcome == "hijacked":

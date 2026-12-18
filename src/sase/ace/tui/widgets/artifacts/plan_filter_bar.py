@@ -40,7 +40,7 @@ class PlanFilterBar(FilterBar):
     KEY_COMPLETIONS = (
         ("kind", "proposal, active, archive, plans, research"),
         ("status", "proposed or plan frontmatter status"),
-        ("tier", "tale, epic, plan"),
+        ("tier", "tale, epic, legend, plan"),
         ("project", "project key or display name"),
         ("since", "Nh/Nd/Nw, today, YYYY-MM-DD"),
         ("until", "Nh/Nd/Nw, today, YYYY-MM-DD"),
@@ -49,7 +49,7 @@ class PlanFilterBar(FilterBar):
     STATIC_VALUE_COMPLETIONS = {
         "kind": ("proposal", "active", "archive", "plans", "research"),
         "status": ("proposed",),
-        "tier": ("tale", "epic", "plan"),
+        "tier": ("tale", "epic", "legend", "plan"),
         "since": _DATE_COMPLETIONS,
         "until": _DATE_COMPLETIONS,
         "limit": ("40", "100", "200", "all"),

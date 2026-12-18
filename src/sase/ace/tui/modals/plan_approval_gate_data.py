@@ -27,6 +27,7 @@ PLAN_GATE_STATIC_BINDINGS = [
     ("q", "cancel", "Cancel"),
     ("d", "debug_view", "Debug"),
     ("c", "custom", "Custom"),
+    ("R", "preview_research", "Research"),
     ("y", "copy_plan_path", "Copy path"),
     ("Y", "copy_plan", "Copy all contents"),
     ("ctrl+d", "scroll_down", "Scroll down"),
@@ -64,12 +65,22 @@ HOST_COLLECTED_PROPERTIES = _HostCollectedProperties(
 
 def default_plan_gate_data(default_choice: PlanApprovalChoice) -> GateBranchData:
     """Build a display-only branch model for direct/legacy modal callers."""
-    tier: PlanGateTier = "epic" if default_choice == "epic" else "tale"
+    tier: PlanGateTier = "epic" if default_choice in {"epic", "legend"} else "tale"
+    approve_label = (
+        "Legend"
+        if default_choice == "legend"
+        else plan_gate_option_label("approve", tier=tier)
+    )
+    approve_icon = (
+        "✵"
+        if default_choice == "legend"
+        else plan_gate_option_icon("approve", tier=tier)
+    )
     definitions: tuple[tuple[str, str, str, str], ...] = (
         (
             "approve",
-            plan_gate_option_label("approve", tier=tier),
-            plan_gate_option_icon("approve", tier=tier),
+            approve_label,
+            approve_icon,
             "disabled",
         ),
         (
@@ -91,7 +102,7 @@ def default_plan_gate_data(default_choice: PlanApprovalChoice) -> GateBranchData
             "required",
         ),
     )
-    if default_choice == "epic":
+    if default_choice in {"epic", "legend"}:
         definitions = tuple(item for item in definitions if item[0] != "commit")
         query = "approve OR reject OR feedback"
         branches: tuple[tuple[str, ...], ...] = (

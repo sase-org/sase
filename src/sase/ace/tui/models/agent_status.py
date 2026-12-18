@@ -31,6 +31,7 @@ DISMISSABLE_STATUSES = {
     "TALE DONE",
     "PLAN REJECTED",
     "EPIC CREATED",
+    "LEGEND CREATED",
     STOPPED_STATUS,
 }
 
@@ -38,7 +39,14 @@ DISMISSABLE_STATUSES = {
 # remains excluded because its outcome never releases the implied #fork wait;
 # STOPPED never ran, so it has no chat.
 RESUMABLE_DONE_STATUSES = frozenset(
-    {"DONE", "PLAN COMMITTED", "PLAN DONE", "TALE DONE", "EPIC CREATED"}
+    {
+        "DONE",
+        "PLAN COMMITTED",
+        "PLAN DONE",
+        "TALE DONE",
+        "EPIC CREATED",
+        "LEGEND CREATED",
+    }
 )
 
 

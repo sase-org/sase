@@ -89,11 +89,13 @@ class GateBranchControls(VerticalScroll):
         id: str | None = None,
         classes: str | None = None,
         plan_compact: bool = False,
+        plan_legend: bool = False,
     ) -> None:
         super().__init__(id=id, classes=classes)
         self.data = data
         self._host_collected_properties = host_collected_properties
         self._plan_compact = plan_compact
+        self._plan_legend = plan_legend
         self._gate_keymaps = gate_keymaps or GateModalKeymaps()
         self._options_by_id = {option.id: option for option in data.options}
         self._groups_by_members = {
@@ -198,7 +200,10 @@ class GateBranchControls(VerticalScroll):
                     )
                 else:
                     label = plan_branch_submit_text(
-                        branch_index, branch, self._options_by_id
+                        branch_index,
+                        branch,
+                        self._options_by_id,
+                        legend=self._plan_legend,
                     )
                     yield GateControlButton(
                         label,

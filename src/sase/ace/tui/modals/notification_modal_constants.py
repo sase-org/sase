@@ -60,14 +60,26 @@ def notification_icon(action: str | None, icon: str | None) -> str:
     return icon or ACTION_ICONS.get(action, ACTION_ICONS[None])
 
 
+def _is_legend_epic_approval(
+    action: str | None,
+    action_data: Mapping[str, str],
+) -> bool:
+    return (
+        action == "EpicApproval"
+        and str(action_data.get("plan_tier") or "").strip().lower() == "legend"
+    )
+
+
 def notification_icon_for_action_data(
     action: str | None,
     icon: str | None,
     action_data: Mapping[str, str],
 ) -> str:
-    """Use the prune affordance for report rows carrying a review payload."""
+    """Use the prune/legend affordance when action_data identifies it."""
     if action == "ViewReport" and action_data.get("run_prune_review"):
         return "🧹"
+    if _is_legend_epic_approval(action, action_data):
+        return "📜"
     return notification_icon(action, icon)
 
 
@@ -75,9 +87,11 @@ def notification_action_badge(
     action: str | None,
     action_data: Mapping[str, str],
 ) -> str:
-    """Return a context-specific row badge when a report has a review payload."""
+    """Return a context-specific row badge when action_data refines the action."""
     if action == "ViewReport" and action_data.get("run_prune_review"):
         return "[prune]"
+    if _is_legend_epic_approval(action, action_data):
+        return "[legend]"
     return ACTION_BADGES.get(action, "")
 
 

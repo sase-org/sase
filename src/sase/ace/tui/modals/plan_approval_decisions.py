@@ -90,6 +90,7 @@ class PlanApprovalDecisionsMixin:
         return plan_approval_result_for_selection(
             selected_option_ids,
             epic=self._default_choice == "epic",
+            legend=self._default_choice == "legend",
             feedback=feedback,
             coder_prompt=coder_prompt,
             coder_model=coder_model,
@@ -126,6 +127,12 @@ class PlanApprovalDecisionsMixin:
             return
         self.dismiss(plan_approval_result_for_choice("epic"))  # type: ignore[attr-defined]
 
+    def action_legend(self) -> None:
+        """Create a legend epic from the plan."""
+        if not self._choice_allowed("legend"):
+            return
+        self.dismiss(plan_approval_result_for_choice("legend"))  # type: ignore[attr-defined]
+
     def action_feedback(self) -> None:
         """Dismiss modal and request feedback via PromptInputBar."""
         self.dismiss(PlanApprovalResult(action="feedback_requested"))  # type: ignore[attr-defined]
@@ -134,7 +141,7 @@ class PlanApprovalDecisionsMixin:
         option_ids = {option.id for option in self._gate.options}
         allowed = (
             PLAN_APPROVE_OPTION_ID in option_ids
-            if choice in {"approve", "epic"}
+            if choice in {"approve", "epic", "legend"}
             else {PLAN_APPROVE_OPTION_ID, PLAN_COMMIT_OPTION_ID} <= option_ids
         )
         if allowed:
@@ -215,7 +222,7 @@ class PlanApprovalDecisionsMixin:
             approval_result = self._result_for_selection(
                 (
                     (PLAN_APPROVE_OPTION_ID,)
-                    if result.choice == "epic"
+                    if result.choice in {"epic", "legend"}
                     else approval_selection_option_ids(
                         result.commit_plan,
                         result.run_coder,
@@ -224,7 +231,9 @@ class PlanApprovalDecisionsMixin:
                 coder_prompt=result.coder_prompt,
                 coder_model=result.coder_model,
                 wait_spec=result.wait_spec,
-                capacity=result.capacity if result.choice == "epic" else None,
+                capacity=(
+                    result.capacity if result.choice in {"epic", "legend"} else None
+                ),
             )
             self.dismiss(approval_result)  # type: ignore[attr-defined]
 

@@ -47,6 +47,7 @@ _PID_LIVENESS_EXEMPT_STATUSES = frozenset(
         "TALE DONE",
         "PLAN REJECTED",
         "EPIC CREATED",
+        "LEGEND CREATED",
         "LOST",
     }
 )

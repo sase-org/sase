@@ -101,6 +101,8 @@ def _auto_approve_chip(agent: Agent) -> Text | None:
         token, style = ("⚡ TALE", PLAN_TIER_PRESENTATIONS["tale"].rich_style)
     elif kind == "epic":
         token, style = ("⚡ EPIC", PLAN_TIER_PRESENTATIONS["epic"].rich_style)
+    elif kind == "legend":
+        token, style = ("⚡ LEGEND", PLAN_TIER_PRESENTATIONS["legend"].rich_style)
     else:
         token = f"⚡ {kind.upper()}"
         style = _AUTO_APPROVE_DEFAULT_STYLE

@@ -130,6 +130,8 @@ class BeadsSnapshot:
     artifact_links: ArtifactLinksSnapshot = field(
         default_factory=empty_artifact_links_snapshot
     )
+    plan_tiers: dict[tuple[str, str], str] = field(default_factory=dict)
+    plan_research: dict[tuple[str, str], tuple[str, ...]] = field(default_factory=dict)
 
 
 __all__ = [

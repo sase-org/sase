@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from sase.tale_followup_routing import TaleFollowupModelRoute
 
+    from .plan_approval_legend import LegendReviewSummary
+
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.containers import Container, Vertical, VerticalScroll
@@ -51,7 +53,11 @@ def _provider_badge_markup(llm_provider: str | None, model: str | None) -> str:
     return provider_model_badge_markup(llm_provider, model)
 
 
-def _short_verdict_label(epic: bool, commit_plan: bool, run_coder: bool) -> str:
+def _short_verdict_label(
+    epic: bool, commit_plan: bool, run_coder: bool, *, legend: bool = False
+) -> str:
+    if legend:
+        return "✵ Legend"
     if epic:
         return "Epic"
     if commit_plan and run_coder:
@@ -78,17 +84,92 @@ class PlanApprovalViewMixin:
     _fold_map: dict[int, int]
     _callout_spans: list[dict[str, Any]]
     _cached_enter_badge: Text | None
+    _legend_summary: LegendReviewSummary | None
+    _legend_summary_cache: LegendReviewSummary | None
+    _research_refs_cache: tuple[str, tuple[str, ...]] | None
+
+    def _is_legend_review(self) -> bool:
+        return getattr(self, "_default_choice", "approve") == "legend"
+
+    def _legend_review_summary(self) -> LegendReviewSummary | None:
+        from .plan_approval_legend import build_legend_review_summary
+
+        explicit = getattr(self, "_legend_summary", None)
+        if explicit is not None:
+            return explicit
+        if not self._is_legend_review():
+            return None
+        cached = getattr(self, "_legend_summary_cache", None)
+        if cached is not None:
+            return cached
+        content = getattr(self, "_plan_content", None)
+        plan_file = getattr(self, "_plan_file", None)
+        if content is None and isinstance(plan_file, str) and plan_file:
+            try:
+                content = self._read_plan_file()
+            except Exception:
+                content = None
+        summary = build_legend_review_summary(
+            plan_content=content,
+            include_autonomy=True,
+        )
+        self._legend_summary_cache = summary
+        return summary
+
+    def _research_refs(self) -> tuple[str, ...]:
+        from .plan_approval_legend import extract_research_refs_from_content
+
+        summary = getattr(self, "_legend_summary", None) or getattr(
+            self, "_legend_summary_cache", None
+        )
+        if summary is not None and summary.research_refs:
+            return tuple(summary.research_refs)
+        content = getattr(self, "_plan_content", None)
+        plan_file = getattr(self, "_plan_file", None)
+        if content is None and isinstance(plan_file, str) and plan_file:
+            try:
+                content = self._read_plan_file()
+            except Exception:
+                content = None
+        if not isinstance(content, str):
+            return ()
+        cached = getattr(self, "_research_refs_cache", None)
+        if isinstance(cached, tuple) and len(cached) == 2 and cached[0] == content:
+            return cached[1]
+        refs = extract_research_refs_from_content(content)
+        self._research_refs_cache = (content, refs)
+        return refs
+
+    def _has_research(self) -> bool:
+        return bool(self._research_refs())
+
+    def _legend_subheader_text(self) -> Text:
+        from .plan_approval_legend import format_legend_subheader_text
+
+        summary = self._legend_review_summary()
+        if summary is None:
+            return Text("")
+        return format_legend_subheader_text(summary)
+
+    def _refresh_legend_subheader(self) -> None:
+        if not self._is_legend_review():
+            return
+        try:
+            widget = self.query_one("#plan-legend-subheader", Static)  # type: ignore[attr-defined]
+            widget.update(self._legend_subheader_text())
+        except Exception:
+            pass
 
     def _build_title_markup(self) -> str:
         """Return the Rich markup string used for the modal title."""
         badge = _provider_badge_markup(self._llm_provider, self._model)
         badge_segment = f"  {badge}" if badge else ""
-        title = (
-            "Epic Review"
-            if getattr(self, "_default_choice", "approve") == "epic"
-            else "Plan Review"
-        )
-        markup = f"[bold cyan]{title}[/bold cyan]{badge_segment}"
+        choice = getattr(self, "_default_choice", "approve")
+        if choice == "legend":
+            markup = f"[bold #FF8700]✵ Legend Review[/bold #FF8700]{badge_segment}"
+        else:
+            title = "Epic Review" if choice == "epic" else "Plan Review"
+            markup = f"[bold cyan]{title}[/bold cyan]{badge_segment}"
         banner = getattr(self, "_escalation_unavailable", None)
         if isinstance(banner, str) and banner:
             markup += f"\n[bold #FFAF00]{banner}[/bold #FFAF00]"
@@ -123,6 +204,10 @@ class PlanApprovalViewMixin:
         return header
 
     def _current_verdict(self) -> str:
+        if self._is_legend_review():
+            from .plan_approval_legend import format_legend_verdict_prefix
+
+            return format_legend_verdict_prefix(self._legend_review_summary())
         epic = self._default_choice == "epic"
         try:
             controls = self.query_one(GateBranchControls)  # type: ignore[attr-defined]
@@ -144,6 +229,7 @@ class PlanApprovalViewMixin:
     def _enter_badge(self, sheet: dict[str, Any] | None = None) -> Text:
         from .gate_primary_footer import primary_action_badge_for_label
 
+        legend = self._is_legend_review()
         epic = self._default_choice == "epic"
         try:
             controls = self.query_one(GateBranchControls)  # type: ignore[attr-defined]
@@ -160,12 +246,14 @@ class PlanApprovalViewMixin:
         except Exception:
             commit = True
             run = True
-        label = _short_verdict_label(epic, commit, run)
+        label = _short_verdict_label(epic, commit, run, legend=legend)
         if not self.has_decisions:  # type: ignore[attr-defined]
             return primary_action_badge_for_label(
                 label, self._gate_keymaps.submit_primary
             )
-        verdict = verdict_for_selection(commit_plan=commit, run_coder=run, epic=epic)
+        verdict = verdict_for_selection(
+            commit_plan=commit, run_coder=run, epic=epic, legend=legend
+        )
         short = self._decision_draft.short_summary(verdict, sheet)
         return primary_action_badge_for_label(
             f"{label} · {short}", self._gate_keymaps.submit_primary
@@ -237,7 +325,7 @@ class PlanApprovalViewMixin:
                 sentence = f"→ {verdict}"
             base = Text(sentence, style="dim")
         try:
-            if getattr(self, "_default_choice", "tale") == "epic":
+            if getattr(self, "_default_choice", "tale") in {"epic", "legend"}:
                 return base
             try:
                 controls = self.query_one(GateBranchControls)  # type: ignore[attr-defined]
@@ -283,7 +371,8 @@ class PlanApprovalViewMixin:
         spans = getattr(self, "_callout_spans", None) or []
         if spans and last == content:
             return
-        tier = "epic" if getattr(self, "_default_choice", "tale") == "epic" else "tale"
+        choice = getattr(self, "_default_choice", "tale")
+        tier = choice if choice in {"epic", "legend"} else "tale"
         try:
             self._callout_spans = cache_callout_spans(content, tier)  # type: ignore[attr-defined]
         except Exception:
@@ -410,15 +499,25 @@ class PlanApprovalViewMixin:
         rail_classes = "gate-review-actions"
         if self.has_decisions:  # type: ignore[attr-defined]
             rail_classes += " gate-review-actions--decisions"
+        legend = self._is_legend_review()
+        shell_classes = (
+            "gate-review-shell plan-legend-review" if legend else "gate-review-shell"
+        )
         with Container(
             id="plan-approval-container",
-            classes="gate-review-shell",
+            classes=shell_classes,
         ):
             yield Static(
                 self._build_title_markup(),
                 id="plan-approval-title",
                 classes="gate-review-header",
             )
+            if legend:
+                yield Static(
+                    self._legend_subheader_text(),
+                    id="plan-legend-subheader",
+                    classes="plan-legend-subheader",
+                )
 
             with Container(classes="gate-review-body"):
                 # Decision rails are a plain Vertical: every card stays
@@ -474,6 +573,7 @@ class PlanApprovalViewMixin:
                             id="plan-approval-branches",
                             classes="gate-branch-controls--stacked",
                             plan_compact=True,
+                            plan_legend=legend,
                         )
                         yield Static(
                             self._verdict_summary_text(),
@@ -572,11 +672,15 @@ class PlanApprovalViewMixin:
             decision_focused=self._decision_card_focused(),
             sheet_open=self._decision_sheet_open(),
             enter_badge=badge,
+            has_research=self._has_research(),
         )
 
     def render_reviewed_content(self, content: str) -> None:
         """Re-render the plan pane in place after an accepted edit action."""
         self._plan_content = content
+        self._legend_summary = None
+        self._legend_summary_cache = None
+        self._research_refs_cache = None
         # Reload, not a keypress: refresh spans exactly once per content.
         try:
             self._ensure_callout_spans(content)
@@ -592,6 +696,7 @@ class PlanApprovalViewMixin:
             )
         except Exception:
             pass
+        self._refresh_legend_subheader()
         # Reload, not a keypress: refresh the cached coder route so in-gate
         # edits to `model:` appear immediately in the verdict summary.
         try:
@@ -606,6 +711,7 @@ class PlanApprovalViewMixin:
             )
         except Exception:
             pass
+        self._refresh_footer()
 
     def _read_plan_file(self) -> str:
         """Read the plan file content."""

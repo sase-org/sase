@@ -95,7 +95,17 @@ def _active_record(
         kind_labels=frozenset(("active", active.role)),
         project=active.project,
         status_labels=_fold_labels((frontmatter.get("status", ""),)),
-        tier_labels=_fold_labels((frontmatter.get("tier", ""),)),
+        tier_labels=_fold_labels(
+            (
+                frontmatter.get("tier", ""),
+                getattr(active.owner, "plan_tier", "") or "",
+                (
+                    active.owner.bead_tier.value
+                    if active.owner.bead_tier is not None
+                    else ""
+                ),
+            )
+        ),
         timestamp=_timestamp_epoch(
             frontmatter.get("create_time", "") or frontmatter.get("created_at", "")
         ),

@@ -150,6 +150,7 @@ def reference_sections(km: KeymapRegistry) -> Sections:
                 ("⚡", "Auto-approve (plan)"),
                 ("⚡T", "Auto-approve as tale"),
                 ("⚡E", "Auto-approve as epic"),
+                ("⚡L", "Auto-approve as legend"),
                 ("◌", "Hidden by default"),
                 ("↳", "Retry chain attempt"),
             ],

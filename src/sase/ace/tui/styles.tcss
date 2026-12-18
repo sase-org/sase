@@ -563,12 +563,26 @@ AgentsFilterBar .filter-bar-completion > .option-list--option-highlighted {
     text-overflow: ellipsis;
 }
 
+#plans-list > .option-list--option-highlighted,
+#plans-list:focus > .option-list--option-highlighted {
+    background: #AF87FF 25%;
+    color: $foreground;
+    text-style: bold;
+}
+
 #beads-list {
     width: 100%;
     height: 1fr;
     scrollbar-gutter: stable;
     text-wrap: nowrap;
     text-overflow: ellipsis;
+}
+
+#beads-list > .option-list--option-highlighted,
+#beads-list:focus > .option-list--option-highlighted {
+    background: #D787FF 25%;
+    color: $foreground;
+    text-style: bold;
 }
 
 #plans-detail-panel {
@@ -1759,6 +1773,16 @@ SudoRequestModal > #sudo-request-container {
     margin-bottom: 1;
 }
 
+.plan-legend-review > .gate-review-header {
+    margin-bottom: 0;
+}
+
+.plan-legend-subheader {
+    text-align: center;
+    height: auto;
+    margin-bottom: 1;
+}
+
 .gate-review-body {
     height: 1fr;
 }
@@ -2375,6 +2399,11 @@ GateDebugModal.kind-epic > #gate-debug-container {
 
 GateDebugModal.kind-epic_plan > #gate-debug-container {
     border: double #d787ff;
+}
+
+GateDebugModal.kind-legend > #gate-debug-container,
+GateDebugModal.kind-legend_plan > #gate-debug-container {
+    border: double #ff8700;
 }
 
 GateDebugModal.kind-question > #gate-debug-container {
@@ -8830,6 +8859,13 @@ NotificationModal #notification-list {
     border: solid $secondary;
     text-wrap: nowrap;
     text-overflow: clip;
+}
+
+NotificationModal #notification-list > .option-list--option-highlighted,
+NotificationModal #notification-list:focus > .option-list--option-highlighted {
+    background: #0062FF 30%;
+    color: $foreground;
+    text-style: bold;
 }
 
 NotificationModal #notification-empty {

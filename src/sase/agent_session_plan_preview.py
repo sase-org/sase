@@ -23,7 +23,7 @@ from sase.plan_tier_presentation import (
 from sase.sdd.plan_display import PlanDisplay, PlanDisplayTier
 from sase.sdd.plan_waves import plan_phase_waves
 
-AgentSessionPlanPreviewKind = Literal["tale", "epic", "plan", "phase", "task"]
+AgentSessionPlanPreviewKind = Literal["tale", "epic", "legend", "plan", "phase", "task"]
 
 #: Phase details beyond this count are dropped from both the row subtitle and
 #: the editor documentation block; ``phase_count``/``wave_count`` still carry
@@ -74,12 +74,14 @@ EMPTY_AGENT_SESSION_PLAN_PREVIEW: Final = AgentSessionPlanPreview(
 _PLAN_TIER_KINDS: dict[PlanDisplayTier, AgentSessionPlanPreviewKind] = {
     "tale": "tale",
     "epic": "epic",
+    "legend": "legend",
     "plan": "plan",
 }
 
 _LABELS: dict[AgentSessionPlanPreviewKind, str] = {
     "tale": PLAN_TIER_PRESENTATIONS["tale"].label,
     "epic": PLAN_TIER_PRESENTATIONS["epic"].label,
+    "legend": PLAN_TIER_PRESENTATIONS["legend"].label,
     "plan": GENERIC_PLAN_LABEL,
     "phase": BEAD_TYPE_PRESENTATIONS["phase"].label,
     "task": BEAD_TYPE_PRESENTATIONS["task"].label,
@@ -88,6 +90,7 @@ _LABELS: dict[AgentSessionPlanPreviewKind, str] = {
 _ACCENTS: dict[AgentSessionPlanPreviewKind, str] = {
     "tale": PLAN_TIER_PRESENTATIONS["tale"].accent_color,
     "epic": PLAN_TIER_PRESENTATIONS["epic"].accent_color,
+    "legend": PLAN_TIER_PRESENTATIONS["legend"].accent_color,
     "plan": GENERIC_PLAN_ACCENT,
     "phase": BEAD_TYPE_PRESENTATIONS["phase"].accent_color,
     "task": BEAD_TYPE_PRESENTATIONS["task"].accent_color,

@@ -16,8 +16,12 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 
-def _plan_tier_for_action(action: str) -> Literal["tale", "epic"]:
-    return "epic" if action == "epic" else "tale"
+def _plan_tier_for_action(action: str) -> Literal["tale", "epic", "legend"]:
+    if action == "legend":
+        return "legend"
+    if action == "epic":
+        return "epic"
+    return "tale"
 
 
 def archive_plan_for_approval(

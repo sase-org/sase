@@ -13,7 +13,9 @@ if TYPE_CHECKING:
 ESCALATION_CHIP_GLYPH = "⇧"
 ESCALATION_CHIP_STYLE = "bold #FFAF00"
 _LIVE_STATES = frozenset({"reserved", "launched"})
-_BOUNDARY_TRIGGERS = frozenset({"question", "tale_plan", "epic_plan", "voluntary"})
+_BOUNDARY_TRIGGERS = frozenset(
+    {"question", "tale_plan", "epic_plan", "legend_plan", "voluntary"}
+)
 
 
 def _lineage_mapping(raw: object) -> dict[str, str] | None:
@@ -144,7 +146,7 @@ def withheld_enter_label(incident: Mapping[str, Any]) -> str:
         trigger == "voluntary" and _questions_from_payload(payload)
     ):
         return "View withheld questions"
-    if trigger in {"tale_plan", "epic_plan"} or (
+    if trigger in {"tale_plan", "epic_plan", "legend_plan"} or (
         trigger == "voluntary" and _plan_from_payload(payload)
     ):
         return "View withheld plan"

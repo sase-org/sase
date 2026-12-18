@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sase.plan_approval_choices import PlanApprovalModalChoice
+from sase.plan_tier_presentation import normalize_plan_tier_value
+from sase.sdd.plan_tiers import read_plan_tier_from_content
 
 if TYPE_CHECKING:
     from sase.notification_gates.paths import ResolvedGateBundle
@@ -14,6 +17,7 @@ if TYPE_CHECKING:
 
     from ...modals import GateBranchData
     from ...modals.gate_action_controls import GateActionsData
+    from ...modals.plan_approval_legend import LegendReviewSummary
 
 
 @dataclass(frozen=True)
@@ -30,6 +34,36 @@ class PlanGateModalLoad:
     review_revision: int | None = None
     request_id: str = ""
     settled_text: str | None = None
+    legend_summary: LegendReviewSummary | None = None
+
+
+def _default_choice_for_plan_gate(
+    envelope: Mapping[str, Any],
+    notification: object,
+    *,
+    plan_content: str | None = None,
+) -> PlanApprovalModalChoice:
+    if envelope.get("kind") != "epic_plan":
+        return "tale"
+    payload = envelope.get("payload")
+    authored_tier = (
+        normalize_plan_tier_value(payload.get("authored_tier"))
+        if isinstance(payload, Mapping)
+        else None
+    )
+    if authored_tier == "legend":
+        return "legend"
+    action_data = getattr(notification, "action_data", None)
+    if isinstance(action_data, Mapping):
+        if normalize_plan_tier_value(action_data.get("plan_tier")) == "legend":
+            return "legend"
+    if plan_content is not None:
+        if (
+            normalize_plan_tier_value(read_plan_tier_from_content(plan_content))
+            == "legend"
+        ):
+            return "legend"
+    return "epic"
 
 
 def load_neutral_plan_modal_data(
@@ -43,15 +77,17 @@ def load_neutral_plan_modal_data(
 
     from ._notification_gate_actions import load_gate_actions
     from ...modals import GateBranchData
+    from ...modals.plan_approval_legend import build_legend_review_summary
 
     bundle = resolve_notification_bundle(notification)
     if bundle is None or bundle.legacy:
         raise RuntimeError("notification does not reference a neutral plan gate")
     envelope, _adapter = load_and_verify_bundle(bundle.root)
-    kind = envelope.get("kind")
-    default_choice: PlanApprovalModalChoice = "epic" if kind == "epic_plan" else "tale"
     plan_file = notification.files[0]
     plan_content = Path(plan_file).expanduser().read_text(encoding="utf-8")
+    default_choice = _default_choice_for_plan_gate(
+        envelope, notification, plan_content=plan_content
+    )
     payload = envelope.get("payload") if isinstance(envelope, dict) else None
     definitions = (
         list(payload.get("decisions", []))
@@ -66,6 +102,15 @@ def load_neutral_plan_modal_data(
         revision = 1
     request_id = str(notification.action_data.get("request_id") or notification.id)
     settled_text = _settled_text_for_bundle(bundle, definitions, default_choice)
+    legend_summary = (
+        build_legend_review_summary(
+            plan_content=plan_content,
+            action_data=notification.action_data,
+            include_autonomy=True,
+        )
+        if default_choice == "legend"
+        else None
+    )
     return PlanGateModalLoad(
         plan_file=plan_file,
         plan_content=plan_content,
@@ -79,6 +124,7 @@ def load_neutral_plan_modal_data(
         review_revision=revision,
         request_id=request_id,
         settled_text=settled_text,
+        legend_summary=legend_summary,
     )
 
 
@@ -148,10 +194,13 @@ def _settled_text_for_bundle(
                         if decision_id not in values:
                             values[decision_id] = value
         draft = PlanDecisionDraft(definitions, values=values or None)
+        legend = default_choice == "legend"
         epic = default_choice == "epic"
         commit = "commit" in selected
         run = "approve" in selected
-        verdict = verdict_for_selection(commit_plan=commit, run_coder=run, epic=epic)
+        verdict = verdict_for_selection(
+            commit_plan=commit, run_coder=run, epic=epic, legend=legend
+        )
         summary = draft.full_summary(verdict)
     except Exception:
         summary = ""
@@ -201,10 +250,7 @@ def prepare_settled_texts_for_notifications(
                 and isinstance(payload.get("decisions"), list)
                 else []
             )
-            kind = envelope.get("kind")
-            default_choice: PlanApprovalModalChoice = (
-                "epic" if kind == "epic_plan" else "tale"
-            )
+            default_choice = _default_choice_for_plan_gate(envelope, notification)
             text = _settled_text_for_bundle(bundle, definitions, default_choice)
             if text is None:
                 continue

@@ -32,6 +32,7 @@ def plan_approval_footer_text(
     decision_focused: bool = False,
     sheet_open: bool = False,
     enter_badge: Text | None = None,
+    has_research: bool = False,
 ) -> Text:
     """Return footer hints with the declared primary action emphasized."""
     hints = Text()
@@ -50,11 +51,15 @@ def plan_approval_footer_text(
         hints.append("=Choice  ")
         hints.append(key_display_name(keys.toggle_option), style="green")
         hints.append("=Cycle  ")
-        hints.append(
-            f"{_first_key_display(keys.decision_reset)}/"
-            f"{_first_key_display(keys.decision_reset_all)}",
-            style="green",
-        )
+        reset_all_alts = set(split_key_alternatives(keys.decision_reset_all))
+        if has_research and bool({"R", "shift+r"} & reset_all_alts):
+            reset_label = _first_key_display(keys.decision_reset)
+        else:
+            reset_label = (
+                f"{_first_key_display(keys.decision_reset)}/"
+                f"{_first_key_display(keys.decision_reset_all)}"
+            )
+        hints.append(reset_label, style="green")
         hints.append("=Reset  ")
     else:
         hints.append(key_display_name(keys.toggle_option), style="green")
@@ -76,6 +81,9 @@ def plan_approval_footer_text(
     hints.append("c", style="green")
     hints.append("=Coder options  ")
     hints.append_text(action_hints)
+    if has_research:
+        hints.append("R", style="cyan")
+        hints.append("=Research  ")
     hints.append("y", style="cyan")
     hints.append("=Copy path  ")
     hints.append("Y", style="cyan")

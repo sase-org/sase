@@ -366,6 +366,7 @@ class BeadPreviewModal(
                 palette=palette,
                 children=self._preview.children,
                 breadcrumb=breadcrumb,
+                plan_tier=self._preview.plan_tier,
             )
         accent = self._accent
         if palette is not None:

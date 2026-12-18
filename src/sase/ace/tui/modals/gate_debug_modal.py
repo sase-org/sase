@@ -39,6 +39,8 @@ _KIND_COLORS = {
     "plan": "#ff87d7",
     "epic": "#d787ff",
     "epic_plan": "#d787ff",
+    "legend": "#ff8700",
+    "legend_plan": "#ff8700",
     "question": "#87d7ff",
     "launch": "#5fffff",
     "task_triage": "#d787ff",
@@ -329,11 +331,16 @@ def show_gate_debug(modal: Any, context: GateDebugContext | None) -> None:
 
 def _context_kind(context: GateDebugContext) -> str:
     projected = context.action_data.get("request_kind")
+    plan_tier = str(context.action_data.get("plan_tier") or "").strip().lower()
     if projected:
+        if projected == "epic_plan" and plan_tier == "legend":
+            return "legend_plan"
         return str(projected)
     action = context.notification.action
     if action is None:
         return "notification"
+    if action == "EpicApproval" and plan_tier == "legend":
+        return "legend_plan"
     return {
         "PlanApproval": "plan",
         "EpicApproval": "epic_plan",

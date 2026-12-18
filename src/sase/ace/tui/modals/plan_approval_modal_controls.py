@@ -10,9 +10,14 @@ options, and the copy/debug/scroll key actions. Rendering lives in
 
 from __future__ import annotations
 
+import asyncio
 import os
 from typing import Any
 
+from sase.ace.tui.util.pump_tasks import (
+    cancel_pump_free_tasks,
+    spawn_pump_free_task,
+)
 from sase.notification_gates.debug import GateDebugContext
 
 from ..actions.clipboard import schedule_copy_delivery
@@ -285,6 +290,7 @@ class PlanApprovalControlsMixin:
         result = plan_approval_result_for_selection(
             selected_option_ids,
             epic=self._default_choice == "epic",
+            legend=self._default_choice == "legend",
             feedback=feedback,
             coder_prompt=coder_prompt,
             coder_model=coder_model,
@@ -319,6 +325,15 @@ class PlanApprovalControlsMixin:
             return
         self.dismiss(  # type: ignore[attr-defined]
             self._result_with_decisions(plan_approval_result_for_choice("epic"))
+        )
+
+    def action_legend(self) -> None:  # type: ignore[override]
+        from .plan_approval_results import plan_approval_result_for_choice
+
+        if not self._choice_allowed("legend"):  # type: ignore[attr-defined]
+            return
+        self.dismiss(  # type: ignore[attr-defined]
+            self._result_with_decisions(plan_approval_result_for_choice("legend"))
         )
 
     def action_reject(self) -> None:  # type: ignore[override]
@@ -489,6 +504,52 @@ class PlanApprovalControlsMixin:
     def action_copy_plan_path(self) -> None:
         """Copy the plan file path to clipboard (with ~ for home dir)."""
         self._copy_plan_path_to_clipboard()
+
+    def action_preview_research(self) -> None:
+        """Resolve and push ``PreviewPanelModal`` for the plan's research artifact."""
+        refs = self._research_refs()  # type: ignore[attr-defined]
+        if not refs:
+            return
+        primary = refs[0]
+        total_refs = len(refs)
+        plan_file = self._plan_file
+
+        async def _open_research() -> None:
+            from .plan_approval_legend import resolve_research_preview_payload
+            from .preview_panel_modal import PreviewPanelModal
+
+            payload = await asyncio.to_thread(
+                resolve_research_preview_payload,
+                primary,
+                plan_file=plan_file,
+                total_refs=total_refs,
+            )
+            if payload is None:
+                try:
+                    self.notify(  # type: ignore[attr-defined]
+                        f"Could not resolve research artifact: {primary}",
+                        severity="warning",
+                    )
+                except Exception:
+                    pass
+                return
+            try:
+                is_attached = getattr(self, "is_attached", True)
+                if not is_attached:
+                    return
+                self.app.push_screen(PreviewPanelModal(payload))  # type: ignore[attr-defined]
+            except Exception:
+                pass
+
+        spawn_pump_free_task(
+            self,
+            _open_research(),
+            name="sase-plan-research-preview",
+            registry_attr="_pump_free_async_tasks",
+        )
+
+    def on_unmount(self) -> None:
+        cancel_pump_free_tasks(self)
 
     def _apply_edit_outcome(self, operation_id: str, outcome: Any) -> None:
         message = str(getattr(outcome, "message", "") or "")

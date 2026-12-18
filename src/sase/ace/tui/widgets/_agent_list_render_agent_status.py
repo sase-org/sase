@@ -9,6 +9,9 @@ from datetime import datetime
 from rich.text import Text
 
 from sase.agent.status_buckets import (
+    LEGEND_APPROVED_STATUS,
+    LEGEND_FAILED_STATUS,
+    PENDING_LEGEND_STATUS,
     QUEUED_STATUS,
     QUEUED_STATUS_COLOR,
     WORKING_PLAN_STATUS,
@@ -348,6 +351,12 @@ def append_agent_row_status(
         text.append(display_status, style="bold #00AF87")  # Deep teal
     elif agent.status == WORKING_TALE_STATUS:
         text.append(display_status, style="bold #00AFAF")  # Deep turquoise
+    elif agent.status == PENDING_LEGEND_STATUS:
+        text.append(display_status, style="bold #FF8700")
+    elif agent.status in {LEGEND_APPROVED_STATUS, "LEGEND CREATED"}:
+        text.append(display_status, style="bold #5FD7AF")
+    elif agent.status == LEGEND_FAILED_STATUS:
+        text.append(display_status, style="bold #FF5F5F")
     elif agent.status == QUEUED_STATUS:
         text.append(display_status, style=f"bold {QUEUED_STATUS_COLOR}")
         append_queued_status_extras(text, agent)

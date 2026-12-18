@@ -107,6 +107,8 @@ def plan_branch_submit_text(
     branch: Sequence[str],
     options_by_id: dict[str, GateOption],
     group_label: str | None = None,
+    *,
+    legend: bool = False,
 ) -> str:
     """Numbered compact submit text for one plan branch."""
     number = branch_index + 1
@@ -114,14 +116,19 @@ def plan_branch_submit_text(
         # Tale AND submit.
         return f"{number} ✅ Tale"
     option_id = branch[0]
+    option = options_by_id.get(option_id)
     if option_id == "approve" and group_label is None:
+        if legend or (
+            option is not None
+            and (option.icon == "✵" or "legend" in option.label.lower())
+        ):
+            return f"{number} ✵ Legend"
         # Epic approve (no commit option in gate).
         return f"{number} ✅ Epic"
     if option_id == "reject":
         return f"{number} ❌ Reject"
     if option_id == "feedback":
         return f"{number} 💬 Feedback"
-    option = options_by_id.get(option_id)
     label = option.label if option is not None else option_id
     icon = option.icon if option is not None and option.icon else ""
     text = f"{icon} {label}".strip() if icon else label

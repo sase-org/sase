@@ -339,6 +339,12 @@ class PlansOptionsMixin(_MixinBase):
             return
         mode = self._active_grouping_mode()
         registry = self._group_fold_registry() if mode is not None else None
+        size_option_list = self._option_list()
+        list_width = (
+            size_option_list.size.width
+            if size_option_list is not None and size_option_list.size.width > 0
+            else None
+        )
         options, rows, known_group_keys = build_plan_options(
             self._snapshot,
             project_scope=self.project_scope,
@@ -350,6 +356,7 @@ class PlansOptionsMixin(_MixinBase):
             matched_option_ids=matched_option_ids,
             archive_entries=archive_entries,
             accent=self._accent(),
+            max_width=list_width,
         )
         if registry is not None:
             registry.clear_unknown(known_group_keys)

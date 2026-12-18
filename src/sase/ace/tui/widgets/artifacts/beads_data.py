@@ -99,6 +99,8 @@ def load_beads_snapshot(
     ready_ids: set[tuple[str, str]] = set()
     blocked_ids: set[tuple[str, str]] = set()
     plan_links: dict[tuple[str, str], str] = {}
+    plan_tiers: dict[tuple[str, str], str] = {}
+    plan_research: dict[tuple[str, str], tuple[str, ...]] = {}
     errors: dict[str, str] = {}
 
     for item in resolved:
@@ -163,11 +165,30 @@ def load_beads_snapshot(
                 continue
             if not issue.design.strip():
                 continue
-            plan_links[(project_name, issue.id)] = _resolve_plan_link(
+            resolved_link = _resolve_plan_link(
                 issue.design,
                 workspace_dir=item.workspace_dir,
                 plans_root=plans_root,
             )
+            plan_links[(project_name, issue.id)] = resolved_link
+            if resolved_link:
+                from sase.sdd.plan_tiers import cached_plan_tier
+
+                plan_tier = cached_plan_tier(resolved_link)
+                if plan_tier is not None:
+                    plan_tiers[(project_name, issue.id)] = plan_tier
+                if plan_tier == "legend":
+                    from sase.ace.tui.modals.plan_approval_legend import (
+                        extract_research_refs_from_content,
+                    )
+
+                    try:
+                        plan_text = Path(resolved_link).read_text(encoding="utf-8")
+                    except OSError:
+                        plan_text = ""
+                    refs = extract_research_refs_from_content(plan_text)
+                    if refs:
+                        plan_research[(project_name, issue.id)] = refs
 
     triage_gates = {
         key: gate
@@ -272,6 +293,8 @@ def load_beads_snapshot(
         flags=tuple(flags),
         flag_due=flag_due,
         artifact_links=load_artifact_links_snapshot(project),
+        plan_tiers=plan_tiers,
+        plan_research=plan_research,
     )
 
 

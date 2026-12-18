@@ -71,7 +71,15 @@ def _plan_tier_value(row: PlanRow) -> str:
     if row.proposal is not None:
         return row.proposal.tier or row.proposal.frontmatter.get("tier", "")
     if row.active is not None:
-        return row.active.document.frontmatter.get("tier", "")
+        return (
+            row.active.document.frontmatter.get("tier")
+            or getattr(row.active.owner, "plan_tier", None)
+            or (
+                row.active.owner.bead_tier.value
+                if row.active.owner.bead_tier is not None
+                else ""
+            )
+        )
     if row.archive is not None:
         plan = row.archive.plan
         return plan.kind or plan.frontmatter.get("tier", "")
@@ -157,6 +165,7 @@ def build_plan_options(
     matched_option_ids: frozenset[str] | None = None,
     archive_entries: tuple[ProjectArchive, ...] | None = None,
     accent: str = ARTIFACTS_ACCENTS["plans"],
+    max_width: int | None = None,
 ) -> tuple[list[Option], dict[str, PlanRow], tuple[tuple[str, ...], ...]]:
     """Build Proposals, Active plans, and Archive without duplicate paths.
 
@@ -207,6 +216,7 @@ def build_plan_options(
             proposal,
             project_badge=project_badge(snapshot, proposal.project),
             accent=accent,
+            max_width=max_width,
         )
 
     active_rows = tuple(
@@ -236,6 +246,7 @@ def build_plan_options(
             active,
             project_badge=project_badge(snapshot, active.project),
             accent=accent,
+            max_width=max_width,
         )
 
     displayed_archive = snapshot.archive if archive_entries is None else archive_entries
@@ -273,6 +284,7 @@ def build_plan_options(
                 project_archive.match,
                 project_badge=project_badge(snapshot, project_archive.project),
                 accent=accent,
+                max_width=max_width,
             )
         else:
             row_texts[row.row_id] = provider_document_text(

@@ -12,6 +12,11 @@ from sase.ace.tui._artifact_tab_model import PaneEmptyState, PanePresentation
 from sase.bead_status_presentation import bead_status_presentation
 from sase.core.time import parse_local
 from sase.plan_search.model import PlanSearchMatch
+from sase.plan_tier_presentation import (
+    normalize_plan_tier_value,
+    plan_tier_presentation,
+)
+from sase.sdd.plan_summary import decode_plan_counts
 
 from ...keymaps import KeymapRegistry, key_display_name
 from .plans_data import ActivePlanDocument, PlanProposal, PlansSnapshot, ProjectArchive
@@ -179,21 +184,128 @@ def build_empty_plan_detail(
     return "\n".join(lines)
 
 
+def _tier_style(tier: str, *, accent: str) -> str:
+    if accent == ARTIFACTS_ACCENTS["plans"]:
+        normalized = normalize_plan_tier_value(tier)
+        if normalized is not None:
+            return plan_tier_presentation(normalized).rich_style
+    return f"bold {accent}"
+
+
+def _frontmatter_waves(frontmatter: Mapping[str, str]) -> int | None:
+    raw = frontmatter.get("waves", "").strip()
+    if raw.isdigit():
+        value = int(raw)
+        return value if value > 0 else None
+    return None
+
+
+def _wave_label(wave_count: int | None) -> str:
+    if wave_count is None or wave_count <= 0:
+        return ""
+    unit = "wave" if wave_count == 1 else "waves"
+    return f"{wave_count} {unit}"
+
+
+def _elide_title(title: str, budget: int) -> str:
+    if budget <= 0:
+        return ""
+    if len(title) <= budget:
+        return title
+    if budget == 1:
+        return "…"
+    return title[: budget - 1] + "…"
+
+
+def _compose_plan_row_text(
+    *,
+    glyph: str,
+    glyph_style: str,
+    title: str,
+    title_style: str,
+    mid_parts: tuple[tuple[str, str], ...],
+    wave_count: int | None,
+    age: str,
+    project_badge: str | None,
+    max_width: int | None,
+) -> Text:
+    waves = _wave_label(wave_count)
+    fixed_parts: list[tuple[str, str]] = list(mid_parts)
+    if project_badge:
+        fixed_parts.append((f"  [{project_badge}]", "dim"))
+
+    def _build(
+        rendered_title: str,
+        *,
+        include_waves: bool,
+        include_age: bool,
+    ) -> Text:
+        text = single_line_text(glyph, style=glyph_style)
+        text.append(rendered_title, style=title_style)
+        for segment, style in mid_parts:
+            text.append(segment, style=style)
+        if include_waves and waves:
+            text.append(f"  {waves}", style="dim")
+        if include_age and age:
+            text.append(f"  {age}", style="dim")
+        _append_project_badge(text, project_badge)
+        return text
+
+    if max_width is None:
+        return _build(title, include_waves=True, include_age=True)
+
+    narrow = max_width < 80
+    include_waves = not narrow
+    include_age = not narrow
+    candidate = _build(title, include_waves=include_waves, include_age=include_age)
+    if candidate.cell_len <= max_width:
+        return candidate
+
+    if include_waves:
+        include_waves = False
+        candidate = _build(title, include_waves=False, include_age=include_age)
+        if candidate.cell_len <= max_width:
+            return candidate
+
+    if include_age:
+        include_age = False
+        candidate = _build(title, include_waves=False, include_age=False)
+        if candidate.cell_len <= max_width:
+            return candidate
+
+    fixed_cells = len(glyph) + sum(len(seg) for seg, _style in fixed_parts)
+    elided_title = _elide_title(title, max_width - fixed_cells)
+    return _build(elided_title, include_waves=False, include_age=False)
+
+
 def proposal_text(
     proposal: PlanProposal,
     *,
     project_badge: str | None = None,
     accent: str = ARTIFACTS_ACCENTS["plans"],
+    wave_count: int | None = None,
+    max_width: int | None = None,
 ) -> Text:
-    text = single_line_text()
-    text.append("◆ ", style="bold #FFD700")
-    text.append(proposal.title, style="bold white")
-    text.append(f"  {proposal.tier}", style=f"bold {accent}")
-    age = _compact_inventory_age(proposal.age)
-    if age:
-        text.append(f"  {age}", style="dim")
-    _append_project_badge(text, project_badge)
-    return text
+    is_legend = normalize_plan_tier_value(proposal.tier) == "legend"
+    glyph = "✵ " if is_legend else "◆ "
+    glyph_style = "bold #FF8700" if is_legend else "bold #FFD700"
+    resolved_waves = wave_count
+    if resolved_waves is None:
+        counts = decode_plan_counts(proposal.notification.action_data)
+        resolved_waves = counts.wave_count if counts is not None else None
+    if resolved_waves is None:
+        resolved_waves = _frontmatter_waves(proposal.frontmatter)
+    return _compose_plan_row_text(
+        glyph=glyph,
+        glyph_style=glyph_style,
+        title=proposal.title,
+        title_style="bold white",
+        mid_parts=((f"  {proposal.tier}", _tier_style(proposal.tier, accent=accent)),),
+        wave_count=resolved_waves,
+        age=_compact_inventory_age(proposal.age),
+        project_badge=project_badge,
+        max_width=max_width,
+    )
 
 
 def active_plan_text(
@@ -201,33 +313,53 @@ def active_plan_text(
     *,
     project_badge: str | None = None,
     accent: str = ARTIFACTS_ACCENTS["plans"],
+    wave_count: int | None = None,
+    max_width: int | None = None,
 ) -> Text:
     """Render a plan document with its owning live bead metadata."""
     document = active.document
     owner = active.owner
-    text = single_line_text("▤ ", style=f"bold {accent}")
-    text.append(_document_title(document.path, document.frontmatter), style="white")
-    tier = document.frontmatter.get("tier") or (
-        owner.bead_tier.value if owner.bead_tier is not None else ""
+    tier = (
+        document.frontmatter.get("tier")
+        or owner.plan_tier
+        or (owner.bead_tier.value if owner.bead_tier is not None else "")
     )
-    if tier:
-        text.append(f"  {tier}", style=f"bold {accent}")
+    is_legend = normalize_plan_tier_value(tier) == "legend"
+    glyph = "✵ " if is_legend else "▤ "
+    glyph_style = "bold #FF8700" if is_legend else f"bold {accent}"
     presentation = bead_status_presentation(owner.bead_status)
-    text.append(f"  {owner.bead_id} ", style="bold #FFD700")
-    text.append(presentation.tui_glyph, style=presentation.rich_style)
-    text.append(
-        f" {owner.bead_status.value.replace('_', ' ')}", style=presentation.rich_style
+    mid_parts: list[tuple[str, str]] = []
+    if tier:
+        mid_parts.append((f"  {tier}", _tier_style(tier, accent=accent)))
+    mid_parts.append((f"  {owner.bead_id} ", "bold #FFD700"))
+    mid_parts.append((presentation.tui_glyph, presentation.rich_style))
+    mid_parts.append(
+        (
+            f" {owner.bead_status.value.replace('_', ' ')}",
+            presentation.rich_style,
+        )
     )
     timestamp = (
         document.frontmatter.get("create_time", "")
         or document.frontmatter.get("created_at", "")
         or owner.bead_created_at
     )
-    age = _compact_relative_age(timestamp)
-    if age:
-        text.append(f"  {age}", style="dim")
-    _append_project_badge(text, project_badge)
-    return text
+    resolved_waves = (
+        wave_count
+        if wave_count is not None
+        else _frontmatter_waves(document.frontmatter)
+    )
+    return _compose_plan_row_text(
+        glyph=glyph,
+        glyph_style=glyph_style,
+        title=_document_title(document.path, document.frontmatter),
+        title_style="white",
+        mid_parts=tuple(mid_parts),
+        wave_count=resolved_waves,
+        age=_compact_relative_age(timestamp),
+        project_badge=project_badge,
+        max_width=max_width,
+    )
 
 
 def archive_text(
@@ -235,18 +367,35 @@ def archive_text(
     *,
     project_badge: str | None = None,
     accent: str = ARTIFACTS_ACCENTS["plans"],
+    wave_count: int | None = None,
+    max_width: int | None = None,
 ) -> Text:
     plan = match.plan
-    text = single_line_text("▤ ", style="bold #00D7AF")
-    text.append(plan.title or plan.name, style="white")
-    text.append(f"  {plan.kind}", style=f"bold {accent}")
+    tier = plan.kind or plan.frontmatter.get("tier", "")
+    is_legend = normalize_plan_tier_value(tier) == "legend"
+    glyph = "✵ " if is_legend else "▤ "
+    glyph_style = "bold #FF8700" if is_legend else "bold #00D7AF"
+    mid_parts: list[tuple[str, str]] = [
+        (f"  {plan.kind}", _tier_style(plan.kind, accent=accent))
+    ]
     if plan.status:
         status_style = "#5FD787" if plan.status in {"done", "approved"} else "#FFD700"
-        text.append(f"  {plan.status}", style=f"bold {status_style}")
-    if plan.created_at:
-        text.append(f"  {_compact_plan_date(plan.created_at)}", style="dim")
-    _append_project_badge(text, project_badge)
-    return text
+        mid_parts.append((f"  {plan.status}", f"bold {status_style}"))
+    resolved_waves = (
+        wave_count if wave_count is not None else _frontmatter_waves(plan.frontmatter)
+    )
+    age = _compact_plan_date(plan.created_at) if plan.created_at else ""
+    return _compose_plan_row_text(
+        glyph=glyph,
+        glyph_style=glyph_style,
+        title=plan.title or plan.name,
+        title_style="white",
+        mid_parts=tuple(mid_parts),
+        wave_count=resolved_waves,
+        age=age,
+        project_badge=project_badge,
+        max_width=max_width,
+    )
 
 
 def provider_document_text(

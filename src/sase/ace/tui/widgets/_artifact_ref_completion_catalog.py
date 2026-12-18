@@ -138,7 +138,7 @@ def load_document_candidate_catalog(
     search_kinds = tuple(
         dict.fromkeys(
             kind
-            for kind in (*context.known_kinds, "tale", "epic")
+            for kind in (*context.known_kinds, "tale", "epic", "legend")
             if kind.casefold() != "prompt"
         )
     )

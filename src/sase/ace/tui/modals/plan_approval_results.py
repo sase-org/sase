@@ -25,7 +25,7 @@ from sase.plan_gate import PLAN_APPROVE_OPTION_ID, PLAN_COMMIT_OPTION_ID
 class PlanApprovalResult:
     """Result from the plan approval modal."""
 
-    action: str  # "approve", "reject", "epic", "feedback_requested", or "approve_prompt_edit"
+    action: str  # "approve", "reject", "epic", "legend", "feedback_requested", or "approve_prompt_edit"
     feedback: str | None = None
     commit_plan: bool = True
     run_coder: bool = True
@@ -91,7 +91,7 @@ def plan_approval_result_for_choice(
     effective_run = protocol.run_coder if run_coder is None else run_coder
     selected_option_ids = (
         (PLAN_APPROVE_OPTION_ID,)
-        if choice == "epic"
+        if choice in {"epic", "legend"}
         else approval_selection_option_ids(effective_commit, effective_run)
     )
     return PlanApprovalResult(
@@ -102,7 +102,7 @@ def plan_approval_result_for_choice(
         coder_prompt=coder_prompt,
         coder_model=coder_model,
         wait_spec=wait_spec,
-        capacity=capacity if choice == "epic" else None,
+        capacity=capacity if choice in {"epic", "legend"} else None,
         choice=choice,
         selected_option_ids=selected_option_ids,
     )
@@ -112,6 +112,7 @@ def plan_approval_result_for_selection(
     selected_option_ids: tuple[str, ...],
     *,
     epic: bool,
+    legend: bool = False,
     feedback: str | None = None,
     coder_prompt: str | None = None,
     coder_model: str | None = None,
@@ -135,16 +136,20 @@ def plan_approval_result_for_selection(
             selected_option_ids=selected_option_ids,
             option_inputs=resolved_inputs,
         )
+    multi_phase = legend or epic
+    resolved_action = "legend" if legend else ("epic" if epic else "approve")
     return PlanApprovalResult(
-        action="epic" if epic else "approve",
-        commit_plan=epic or PLAN_COMMIT_OPTION_ID in selected,
-        run_coder=epic or PLAN_APPROVE_OPTION_ID in selected,
+        action=resolved_action,
+        commit_plan=multi_phase or PLAN_COMMIT_OPTION_ID in selected,
+        run_coder=multi_phase or PLAN_APPROVE_OPTION_ID in selected,
         coder_prompt=coder_prompt,
         coder_model=coder_model,
         wait_spec=wait_spec,
-        capacity=capacity if epic else None,
+        capacity=capacity if multi_phase else None,
         choice=(
-            "epic"
+            "legend"
+            if legend
+            else "epic"
             if epic
             else "tale"
             if selected == {PLAN_APPROVE_OPTION_ID, PLAN_COMMIT_OPTION_ID}

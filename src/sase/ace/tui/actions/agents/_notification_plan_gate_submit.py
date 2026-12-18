@@ -280,12 +280,18 @@ def _plan_gate_submission_payload(
 ) -> tuple[tuple[str, ...], dict[str, object], dict[str, object] | None]:
     """Return gate.answer option ids and input payload for one plan result."""
     from sase.plan_approval_choices import plan_approval_selection_for_choice
+    from sase.plan_tier_presentation import normalize_plan_tier_value
+    from sase.sdd.plan_tiers import is_multi_phase_tier
 
-    tier: Literal["tale", "epic"] = (
-        "epic"
-        if notification.action == "EpicApproval"
+    is_epic_gate = (
+        notification.action == "EpicApproval"
         or notification.action_data.get("request_kind") == "epic_plan"
-        else "tale"
+    )
+    raw_tier = normalize_plan_tier_value(notification.action_data.get("plan_tier"))
+    tier: Literal["tale", "epic", "legend"] = (
+        "legend"
+        if (is_epic_gate or choice == "legend") and raw_tier == "legend"
+        else ("epic" if is_epic_gate else "tale")
     )
     selected_option_ids = result.selected_option_ids
     if not selected_option_ids:
@@ -308,7 +314,7 @@ def _plan_gate_submission_payload(
         option_id in selected_option_ids for option_id in ("approve", "commit")
     ):
         input_data["wait"] = result.wait_spec
-    if tier == "epic" and selected_option_ids == ("approve",):
+    if is_multi_phase_tier(tier) and selected_option_ids == ("approve",):
         input_data["epic_launch_mode"] = "launch"
         if result.capacity is not None:
             input_data["capacity"] = result.capacity

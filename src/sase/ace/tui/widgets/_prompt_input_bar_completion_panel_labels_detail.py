@@ -201,7 +201,7 @@ def agent_completion_subtitle(
     preview = metadata.plan_preview
     if preview is None or preview.kind is None:
         subtitle = _agent_session_members_subtitle(metadata)
-    elif preview.kind == "epic":
+    elif preview.kind in {"epic", "legend"}:
         subtitle = _epic_phase_subtitle(metadata)
     elif preview.kind in {"tale", "plan"}:
         subtitle = Text(preview.goal or "", no_wrap=True, overflow="ellipsis")
@@ -219,7 +219,7 @@ def agent_completion_subtitle(
 
 def _epic_phase_subtitle(metadata: AgentCompletionCandidate) -> Text:
     preview = metadata.plan_preview
-    if preview is None or preview.kind != "epic":
+    if preview is None or preview.kind not in {"epic", "legend"}:
         return Text()
     phase_text = _limited_join(
         preview.phase_titles,
@@ -229,7 +229,10 @@ def _epic_phase_subtitle(metadata: AgentCompletionCandidate) -> Text:
     if not phase_text:
         return Text(preview.goal or "", no_wrap=True, overflow="ellipsis")
     text = Text(no_wrap=True, overflow="ellipsis")
-    text.append("◆ ", style="bold #AF87FF")
+    if preview.kind == "legend":
+        text.append("✵ ", style="bold #FF8700")
+    else:
+        text.append("◆ ", style="bold #AF87FF")
     text.append(phase_text)
     return text
 

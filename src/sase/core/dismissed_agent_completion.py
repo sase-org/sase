@@ -50,6 +50,8 @@ _STATUS_OUTCOMES = {
     "TALE DONE": SUCCESS_OUTCOME,
     "EPIC APPROVED": "epic_approved",
     "EPIC CREATED": "epic_approved",
+    "LEGEND APPROVED": "epic_approved",
+    "LEGEND CREATED": "epic_approved",
     "PLAN COMMITTED": "plan_committed",
 }
 

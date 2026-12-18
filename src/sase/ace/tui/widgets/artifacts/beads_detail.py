@@ -24,6 +24,7 @@ from sase.bead_time_presentation import bead_created_label
 from sase.bead_type_presentation import bead_type_chip
 from sase.core.time import format_local
 from sase.phase_size_presentation import phase_size_chip
+from sase.plan_tier_presentation import normalize_plan_tier_value
 from sase.task_type_presentation import task_type_chip
 from sase.task_types import issue_task_type_slug
 
@@ -88,7 +89,14 @@ def bead_properties_header(
     if issue.issue_type is IssueType.TASK:
         properties.append(("Task type", task_type_chip(issue.task_type)))
     properties.extend(_flag_properties(issue, snapshot, project=project))
-    if issue.tier is not None:
+    plan_tier = (
+        normalize_plan_tier_value(snapshot.plan_tiers.get((project, issue.id)))
+        if snapshot is not None
+        else None
+    )
+    if plan_tier == "legend":
+        properties.append(("Tier", Text("✵ LEGEND", style="bold #FF8700")))
+    elif issue.tier is not None:
         properties.append(("Tier", issue.tier.value))
     if issue.issue_type in (IssueType.PHASE, IssueType.TASK):
         properties.append(("Size", phase_size_chip(issue.size or PhaseSize.SMALL)))

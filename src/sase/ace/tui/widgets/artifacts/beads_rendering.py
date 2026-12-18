@@ -28,6 +28,7 @@ from sase.bead_time_presentation import (
 from sase.bead_type_presentation import bead_type_presentation
 from sase.core.stranded_work_facade import StrandedWorkVerdict
 from sase.phase_size_presentation import phase_size_chip
+from sase.plan_tier_presentation import normalize_plan_tier_value
 from sase.task_type_presentation import task_type_presentation
 
 from ...keymaps import KeymapRegistry, key_display_name
@@ -285,6 +286,7 @@ def epic_text(
     ready_ids: frozenset[tuple[str, str]],
     blocked_ids: frozenset[tuple[str, str]],
     plan_link: bool,
+    plan_tier: str | None = None,
     project_badge: str | None = None,
     external_links: tuple[ExternalIssueLink, ...] = (),
 ) -> Text:
@@ -295,7 +297,9 @@ def epic_text(
     )
     presentation = bead_type_presentation(epic.issue_type)
     text.append(f"{presentation.glyph} ", style=presentation.rich_style)
-    if plan_link:
+    if normalize_plan_tier_value(plan_tier) == "legend":
+        text.append("✵ legend ", style="bold #FF8700")
+    elif plan_link:
         text.append("▤ ", style="bold #AF87FF")
     text.append(f"{epic.id} ", style="bold #FFD700")
     text.append(epic.title, style="bold white")

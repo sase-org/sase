@@ -136,12 +136,24 @@ def plan_reference_properties(
     if not reference:
         return ()
     resolved = resolved_plan_path(issue, snapshot, project=project)
+    rows: list[DetailProperty] = []
+    if snapshot is not None:
+        research_refs = snapshot.plan_research.get((project, issue.id))
+        if research_refs:
+            research_text = Text(research_refs[0], style="#87D7FF")
+            if len(research_refs) > 1:
+                research_text.append(f" +{len(research_refs) - 1} more", style="dim")
+            rows.append(("Research", research_text))
     if resolved is None:
-        return (
-            ("Plan reference", reference),
-            ("Linked plan", Text("cannot resolve", style="#FF8787")),
+        rows.extend(
+            (
+                ("Plan reference", reference),
+                ("Linked plan", Text("cannot resolve", style="#FF8787")),
+            )
         )
-    return (("Plan reference", reference), ("Linked plan", resolved))
+        return tuple(rows)
+    rows.extend((("Plan reference", reference), ("Linked plan", resolved)))
+    return tuple(rows)
 
 
 def previously_closed_text(history: list[CloseRecord]) -> Text:

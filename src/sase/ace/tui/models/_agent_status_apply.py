@@ -436,7 +436,13 @@ def apply_status_overrides(
         if not (parent and is_root_plan_workflow(parent)):
             continue
         if is_completed_epic_followup_child(agent):
-            agent.status = "EPIC CREATED"
+            if parent.plan_action == "legend" or parent.status in {
+                "LEGEND APPROVED",
+                "LEGEND CREATED",
+            }:
+                agent.status = "LEGEND CREATED"
+            else:
+                agent.status = "EPIC CREATED"
         elif is_completed_plan_handoff_child(agent):
             agent.status = done_handoff_status(parent, agent)
 

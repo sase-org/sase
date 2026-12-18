@@ -304,6 +304,13 @@ def mode_sections(km: KeymapRegistry) -> Sections:
             ],
         ),
         (
+            "Plan Review Modal",
+            [
+                ("R", "Preview research (when set)"),
+                ("c / i / z", "Options / Inputs / Sheet"),
+            ],
+        ),
+        (
             "Wait Modal",
             [
                 ("Ctrl-J / Ctrl-K", "Next / prev field, wraps"),

@@ -16,7 +16,7 @@ from ._json_cache import (
 from ._meta_enrichment import enrich_agent_from_meta
 from ._workflow_loaders import get_workflow_timestamp_dirs
 
-AGENT_SESSION_PROGRESSED_PLAN_ACTIONS = frozenset({"epic", "tale", "commit"})
+AGENT_SESSION_PROGRESSED_PLAN_ACTIONS = frozenset({"legend", "epic", "tale", "commit"})
 _PLAN_STEP_NAMES = frozenset({"plan"})
 NON_TERMINAL_STEP_DISPLAY_STATUSES = frozenset({"RUNNING", "WAITING INPUT"})
 

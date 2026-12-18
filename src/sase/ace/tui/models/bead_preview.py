@@ -574,6 +574,8 @@ class BeadPreview:
     plan_reference: str | None
     plan_source: PlanSource | None
     plan_path: str | None
+    plan_tier: str | None = None
+    plan_research: tuple[str, ...] = ()
 
 
 def load_bead_preview(bead_id: str, store: BeadStoreRef) -> BeadPreview:
@@ -582,6 +584,22 @@ def load_bead_preview(bead_id: str, store: BeadStoreRef) -> BeadPreview:
     issue = detail.issue
     plan_reference, plan_source = _resolve_plan_reference(issue, detail.ancestors)
     plan_path = _resolve_plan_path(plan_reference, store)
+    plan_tier: str | None = None
+    plan_research: tuple[str, ...] = ()
+    if plan_path is not None:
+        from sase.sdd.plan_tiers import cached_plan_tier
+
+        plan_tier = cached_plan_tier(plan_path)
+        if plan_tier == "legend":
+            from sase.ace.tui.modals.plan_approval_legend import (
+                extract_research_refs_from_content,
+            )
+
+            try:
+                content = Path(plan_path).read_text(encoding="utf-8")
+            except OSError:
+                content = ""
+            plan_research = extract_research_refs_from_content(content)
     return BeadPreview(
         issue=issue,
         ancestors=detail.ancestors,
@@ -592,6 +610,8 @@ def load_bead_preview(bead_id: str, store: BeadStoreRef) -> BeadPreview:
         plan_reference=plan_reference,
         plan_source=plan_source,
         plan_path=plan_path,
+        plan_tier=plan_tier,
+        plan_research=plan_research,
     )
 
 

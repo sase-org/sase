@@ -193,6 +193,8 @@ def append_agent_row_prefix(
     if agent.approve:
         if agent.auto_approve_plan_action == "epic":
             approve_icon = f"{_APPROVE_ICON}E"
+        elif agent.auto_approve_plan_action == "legend":
+            approve_icon = f"{_APPROVE_ICON}L"
         elif agent.auto_approve_plan_action == "tale":
             approve_icon = f"{_APPROVE_ICON}T"
         else:

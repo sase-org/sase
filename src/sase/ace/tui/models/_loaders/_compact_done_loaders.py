@@ -13,7 +13,10 @@ The constructors read only compact wire dataclasses
 Python decoder and never build full marker dataclasses.
 """
 
-from sase.agent.status_buckets import EPIC_APPROVED_STATUS
+from sase.agent.status_buckets import (
+    EPIC_APPROVED_STATUS,
+    LEGEND_APPROVED_STATUS,
+)
 from sase.core.agent_scan_wire import (
     DONE_WORKFLOW_DIR_NAMES,
     DONE_WORKFLOW_DIR_PREFIXES,
@@ -147,6 +150,9 @@ def _build_done_agent_from_compact_record(
         error_message = None
     elif outcome == "epic_approved":
         status = EPIC_APPROVED_STATUS
+        error_message = None
+    elif outcome == "legend_approved":
+        status = LEGEND_APPROVED_STATUS
         error_message = None
     elif outcome == "hijacked":
         status = hijack_status_from_done_marker(outcome, done.recovery) or "HIJACKED"

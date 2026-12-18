@@ -315,7 +315,7 @@ class PlansNavigationMixin(_MixinBase):
         project, role = located
         from sase.plan_search.facade import SOURCE_REPO, search
 
-        kinds = ("tale", "epic") if role == "plans" else (role,)
+        kinds = ("tale", "epic", "legend") if role == "plans" else (role,)
         try:
             matches = search(
                 None,

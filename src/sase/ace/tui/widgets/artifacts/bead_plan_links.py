@@ -8,6 +8,7 @@ from pathlib import Path
 
 from sase.bead.model import BeadTier, Issue, IssueType, Status
 from sase.plan_documents import PlanWorkspace, resolve_plan_path
+from sase.sdd.plan_tiers import cached_plan_tier
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,7 @@ class BeadPlanLink:
     bead_created_at: str
     reference: str
     path: str
+    plan_tier: str | None = None
 
     @property
     def live(self) -> bool:
@@ -50,6 +52,7 @@ def build_bead_plan_links(
         resolved = resolve_plan_path(reference, workspaces=(workspace,))
         if resolved.status == "invalid_reference" or resolved.path is None:
             continue
+        resolved_path = str(Path(resolved.path))
         links[(project, issue.id)] = BeadPlanLink(
             project=project,
             bead_id=issue.id,
@@ -59,7 +62,8 @@ def build_bead_plan_links(
             bead_title=issue.title,
             bead_created_at=issue.created_at,
             reference=reference,
-            path=str(Path(resolved.path)),
+            path=resolved_path,
+            plan_tier=cached_plan_tier(resolved_path),
         )
     return links
 

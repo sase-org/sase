@@ -2,6 +2,7 @@
 
 from sase.agent.status_buckets import (
     EPIC_APPROVED_STATUS,
+    LEGEND_APPROVED_STATUS,
     PLAN_APPROVED_STATUS,
     PLAN_COMMITTED_STATUS,
     TALE_APPROVED_STATUS,
@@ -53,6 +54,11 @@ def active_approved_plan_handoff_status(parent: Agent, child: Agent) -> str | No
 
     role = agent_session_role(child)
     if role == "epic":
+        if parent.plan_action == "legend" or parent.status in {
+            LEGEND_APPROVED_STATUS,
+            "LEGEND CREATED",
+        }:
+            return LEGEND_APPROVED_STATUS
         return EPIC_APPROVED_STATUS
     if role == "commit":
         return PLAN_COMMITTED_STATUS

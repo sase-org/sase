@@ -14,6 +14,7 @@ from sase.agent.status_buckets import (
     APPROVED_PLAN_STATUSES,
     EPIC_APPROVED_STATUS,
     FEEDBACK_STATUS,
+    LEGEND_APPROVED_STATUS,
     PENDING_PLAN_REVIEW_STATUS_SET,
     PLAN_COMMITTED_STATUS,
     WORKING_PLAN_STATUSES,
@@ -46,6 +47,7 @@ _QUESTION_OVERRIDE_PROGRESS_STATUSES = frozenset(
         "RUNNING",
         *ACTIVE_PLAN_HANDOFF_STATUSES,
         "EPIC APPROVED",
+        "LEGEND APPROVED",
         "PLAN COMMITTED",
     }
 )
@@ -58,8 +60,10 @@ _PENDING_PLAN_OVERRIDE_PROGRESS_STATUSES = frozenset(
     {
         *ACTIVE_PLAN_HANDOFF_STATUSES,
         EPIC_APPROVED_STATUS,
+        LEGEND_APPROVED_STATUS,
         PLAN_COMMITTED_STATUS,
         "EPIC CREATED",
+        "LEGEND CREATED",
         "PLAN REJECTED",
         FEEDBACK_STATUS,
         "PLAN DONE",
@@ -67,7 +71,7 @@ _PENDING_PLAN_OVERRIDE_PROGRESS_STATUSES = frozenset(
     }
 )
 _PENDING_PLAN_OVERRIDE_PROGRESS_ACTIONS = frozenset(
-    {"approve", "tale", "epic", "commit"}
+    {"approve", "tale", "epic", "legend", "commit"}
 )
 
 

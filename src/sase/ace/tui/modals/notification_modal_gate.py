@@ -25,6 +25,7 @@ from sase.notification_gates.summary import (
     load_gate_summary,
 )
 from sase.notifications import Notification, format_relative_until
+from sase.plan_tier_presentation import plan_tier_presentation
 
 from .gate_input_panel_model import option_input_count_label
 from .gate_primary_footer import primary_action_badge_for_label
@@ -136,9 +137,14 @@ class NotificationSummaryMixin:
             notification.action,
             notification.action_data,
         )
+        badge_style = (
+            plan_tier_presentation("legend").rich_style
+            if badge == "[legend]"
+            else f"bold {PANE_ACCENT}"
+        )
         grid.add_row(
             Text(notification.sender, style="bold"),
-            Text(badge, style=f"bold {PANE_ACCENT}") if badge else Text(""),
+            Text(badge, style=badge_style) if badge else Text(""),
         )
 
         renderables: list[RenderableType] = [grid, Text("")]

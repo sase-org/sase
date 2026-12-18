@@ -30,6 +30,7 @@ from sase.bead_time_presentation import (
 from sase.bead_type_presentation import BEAD_TYPE_PRESENTATIONS, bead_type_presentation
 from sase.macro.highlight_theme import derive_argument_color
 from sase.phase_size_presentation import PHASE_SIZE_ACCENTS, phase_size_chip
+from sase.plan_tier_presentation import normalize_plan_tier_value
 from sase.task_type_presentation import task_type_chip
 
 from sase.ace.tui.models.bead_preview import BeadPreview
@@ -107,7 +108,9 @@ def bead_card_palette(theme: Any) -> BeadCardPalette:
     )
 
 
-def _bead_identity(issue: Issue) -> tuple[str, str, str]:
+def _bead_identity(
+    issue: Issue, *, plan_tier: str | None = None
+) -> tuple[str, str, str]:
     """Return ``(glyph, label, type_key)`` for the identity row.
 
     *type_key* is ``plan``, ``phase``, ``task``, or ``flag``.
@@ -115,6 +118,8 @@ def _bead_identity(issue: Issue) -> tuple[str, str, str]:
     if is_flag_bead(issue):
         return FLAG_GLYPH, "FLAG", "flag"
     if issue.issue_type == IssueType.PLAN:
+        if normalize_plan_tier_value(plan_tier) == "legend":
+            return "✵", "LEGEND", "plan"
         glyph = bead_type_presentation(IssueType.PLAN).glyph
         if issue.tier == BeadTier.EPIC:
             return glyph, "EPIC", "plan"
@@ -161,10 +166,11 @@ def build_bead_title(
     palette: BeadCardPalette,
     children: tuple[Issue, ...] = (),
     breadcrumb: str | None = None,
+    plan_tier: str | None = None,
 ) -> RenderableType:
     """Build the identity row, title, and chip row."""
-    glyph, label, type_key = _bead_identity(issue)
-    accent = palette.type_color(type_key)
+    glyph, label, type_key = _bead_identity(issue, plan_tier=plan_tier)
+    accent = "#FF8700" if label == "LEGEND" else palette.type_color(type_key)
     identity = Text()
     identity.append(glyph, style=f"bold {accent}")
     identity.append(" ")
@@ -275,6 +281,13 @@ def build_bead_meta(
     plan_row = _plan_row(preview)
     if plan_row is not None:
         rows.append(plan_row)
+    if preview.plan_research:
+        research_text = Text(preview.plan_research[0], style="#87D7FF")
+        if len(preview.plan_research) > 1:
+            research_text.append(
+                f" +{len(preview.plan_research) - 1} more", style=_COLOR_MUTED
+            )
+        rows.append(("Research", research_text))
     if issue.assignee:
         rows.append(("Assignee", issue.assignee))
     if issue.owner:

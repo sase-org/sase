@@ -85,8 +85,8 @@ def _model_display_label(
     from sase.macro.effort import split_model_effort
 
     if coder_model is None:
-        if choice == "epic":
-            return "Configured by epic plan frontmatter"
+        if choice in {"epic", "legend"}:
+            return f"Configured by {choice} plan frontmatter"
         coder_provider, coder_lane_model, effort, explicit = _tale_followup_lane(
             plan_file
         )
@@ -334,6 +334,7 @@ class ApproveOptionsModal(
         ("a", "choose_approve", "Approve"),
         ("t", "choose_tale", "Tale"),
         ("e", "choose_epic", "Epic"),
+        ("l", "choose_legend", "Legend"),
         ("p", "edit_prompt", "Edit prompt"),
         ("m", "select_model", "Model"),
         ("w", "edit_wait", "Wait"),
@@ -403,7 +404,7 @@ class ApproveOptionsModal(
 
             yield Static(
                 "[green]enter[/green]=Choose  "
-                "[green]a/t/e[/green]=Action  "
+                "[green]a/t/e/l[/green]=Action  "
                 "[magenta]m[/magenta]=Model  "
                 "[magenta]p[/magenta]=Prompt  "
                 "[magenta]w[/magenta]=Wait  "
@@ -517,6 +518,9 @@ class ApproveOptionsModal(
     def action_choose_epic(self) -> None:
         self._select_choice("epic")
 
+    def action_choose_legend(self) -> None:
+        self._select_choice("legend")
+
     def action_select_model(self) -> None:
         """Open the model picker modal."""
 
@@ -586,21 +590,21 @@ class ApproveOptionsModal(
         )
 
     def _submitted_capacity(self) -> int | None:
-        """Epic-only: never submit a stale threshold after switching to tale."""
-        if self._choice != "epic":
+        """Epic/legend-only: never submit a stale threshold after switching to tale."""
+        if self._choice not in {"epic", "legend"}:
             return None
         return self._capacity
 
     def _capacity_display_label(self) -> str:
         return _format_capacity_display(
             self._capacity,
-            epic=self._choice == "epic",
+            epic=self._choice in {"epic", "legend"},
         )
 
     def _refresh_capacity_display(self) -> None:
         display = self.query_one("#approval-capacity-display", Static)
         display.update(self._capacity_display_label())
-        disabled = self._choice != "epic"
+        disabled = self._choice not in {"epic", "legend"}
         display.set_class(disabled, "disabled")
         self.query_one(".approve-options-capacity-label", Static).set_class(
             disabled, "disabled"
@@ -608,9 +612,9 @@ class ApproveOptionsModal(
 
     def action_edit_capacity(self) -> None:
         """Open the epic capacity editor, or explain why it is unavailable."""
-        if self._choice != "epic":
+        if self._choice not in {"epic", "legend"}:
             self.notify(
-                "Capacity applies only to Epic approval",
+                "Capacity applies only to Epic or Legend approval",
                 severity="warning",
             )
             return

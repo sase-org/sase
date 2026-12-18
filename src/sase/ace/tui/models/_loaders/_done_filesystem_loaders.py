@@ -5,7 +5,10 @@ from pathlib import Path
 from typing import Any
 
 from sase.ace.patch.project_spec_path import preferred_project_spec_path
-from sase.agent.status_buckets import EPIC_APPROVED_STATUS
+from sase.agent.status_buckets import (
+    EPIC_APPROVED_STATUS,
+    LEGEND_APPROVED_STATUS,
+)
 from sase.core.agent_artifact_paths import parse_agent_artifact_path
 from sase.core.paths import sase_projects_dir
 from sase.gate_turn.status import DEFAULT_GATE_TURN_SETTLED_STATUS
@@ -180,6 +183,10 @@ def load_done_agent_for_dir(
             error_traceback = None
         elif outcome == "epic_approved":
             status = EPIC_APPROVED_STATUS
+            error_message = None
+            error_traceback = None
+        elif outcome == "legend_approved":
+            status = LEGEND_APPROVED_STATUS
             error_message = None
             error_traceback = None
         elif outcome == "hijacked":

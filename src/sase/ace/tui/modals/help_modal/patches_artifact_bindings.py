@@ -306,6 +306,7 @@ def _document_contract_sections(
             rows.extend(
                 (
                     ("kind: / status: / tier:", "Filter kind, status, or tier"),
+                    ("tier:legend", "Filter legend plans"),
                     ("kind:<sidecar role>", "Filter archived document kind"),
                     (
                         "project: / since: / until:",
@@ -351,6 +352,7 @@ def _document_contract_sections(
                         "Next / previous row",
                     ),
                     ("kind: / status: / tier:", "Filter kind, status, or tier"),
+                    ("tier:legend", "Filter legend plans"),
                     (
                         "project: / since: / until:",
                         "Filter project or creation date",

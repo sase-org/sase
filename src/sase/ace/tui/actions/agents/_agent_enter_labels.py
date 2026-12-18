@@ -56,6 +56,8 @@ def gate_target_label(
     normalized_status = (pending_status or "").strip().upper()
     if normalized_kind == "plan" and normalized_status == "TALE":
         return "Review tale plan"
+    if normalized_kind == "epic_plan" and normalized_status == "LEGEND":
+        return "Review legend plan"
     label = _GATE_KIND_LABELS.get(normalized_kind)
     if label is not None:
         return label
@@ -85,6 +87,10 @@ def notification_pending_status(notification: Notification) -> str | None:
         plan_tier = notification.action_data.get("plan_tier")
         if isinstance(plan_tier, str) and plan_tier.strip().upper() == "TALE":
             return "TALE"
+    if notification.action == "EpicApproval":
+        plan_tier = notification.action_data.get("plan_tier")
+        if isinstance(plan_tier, str) and plan_tier.strip().upper() == "LEGEND":
+            return "LEGEND"
     return None
 
 

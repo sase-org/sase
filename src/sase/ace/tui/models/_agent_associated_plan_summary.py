@@ -78,7 +78,7 @@ def _cache_associated_plan_sheet(plan_path: Path, tier: str | None = None) -> No
     # but a first enrichment with no sibling keeps the single-read contract.
     if last is not None and last == (plan_sig, sibling_sig):
         return
-    resolved_tier = tier if tier in ("tale", "epic") else "tale"
+    resolved_tier = tier if tier in ("tale", "epic", "legend") else "tale"
     try:
         from sase.sdd.plan_decision_handoff import load_stamped_decisions
     except Exception:
@@ -175,11 +175,11 @@ def _phase_availability(
 ) -> AssociatedPlanPhaseAvailability:
     if metadata.authored_tier == "tale":
         return "not-applicable"
-    if metadata.authored_tier == "epic":
+    if metadata.authored_tier in {"epic", "legend"}:
         return metadata.phase_availability
     if (
         known_epic
-        or agent.plan_action == "epic"
+        or agent.plan_action in {"epic", "legend"}
         or agent.epic_bead_id
         or agent.phase_bead_id
     ):
@@ -190,7 +190,7 @@ def _phase_availability(
 def effective_commit_state(agent: Agent) -> bool | None:
     if agent.plan_committed is not None:
         return agent.plan_committed
-    if agent.plan_action in {"commit", "tale", "epic"}:
+    if agent.plan_action in {"commit", "tale", "epic", "legend"}:
         return True
     return None
 
@@ -314,12 +314,16 @@ def _effective_tier(
         return "tale"
     if agent.plan_action == "epic":
         return "epic"
+    if agent.plan_action == "legend":
+        return "legend"
     if agent.plan_action is not None:
         return None
     if committed is None:
         committed = agent.plan_committed
     if committed is False:
         return "plan"
+    if authored_tier == "legend":
+        return "legend"
     if authored_tier == "epic":
         return "epic"
     if authored_tier == "tale":

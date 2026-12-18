@@ -322,7 +322,11 @@ class PlanDecisionDraft:
         return lines
 
 
-def verdict_for_selection(*, commit_plan: bool, run_coder: bool, epic: bool) -> str:
+def verdict_for_selection(
+    *, commit_plan: bool, run_coder: bool, epic: bool, legend: bool = False
+) -> str:
+    if legend:
+        return "legend launch"
     if epic:
         return "epic launch"
     if commit_plan and run_coder:

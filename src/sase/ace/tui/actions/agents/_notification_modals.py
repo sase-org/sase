@@ -171,7 +171,7 @@ def handle_plan_approval(
         authored_tier = read_plan_tier(Path(plan_file).expanduser())
         default_choice = (
             cast(PlanApprovalModalChoice, authored_tier)
-            if authored_tier in {"tale", "epic"}
+            if authored_tier in {"tale", "epic", "legend"}
             else None
         )
         gate = None
@@ -321,7 +321,7 @@ def handle_plan_approval(
         # the latency-sensitive part: blocked agent runners watch this file.
         plan_response_path = response_path / "plan_response.json"
         choice = _plan_approval_choice_for_status(result)
-        if choice in {"tale", "epic"}:
+        if choice in {"tale", "epic", "legend"}:
             from sase.plan_approval_actions import (
                 PlanApprovalValidationError,
                 require_plan_approval_validation,
@@ -342,7 +342,7 @@ def handle_plan_approval(
             response_data = _build_plan_approval_response(
                 result,
                 # Transitional compatibility for pre-upgrade agents.
-                epic_launch_owner="host" if choice == "epic" else None,
+                epic_launch_owner="host" if choice in {"epic", "legend"} else None,
             )
         except WaitSpecError as exc:
             app.notify(  # type: ignore[attr-defined]
@@ -394,14 +394,14 @@ def handle_plan_approval(
             app.notify(f"Error writing response: {e}", severity="error")  # type: ignore[attr-defined]
             return
 
-        if choice == "epic":
+        if choice in {"epic", "legend"}:
             _submit_legacy_epic_launch_task(
                 app,
                 notification,
                 plan_file=plan_file,
                 response_dir=response_path,
                 wait_spec=_plan_approval_wait_directive(result),
-                capacity=result.capacity if choice == "epic" else None,
+                capacity=result.capacity if choice in {"epic", "legend"} else None,
             )
 
         if agent is not None:
@@ -446,6 +446,9 @@ def handle_plan_approval(
             escalation_unavailable=notification.action_data.get(
                 "escalation_unavailable"
             ),
+            legend_summary=getattr(_loaded, "legend_summary", None)
+            if _loaded is not None
+            else None,
         ),
         on_dismiss,
     )

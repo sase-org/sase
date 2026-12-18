@@ -254,6 +254,7 @@ def build_bead_options(
                             ready_ids=snapshot.ready_ids,
                             blocked_ids=snapshot.blocked_ids,
                             plan_link=bool(snapshot.plan_links.get(epic_key)),
+                            plan_tier=snapshot.plan_tiers.get(epic_key),
                             project_badge=project_badge(snapshot, project),
                             external_links=snapshot.external_links.get(epic_key, ()),
                         ),
