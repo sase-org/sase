@@ -391,6 +391,17 @@ class EntryRelaunchMixin:
         )
         from ..agents._marking_kill import gate_decision_is_live
 
+        if relaunch_operation is None:
+            relaunch_operation = RelaunchOperation(
+                f"kill-and-edit {agent.display_name}"
+            )
+
+        from sase.bead.relaunch_hold import (
+            acquire_relaunch_bead_holds,
+            release_relaunch_holds,
+            relaunch_hold_target_for_agent,
+        )
+
         # Capture agent info before killing (agent is removed from _agents on kill)
         agent_project_file = agent.project_file
         agent_cl_name = agent.cl_name
@@ -418,7 +429,13 @@ class EntryRelaunchMixin:
                 operation=relaunch_operation,
             )
             settle = lambda: settle_relaunch_cleanup_barrier(self, barrier)  # noqa: E731
+            target = relaunch_hold_target_for_agent(agent, raw_prompt)
+            acquire_relaunch_bead_holds(
+                relaunch_operation.operation_id,
+                (target,) if target is not None else (),
+            )
             if not self._dismiss_done_agent(agent, on_settled=settle):  # type: ignore[attr-defined]
+                release_relaunch_holds(relaunch_operation.operation_id)
                 settle()
                 if on_initiated is not None:
                     on_initiated(False)
@@ -485,7 +502,13 @@ class EntryRelaunchMixin:
                 operation=relaunch_operation,
             )
             settle = lambda: settle_relaunch_cleanup_barrier(self, barrier)  # noqa: E731
+            target = relaunch_hold_target_for_agent(current, raw_prompt)
+            acquire_relaunch_bead_holds(
+                relaunch_operation.operation_id,
+                (target,) if target is not None else (),
+            )
             if not self._do_kill_agent(current, on_settled=settle):  # type: ignore[attr-defined]
+                release_relaunch_holds(relaunch_operation.operation_id)
                 settle()
                 if on_initiated is not None:
                     on_initiated(False)

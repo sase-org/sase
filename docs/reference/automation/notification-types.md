@@ -222,7 +222,10 @@ one.
   name the bead, its stranded cause and last turn, list the waiters, and provide the
   relaunch or close command. When known, the row jumps to the bead's last agent turn and
   carries the `wait`, `blocked`, and `stranded` tags; later checks append the current
-  blocked waiter list as `+1` evidence.
+  blocked waiter list as `+1` evidence. A bead with an active `,x` relaunch hold
+  classifies as `owned` (`relaunch`), suppressing new alerts and reversibly
+  auto-dismissing existing stranded-bead alerts until the replacement lands or the
+  relaunch is cancelled or fails.
 - **Hold armed and released.** Arming a `sase agent hold` admission hold posts one
   `agent_hold` row per armer with the `agent-hold` and `armed` tags, its expiry, and any
   frozen `pending` capture counts. The

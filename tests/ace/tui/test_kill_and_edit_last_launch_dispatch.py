@@ -46,6 +46,14 @@ class _DispatchApp(KillAndEditLastLaunchMixin):
         self.timers: list[Any] = []
         self._prompt_bar: Any | None = None
         self._prompt_context: PromptContext | None = None
+        self.workers: list[Callable[[], None]] = []
+
+    def run_worker(self, callback: Callable[[], None], **_kwargs: object) -> None:
+        self.workers.append(callback)
+
+    def finish_workers(self) -> None:
+        while self.workers:
+            self.workers.pop(0)()
 
     def notify(self, message: str, *, severity: str | None = None) -> None:
         self.notifications.append((message, severity))
@@ -134,6 +142,7 @@ def test_in_flight_record_restores_prompt_and_marks_kill_pending() -> None:
     assert record is not None
 
     app._kill_and_edit_last_launch()
+    app.finish_workers()
 
     assert app.edit_calls == [
         ("do the thing", record.context.project_file, record.context.cl_name, True)
@@ -168,6 +177,7 @@ def test_kill_pending_repeat_refocuses_and_does_not_advance() -> None:
     app._prompt_bar = bar
 
     app._kill_and_edit_last_launch()
+    app.finish_workers()
     assert newer.state.value == "kill_pending"
     assert app.edit_calls == [
         ("newer", newer.context.project_file, newer.context.cl_name, True)
@@ -211,6 +221,7 @@ def test_kill_pending_repeat_remounts_when_an_unrelated_prompt_is_mounted() -> N
     app._prompt_bar = bar
 
     app._kill_and_edit_last_launch()
+    app.finish_workers()
     assert app.edit_calls == [
         ("newer", record.context.project_file, record.context.cl_name, True)
     ]
@@ -257,6 +268,7 @@ def test_inflight_bulk_record_mounts_per_unit_prompts() -> None:
     assert record is not None
 
     app._kill_and_edit_last_launch()
+    app.finish_workers()
 
     assert app.edit_calls == []
     assert app.bulk_edit_calls == [
@@ -271,6 +283,8 @@ def test_inflight_bulk_record_mounts_per_unit_prompts() -> None:
 
 def test_inflight_handler_does_no_synchronous_disk_or_proc_store_work() -> None:
     app = _DispatchApp()
+    workers: list[Callable[[], None]] = []
+    app.run_worker = lambda callback, **_kwargs: workers.append(callback)
     record = push_launch_record(
         app, proc_ids=("p1",), prompt="p", context=_context("demo")
     )
@@ -286,6 +300,13 @@ def test_inflight_handler_does_no_synchronous_disk_or_proc_store_work() -> None:
     ):
         app._kill_and_edit_last_launch()
 
+    assert record.state.value == "kill_preparing"
+    assert not app.edit_calls
+    assert len(workers) == 1
+
+    # Durable hold-store reads finish before the prompt is restored or deferred
+    # kill is registered, outside the synchronous ``,X`` handler.
+    workers.pop()()
     assert record.state.value == "kill_pending"
     assert app.edit_calls
 

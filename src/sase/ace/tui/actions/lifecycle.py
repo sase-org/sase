@@ -45,6 +45,15 @@ class LifecycleMixin:
 
     def on_unmount(self) -> None:
         """Clean up resources when Textual tears the app down."""
+        from .agent_workflow._types import cancel_relaunch_hold_preparations
+
+        cancel_relaunch_hold_preparations(self)
+        try:
+            from sase.bead.relaunch_hold import release_tui_relaunch_holds
+
+            release_tui_relaunch_holds()
+        except Exception:  # noqa: BLE001 - relaunch cleanup is best-effort.
+            pass
         from ..util.heap import stop_tui_heap_sampler
         from ..util.pump_tasks import cancel_pump_free_tasks
         from ..util.trace import set_startup_window
@@ -499,6 +508,13 @@ class LifecycleMixin:
 
             unregister_ace_session()
 
+        def release_relaunch_holds() -> None:
+            from .agent_workflow._types import cancel_relaunch_hold_preparations
+            from sase.bead.relaunch_hold import release_tui_relaunch_holds
+
+            cancel_relaunch_hold_preparations(self)
+            release_tui_relaunch_holds()
+
         def restore_artifact_file_tmux_decoration() -> None:
             restore_artifact_decoration = getattr(
                 self, "_restore_artifact_file_tmux_decoration", None
@@ -534,6 +550,7 @@ class LifecycleMixin:
             cleanup(flush_tui_toasts)
             cleanup(stop_proc_observer)
             cleanup(unregister_live_session)
+            cleanup(release_relaunch_holds)
             cleanup(shutdown_loader_executor)
             cleanup(restore_artifact_file_tmux_decoration)
             cleanup(restore_artifact_file_viewer_signal_handler)

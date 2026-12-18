@@ -91,7 +91,7 @@ class LaunchHoldGuardMixin:
         )
 
     def _abort_pending_hold(self, launch: PendingLaunch, reason: str) -> None:
-        cancel_pending_launch(self, launch)
+        cancel_pending_launch(self, launch, preserve_relaunch_hold=True)
         restore_pending_launch_prompt(self, launch, reason=reason, explicit=False)
 
     def _run_hold_guard_worker(

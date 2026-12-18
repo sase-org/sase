@@ -174,7 +174,7 @@ class LaunchBulkSubmissionMixin:
 
     def _abort_bulk_pending_launch(self, launch: PendingLaunch, reason: str) -> None:
         """Withdraw a bulk launch that submitted nothing and return its prompt."""
-        cancel_pending_launch(self, launch)
+        cancel_pending_launch(self, launch, preserve_relaunch_hold=True)
         restore_pending_launch_prompt(self, launch, reason=reason, explicit=False)
 
     def _submit_bulk_patch_plan(

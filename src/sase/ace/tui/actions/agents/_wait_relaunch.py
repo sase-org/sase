@@ -173,6 +173,17 @@ class AgentWaitRelaunchMixin:
                 return
 
             operation = RelaunchOperation(f"wait relaunch {current.display_name}")
+            from sase.bead.relaunch_hold import (
+                acquire_relaunch_bead_holds,
+                release_relaunch_holds,
+                relaunch_hold_target_for_agent,
+            )
+
+            target = relaunch_hold_target_for_agent(current, new_prompt)
+            acquire_relaunch_bead_holds(
+                operation.operation_id,
+                (target,) if target is not None else (),
+            )
             barrier = open_relaunch_cleanup_barrier(
                 self,
                 f"wait relaunch {current.display_name}",
@@ -180,6 +191,7 @@ class AgentWaitRelaunchMixin:
             )
             settle = lambda: settle_relaunch_cleanup_barrier(self, barrier)  # noqa: E731
             if not self._do_kill_agent(current, on_settled=settle):  # type: ignore[attr-defined]
+                release_relaunch_holds(operation.operation_id)
                 settle()
                 return
 

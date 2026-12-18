@@ -8,7 +8,7 @@ from ..agents._notification_utils import (
     refresh_notification_agent_or_request,
     request_notification_agents_refresh,
 )
-from ._types import PromptContext, invalidate_prompt_session
+from ._types import PromptContext, current_prompt_session, invalidate_prompt_session
 
 if TYPE_CHECKING:
     from sase.ace.tui.actions.agents._types import (
@@ -94,6 +94,22 @@ class PromptBarSubmitMixin:
             # the pane and kept the bar mounted, so just record that pane's text
             # as cancelled history. The base prompt context stays valid for the
             # remaining panes.
+            session = current_prompt_session(self)
+            operation = session.relaunch_operation if session is not None else None
+            if operation is not None:
+                from sase.bead.relaunch_hold import (
+                    extract_relaunch_bead_ids_from_prompt,
+                    release_relaunch_holds,
+                )
+
+                bead_ids = extract_relaunch_bead_ids_from_prompt(event.cancelled_text)
+                if bead_ids:
+                    release_relaunch_holds(
+                        operation.operation_id,
+                        phase_filter=("editing",),
+                        bead_ids=bead_ids,
+                        settle_ttl_seconds=None,
+                    )
             stored = self._save_text_as_cancelled(event.cancelled_text)  # type: ignore[attr-defined]
             if stored:
                 self._notify_prompt_cancelled(stored, pane=True)

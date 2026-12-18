@@ -24,6 +24,7 @@ class LaunchRecordState(StrEnum):
     RESOLVED = "resolved"
     RESOLVED_ACTION_PENDING = "resolved_action_pending"
     FAILED = "failed"
+    KILL_PREPARING = "kill_preparing"
     KILL_PENDING = "kill_pending"
     CONSUMED = "consumed"
 
@@ -222,9 +223,10 @@ def has_pending_launch_kill(
     *,
     operation: RelaunchOperation | None | object = _ANY_OPERATION,
 ) -> bool:
-    """Return whether any session launch record is waiting to be killed at T4."""
+    """Return whether a session launch kill is being prepared or waits for T4."""
     return any(
-        record.state is LaunchRecordState.KILL_PENDING
+        record.state
+        in (LaunchRecordState.KILL_PREPARING, LaunchRecordState.KILL_PENDING)
         and (operation is _ANY_OPERATION or record.relaunch_operation is operation)
         for record in _launch_record_stack(app)
     )
@@ -239,8 +241,11 @@ def record_procs_are_terminal(record: LaunchRecord) -> bool:
 
 
 def release_kill_pending_launch_record(record: LaunchRecord) -> LaunchRecord:
-    """Drop ``KILL_PENDING`` so later stamps can move *record* to a terminal state."""
-    if record.state is LaunchRecordState.KILL_PENDING:
+    """Drop pending kill state so later stamps can update *record*."""
+    if record.state in (
+        LaunchRecordState.KILL_PREPARING,
+        LaunchRecordState.KILL_PENDING,
+    ):
         record.state = LaunchRecordState.IN_FLIGHT
         _refresh_launch_record_state(record)
     return record
@@ -258,6 +263,7 @@ def _launch_record_stack(app: object) -> list[LaunchRecord]:
 def _refresh_launch_record_state(record: LaunchRecord) -> None:
     if record.state in (
         LaunchRecordState.PREPARING,
+        LaunchRecordState.KILL_PREPARING,
         LaunchRecordState.KILL_PENDING,
         LaunchRecordState.RESOLVED_ACTION_PENDING,
         LaunchRecordState.CONSUMED,

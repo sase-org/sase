@@ -91,13 +91,16 @@ def _clean_str(value: object) -> str | None:
 
 
 def _clean_str_tuple(value: object) -> tuple[str, ...]:
-    if not isinstance(value, (list, tuple)):
+    if not isinstance(value, Iterable) or isinstance(value, (str, bytes, dict)):
         return ()
     cleaned: list[str] = []
-    for item in value:
-        text = _clean_str(item)
-        if text is not None and text not in cleaned:
-            cleaned.append(text)
+    try:
+        for item in value:
+            text = _clean_str(item)
+            if text is not None and text not in cleaned:
+                cleaned.append(text)
+    except Exception:  # noqa: BLE001 - malformed iterables are ignored.
+        return ()
     return tuple(cleaned)
 
 
@@ -1108,6 +1111,28 @@ def extract_relaunch_bead_ids_from_prompt(prompt: str) -> frozenset[str]:
         return frozenset()
 
 
+def relaunch_hold_targets_for_prompts(
+    project_file: str,
+    prompts: Iterable[str],
+) -> tuple[tuple[str, str], ...]:
+    """Derive every ``(project, bead_id)`` target named by *prompts*."""
+    try:
+        if not isinstance(project_file, str) or not project_file.strip():
+            return ()
+        project = Path(project_file).expanduser().parent.name.strip()
+        if not project:
+            return ()
+        targets = {
+            (project, bead_id)
+            for prompt in prompts
+            if isinstance(prompt, str)
+            for bead_id in extract_relaunch_bead_ids_from_prompt(prompt)
+        }
+        return tuple(sorted(targets))
+    except Exception:  # noqa: BLE001 - target extraction never raises.
+        return ()
+
+
 def relaunch_hold_target_for_agent(
     agent: object, prepared_prompt: str | None = None
 ) -> tuple[str, str] | None:
@@ -1159,6 +1184,7 @@ __all__ = [
     "release_relaunch_holds",
     "release_tui_relaunch_holds",
     "relaunch_hold_target_for_agent",
+    "relaunch_hold_targets_for_prompts",
     "rename_relaunch_hold_proc_id",
     "restore_relaunch_holds_to_editing",
     "settle_relaunch_holds_for_proc",

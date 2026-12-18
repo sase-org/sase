@@ -112,9 +112,40 @@ def invalidate_prompt_session(
         not isinstance(session, _PromptSession) or session.session_id != session_id
     ):
         return
+    if isinstance(session, _PromptSession) and session.relaunch_operation is not None:
+        cancel_events = getattr(app, "_relaunch_hold_prepare_cancel_events", None)
+        if isinstance(cancel_events, dict):
+            cancel_event = cancel_events.get(session.relaunch_operation.operation_id)
+            cancel = getattr(cancel_event, "set", None)
+            if callable(cancel):
+                cancel()
+        # Accepted launches transition their targets out of ``editing`` before
+        # the bar is invalidated, so this releases only cancelled/unsubmitted
+        # panes. Submitted ``launching`` targets remain protected.
+        try:
+            from sase.bead.relaunch_hold import release_relaunch_holds
+
+            release_relaunch_holds(
+                session.relaunch_operation.operation_id,
+                phase_filter=("editing",),
+                settle_ttl_seconds=None,
+            )
+        except Exception:  # noqa: BLE001 - hold cleanup is best-effort.
+            pass
     cast(Any, app)._prompt_session = None
     if clear_context:
         cast(Any, app)._prompt_context = None
+
+
+def cancel_relaunch_hold_preparations(app: object) -> None:
+    """Stop hold workers from acquiring new files during TUI teardown."""
+    cancel_events = getattr(app, "_relaunch_hold_prepare_cancel_events", None)
+    if not isinstance(cancel_events, dict):
+        return
+    for cancel_event in tuple(cancel_events.values()):
+        cancel = getattr(cancel_event, "set", None)
+        if callable(cancel):
+            cancel()
     # A retired session drops any pending `<space>` late prefill keyed to
     # it (dismissal, replacement, or a new `<space>`): the next publish
     # must never clobber a newer session. Best-effort; the apply guard

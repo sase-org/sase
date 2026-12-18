@@ -181,6 +181,14 @@ def _execute_deferred_kill_for_results(
         return
 
     killable, dismissable = _split_deferred_kill_targets(agents)
+    hold_targets = _relaunch_hold_targets_for_results(app, record, pending, agents)
+    if record.relaunch_operation is not None:
+        from sase.bead.relaunch_hold import acquire_relaunch_bead_holds
+
+        acquire_relaunch_bead_holds(
+            record.relaunch_operation.operation_id,
+            hold_targets,
+        )
     barrier = open_relaunch_cleanup_barrier(
         app,
         f"deferred kill {record.display_name}",
@@ -193,6 +201,15 @@ def _execute_deferred_kill_for_results(
     record.kill_in_progress_result_keys.difference_update(pending_keys)
     if not initiated:
         record.kill_failed_result_keys.update(pending_keys)
+        if record.relaunch_operation is not None and hold_targets:
+            from sase.bead.relaunch_hold import release_relaunch_holds
+
+            release_relaunch_holds(
+                record.relaunch_operation.operation_id,
+                phase_filter=("editing",),
+                bead_ids=(bead_id for _project, bead_id in hold_targets),
+                settle_ttl_seconds=None,
+            )
         settle()
         notify_app(
             app,
@@ -263,6 +280,52 @@ def _agents_for_deferred_kill(
         seen.add(identity)
         matched.append(agent)
     return matched
+
+
+def _relaunch_hold_targets_for_results(
+    app: object,
+    record: LaunchRecord,
+    results: Sequence[AgentLaunchResult],
+    agents: Sequence[Agent],
+) -> list[tuple[str, str]]:
+    """Resolve each concrete launch result to its bead hold before cleanup."""
+    from sase.bead.relaunch_hold import (
+        relaunch_hold_target_for_agent,
+        relaunch_hold_targets_for_prompts,
+    )
+
+    loaded = tuple(
+        getattr(app, "_agents_with_children", None)
+        or getattr(app, "_agents", None)
+        or agents
+    )
+    targets: list[tuple[str, str]] = []
+    for result in results:
+        result_key = launch_result_key(result)
+        prompt = record.prompt
+        project_file = result.project_file or record.context.project_file
+        for proc_id in record.proc_ids:
+            if any(
+                launch_result_key(candidate) == result_key
+                for candidate in record.results.get(proc_id, ())
+            ):
+                prompt = record.submitted_prompts.get(proc_id, record.prompt)
+                break
+
+        agent = agent_for_launch_result(agents, result)
+        if agent is None:
+            agent = agent_for_launch_result(loaded, result)
+        if agent is None:
+            agent = synthetic_agent_from_launch_result(result)
+        target = (
+            relaunch_hold_target_for_agent(agent, prompt) if agent is not None else None
+        )
+        if target is not None:
+            targets.append(target)
+            continue
+
+        targets.extend(relaunch_hold_targets_for_prompts(project_file, (prompt,)))
+    return targets
 
 
 def _split_deferred_kill_targets(

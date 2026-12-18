@@ -222,6 +222,10 @@ Classifier states are `owned`, `delegated`, `settling` (a 120s grace after a tur
 `stranded`, `blocked` (an ancestor waiting on a stranded leaf), and `unknown` (the
 collector could not read the session).
 
+During a TUI `,x` / `,X` kill-and-edit relaunch, an active relaunch hold classifies the
+bead as `owned` with reason `relaunch` until the replacement launch lands or the user
+cancels it. When enabled, `w` wait-relaunch uses the same ownership window.
+
 Stranded causes, first match wins: `followup_failed`, `failed`, `stopped`, `lost`,
 `child_landed`, `close_failed`, `kept`, `unclosed`. Completion-failure recovery uses
 `failed`.

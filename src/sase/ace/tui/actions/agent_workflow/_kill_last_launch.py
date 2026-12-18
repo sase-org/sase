@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
@@ -36,6 +37,7 @@ from ._launch_records import (
 )
 from ._pending_launch import (
     cancel_pending_launch,
+    call_pending_launch_from_worker,
     pending_launch_for_record,
     restore_pending_launch_prompt,
 )
@@ -91,6 +93,11 @@ class KillAndEditLastLaunchMixin:
                     return
                 record = latest_live_launch_record(self)
                 continue
+            if record.state is LaunchRecordState.KILL_PREPARING:
+                self.notify(  # type: ignore[attr-defined]
+                    f'Preparing relaunch for "{record.display_name}"'
+                )
+                return
             if record.state is LaunchRecordState.KILL_PENDING:
                 self._refocus_kill_pending_launch_prompt(record)
                 return
@@ -192,7 +199,7 @@ class KillAndEditLastLaunchMixin:
         if launch is None:
             discard_launch_record(self, record)
             return False
-        cancel_pending_launch(self, launch)
+        cancel_pending_launch(self, launch, preserve_relaunch_hold=True)
         restore_pending_launch_prompt(
             self,
             launch,
@@ -202,18 +209,100 @@ class KillAndEditLastLaunchMixin:
         return True
 
     def _begin_inflight_deferred_kill(self, record: LaunchRecord) -> None:
-        """Restore the prompt now and kill the launch when its proc completes."""
+        """Restore the prompt now; prepare holds off-thread before scheduling kill."""
         operation = record.relaunch_operation
         if operation is None:
             operation = RelaunchOperation(
                 f"kill-and-edit pending launch {record.display_name}"
             )
-            record.relaunch_operation = operation
-        self._mount_inflight_launch_prompt(record, relaunch_operation=operation)
-        _register_pending_launch_kill(self, record, operation=operation)
+        record.relaunch_operation = operation
+        record.state = LaunchRecordState.KILL_PREPARING
+        cancel_event = threading.Event()
+        cancel_events = getattr(self, "_relaunch_hold_prepare_cancel_events", None)
+        if not isinstance(cancel_events, dict):
+            cancel_events = {}
+            self._relaunch_hold_prepare_cancel_events = cancel_events  # type: ignore[attr-defined]
+        cancel_events[operation.operation_id] = cancel_event
+
+        def prepare_holds() -> None:
+            from sase.bead.relaunch_hold import (
+                acquire_relaunch_bead_holds,
+                relaunch_hold_targets_for_prompts,
+                restore_relaunch_holds_to_editing,
+            )
+
+            try:
+                restore_relaunch_holds_to_editing(
+                    operation.operation_id,
+                    proc_ids=record.proc_ids,
+                )
+                hold_prompts = tuple(record.submitted_prompts.values()) or (
+                    record.prompt,
+                )
+                if not cancel_event.is_set():
+                    hold_targets = relaunch_hold_targets_for_prompts(
+                        record.context.project_file,
+                        hold_prompts,
+                    )
+                    acquire_relaunch_bead_holds(
+                        operation.operation_id,
+                        hold_targets,
+                    )
+                if cancel_event.is_set():
+                    from sase.bead.relaunch_hold import release_relaunch_holds
+
+                    release_relaunch_holds(
+                        operation.operation_id,
+                        phase_filter=("editing",),
+                        settle_ttl_seconds=None,
+                    )
+            except Exception:  # noqa: BLE001 - the hold is best-effort.
+                log.debug("Unable to prepare in-flight relaunch hold", exc_info=True)
+            finally:
+                call_pending_launch_from_worker(
+                    self,
+                    self._finish_inflight_hold_preparation,
+                    record,
+                    operation,
+                    cancel_event,
+                )
+
+        run_worker = getattr(self, "run_worker", None)
+        if callable(run_worker):
+            try:
+                run_worker(
+                    prepare_holds,
+                    name=f"inflight-relaunch-hold:{operation.operation_id}",
+                    thread=True,
+                    exclusive=False,
+                    group=f"inflight-relaunch-hold:{operation.operation_id}",
+                )
+            except Exception:
+                threading.Thread(target=prepare_holds, daemon=True).start()
+        else:
+            threading.Thread(target=prepare_holds, daemon=True).start()
         self.notify(  # type: ignore[attr-defined]
             f'Will kill "{record.display_name}" when its launch finishes'
         )
+
+    def _finish_inflight_hold_preparation(
+        self,
+        record: LaunchRecord,
+        operation: RelaunchOperation,
+        cancel_event: threading.Event,
+    ) -> None:
+        """Register the deferred kill after its hold file is ready."""
+        cancel_events = getattr(self, "_relaunch_hold_prepare_cancel_events", None)
+        if isinstance(cancel_events, dict):
+            if cancel_events.get(operation.operation_id) is cancel_event:
+                cancel_events.pop(operation.operation_id, None)
+        if record.state is not LaunchRecordState.KILL_PREPARING:
+            return
+        if cancel_event.is_set():
+            record.state = LaunchRecordState.IN_FLIGHT
+            return
+        self._mount_inflight_launch_prompt(record, relaunch_operation=operation)
+        _register_pending_launch_kill(self, record, operation=operation)
 
     def _refocus_kill_pending_launch_prompt(self, record: LaunchRecord) -> None:
         """Re-focus the restored prompt; never advance to an older record."""
@@ -514,6 +603,19 @@ class KillAndEditLastLaunchMixin:
                 settle: Callable[[], None] = lambda: settle_relaunch_cleanup_barrier(  # noqa: E731
                     self, barrier
                 )
+                from sase.bead.relaunch_hold import (
+                    acquire_relaunch_bead_holds,
+                    release_relaunch_holds,
+                    relaunch_hold_target_for_agent,
+                )
+
+                targets = [
+                    target
+                    for agent, prompt in zip(exact_agents, exact_prompts, strict=True)
+                    if (target := relaunch_hold_target_for_agent(agent, prompt))
+                    is not None
+                ]
+                acquire_relaunch_bead_holds(relaunch_operation.operation_id, targets)
                 if proc_stops or gate_cancels:
                     killed = self._do_bulk_kill_agents(  # type: ignore[attr-defined]
                         killable,
@@ -527,6 +629,7 @@ class KillAndEditLastLaunchMixin:
                         killable, dismissable, on_settled=settle
                     )
                 if not killed:
+                    release_relaunch_holds(relaunch_operation.operation_id)
                     settle()
                     finish(False)
                     return

@@ -95,6 +95,9 @@ class LaunchProcMixin:
             origins = getattr(self, "_launch_submitted_origins", None)
             if origins is not None and old_proc_id in origins:
                 origins[new_proc_id] = origins.pop(old_proc_id)
+            from sase.bead.relaunch_hold import rename_relaunch_hold_proc_id
+
+            rename_relaunch_hold_proc_id(old_proc_id, new_proc_id)
             from ._launch_records import rename_launch_record_proc_id
 
             rename_launch_record_proc_id(self, old_proc_id, new_proc_id)
@@ -148,6 +151,12 @@ class LaunchProcMixin:
                 proc_id,
                 (),
                 failed=not completion.success,
+            )
+            from sase.bead.relaunch_hold import settle_relaunch_holds_for_proc
+
+            settle_relaunch_holds_for_proc(
+                proc_id,
+                succeeded=completion.success,
             )
             if not completion.success:
                 error_id = new_error_id()
@@ -216,6 +225,9 @@ class LaunchProcMixin:
             failed=not outcome.success,
             admission_complete=outcome.admission_complete,
         )
+        from sase.bead.relaunch_hold import settle_relaunch_holds_for_proc
+
+        settle_relaunch_holds_for_proc(proc_id, succeeded=outcome.success)
 
         if outcome.request_agents_refresh:
             self.request_agents_refresh("launch")  # type: ignore[attr-defined]

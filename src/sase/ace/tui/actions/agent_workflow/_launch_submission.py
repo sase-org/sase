@@ -174,7 +174,7 @@ class LaunchSubmissionMixin:
 
     def _abort_dispatch_pending_launch(self, launch: PendingLaunch, error: str) -> None:
         """Return a blocked dispatch launch and annotate its restored prompt."""
-        cancel_pending_launch(self, launch)
+        cancel_pending_launch(self, launch, preserve_relaunch_hold=True)
         message = f"source blocked: {error}"
         restored = restore_pending_launch_prompt(
             self,
@@ -382,7 +382,7 @@ class LaunchSubmissionMixin:
             submitted_prompt_origin=launch.prompt_origin,
         )
         if proc_info is None:
-            cancel_pending_launch(self, launch)
+            cancel_pending_launch(self, launch, preserve_relaunch_hold=True)
             restore_pending_launch_prompt(
                 self, launch, reason="Launch not submitted", explicit=False
             )

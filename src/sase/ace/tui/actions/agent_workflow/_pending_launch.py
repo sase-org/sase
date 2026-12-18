@@ -118,6 +118,18 @@ def begin_pending_launch(
         stage=stage,
         prompt_origin=prompt_origin,
     )
+    if relaunch_operation is not None:
+        from sase.bead.relaunch_hold import (
+            extract_relaunch_bead_ids_from_prompt,
+            transition_relaunch_holds_to_launching,
+        )
+
+        bead_ids = extract_relaunch_bead_ids_from_prompt(prompt) if keep_bar else None
+        transition_relaunch_holds_to_launching(
+            relaunch_operation.operation_id,
+            launch_id=launch.launch_id,
+            bead_ids=bead_ids,
+        )
     _registry(app)[launch.launch_id] = launch
 
     display_name = (
@@ -228,6 +240,14 @@ def finish_pending_launch(
         attach_launch_record_procs(
             launch.record, proc_ids=proc_ids, submitted_prompts=submitted_prompts
         )
+    if launch.relaunch_operation is not None and proc_ids:
+        from sase.bead.relaunch_hold import attach_relaunch_hold_procs
+
+        attach_relaunch_hold_procs(
+            launch.relaunch_operation.operation_id,
+            launch_id=launch.launch_id,
+            proc_ids=proc_ids,
+        )
 
     from ...util.trace import trace_event
 
@@ -239,7 +259,12 @@ def finish_pending_launch(
     )
 
 
-def cancel_pending_launch(app: object, launch: PendingLaunch) -> None:
+def cancel_pending_launch(
+    app: object,
+    launch: PendingLaunch,
+    *,
+    preserve_relaunch_hold: bool = False,
+) -> None:
     """Withdraw a launch that never submitted: no waiter, no row, no record.
 
     The prompt is not restored here; callers pair this with
@@ -252,6 +277,13 @@ def cancel_pending_launch(app: object, launch: PendingLaunch) -> None:
     from ._relaunch_barrier import drop_relaunch_cleanup_launch_waiters
 
     drop_relaunch_cleanup_launch_waiters(app, launch.launch_id)
+    if not preserve_relaunch_hold and launch.relaunch_operation is not None:
+        from sase.bead.relaunch_hold import release_relaunch_holds
+
+        release_relaunch_holds(
+            launch.relaunch_operation.operation_id,
+            launch_id=launch.launch_id,
+        )
     if launch.record is not None:
         discard_launch_record(app, launch.record)
 
@@ -293,9 +325,23 @@ def restore_pending_launch_prompt(
                     ctx.is_project_agent,
                     relaunch_operation=launch.relaunch_operation,
                 )
+        if launch.relaunch_operation is not None:
+            from sase.bead.relaunch_hold import restore_relaunch_holds_to_editing
+
+            restore_relaunch_holds_to_editing(
+                launch.relaunch_operation.operation_id,
+                launch_id=launch.launch_id,
+            )
         if callable(notify):
             notify(f"{reason}; prompt restored")
         return True
+    if launch.relaunch_operation is not None:
+        from sase.bead.relaunch_hold import release_relaunch_holds
+
+        release_relaunch_holds(
+            launch.relaunch_operation.operation_id,
+            launch_id=launch.launch_id,
+        )
     recover = getattr(app, "_schedule_failed_launch_prompt_recovery", None)
     if callable(recover):
         recovery_text = launch.history_prompt or launch.prompt

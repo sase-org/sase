@@ -183,7 +183,7 @@ class LaunchProviderGuardMixin:
 
     def _abort_provider_guard_launch(self, launch: PendingLaunch, reason: str) -> None:
         launch.provider_guard_session = None
-        cancel_pending_launch(self, launch)
+        cancel_pending_launch(self, launch, preserve_relaunch_hold=True)
         restore_pending_launch_prompt(self, launch, reason=reason, explicit=False)
 
     def _pick_model_for_current_unit(self, launch_id: str) -> None:

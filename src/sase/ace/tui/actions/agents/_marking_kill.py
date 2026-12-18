@@ -329,6 +329,19 @@ class AgentMarkedKillMixin(AgentMarkNavigationMixin):
                     operation=exact_operation,
                 )
                 settle = lambda: settle_relaunch_cleanup_barrier(self, barrier)  # noqa: E731
+                from sase.bead.relaunch_hold import (
+                    acquire_relaunch_bead_holds,
+                    release_relaunch_holds,
+                    relaunch_hold_target_for_agent,
+                )
+
+                targets = [
+                    target
+                    for agent, prompt in zip(exact_agents, exact_prompts, strict=True)
+                    if (target := relaunch_hold_target_for_agent(agent, prompt))
+                    is not None
+                ]
+                acquire_relaunch_bead_holds(exact_operation.operation_id, targets)
                 if proc_stops or gate_cancels:
                     killed = self._do_bulk_kill_agents(  # type: ignore[attr-defined]
                         killable,
@@ -342,6 +355,7 @@ class AgentMarkedKillMixin(AgentMarkNavigationMixin):
                         killable, dismissable, on_settled=settle
                     )
                 if not killed:
+                    release_relaunch_holds(exact_operation.operation_id)
                     settle()
                     return
                 mount_prompt_stack()
