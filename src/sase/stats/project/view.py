@@ -80,6 +80,7 @@ class ProjectStatsView:
                     commits=sum(row.commits for row in rows),
                     plans=_nullable_sum([row.plans for row in rows]),
                     plans_epic=_nullable_sum([row.plans_epic for row in rows]),
+                    plans_legend=_nullable_sum([row.plans_legend for row in rows]),
                     plans_tale=_nullable_sum([row.plans_tale for row in rows]),
                     unknown_reasons=tuple(
                         sorted(

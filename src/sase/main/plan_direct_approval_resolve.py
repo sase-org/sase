@@ -141,23 +141,27 @@ def resolve_direct_approval(
 
     # Epic-guard and gateless-epic refusals need the authored tier.
     tier = authored_tier(source_path)
-    if tier == "epic" and not request.kind_explicit:
+    if tier in ("epic", "legend") and not request.kind_explicit:
+        article = "an" if tier == "epic" else "a"
         return DirectApprovalRefusal(
             code="epic_guard",
-            header=f"\u2717 {name} is an epic plan",
+            header=f"\u2717 {name} is {article} {tier} plan",
             detail_lines=(
-                f"Approve it as an epic:        sase plan approve {request.selector.strip()} -k epic",
+                f"Approve it as {article} {tier}:".ljust(30)
+                + f"sase plan approve {request.selector.strip()} -k {tier}",
                 f"Or run it as a single tale:   sase plan approve {request.selector.strip()} -k tale",
             ),
             hints=(
-                f"sase plan approve {request.selector.strip()} -k epic",
+                f"sase plan approve {request.selector.strip()} -k {tier}",
                 f"sase plan approve {request.selector.strip()} -k tale",
             ),
         )
-    if kind == "epic":
+    if kind in ("epic", "legend"):
+        target_tier = tier if tier in ("epic", "legend") else kind
+        article = "an" if target_tier == "epic" else "a"
         return DirectApprovalRefusal(
             code="epic_without_gate",
-            header=f"\u2717 {name} is an epic plan without a live approval gate",
+            header=f"\u2717 {name} is {article} {target_tier} plan without a live approval gate",
             detail_lines=(
                 f"Launch it with:               sase bead work {source_path}",
                 f"Or run it as a single tale:   sase plan approve {request.selector.strip()} -k tale",

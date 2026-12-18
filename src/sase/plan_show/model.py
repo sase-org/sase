@@ -73,6 +73,7 @@ class PlanShowPlan:
     provenance: tuple[PlanShowProvenanceSection, ...] = ()
     phases: tuple[PlanShowPhase, ...] = ()
     waves: tuple[tuple[str, ...], ...] | None = None
+    research: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

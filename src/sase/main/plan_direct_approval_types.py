@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     from sase.main.plan_direct_approval_recovery import CoderRecovery, PriorCoder
     from sase.main.plan_pending_diagnosis import PlanGateHistory
 
-DirectApprovalKind = Literal["tale", "commit", "approve", "epic"]
+DirectApprovalKind = Literal["tale", "commit", "approve", "epic", "legend"]
 DirectApprovalLocation = Literal["scratch", "proposal", "committed"]
 PlacementMode = Literal["session", "standalone"]
 RetiredGateState = Literal["orphaned", "expired"]

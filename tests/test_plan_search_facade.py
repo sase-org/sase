@@ -318,6 +318,7 @@ def test_search_discovers_configured_document_sidecars(
     assert facade.available_kinds(cwd=workspace) == (
         "tale",
         "epic",
+        "legend",
         "prompt",
         "designs",
         "research",
@@ -372,6 +373,7 @@ def test_available_kinds_omits_unconfigured_research_sidecar(
     assert facade.available_kinds(cwd=workspace) == (
         "tale",
         "epic",
+        "legend",
         "prompt",
         "designs",
     )
@@ -509,3 +511,33 @@ def test_limit_caps_results(corpus: tuple[Path, Path]) -> None:
 
 def test_no_match_returns_empty(corpus: tuple[Path, Path]) -> None:
     assert _search(corpus, query="nonexistent-needle") == []
+
+
+def test_available_kinds_and_search_include_legend(tmp_path: Path) -> None:
+    sdd = tmp_path / "sdd"
+    local = tmp_path / "local"
+    _write_plan(
+        sdd / "plans" / "202612" / "platform_legend.md",
+        title="Platform Legend",
+        status="wip",
+        create_time="2026-12-01 10:00:00",
+        body="Multi-epic platform program.",
+        tier="legend",
+    )
+    _write_plan(
+        sdd / "plans" / "202612" / "single_epic.md",
+        title="Single Epic",
+        status="wip",
+        create_time="2026-12-01 09:00:00",
+        body="Single epic.",
+        tier="epic",
+    )
+
+    assert "legend" in facade.available_kinds(repo_root=sdd)
+    matches = facade.search(
+        source=facade.SOURCE_REPO,
+        kinds=["legend"],
+        repo_root=sdd,
+        local_dir=local,
+    )
+    assert _names(matches) == ["platform_legend"]

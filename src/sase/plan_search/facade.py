@@ -43,7 +43,7 @@ SOURCE_LOCAL = "local"
 SOURCES = (SOURCE_ALL, SOURCE_REPO, SOURCE_LOCAL)
 
 LOCAL_PLANS_SUBDIR = "plans"
-RESERVED_KINDS = ("tale", "epic", "prompt")
+RESERVED_KINDS = ("tale", "epic", "legend", "prompt")
 
 DocumentCorpus = tuple[str, str]
 

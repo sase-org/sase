@@ -152,6 +152,7 @@ class OverviewView:
     top_providers: tuple[CountRow, ...]
     top_skills: tuple[ActivityRow, ...]
     top_projects: tuple[ProjectWorkRow, ...]
+    legend_plans: int = 0
 
 
 @dataclass(frozen=True, slots=True)

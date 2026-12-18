@@ -250,6 +250,8 @@ def resolve_decide_values(
 
 def verdict_for_kind(kind: str | None) -> str:
     """Map an approval kind to the summary sentence's verdict words."""
+    if kind == "legend":
+        return "legend launch"
     if kind == "epic":
         return "epic launch"
     if kind == "commit":

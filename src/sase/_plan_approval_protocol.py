@@ -11,10 +11,12 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from sase.plan_approval_choices import (
     PLAN_APPROVAL_CLI_KINDS,
+    PlanApprovalTier,
     plan_approval_protocol_for_selection,
     plan_approval_response_message_for_selection,
     require_plan_approval_choice,
 )
+from sase.sdd.plan_tiers import PLAN_TIERS, is_multi_phase_tier
 from sase.sdd.plan_validate import (
     PlanFrontmatterFieldSpec,
     PlanValidationResult,
@@ -101,7 +103,7 @@ def resolve_plan_approval_choice(plan_file: str, choice: str | None) -> str:
                 "invalid_request",
                 "tier",
                 "approval kind was omitted, but the plan has no valid authored "
-                "tier; add `tier: tale` or `tier: epic`, or pass `--kind`",
+                "tier; add `tier: tale`, `tier: epic`, or `tier: legend`, or pass `--kind`",
             )
 
     try:
@@ -111,7 +113,7 @@ def resolve_plan_approval_choice(plan_file: str, choice: str | None) -> str:
             "unsupported_action", choice, "unsupported plan action choice"
         ) from exc
 
-    if choice in {"tale", "epic"}:
+    if choice in PLAN_TIERS:
         require_plan_approval_validation(plan_path, choice)
     return choice
 
@@ -166,7 +168,11 @@ def _validate_plan_for_approval(
     if replacements != 1:
         return validate_plan_file(plan_path, tier, mode="launch")
     validation = validate_plan(target_content, tier, mode="launch")
-    if authored_tier == "epic" and tier == "tale" and validation.plan is not None:
+    if (
+        is_multi_phase_tier(authored_tier)
+        and tier == "tale"
+        and validation.plan is not None
+    ):
         return replace(
             validation,
             plan=replace(validation.plan, model=None),
@@ -240,7 +246,7 @@ def plan_response_json(
 def plan_response_json_for_selection(
     selected_option_ids: Sequence[str],
     *,
-    tier: Literal["tale", "epic"],
+    tier: PlanApprovalTier,
     feedback: str | None = None,
     coder_prompt: str | None = None,
     coder_model: str | None = None,
@@ -335,7 +341,7 @@ def _add_optional_capacity_field(
 def persisted_plan_action(response_json: dict[str, Any]) -> str | None:
     """Return the canonical persisted action for a plan response."""
     action = response_json.get("action")
-    if action == "epic":
+    if action in {"epic", "legend"}:
         return str(action)
     if action != "approve":
         return None

@@ -360,3 +360,51 @@ def test_macros_unavailable_and_no_reference_states_use_effective_keys() -> None
     rendered = _render_plain(pane._view_renderable(empty_result))
     assert f"No prompt in {pane._range.display_label} referenced a macro." in rendered
     assert "Press t to widen the range." in rendered
+
+
+def test_overview_plans_tile_shows_legend_only_when_nonzero() -> None:
+    from sase.ace.tui.modals.statistics_pane import StatisticsPane
+    from sase.ace.tui.modals.statistics_pane_data import StatisticsViewData
+    from tests.ace.tui._statistics_pane_helpers import NOW
+
+    pane = StatisticsPane(auto_load=False)
+    pane._tile_width = lambda: 34  # type: ignore[method-assign]
+    updated: dict[str, object] = {}
+    pane._update_static = lambda selector, renderable: updated.setdefault(
+        selector, renderable
+    )  # type: ignore[method-assign]
+    pane._configure_overview_tile_widgets = lambda: None  # type: ignore[method-assign]
+
+    activity = _activity_payload()
+    activity["plans"]["tiers"] = [  # type: ignore[index]
+        {"name": "legend", "count": 2},
+        {"name": "epic", "count": 3},
+        {"name": "tale", "count": 1},
+    ]
+    views = build_statistics_views(_run_payload(pane._range, "agent"), activity)
+    pane._paint_overview_tiles(
+        StatisticsViewData(
+            view="overview",
+            selected_range=pane._range,
+            generated_at=NOW,
+            views=views,
+        )
+    )
+    rendered_tile = " ".join(_render_plain(updated["#statistics-tile-3"]).split())
+    assert "2 legend · 3 epic · 1 tale" in rendered_tile
+
+    updated.clear()
+    compact_views = build_statistics_views(
+        _run_payload(pane._range, "agent"), _activity_payload()
+    )
+    pane._paint_overview_tiles(
+        StatisticsViewData(
+            view="overview",
+            selected_range=pane._range,
+            generated_at=NOW,
+            views=compact_views,
+        )
+    )
+    tile_text = _render_plain(updated["#statistics-tile-3"])
+    assert "1 epic · 2 tale" in tile_text
+    assert "legend" not in tile_text

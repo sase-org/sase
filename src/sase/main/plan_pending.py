@@ -316,10 +316,12 @@ def _bundle_plan_path_for(notification: Notification) -> str | None:
 
 
 def _tier_for(notification: Notification, metadata_tier: str) -> str:
+    from sase.sdd.plan_tiers import PLAN_TIERS
+
     tier = (notification.action_data.get("plan_tier") or "").strip().lower()
-    if tier in {"tale", "epic"}:
+    if tier in PLAN_TIERS:
         return tier
-    if metadata_tier in {"tale", "epic"}:
+    if metadata_tier in PLAN_TIERS:
         return metadata_tier
     return "epic" if notification.action == "EpicApproval" else "tale"
 

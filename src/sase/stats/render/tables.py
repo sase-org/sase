@@ -226,28 +226,44 @@ def _stacked_projects(view: ProjectStatsView, ctx: RenderContext) -> RenderableT
 def render_model_table(view: ProjectStatsView, ctx: RenderContext) -> RenderableType:
     """Render provider subtotals, indented models, and always-on ?/∅ rows."""
     table = _table(ctx=ctx, title=f"BY MODEL · {range_heading(view)}")
+    groups = group_models(display_models(view))
+    show_legend = ctx.show_detail_columns and any(
+        (group.total.plans_legend or 0) > 0 for group in groups
+    )
     table.add_column("MODEL", min_width=16, ratio=1)
     table.add_column("COMMITS", justify="right")
     table.add_column("SHARE", justify="right")
     table.add_column("PLANS", justify="right")
+    if show_legend:
+        table.add_column("LEGEND", justify="right")
     if ctx.show_detail_columns:
         table.add_column("EPIC", justify="right")
         table.add_column("TALE", justify="right")
-    groups = group_models(display_models(view))
     total = sum(group.total.commits for group in groups)
     for group in groups:
         lead = group.models[0] if group.collapsed else group.total
-        table.add_row(*_model_group_row(lead, group, ctx, total, indent=False))
+        table.add_row(
+            *_model_group_row(
+                lead, group, ctx, total, indent=False, show_legend=show_legend
+            )
+        )
         if group.collapsed:
             continue
         for row in group.visible_models:
-            table.add_row(*_model_group_row(row, group, ctx, total, indent=True))
+            table.add_row(
+                *_model_group_row(
+                    row, group, ctx, total, indent=True, show_legend=show_legend
+                )
+            )
         if group.hidden_model_count:
             more = Text(
                 f"                +{group.hidden_model_count} more",
                 style=DIM,
             )
-            table.add_row(more, *([""] * (5 if ctx.show_detail_columns else 3)))
+            extra_cols = 3 + (
+                (3 if show_legend else 2) if ctx.show_detail_columns else 0
+            )
+            table.add_row(more, *([""] * extra_cols))
     table.add_section()
     total_row: list[RenderableType] = [
         Text("total", style="bold"),
@@ -255,6 +271,10 @@ def render_model_table(view: ProjectStatsView, ctx: RenderContext) -> Renderable
         "100%" if total else DASH,
         maybe_int(_nullable_sum(group.total.plans for group in groups)),
     ]
+    if show_legend:
+        total_row.append(
+            maybe_int(_nullable_sum(group.total.plans_legend for group in groups))
+        )
     if ctx.show_detail_columns:
         total_row.extend(
             [
@@ -273,6 +293,7 @@ def _model_group_row(
     total: int,
     *,
     indent: bool,
+    show_legend: bool = False,
 ) -> tuple[RenderableType, ...]:
     name = _model_name(row, group, ctx, indent=indent)
     if row.model_is_alias:
@@ -283,6 +304,8 @@ def _model_group_row(
         share_of(row.commits, total or None),
         maybe_int(row.plans),
     ]
+    if show_legend:
+        cells.append(maybe_int(row.plans_legend))
     if ctx.show_detail_columns:
         cells.extend([maybe_int(row.plans_epic), maybe_int(row.plans_tale)])
     return tuple(cells)

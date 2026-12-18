@@ -117,7 +117,12 @@ def _output_line(subject: _Subject) -> Text:
     if agent_share != DASH:
         text.append(" · ")
         text.append(f"{agent_share} by agents", style=CYAN)
-    plans = _plans_phrase(output.plans_committed, output.plans_epic, output.plans_tale)
+    plans = _plans_phrase(
+        output.plans_committed,
+        output.plans_epic,
+        output.plans_tale,
+        output.plans_legend,
+    )
     if plans:
         text.append(" · ")
         text.append(plans)
@@ -128,12 +133,19 @@ def _repo_row_cap(ctx: RenderContext) -> int:
     return 6 if ctx.width >= 80 else 5 if ctx.width >= 60 else 4
 
 
-def _plans_phrase(committed: int | None, epic: int | None, tale: int | None) -> str:
+def _plans_phrase(
+    committed: int | None,
+    epic: int | None,
+    tale: int | None,
+    legend: int | None = None,
+) -> str:
     if committed is None:
         return f"{DASH} plans committed"
     if committed == 0:
         return "0 plans committed"
     extra = []
+    if legend:
+        extra.append(f"{format_count(legend)} legend")
     if epic is not None:
         extra.append(f"{format_count(epic)} epic")
     if tale is not None:

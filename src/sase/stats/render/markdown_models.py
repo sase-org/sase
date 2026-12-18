@@ -23,29 +23,55 @@ from sase.stats.render.primitives import format_count
 
 
 def model_markdown(view: ProjectStatsView, ctx: RenderContext) -> list[str]:
-    headers = ["Model", "Commits", "Share", "Plans", "Epic", "Tale"]
     groups = group_models(display_models(view))
+    show_legend = any((group.total.plans_legend or 0) > 0 for group in groups)
+    headers = [
+        "Model",
+        "Commits",
+        "Share",
+        "Plans",
+        *(["Legend"] if show_legend else []),
+        "Epic",
+        "Tale",
+    ]
     total = sum(group.total.commits for group in groups)
     rows: list[list[str]] = []
     for group in groups:
         lead = group.models[0] if group.collapsed else group.total
-        rows.append(_model_md_row(lead, group, ctx, total, indent=False))
+        rows.append(
+            _model_md_row(
+                lead, group, ctx, total, indent=False, show_legend=show_legend
+            )
+        )
         if group.collapsed:
             continue
         for row in group.visible_models:
-            rows.append(_model_md_row(row, group, ctx, total, indent=True))
+            rows.append(
+                _model_md_row(
+                    row, group, ctx, total, indent=True, show_legend=show_legend
+                )
+            )
         if group.hidden_model_count:
-            rows.append([f"+{group.hidden_model_count} more", "", "", "", "", ""])
-    rows.append(
+            rows.append(
+                [f"+{group.hidden_model_count} more", *([""] * (len(headers) - 1))]
+            )
+    total_row = [
+        "total",
+        format_count(total),
+        "100%" if total else DASH,
+        maybe_int(_sum_values(group.total.plans for group in groups)),
+    ]
+    if show_legend:
+        total_row.append(
+            maybe_int(_sum_values(group.total.plans_legend for group in groups))
+        )
+    total_row.extend(
         [
-            "total",
-            format_count(total),
-            "100%" if total else DASH,
-            maybe_int(_sum_values(group.total.plans for group in groups)),
             maybe_int(_sum_values(group.total.plans_epic for group in groups)),
             maybe_int(_sum_values(group.total.plans_tale for group in groups)),
         ]
     )
+    rows.append(total_row)
     return ["## By model", ""] + md_table(headers, rows)
 
 
@@ -56,6 +82,7 @@ def _model_md_row(
     total: int,
     *,
     indent: bool,
+    show_legend: bool = False,
 ) -> list[str]:
     if group.kind != "resolved":
         name = sentinel_name(group.kind)
@@ -67,14 +94,16 @@ def _model_md_row(
             name = f"{name} · {row.model}"
         if row.model_is_alias:
             name += " (alias)"
-    return [
+    cells = [
         name,
         format_count(row.commits),
         share_of(row.commits, total or None),
         maybe_int(row.plans),
-        maybe_int(row.plans_epic),
-        maybe_int(row.plans_tale),
     ]
+    if show_legend:
+        cells.append(maybe_int(row.plans_legend))
+    cells.extend([maybe_int(row.plans_epic), maybe_int(row.plans_tale)])
+    return cells
 
 
 def patch_markdown(view: ProjectStatsView, ctx: RenderContext) -> list[str]:

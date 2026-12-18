@@ -36,6 +36,7 @@ class PlanGateHistory:
 _HANDLED_PHRASES = {
     "tale": "was already approved as a tale",
     "epic": "was already approved as an epic",
+    "legend": "was already approved as a legend",
     "approve": "was already approved",
     "commit": "was already approved and committed",
     "reject": "was already rejected",

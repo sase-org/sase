@@ -311,7 +311,9 @@ def _base_table() -> Any:
 
 
 def _tier_style(tier: str) -> str:
-    return "green" if tier == "tale" else "magenta" if tier == "epic" else "dim"
+    from sase import plan_style
+
+    return plan_style.KIND_STYLES.get(tier, "dim")
 
 
 def _tier_text(tier: str) -> Any:

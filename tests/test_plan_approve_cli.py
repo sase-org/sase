@@ -26,7 +26,11 @@ from sase.plan_approval_actions import (
     PlanApprovalActionResult,
     PlanApprovalValidationError,
 )
-from tests.plan_validation_helpers import VALID_EPIC_PLAN, VALID_TALE_PLAN
+from tests.plan_validation_helpers import (
+    VALID_EPIC_PLAN,
+    VALID_LEGEND_PLAN,
+    VALID_TALE_PLAN,
+)
 from tests.sdd_policy_helpers import patched_sdd_policy
 from tests.workspace_lease_helpers import patched_operational_lease
 
@@ -671,3 +675,70 @@ def test_plan_approve_archives_sdd_path_and_refreshes_index(
     assert meta["plan_action"] == "tale"
     ensure_sdd.assert_called_once_with(str(workspace), commit=True, push=False)
     update_index.assert_called_once_with(response_dir.parent)
+
+
+def test_plan_approve_omitted_kind_guards_legend_plan(tmp_path: Path) -> None:
+    response_dir = _response_dir(tmp_path)
+    plan = tmp_path / "legend.md"
+    plan.write_text(VALID_LEGEND_PLAN, encoding="utf-8")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    _append_plan_notification(
+        "abcdef12-plan",
+        plan,
+        response_dir,
+        project_dir=workspace,
+    )
+
+    from sase.main.plan_direct_approval import DirectApprovalRefused
+
+    with pytest.raises(DirectApprovalRefused) as exc_info:
+        _approve_plan_from_cli(selector="abcdef12", kind=None)
+
+    assert exc_info.value.refusal.code == "epic_guard"
+    assert "is a legend plan" in exc_info.value.refusal.header
+    assert "-k legend" in exc_info.value.refusal.detail_lines[0]
+
+
+def test_cli_legend_approval_starts_monitor_after_claiming_ownership(
+    tmp_path: Path,
+) -> None:
+    response_dir = _response_dir(tmp_path)
+    plan = tmp_path / "legend.md"
+    plan.write_text(VALID_LEGEND_PLAN, encoding="utf-8")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    agent_project_file = tmp_path / "projects" / "canonical" / "canonical.sase"
+    _append_plan_notification(
+        "abcdef12-plan",
+        plan,
+        response_dir,
+        project_dir=workspace,
+        agent_project_file=agent_project_file,
+    )
+
+    def start_monitor(*_args: object, **_kwargs: object) -> object:
+        response = json.loads((response_dir / "plan_response.json").read_text())
+        assert response["action"] == "legend"
+        assert response["epic_launch_owner"] == "host"
+        return SimpleNamespace(monitor_id="mon-legend")
+
+    with (
+        patch(
+            "sase.bead.epic_launch.resolve_epic_launch_project",
+            return_value="canonical",
+        ),
+        patch(
+            "sase.running_field.get_workspace_directory",
+            return_value=str(workspace),
+        ),
+        patch(
+            "sase.bead.epic_launch.start_epic_launch_monitor",
+            side_effect=start_monitor,
+        ),
+    ):
+        result = _approve_plan_from_cli(selector="abcdef12", kind="legend")
+
+    assert result.response_json["action"] == "legend"
+    assert result.response_json["epic_launch_owner"] == "host"
+    assert result.epic_launch_monitor_id == "mon-legend"

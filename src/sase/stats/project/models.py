@@ -41,6 +41,7 @@ class ProjectStatsModel:
     commits: int = 0
     plans: int | None = None
     plans_epic: int | None = None
+    plans_legend: int | None = None
     plans_tale: int | None = None
     unknown_reasons: tuple[str, ...] = ()
 
@@ -62,6 +63,7 @@ class ProjectStatsOutput:
     agent_share: float | None = None
     plans_committed: int | None = None
     plans_epic: int | None = None
+    plans_legend: int | None = None
     plans_tale: int | None = None
     pace: ProjectStatsPace | None = None
     models: tuple[ProjectStatsModel, ...] = ()

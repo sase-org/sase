@@ -163,6 +163,7 @@ def build_overview_view(
         committing_agents=integer(commits.get("committing_agents")),
         committing_runs=integer(commits.get("committing_runs")),
         plans_proposed=integer(plans.get("proposed")),
+        legend_plans=tier_counts.get("legend", 0),
         epic_plans=tier_counts.get("epic", 0),
         tale_plans=tier_counts.get("tale", 0),
         question_sessions=integer(questions.get("sessions")),

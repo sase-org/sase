@@ -77,11 +77,13 @@ def selected_statuses(inventory: PlanInventory) -> set[str]:
 
 
 def tier_counts(inventory: PlanInventory) -> dict[str, int]:
+    from sase.sdd.plan_tiers import PLAN_TIERS
+
     return {
         tier: (
             sum(row.tier == tier for row in inventory.proposed)
             + sum(row.tier == tier for row in inventory.approved)
             + sum(row.tier == tier for row in inventory.rejected)
         )
-        for tier in ("tale", "epic")
+        for tier in PLAN_TIERS
     }

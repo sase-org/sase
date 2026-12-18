@@ -278,3 +278,36 @@ def test_several_project_repo_table_keeps_repo_names_at_width_104() -> None:
         "bob-mac-capture",
     ):
         assert name in text
+
+
+def test_project_stats_render_surfaces_legend_counts_when_nonzero() -> None:
+    from tests.stats._project_render_base import models, output
+    from tests.stats._project_render_fixtures import build_view
+    from tests.stats._project_render_projects import sase_project
+
+    model_rows = models()
+    model_rows[0]["plans"] = 10
+    model_rows[0]["plans_legend"] = 1
+    project_output = output(412, 62, model_rows)
+    project_output["plans_legend"] = 1
+    view = build_view(
+        projects=[sase_project(output=project_output, models=model_rows)],
+        project_refs=("sase",),
+    )
+
+    text = _export(
+        render_project_stats(view, "model", render_context(width=120)),
+        render_context(width=120),
+    )
+    assert "62 plans committed (1 legend · 14 epic · 47 tale)" in text
+    assert "LEGEND" in text
+
+    markdown = render_project_stats_markdown(
+        view,
+        "model",
+        command_line="sase stats project -p sase -g model",
+        versions={"sase": "test", "sase_core": "test"},
+        ctx=render_context(width=120),
+    )
+    assert "62 plans committed (1 legend · 14 epic · 47 tale)" in markdown
+    assert "| Model | Commits | Share | Plans | Legend | Epic | Tale |" in markdown

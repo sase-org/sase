@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from rich.console import Console
     from rich.text import Text as RichText
 
-_TIER_STYLES = {"tale": "green", "epic": "magenta"}
+_TIER_STYLES = {"tale": "green", "epic": "magenta", "legend": "#FF8700"}
 
 
 def _stderr_console() -> Console:

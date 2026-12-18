@@ -34,6 +34,12 @@ belongs in an epic. When a user asks for a `large`/`xlarge` tale, a flagship poo
 `size: xsmall | small | medium` and set top-level `model:`. Never copy the planner's own
 model onto the tale unasked.
 
+Legend plans (`tier: legend`) coordinate multi-epic programs backed by pre-existing
+`research:` and require at least two `xlarge` phases. Inside a legend, `xlarge` phases
+are commissioned child-epic seeds, while smaller phases handle supporting prep, pilot,
+or integration work without inflating the promised epic count. Choose `tier: epic`
+whenever one epic suffices or no fitting pre-existing research exists.
+
 When creating a new task bead, default to `large`. Use `xsmall`, `small`, or `medium`
 only when very confident you know the precise root cause, and describe that root cause
 in the bead. Use `xlarge` only when very certain the work needs an epic plan and

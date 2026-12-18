@@ -196,6 +196,7 @@ def test_json_envelope_has_schema_version_and_full_key_set(
         "provenance",
         "phases",
         "waves",
+        "research",
     }
 
 

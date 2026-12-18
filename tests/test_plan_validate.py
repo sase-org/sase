@@ -13,6 +13,7 @@ import pytest
 from sase.main import plan_command_handler
 from sase.main.plan_explain import (
     EPIC_PLAN_EXPLANATION,
+    LEGEND_PLAN_EXPLANATION,
     TALE_PLAN_EXPLANATION,
 )
 from sase.main.plan_validate_handler import handle_plan_validate_command
@@ -414,6 +415,15 @@ def test_explain_teaches_the_commit_opt_out_for_both_tiers() -> None:
     assert "say why in its\n`description`" in EPIC_PLAN_EXPLANATION
     assert "Every `xsmall`, `small`, and `medium` phase agent" in EPIC_PLAN_EXPLANATION
     assert "`large` and `xlarge` phases launch with" in EPIC_PLAN_EXPLANATION
+
+
+def test_explain_teaches_legend_tier() -> None:
+    assert "tier: legend" in LEGEND_PLAN_EXPLANATION
+    assert "`research`:" in LEGEND_PLAN_EXPLANATION
+    assert "sase artifact read" in LEGEND_PLAN_EXPLANATION
+    assert "at least 2 phases declaring `size: xlarge`" in LEGEND_PLAN_EXPLANATION
+    assert "description` starting\n  with `<id>: `" in LEGEND_PLAN_EXPLANATION
+    assert "human review" in LEGEND_PLAN_EXPLANATION
 
 
 def test_explain_teaches_tale_model_routing() -> None:
@@ -845,3 +855,21 @@ def test_failure_json_envelope_has_core_parity(
         "title: Ship the requested capability" in payload["expected_schema"]["example"]
     )
     assert "size: small" in payload["expected_schema"]["example"]
+
+
+def test_explain_precedes_human_results_for_legend_and_json_explain(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    plan = tmp_path / "legend.md"
+    plan.write_text(VALID_LEGEND_PLAN, encoding="utf-8")
+
+    assert _invoke([str(plan), "--explain"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.startswith(f"{LEGEND_PLAN_EXPLANATION}\n\n")
+    assert "Validation passed" in captured.out
+
+    assert _invoke([str(plan), "--json", "--explain"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ok"] is True
+    assert payload["tier"] == "legend"
+    assert payload["explanation"] == LEGEND_PLAN_EXPLANATION

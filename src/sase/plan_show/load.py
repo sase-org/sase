@@ -77,6 +77,7 @@ def load_plan_show_record(
         ),
         phases=phases,
         waves=plan_phase_waves(phases) if phases else None,
+        research=metadata.research,
     )
     return PlanShowRecord(target=target, plan=plan, proposal=proposal, bead=bead)
 

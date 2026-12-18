@@ -43,6 +43,11 @@ one task worker. Epic launches normally come from plan approval and task launche
 an epic plan bead selects its land agent's model; on a phase bead it selects that
 phase's work model.
 
+Legend plans (`tier: legend`) compile onto the same `plan` (`IssueType.PLAN`) +
+`BeadTier.EPIC` bead engine rather than introducing a separate bead tier;
+`sase bead read` surfaces a `RESEARCH` section on legend epic beads and their child
+phase beads.
+
 A phase bead's description comes from its entry in the epic plan's `phases:` frontmatter
 and starts with that phase's slug ID and `: ` (for example
 `login: add the endpoint and its auth checks.`). Keep that prefix when you write or edit

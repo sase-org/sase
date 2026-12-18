@@ -52,7 +52,7 @@ from .model import (
     PlanShowTargetStatus,
 )
 
-_PLAN_SEARCH_KINDS = frozenset({"tale", "epic", "local"})
+_PLAN_SEARCH_KINDS = frozenset({"tale", "epic", "legend", "local"})
 _SUGGESTION_LIMIT = 5
 _SUGGESTION_CUTOFF = 0.5
 _RUNG_ORDER: tuple[PlanShowTargetKind, ...] = (

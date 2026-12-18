@@ -6,7 +6,11 @@ a pending plan proposal, including frozen Plan Decisions handling.
 
 from __future__ import annotations
 
+from typing import cast
+
 from sase.main._plan_approve_shared import RenderedSelectionError
+from sase.plan_approval_choices import PlanApprovalTier
+from sase.sdd.plan_tiers import is_multi_phase_tier
 from sase.main.plan_pending import (
     PendingPlan,
     ensure_plan_notification_available,
@@ -40,19 +44,21 @@ def approve_pending_plan(
             "project",
             "-P/--project only applies to plans without a live approval gate",
         )
-    if plan.tier == "epic" and kind is None:
+    if is_multi_phase_tier(plan.tier) and kind is None:
         from sase.main.plan_direct_approval import (
             DirectApprovalRefusal,
             DirectApprovalRefused,
         )
 
         displayed = selector or plan.display_name
+        article = "an" if plan.tier == "epic" else "a"
         raise DirectApprovalRefused(
             DirectApprovalRefusal(
                 code="epic_guard",
-                header=f"✗ {plan.display_name} is an epic plan",
+                header=f"✗ {plan.display_name} is {article} {plan.tier} plan",
                 detail_lines=(
-                    f"Approve it as an epic:        sase plan approve {displayed} -k epic",
+                    f"Approve it as {article} {plan.tier}:".ljust(30)
+                    + f"sase plan approve {displayed} -k {plan.tier}",
                     f"Or run it as a single tale:   sase plan approve {displayed} -k tale",
                 ),
             )
@@ -115,7 +121,11 @@ def approve_pending_plan(
                 notification.files[0], selected_kind
             )
             selected_options = plan_approval_selection_for_choice(
-                resolved_choice, tier="epic" if plan.tier == "epic" else "tale"
+                resolved_choice,
+                tier=cast(
+                    PlanApprovalTier,
+                    plan.tier if is_multi_phase_tier(plan.tier) else "tale",
+                ),
             )
         except (KeyError, ValueError):
             # The executor raises the authoritative selection error itself;
@@ -225,7 +235,9 @@ class _LiveDecisionContext:
             sheet=self.sheet,
             rows=self.rows,
             verdict=verdict_for_kind(
-                "epic" if self.tier == "epic" and kind_label == "epic" else kind_label
+                self.tier
+                if is_multi_phase_tier(self.tier) and kind_label == self.tier
+                else kind_label
             ),
             dry_run=dry_run,
         )
@@ -237,7 +249,7 @@ def _live_decision_context(
     """Freeze ``-D`` answers against the live gate before any side effect."""
     from sase.main.plan_decide import DecideError, caller_for_decide
 
-    tier = "epic" if plan.tier == "epic" else "tale"
+    tier = plan.tier if is_multi_phase_tier(plan.tier) else "tale"
     definitions, review_revision, declaring = _live_gate_decisions(plan)
     if not definitions:
         if raw_map:
@@ -290,7 +302,7 @@ def _live_gate_decisions(
     except Exception:
         return [], 0, set()
     try:
-        action = "EpicApproval" if plan.tier == "epic" else "PlanApproval"
+        action = "EpicApproval" if is_multi_phase_tier(plan.tier) else "PlanApproval"
         bundle = resolve_action_bundle(action, plan.notification.action_data)
         if bundle is None:
             return [], 0, set()

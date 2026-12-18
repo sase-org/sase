@@ -373,3 +373,58 @@ def test_full_render_shows_decisions_section_for_plan_with_decisions(
     assert "DECISIONS" in rendered
     assert "grouping" in rendered
     assert "tui_note" in rendered
+
+
+def test_full_render_covers_legend_with_research_and_epic_support_counts() -> None:
+    phases = (
+        PlanShowPhase(
+            id="core",
+            title="Core architecture",
+            depends_on=(),
+            size="xlarge",
+            model=None,
+            description="core: deliver foundational epic.",
+        ),
+        PlanShowPhase(
+            id="surface",
+            title="Surface integration",
+            depends_on=("core",),
+            size="xlarge",
+            model=None,
+            description="surface: deliver downstream epic.",
+        ),
+        PlanShowPhase(
+            id="smoke",
+            title="Smoke verification",
+            depends_on=("surface",),
+            size="small",
+            model=None,
+            description="smoke: verify integration.",
+        ),
+    )
+    record = _record(
+        plan=_plan(
+            tier="legend",
+            research=("research:202612/program.md",),
+            phases=phases,
+            waves=(("core",), ("surface",), ("smoke",)),
+        )
+    )
+
+    rendered = _render(record)
+
+    assert "2 epics · 1 support" in rendered
+    assert "research" in rendered
+    assert "research:202612/program.md" in rendered
+    assert "legend" in rendered
+    assert "PHASES  3 phases (2 epics · 1 support) · 3 waves" in rendered
+    assert "✵ Core architecture" in rendered
+    assert "✵ Surface integration" in rendered
+    assert "◆ Smoke verification" in rendered
+
+
+def test_compact_row_renders_legend_kind() -> None:
+    record = _record(plan=_plan(tier="legend"))
+    console, stream = _console("never")
+    render_compact(record, console=console)
+    assert "legend" in stream.getvalue()

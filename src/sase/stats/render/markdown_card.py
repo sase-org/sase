@@ -33,6 +33,8 @@ def card_lines(view: ProjectStatsView, ctx: RenderContext) -> list[str]:
             output_line += f" · {share} by agents"
         output_line += f" · {plans} plans committed"
         extra = []
+        if output.plans_legend:
+            extra.append(f"{format_count(output.plans_legend)} legend")
         if output.plans_epic is not None:
             extra.append(f"{format_count(output.plans_epic)} epic")
         if output.plans_tale is not None:

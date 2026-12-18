@@ -491,3 +491,26 @@ def test_attach_name_taken_reason() -> None:
 
     assert AgentSessionAttachError("x").reason is None
     assert AgentSessionAttachError("x", reason="name_taken").reason == "name_taken"
+
+
+def test_legend_guard_and_without_gate_refusals(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.plan_validation_helpers import VALID_LEGEND_PLAN
+
+    plan = _write_plan(tmp_path, "big_legend.md", VALID_LEGEND_PLAN)
+    monkeypatch.chdir(tmp_path)
+
+    omitted = resolve_direct_approval(_request(str(plan)))
+    assert isinstance(omitted, DirectApprovalRefusal)
+    assert omitted.code == "epic_guard"
+    assert "is a legend plan" in omitted.header
+    assert "-k legend" in omitted.detail_lines[0]
+
+    explicit = resolve_direct_approval(
+        _request(str(plan), kind="legend", kind_explicit=True)
+    )
+    assert isinstance(explicit, DirectApprovalRefusal)
+    assert explicit.code == "epic_without_gate"
+    assert "is a legend plan without a live approval gate" in explicit.header
+    assert any("sase bead work" in hint for hint in explicit.hints)

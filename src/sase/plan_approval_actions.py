@@ -206,7 +206,7 @@ def _execute_legacy_plan_approval_response(
     )
     response_path = response_dir / "plan_response.json"
     epic_launch_project: str | None = None
-    if choice == "epic":
+    if choice in {"epic", "legend"}:
         can_claim_epic_launch(
             notification,
             mode=epic_launch_mode,
@@ -227,7 +227,7 @@ def _execute_legacy_plan_approval_response(
     )
     epic_launch_monitor_id: str | None = None
     epic_launch_task_id: str | None = None
-    if choice == "epic" and epic_launch_mode != "skip":
+    if choice in {"epic", "legend"} and epic_launch_mode != "skip":
         launch = prepare_epic_launch(
             notification,
             Path(notification.host_files[0]),
@@ -312,7 +312,7 @@ def prepare_plan_terminal_response(
         _project_plan_committed(notification, persisted_action)
         return
 
-    if response_json.get("action") in {"approve", "epic"}:
+    if response_json.get("action") in {"approve", "epic", "legend"}:
         response_json["plan_archive_owner"] = "none"
         response_json["plan_archive_state"] = "not_requested"
 

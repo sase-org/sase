@@ -314,3 +314,45 @@ def test_render_plan_inventory_uses_subdued_unavailable_title() -> None:
 
     assert cell.plain == "title unavailable\n~/.sase/plans/legacy.md"
     assert str(cell.spans[0].style) == "dim italic"
+
+
+def test_render_plan_inventory_counts_and_styles_legend_tier() -> None:
+    from sase.main.plan_inventory_models import PlanInventory, ProposedPlan, tier_counts
+    from sase.main.plan_inventory_render import _tier_style
+
+    row = ProposedPlan(
+        _plan_key="~/.sase/plans/202612/prog.md",
+        name="prog",
+        id_prefix="11111111",
+        notification_id="11111111-notification",
+        timestamp="2026-12-18T10:00:00",
+        age="3m",
+        agent="planner",
+        project="demo",
+        provider_model="claude",
+        plan_path="~/.sase/plans/202612/prog.md",
+        title="Legend Program",
+        tier="legend",
+        response_dir="~/resp",
+    )
+    inventory = PlanInventory(
+        proposed=(row,),
+        approved=(),
+        rejected=(),
+        total_archived_proposals=1,
+        tier_filter=("legend",),
+    )
+
+    assert tier_counts(inventory) == {"tale": 0, "epic": 0, "legend": 1}
+    assert _tier_style("legend") == "#FF8700"
+
+    buffer = io.StringIO()
+    render_plan_inventory(
+        inventory,
+        console=Console(
+            file=buffer, force_terminal=False, color_system=None, width=100
+        ),
+    )
+    output = buffer.getvalue()
+    assert "legend: 1" in output
+    assert "Legend Program" in output

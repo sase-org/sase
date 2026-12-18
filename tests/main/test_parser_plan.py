@@ -273,3 +273,18 @@ def test_plan_public_long_options_have_short_aliases() -> None:
                 if option.startswith("-") and not option.startswith("--")
             ]
             assert short_options, " ".join((*path, "/".join(public_long_options)))
+
+
+def test_plan_cli_accepts_legend_tier_and_kind() -> None:
+    """``sase plan list/approve/search`` accept ``legend``."""
+    parser = create_parser(only="plan")
+
+    list_args = parser.parse_args(["plan", "list", "--tier", "legend"])
+    approve_args = parser.parse_args(
+        ["plan", "approve", "my_legend", "--kind", "legend"]
+    )
+    search_args = parser.parse_args(["plan", "search", "--kind", "legend"])
+
+    assert list_args.tier == ["legend"]
+    assert approve_args.kind == "legend"
+    assert search_args.kind == ["legend"]

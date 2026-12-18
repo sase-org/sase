@@ -237,6 +237,7 @@ def _sum_models(
         commits=sum(row.commits for row in rows),
         plans=_add([row.plans for row in rows]),
         plans_epic=_add([row.plans_epic for row in rows]),
+        plans_legend=_add([row.plans_legend for row in rows]),
         plans_tale=_add([row.plans_tale for row in rows]),
         unknown_reasons=tuple(
             sorted({reason for row in rows for reason in row.unknown_reasons})

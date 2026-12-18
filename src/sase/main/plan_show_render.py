@@ -35,6 +35,7 @@ from sase.plan_show.model import (
     PlanShowProposal,
     PlanShowRecord,
 )
+from sase.sdd.plan_tiers import is_multi_phase_tier
 from sase.sdd.plan_display import (
     COLOR_PLAN_EMPTY,
     COLOR_PLAN_PATH,
@@ -75,7 +76,7 @@ def _plan_display(record: PlanShowRecord) -> PlanDisplay:
         )
         for phase in plan.phases
     )
-    if plan.tier != "epic":
+    if not is_multi_phase_tier(plan.tier):
         phase_availability = "not-applicable"
     elif plan.phases:
         phase_availability = "available"
@@ -112,6 +113,7 @@ def _plan_display(record: PlanShowRecord) -> PlanDisplay:
         size=size,
         size_defaulted=size_defaulted,
         model=model,
+        research=plan.research,
     )
 
 
@@ -172,7 +174,7 @@ def render_full(record: PlanShowRecord, *, console: Console, wrap: int | None) -
         _print_section(console, "PROVENANCE", _provenance(record))
     if not record.plan.validation.ok:
         _print_section(console, "DIAGNOSTICS", _diagnostics(record, wrap=wrap))
-    if record.plan.tier == "epic":
+    if is_multi_phase_tier(record.plan.tier):
         _print_section(console, _phases_title(record), _phases(record, wrap=wrap))
     if record.plan.body.strip():
         _print_section(console, "BODY", _body(record))
@@ -200,8 +202,13 @@ def _header_chips(record: PlanShowRecord) -> list[str]:
     chips = [plan.tier or "tier unavailable"]
     if plan.status:
         chips.append(plan.status)
-    if plan.tier == "epic":
-        chips.append(f"{len(plan.phases)} phases")
+    if is_multi_phase_tier(plan.tier):
+        if plan.tier == "legend" and plan.phases:
+            epic_count = sum(1 for phase in plan.phases if phase.size == "xlarge")
+            support_count = len(plan.phases) - epic_count
+            chips.append(f"{epic_count} epics · {support_count} support")
+        else:
+            chips.append(f"{len(plan.phases)} phases")
     if record.target.status == "drifted":
         chips.append("drifted")
     if not plan.exists:
@@ -232,13 +239,21 @@ def _properties(record: PlanShowRecord) -> Table:
     )
     table.add_row("", "title", field_values["  Title: "])
     table.add_row("", "goal", field_values["   Goal: "])
+    research_value = field_values.get("Research: ")
+    if research_value is not None:
+        table.add_row("", "research", research_value)
     size_value = field_values.get(PLAN_SIZE_ROW_LABEL)
     if size_value is not None:
         table.add_row("", "size", size_value)
     model_value = field_values.get(PLAN_MODEL_ROW_LABEL)
     if model_value is not None:
         table.add_row("", "model", model_value)
-    _add_row(table, "tier", plan.tier or "unavailable")
+    tier_value: str | Text = (
+        Text(plan.tier, style=plan_style.kind_style(plan.tier))
+        if plan.tier
+        else "unavailable"
+    )
+    _add_row(table, "tier", tier_value)
     _add_row(table, "status", plan.status or "-")
     _add_row(table, "created", plan.created_at or "-")
     _add_row(table, "source", plan.source)
@@ -308,6 +323,13 @@ def _phases_title(record: PlanShowRecord) -> str:
     waves = len(plan.waves) if plan.waves is not None else 0
     wave_label = "wave" if waves == 1 else "waves"
     phase_label = "phase" if len(plan.phases) == 1 else "phases"
+    if plan.tier == "legend":
+        epic_count = sum(1 for phase in plan.phases if phase.size == "xlarge")
+        support_count = len(plan.phases) - epic_count
+        return (
+            f"PHASES  {len(plan.phases)} {phase_label} "
+            f"({epic_count} epics · {support_count} support) · {waves} {wave_label}"
+        )
     return f"PHASES  {len(plan.phases)} {phase_label} · {waves} {wave_label}"
 
 
@@ -320,7 +342,10 @@ def _phases(record: PlanShowRecord, *, wrap: int | None) -> RenderableType:
     for ordinal, phase in enumerate(display_phases, start=1):
         title = Text()
         title.append(f"  {ordinal} ", style=COLOR_PLAN_SUMMARY)
-        title.append("◆ ", style=COLOR_PLAN_PRIMARY)
+        if plan.tier == "legend" and phase.size == "xlarge":
+            title.append("✵ ", style="bold #FF8700")
+        else:
+            title.append("◆ ", style=COLOR_PLAN_PRIMARY)
         title.append(phase.title, style=COLOR_PLAN_PRIMARY)
         title.append_text(phase_size_chip(phase.size, width=PHASE_SIZE_CHIP_WIDTH))
         rows.append(title)

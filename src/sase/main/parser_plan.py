@@ -71,6 +71,7 @@ def register_plan_parser(subparsers: argparse._SubParsersAction) -> None:
             "  sase plan approve 0qw --prompt 'Focus tests'\n"
             "  sase plan approve abcdef12 --wait 'sase-s7.2,bead=sase-64.3'\n"
             "  sase plan approve big_epic --kind epic\n"
+            "  sase plan approve big_legend --kind legend\n"
             "  sase plan approve abcdef12 --kind commit\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -109,10 +110,10 @@ def register_plan_parser(subparsers: argparse._SubParsersAction) -> None:
         choices=PLAN_APPROVAL_CLI_KINDS,
         default=None,
         help=(
-            "Approval kind (default: tale; epic plans require an explicit kind): approve runs coder "
-            "without committing an SDD plan; tale commits to sdd/plans with "
-            "tier tale; epic commits there with tier epic; commit records the "
-            "plan without launching coder"
+            "Approval kind (default: tale; epic and legend plans require an explicit kind): "
+            "approve runs coder without committing an SDD plan; tale commits to sdd/plans with "
+            "tier tale; epic commits there with tier epic; legend commits there with tier "
+            "legend; commit records the plan without launching coder"
         ),
     )
     approve_parser.add_argument(
@@ -271,7 +272,8 @@ def register_plan_parser(subparsers: argparse._SubParsersAction) -> None:
             "  sase plan list --status approved --limit 25\n"
             "  sase plan list -s proposed\n"
             "  sase plan list -s rejected -n 0\n"
-            "  sase plan list --tier epic"
+            "  sase plan list --tier epic\n"
+            "  sase plan list --tier legend"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -303,8 +305,8 @@ def register_plan_parser(subparsers: argparse._SubParsersAction) -> None:
         "-t",
         "--tier",
         action="append",
-        choices=("tale", "epic"),
-        help="Filter by plan-file tier: tale or epic (repeatable)",
+        choices=("tale", "epic", "legend"),
+        help="Filter by plan-file tier: tale, epic, or legend (repeatable)",
     )
 
     propose_parser = plan_subparsers.add_parser(
@@ -393,6 +395,7 @@ def register_plan_parser(subparsers: argparse._SubParsersAction) -> None:
             "  sase plan search auth\n"
             "  sase plan search auth --format json\n"
             "  sase plan search --kind epic --since 14d --status wip\n"
+            "  sase plan search --kind legend --source repo\n"
             "  sase plan search --kind designs --source repo\n"
             "  sase plan search auth --source repo --sort recent --limit 5"
         ),

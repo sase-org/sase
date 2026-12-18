@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 
-PLAN_DECISIONS_GUIDANCE = """A tale or epic may declare up to five Plan Decisions in a
+PLAN_DECISIONS_GUIDANCE = """A tale, epic, or legend may declare up to five Plan Decisions in a
 `decisions:` frontmatter map; the reviewer answers them while approving the plan, and
 the primary action always approves exactly the values on display. A decision with
 `choices:` is a choice; one without is a toggle. Every decision needs an `ask` (one
@@ -127,13 +127,63 @@ to change reports that itself with a typed `NO_COMMIT_REASON`. The field is per 
     + PLAN_DECISIONS_GUIDANCE
 )
 
-INVALID_PLAN_TIER_HINT = (
-    "Set a valid `tier: tale` or `tier: epic` property in the plan frontmatter."
+LEGEND_PLAN_EXPLANATION = (
+    """A legend coordinates a multi-epic program backed by pre-existing research:
+
+```yaml
+---
+tier: legend
+title: Multi-epic platform program
+goal: >
+  Deliver the cross-cutting platform upgrade across coordinated child epics.
+research: research:202612/platform_program.md
+phases:
+  - id: core
+    title: Core platform runtime
+    depends_on: []
+    size: xlarge
+    description: "core: design and land the core runtime child epic."
+  - id: surface
+    title: CLI and TUI surface integration
+    depends_on: [core]
+    size: xlarge
+    description: "surface: wire CLI and TUI surfaces as a downstream child epic."
+  - id: smoke
+    title: End-to-end integration verification
+    depends_on: [surface]
+    size: small
+    description: "smoke: verify the integrated program end to end."
+---
+# Plan: Descriptive title
+
+Describe the program architecture and phase coordination.
+```
+
+A legend requires:
+- `research`: a non-empty string scalar or a list of 1–5 unique non-empty strings pointing to pre-existing, non-plan
+  research (canonical non-plan artifact refs such as `research:202612/report.md` or clean repo-relative file paths;
+  URLs, `plan:` refs, placeholders, and `..` / absolute paths are rejected). Never create or modify the research
+  artifact during the planning turn, and read any artifact ref via `sase artifact read <ref> "<reason>"` before
+  proposing.
+- `phases`: at least 2 phases declaring `size: xlarge` (each `xlarge` phase commissions a child epic; smaller phases
+  handle supporting prep, pilot, or integration work). Every phase must declare a non-empty `description` starting
+  with `<id>: `.
+- Top-level `size` and `expect_commit` are forbidden on legends; phase dependency, model, and per-phase
+  `expect_commit` / `NO_COMMIT_REASON` rules match `epic`.
+- Legends always require human review (never auto-approved) and escalate below-`@xlarge` planners to `@xlarge`.
+
+"""
+    + PLAN_HEADER_BLOCK_NOTE
+    + "\n\n"
+    + PLAN_DECISIONS_GUIDANCE
 )
+
+INVALID_PLAN_TIER_HINT = "Set a valid `tier: tale`, `tier: epic`, or `tier: legend` property in the plan frontmatter."
 
 _PLAN_EXPLANATIONS = {
     "tale": TALE_PLAN_EXPLANATION,
     "epic": EPIC_PLAN_EXPLANATION,
+    "legend": LEGEND_PLAN_EXPLANATION,
 }
 
 
@@ -148,6 +198,7 @@ def plan_explanation(tier: str) -> str:
 __all__ = [
     "EPIC_PLAN_EXPLANATION",
     "INVALID_PLAN_TIER_HINT",
+    "LEGEND_PLAN_EXPLANATION",
     "PLAN_DECISIONS_GUIDANCE",
     "TALE_PLAN_EXPLANATION",
     "plan_explanation",

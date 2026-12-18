@@ -31665,7 +31665,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "81ee92953e4a1bae",
+            "description_digest": "f2a95c93060e4a6e",
             "hidden": false,
             "mutex_groups": [],
             "name": "approve",
@@ -32201,7 +32201,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "e19f600b3ccafcb7",
+            "description_digest": "06103f614efa5117",
             "hidden": false,
             "mutex_groups": [],
             "name": "list",
@@ -32277,7 +32277,8 @@
               {
                 "choices": [
                   "tale",
-                  "epic"
+                  "epic",
+                  "legend"
                 ],
                 "default": null,
                 "dest": "tier",

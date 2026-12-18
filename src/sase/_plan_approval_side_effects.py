@@ -6,7 +6,7 @@ import logging
 import os
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Literal
+from sase.plan_approval_choices import PlanApprovalTier
 
 from sase._plan_approval_artifacts import durable_plan_file_for_context
 from sase._plan_approval_protocol import PlanApprovalActionContext
@@ -116,7 +116,13 @@ def archive_plan_for_approval(
                 "plan file is missing",
             )
         return None
-    tier: Literal["tale", "epic"] = "epic" if persisted_action == "epic" else "tale"
+    tier: PlanApprovalTier = (
+        "legend"
+        if persisted_action == "legend"
+        else "epic"
+        if persisted_action == "epic"
+        else "tale"
+    )
     src_plan = durable_plan_file_for_context(notification) or Path(
         notification.host_files[0]
     )

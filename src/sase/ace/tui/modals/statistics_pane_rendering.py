@@ -214,8 +214,13 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
                 key="commits",
             ),
             render_stat_tile(
-                f"{overview.plans_proposed}\n{overview.epic_plans} epic · "
-                f"{overview.tale_plans} tale",
+                (
+                    f"{overview.plans_proposed}\n{overview.legend_plans} legend · "
+                    f"{overview.epic_plans} epic · {overview.tale_plans} tale"
+                    if overview.legend_plans
+                    else f"{overview.plans_proposed}\n{overview.epic_plans} epic · "
+                    f"{overview.tale_plans} tale"
+                ),
                 caption="Plans Proposed",
                 width=tile_width,
                 height=6,

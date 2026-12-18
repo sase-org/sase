@@ -286,7 +286,7 @@ def test_inventory_tier_filter_and_json_breakdown() -> None:
     assert [row["tier"] for row in payload["approved"]] == ["epic"]
     assert payload["rejected"] == []
     assert payload["summary"]["tier_filter"] == ["epic"]
-    assert payload["summary"]["by_tier"] == {"tale": 0, "epic": 1}
+    assert payload["summary"]["by_tier"] == {"tale": 0, "epic": 1, "legend": 0}
 
 
 def test_inventory_status_filter_is_a_json_view_not_collection_change() -> None:

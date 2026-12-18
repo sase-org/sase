@@ -169,3 +169,23 @@ def test_empty_and_partial_payloads_are_safe() -> None:
     assert views.plans_questions.questions == 0
     assert views.runners.available is False
     assert views.runners.current_limit is None
+
+
+def test_overview_view_populates_legend_plans() -> None:
+    activity = activity_payload()
+    activity["plans"]["tiers"] = [  # type: ignore[index]
+        {"name": "legend", "count": 2},
+        {"name": "epic", "count": 3},
+        {"name": "tale", "count": 1},
+    ]
+
+    views = build_statistics_views(run_payload(), activity)
+
+    assert views.overview.legend_plans == 2
+    assert views.overview.epic_plans == 3
+    assert views.overview.tale_plans == 1
+    assert [(row.label, row.count) for row in views.plans_questions.plan_tiers] == [
+        ("legend", 2),
+        ("epic", 3),
+        ("tale", 1),
+    ]
