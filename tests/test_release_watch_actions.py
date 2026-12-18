@@ -501,3 +501,44 @@ def test_public_files_appearing_refuses_abandonment_before_any_write() -> None:
     assert github.release["name"] == "Release 0.51.0"
     assert len(github.release["assets"]) == 1
     assert not any("gh" == command[0][0] for command in runner.commands)
+
+
+def test_abandonment_accepts_full_ref_tag_in_sealed_manifest() -> None:
+    github = MemoryGithub()
+    github.assets[1]["tag"] = f"refs/tags/{TAG}"
+    runner = FakeRunner(github)
+    executor = ReleaseWatchActionExecutor(
+        recheck=lambda: (request(), decision(abandon_action())),
+        runner=runner,
+        github=github,
+        pypi=FakePypi(),
+        run_id=500,
+        attempt=1,
+    )
+    result = executor.execute(decision(abandon_action()), request(), live=True)
+    assert result["train_action"]["disposition"] == "executed"
+    assert github.release["name"] == f"{ABANDONED_TITLE_PREFIX}Release 0.51.0"
+    assert len(github.release["assets"]) == 2
+    assert github.release["assets"][1]["name"] == (
+        "candidate-gen2-abandoned-run500-attempt1.json"
+    )
+
+
+def test_abandonment_rejects_mismatched_ref_tag_in_sealed_manifest() -> None:
+    github = MemoryGithub()
+    github.assets[1]["tag"] = "refs/tags/v0.51.1"
+    runner = FakeRunner(github)
+    executor = ReleaseWatchActionExecutor(
+        recheck=lambda: (request(), decision(abandon_action())),
+        runner=runner,
+        github=github,
+        pypi=FakePypi(),
+        run_id=500,
+        attempt=1,
+    )
+    result = executor.execute(decision(abandon_action()), request(), live=True)
+    assert result["primary"]["kind"] == "watcher_broken"
+    assert "sealed manifest identity changed" in result["details"]
+    assert github.release["name"] == "Release 0.51.0"
+    assert len(github.release["assets"]) == 1
+    assert not any("gh" == command[0][0] for command in runner.commands)

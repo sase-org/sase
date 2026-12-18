@@ -619,15 +619,18 @@ class ReleaseWatchActionExecutor:
             raise ActionExecutionError(
                 "abandonment_manifest", "sealed manifest is malformed"
             )
+        manifest_sha = manifest.get("sha")
         identity = (
             manifest.get("candidate_id"),
             manifest.get("generation"),
             manifest.get("version"),
-            manifest.get("tag"),
-            manifest.get("sha"),
+            manifest_sha.lower() if isinstance(manifest_sha, str) else None,
         )
-        expected = (candidate_id, generation, version, tag, sha)
-        if identity != expected:
+        expected = (candidate_id, generation, version, sha.lower())
+        if identity != expected or manifest.get("tag") not in {
+            tag,
+            f"refs/tags/{tag}",
+        }:
             raise ActionExecutionError(
                 "abandonment_manifest",
                 "sealed manifest identity changed before abandonment",
