@@ -1,0 +1,582 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="diagram-title diagram-desc">
+  <title id="diagram-title">SASE Memory Architecture</title>
+  <desc id="diagram-desc">How core notes, memory webs (descriptors plus sibling strand directories), and reference notes in sase/memory/ flow into generated instructions, audited on-demand reads, agent turn context, and self-updating documentation.</desc>
+
+  <defs>
+    <!-- Subtle architectural dot-grid backdrop -->
+    <pattern id="dot-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="0.85" fill="#D5D0C5" opacity="0.52"/>
+    </pattern>
+
+    <!-- Soft refined card shadows -->
+    <filter id="card-shadow" x="-6%" y="-8%" width="112%" height="122%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3.5" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+    <filter id="panel-shadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="3" stdDeviation="6" flood-color="#0F172A" flood-opacity="0.045"/>
+    </filter>
+    <filter id="pill-shadow" x="-12%" y="-20%" width="124%" height="150%">
+      <feDropShadow dx="0" dy="1" stdDeviation="2" flood-color="#0F172A" flood-opacity="0.07"/>
+    </filter>
+
+    <!-- Subtle header gradients -->
+    <linearGradient id="indigo-header" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#4338CA"/>
+      <stop offset="100%" stop-color="#5B21B6"/>
+    </linearGradient>
+
+    <linearGradient id="freshness-badge" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0F766E"/>
+      <stop offset="100%" stop-color="#115E59"/>
+    </linearGradient>
+
+    <!-- Crisp arrowheads per semantic color -->
+    <marker id="arrow-cobalt" viewBox="0 0 12 12" refX="9.5" refY="6" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse">
+      <path d="M1.5 2 L10.2 6 L1.5 10 L3.5 6 Z" fill="#2563EB"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 12 12" refX="9.5" refY="6" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse">
+      <path d="M1.5 2 L10.2 6 L1.5 10 L3.5 6 Z" fill="#0D9488"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 12 12" refX="9.5" refY="6" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse">
+      <path d="M1.5 2 L10.2 6 L1.5 10 L3.5 6 Z" fill="#D97706"/>
+    </marker>
+    <marker id="arrow-indigo" viewBox="0 0 12 12" refX="9.5" refY="6" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse">
+      <path d="M1.5 2 L10.2 6 L1.5 10 L3.5 6 Z" fill="#4F46E5"/>
+    </marker>
+    <marker id="arrow-slate" viewBox="0 0 12 12" refX="9.5" refY="6" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M1.5 2 L10.2 6 L1.5 10 L3.5 6 Z" fill="#64748B"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 12 12" refX="9.5" refY="6" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse">
+      <path d="M1.5 2 L10.2 6 L1.5 10 L3.5 6 Z" fill="#15803D"/>
+    </marker>
+
+    <!-- Clip paths for seamless rounded headers & left accent stripes -->
+    <clipPath id="clip-sources-panel">
+      <rect x="36" y="104" width="444" height="632" rx="14"/>
+    </clipPath>
+    <clipPath id="clip-card-core">
+      <rect x="52" y="152" width="412" height="114" rx="11"/>
+    </clipPath>
+    <clipPath id="clip-card-webs">
+      <rect x="52" y="280" width="412" height="302" rx="11"/>
+    </clipPath>
+    <clipPath id="clip-card-ref">
+      <rect x="52" y="596" width="412" height="124" rx="11"/>
+    </clipPath>
+    <clipPath id="clip-instructions-panel">
+      <rect x="562" y="104" width="548" height="340" rx="14"/>
+    </clipPath>
+    <clipPath id="clip-read-panel">
+      <rect x="562" y="502" width="548" height="234" rx="14"/>
+    </clipPath>
+    <clipPath id="clip-context-panel">
+      <rect x="1198" y="104" width="366" height="480" rx="14"/>
+    </clipPath>
+    <clipPath id="clip-readme-panel">
+      <rect x="1198" y="602" width="366" height="134" rx="14"/>
+    </clipPath>
+    <clipPath id="clip-compiled-doc">
+      <rect x="578" y="152" width="268" height="276" rx="10"/>
+    </clipPath>
+    <clipPath id="clip-sec-1">
+      <rect x="590" y="191" width="244" height="62" rx="7"/>
+    </clipPath>
+    <clipPath id="clip-sec-2">
+      <rect x="590" y="262" width="244" height="64" rx="7"/>
+    </clipPath>
+    <clipPath id="clip-sec-3">
+      <rect x="590" y="335" width="244" height="82" rx="7"/>
+    </clipPath>
+  </defs>
+
+  <style>
+    .sans { font-family: 'Inter', 'DejaVu Sans', sans-serif; }
+    .mono { font-family: 'Fira Code', 'DejaVu Sans Mono', monospace; }
+  </style>
+
+  <!-- ===================================================================== -->
+  <!-- BACKDROP CANVAS                                                       -->
+  <!-- ===================================================================== -->
+  <rect x="0" y="0" width="1600" height="900" fill="#F8F7F4"/>
+  <rect x="0" y="0" width="1600" height="900" fill="url(#dot-grid)"/>
+  <rect x="12" y="12" width="1576" height="876" rx="16" fill="none" stroke="#E5E1D8" stroke-width="1.2"/>
+
+  <!-- ===================================================================== -->
+  <!-- BAND 0: HEADER                                                        -->
+  <!-- ===================================================================== -->
+  <g id="header">
+    <!-- Architectural emblem: 3-kind memory glyph -->
+    <rect x="36" y="27" width="42" height="42" rx="11" fill="#0F172A"/>
+    <circle cx="50" cy="41" r="4.2" fill="#60A5FA"/>
+    <circle cx="65" cy="44" r="4.2" fill="#2DD4BF"/>
+    <circle cx="54" cy="56" r="4.2" fill="#FBBF24"/>
+    <path d="M53.5 42 L61.2 43.4 M51.3 45 L53 52 M62 47 L57 53" stroke="#94A3B8" stroke-width="1.6" stroke-linecap="round"/>
+
+    <text x="92" y="47" class="sans" font-size="24" font-weight="800" fill="#0F172A" letter-spacing="-0.4">SASE Memory Architecture</text>
+    <text x="92" y="68" class="sans" font-size="13.5" font-weight="400" fill="#475569">Three memory kinds, two delivery paths, and one drift-checked sync loop</text>
+
+    <!-- Root scope pills (right-aligned) -->
+    <g filter="url(#pill-shadow)">
+      <rect x="1166" y="32" width="192" height="32" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+      <text x="1262" y="52.5" text-anchor="middle" class="sans" font-size="11.5" font-weight="700" fill="#475569">Project <tspan dx="5" class="mono" font-size="12.2" font-weight="600" fill="#0F766E">sase/memory/</tspan></text>
+
+      <rect x="1370" y="32" width="194" height="32" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+      <text x="1467" y="52.5" text-anchor="middle" class="sans" font-size="11.5" font-weight="700" fill="#475569">Home <tspan dx="5" class="mono" font-size="12.2" font-weight="600" fill="#475569">~/sase/memory/</tspan></text>
+    </g>
+
+    <line x1="36" y1="88" x2="1564" y2="88" stroke="#E2DFD6" stroke-width="1.2"/>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- COLUMN 1: MEMORY SOURCES (x: 36..480, y: 104..736)                    -->
+  <!-- ===================================================================== -->
+  <g id="col-sources">
+    <rect x="36" y="104" width="444" height="632" rx="14" fill="#FDFCFA" stroke="#CBD5E1" stroke-width="1.5" filter="url(#panel-shadow)"/>
+    <g clip-path="url(#clip-sources-panel)">
+      <rect x="36" y="104" width="444" height="36" fill="#F1F5F9"/>
+      <line x1="36" y1="140" x2="480" y2="140" stroke="#E2E8F0" stroke-width="1"/>
+    </g>
+    <!-- Folder icon -->
+    <path d="M52 117.5 C52 116.4 52.9 115.5 54 115.5 L58.2 115.5 L60 117.5 L66 117.5 C67.1 117.5 68 118.4 68 119.5 L68 127.5 C68 128.6 67.1 129.5 66 129.5 L54 129.5 C52.9 129.5 52 128.6 52 127.5 Z" fill="none" stroke="#334155" stroke-width="1.7" stroke-linejoin="round"/>
+    <text x="76" y="126.5" class="sans" font-size="12.5" font-weight="800" fill="#334155" letter-spacing="0.9">MEMORY SOURCES</text>
+    <text x="464" y="126" text-anchor="end" class="sans" font-size="11.5" font-weight="500" fill="#64748B">Markdown + YAML frontmatter</text>
+
+    <!-- 1. CORE NOTES CARD (y: 152..266, h: 114) -->
+    <g id="card-core" filter="url(#card-shadow)">
+      <rect x="52" y="152" width="412" height="114" rx="11" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.5"/>
+      <g clip-path="url(#clip-card-core)">
+        <rect x="52" y="152" width="5.5" height="114" fill="#2563EB"/>
+      </g>
+
+      <!-- Cobalt document icon -->
+      <rect x="70" y="166" width="28" height="28" rx="7" fill="#EFF6FF"/>
+      <path d="M79 172.5 L86.5 172.5 L90 176 L90 187.5 L79 187.5 Z" fill="none" stroke="#2563EB" stroke-width="1.6" stroke-linejoin="round"/>
+      <path d="M86 172.5 L86 176.5 L90 176.5" fill="none" stroke="#2563EB" stroke-width="1.4" stroke-linejoin="round"/>
+      <line x1="81.5" y1="180.5" x2="87.5" y2="180.5" stroke="#2563EB" stroke-width="1.4" stroke-linecap="round"/>
+      <line x1="81.5" y1="184" x2="86" y2="184" stroke="#2563EB" stroke-width="1.4" stroke-linecap="round"/>
+
+      <text x="108" y="185.5" class="sans" font-size="16.5" font-weight="700" fill="#0F172A">Core Notes</text>
+      <rect x="344" y="167" width="106" height="23" rx="11.5" fill="#DBEAFE"/>
+      <text x="397" y="182.5" text-anchor="middle" class="sans" font-size="11.5" font-weight="700" fill="#1D4ED8">Always inlined</text>
+
+      <!-- Path & frontmatter chips -->
+      <rect x="70" y="201" width="174" height="22" rx="5" fill="#EFF6FF"/>
+      <text x="157" y="216" text-anchor="middle" class="mono" font-size="11.5" font-weight="600" fill="#1E40AF">sase/memory/&lt;note&gt;.md</text>
+
+      <rect x="251" y="201" width="76" height="22" rx="5" fill="#F1F5F9" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="289" y="216" text-anchor="middle" class="mono" font-size="10.8" font-weight="500" fill="#334155">type: core</text>
+
+      <rect x="333" y="201" width="117" height="22" rx="5" fill="#F1F5F9" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="391.5" y="216" text-anchor="middle" class="mono" font-size="10.5" font-weight="500" fill="#334155">parent: AGENTS.md</text>
+
+      <text x="70" y="247" class="sans" font-size="12.3" fill="#475569">Compact rules &amp; conventions loaded into every turn</text>
+    </g>
+
+    <!-- 2. MEMORY WEBS CARD (y: 280..582, h: 302) -->
+    <g id="card-webs" filter="url(#card-shadow)">
+      <rect x="52" y="280" width="412" height="302" rx="11" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.6"/>
+      <g clip-path="url(#clip-card-webs)">
+        <rect x="52" y="280" width="5.5" height="302" fill="#0D9488"/>
+      </g>
+
+      <!-- Teal web/graph icon -->
+      <rect x="70" y="294" width="28" height="28" rx="7" fill="#CCFBF1"/>
+      <circle cx="79" cy="304" r="2.3" fill="#0D9488"/>
+      <circle cx="90" cy="302" r="2.3" fill="#0D9488"/>
+      <circle cx="84.5" cy="314" r="2.3" fill="#0D9488"/>
+      <path d="M81 303.6 L87.8 302.4 M80 306 L83.5 312 M89 304 L85.7 312" stroke="#0F766E" stroke-width="1.4" stroke-linecap="round"/>
+
+      <text x="108" y="313.5" class="sans" font-size="16.5" font-weight="700" fill="#0F172A">Memory Webs</text>
+      <rect x="368" y="295" width="82" height="23" rx="11.5" fill="#CCFBF1"/>
+      <text x="409" y="310.5" text-anchor="middle" class="mono" font-size="11.5" font-weight="700" fill="#0F766E">web: true</text>
+
+      <text x="70" y="336" class="sans" font-size="11.4" fill="#115E59">Keyed catalogs (glossary, decisions, task_types) · no <tspan class="mono" font-size="10.6" font-weight="600">type:</tspan>/<tspan class="mono" font-size="10.6" font-weight="600">parent:</tspan></text>
+
+      <!-- Sub-Card 2A: Descriptor (y: 348..462, h: 114) -->
+      <rect x="68" y="348" width="382" height="114" rx="9" fill="#FFFFFF" stroke="#0D9488" stroke-width="1.5"/>
+      <!-- Descriptor icon -->
+      <path d="M80 361.5 L87 361.5 L90 364.5 L90 374.5 L80 374.5 Z" fill="none" stroke="#0D9488" stroke-width="1.5" stroke-linejoin="round"/>
+      <line x1="82.5" y1="368" x2="87.5" y2="368" stroke="#0D9488" stroke-width="1.3" stroke-linecap="round"/>
+      <line x1="82.5" y1="371.2" x2="86.5" y2="371.2" stroke="#0D9488" stroke-width="1.3" stroke-linecap="round"/>
+
+      <text x="98" y="372.5" class="sans" font-size="14.5" font-weight="700" fill="#0F172A">Descriptor <tspan dx="4" class="mono" font-size="12" font-weight="600" fill="#0F766E">&lt;web&gt;.md</tspan></text>
+      <rect x="376" y="357" width="64" height="21" rx="10.5" fill="#CCFBF1"/>
+      <text x="408" y="371.5" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#0F766E">Inlined</text>
+
+      <!-- Two roster mode sub-tiles (generous width for Fira Code) -->
+      <rect x="78" y="386" width="174" height="64" rx="7" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1.2"/>
+      <text x="87" y="404" class="mono" font-size="10.2" font-weight="700" fill="#0F766E">roster_loading: always</text>
+      <text x="87" y="422" class="sans" font-size="12" font-weight="500" fill="#1E293B">Full roster inlined</text>
+      <text x="87" y="439" class="sans" font-size="11" fill="#64748B">e.g. glossary, task_types</text>
+
+      <rect x="259" y="386" width="181" height="64" rx="7" fill="#F8FAFC" stroke="#0D9488" stroke-width="1.2" stroke-dasharray="4 3"/>
+      <text x="268" y="404" class="mono" font-size="10.2" font-weight="700" fill="#0F766E">roster_loading: on_demand</text>
+      <text x="268" y="422" class="sans" font-size="12" font-weight="500" fill="#1E293B">Pointer to <tspan class="mono" font-size="11" font-weight="600" fill="#0F766E">roster:&lt;web&gt;</tspan></text>
+      <text x="268" y="439" class="sans" font-size="11" fill="#64748B">e.g. decisions</text>
+
+      <!-- Sub-Card 2B: Strands (y: 472..568, h: 96) -->
+      <rect x="68" y="472" width="382" height="96" rx="9" fill="#FFFFFF" stroke="#0D9488" stroke-width="1.5" stroke-dasharray="5 3.5"/>
+      <!-- Stacked cards icon -->
+      <rect x="79" y="485" width="11" height="12" rx="2" fill="#FFFFFF" stroke="#0D9488" stroke-width="1.4"/>
+      <rect x="83" y="488" width="11" height="12" rx="2" fill="#F0FDFA" stroke="#0D9488" stroke-width="1.4"/>
+
+      <text x="102" y="497.5" class="sans" font-size="14.5" font-weight="700" fill="#0F172A">Strands <tspan dx="4" class="mono" font-size="12" font-weight="600" fill="#0F766E">&lt;web&gt;/&lt;slug&gt;.md</tspan></text>
+      <rect x="344" y="482" width="96" height="21" rx="10.5" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1"/>
+      <text x="392" y="496.5" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#475569">Never inlined</text>
+
+      <text x="80" y="525" class="sans" font-size="12.2" fill="#334155">Keyword-addressed entries fetched on demand</text>
+      <text x="80" y="548" class="sans" font-size="11.5" fill="#64748B">On-disk roster in <tspan class="mono" font-size="11" fill="#475569">&lt;web&gt;.md</tspan> synced by <tspan class="mono" font-size="11" fill="#475569">sase memory init</tspan></text>
+    </g>
+
+    <!-- 3. REFERENCE NOTES CARD (y: 596..720, h: 124) -->
+    <g id="card-reference" filter="url(#card-shadow)">
+      <rect x="52" y="596" width="412" height="124" rx="11" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.5"/>
+      <g clip-path="url(#clip-card-ref)">
+        <rect x="52" y="596" width="5.5" height="124" fill="#D97706"/>
+      </g>
+
+      <!-- Amber bookmark-doc icon -->
+      <rect x="70" y="610" width="28" height="28" rx="7" fill="#FFFBEB"/>
+      <path d="M79 616.5 L89 616.5 L89 631.5 L84 628 L79 631.5 Z" fill="none" stroke="#D97706" stroke-width="1.6" stroke-linejoin="round"/>
+
+      <text x="108" y="629.5" class="sans" font-size="16.5" font-weight="700" fill="#0F172A">Reference Notes</text>
+      <rect x="360" y="611" width="90" height="23" rx="11.5" fill="#FEF3C7"/>
+      <text x="405" y="626.5" text-anchor="middle" class="sans" font-size="11.5" font-weight="700" fill="#B45309">On demand</text>
+
+      <!-- Path & frontmatter chips -->
+      <rect x="70" y="645" width="174" height="22" rx="5" fill="#FFFBEB"/>
+      <text x="157" y="660" text-anchor="middle" class="mono" font-size="11.5" font-weight="600" fill="#92400E">sase/memory/&lt;note&gt;.md</text>
+
+      <rect x="252" y="645" width="124" height="22" rx="5" fill="#F1F5F9" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="314" y="660" text-anchor="middle" class="mono" font-size="11" font-weight="500" fill="#334155">type: reference</text>
+
+      <text x="70" y="688" class="sans" font-size="12" fill="#475569"><tspan class="mono" font-size="11.5" font-weight="600" fill="#B45309">description:</tspan> required trigger · nestable via <tspan class="mono" font-size="11.2" font-weight="500" fill="#334155">parent:</tspan></text>
+      <text x="70" y="707" class="sans" font-size="12" fill="#64748B">Description indexed in instructions; full body read when relevant</text>
+    </g>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- COLUMN 2: DELIVERY PATHS (x: 562..1110, y: 104..736)                  -->
+  <!-- ===================================================================== -->
+
+  <!-- PANEL 2A: GENERATED INSTRUCTIONS (y: 104..444, h: 340) -->
+  <g id="panel-instructions">
+    <rect x="562" y="104" width="548" height="340" rx="14" fill="#FDFDFF" stroke="#A5B4FC" stroke-width="1.6" filter="url(#panel-shadow)"/>
+    <g clip-path="url(#clip-instructions-panel)">
+      <rect x="562" y="104" width="548" height="36" fill="#EEF2FF"/>
+      <line x1="562" y1="140" x2="1110" y2="140" stroke="#C7D2FE" stroke-width="1"/>
+    </g>
+    <!-- Layers icon -->
+    <path d="M578 120.5 L586 116 L594 120.5 L586 125 Z M578 124.5 L586 129 L594 124.5" fill="none" stroke="#3730A3" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="602" y="126.5" class="sans" font-size="12.5" font-weight="800" fill="#3730A3" letter-spacing="0.9">GENERATED INSTRUCTIONS</text>
+    <rect x="942" y="111.5" width="152" height="21" rx="10.5" fill="#E0E7FF"/>
+    <text x="1018" y="126" text-anchor="middle" class="sans" font-size="11.2" font-weight="700" fill="#3730A3">Always loaded at start</text>
+
+    <!-- Left Card: Compiled Sections (x: 578..846, y: 152..428) -->
+    <g filter="url(#card-shadow)">
+      <rect x="578" y="152" width="268" height="276" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.4"/>
+      <g clip-path="url(#clip-compiled-doc)">
+        <rect x="578" y="152" width="268" height="30" fill="#F8FAFC"/>
+        <line x1="578" y1="182" x2="846" y2="182" stroke="#E2E8F0" stroke-width="1"/>
+      </g>
+      <text x="592" y="171.5" class="sans" font-size="11.8" font-weight="700" fill="#475569">Compiled Document Sections</text>
+
+      <!-- Section 1: Core Memory -->
+      <rect x="590" y="191" width="244" height="62" rx="7" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/>
+      <g clip-path="url(#clip-sec-1)">
+        <rect x="590" y="191" width="4.5" height="62" fill="#2563EB"/>
+      </g>
+      <text x="604" y="213" class="sans" font-size="13.5" font-weight="700" fill="#1E3A8A">1. Core Memory</text>
+      <text x="604" y="236" class="sans" font-size="12" fill="#334155">Full bodies of core notes inlined</text>
+
+      <!-- Section 2: Reference Memory -->
+      <rect x="590" y="262" width="244" height="64" rx="7" fill="#FFFBEB" stroke="#FDE68A" stroke-width="1"/>
+      <g clip-path="url(#clip-sec-2)">
+        <rect x="590" y="262" width="4.5" height="64" fill="#D97706"/>
+      </g>
+      <text x="604" y="284" class="sans" font-size="13.5" font-weight="700" fill="#92400E">2. Reference Memory</text>
+      <text x="604" y="307" class="sans" font-size="11.8" fill="#334155">One-line <tspan class="mono" font-size="11" font-weight="600" fill="#B45309">description:</tspan> triggers only</text>
+
+      <!-- Section 3: Memory Webs -->
+      <rect x="590" y="335" width="244" height="82" rx="7" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1"/>
+      <g clip-path="url(#clip-sec-3)">
+        <rect x="590" y="335" width="4.5" height="82" fill="#0D9488"/>
+      </g>
+      <text x="604" y="357" class="sans" font-size="13.5" font-weight="700" fill="#115E59">3. Memory Webs</text>
+      <text x="604" y="378" class="sans" font-size="11.8" fill="#334155">Descriptors inlined (+ full roster</text>
+      <text x="604" y="398" class="sans" font-size="11.8" fill="#334155">or <tspan class="mono" font-size="11" font-weight="600" fill="#0F766E">roster:&lt;web&gt;</tspan> read pointer)</text>
+    </g>
+
+    <!-- Internal fan-out arrows from Compiled Sections -> 2 Delivery Surfaces -->
+    <path d="M846 290 L864 290 L864 220 L880 220" fill="none" stroke="#4F46E5" stroke-width="2" stroke-linejoin="round" marker-end="url(#arrow-indigo)"/>
+    <path d="M846 290 L864 290 L864 360 L880 360" fill="none" stroke="#4F46E5" stroke-width="2" stroke-linejoin="round" marker-end="url(#arrow-indigo)"/>
+
+    <!-- Surface 1: Committed Projection (x: 882..1094, y: 156..282) -->
+    <g filter="url(#card-shadow)">
+      <rect x="882" y="156" width="212" height="126" rx="10" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.5"/>
+      <path d="M896 171.5 L903.5 171.5 L907 175 L907 186 L896 186 Z" fill="none" stroke="#334155" stroke-width="1.6" stroke-linejoin="round"/>
+      <text x="915" y="184" class="mono" font-size="14.5" font-weight="700" fill="#0F172A">AGENTS.md</text>
+
+      <rect x="896" y="195" width="136" height="21" rx="5" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1"/>
+      <text x="964" y="209.5" text-anchor="middle" class="mono" font-size="11" font-weight="600" fill="#334155">+ CLAUDE.md copy</text>
+
+      <text x="896" y="236" class="sans" font-size="11.6" fill="#475569">Committed readable projection,</text>
+      <text x="896" y="252" class="sans" font-size="11.6" fill="#475569">native CLI discovery &amp; fallback</text>
+      <text x="896" y="271" class="sans" font-size="10.6" fill="#64748B">Home roots keep 4 provider shims</text>
+    </g>
+
+    <!-- Surface 2: Per-Invocation Bundle (x: 882..1094, y: 298..424) -->
+    <g filter="url(#card-shadow)">
+      <rect x="882" y="298" width="212" height="126" rx="10" fill="#FFFFFF" stroke="#6366F1" stroke-width="1.6"/>
+      <!-- Bundle cube icon -->
+      <path d="M902.5 312.5 L909 316 L909 323.5 L902.5 327 L896 323.5 L896 316 Z" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.5" stroke-linejoin="round"/>
+      <path d="M896 316 L902.5 319.5 L909 316 M902.5 319.5 L902.5 327" fill="none" stroke="#4F46E5" stroke-width="1.3"/>
+      <text x="916" y="325.5" class="sans" font-size="14.5" font-weight="700" fill="#312E81">Invocation Bundle</text>
+
+      <rect x="896" y="337" width="184" height="21" rx="5" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="1"/>
+      <text x="988" y="351.5" text-anchor="middle" class="mono" font-size="10.8" font-weight="600" fill="#4338CA">sase instructions render</text>
+
+      <text x="896" y="378" class="sans" font-size="11.6" fill="#475569">Project + home compiled per</text>
+      <text x="896" y="394" class="sans" font-size="11.6" fill="#475569">invocation; explicit delivery</text>
+      <text x="896" y="413" class="sans" font-size="10.6" fill="#64748B">Inspect: <tspan class="mono" font-size="10.2" fill="#475569">sase instructions show</tspan></text>
+    </g>
+  </g>
+
+  <!-- VERTICAL BRIDGE: Instructions trigger On-Demand Reads (y: 444..502) -->
+  <g id="bridge-trigger">
+    <line x1="712" y1="444" x2="712" y2="498" stroke="#64748B" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arrow-slate)"/>
+    <g filter="url(#pill-shadow)">
+      <rect x="726" y="460" width="320" height="24" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+      <text x="886" y="476" text-anchor="middle" class="sans" font-size="11.5" font-weight="600" fill="#475569">Descriptions &amp; web pointers trigger on-demand reads</text>
+    </g>
+  </g>
+
+  <!-- PANEL 2B: ON-DEMAND AUDITED READS (y: 502..736, h: 234) -->
+  <g id="panel-reads">
+    <rect x="562" y="502" width="548" height="234" rx="14" fill="#FFFDF9" stroke="#D97706" stroke-width="1.6" stroke-dasharray="7 4" filter="url(#panel-shadow)"/>
+    <g clip-path="url(#clip-read-panel)">
+      <rect x="562" y="502" width="548" height="36" fill="#FEF3C7" opacity="0.65"/>
+      <line x1="562" y1="538" x2="1110" y2="538" stroke="#FDE68A" stroke-width="1"/>
+    </g>
+    <!-- Shield check icon -->
+    <path d="M586 513 L593 516 L593 521.5 C593 525.5 590 528.2 586 529.5 C582 528.2 579 525.5 579 521.5 L579 516 Z" fill="none" stroke="#92400E" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M583.2 521.2 L585.2 523.2 L589 519.2" fill="none" stroke="#92400E" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="602" y="524.5" class="sans" font-size="12.5" font-weight="800" fill="#92400E" letter-spacing="0.9">ON-DEMAND AUDITED READS</text>
+    <rect x="926" y="509.5" width="168" height="21" rx="10.5" fill="#FEF3C7" stroke="#FCD34D" stroke-width="1"/>
+    <text x="1010" y="524" text-anchor="middle" class="sans" font-size="11.2" font-weight="700" fill="#92400E">Requires --reason + agent</text>
+
+    <!-- Left Card: sase memory read gate (x: 578..860, y: 550..720) -->
+    <g filter="url(#card-shadow)">
+      <rect x="578" y="550" width="282" height="170" rx="10" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1.5"/>
+
+      <!-- Dark command chip -->
+      <rect x="589" y="562" width="260" height="30" rx="7" fill="#0F172A"/>
+      <text x="719" y="581.5" text-anchor="middle" class="mono" font-size="11" font-weight="600" fill="#38BDF8">$ <tspan fill="#F8FAFC">sase memory read &lt;sel&gt; -r &quot;&lt;why&gt;&quot;</tspan></text>
+
+      <!-- Selector 1: web:keyword -->
+      <rect x="589" y="603" width="118" height="25" rx="6" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.1"/>
+      <text x="648" y="619.5" text-anchor="middle" class="mono" font-size="10.9" font-weight="600" fill="#0F766E">&lt;web&gt;:&lt;keyword&gt;</text>
+      <text x="716" y="619.5" class="sans" font-size="11.8" fill="#334155">strand body (batched)</text>
+
+      <!-- Selector 2: roster:web -->
+      <rect x="589" y="638" width="118" height="25" rx="6" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.1"/>
+      <text x="648" y="654.5" text-anchor="middle" class="mono" font-size="10.9" font-weight="600" fill="#0F766E">roster:&lt;web&gt;</text>
+      <text x="716" y="654.5" class="sans" font-size="11.8" fill="#334155">on-demand catalog</text>
+
+      <!-- Selector 3: note.md -->
+      <rect x="589" y="673" width="118" height="25" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.1"/>
+      <text x="648" y="689.5" text-anchor="middle" class="mono" font-size="10.9" font-weight="600" fill="#92400E">&lt;note&gt;.md</text>
+      <text x="716" y="689.5" class="sans" font-size="11.8" fill="#334155">ref body + children</text>
+    </g>
+
+    <!-- Arrow between read gate and links/audit card -->
+    <line x1="860" y1="635" x2="884" y2="635" stroke="#D97706" stroke-width="2.2" marker-end="url(#arrow-amber)"/>
+
+    <!-- Right Card: Links & Audit Log (x: 886..1094, y: 550..720) -->
+    <g filter="url(#card-shadow)">
+      <rect x="886" y="550" width="208" height="170" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.4"/>
+
+      <text x="900" y="573" class="sans" font-size="12.5" font-weight="700" fill="#0F172A">Link Resolution</text>
+      <text x="900" y="595" class="sans" font-size="11.8" fill="#475569"><tspan class="mono" font-size="11.2" font-weight="600" fill="#0F766E">[[target]]</tspan> → linked refs</text>
+      <text x="900" y="616" class="sans" font-size="11.8" fill="#475569"><tspan class="mono" font-size="11.2" font-weight="600" fill="#0F766E">![[target]]</tspan> → inlined</text>
+      <text x="900" y="636" class="sans" font-size="11.4" fill="#64748B">+ implicit mentions (glossary)</text>
+
+      <line x1="900" y1="649" x2="1080" y2="649" stroke="#E2E8F0" stroke-width="1"/>
+
+      <text x="900" y="670" class="sans" font-size="12.5" font-weight="700" fill="#0F172A">Audit Log</text>
+      <text x="900" y="690" class="mono" font-size="11.8" font-weight="600" fill="#B45309">sase memory log</text>
+      <text x="900" y="708" class="sans" font-size="11.4" fill="#64748B">Agent, reason &amp; blob OIDs</text>
+    </g>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- COLUMN 3: AGENT TURN CONTEXT & SELF-UPDATING DOCS (x: 1198..1564)     -->
+  <!-- ===================================================================== -->
+  <g id="col-destination">
+    <!-- CARD 3A: AGENT TURN CONTEXT (y: 104..584, h: 480) -->
+    <rect x="1198" y="104" width="366" height="480" rx="14" fill="#FFFFFF" stroke="#6366F1" stroke-width="1.8" filter="url(#panel-shadow)"/>
+    <g clip-path="url(#clip-context-panel)">
+      <rect x="1198" y="104" width="366" height="38" fill="url(#indigo-header)"/>
+    </g>
+    <!-- Crisp architectural context-window icon (white) -->
+    <rect x="1214" y="115.5" width="16" height="15" rx="3" fill="none" stroke="#FFFFFF" stroke-width="1.5"/>
+    <line x1="1214" y1="120.5" x2="1230" y2="120.5" stroke="#FFFFFF" stroke-width="1.3"/>
+    <line x1="1217.5" y1="124.2" x2="1226.5" y2="124.2" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round"/>
+    <line x1="1217.5" y1="127.3" x2="1223.5" y2="127.3" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round"/>
+    <text x="1239" y="128" class="sans" font-size="13" font-weight="800" fill="#FFFFFF" letter-spacing="0.9">AGENT TURN CONTEXT</text>
+
+    <!-- Box 3A-1: Present at Turn Start (y: 156..374, h: 218) -->
+    <rect x="1216" y="156" width="330" height="218" rx="11" fill="#F8FAFF" stroke="#818CF8" stroke-width="1.5"/>
+    <text x="1234" y="182" class="sans" font-size="14.5" font-weight="700" fill="#312E81">Present at Turn Start</text>
+    <rect x="1458" y="166" width="74" height="21" rx="10.5" fill="#E0E7FF"/>
+    <text x="1495" y="180.5" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#3730A3">Automatic</text>
+
+    <!-- Item 1: Core -->
+    <circle cx="1242" cy="212" r="5" fill="#2563EB"/>
+    <text x="1256" y="216.5" class="sans" font-size="13.8" font-weight="700" fill="#0F172A">Core note bodies</text>
+    <text x="1256" y="234.5" class="sans" font-size="11.8" fill="#475569">Always inlined; never fetched via read</text>
+
+    <!-- Item 2: Reference triggers -->
+    <circle cx="1242" cy="268" r="5" fill="#D97706"/>
+    <text x="1256" y="272.5" class="sans" font-size="13.8" font-weight="700" fill="#0F172A">Reference descriptions</text>
+    <text x="1256" y="290.5" class="sans" font-size="11.8" fill="#475569">One-line triggers; bodies stay unloaded</text>
+
+    <!-- Item 3: Web descriptors -->
+    <circle cx="1242" cy="324" r="5" fill="#0D9488"/>
+    <text x="1256" y="328.5" class="sans" font-size="13.8" font-weight="700" fill="#0F172A">Memory web descriptors</text>
+    <text x="1256" y="346.5" class="sans" font-size="11.8" fill="#475569">Always roster or <tspan class="mono" font-size="11" font-weight="600" fill="#0F766E">roster:&lt;web&gt;</tspan> pointer</text>
+
+    <!-- Box 3A-2: Fetched During Turn (y: 390..566, h: 176) -->
+    <rect x="1216" y="390" width="330" height="176" rx="11" fill="#FFFDF9" stroke="#D97706" stroke-width="1.5" stroke-dasharray="6 3.5"/>
+    <text x="1234" y="416" class="sans" font-size="14.5" font-weight="700" fill="#92400E">Fetched During Turn</text>
+    <rect x="1456" y="400" width="76" height="21" rx="10.5" fill="#FEF3C7"/>
+    <text x="1494" y="414.5" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#92400E">On demand</text>
+
+    <!-- Item 1: Web strands -->
+    <circle cx="1242" cy="449" r="5" fill="#0D9488"/>
+    <text x="1256" y="453.5" class="sans" font-size="13.5" font-weight="700" fill="#0F172A">Web strand bodies</text>
+    <text x="1532" y="453.5" text-anchor="end" class="mono" font-size="10.8" font-weight="600" fill="#0F766E">&lt;web&gt;:&lt;keyword&gt;</text>
+
+    <!-- Item 2: On-demand rosters -->
+    <circle cx="1242" cy="491" r="5" fill="#0D9488"/>
+    <text x="1256" y="495.5" class="sans" font-size="13.5" font-weight="700" fill="#0F172A">On-demand rosters</text>
+    <text x="1532" y="495.5" text-anchor="end" class="mono" font-size="10.8" font-weight="600" fill="#0F766E">roster:&lt;web&gt;</text>
+
+    <!-- Item 3: Reference bodies & links -->
+    <circle cx="1242" cy="533" r="5" fill="#D97706"/>
+    <text x="1256" y="537.5" class="sans" font-size="13.5" font-weight="700" fill="#0F172A">Reference bodies &amp; links</text>
+    <text x="1532" y="537.5" text-anchor="end" class="mono" font-size="10.8" font-weight="600" fill="#B45309">&lt;note&gt;.md</text>
+
+    <!-- CARD 3B: SELF-UPDATING DOCS (y: 602..736, h: 134) -->
+    <rect x="1198" y="602" width="366" height="134" rx="14" fill="#F0FDF4" stroke="#16A34A" stroke-width="1.6" filter="url(#panel-shadow)"/>
+    <g clip-path="url(#clip-readme-panel)">
+      <rect x="1198" y="602" width="366" height="33" fill="#DCFCE7"/>
+      <line x1="1198" y1="635" x2="1564" y2="635" stroke="#BBF7D0" stroke-width="1"/>
+    </g>
+    <!-- Book/doc icon -->
+    <path d="M1214 613 L1221.5 613 L1225 616.5 L1225 625.5 L1214 625.5 Z" fill="none" stroke="#166534" stroke-width="1.5" stroke-linejoin="round"/>
+    <text x="1233" y="623" class="sans" font-size="12" font-weight="800" fill="#166534" letter-spacing="0.8">SELF-UPDATING DOCS</text>
+
+    <text x="1218" y="666" class="mono" font-size="16" font-weight="700" fill="#14532D">sase/memory/README.md</text>
+    <text x="1218" y="692" class="sans" font-size="12.5" fill="#334155">Generated note catalog, line &amp; token stats,</text>
+    <text x="1218" y="711" class="sans" font-size="12.5" fill="#334155">and this architecture map</text>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- BAND 2: BOTTOM FRESHNESS & VALIDATION RAIL (x: 36..1564, y: 764..868) -->
+  <!-- ===================================================================== -->
+  <g id="freshness-rail">
+    <rect x="36" y="764" width="1528" height="104" rx="14" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="7 4" filter="url(#panel-shadow)"/>
+
+    <!-- Left Freshness Badge -->
+    <rect x="54" y="786" width="144" height="34" rx="8" fill="url(#freshness-badge)"/>
+    <text x="126" y="807.5" text-anchor="middle" class="sans" font-size="12" font-weight="800" fill="#FFFFFF" letter-spacing="0.8">FRESHNESS LOOP</text>
+    <text x="126" y="839" text-anchor="middle" class="sans" font-size="11.5" fill="#64748B">Keeps projections</text>
+    <text x="126" y="854" text-anchor="middle" class="sans" font-size="11.5" fill="#64748B">&amp; docs in sync</text>
+
+    <!-- Step 1: sase memory init (x: 216..626, w: 410) -->
+    <g filter="url(#card-shadow)">
+      <rect x="216" y="780" width="410" height="72" rx="10" fill="#F0FDFA" stroke="#0D9488" stroke-width="1.5"/>
+      <rect x="230" y="793" width="152" height="24" rx="6" fill="#0F172A"/>
+      <text x="306" y="809.5" text-anchor="middle" class="mono" font-size="12.2" font-weight="600" fill="#F8FAFC">sase memory init</text>
+      <text x="394" y="809.5" class="sans" font-size="12.5" font-weight="700" fill="#0F766E">Regenerate managed files</text>
+      <text x="230" y="838" class="sans" font-size="11.7" fill="#334155">Rebuilds generated notes, web rosters, AGENTS.md &amp; README.md</text>
+    </g>
+
+    <!-- Connector Step 1 -> Step 2 -->
+    <line x1="626" y1="816" x2="664" y2="816" stroke="#0D9488" stroke-width="2.2" marker-end="url(#arrow-teal)"/>
+
+    <!-- Step 2: Circular Sync Motif (x: 666..864, w: 198) -->
+    <g>
+      <rect x="666" y="780" width="198" height="72" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.4"/>
+      <g transform="translate(698, 816)">
+        <path d="M -11 -7 A 13 13 0 0 1 11 -7" fill="none" stroke="#0D9488" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M 8 -11 L 12.2 -6.5 L 6.8 -4.8" fill="none" stroke="#0D9488" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M 11 7 A 13 13 0 0 1 -11 7" fill="none" stroke="#0D9488" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M -8 11 L -12.2 6.5 L -6.8 4.8" fill="none" stroke="#0D9488" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+      <text x="728" y="810" class="sans" font-size="13.8" font-weight="700" fill="#0F172A">Deterministic</text>
+      <text x="728" y="829" class="sans" font-size="12" fill="#475569">idempotent sync</text>
+    </g>
+
+    <!-- Connector Step 2 -> Step 3 -->
+    <line x1="864" y1="816" x2="902" y2="816" stroke="#0D9488" stroke-width="2.2" marker-end="url(#arrow-teal)"/>
+
+    <!-- Step 3: sase validate (x: 904..1296, w: 392) -->
+    <g filter="url(#card-shadow)">
+      <rect x="904" y="780" width="392" height="72" rx="10" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.5" stroke-dasharray="5 3.5"/>
+      <rect x="918" y="793" width="122" height="24" rx="6" fill="#0F172A"/>
+      <text x="979" y="809.5" text-anchor="middle" class="mono" font-size="12.2" font-weight="600" fill="#F8FAFC">sase validate</text>
+      <rect x="1050" y="794" width="188" height="22" rx="5" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1"/>
+      <text x="1144" y="809" text-anchor="middle" class="mono" font-size="11" font-weight="600" fill="#0F766E">sase memory init --check</text>
+      <text x="918" y="838" class="sans" font-size="11.8" fill="#334155">CI &amp; local drift gate — reachability, rosters &amp; Git tracking</text>
+    </g>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- INTER-COLUMN CONNECTORS (ZERO CROSSINGS)                              -->
+  <!-- ===================================================================== -->
+  <g id="connectors">
+    <!-- GUTTER 1: Sources (x: 464/450) -> Delivery (x: 562), gutter center x=521 -->
+    <!-- 1. Core Notes -> 1. Core Memory (straight horizontal) -->
+    <path d="M464 214 L558 214" fill="none" stroke="#2563EB" stroke-width="2.5" marker-end="url(#arrow-cobalt)"/>
+    <rect x="486" y="190" width="66" height="19" rx="9.5" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/>
+    <text x="519" y="203" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#1D4ED8">full body</text>
+
+    <!-- 2. Memory Webs Descriptor -> 3. Memory Webs (gentle upward curve) -->
+    <path d="M450 396 C496 396 512 376 558 376" fill="none" stroke="#0D9488" stroke-width="2.5" marker-end="url(#arrow-teal)"/>
+    <rect x="484" y="352" width="70" height="19" rx="9.5" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1"/>
+    <text x="519" y="365" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#0F766E">descriptor</text>
+
+    <!-- 3. Memory Webs Strands -> Audited Reads (gentle downward curve) -->
+    <path d="M450 522 C498 522 512 584 558 584" fill="none" stroke="#0D9488" stroke-width="2.5" marker-end="url(#arrow-teal)"/>
+    <rect x="490" y="534" width="58" height="19" rx="9.5" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1"/>
+    <text x="519" y="547" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#0F766E">strands</text>
+
+    <!-- 4. Reference Notes -> Audited Reads (straight horizontal) -->
+    <path d="M464 666 L558 666" fill="none" stroke="#D97706" stroke-width="2.5" marker-end="url(#arrow-amber)"/>
+    <rect x="486" y="642" width="66" height="19" rx="9.5" fill="#FFFBEB" stroke="#FDE68A" stroke-width="1"/>
+    <text x="519" y="655" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#B45309">full body</text>
+
+    <!-- GUTTER 2: Delivery (x: 1110) -> Agent Turn Context (x: 1198), width 88, center x=1154 -->
+    <!-- 5. Generated Instructions -> Present at Turn Start (straight horizontal) -->
+    <path d="M1110 268 L1194 268" fill="none" stroke="#4F46E5" stroke-width="2.6" marker-end="url(#arrow-indigo)"/>
+    <rect x="1121" y="243" width="64" height="19" rx="9.5" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="1"/>
+    <text x="1153" y="256" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#4338CA">at launch</text>
+
+    <!-- 6. Audited Reads -> Fetched During Turn (smooth glide upward with clean daylight around pill) -->
+    <path d="M1110 554 C1150 554 1154 484 1194 484" fill="none" stroke="#D97706" stroke-width="2.6" marker-end="url(#arrow-amber)"/>
+    <rect x="1117" y="509" width="72" height="19" rx="9.5" fill="#FFFBEB" stroke="#FDE68A" stroke-width="1"/>
+    <text x="1153" y="522" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#B45309">on demand</text>
+
+    <!-- RAIL CONNECTORS -->
+    <!-- Sources bottom -> sase memory init -->
+    <path d="M294 736 L294 776" fill="none" stroke="#0D9488" stroke-width="2.4" marker-end="url(#arrow-teal)"/>
+
+    <!-- Freshness Rail -> sase/memory/README.md -->
+    <path d="M1296 816 L1369 816 Q1381 816 1381 804 L1381 740" fill="none" stroke="#15803D" stroke-width="2.4" marker-end="url(#arrow-green)"/>
+    <rect x="1400" y="792" width="114" height="23" rx="11.5" fill="#F0FDF4" stroke="#86EFAC" stroke-width="1.1"/>
+    <text x="1457" y="807.5" text-anchor="middle" class="sans" font-size="11.2" font-weight="700" fill="#166534">verified &amp; synced</text>
+  </g>
+</svg>
