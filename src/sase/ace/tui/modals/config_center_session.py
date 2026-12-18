@@ -133,8 +133,8 @@ class StatisticsSessionState:
     previous_view: str | None = None
     recent_views: tuple[str, ...] = ()
 
-    def normalized(self) -> StatisticsSessionState:
-        """Return a copy with registry-backed view ids, invalid rows dropped."""
+    def normalize(self) -> StatisticsSessionState:
+        """Normalize stored view ids in place, dropping invalid or redundant entries."""
         from sase.stats.registry import VIEW_ORDER, validated_statistics_view
 
         active = validated_statistics_view(self.active_view)
@@ -150,16 +150,22 @@ class StatisticsSessionState:
         seen: list[str] = []
         for raw in self.recent_views:
             normalized = validated_statistics_view(raw)
-            if normalized is None or normalized == active:
+            if normalized is None or normalized in seen:
                 continue
-            if normalized not in seen:
-                seen.append(normalized)
+            seen.append(normalized)
         bound = max(1, len(VIEW_ORDER))
+        self.active_view = active
+        self.previous_view = previous
+        self.recent_views = tuple(seen[:bound])
+        return self
+
+    def normalized(self) -> StatisticsSessionState:
+        """Return a normalized copy with registry-backed view ids."""
         return StatisticsSessionState(
-            active_view=active,
-            previous_view=previous,
-            recent_views=tuple(seen[:bound]),
-        )
+            active_view=self.active_view,
+            previous_view=self.previous_view,
+            recent_views=self.recent_views,
+        ).normalize()
 
     def record_transition(self, old_view: str, new_view: str) -> None:
         """Record one real view change, keeping recency duplicate-free."""
@@ -171,10 +177,10 @@ class StatisticsSessionState:
             return
         self.previous_view = old
         self.active_view = new
-        recency = [old]
+        recency = [new, old]
         for raw in self.recent_views:
             normalized = validated_statistics_view(raw)
-            if normalized is None or normalized == new or normalized == old:
+            if normalized is None or normalized in recency:
                 continue
             recency.append(normalized)
         bound = max(1, len(VIEW_ORDER))

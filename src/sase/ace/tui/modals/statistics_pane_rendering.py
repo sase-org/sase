@@ -66,7 +66,7 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
     _compact_scope: bool
     _runners_stacked: bool
     _perf_stacked: bool
-    _picker_open: bool
+    _active_picker: Any | None
 
     def _paint_loading(self) -> None:
         show_tiles = self._view in {"overview", "perf", "footprint"}
@@ -369,20 +369,15 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
             height=max(8, int(self.size.height or 24) - 11),
         )
 
-    def _heading_text(self) -> Text:
-        heading = Text()
-        heading.append("Statistics", style=f"bold {_ACCENT}")
-        heading.append(" · ")
-        heading.append(VIEW_LABELS[self._view], style="bold")
-        return heading
-
     def _brand_text(self) -> Text:
         brand = Text(no_wrap=True, overflow="ellipsis")
         brand.append("Statistics", style=f"bold {_ACCENT}")
+        brand.append("  ")
+        brand.append("▸", style="dim")
         return brand
 
     def _view_trigger_text(self) -> Text:
-        from sase.ace.tui.keymaps import key_display_name
+        from sase.ace.tui.keymaps import key_display_name, split_key_alternatives
         from sase.ace.tui.keymaps.key_validation import is_unbound_key
 
         trigger = Text(no_wrap=True, overflow="ellipsis")
@@ -390,13 +385,12 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
             raw = str(getattr(self._keymaps, "select_view", ""))
             primary = ""
             if not is_unbound_key(raw):
-                from sase.ace.tui.keymaps.key_validation import split_key_alternatives
-
                 parts = split_key_alternatives(raw)
                 if parts:
                     primary = key_display_name(parts[0])
             if primary:
-                trigger.append(f"[ {primary} ] ", style=f"bold reverse {_ACCENT}")
+                trigger.append(f" {primary} ", style=f"bold reverse {_ACCENT}")
+                trigger.append(" ")
         except Exception:
             pass
         try:
@@ -420,22 +414,27 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
 
     def _view_tooltip_text(self) -> str:
         try:
-            from sase.ace.tui.keymaps import key_display_name
-
-            openers = key_display_name(getattr(self._keymaps, "select_view", ""))
-            jump = key_display_name(getattr(self._keymaps, "jump_to_entry", ""))
-            prev = key_display_name(getattr(self._keymaps, "prev_view", ""))
-            nxt = key_display_name(getattr(self._keymaps, "next_view", ""))
-            parts = []
+            openers = self._effective_key("select_view")
+            jump = self._effective_key("jump_to_entry")
+            cycle = self._join_bound_keys("prev_view", "next_view")
+            parts: list[str] = []
             if openers:
                 parts.append(f"Open: {openers}")
             if jump:
                 parts.append(f"Jump: {jump}")
-            if prev or nxt:
-                parts.append(f"Cycle: {prev} / {nxt}")
+            if cycle:
+                parts.append(f"Cycle: {cycle}")
             return " · ".join(parts) if parts else "Open the Statistics view picker"
         except Exception:
             return "Open the Statistics view picker"
+
+    def _prev_view_tooltip_text(self) -> str:
+        key = self._effective_key("prev_view")
+        return f"Previous view ({key})" if key else "Previous view"
+
+    def _next_view_tooltip_text(self) -> str:
+        key = self._effective_key("next_view")
+        return f"Next view ({key})" if key else "Next view"
 
     def _pane_width_cells(self) -> int:
         try:
@@ -443,28 +442,68 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
         except Exception:
             return 0
 
-    def _status_text(self) -> Text:
+    def _heading_available_status_width(self, width: int) -> int:
+        """Return cells remaining for ``#statistics-status`` on the heading line."""
+        if width <= 0:
+            return 0
+        show_brand = width >= self._BRAND_HIDE_BELOW_WIDTH
+        show_arrows = width >= self._PAGER_HIDE_BELOW_WIDTH
+        left = self._view_trigger_text().cell_len
+        if show_brand:
+            left += self._brand_text().cell_len + 1
+        # Pager container has margin-left: 1, count has its text width, and each
+        # arrow is 1 cell plus padding: 0 1 (= 3 cells each) when visible.
+        left += 1 + self._view_position_text().cell_len
+        if show_arrows:
+            left += 6
+        # Account for #statistics-status margin-left: 1.
+        left += 1
+        return max(0, width - left)
+
+    def _status_text(self, *, width: int | None = None) -> Text:
         status = Text(no_wrap=True, overflow="ellipsis")
+        pane_width = self._pane_width_cells() if width is None else width
+        available = self._heading_available_status_width(pane_width)
         if self._loading:
             status.append("refreshing…", style="dim italic")
             return status
         if self._stale_at is not None:
             stale = format_local(self._stale_at, "%H:%M:%S")
-            status.append(f"stale · {stale}", style=f"italic {_GOLD}")
             if self._last_error:
-                status.append(" · ", style="dim")
-                status.append("load failed", style="red")
+                full_len = len(f"stale · {stale} · load failed")
+                compact_len = len("stale · load failed")
+                if not pane_width or available >= full_len:
+                    status.append(f"stale · {stale}", style=f"italic {_GOLD}")
+                    status.append(" · ", style="dim")
+                    status.append("load failed", style="red")
+                elif available >= compact_len:
+                    status.append("stale", style=f"italic {_GOLD}")
+                    status.append(" · ", style="dim")
+                    status.append("load failed", style="red")
+                else:
+                    status.append("load failed", style="red")
+                return status
+            full_stale = f"stale · {stale}"
+            if not pane_width or available >= len(full_stale):
+                status.append(full_stale, style=f"italic {_GOLD}")
+            else:
+                status.append("stale", style=f"italic {_GOLD}")
             return status
         if self._last_error:
             status.append("load failed", style="red")
             return status
         if self._last_result is not None:
-            width = self._pane_width_cells()
-            updated = format_local(self._last_result.generated_at, "%H:%M:%S")
-            if width and width < 90:
-                status.append("updated", style="dim")
-            else:
-                status.append(f"updated {updated}", style="dim")
+            generated_at = getattr(self._last_result, "generated_at", None)
+            if isinstance(generated_at, (int, float)):
+                updated = format_local(generated_at, "%H:%M:%S")
+                full_updated = f"updated {updated}"
+                short_hm = format_local(generated_at, "%H:%M")
+                if not pane_width or available >= len(full_updated):
+                    status.append(full_updated, style="dim")
+                elif available >= len(updated):
+                    status.append(updated, style="dim")
+                elif available >= len(short_hm):
+                    status.append(short_hm, style="dim")
         return status
 
     @staticmethod
@@ -475,12 +514,7 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
         return scope
 
     def _range_scope_text(self) -> Text:
-        key = "/".join(
-            (
-                self._effective_key("cycle_range"),
-                self._effective_key("cycle_range_reverse"),
-            )
-        )
+        key = self._join_bound_keys("cycle_range", "cycle_range_reverse", sep="/")
         scope = self._scope_text(key, "Range", accent=_CYAN)
         if self._preset_key is None:
             scope.append("Custom", style=f"bold {_CYAN}")
@@ -568,33 +602,100 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
             scope.append(f"#{self._macro_focus}", style=f"bold {_ACCENT}")
         return scope
 
+    @staticmethod
+    def _append_hint(
+        hints: Text,
+        key: str,
+        description: str,
+        *,
+        key_style: str = "",
+        desc_style: str = "",
+    ) -> None:
+        if not key:
+            return
+        if hints.plain:
+            hints.append("   ")
+        hints.append(key, style=key_style)
+        hints.append(f" {description}", style=desc_style)
+
+    def _join_bound_keys(self, *actions: str, sep: str = " / ") -> str:
+        keys = [key for action in actions if (key := self._effective_key(action))]
+        return sep.join(keys)
+
     def _hints_text(self) -> Text:
         hints = Text(justify="center")
         view_keys = self._effective_key("select_view")
-        cycle_keys = (
-            f"{self._effective_key('prev_view')} / {self._effective_key('next_view')}"
-        )
+        cycle_keys = self._join_bound_keys("prev_view", "next_view")
+        accent_bold = f"bold {_ACCENT}"
         if self._view == "footprint":
-            hints.append(
-                f"{view_keys} view   {cycle_keys} cycle   "
-                f"{self._effective_key('cycle_range')} range   "
-                f"{self._effective_key('cycle_group')} lens   "
-                f"{self._effective_key('cycle_actor')} actor   "
-                f"{self._effective_key('prev_row')}/{self._effective_key('next_row')} rows",
-                style=f"bold {_ACCENT}",
+            self._append_hint(
+                hints,
+                view_keys,
+                "view",
+                key_style=accent_bold,
+                desc_style=accent_bold,
+            )
+            self._append_hint(
+                hints,
+                cycle_keys,
+                "cycle",
+                key_style=accent_bold,
+                desc_style=accent_bold,
+            )
+            self._append_hint(
+                hints,
+                self._effective_key("cycle_range"),
+                "range",
+                key_style=accent_bold,
+                desc_style=accent_bold,
+            )
+            self._append_hint(
+                hints,
+                self._effective_key("cycle_group"),
+                "lens",
+                key_style=accent_bold,
+                desc_style=accent_bold,
+            )
+            self._append_hint(
+                hints,
+                self._effective_key("cycle_actor"),
+                "actor",
+                key_style=accent_bold,
+                desc_style=accent_bold,
+            )
+            self._append_hint(
+                hints,
+                self._join_bound_keys("prev_row", "next_row", sep="/"),
+                "rows",
+                key_style=accent_bold,
+                desc_style=accent_bold,
             )
             if self._footprint_area is None and self._footprint_lens == "map":
-                hints.append(f"   {self._effective_key('open_row')} area")
+                self._append_hint(hints, self._effective_key("open_row"), "area")
             elif self._footprint_area is not None:
-                hints.append(f"   {self._effective_key('drill_up')} map")
-            hints.append(f"   {self._effective_key('find_feature')} find")
-            hints.append(f"   {self._effective_key('copy_feature_id')} copy id")
-            hints.append(f"   {self._effective_key('refresh')} refresh")
-            hints.append(f"   {self._effective_key('help')} help")
+                self._append_hint(hints, self._effective_key("drill_up"), "map")
+            self._append_hint(hints, self._effective_key("find_feature"), "find")
+            self._append_hint(
+                hints,
+                self._effective_key("copy_feature_id"),
+                "copy id",
+            )
+            self._append_hint(hints, self._effective_key("refresh"), "refresh")
+            self._append_hint(hints, self._effective_key("help"), "help")
             return hints
-        hints.append(
-            f"{view_keys} view   {cycle_keys} cycle",
-            style=f"bold {_ACCENT}",
+        self._append_hint(
+            hints,
+            view_keys,
+            "view",
+            key_style=accent_bold,
+            desc_style=accent_bold,
+        )
+        self._append_hint(
+            hints,
+            cycle_keys,
+            "cycle",
+            key_style=accent_bold,
+            desc_style=accent_bold,
         )
         for action, description, color in (
             ("custom_range", "custom range", _CYAN),
@@ -602,25 +703,27 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
             ("refresh", "refresh", _ACCENT),
             ("help", "help", _ACCENT),
         ):
-            hints.append("   ")
-            key = self._effective_key(action)
-            if action == "scroll_down":
-                key = self._effective_scroll_keys()
-            hints.append(key, style=f"bold {color}")
-            hints.append(f" {description}")
-        if self._view == "macros":
-            hints.append("   ")
-            hints.append(
-                self._effective_key("focus_macro"),
-                style=f"bold {_ACCENT}",
+            key = (
+                self._effective_scroll_keys()
+                if action == "scroll_down"
+                else self._effective_key(action)
             )
-            hints.append(" focus")
+            self._append_hint(hints, key, description, key_style=f"bold {color}")
+        if self._view == "macros":
+            self._append_hint(
+                hints,
+                self._effective_key("focus_macro"),
+                "focus",
+                key_style=accent_bold,
+            )
         return hints
 
     def _effective_scroll_keys(self) -> str:
         """Combine the effective half-page keys without wasting footer width."""
         down = self._effective_key("scroll_down")
         up = self._effective_key("scroll_up")
+        if not down or not up:
+            return down or up
         prefix = "Ctrl+"
         if down.startswith(prefix) and up.startswith(prefix):
             return f"{down}/{up.removeprefix(prefix)}"
@@ -628,38 +731,54 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
 
     def _effective_project_keys(self) -> str:
         """Combine the configured forward and reverse project-filter keys."""
-        return "/".join(
-            (
-                self._effective_key("cycle_project_filter"),
-                self._effective_key("cycle_project_filter_reverse"),
-            )
+        return self._join_bound_keys(
+            "cycle_project_filter",
+            "cycle_project_filter_reverse",
+            sep="/",
         )
 
     def _effective_macro_keys(self) -> str:
         """Combine the configured focus and clear-focus keys."""
-        return "/".join(
-            (
-                self._effective_key("focus_macro"),
-                self._effective_key("clear_macro_focus"),
-            )
-        )
+        return self._join_bound_keys("focus_macro", "clear_macro_focus", sep="/")
 
     def _effective_key(self, action: str) -> str:
         """Return the configured display key for one Statistics action."""
         return key_display_name(getattr(self._keymaps, action))
 
+    def _apply_heading_width(self, width: int | None = None) -> None:
+        """Apply responsive heading visibility and status shortening without reloads."""
+        effective_width = self._pane_width_cells() if width is None else width
+        show_arrows = (
+            not effective_width or effective_width >= self._PAGER_HIDE_BELOW_WIDTH
+        )
+        show_brand = (
+            not effective_width or effective_width >= self._BRAND_HIDE_BELOW_WIDTH
+        )
+        for arrow in ("#statistics-view-prev", "#statistics-view-next"):
+            try:
+                self.query_one(arrow, Static).display = show_arrows
+            except Exception:
+                pass
+        try:
+            self.query_one("#statistics-brand", Static).display = show_brand
+        except Exception:
+            pass
+        self._update_static(
+            "#statistics-status",
+            self._status_text(width=effective_width),
+        )
+
     def _update_heading(self) -> None:
         self._update_static("#statistics-brand", self._brand_text())
         self._update_static("#statistics-view-trigger", self._view_trigger_text())
         self._update_static("#statistics-view-count", self._view_position_text())
-        self._update_static("#statistics-status", self._status_text())
         try:
-            tooltip = self._view_tooltip_text()
-            for selector in (
-                "#statistics-view-trigger",
-                "#statistics-view-count",
-                "#statistics-view-prev",
-                "#statistics-view-next",
+            picker_tooltip = self._view_tooltip_text()
+            for selector, tooltip in (
+                ("#statistics-view-trigger", picker_tooltip),
+                ("#statistics-view-count", picker_tooltip),
+                ("#statistics-view-prev", self._prev_view_tooltip_text()),
+                ("#statistics-view-next", self._next_view_tooltip_text()),
             ):
                 try:
                     self.query_one(selector, Static).tooltip = tooltip
@@ -667,27 +786,7 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
                     pass
         except Exception:
             pass
-        try:
-            width = self._pane_width_cells()
-            show_pager = not width or width >= self._PAGER_HIDE_BELOW_WIDTH
-            show_brand = not width or width >= self._BRAND_HIDE_BELOW_WIDTH
-            try:
-                from textual.containers import Horizontal as _H
-
-                pager = self.query_one("#statistics-view-pager", _H)
-                pager.display = show_pager
-            except Exception:
-                for arrow in ("#statistics-view-prev", "#statistics-view-next"):
-                    try:
-                        self.query_one(arrow, Static).display = show_pager
-                    except Exception:
-                        pass
-            try:
-                self.query_one("#statistics-brand", Static).display = show_brand
-            except Exception:
-                pass
-        except Exception:
-            pass
+        self._apply_heading_width()
         self._update_scope()
 
     def _update_scope(self) -> None:

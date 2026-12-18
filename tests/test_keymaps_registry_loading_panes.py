@@ -59,6 +59,26 @@ def test_duplicate_statistics_help_override_reverts_to_default(
     assert "Duplicate statistics key" in caplog.text
 
 
+def test_multiple_unbound_statistics_actions_do_not_conflict(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING):
+        reg = load_keymap_registry(
+            {
+                "keymaps": {
+                    "statistics": {
+                        "select_view": "unbound",
+                        "jump_to_entry": "unbound",
+                    }
+                }
+            }
+        )
+
+    assert reg.statistics.select_view == "unbound"
+    assert reg.statistics.jump_to_entry == "unbound"
+    assert "Duplicate statistics key" not in caplog.text
+
+
 def test_gate_modal_keys_can_be_overridden_independently() -> None:
     reg = load_keymap_registry(
         {

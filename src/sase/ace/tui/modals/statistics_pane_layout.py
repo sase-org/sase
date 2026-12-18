@@ -194,7 +194,10 @@ class StatisticsPaneLayoutMixin(StatisticsPanePresentationBase):
             self.query_one("#statistics-custom-range", Input).display = False
         except Exception:
             pass
-        self.focus()
+        try:
+            self.screen.set_focus(self)  # type: ignore[attr-defined]
+        except Exception:
+            self.focus()
 
 
 __all__ = ["OVERVIEW_TILE_TARGETS", "StatisticsPaneLayoutMixin"]

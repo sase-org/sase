@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
-from textual.widgets import Input, Static
+from textual.widgets import Input, OptionList, Static
 
 from sase.ace.testing import AcePage
 from sase.ace.tui.keymaps import load_keymap_registry
 from sase.ace.tui.modals.config_center_modal import ConfigCenterModal
 from sase.ace.tui.modals.config_center_session import StatisticsSessionState
+from sase.ace.tui.modals.statistics_pane import StatisticsPane
 from sase.ace.tui.modals.statistics_pane_data import (
     StatisticsView,
     VIEW_LABELS,
@@ -20,6 +23,7 @@ from tests.ace.tui._statistics_pane_helpers import (
     patch_center as _patch_center,
     wait_statistics_settled as _wait_statistics_settled,
 )
+from tests.ace.tui._terminal_input_helpers import press_terminal_sequence
 
 
 async def _open_picker(page: AcePage, opener: str = "0"):
@@ -312,6 +316,13 @@ async def test_browsing_picker_leaves_telemetry_and_load_count_unchanged(
     _patch_center(monkeypatch, calls)
 
     async with AcePage() as page:
+        recorded_views: list[str] = []
+        monkeypatch.setattr(
+            page.app,
+            "_footprint_record_stats_view",
+            lambda view: recorded_views.append(str(view)),
+            raising=False,
+        )
         _, pane = await _open_statistics(page)
         await _wait_statistics_settled(page, pane)
         before_calls = len(calls)
@@ -332,28 +343,304 @@ async def test_browsing_picker_leaves_telemetry_and_load_count_unchanged(
         assert pane._view == before_view
         assert pane._session_state.previous_view == before_previous
         assert len(calls) == before_calls
+        assert recorded_views == []
         # Scheduled background work is still armed.
         assert pane._refresh_timer is not None
 
+        # Committing a real switch records exactly one view transition.
+        await page.press("v")
+        await page.expect_modal("StatisticsViewPickerModal")
+        await page.press("4")
+        await page.wait_for(lambda _state: pane._view == "providers")
+        assert recorded_views == ["providers"]
+
+
+async def test_reopen_through_app_action_preserves_navigation_and_resets_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[StatisticsView, StatsRange, str | None, str | None]] = []
+    _patch_center(monkeypatch, calls)
+
+    async with AcePage() as page:
+        page.app.action_open_statistics_panel()
+        await page.expect_modal("ConfigCenterModal")
+        modal = page.app.screen
+        assert isinstance(modal, ConfigCenterModal)
+        await page.wait_for(lambda _state: bool(modal.query("#statistics")))
+        pane = modal.query_one("#statistics", StatisticsPane)
+        await _wait_statistics_settled(page, pane)
+
+        # Navigate and mutate non-navigation scope state.
+        await page.press("v")
+        await page.expect_modal("StatisticsViewPickerModal")
+        await page.press("4")
+        await page.wait_for(lambda _state: pane._view == "providers")
+
+        await page.press("t")
+        await page.press("p")
+        await _wait_statistics_settled(page, pane)
+
+        await page.press("0")
+        await page.expect_modal("StatisticsViewPickerModal")
+        await page.press("3")
+        await page.wait_for(lambda _state: pane._view == "projects")
+        await _wait_statistics_settled(page, pane)
+
+        await page.press("g")
+        await page.pause()
+        assert pane._preset_key == "30d"
+        assert pane._projects_group_by == "patch"
+        assert pane._project_filter is not None
+
+        # Browse picker and cancel to ensure query resets on reopen.
+        await page.press("v")
+        await page.expect_modal("StatisticsViewPickerModal")
+        await page.press("l", "a", "t")
+        await page.press("escape")
+        await page.expect_modal("ConfigCenterModal")
+
+        # Close Admin Center and reopen through the app action.
+        await page.press("escape")
+        await page.wait_for(
+            lambda _state: not isinstance(page.app.screen, ConfigCenterModal)
+        )
+
+        page.app.action_open_statistics_panel()
+        await page.expect_modal("ConfigCenterModal")
+        reopened_modal = page.app.screen
+        assert isinstance(reopened_modal, ConfigCenterModal)
+        await page.wait_for(lambda _state: bool(reopened_modal.query("#statistics")))
+        reopened_pane = reopened_modal.query_one("#statistics", StatisticsPane)
+        await _wait_statistics_settled(page, reopened_pane)
+
+        assert reopened_pane._view == "projects"
+        assert reopened_pane._session_state.previous_view == "providers"
+        assert reopened_pane._session_state.recent_views == (
+            "projects",
+            "providers",
+            "overview",
+        )
+        assert reopened_pane._preset_key == "7d"
+        assert reopened_pane._projects_group_by == "project"
+        assert reopened_pane._project_filter is None
+
+        # Opening picker starts with empty query and Last highlighted.
+        await page.press("v")
+        await page.expect_modal("StatisticsViewPickerModal")
+        picker_input = page.app.screen.query_one(
+            "#statistics-view-picker-filter", Input
+        )
+        picker_list = page.app.screen.query_one(
+            "#statistics-view-picker-list", OptionList
+        )
+        assert picker_input.value == ""
+        assert picker_list.highlighted == 0
+        assert picker_list.get_option_at_index(0).id == "last:providers"
+
+        await page.press("enter")
+        await page.wait_for(lambda _state: reopened_pane._view == "providers")
+
+
+async def test_unbound_openers_letter_repeat_and_other_pane_isolation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[StatisticsView, StatsRange, str | None, str | None]] = []
+    _patch_center(monkeypatch, calls)
+
+    both_unbound = load_keymap_registry(
+        {
+            "keymaps": {
+                "statistics": {
+                    "select_view": "unbound",
+                    "jump_to_entry": "unbound",
+                }
+            }
+        }
+    )
+    assert both_unbound.statistics.select_view == "unbound"
+    assert both_unbound.statistics.jump_to_entry == "unbound"
+
+    async with AcePage() as page:
+        page.app._keymap_registry = both_unbound
+        _, pane = await _open_statistics(page)
+
+        trigger = pane.query_one("#statistics-view-trigger", Static)
+        hints = pane.query_one("#statistics-hints", Static).render().plain
+        assert trigger.render().plain == "◆ Overview ▾"
+        assert hints.startswith("[ / ] cycle")
+        assert "  view" not in hints
+        assert trigger.tooltip == "Cycle: [ / ]"
+
+        await page.press("v", "0", "apostrophe")
+        await page.pause()
+        assert isinstance(page.app.screen, ConfigCenterModal)
+        assert pane._view == "overview"
+
+        # Button stays clickable with no key bound.
+        await page.click("#statistics-view-trigger")
+        await page.expect_modal("StatisticsViewPickerModal")
+        await page.press("escape")
+        await page.expect_modal("ConfigCenterModal")
+
+    # Remapped letter jump_to_entry opens the picker but stays literal inside it.
+    calls.clear()
+    _patch_center(monkeypatch, calls)
+    letter_jump = load_keymap_registry(
+        {"keymaps": {"statistics": {"jump_to_entry": "z"}}}
+    )
+    async with AcePage() as page:
+        page.app._keymap_registry = letter_jump
+        modal, pane = await _open_statistics(page)
+        pane._set_view("providers")
+        await page.pause()
+
+        await page.press("z")
+        await page.expect_modal("StatisticsViewPickerModal")
+        await page.press("z")
+        await page.pause()
+        assert page.app.screen.__class__.__name__ == "StatisticsViewPickerModal"
+        picker_input = page.app.screen.query_one(
+            "#statistics-view-picker-filter", Input
+        )
+        assert picker_input.value == "z"
+        await page.press("escape")
+        await page.expect_modal("ConfigCenterModal")
+
+        # Keys on other Admin Center tabs do not open Statistics picker or range input.
+        await page.press("5")
+        await page.wait_for(lambda _state: modal._active_tab == "projects")
+        await page.press("v")
+        await page.pause()
+        assert isinstance(page.app.screen, ConfigCenterModal)
+        assert pane._view == "providers"
+
+
+async def test_responsive_header_hides_arrows_then_brand_and_protects_view_and_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[StatisticsView, StatsRange, str | None, str | None]] = []
+    _patch_center(monkeypatch, calls)
+
+    async with AcePage() as page:
+        _, pane = await _open_statistics(page)
+        pane._set_view("plans_questions")
+        await _wait_statistics_settled(page, pane)
+
+        brand = pane.query_one("#statistics-brand", Static)
+        trigger = pane.query_one("#statistics-view-trigger", Static)
+        prev_arrow = pane.query_one("#statistics-view-prev", Static)
+        count = pane.query_one("#statistics-view-count", Static)
+        next_arrow = pane.query_one("#statistics-view-next", Static)
+        status = pane.query_one("#statistics-status", Static)
+
+        assert "Statistics" in brand.render().plain
+        assert "▸" in brand.render().plain
+        assert trigger.render().plain == " v  ? Plans & Questions ▾"
+        assert prev_arrow.tooltip == "Previous view ([)"
+        assert next_arrow.tooltip == "Next view (])"
+        assert trigger.tooltip == "Open: v / 0 · Jump: ' · Cycle: [ / ]"
+        assert count.tooltip == trigger.tooltip
+
+        pane.on_resize(SimpleNamespace(size=SimpleNamespace(width=110)))  # type: ignore[arg-type]
+        assert brand.display is True
+        assert prev_arrow.display is True
+        assert next_arrow.display is True
+        assert count.display is True
+        assert status.render().plain.startswith("updated ")
+
+        # Below 80 cells hides only the arrows; count and brand stay visible.
+        pane.on_resize(SimpleNamespace(size=SimpleNamespace(width=75)))  # type: ignore[arg-type]
+        assert brand.display is True
+        assert prev_arrow.display is False
+        assert next_arrow.display is False
+        assert count.display is True
+
+        # Below 68 cells also hides the brand; count remains visible.
+        pane.on_resize(SimpleNamespace(size=SimpleNamespace(width=60)))  # type: ignore[arg-type]
+        assert brand.display is False
+        assert prev_arrow.display is False
+        assert next_arrow.display is False
+        assert count.display is True
+
+        # Tight widths shorten healthy timestamps first so the view name stays intact.
+        pane.on_resize(SimpleNamespace(size=SimpleNamespace(width=38)))  # type: ignore[arg-type]
+        tight_status = status.render().plain
+        assert not tight_status.startswith("updated ")
+        assert "Plans & Questions" in trigger.render().plain
+
+        # Failure state stays protected even when tight.
+        pane._stale_at = 1_700_000_000.0
+        pane._last_error = "boom"
+        pane.on_resize(SimpleNamespace(size=SimpleNamespace(width=38)))  # type: ignore[arg-type]
+        assert "load failed" in status.render().plain
+
+
+async def test_burst_sequences_mount_picker_and_guard_custom_range(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[StatisticsView, StatsRange, str | None, str | None]] = []
+    _patch_center(monkeypatch, calls)
+
+    async with AcePage() as page:
+        modal, pane = await _open_statistics(page)
+
+        # 04 must hit the picker and stay on Statistics rather than opening Procs (4).
+        await press_terminal_sequence(page._pilot, "04")
+        await page.wait_for(lambda _state: pane._view == "providers")
+        assert modal._active_tab == "statistics"
+
+        # 0402 from Overview settles Providers as previous and ends on Runners.
+        pane._set_view("overview")
+        await page.pause()
+        await press_terminal_sequence(page._pilot, "0402")
+        await page.wait_for(lambda _state: pane._view == "runners")
+        assert modal._active_tab == "statistics"
+        assert pane._session_state.previous_view == "providers"
+        assert pane._session_state.recent_views[:2] == ("runners", "providers")
+
+        # c0' and c0v' keep openers literal inside the inline custom-range editor.
+        await press_terminal_sequence(page._pilot, "c0'")
+        custom_input = pane.query_one("#statistics-custom-range", Input)
+        assert custom_input.has_focus
+        assert custom_input.value == "0'"
+        assert pane._picker_open is False
+
+        await page.press("escape")
+        await page.wait_for(lambda _state: pane.has_focus)
+        await press_terminal_sequence(page._pilot, "c0v'")
+        assert custom_input.has_focus
+        assert custom_input.value == "0v'"
+        assert pane._picker_open is False
+
 
 def test_session_state_normalizes_and_bounds_recency() -> None:
+    legacy_macros = "x" + "prompts"
     state = StatisticsSessionState(
         active_view="missing",
         previous_view="overview",
-        recent_views=("providers", "missing", "providers", "overview"),
+        recent_views=("providers", "missing", "providers", legacy_macros, "overview"),
     )
     normalized = state.normalized()
     assert normalized.active_view == "overview"
-    assert (
-        normalized.previous_view is None
-        or normalized.previous_view != normalized.active_view
-    )
+    assert normalized.previous_view is None
+    assert normalized.recent_views == ("providers", "macros", "overview")
+    # In-place normalization updates the instance directly.
+    state.normalize()
+    assert state.active_view == "overview"
+    assert state.previous_view is None
+    assert state.recent_views == ("providers", "macros", "overview")
 
     state = StatisticsSessionState()
     for target in ("runners", "projects", "providers", "activity"):
         state.record_transition(state.active_view, target)
     assert state.active_view == "activity"
     assert state.previous_view == "providers"
-    assert state.recent_views[0] == "providers"
+    assert state.recent_views == (
+        "activity",
+        "providers",
+        "projects",
+        "runners",
+        "overview",
+    )
     assert len(state.recent_views) <= 9
     assert len(set(state.recent_views)) == len(state.recent_views)

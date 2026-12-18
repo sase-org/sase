@@ -16,6 +16,7 @@ from sase.ace.tui.keymaps import (
     key_display_name,
     statistics_help_bindings,
 )
+from sase.ace.tui.keymaps.key_validation import is_unbound_key
 from sase.ace.tui.keymaps.metadata import _STATISTICS_BINDING_META
 from sase.core.time import format_local
 from sase.stats.ranges import StatsRange
@@ -32,6 +33,10 @@ from sase.stats.registry import (
     StatisticsView,
     statistics_group_label,
     statistics_view_supports_grouping,
+)
+from .statistics_view_picker_model import (
+    STATISTICS_VIEW_DIGIT_MAP,
+    resolve_picker_repeat_key,
 )
 
 _ACCENT = "#FF87D7"
@@ -83,27 +88,31 @@ class StatisticsHelpModal(ModalScreen[None]):
         self._macro_focus_label = macro_focus_label
         self._generated_at = generated_at
         self._keymaps = keymaps
-        self._bindings = BindingsMap(
-            [
+        close_bindings: list[Binding | tuple[str, str, str]] = []
+        if not is_unbound_key(self._keymaps.help):
+            close_bindings.append(
                 Binding(
                     self._keymaps.help,
                     "close",
                     "Close",
                     show=False,
                     priority=True,
-                ),
-                *self.BINDINGS,
-            ]
-        )
+                )
+            )
+        self._bindings = BindingsMap([*close_bindings, *self.BINDINGS])
 
     def compose(self) -> ComposeResult:
+        close_keys: list[str] = []
+        for candidate in (key_display_name(self._keymaps.help), "q", "Esc"):
+            if candidate and candidate not in close_keys:
+                close_keys.append(candidate)
+        close_hint = "/".join(close_keys)
         with Container(id="statistics-help-container"):
             yield Static(self._title(), id="statistics-help-title")
             with VerticalScroll(id="statistics-help-scroll"):
                 yield Static(self._content(), id="statistics-help-content")
             yield Static(
-                "j/k scroll · Ctrl+D/U page · g/G top/bottom · "
-                f"{key_display_name(self._keymaps.help)}/q/Esc close",
+                f"j/k scroll · Ctrl+D/U page · g/G top/bottom · {close_hint} close",
                 id="statistics-help-footer",
             )
 
@@ -142,16 +151,15 @@ class StatisticsHelpModal(ModalScreen[None]):
 
     def _views_text(self) -> Text:
         text = Text()
-        for number, view in enumerate(VIEW_ORDER, start=1):
-            if number > 1:
+        for index, view in enumerate(VIEW_ORDER):
+            if index:
                 text.append("\n")
             marker = "●" if view == self._current_view else "○"
             marker_style = f"bold {_ACCENT}" if view == self._current_view else "dim"
-            try:
-                glyph = STATISTICS_VIEW_BY_ID[view].glyph
-            except Exception:
-                glyph = ""
-            text.append(f"{marker} {number} {glyph} ", style=marker_style)
+            digit = STATISTICS_VIEW_DIGIT_MAP.get(view)
+            glyph = STATISTICS_VIEW_BY_ID[view].glyph
+            shortcut_prefix = f"{digit} " if digit else "  "
+            text.append(f"{marker} {shortcut_prefix}{glyph} ", style=marker_style)
             text.append(VIEW_LABELS[view], style="bold")
             if view == self._current_view:
                 text.append(" (current)", style=marker_style)
@@ -217,17 +225,39 @@ class StatisticsHelpModal(ModalScreen[None]):
             return f"current view: {VIEW_LABELS[self._current_view]}"
         if action == "select_view":
             key = key_display_name(self._keymaps.select_view)
+            digits = tuple(
+                digit
+                for view in VIEW_ORDER
+                if (digit := STATISTICS_VIEW_DIGIT_MAP.get(view))
+            )
+            if len(digits) > 1:
+                digit_phrase = f"digits {digits[0]}-{digits[-1]} jump when empty; "
+            elif digits:
+                digit_phrase = f"digit {digits[0]} jumps when empty; "
+            else:
+                digit_phrase = ""
             return (
                 f"press {key} to open picker; type to filter by name or metric; "
-                f"digits 1-{len(VIEW_ORDER)} jump when empty; "
+                f"{digit_phrase}"
                 f"Enter selects, Esc cancels; current view: {VIEW_LABELS[self._current_view]}"
             )
         if action == "jump_to_entry":
             key = key_display_name(self._keymaps.jump_to_entry)
             opener = key_display_name(self._keymaps.select_view)
+            open_phrase = (
+                f"press {key} to open picker like {opener}"
+                if opener
+                else f"press {key} to open picker"
+            )
+            repeat_key = resolve_picker_repeat_key(self._keymaps.jump_to_entry)
+            if repeat_key is not None:
+                return (
+                    f"{open_phrase}; "
+                    f"empty {repeat_key} returns to Last when available; Esc cancels"
+                )
             return (
-                f"press {key} to open picker like {opener}; "
-                f"empty {key} returns to Last when available; Esc cancels"
+                f"{open_phrase}; "
+                "type to filter or press Enter for Last when available; Esc cancels"
             )
         if action in {"cycle_range", "cycle_range_reverse"}:
             return (

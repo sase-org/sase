@@ -86,11 +86,12 @@ class StatisticsPane(StatisticsPaneWorkersMixin):
 
             session_state = StatisticsSessionState()
         self._session_state = session_state
-        normalized = (
-            session_state.normalized()
-            if hasattr(session_state, "normalized")
-            else session_state
-        )
+        if hasattr(session_state, "normalize"):
+            normalized = session_state.normalize()
+        elif hasattr(session_state, "normalized"):
+            normalized = session_state.normalized()
+        else:
+            normalized = session_state
         initial = validated_statistics_view(
             getattr(normalized, "active_view", "overview")
         )
@@ -145,7 +146,7 @@ class StatisticsPane(StatisticsPaneWorkersMixin):
         self._compact_scope = False
         self._runners_stacked = False
         self._perf_stacked = False
-        self._picker_open = False
+        self._active_picker: Any | None = None
 
     def on_mount(self) -> None:
         self.query_one("#statistics-custom-range", Input).display = False
@@ -155,6 +156,8 @@ class StatisticsPane(StatisticsPaneWorkersMixin):
             _REFRESH_INTERVAL_SECONDS,
             self._on_refresh_tick,
         )
+        self._update_heading()
+        self._update_hints()
         if self._is_active_tab():
             self._ensure_loaded()
         self._maybe_start_current_project_seed()
@@ -195,30 +198,7 @@ class StatisticsPane(StatisticsPaneWorkersMixin):
             self._runners_stacked = runners_stacked
         if perf_changed:
             self._perf_stacked = perf_stacked
-        try:
-            width = int(event.size.width or 0)
-            show_pager = width >= getattr(self, "_PAGER_HIDE_BELOW_WIDTH", 80)
-            show_brand = width >= getattr(self, "_BRAND_HIDE_BELOW_WIDTH", 68)
-            try:
-                from textual.containers import Horizontal as _H
-                from textual.widgets import Static as _Static
-
-                try:
-                    self.query_one("#statistics-view-pager", _H).display = show_pager
-                except Exception:
-                    for arrow in ("#statistics-view-prev", "#statistics-view-next"):
-                        try:
-                            self.query_one(arrow, _Static).display = show_pager
-                        except Exception:
-                            pass
-                try:
-                    self.query_one("#statistics-brand", _Static).display = show_brand
-                except Exception:
-                    pass
-            except Exception:
-                pass
-        except Exception:
-            pass
+        self._apply_heading_width(int(event.size.width or 0))
         if self._last_result is None:
             return
         if runners_changed and self._view == "runners":

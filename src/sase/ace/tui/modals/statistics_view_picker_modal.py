@@ -128,6 +128,7 @@ class StatisticsViewPickerModal(ModalScreen[StatisticsView | None]):
         self._selected_option_id = self._results.initial_option_id
         self._options_by_id: dict[str, Option] = {}
         self._dismissed = False
+        self._dismiss_result: StatisticsView | None = None
         self._show_descriptions = True
         self._short_layout = False
 
@@ -151,9 +152,13 @@ class StatisticsViewPickerModal(ModalScreen[StatisticsView | None]):
         self._render_entries()
         self._update_counter()
         self._update_legend()
-        self.query_one(
+        filter_input = self.query_one(
             "#statistics-view-picker-filter", _StatisticsViewPickerInput
-        ).focus()
+        )
+        try:
+            self.set_focus(filter_input)
+        except Exception:
+            filter_input.focus()
 
     def on_resize(self, event: events.Resize) -> None:
         self._update_responsive_layout(event.size.width, event.size.height)
@@ -177,32 +182,46 @@ class StatisticsViewPickerModal(ModalScreen[StatisticsView | None]):
         self,
         event: _StatisticsViewPickerOptionList.OptionSelected,
     ) -> None:
+        if self._dismissed:
+            return
         if event.option_list.id == "statistics-view-picker-list":
             self._reconcile_live_query()
             self._accept_option(event.option)
 
     def on_click(self, event: events.Click) -> None:
+        if self._dismissed:
+            return
         if event.widget is self:
             self.action_cancel()
 
     def action_cancel(self) -> None:
+        if self._dismissed:
+            return
         self._dismiss_once(None)
 
     def action_accept(self) -> None:
+        if self._dismissed:
+            return
         self._reconcile_live_query()
         option = self._options_by_id.get(self._selected_option_id or "")
         if option is not None:
             self._accept_option(option)
 
     def action_move_next(self) -> None:
+        if self._dismissed:
+            return
         self._reconcile_live_query()
         self._move_selection(1)
 
     def action_move_previous(self) -> None:
+        if self._dismissed:
+            return
         self._reconcile_live_query()
         self._move_selection(-1)
 
     def action_select_digit(self, digit: str) -> None:
+        if self._dismissed:
+            return
         input_widget = self.query_one(
             "#statistics-view-picker-filter", _StatisticsViewPickerInput
         )
@@ -217,6 +236,8 @@ class StatisticsViewPickerModal(ModalScreen[StatisticsView | None]):
         input_widget: _StatisticsViewPickerInput,
         event: events.Key,
     ) -> bool:
+        if self._dismissed:
+            return True
         if event.key in _ORDERED_KEYS:
             event.prevent_default()
             event.stop()
@@ -277,9 +298,13 @@ class StatisticsViewPickerModal(ModalScreen[StatisticsView | None]):
         self._selected_option_id = self._results.initial_option_id
         self._render_entries()
         self._update_counter()
-        self.query_one(
+        filter_input = self.query_one(
             "#statistics-view-picker-filter", _StatisticsViewPickerInput
-        ).focus()
+        )
+        try:
+            self.set_focus(filter_input)
+        except Exception:
+            filter_input.focus()
 
     def _render_entries(self) -> None:
         option_list = self.query_one(
@@ -380,9 +405,13 @@ class StatisticsViewPickerModal(ModalScreen[StatisticsView | None]):
             "#statistics-view-picker-list", _StatisticsViewPickerOptionList
         )
         option_list.set_highlighted(next_index)
-        self.query_one(
+        filter_input = self.query_one(
             "#statistics-view-picker-filter", _StatisticsViewPickerInput
-        ).focus()
+        )
+        try:
+            self.set_focus(filter_input)
+        except Exception:
+            filter_input.focus()
 
     def _accept_option(self, option: Option) -> None:
         option_id = option.id
@@ -419,6 +448,7 @@ class StatisticsViewPickerModal(ModalScreen[StatisticsView | None]):
         if self._dismissed:
             return
         self._dismissed = True
+        self._dismiss_result = result
         self.dismiss(result)
 
     def _update_responsive_layout(

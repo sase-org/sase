@@ -197,3 +197,38 @@ def test_help_explains_perf_methodology() -> None:
     ):
         assert phrase in methodology
     assert "Launch, and stall medians" not in methodology
+
+
+def test_help_handles_unbound_and_letter_remapped_picker_keys() -> None:
+    unbound_modal = StatisticsHelpModal(
+        current_view="overview",
+        selected_range=StatsRange(100, 200, "exact range", "Last 7 days"),
+        projects_group_by="project",
+        macros_group_by="usage",
+        project_label="All projects",
+        generated_at=150.0,
+        keymaps=StatisticsPaneKeymaps(select_view="unbound", help="unbound"),
+    )
+    controls = unbound_modal._controls_text().plain
+    assert "Switch View" not in controls
+    assert "Help — this contextual guide" not in controls
+    assert "like ;" not in controls
+    assert "press ' to open picker; empty ' returns to Last when available" in controls
+    assert not any(line.startswith("   ") for line in controls.splitlines())
+
+    letter_modal = StatisticsHelpModal(
+        current_view="overview",
+        selected_range=StatsRange(100, 200, "exact range", "Last 7 days"),
+        projects_group_by="project",
+        macros_group_by="usage",
+        project_label="All projects",
+        generated_at=150.0,
+        keymaps=StatisticsPaneKeymaps(jump_to_entry="z"),
+    )
+    letter_controls = letter_modal._controls_text().plain
+    assert "empty z returns to Last" not in letter_controls
+    assert (
+        "press z to open picker like v / 0; "
+        "type to filter or press Enter for Last when available; Esc cancels"
+        in letter_controls
+    )

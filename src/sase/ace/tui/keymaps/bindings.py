@@ -86,7 +86,7 @@ def build_statistics_bindings(keymaps: StatisticsPaneKeymaps) -> list[Binding]:
         key = getattr(keymaps, action)
         if is_unbound_key(key):
             continue
-        priority = action in {"select_view", "jump_to_entry"}
+        priority = action in {"select_view", "jump_to_entry", "custom_range"}
         bindings.append(
             Binding(
                 key,

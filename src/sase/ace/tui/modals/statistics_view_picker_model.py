@@ -6,6 +6,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 
+from sase.ace.tui.keymaps import key_display_name, split_key_alternatives
+from sase.ace.tui.keymaps.key_validation import is_unbound_key
 from sase.core.fuzzy_facade import FuzzyMatch, fuzzy_match
 from sase.stats.registry import (
     STATISTICS_VIEW_SPECS,
@@ -319,8 +321,24 @@ def _merge_runs(
     return tuple(merged)
 
 
+def resolve_picker_repeat_key(key_binding: str | None) -> str | None:
+    """Return the first configured punctuation repeat key, or ``None``.
+
+    Unbound keys, letters, digits, modified keys, and named non-punctuation keys
+    never act as an empty-input repeat shortcut so typing stays literal.
+    """
+    if not key_binding or is_unbound_key(key_binding):
+        return None
+    for part in split_key_alternatives(key_binding):
+        display = key_display_name(part)
+        if len(display) == 1 and not display.isalnum() and not display.isspace():
+            return display
+    return None
+
+
 __all__ = [
     "STATISTICS_VIEW_DIGIT_MAP",
     "StatisticsViewPickerEntry",
+    "resolve_picker_repeat_key",
     "search_statistics_views",
 ]

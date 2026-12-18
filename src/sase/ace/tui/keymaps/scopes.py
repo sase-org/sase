@@ -31,6 +31,7 @@ from sase.ace.tui.keymaps.app_keymaps import (
 )
 from sase.ace.tui.keymaps.key_validation import (
     canonicalize_key_binding,
+    is_unbound_key,
     is_valid_key,
     normalize_key_binding,
     split_key_alternatives,
@@ -150,6 +151,8 @@ def _load_scope_keymaps(
 
     key_to_actions: dict[str, list[str]] = {}
     for name, key_value in values.items():
+        if is_unbound_key(key_value):
+            continue
         for key_part in split_key_alternatives(key_value):
             key_to_actions.setdefault(key_part, []).append(name)
     for key_value, actions in key_to_actions.items():

@@ -9426,11 +9426,14 @@ StatisticsPane #statistics-view-pager {
 StatisticsPane #statistics-view-prev {
     width: auto;
     height: 1;
+    color: $text-muted;
     text-align: center;
     padding: 0 1;
 }
 
 StatisticsPane #statistics-view-prev:hover {
+    color: #FF87D7;
+    text-style: bold;
     background: #29293A;
 }
 
@@ -9448,11 +9451,14 @@ StatisticsPane #statistics-view-count:hover {
 StatisticsPane #statistics-view-next {
     width: auto;
     height: 1;
+    color: $text-muted;
     text-align: center;
     padding: 0 1;
 }
 
 StatisticsPane #statistics-view-next:hover {
+    color: #FF87D7;
+    text-style: bold;
     background: #29293A;
 }
 
