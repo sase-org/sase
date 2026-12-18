@@ -48,6 +48,9 @@ _OBSERVATION_RE = re.compile(
     r"(?P<kind>qualification|exercise|publication|confirmation|abandoned|veto)-"
     r"run(?P<run_id>\d+)-attempt(?P<attempt>\d+)\.json$"
 )
+_RELEASE_RUN_OBSERVATION_KINDS = frozenset(
+    {"qualification", "exercise", "publication", "confirmation"}
+)
 _KNOWN_CONCLUSIONS = {
     "success",
     "failure",
@@ -824,9 +827,7 @@ class ReleaseFactsReader:
         ):
             asset = _mapping(value, f"release {tag}.assets[{index}]")
             asset_name = _required_str(asset, "name", f"release {tag}.assets[{index}]")
-            _integer(
-                asset.get("id"), f"release {tag}.assets[{index}].id", minimum=1
-            )
+            _integer(asset.get("id"), f"release {tag}.assets[{index}].id", minimum=1)
             match = _OBSERVATION_RE.fullmatch(asset_name)
             if match:
                 kind = match.group("kind")
@@ -1636,6 +1637,9 @@ class ReleaseFactsReader:
             # A candidate's latest evidence must belong to the current attempt
             # of its release run. Older attempts are retained for the evaluator
             # to verify, but cannot stand in for a newer run attempt.
+            # Steward-authored (`abandoned`) and operator (`veto`) observations
+            # are emitted outside `release.yml`, so their run IDs do not appear
+            # in `release.yml`'s `run_attempts` map.
             grouped_attempts: dict[tuple[str, str], int] = {}
             attempt_mismatch = False
             generation = manifest.get("generation")
@@ -1649,8 +1653,14 @@ class ReleaseFactsReader:
                 kind = str(observation.get("kind", ""))
                 run_id = str(observation.get("run_id", ""))
                 attempt = observation.get("attempt")
-                if not isinstance(attempt, int) or isinstance(attempt, bool):
+                if (
+                    not isinstance(attempt, int)
+                    or isinstance(attempt, bool)
+                    or attempt < 1
+                ):
                     attempt_mismatch = True
+                    continue
+                if kind not in _RELEASE_RUN_OBSERVATION_KINDS:
                     continue
                 grouped_attempts[(kind, run_id)] = max(
                     grouped_attempts.get((kind, run_id), 0), attempt
@@ -1865,7 +1875,9 @@ class ReleaseFactsReader:
                         "confirmed": False,
                         "abandoned": (
                             self._fresh_train_abandoned(tag, tag_fact, release_raw)
-                            if fresh and release_wire is not None and release_raw is not None
+                            if fresh
+                            and release_wire is not None
+                            and release_raw is not None
                             else False
                         ),
                         "pre_train_legacy": False,

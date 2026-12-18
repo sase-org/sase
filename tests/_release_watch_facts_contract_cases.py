@@ -106,8 +106,8 @@ def _train_context(
         asset_wires.extend(
             {
                 "name": row["name"],
-                "kind": "exercise",
-                "generation": 2,
+                "kind": row.get("kind", "exercise"),
+                "generation": row.get("generation", 2),
             }
             for row in extra_assets
         )
@@ -396,6 +396,79 @@ def test_tag_sha_and_observation_generation_mismatches_fail_closed() -> None:
 
     manifest = _manifest()
     trains, _candidate = _train_context(manifest, wrong_head=True)
+    assert trains[0]["evidence_mismatch"] is True
+
+
+def test_sealed_train_abandoned_and_veto_observations_ignore_release_run_attempts() -> (
+    None
+):
+    manifest = _manifest()
+    abandoned_name = "candidate-gen1-abandoned-run999-attempt1.json"
+    abandoned_asset = {
+        "id": 9,
+        "name": abandoned_name,
+        "kind": "abandoned",
+        "generation": 1,
+        "payload": {
+            "asset": abandoned_name,
+            "kind": "abandoned",
+            "generation": 1,
+            "run_id": 999,
+            "attempt": 1,
+            "candidate_id": manifest["candidate_id"],
+            "verdict": "abandoned",
+        },
+    }
+    trains, candidate = _train_context(manifest, extra_assets=[abandoned_asset])
+    assert trains[0]["abandoned"] is True
+    assert trains[0]["manifest_mismatch"] is False
+    assert trains[0]["evidence_mismatch"] is False
+    assert candidate is None
+
+    veto_name = "candidate-gen1-veto-run888-attempt1.json"
+    veto_asset = {
+        "id": 10,
+        "name": veto_name,
+        "kind": "veto",
+        "generation": 1,
+        "payload": {
+            "asset": veto_name,
+            "kind": "veto",
+            "generation": 1,
+            "run_id": 888,
+            "attempt": 1,
+            "candidate_id": manifest["candidate_id"],
+            "verdict": "veto",
+        },
+    }
+    trains, candidate = _train_context(manifest, extra_assets=[veto_asset])
+    assert trains[0]["abandoned"] is False
+    assert trains[0]["evidence_mismatch"] is False
+    assert candidate is not None
+    veto_clause = next(
+        clause
+        for clause in candidate["clauses"]
+        if clause["name"] == "no_confirmed_release_veto"
+    )
+    assert veto_clause["ok"] is False
+
+    unknown_release_run = "candidate-gen1-exercise-run777-attempt1.json"
+    exercise_asset = {
+        "id": 11,
+        "name": unknown_release_run,
+        "kind": "exercise",
+        "generation": 1,
+        "payload": {
+            "asset": unknown_release_run,
+            "kind": "exercise",
+            "generation": 1,
+            "run_id": 777,
+            "attempt": 1,
+            "candidate_id": manifest["candidate_id"],
+            "verdict": "pass",
+        },
+    }
+    trains, _candidate = _train_context(manifest, extra_assets=[exercise_asset])
     assert trains[0]["evidence_mismatch"] is True
 
 
