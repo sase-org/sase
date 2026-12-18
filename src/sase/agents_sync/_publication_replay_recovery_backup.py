@@ -320,6 +320,58 @@ def refused_same_run_divergences(
     return tuple(refused)
 
 
+def research_layout_directory_divergences(
+    preserved_root: Path,
+    live_root: Path,
+    owner: AgentOwnerIdentity,
+) -> tuple[str, ...]:
+    """Recheck research layout divergences between preserved and live snapshots."""
+
+    preserved_by_path, preserved_errors = _read_research_layout_snapshots(
+        preserved_root, owner, side_label="preserved"
+    )
+    if preserved_errors:
+        return preserved_errors
+    live_by_path, live_errors = _read_research_layout_snapshots(
+        live_root, owner, side_label="live"
+    )
+    if live_errors:
+        return live_errors
+    return _compare_research_layouts(
+        preserved_by_path,
+        live_by_path,
+        local_label="preserved",
+        upstream_label="live",
+    )
+
+
+def _read_research_layout_snapshots(
+    root: Path,
+    owner: AgentOwnerIdentity,
+    *,
+    side_label: str,
+) -> tuple[dict[str, dict[str, str]], tuple[str, ...]]:
+    hood_root = (
+        root / "users" / owner.username / "machines" / owner.machine_name / "hoods"
+    )
+    by_path: dict[str, dict[str, str]] = {}
+    for candidate in sorted(hood_root.iterdir()) if hood_root.is_dir() else ():
+        hood = candidate.name
+        if sharded_hood_root(hood) != "research":
+            continue
+        snapshot_file = candidate / "snapshot.json"
+        if not snapshot_file.is_file():
+            continue
+        try:
+            snapshot = read_hood_snapshot(snapshot_file)
+        except (OSError, UnicodeDecodeError, AgentsSyncFormatError, ValueError) as exc:
+            return {}, (
+                f"{hood}: could not validate {side_label} research snapshot: {exc}",
+            )
+        by_path[hood] = {run.global_name: run.source_run_id for run in snapshot.runs}
+    return by_path, ()
+
+
 def _research_layout_divergences(
     repo: Path,
     owner: AgentOwnerIdentity,
@@ -330,22 +382,11 @@ def _research_layout_divergences(
 
     if not any(sharded_hood_root(hood) == "research" for hood in hoods):
         return ()
-    root = repo / "users" / owner.username / "machines" / owner.machine_name / "hoods"
-    local_by_path: dict[str, dict[str, str]] = {}
-    for candidate in root.iterdir() if root.is_dir() else ():
-        hood = candidate.name
-        if sharded_hood_root(hood) != "research":
-            continue
-        snapshot_path_local = candidate / "snapshot.json"
-        if not snapshot_path_local.is_file():
-            continue
-        try:
-            snapshot = read_hood_snapshot(snapshot_path_local)
-        except AgentsSyncFormatError as exc:
-            return (f"{hood}: could not validate local research snapshot: {exc}",)
-        local_by_path[hood] = {
-            run.global_name: run.source_run_id for run in snapshot.runs
-        }
+    local_by_path, local_errors = _read_research_layout_snapshots(
+        repo, owner, side_label="local"
+    )
+    if local_errors:
+        return local_errors
 
     listing = git_optional_bytes(
         repo,
@@ -383,7 +424,10 @@ def _research_layout_divergences(
             "replay_upstream_snap",
         )
         if raw is None:
-            continue
+            return (
+                f"{parts[5]}: could not read listed upstream research snapshot "
+                f"{raw_path!r}; refusing ambiguous mixed-layout replay",
+            )
         if len(raw) > MAX_SNAPSHOT_READ_BYTES:
             return (
                 f"{parts[5]}: upstream snapshot exceeds the byte limit "
@@ -400,15 +444,24 @@ def _research_layout_divergences(
         upstream_by_path[parts[5]] = {
             run.global_name: run.source_run_id for run in snapshot.runs
         }
-    diagnostics = _duplicate_layout_identities(local_by_path, upstream_by_path)
-    local_paths: dict[str, str] = {}
-    for hood, names in local_by_path.items():
-        for name in names:
-            local_paths.setdefault(name, hood)
-    upstream_paths: dict[str, str] = {}
-    for hood, names in upstream_by_path.items():
-        for name in names:
-            upstream_paths.setdefault(name, hood)
+    return _compare_research_layouts(local_by_path, upstream_by_path)
+
+
+def _compare_research_layouts(
+    local_by_path: dict[str, dict[str, str]],
+    upstream_by_path: dict[str, dict[str, str]],
+    *,
+    local_label: str = "local",
+    upstream_label: str = "upstream",
+) -> tuple[str, ...]:
+    diagnostics = _duplicate_layout_identities(
+        local_by_path,
+        upstream_by_path,
+        local_label=local_label,
+        upstream_label=upstream_label,
+    )
+    local_paths = _identity_paths(local_by_path, by_source=False)
+    upstream_paths = _identity_paths(upstream_by_path, by_source=False)
     moved = sorted(
         name
         for name in local_paths.keys() & upstream_paths.keys()
@@ -440,11 +493,17 @@ def _research_layout_divergences(
 def _duplicate_layout_identities(
     local_by_path: dict[str, dict[str, str]],
     upstream_by_path: dict[str, dict[str, str]],
+    *,
+    local_label: str = "local",
+    upstream_label: str = "upstream",
 ) -> list[str]:
     """Refuse research layouts that repeat one identity across shard paths."""
 
     diagnostics: list[str] = []
-    for side, by_path in (("local", local_by_path), ("upstream", upstream_by_path)):
+    for side, by_path in (
+        (local_label, local_by_path),
+        (upstream_label, upstream_by_path),
+    ):
         globals_to_paths: dict[str, list[str]] = {}
         ids_to_paths: dict[str, list[str]] = {}
         for hood in sorted(by_path):

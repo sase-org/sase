@@ -123,7 +123,7 @@ def build_relationships(
     inside_ids = {run.source_run_id for run in combined}
     rows: list[V2RelationshipRecord] = []
     authoritative: set[tuple[str, str]] = set()
-    covered_targets: set[str] = set()
+    covered_targets: set[tuple[str, str, str]] = set()
     timestamp_misses: set[tuple[str, str]] = set()
     for run in current:
         for relation in run.relationships:
@@ -158,8 +158,12 @@ def build_relationships(
                 )
             )
             authoritative.add(key)
-            covered_targets.add(target_run.source_run_id)
-            covered_targets.add(target_run.global_name)
+            covered_targets.add(
+                (run.source_run_id, relation.kind, target_run.source_run_id)
+            )
+            covered_targets.add(
+                (run.source_run_id, relation.kind, target_run.global_name)
+            )
     previous_relationships = previous.relationships if previous is not None else ()
     for run in current:
         for relation in run.relationships:
@@ -176,29 +180,27 @@ def build_relationships(
                 owner,
                 covered_targets,
             )
-        for kind, source_run_id in sorted(timestamp_misses):
-            if kind != "wait" and (kind, source_run_id) in authoritative:
+    for kind, source_run_id in sorted(timestamp_misses):
+        if kind != "wait" and (kind, source_run_id) in authoritative:
+            continue
+        for previous_relation in previous_relationships:
+            if (
+                previous_relation.source_run_id != source_run_id
+                or previous_relation.kind != kind
+                or not _target_is_retained(previous_relation, inside_ids)
+            ):
                 continue
-            for previous_relation in previous_relationships:
-                if (
-                    previous_relation.source_run_id != source_run_id
-                    or previous_relation.kind != kind
-                ):
-                    continue
-                # The refresh still references the target by timestamp alone,
-                # so the previously resolved edge is the durable record even
-                # when its target sits outside this snapshot.
-                if previous_relation.target.kind == "source_run_id":
-                    covered = (
-                        previous_relation.target.source_run_id or ""
-                    ) in covered_targets
-                else:
-                    covered = (
-                        previous_relation.target.global_name or ""
-                    ) in covered_targets
-                if covered:
-                    continue
-                rows.append(previous_relation)
+            # The refresh still references the target by timestamp alone,
+            # so the previously resolved edge is the durable record even
+            # when its target sits outside this snapshot.
+            target_key = (
+                previous_relation.target.source_run_id
+                if previous_relation.target.kind == "source_run_id"
+                else previous_relation.target.global_name
+            ) or ""
+            if (source_run_id, kind, target_key) in covered_targets:
+                continue
+            rows.append(previous_relation)
     if previous is not None:
         rows.extend(
             relation
@@ -252,7 +254,7 @@ def _retain_unresolved_fallback(
     source_run_id: str,
     previous_relationships: tuple[V2RelationshipRecord, ...],
     owner: AgentOwnerIdentity,
-    covered_targets: set[str],
+    covered_targets: set[tuple[str, str, str]],
 ) -> None:
     """Retain a previously resolved edge the refresh can no longer resolve.
 
@@ -267,7 +269,7 @@ def _retain_unresolved_fallback(
             external_name = globalize_agent_name(relation.target, owner)
         except (ValueError, RuntimeError):
             return
-        if external_name in covered_targets:
+        if (source_run_id, relation.kind, external_name) in covered_targets:
             return
         rows.extend(
             replace(previous_relation, required=False)
@@ -289,11 +291,33 @@ def _retain_unresolved_fallback(
                 relation.target_kind == "source_run_id"
                 and previous_relation.target.kind == "source_run_id"
                 and previous_relation.target.source_run_id == relation.target
-                or relation.target_kind == "global_name"
-                and previous_relation.target.kind == "global_name"
-                and previous_relation.target.global_name == relation.target
             ):
                 rows.append(previous_relation)
+                return
+            if (
+                relation.target_kind == "global_name"
+                and previous_relation.target.kind == "global_name"
+                and previous_relation.target.global_name == relation.target
+                and (
+                    relation.target_owner is None
+                    or previous_relation.target.owner is None
+                    or previous_relation.target.owner == relation.target_owner
+                )
+            ):
+                if (
+                    previous_relation.target.owner is None
+                    and relation.target_owner is not None
+                ):
+                    rows.append(
+                        replace(
+                            previous_relation,
+                            target=replace(
+                                previous_relation.target, owner=relation.target_owner
+                            ),
+                        )
+                    )
+                else:
+                    rows.append(previous_relation)
                 return
         if not relation.required:
             if relation.target_kind == "global_name":
@@ -304,7 +328,7 @@ def _retain_unresolved_fallback(
                         V2RelationshipTarget(
                             "global_name",
                             global_name=relation.target,
-                            owner=owner,
+                            owner=relation.target_owner or owner,
                         ),
                         False,
                     )

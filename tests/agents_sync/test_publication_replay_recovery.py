@@ -6,12 +6,13 @@ import importlib.util
 from importlib.machinery import SourceFileLoader
 import json
 from pathlib import Path
+import subprocess
 from types import ModuleType, SimpleNamespace
 
 import pytest
 import sase_core_rs
 
-from sase.agents_sync.git import run_git
+from sase.agents_sync.git import run_git, run_git_bytes
 from sase.agents_sync.inventory import InventoryRun, ProjectHoodInventory
 from sase.agents_sync.io import AgentsSyncFormatError
 from sase.agents_sync.inventory_models import (
@@ -1203,3 +1204,227 @@ def test_verify_preserved_replayed_requires_every_preserved_run(
             ("research.alpha", "research.beta"),
             (*preserved, ghost),
         )
+
+
+def test_apply_replays_cross_owner_external_global_name_relationship(
+    tmp_path: Path,
+) -> None:
+    remote, _seed, sidecar = setup_repo(tmp_path)
+    owner = AgentOwnerIdentity("alice", "athena")
+    bob = AgentOwnerIdentity("bob", "apollo")
+    sync_target = target(tmp_path, remote, sidecar)
+    _publish_research_pair(sync_target, sidecar, owner, _research_inventory(owner))
+    _commit(sidecar, "research pair")
+    git(sidecar, "push", "origin", "HEAD")
+
+    bob_target = "bob.apollo.research.gamma.agent"
+    cross_owner_alpha = _research_run(
+        owner,
+        "run-alpha-1",
+        "research.alpha--code",
+        chat=ALPHA_CHAT,
+        agent_session="research.alpha",
+        clan="alpha-clan",
+        relationships=(
+            InventoryRelationship("parent", "run-beta-1", "source_run_id", True),
+            InventoryRelationship("wait", bob_target, "global_name", target_owner=bob),
+        ),
+    )
+    cross_inventory = ProjectHoodInventory(
+        owner,
+        "proj",
+        (cross_owner_alpha, _research_pair(owner)[1]),
+        lane_commits=(
+            InventoryLaneCommitHistory(
+                "research.alpha", True, (RESEARCH_SESSION_COMMIT,)
+            ),
+        ),
+    )
+    publish_agent_hood(
+        sync_target,
+        sidecar,
+        "research.alpha--code",
+        identity=AgentIdentitySnapshot(owner),
+        inventory=cross_inventory,
+    )
+    head = _commit(sidecar, "unpublished cross-owner wait edge")
+    git(sidecar, "fetch")
+    backup = tmp_path / "backup"
+
+    applied = recover_stale_replay(
+        expected_head=head,
+        backup_dir=backup,
+        target=sync_target,
+        apply=True,
+        owner=owner,
+        git_runner=run_git,
+        lock_timeout_seconds=2.0,
+    )
+
+    assert applied.error is None
+    assert applied.action == REPLAY_APPLY_ACTION_APPLY
+    alpha = _hood_snapshot(sidecar, owner, "research.alpha")
+    waits = [
+        rel
+        for rel in alpha.relationships
+        if rel.kind == "wait" and rel.target.global_name == bob_target
+    ]
+    assert len(waits) == 1
+    assert waits[0].target.owner == bob
+    verify = tmp_path / "verify"
+    git(tmp_path, "clone", str(remote), str(verify))
+    load_validated_publication(verify)
+
+
+def test_merge_relationship_rows_refuses_conflicting_target_owner() -> None:
+    from sase.agents_sync._publication_replay_recovery_apply import (
+        _merge_relationship_rows,
+    )
+
+    bob = AgentOwnerIdentity("bob", "apollo")
+    carol = AgentOwnerIdentity("carol", "mars")
+
+    merged = _merge_relationship_rows(
+        (InventoryRelationship("wait", "bob.apollo.x", "global_name"),),
+        (
+            InventoryRelationship(
+                "wait", "bob.apollo.x", "global_name", target_owner=bob
+            ),
+        ),
+        "alice.athena.a",
+    )
+    assert merged[0].target_owner == bob
+
+    with pytest.raises(AgentsSyncFormatError, match="target owner"):
+        _merge_relationship_rows(
+            (
+                InventoryRelationship(
+                    "wait", "bob.apollo.x", "global_name", target_owner=bob
+                ),
+            ),
+            (
+                InventoryRelationship(
+                    "wait", "bob.apollo.x", "global_name", target_owner=carol
+                ),
+            ),
+            "alice.athena.a",
+        )
+
+
+def test_unreadable_listed_research_blobs_fail_closed(tmp_path: Path) -> None:
+    from sase.agents_sync._publication_replay_recovery_backup import (
+        _research_layout_divergences,
+    )
+    from sase.agents_sync._publication_replay_recovery_support import (
+        read_merge_base_runs,
+    )
+
+    remote, _seed, sidecar = setup_repo(tmp_path)
+    owner = AgentOwnerIdentity("alice", "athena")
+    sync_target = target(tmp_path, remote, sidecar)
+    _publish_research_pair(sync_target, sidecar, owner, _research_inventory(owner))
+    base_commit = _commit(sidecar, "research pair")
+    git(sidecar, "push", "origin", "HEAD")
+
+    def failing_show_runner(
+        cwd: Path,
+        args: list[str],
+        *,
+        network: bool = False,
+        op: str = "agents_sync.git",
+    ) -> subprocess.CompletedProcess[bytes]:
+        if args and args[0] == "show" and args[1].endswith("snapshot.json"):
+            return subprocess.CompletedProcess(args, 128, b"", b"corrupt blob")
+        return run_git_bytes(cwd, args, network=network, op=op)
+
+    diagnostics = _research_layout_divergences(
+        sidecar, owner, ("research.alpha",), failing_show_runner
+    )
+    assert diagnostics
+    assert any(
+        "could not read listed upstream research snapshot" in d for d in diagnostics
+    )
+
+    with pytest.raises(
+        AgentsSyncFormatError,
+        match="could not read listed merge-base research snapshot",
+    ):
+        read_merge_base_runs(
+            sidecar,
+            owner,
+            ("research.alpha",),
+            base_commit,
+            failing_show_runner,
+        )
+
+
+def test_rejected_push_retry_rechecks_research_layout_and_refuses(
+    tmp_path: Path,
+) -> None:
+    from sase.agents_sync._publication_replay_recovery_backup import verify_backup
+
+    remote, _seed, sidecar = setup_repo(tmp_path)
+    owner = AgentOwnerIdentity("alice", "athena")
+    sync_target = target(tmp_path, remote, sidecar)
+    inventory = _research_inventory(owner)
+    _publish_research_pair(sync_target, sidecar, owner, inventory)
+    _commit(sidecar, "research pair")
+    git(sidecar, "push", "origin", "HEAD")
+
+    extra = _research_run(
+        owner, "run-extra-1", "research.alpha.extra", chat=b"extra chat\n"
+    )
+    changed_inventory = ProjectHoodInventory(
+        owner,
+        "proj",
+        (*_research_pair(owner), extra),
+        lane_commits=inventory.lane_commits,
+    )
+    publish_agent_hood(
+        sync_target,
+        sidecar,
+        "research.alpha--code",
+        identity=AgentIdentitySnapshot(owner),
+        inventory=changed_inventory,
+    )
+    head = _commit(sidecar, "unpublished dotted research.alpha change")
+    git(sidecar, "fetch")
+    backup = tmp_path / "backup"
+
+    peer = _clone_peer(tmp_path, remote, "competing-peer")
+    pushed_once = False
+
+    def racing_git_runner(
+        cwd: Path,
+        args: list[str],
+        *,
+        network: bool = False,
+        op: str = "agents_sync.git",
+    ) -> subprocess.CompletedProcess[str]:
+        nonlocal pushed_once
+        if cwd == sidecar and args == ["push"] and not pushed_once:
+            pushed_once = True
+            _move_run_between_shards(peer, owner, "run-alpha-1", "research.beta")
+            git(peer, "add", "-A")
+            git(peer, "commit", "-m", "peer moves alpha run to beta")
+            git(peer, "push", "origin", "HEAD")
+        return run_git(cwd, args, network=network, op=op)
+
+    refused = recover_stale_replay(
+        expected_head=head,
+        backup_dir=backup,
+        target=sync_target,
+        apply=True,
+        owner=owner,
+        git_runner=racing_git_runner,
+        lock_timeout_seconds=2.0,
+    )
+
+    assert pushed_once
+    assert refused.action == REPLAY_APPLY_ACTION_REFUSE
+    assert refused.error is not None
+    assert "alice.athena.research.alpha--code" in refused.error
+    assert verify_backup(backup) == (True, None)
+    progress = json.loads((backup / PROGRESS_NAME).read_text(encoding="utf-8"))
+    assert progress["stage"] != "complete"
+    assert not refused.already_complete

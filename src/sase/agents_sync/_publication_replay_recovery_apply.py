@@ -7,6 +7,9 @@ from pathlib import Path
 import shutil
 from typing import Any
 
+from sase.agents_sync._publication_replay_recovery_backup import (
+    research_layout_directory_divergences,
+)
 from sase.agents_sync._publication_replay_recovery_support import (
     ReplayBaseRun,
     file_bytes,
@@ -170,9 +173,17 @@ def _replay_export_pass(
     base_runs: dict[str, ReplayBaseRun],
 ) -> ExportCounts:
     del git_runner
+    if any(sharded_hood_root(hood) == "research" for hood in hoods):
+        divergences = research_layout_directory_divergences(
+            backup_root / PRESERVED_DIR,
+            repo,
+            owner,
+        )
+        if divergences:
+            raise AgentsSyncFormatError("; ".join(divergences))
     live_runs: list[InventoryRun] = []
     live_hoods = set(hoods)
-    if "research" in live_hoods:
+    if any(sharded_hood_root(hood) == "research" for hood in live_hoods):
         hood_root = (
             repo / "users" / owner.username / "machines" / owner.machine_name / "hoods"
         )
@@ -550,11 +561,29 @@ def _merge_relationship_rows(
                 f"{run_name} conflicting {kind} relationships: {sorted(targets)}"
             )
     required_by_edge: dict[tuple[str, str, str], bool] = {}
+    owner_by_edge: dict[tuple[str, str, str], AgentOwnerIdentity | None] = {}
     for relation in (*current, *previous):
         key = (relation.kind, relation.target_kind, relation.target)
         required_by_edge[key] = required_by_edge.get(key, False) or relation.required
+        existing_owner = owner_by_edge.get(key)
+        if existing_owner is None:
+            owner_by_edge[key] = relation.target_owner
+        elif (
+            relation.target_owner is not None
+            and relation.target_owner != existing_owner
+        ):
+            raise AgentsSyncFormatError(
+                f"{run_name} conflicting {relation.kind} target owner for "
+                f"{relation.target!r}: {existing_owner!r} != {relation.target_owner!r}"
+            )
     return tuple(
-        InventoryRelationship(kind, target, target_kind, required)
+        InventoryRelationship(
+            kind,
+            target,
+            target_kind,
+            required,
+            target_owner=owner_by_edge[kind, target_kind, target],
+        )
         for (kind, target_kind, target), required in sorted(required_by_edge.items())
     )
 
@@ -692,6 +721,7 @@ def _relationships_for(
                 target.global_name or target.source_run_id or "",
                 target.kind,
                 relationship.required,
+                target_owner=target.owner,
             )
         )
     return tuple(items)

@@ -89,10 +89,12 @@ def read_merge_base_runs(
         return {}
     runs: dict[str, ReplayBaseRun] = {}
     selected_hoods = set(hoods)
+    listed_research_hoods: set[str] = set()
     if any(sharded_hood_root(hood) == "research" for hood in selected_hoods):
-        selected_hoods.update(
+        listed_research_hoods.update(
             _revision_research_hoods(repo, owner, merge_base, git_runner)
         )
+        selected_hoods.update(listed_research_hoods)
     for hood in sorted(selected_hoods):
         snapshot_bytes = _git_blob_bytes(
             repo,
@@ -102,6 +104,10 @@ def read_merge_base_runs(
             "replay_merge_base_snapshot",
         )
         if snapshot_bytes is None:
+            if hood in listed_research_hoods:
+                raise AgentsSyncFormatError(
+                    f"could not read listed merge-base research snapshot {hood!r}"
+                )
             continue
         if len(snapshot_bytes) > MAX_SNAPSHOT_READ_BYTES:
             raise AgentsSyncFormatError(

@@ -24,6 +24,7 @@ class InventoryRelationship:
     target: str
     target_kind: str
     required: bool = False
+    target_owner: AgentOwnerIdentity | None = None
 
 
 @dataclass(frozen=True, slots=True)
