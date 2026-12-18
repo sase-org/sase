@@ -219,6 +219,23 @@ configs are merged between the bundled package defaults and the user's `sase.yml
 the [Deep-Merge System](../reference/config/files-and-merging.md#deep-merge-system) for
 details on the merge chain.
 
+A config plugin that adds its own top-level keys may also ship an optional
+`config.schema.json` beside `default_config.yml`. It is a Draft-07 schema fragment with
+`properties` for the plugin's keys. The fragment may use only `$schema`, `title`,
+`description`, `type: object`, `properties`, and `definitions` at its root; root-level
+validation controls such as `required` and `additionalProperties` remain owned by SASE.
+Every custom top-level key must be declared this way. SASE does not infer schemas for
+plugins that omit the file, so those keys remain unknown to config validation.
+
+SASE rejects plugin keys that collide with core, deprecated, or unsupported keys. When
+two plugins claim the same key, the first plugin in entry-point name order wins and SASE
+reports a diagnostic for the later claim. Local `$ref` values must point to definitions
+in the same fragment using `#/definitions/<name>`; SASE namespaces those definitions
+when composing plugins. Plugin schemas feed Config Center field browsing and Rust-backed
+config validation, and `sase path config-schema` returns the composed schema for tools
+such as YAML LSP. Set `SASE_DISABLE_PLUGIN_CONFIG=1` (or `SASE_DISABLE_PLUGINS=1`) to
+disable config-plugin schema discovery along with config-plugin defaults.
+
 ### Service Procs
 
 A plugin declares a service proc through its `sase_config` layer: add a

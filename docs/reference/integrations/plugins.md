@@ -21,21 +21,21 @@ internal workflows, or integrations without changing the core package.
 
 Sase defines thirteen entry point groups:
 
-| Entry Point Group      | Entry Point Value | Purpose                                             | Example Plugin                  |
-| ---------------------- | ----------------- | --------------------------------------------------- | ------------------------------- |
-| `sase_artifact_refs`   | Provider class    | Declarative document artifact-reference providers   | third-party document provider   |
-| `sase_dispatch`        | Provider class    | Remote dispatch machine-access providers            | built-in or third-party         |
-| `sase_file_hooks`      | Provider class    | Reusable declarative file-hook templates            | third-party integration         |
-| `sase_finalizers`      | Provider class    | Turn-finalizer providers (metadata-only inventory)  | third-party finalizer packages  |
-| `sase_task_types`      | Hook class        | Declarative task-type specs for typed task beads    | `sase-github` (`github`)        |
-| `sase_vcs`             | Provider class    | VCS provider plugins (git, hg, etc.)                | `sase-github`                   |
-| `sase_workspace`       | Provider class    | Workspace provider plugins (ref resolution, submit) | `sase-github`                   |
-| `sase_llm`             | Provider class    | LLM provider plugins                                | built-in or third-party         |
-| `sase_macros`          | Package module    | Macro templates and workflows                       | `my_sase_plugin`                |
-| `sase_config`          | Package module    | Default configuration (`default_config.yml`)        | `sase-github`, `my_sase_plugin` |
-| `sase_plugin_manifest` | Package module    | Plugin metadata resource used by diagnostics        | third-party plugin packages     |
-| `sase_commands`        | Command module    | Top-level `sase <name>` commands                    | `sase-listen` (`listen`)        |
-| `sase_pager_history`   | Provider factory  | Section-history providers for the pager             | third-party memory provider     |
+| Entry Point Group      | Entry Point Value | Purpose                                                                        | Example Plugin                  |
+| ---------------------- | ----------------- | ------------------------------------------------------------------------------ | ------------------------------- |
+| `sase_artifact_refs`   | Provider class    | Declarative document artifact-reference providers                              | third-party document provider   |
+| `sase_dispatch`        | Provider class    | Remote dispatch machine-access providers                                       | built-in or third-party         |
+| `sase_file_hooks`      | Provider class    | Reusable declarative file-hook templates                                       | third-party integration         |
+| `sase_finalizers`      | Provider class    | Turn-finalizer providers (metadata-only inventory)                             | third-party finalizer packages  |
+| `sase_task_types`      | Hook class        | Declarative task-type specs for typed task beads                               | `sase-github` (`github`)        |
+| `sase_vcs`             | Provider class    | VCS provider plugins (git, hg, etc.)                                           | `sase-github`                   |
+| `sase_workspace`       | Provider class    | Workspace provider plugins (ref resolution, submit)                            | `sase-github`                   |
+| `sase_llm`             | Provider class    | LLM provider plugins                                                           | built-in or third-party         |
+| `sase_macros`          | Package module    | Macro templates and workflows                                                  | `my_sase_plugin`                |
+| `sase_config`          | Package module    | Default configuration (`default_config.yml`) and optional `config.schema.json` | `sase-github`, `my_sase_plugin` |
+| `sase_plugin_manifest` | Package module    | Plugin metadata resource used by diagnostics                                   | third-party plugin packages     |
+| `sase_commands`        | Command module    | Top-level `sase <name>` commands                                               | `sase-listen` (`listen`)        |
+| `sase_pager_history`   | Provider factory  | Section-history providers for the pager                                        | third-party memory provider     |
 
 Provider-class entry points resolve to a class that is instantiated and registered with
 pluggy. Package-module entry points resolve to a module whose package resources are read

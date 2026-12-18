@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from sase.config.core import DEPRECATED_TOP_LEVEL_KEYS, load_config_layers
+from sase.config.inventory import load_composed_config_schema
 from sase.content_layout import LayoutCollisionError
 from sase.diagnostics import CheckStatus, DiagnosticCheck
 from sase.doctor.checks_config_common import MAX_DETAIL_ROWS
@@ -34,6 +35,10 @@ def check_config_layers() -> DiagnosticCheck:
         )
     layer_rows: list[dict[str, Any]] = []
     problems: list[str] = []
+    for diagnostic in load_composed_config_schema().diagnostics:
+        problems.append(
+            f"plugin:{diagnostic.plugin} (config.schema.json): {diagnostic.message}"
+        )
     for layer in layers:
         present = bool(layer.present) if layer.present is not None else layer.exists
         loaded = bool(layer.loaded)
@@ -97,5 +102,9 @@ def check_config_layers() -> DiagnosticCheck:
         summary=summary,
         details=tuple(problems[:MAX_DETAIL_ROWS]),
         next_steps=tuple(next_steps),
-        data={"layers": layer_rows, "problem_count": len(problems)},
+        data={
+            "layers": layer_rows,
+            "problem_count": len(problems),
+            "problems": problems,
+        },
     )

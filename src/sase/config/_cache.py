@@ -9,6 +9,7 @@ reads the public names here rather than binding them at import time.
 from __future__ import annotations
 
 import logging
+import sys
 import threading
 from pathlib import Path
 from typing import Any
@@ -392,3 +393,7 @@ def clear_config_cache() -> None:
         merged_config_cheap_key = None
         agent_owner_config_cache = None
         _reset_current_config_token_cache()
+    if sys.modules.get("sase.config.inventory") is not None:
+        from sase.config.inventory import reset_config_schema_cache
+
+        reset_config_schema_cache()

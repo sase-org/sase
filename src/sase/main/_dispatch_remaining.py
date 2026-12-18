@@ -82,9 +82,9 @@ def dispatch_remaining_commands(args: Any) -> None:
     # --- path ---
     if args.command == "path":
         if args.name == "config-schema":
-            from sase.config.inventory import config_schema_path
+            from sase.config.inventory import effective_config_schema_path
 
-            schema = config_schema_path()
+            schema = effective_config_schema_path()
             if schema.is_file():
                 print(schema)
             else:

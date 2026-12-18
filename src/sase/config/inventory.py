@@ -21,9 +21,11 @@ from __future__ import annotations
 
 import importlib.resources
 import json
-from dataclasses import dataclass
+import sys
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sase.config.core import (
     DEPRECATED_TOP_LEVEL_KEYS,
@@ -36,8 +38,16 @@ from sase.config.core import (
 )
 from sase.core.rust import require_rust_binding
 
+if TYPE_CHECKING:
+    from sase.config.plugin_schema import (
+        ComposedConfigSchema,
+        PluginConfigSchemaDiagnostic,
+    )
 
-_schema_cache: dict[str, Any] | None = None
+
+_core_schema_cache: dict[str, Any] | None = None
+_composed_schema_cache_key: tuple[Any, ...] | None = None
+_composed_schema_cache: ComposedConfigSchema | None = None
 
 
 class ConfigBackendError(RuntimeError):
@@ -62,14 +72,14 @@ def _config_schema_path() -> Path:
     return config_schema_path()
 
 
-def load_config_schema() -> dict[str, Any]:
-    """Load and cache the SASE config JSON Schema document.
+def _load_core_config_schema() -> dict[str, Any]:
+    """Load and cache the bundled SASE config JSON Schema document.
 
     Raises:
         ConfigBackendError: when the schema file cannot be found or parsed.
     """
-    global _schema_cache
-    cached = _schema_cache
+    global _core_schema_cache
+    cached = _core_schema_cache
     if cached is None:
         path = _config_schema_path()
         try:
@@ -78,8 +88,55 @@ def load_config_schema() -> dict[str, Any]:
             raise ConfigBackendError(
                 f"could not load config schema at {path}: {exc}"
             ) from exc
-        _schema_cache = cached
+        _core_schema_cache = cached
     return cached
+
+
+def load_composed_config_schema() -> ComposedConfigSchema:
+    """Load the cached core schema composed with enabled plugin schemas."""
+    global _composed_schema_cache_key, _composed_schema_cache
+
+    from sase.config import _cache
+    from sase.config.plugin_schema import (
+        compose_config_schema,
+        discover_plugin_config_schemas,
+    )
+    from sase.main.plugin_discovery import is_plugin_disabled
+
+    key = (
+        _cache.config_cache_generation,
+        is_plugin_disabled("CONFIG"),
+        tuple(sys.path),
+    )
+    if key != _composed_schema_cache_key or _composed_schema_cache is None:
+        plugin_schemas, diagnostics = discover_plugin_config_schemas()
+        _composed_schema_cache = compose_config_schema(
+            _load_core_config_schema(), plugin_schemas, diagnostics
+        )
+        _composed_schema_cache_key = key
+    return _composed_schema_cache
+
+
+def reset_config_schema_cache() -> None:
+    """Drop cached config schema documents after config discovery changes."""
+    global _core_schema_cache, _composed_schema_cache_key, _composed_schema_cache
+    _core_schema_cache = None
+    _composed_schema_cache_key = None
+    _composed_schema_cache = None
+
+
+def load_config_schema() -> dict[str, Any]:
+    """Load and cache the core schema composed with active plugin schemas."""
+    return load_composed_config_schema().schema
+
+
+def effective_config_schema_path() -> Path:
+    """Return the bundled or materialized schema path for external tools."""
+    from sase.config.plugin_schema import materialize_config_schema
+
+    return materialize_config_schema(
+        load_composed_config_schema(), config_schema_path()
+    )
 
 
 # --- Layer serialization --------------------------------------------------
@@ -307,6 +364,22 @@ class ConfigDiagnostic:
         )
 
 
+def _plugin_schema_diagnostics(
+    diagnostics: Sequence[PluginConfigSchemaDiagnostic],
+) -> tuple[ConfigDiagnostic, ...]:
+    """Convert plugin schema issues into non-blocking inventory warnings."""
+    return tuple(
+        ConfigDiagnostic(
+            severity="warning",
+            code=diagnostic.code,
+            message=diagnostic.message,
+            path=diagnostic.path,
+            layer=f"plugin:{diagnostic.plugin}",
+        )
+        for diagnostic in diagnostics
+    )
+
+
 @dataclass(frozen=True)
 class ConfigSource:
     """One row of the source rail (one config layer)."""
@@ -522,7 +595,12 @@ def build_config_inventory(
         A :class:`ConfigInventory` with the source rail, per-field provenance,
         and diagnostics, plus the inputs needed to re-plan edits.
     """
-    schema_doc = schema if schema is not None else load_config_schema()
+    composed = load_composed_config_schema() if schema is None else None
+    if schema is None:
+        assert composed is not None
+        schema_doc = composed.schema
+    else:
+        schema_doc = schema
     layer_inputs = discover_layer_inputs(local_paths=local_paths)
     request = {
         "schema": schema_doc,
@@ -534,6 +612,10 @@ def build_config_inventory(
     }
     binding = require_rust_binding("config_inventory")
     payload = binding(request)
-    return ConfigInventory.from_wire(
+    inventory = ConfigInventory.from_wire(
         payload, schema=schema_doc, layer_inputs=layer_inputs
     )
+    if composed is None or not composed.diagnostics:
+        return inventory
+    plugin_diagnostics = _plugin_schema_diagnostics(composed.diagnostics)
+    return replace(inventory, diagnostics=inventory.diagnostics + plugin_diagnostics)
