@@ -29,7 +29,10 @@ Only `large` and `xlarge` receive `#plan` and plan before implementing. `xsmall`
 
 Tale plans MUST declare `size: xsmall | small | medium`. A tale is single-agent direct
 implementation work, so `large` and `xlarge` are invalid tale sizes; work that large
-belongs in an epic.
+belongs in an epic. When a user asks for a `large`/`xlarge` tale, a flagship pool
+(`"@large"`, `"@xlarge"`, `"@xxl"`), or a concrete coder (`claude/opus@xhigh`), keep
+`size: xsmall | small | medium` and set top-level `model:`. Never copy the planner's own
+model onto the tale unasked.
 
 When creating a new task bead, default to `large`. Use `xsmall`, `small`, or `medium`
 only when very confident you know the precise root cause, and describe that root cause

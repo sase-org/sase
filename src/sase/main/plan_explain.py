@@ -54,9 +54,10 @@ size: medium
 Describe the implementation.
 ```
 
-Every tale must declare `size`. Read `sase/memory/sase_sizes.md` with the `/sase_memory_read` skill before choosing it;
-that note owns the size meanings, plan-first behavior, and model routing rules. Set `model` explicitly only when the
-user's prompt requested a specific model.
+Every tale must declare `size: xsmall | small | medium`. Read `sase/memory/sase_sizes.md` with the `/sase_memory_read` skill before choosing it;
+that note owns the size meanings, plan-first behavior, and model routing rules. `large` and `xlarge` are invalid tale sizes.
+
+When the user asks for a stronger coder, a `large`/`xlarge` tale, a pool alias such as `"@large"`, `"@xlarge"`, or `"@xxl"` (quoted in YAML), or a concrete model such as `claude/opus@xhigh`, keep `size: xsmall | small | medium` and set top-level `model:`. Never copy the planner's own model onto `model:` unasked. `model:` accepts a single `@alias[@effort]` or `[provider/]model[@effort]` token, not inline `|` / `||` selectors.
 
 The coder is expected to land a commit. Set the optional `expect_commit: false` only when the tale just runs commands
 or verifies state, so finishing without a commit is its intended outcome, and say why in the plan body. Never use it to

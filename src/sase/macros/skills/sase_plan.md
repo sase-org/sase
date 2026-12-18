@@ -38,6 +38,10 @@ SASE derives your plan's links from the artifacts you read this turn; use
    - The file must start at byte 0 with valid YAML frontmatter that contains a single
      `tier: <tier>` property, where `<tier>` is either `tale` or `epic`.
    - Tale frontmatter must declare `size: xsmall | small | medium`.
+   - When the user asks for a `large`/`xlarge` tale or a specific coder model or pool,
+     keep `size: xsmall | small | medium` and set top-level `model:` (for example
+     `model: "@xlarge"` or `model: claude/opus@xhigh`). Never copy the planner's own
+     model onto `model:` unasked.
    - Epic frontmatter must omit top-level `size`; each epic phase declares its own
      `size`.
    - Tale coders and `xsmall`, `small`, and `medium` epic phase agents are expected to

@@ -56,11 +56,10 @@ hand-off still inlines the approved plan with `@` and does not share a body with
 example with `sase artifact read plan:<reference> "<reason>"`) rather than receiving it
 pre-inlined. The coder starts with a fresh context window; the plan file is the hand-off
 artifact and the coder does not inherit the planner's chat transcript. The coder prompt
-also carries a `%model:` directive. A model chosen at approval time (or a `%model:`/`%m`
-directive inside a custom coder prompt) wins. When no model is chosen, the follow-up
-validates the tale plan it will actually hand off and routes by that plan's size:
-`%model:@xsmall`, `%model:@small`, `%model:@medium`, `%model:@large`, or
-`%model:@xlarge`. Tale and commit approvals publish the reviewed plan to the durable
+also carries a `%model:` directive. Precedence is a `%model:`/`%m` directive inside a
+custom coder prompt, then an approval-time `-m` / picker model, then the tale's
+top-level `plan.model`, then `@<plan.size>` (`%model:@xsmall`, `%model:@small`, or
+`%model:@medium`). Tale and commit approvals publish the reviewed plan to the durable
 archive before their response becomes terminal. The follow-up receives the canonical
 `plan:` reference and resolves it in its own workspace instead of depending on the
 approver's checkout path. If that required publication fails, SASE does not write the

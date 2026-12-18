@@ -25,13 +25,20 @@ Every tale and epic requires these authored fields:
 | `tier`  | yes      | `tale` or `epic`; selects the validation schema                    |
 | `title` | yes      | Non-empty human-readable plan title                                |
 | `goal`  | yes      | Non-empty description of the outcome the plan is intended to reach |
-| `model` | no       | Non-empty model value using the same syntax as `%model`            |
+| `model` | no       | Single `@alias[@effort]` or `[provider/]model[@effort]` token      |
 
 Tales additionally require `size: xsmall | small | medium`. A tale is work one follow-up
 agent implements directly, so `large` and `xlarge` are invalid tale sizes and belong in
 an epic plan instead. Authoring validation rejects a missing or over-sized tale `size`,
 while launch validation normalizes both to `medium` with a warning so existing tales
-launch.
+launch. When the user asks for a stronger coder, keep that tale size and set top-level
+`model:`. Quote `@alias` values in YAML (`model: "@xlarge"`). Coder routing is custom
+prompt `%model` / `%m`, then approval `-m` / picker, then tale `model:`, then `@<size>`
+(`@medium` when launch size is missing). `model:` is one `@alias[@effort]` or
+`[provider/]model[@effort]` token; authoring and approval preflight reject whitespace
+and inline `|` / `||` selectors against the live catalog. Archived committed-plan
+validation skips that live-catalog check. Approving or archiving an epic as a tale
+strips the epic land `model` so it does not become the tale coder.
 
 SASE-managed `create_time`, `status`, `bead`, `bead_id`, `proposed_by`, `proposed_with`,
 and `project` fields are accepted but never required. `proposed_by` records the

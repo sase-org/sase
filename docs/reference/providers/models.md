@@ -268,12 +268,12 @@ The generated [provider configuration reference](../config/llm-provider.md) list
 fields and their shipped defaults.
 
 An outer effort suffix and an approval-time concrete model remain authoritative over
-either kind of override. Accepted tale follow-ups without an explicit model use the
-validated tale size to choose the matching size alias directly; tales without stored
-size normalize to `@medium`. Threshold-selected epic land agents diverge from the launch
-default entirely: `epic_lander_model` governs below-threshold epics and
-`big_epic_lander_model` governs epics at or above `bead.big_epic_phase_threshold`,
-independent of `default_model` and of each other — see
+either kind of override. Accepted tale follow-ups use the tale's frontmatter `model:`
+when set; otherwise they use the validated tale size to choose the matching size alias
+directly. Tales without stored size normalize to `@medium`. Threshold-selected epic land
+agents diverge from the launch default entirely: `epic_lander_model` governs
+below-threshold epics and `big_epic_lander_model` governs epics at or above
+`bead.big_epic_phase_threshold`, independent of `default_model` and of each other — see
 [Role Aliases for Delegated Work](#role-aliases-for-delegated-work) for the full
 per-role breakdown. A configured alias value or temporary override still takes
 precedence over a role's shipped target.
@@ -656,9 +656,9 @@ Delegated launches do not use a separate "worker lane". Instead, each delegated 
 resolves through a size-specific [implicit role alias](#implicit-role-aliases), or, for
 epic land agents, through one of the two epic-lander launch-model settings:
 
-- **Coder follow-ups** from an accepted tale use the validated tale size to select
-  `@xsmall`, `@small`, `@medium`, `@large`, or `@xlarge` directly. Tale plans without
-  size metadata use `@medium`.
+- **Coder follow-ups** from an accepted tale use the tale's frontmatter `model:` when
+  set. Otherwise they use the validated tale size to select `@xsmall`, `@small`, or
+  `@medium` directly. Tale plans without size metadata use `@medium`.
 - **`sase bead work` phase agents** without an explicit per-bead model use the size
   alias matching their normalized size: `@xsmall`, `@small`, `@medium`, `@large`, or
   `@xlarge`. See [Implicit role aliases](#implicit-role-aliases) for the current shipped
@@ -709,8 +709,8 @@ back to `@medium`. Normal epic landers use `llm_provider.epic_lander_model`, and
 threshold-selected epic landers use `llm_provider.big_epic_lander_model`, independent of
 the size aliases and of `llm_provider.default_model`. See
 [Implicit role aliases](#implicit-role-aliases) for the current shipped defaults.
-Explicit `%model` directives, approval-picker model choices, direct alias overrides, and
-per-bead/land model metadata always win over role defaults.
+Explicit `%model` directives, approval-picker model choices, tale frontmatter `model:`,
+direct alias overrides, and per-bead/land model metadata always win over role defaults.
 
 For retired worker and capability aliases, see the
 [provider migration notes](../upgrading/providers.md#model-selection-names).

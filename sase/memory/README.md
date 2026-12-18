@@ -239,8 +239,8 @@ strand inherits no `type:` of its own and never inlines into `AGENTS.md`.
 - Parent: `sase/memory/sase_beads.md`
 - Description: SASE size scale guidance for epic phases, task beads, and tale plans,
   including plan-first behavior, task defaults, and model routing.
-- Lines: 40
-- Approx. tokens: 473
+- Lines: 43
+- Approx. tokens: 539
 
 ### `sase/memory/symvision.md`
 
@@ -293,8 +293,8 @@ strand inherits no `type:` of its own and never inlines into `AGENTS.md`.
 - Core notes: 3
 - Reference notes: 17
 - Web descriptor notes: 3
-- Total lines: 1755
-- Total approx. tokens: 24600
+- Total lines: 1758
+- Total approx. tokens: 24666
 
 ## Commands
 

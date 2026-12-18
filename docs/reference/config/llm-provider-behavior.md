@@ -102,10 +102,11 @@ falls back to `10` at runtime when a malformed value bypasses schema validation.
 that initial window, the panel's Ctrl+J / Ctrl+K keys add or subtract a fixed 10-run
 step and never drop below this configured limit; they do not use `ace.page_size`.
 
-Accepted tale follow-ups without an approval-time model validate the actual handoff plan
-and choose the matching size alias directly. Tale plans without size metadata use
-`@medium`. An approval-time model, a `%model` directive in a custom coder prompt, or an
-outer effort suffix remains authoritative.
+Accepted tale follow-ups without an approval-time model or custom-prompt `%model` use
+the tale frontmatter `model:` when set, otherwise the matching `@<size>` alias. Tale
+plans without size metadata use `@medium`. An approval-time model, a `%model` directive
+in a custom coder prompt, or an outer effort suffix remains authoritative over
+frontmatter `model:` and `@<size>`.
 
 There is no built-in `epic_creator` model alias. `sase doctor` reports a leftover
 `model_aliases.builtin.epic_creator` setting so it can be removed. See

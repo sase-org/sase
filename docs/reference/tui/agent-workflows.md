@@ -151,7 +151,9 @@ default outside the modal with `sase gate answer` and `--set decision_<id>=...`.
 
 For tale plans, the modal's primary **Approve** decision includes two independently
 selectable add-ons: **Commit plan file to the plans sidecar** and **Run coder
-follow-up**. Both are selected by default. Press `enter` to approve with the current
+follow-up**. Both are selected by default. When **Run coder follow-up** is selected, the
+verdict summary appends the effective coder model: an explicit tale `model:` or the
+size-derived `@<size>` alias. Press `enter` to approve with the current
 checkbox selection, move to another decision (reject or feedback) with `j` / `k` and
 submit it with `Ctrl+S`, or press `c` for [Custom Approval](#custom-approval).
 
@@ -281,8 +283,9 @@ launches bead work directly, so those controls are hidden for Epic:
   provider, model id, label, or short alias; use `j`/`k` or arrows to navigate, `Enter`
   to select, `Esc` to clear the filter or cancel, and `'` for jump hints over the
   visible selectable rows. The displayed default resolves to the model the handoff will
-  actually use: for Approve and Tale, the validated tale size selects the corresponding
-  `@<size>` alias directly, with sizeless tales using `@medium`. Selecting a
+  actually use: for Approve and Tale, an explicit tale `model:` shows as
+  `Plan model — ...`; otherwise the validated tale size selects the corresponding
+  `@<size>` alias (`Follow-up — ...`), with sizeless tales using `@medium`. Selecting a
   specific model and then re-opening the picker and choosing "Follow-up default" resets
   the follow-up back to that role default (distinct from pressing `Esc`, which keeps the
   current selection).

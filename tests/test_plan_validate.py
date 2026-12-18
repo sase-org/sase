@@ -416,6 +416,14 @@ def test_explain_teaches_the_commit_opt_out_for_both_tiers() -> None:
     assert "`large` and `xlarge` phases launch with" in EPIC_PLAN_EXPLANATION
 
 
+def test_explain_teaches_tale_model_routing() -> None:
+    assert "size: xsmall | small | medium" in TALE_PLAN_EXPLANATION
+    assert "keep `size: xsmall | small | medium`" in TALE_PLAN_EXPLANATION
+    assert "set top-level `model:`" in TALE_PLAN_EXPLANATION
+    assert "Never copy the planner's own model" in TALE_PLAN_EXPLANATION
+    assert "not inline `|` / `||` selectors" in TALE_PLAN_EXPLANATION
+
+
 def test_facade_surfaces_proposed_by() -> None:
     without = validate_plan(VALID_EPIC, "epic")
     assert without.ok
