@@ -30,9 +30,14 @@ def _phase(
     )
 
 
-def _validation(phases: tuple[ValidatedPlanPhase, ...]) -> PlanValidationResult:
+def _validation(
+    phases: tuple[ValidatedPlanPhase, ...],
+    *,
+    tier: str = "epic",
+    research: tuple[str, ...] = (),
+) -> PlanValidationResult:
     plan = _ValidatedPlan(
-        tier="epic",
+        tier=tier,
         goal="do the thing",
         size=None,
         model=None,
@@ -45,6 +50,7 @@ def _validation(phases: tuple[ValidatedPlanPhase, ...]) -> PlanValidationResult:
         parent=None,
         proposed_by=None,
         proposed_with=None,
+        research=research,
     )
     return PlanValidationResult(schema_version=3, ok=True, diagnostics=(), plan=plan)
 
@@ -65,6 +71,7 @@ class TestPlanCountsSummary:
             phase_count=4,
             wave_count=3,
             size_counts=(("xsmall", 1), ("small", 2), ("medium", 1)),
+            support_phase_count=4,
         )
 
     def test_size_histogram_is_zero_omitted_and_canonically_ordered(self) -> None:
@@ -88,6 +95,34 @@ class TestPlanCountsSummary:
         )
         assert plan_counts_summary(validation, tier="epic") is None
 
+    def test_legend_counts_xlarge_support_and_research(self) -> None:
+        phases = (
+            _phase("core", size="xlarge"),
+            _phase("surface", depends_on=("core",), size="xlarge"),
+            _phase("docs", depends_on=("surface",), size="small"),
+        )
+        summary = plan_counts_summary(
+            _validation(
+                phases,
+                tier="legend",
+                research=(
+                    "research:202612/program_research.md",
+                    "docs/research/notes.md",
+                ),
+            ),
+            tier="legend",
+        )
+        assert summary == _PlanCountsSummary(
+            tier="legend",
+            phase_count=3,
+            wave_count=3,
+            size_counts=(("small", 1), ("xlarge", 2)),
+            epic_phase_count=2,
+            support_phase_count=1,
+            primary_research="research:202612/program_research.md",
+            research_count=2,
+        )
+
 
 class TestEncodeDecodeRoundTrip:
     def test_epic_round_trip(self) -> None:
@@ -96,14 +131,64 @@ class TestEncodeDecodeRoundTrip:
             phase_count=7,
             wave_count=3,
             size_counts=(("xsmall", 1), ("small", 2), ("medium", 3), ("large", 1)),
+            support_phase_count=7,
         )
         assert decode_plan_counts(encode_plan_counts(summary)) == summary
 
     def test_epic_round_trip_without_waves_or_sizes(self) -> None:
         summary = _PlanCountsSummary(
-            tier="epic", phase_count=2, wave_count=None, size_counts=()
+            tier="epic",
+            phase_count=2,
+            wave_count=None,
+            size_counts=(),
+            support_phase_count=2,
         )
         assert decode_plan_counts(encode_plan_counts(summary)) == summary
+
+    def test_legend_round_trip_encodes_research_count_and_epic_phases(self) -> None:
+        summary = _PlanCountsSummary(
+            tier="legend",
+            phase_count=3,
+            wave_count=3,
+            size_counts=(("small", 1), ("xlarge", 2)),
+            epic_phase_count=2,
+            support_phase_count=1,
+            primary_research="research:202612/program_research.md",
+            research_count=2,
+        )
+        encoded = encode_plan_counts(summary)
+        assert encoded["plan_tier"] == "legend"
+        assert encoded["plan_epic_phase_count"] == "2"
+        assert encoded["plan_research"] == "2\nresearch:202612/program_research.md"
+        assert decode_plan_counts(encoded) == summary
+
+    def test_legend_single_research_encodes_plain_locator(self) -> None:
+        summary = _PlanCountsSummary(
+            tier="legend",
+            phase_count=3,
+            wave_count=2,
+            size_counts=(("small", 1), ("xlarge", 2)),
+            epic_phase_count=2,
+            support_phase_count=1,
+            primary_research="research:202612/program_research.md",
+            research_count=1,
+        )
+        encoded = encode_plan_counts(summary)
+        assert encoded["plan_research"] == "research:202612/program_research.md"
+        assert "plan_epic_phase_count" in encoded
+        assert decode_plan_counts(encoded) == summary
+
+    def test_zero_epic_phase_count_is_omitted_from_wire(self) -> None:
+        summary = _PlanCountsSummary(
+            tier="legend",
+            phase_count=3,
+            wave_count=1,
+            size_counts=(("small", 3),),
+            support_phase_count=3,
+        )
+        encoded = encode_plan_counts(summary)
+        assert "plan_epic_phase_count" not in encoded
+        assert decode_plan_counts(encoded) == summary
 
     def test_tale_encodes_tier_only(self) -> None:
         summary = _PlanCountsSummary(
@@ -145,7 +230,11 @@ class TestDecodePlanCountsHostileInput:
                     "plan_wave_count": "abc",
                 },
                 _PlanCountsSummary(
-                    tier="epic", phase_count=5, wave_count=None, size_counts=()
+                    tier="epic",
+                    phase_count=5,
+                    wave_count=None,
+                    size_counts=(),
+                    support_phase_count=5,
                 ),
             ),
             (
@@ -155,7 +244,11 @@ class TestDecodePlanCountsHostileInput:
                     "plan_phase_sizes": "xsmall=abc",
                 },
                 _PlanCountsSummary(
-                    tier="epic", phase_count=5, wave_count=None, size_counts=()
+                    tier="epic",
+                    phase_count=5,
+                    wave_count=None,
+                    size_counts=(),
+                    support_phase_count=5,
                 ),
             ),
             (
@@ -165,7 +258,11 @@ class TestDecodePlanCountsHostileInput:
                     "plan_phase_sizes": "bogus=2",
                 },
                 _PlanCountsSummary(
-                    tier="epic", phase_count=5, wave_count=None, size_counts=()
+                    tier="epic",
+                    phase_count=5,
+                    wave_count=None,
+                    size_counts=(),
+                    support_phase_count=5,
                 ),
             ),
             (
@@ -175,7 +272,36 @@ class TestDecodePlanCountsHostileInput:
                     "plan_phase_sizes": "",
                 },
                 _PlanCountsSummary(
-                    tier="epic", phase_count=5, wave_count=None, size_counts=()
+                    tier="epic",
+                    phase_count=5,
+                    wave_count=None,
+                    size_counts=(),
+                    support_phase_count=5,
+                ),
+            ),
+            (
+                {
+                    "plan_tier": "legend",
+                    "plan_phase_count": "3",
+                    "plan_research": "not-a-count\nprimary",
+                },
+                _PlanCountsSummary(
+                    tier="legend",
+                    phase_count=3,
+                    wave_count=None,
+                    size_counts=(),
+                    support_phase_count=3,
+                    primary_research="primary",
+                    research_count=1,
+                ),
+            ),
+            (
+                {"plan_tier": "legend", "plan_research": "2\n"},
+                _PlanCountsSummary(
+                    tier="legend",
+                    phase_count=0,
+                    wave_count=None,
+                    size_counts=(),
                 ),
             ),
         ],
@@ -198,4 +324,5 @@ class TestDecodePlanCountsHostileInput:
             phase_count=3,
             wave_count=None,
             size_counts=(("xsmall", 1), ("medium", 2)),
+            support_phase_count=3,
         )

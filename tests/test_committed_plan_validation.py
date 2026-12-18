@@ -8,6 +8,8 @@ from sase.scripts.validate_committed_plans import (
     _sweep_committed_plans,
     main,
 )
+from sase.sdd.committed_plan_validation import inspect_committed_plan
+from tests.plan_validation_helpers import VALID_LEGEND_PLAN
 
 
 def _write_plan(root: Path, yyyymm: str, name: str, content: str) -> Path:
@@ -103,6 +105,46 @@ def test_sweep_retains_legacy_tier_check(tmp_path: Path) -> None:
     assert [(issue.path, issue.code) for issue in sweep.issues] == [
         ("202607/missing_tier.md", "plan-tier")
     ]
+    assert sweep.issues[0].message == "'tier' must be 'tale', 'epic', or 'legend'"
+
+
+def test_pre_cutover_plan_tier_message_includes_legend() -> None:
+    issues = inspect_committed_plan(
+        "# Legacy plan\n",
+        tier=None,
+        path="202607/missing.md",
+        yyyymm="202607",
+    )
+
+    assert len(issues) == 1
+    assert issues[0].code == "plan-tier"
+    assert issues[0].message == "'tier' must be 'tale', 'epic', or 'legend'"
+
+
+def test_sweep_accepts_valid_legend_plan(tmp_path: Path) -> None:
+    _write_plan(tmp_path, "202612", "legend.md", VALID_LEGEND_PLAN)
+
+    sweep = _sweep_committed_plans(tmp_path)
+
+    assert sweep.ok is True
+    assert sweep.checked_files == 1
+    assert sweep.strict_files == 1
+    assert sweep.issues == ()
+
+
+def test_sweep_rejects_legend_url_research_offline(tmp_path: Path) -> None:
+    content = VALID_LEGEND_PLAN.replace(
+        "research: research:202612/program_research.md\n",
+        "research: https://example.com/report\n",
+    )
+    _write_plan(tmp_path, "202612", "legend.md", content)
+
+    sweep = _sweep_committed_plans(tmp_path)
+
+    assert sweep.ok is False
+    assert {issue.code for issue in sweep.issues if issue.is_error} == {
+        "research-url-not-allowed"
+    }
 
 
 def test_main_prints_aggregate_diagnostics_and_returns_nonzero(

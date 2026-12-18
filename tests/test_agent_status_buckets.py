@@ -8,7 +8,12 @@ import pytest
 
 from sase.ace.tui.models._agent_clan import aggregate_clan_status
 from sase.agent.status_buckets import (
+    ACTIVE_AGENT_STATUSES,
+    HANDOFF_SETTLED_STATUSES,
+    LEGEND_APPROVED_STATUS,
+    LEGEND_FAILED_STATUS,
     PENDING_PLAN_REVIEW_STATUSES,
+    PLAN_EXECUTION_FAILED_STATUSES,
     _BUCKET_REPRESENTATIVE_STATUS,
     aggregate_agent_group_bucket,
     aggregate_agent_group_effective_status,
@@ -31,7 +36,14 @@ class _AgentStatusRow:
 
 @pytest.mark.parametrize(
     ("tier", "expected"),
-    [("tale", "TALE"), (" TALE ", "TALE"), ("epic", "EPIC"), (None, "PLAN")],
+    [
+        ("tale", "TALE"),
+        (" TALE ", "TALE"),
+        ("epic", "EPIC"),
+        ("legend", "LEGEND"),
+        (" LEGEND ", "LEGEND"),
+        (None, "PLAN"),
+    ],
 )
 def test_pending_plan_status_for_tier(tier: str | None, expected: str) -> None:
     assert pending_plan_status_for_tier(tier) == expected
@@ -57,6 +69,24 @@ def test_hijack_handoff_settlement_buckets_as_running(status: str) -> None:
 def test_non_pending_status_is_not_pending_plan_review() -> None:
     assert not is_pending_plan_review_status("PLAN APPROVED")
     assert not is_pending_plan_review_status(None)
+
+
+def test_pending_plan_review_statuses_put_legend_first() -> None:
+    assert PENDING_PLAN_REVIEW_STATUSES == ("LEGEND", "EPIC", "TALE", "PLAN")
+
+
+def test_legend_status_buckets_and_sets() -> None:
+    from sase.core.agent_cleanup_wire import DISMISSABLE_STATUSES
+
+    assert LEGEND_FAILED_STATUS in PLAN_EXECUTION_FAILED_STATUSES
+    assert LEGEND_APPROVED_STATUS in HANDOFF_SETTLED_STATUSES
+    assert LEGEND_APPROVED_STATUS in ACTIVE_AGENT_STATUSES
+    assert "LEGEND CREATED" in DISMISSABLE_STATUSES
+    assert status_bucket_for_values("LEGEND") == "Stopped"
+    assert status_bucket_for_values("LEGEND APPROVED") == "Running"
+    assert status_bucket_for_values("LEGEND FAILED") == "Failed"
+    assert status_bucket_for_values("LEGEND CREATED") == "Done"
+    assert status_bucket_for_values("LEGEND CREATED √") == "Done"
 
 
 def test_owner_status_glyphs_do_not_leave_terminal_rows_in_running() -> None:
@@ -102,6 +132,7 @@ def test_wait_without_live_slot_request_displays_waiting() -> None:
         (["QUEUED", "WAITING", "PLAN"], "PLAN"),
         (["QUEUED", "WAITING", "TALE"], "TALE"),
         (["QUEUED", "WAITING", "EPIC"], "EPIC"),
+        (["QUEUED", "WAITING", "LEGEND"], "LEGEND"),
         (["QUEUED", "WAITING", "FAILED"], "FAILED"),
         (["QUEUED", "WAITING", "KILLED"], "FAILED"),
         (["QUEUED", "WAITING", "RUNNING"], "RUNNING"),

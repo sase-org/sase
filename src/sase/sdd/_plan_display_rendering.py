@@ -128,6 +128,8 @@ def plan_field_rows(
         ("  Title: ", _title_value(summary)),
         ("   Goal: ", _goal_value(summary)),
     ]
+    if summary.research:
+        rows.append(("Research: ", _research_value(summary)))
     if summary.authored_tier == "tale":
         rows.append((PLAN_SIZE_ROW_LABEL, _size_value(summary)))
     if summary.authored_tier == "epic" and summary.model:
@@ -218,11 +220,17 @@ def plan_phase_metadata(phase: PlanDisplayPhase) -> Text:
     return text
 
 
-def plan_phase_logical_text(ordinal: int, phase: PlanDisplayPhase) -> Text:
+def plan_phase_logical_text(
+    ordinal: int,
+    phase: PlanDisplayPhase,
+    *,
+    authored_tier: str | None = None,
+) -> Text:
     """Build one complete, unwrapped logical phase block."""
+    glyph, glyph_style = _phase_glyph(phase, authored_tier=authored_tier)
     text = Text()
     text.append(f"  {ordinal} ", style=COLOR_PLAN_SUMMARY)
-    text.append("◆ ", style=COLOR_PLAN_SUBHEADER)
+    text.append(glyph, style=glyph_style)
     text.append(phase.title, style=COLOR_PLAN_PRIMARY)
     text.append_text(phase_size_chip(phase.size, width=PHASE_SIZE_CHIP_WIDTH))
     text.append("\n")
@@ -258,7 +266,11 @@ def plan_logical_text(
         text.append_text(_plan_decisions_logical_text(sheet, decided_by, decided_via))
     if summary.phase_availability == "available":
         for ordinal, phase in enumerate(summary.phases, start=1):
-            text.append_text(plan_phase_logical_text(ordinal, phase))
+            text.append_text(
+                plan_phase_logical_text(
+                    ordinal, phase, authored_tier=summary.authored_tier
+                )
+            )
     return text
 
 
@@ -331,7 +343,14 @@ def render_plan_document(
     phase_blocks: list[tuple[Text, ...]] = []
     if summary.phase_availability == "available":
         for ordinal, phase in enumerate(summary.phases, start=1):
-            phase_blocks.append(_render_phase_block(ordinal, phase, width=width))
+            phase_blocks.append(
+                _render_phase_block(
+                    ordinal,
+                    phase,
+                    width=width,
+                    authored_tier=summary.authored_tier,
+                )
+            )
     return _RenderedPlanDocument(tuple(intro), tuple(phase_blocks))
 
 
@@ -437,14 +456,31 @@ def _render_field_lines(
     return tuple(lines)
 
 
+def _phase_glyph(
+    phase: PlanDisplayPhase, *, authored_tier: str | None
+) -> tuple[str, str]:
+    if authored_tier == "legend" and phase.size == "xlarge":
+        return "✵ ", "bold #FF8700"
+    return "◆ ", COLOR_PLAN_SUBHEADER
+
+
+def _research_value(summary: PlanDisplay) -> Text:
+    primary, *rest = summary.research
+    text = Text(primary, style=COLOR_PLAN_REASON)
+    if rest:
+        text.append(f" +{len(rest)} more", style=COLOR_PLAN_EMPTY)
+    return text
+
+
 def _render_phase_block(
     ordinal: int,
     phase: PlanDisplayPhase,
     *,
     width: int,
+    authored_tier: str | None = None,
 ) -> tuple[Text, ...]:
     ordinal_text = f"  {ordinal} "
-    glyph = "◆ "
+    glyph, glyph_style = _phase_glyph(phase, authored_tier=authored_tier)
     prefix_width = cell_len(ordinal_text) + cell_len(glyph)
     title_width = max(width - prefix_width - PHASE_SIZE_CHIP_WIDTH, 1)
     title = Text(phase.title, style=COLOR_PLAN_PRIMARY)
@@ -454,7 +490,7 @@ def _render_phase_block(
         line = Text()
         if index == 0:
             line.append(ordinal_text, style=COLOR_PLAN_SUMMARY)
-            line.append(glyph, style=COLOR_PLAN_SUBHEADER)
+            line.append(glyph, style=glyph_style)
         else:
             line.append(" " * prefix_width)
         line.append_text(title_line)

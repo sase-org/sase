@@ -13,6 +13,7 @@ DEFAULT_STATUS_STYLE = "dim"
 KIND_STYLES = {
     "tale": "cyan",
     "epic": "magenta",
+    "legend": "#FF8700",
     "local": "bright_black",
 }
 DOCUMENT_KIND_STYLES = (

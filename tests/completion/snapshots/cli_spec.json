@@ -31723,6 +31723,7 @@
                   "approve",
                   "commit",
                   "epic",
+                  "legend",
                   "tale"
                 ],
                 "default": null,

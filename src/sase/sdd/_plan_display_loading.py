@@ -12,7 +12,11 @@ from sase.sdd.plan_header_block import (
     PlanHeaderSectionKind,
     parse_plan_header_block,
 )
-from sase.sdd.plan_tiers import normalize_plan_tier, parse_plan_frontmatter
+from sase.sdd.plan_tiers import (
+    is_multi_phase_tier,
+    normalize_plan_tier,
+    parse_plan_frontmatter,
+)
 from sase.sdd.plan_validate import (
     PlanValidationResult,
     ValidatedPlanPhase,
@@ -93,6 +97,7 @@ def load_plan_display(
         size=metadata.size,
         size_defaulted=metadata.size_defaulted,
         model=metadata.model,
+        research=metadata.research,
     )
 
 
@@ -163,17 +168,20 @@ def plan_file_metadata_from_content(
         authored_tier = "tale"
     elif normalized_tier == "epic":
         authored_tier = "epic"
+    elif normalized_tier == "legend":
+        authored_tier = "legend"
     if authored_tier != "tale":
         size = None
 
     phase_availability: PlanPhaseAvailability = "not-applicable"
     phases: tuple[PlanDisplayPhase, ...] = ()
+    research: tuple[str, ...] = ()
     validation_ok = False
     diagnostics: tuple[str, ...] = ()
     if authored_tier is None:
-        diagnostics = ("plan frontmatter has no valid tale or epic tier",)
+        diagnostics = ("plan frontmatter has no valid tale, epic, or legend tier",)
     else:
-        if authored_tier == "epic":
+        if is_multi_phase_tier(authored_tier):
             phase_availability = "unavailable"
         try:
             validation = validate(content, authored_tier, mode="launch")
@@ -189,7 +197,8 @@ def plan_file_metadata_from_content(
                 title = _normalized_optional_text(validation.plan.title)
                 goal = _normalized_optional_text(validation.plan.goal)
                 model = _normalized_optional_text(validation.plan.model)
-                if authored_tier == "epic":
+                research = tuple(validation.plan.research)
+                if is_multi_phase_tier(authored_tier):
                     try:
                         phases = tuple(
                             _plan_display_phase(phase)
@@ -227,6 +236,7 @@ def plan_file_metadata_from_content(
         size=size,
         size_defaulted=size_defaulted,
         model=model,
+        research=research,
     )
 
 

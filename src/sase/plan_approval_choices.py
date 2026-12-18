@@ -6,20 +6,23 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, NamedTuple, cast
 
+from sase.sdd.plan_tiers import is_multi_phase_tier
+
 type PlanApprovalChoiceId = Literal[
     "approve",
     "commit",
     "reject",
     "feedback",
 ]
-type PlanApprovalModalChoice = Literal["approve", "tale", "epic"]
+type PlanApprovalModalChoice = Literal["approve", "tale", "epic", "legend"]
 type PlanApprovalCliKind = Literal[
     "approve",
     "commit",
     "epic",
+    "legend",
     "tale",
 ]
-type PlanApprovalTier = Literal["tale", "epic"]
+type PlanApprovalTier = Literal["tale", "epic", "legend"]
 
 
 class PlanApprovalProtocolFields(NamedTuple):
@@ -109,11 +112,13 @@ PLAN_APPROVAL_MODAL_CHOICES: tuple[PlanApprovalModalChoice, ...] = (
     "approve",
     "tale",
     "epic",
+    "legend",
 )
 PLAN_APPROVAL_CLI_KINDS: tuple[PlanApprovalCliKind, ...] = (
     "approve",
     "commit",
     "epic",
+    "legend",
     "tale",
 )
 PLAN_APPROVAL_AUTO_MODE_CHOICES = ("approve", "tale", "epic")
@@ -133,8 +138,8 @@ def plan_approval_selection_for_choice(
     """
     if choice in {"reject", "feedback"}:
         return (choice,)
-    if tier == "epic":
-        if choice not in {"approve", "epic"}:
+    if is_multi_phase_tier(tier):
+        if choice not in {"approve", tier}:
             raise KeyError(choice)
         return ("approve",)
     defaults = {
@@ -167,10 +172,10 @@ def plan_approval_protocol_for_selection(
 ) -> PlanApprovalProtocolFields:
     """Derive the runner response protocol from one approval option set."""
     selected = tuple(selected_option_ids)
-    if tier == "epic":
+    if is_multi_phase_tier(tier):
         if selected != ("approve",):
-            raise ValueError("epic approval requires the approve option")
-        return PlanApprovalProtocolFields("epic", True, True)
+            raise ValueError(f"{tier} approval requires the approve option")
+        return PlanApprovalProtocolFields(tier, True, True)
     if not selected or not set(selected) <= {"approve", "commit"}:
         raise ValueError("tale approval requires approve, commit, or both")
     return PlanApprovalProtocolFields(
@@ -190,6 +195,8 @@ def plan_approval_response_message_for_selection(
     if selected == ("feedback",):
         return "Feedback received"
     protocol = plan_approval_protocol_for_selection(selected, tier=tier)
+    if protocol.action == "legend":
+        return "Legend approved"
     if protocol.action == "epic":
         return "Epic approved"
     if protocol.commit_plan and protocol.run_coder:
@@ -256,6 +263,27 @@ def require_plan_approval_choice(choice: str) -> _PlanApprovalChoiceRecord:
             allow_protocol_overrides=False,
             allow_coder_options=False,
         )
+    if choice == "legend":
+        return replace(
+            approve,
+            id="approve",
+            display_label="Legend",
+            response_message="Legend approved",
+            protocol=PlanApprovalProtocolFields("legend", True, True),
+            custom_modal_key="l",
+            review_modal_key="L",
+            consequence_text=(
+                "Commit to sdd/plans (tier: legend); launch beads via "
+                "`sase monitor` (track it in `sase monitor list` or the "
+                "planner's agent-session row)"
+            ),
+            archive_side_effect=False,
+            cli_kind_name="legend",
+            auto_mode_eligible=False,
+            persist_action="legend",
+            allow_protocol_overrides=False,
+            allow_coder_options=False,
+        )
     raise KeyError(choice)
 
 
@@ -281,5 +309,5 @@ def approval_choice_archives_plan(choice: str) -> bool:
 
 def custom_modal_choice_for_key(key: str) -> PlanApprovalModalChoice | None:
     """Return the custom-approval modal choice for a keyboard key."""
-    choice = {"a": "approve", "t": "tale", "e": "epic"}.get(key)
+    choice = {"a": "approve", "t": "tale", "e": "epic", "l": "legend"}.get(key)
     return None if choice is None else cast(PlanApprovalModalChoice, choice)

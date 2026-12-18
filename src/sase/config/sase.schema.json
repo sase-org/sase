@@ -5760,6 +5760,12 @@
               "pattern": "^@?[A-Za-z0-9_][A-Za-z0-9_.-]*$",
               "default": "@large"
             },
+            "legend_plan": {
+              "type": ["string", "null"],
+              "description": "Minimum size alias for a legend plan proposal.",
+              "pattern": "^@?[A-Za-z0-9_][A-Za-z0-9_.-]*$",
+              "default": "@xlarge"
+            },
             "strand": {
               "type": ["string", "null"],
               "description": "Minimum size alias for eligible stranded-work recovery.",

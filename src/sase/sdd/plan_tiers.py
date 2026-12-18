@@ -10,7 +10,7 @@ from typing import Any
 
 import yaml  # type: ignore[import-untyped]
 
-PLAN_TIERS = ("tale", "epic")
+PLAN_TIERS = ("tale", "epic", "legend")
 _PLAN_TIER_CACHE_MAX_ENTRIES = 256
 _HOT_FILE_CACHE_BYPASS_NS = 1_000_000_000
 _NEGATIVE_PLAN_TIER_TTL_SECONDS = 5.0
@@ -26,6 +26,11 @@ def normalize_plan_tier(value: object) -> str | None:
         return None
     normalized = value.strip().lower()
     return normalized if normalized in PLAN_TIERS else None
+
+
+def is_multi_phase_tier(tier: object) -> bool:
+    """Return whether *tier* is a multi-phase plan-file tier."""
+    return normalize_plan_tier(tier) in {"epic", "legend"}
 
 
 def parse_plan_frontmatter(content: str) -> tuple[dict[str, Any], str | None]:

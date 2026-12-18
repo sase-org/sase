@@ -15,6 +15,7 @@ PLAN_PROPERTY_ORDER: tuple[str, ...] = (
     "created",
     "created_at",
     "goal",
+    "research",
 )
 
 

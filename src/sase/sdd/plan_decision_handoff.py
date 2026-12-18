@@ -88,8 +88,13 @@ def _frontmatter_tier(path: Path) -> str:
         frontmatter, _body, had = parse_frontmatter(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, ValueError):
         return "tale"
-    if had and str(frontmatter.get("tier") or "").strip().lower() == "epic":
-        return "epic"
+    from sase.sdd.plan_tiers import is_multi_phase_tier, normalize_plan_tier
+
+    if not had:
+        return "tale"
+    normalized = normalize_plan_tier(frontmatter.get("tier"))
+    if is_multi_phase_tier(normalized):
+        return normalized or "epic"
     return "tale"
 
 
@@ -167,7 +172,7 @@ def load_stamped_decisions(
         if not path.is_file():
             return None
         resolved_tier = tier or _frontmatter_tier(path)
-        if resolved_tier not in ("tale", "epic"):
+        if resolved_tier not in ("tale", "epic", "legend"):
             resolved_tier = "tale"
         validation = validate_plan_file(path, resolved_tier, mode="launch")
     except Exception:

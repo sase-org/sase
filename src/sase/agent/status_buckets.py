@@ -40,11 +40,13 @@ PRE_RUN_WAIT_STATUSES: frozenset[str] = frozenset({"WAITING", QUEUED_STATUS})
 PLAN_APPROVED_STATUS = "PLAN APPROVED"
 TALE_APPROVED_STATUS = "TALE APPROVED"
 EPIC_APPROVED_STATUS = "EPIC APPROVED"
+LEGEND_APPROVED_STATUS = "LEGEND APPROVED"
 PLAN_COMMITTED_STATUS = "PLAN COMMITTED"
 PLAN_FAILED_STATUS = "PLAN FAILED"
 EPIC_FAILED_STATUS = "EPIC FAILED"
+LEGEND_FAILED_STATUS = "LEGEND FAILED"
 PLAN_EXECUTION_FAILED_STATUSES: frozenset[str] = frozenset(
-    {PLAN_FAILED_STATUS, EPIC_FAILED_STATUS}
+    {PLAN_FAILED_STATUS, EPIC_FAILED_STATUS, LEGEND_FAILED_STATUS}
 )
 WORKING_PLAN_STATUS = "WORKING PLAN"
 WORKING_TALE_STATUS = "WORKING TALE"
@@ -53,8 +55,10 @@ FEEDBACK_STATUS = "FEEDBACK"
 PENDING_PLAN_STATUS = "PLAN"
 PENDING_TALE_STATUS = "TALE"
 PENDING_EPIC_STATUS = "EPIC"
+PENDING_LEGEND_STATUS = "LEGEND"
 #: Pending-review statuses in display-priority order (largest ask first).
 PENDING_PLAN_REVIEW_STATUSES: tuple[str, ...] = (
+    PENDING_LEGEND_STATUS,
     PENDING_EPIC_STATUS,
     PENDING_TALE_STATUS,
     PENDING_PLAN_STATUS,
@@ -71,7 +75,13 @@ ANSWERED_STATUS = "ANSWERED"
 #: its shell state implies, so approving a plan never files the agent session under
 #: ``Done`` while the follow-up agent is still coming up.
 HANDOFF_SETTLED_STATUSES: frozenset[str] = APPROVED_PLAN_STATUSES | frozenset(
-    {EPIC_APPROVED_STATUS, ANSWERED_STATUS, "ESCALATED", "CONTINUED"}
+    {
+        EPIC_APPROVED_STATUS,
+        LEGEND_APPROVED_STATUS,
+        ANSWERED_STATUS,
+        "ESCALATED",
+        "CONTINUED",
+    }
 )
 WORKING_PLAN_STATUSES: frozenset[str] = frozenset(
     {WORKING_PLAN_STATUS, WORKING_TALE_STATUS}
@@ -81,7 +91,7 @@ WORKING_PLAN_STATUSES: frozenset[str] = frozenset(
 #: ``EPIC APPROVED`` and ``PLAN COMMITTED`` also label settled rows, so a label
 #: here is evidence of ``RUNNING`` only together with a live process.
 RUNNING_DISPLAY_ALIAS_STATUSES: frozenset[str] = WORKING_PLAN_STATUSES | frozenset(
-    {EPIC_APPROVED_STATUS, PLAN_COMMITTED_STATUS}
+    {EPIC_APPROVED_STATUS, LEGEND_APPROVED_STATUS, PLAN_COMMITTED_STATUS}
 )
 ACTIVE_PLAN_HANDOFF_STATUSES: frozenset[str] = (
     APPROVED_PLAN_STATUSES | WORKING_PLAN_STATUSES
@@ -111,6 +121,7 @@ ACTIVE_AGENT_STATUSES: frozenset[str] = frozenset(
         WORKING_PLAN_STATUS,
         WORKING_TALE_STATUS,
         EPIC_APPROVED_STATUS,
+        LEGEND_APPROVED_STATUS,
         PLAN_COMMITTED_STATUS,
     }
 )
@@ -128,13 +139,14 @@ AGENT_ASKING_STATUSES: frozenset[str] = frozenset(
 # moving through on its own.
 #
 # Members of Stopped:
-#   * ``PLAN`` / ``TALE`` / ``EPIC`` — a submitted plan is waiting for review
+#   * ``PLAN`` / ``TALE`` / ``EPIC`` / ``LEGEND`` — a submitted plan is waiting for review
 #   * ``QUESTION`` — the agent has explicitly paused for an answer
 #
 # ``FAILED`` statuses are terminal failure states and always land in
 # **Failed**, independent of retry-chain lineage.
 #
-# ``PLAN DONE``, ``TALE DONE``, ``PLAN REJECTED``, and ``EPIC CREATED`` are
+# ``PLAN DONE``, ``TALE DONE``, ``PLAN REJECTED``, ``EPIC CREATED``, and
+# ``LEGEND CREATED`` are
 # post-plan handoff states: the planning work is finished and any code work
 # has been spun off, so they read as **Done**.  ``PLAN APPROVED`` /
 # ``TALE APPROVED`` and the coder-specific ``WORKING PLAN`` /
@@ -160,6 +172,7 @@ _TERMINAL_STATUSES: frozenset[str] = frozenset(
         "TALE DONE",
         "PLAN REJECTED",
         "EPIC CREATED",
+        "LEGEND CREATED",
         "STOPPED",
         FEEDBACK_STATUS,
     }
@@ -185,6 +198,8 @@ def pending_plan_status_for_tier(tier: str | None) -> str:
         return PENDING_TALE_STATUS
     if normalized == "epic":
         return PENDING_EPIC_STATUS
+    if normalized == "legend":
+        return PENDING_LEGEND_STATUS
     return PENDING_PLAN_STATUS
 
 

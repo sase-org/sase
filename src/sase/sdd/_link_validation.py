@@ -82,7 +82,7 @@ def validate_sdd_tree(
                     severity="error",
                     code="plan-tier",
                     path=file.relpath,
-                    message="'tier' must be either 'tale' or 'epic'",
+                    message="'tier' must be 'tale', 'epic', or 'legend'",
                 )
             )
 

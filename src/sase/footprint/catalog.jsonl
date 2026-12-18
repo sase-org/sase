@@ -1,4 +1,4 @@
-{"count": 3805, "rev": "66381c2b144d", "schema": "sase.footprint.catalog/1"}
+{"count": 3806, "rev": "37527a2fc884", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -2848,6 +2848,7 @@
 {"area": "config.dispatch", "id": "config:dispatch.request_timeout_seconds", "kind": "config", "label": "Request timeout seconds", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.dispatch", "id": "config:dispatch.status_cache_seconds", "kind": "config", "label": "Status cache seconds", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.escalation", "id": "config:escalation.floors.epic_plan", "kind": "config", "label": "Epic plan", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.escalation", "id": "config:escalation.floors.legend_plan", "kind": "config", "label": "Legend plan", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.escalation", "id": "config:escalation.floors.question", "kind": "config", "label": "Question", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.escalation", "id": "config:escalation.floors.strand", "kind": "config", "label": "Strand", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.escalation", "id": "config:escalation.floors.tale_plan", "kind": "config", "label": "Tale plan", "ns": "config", "parent": null, "src": "sase/default_config.yml"}

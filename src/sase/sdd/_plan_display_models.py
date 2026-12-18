@@ -8,8 +8,8 @@ from typing import Literal
 from sase.phase_size_presentation import PhaseSizeValue
 from sase.sdd.plan_header_block import PlanHeaderSectionKind
 
-PlanDisplayTier = Literal["plan", "tale", "epic"]
-AuthoredPlanTier = Literal["tale", "epic"]
+PlanDisplayTier = Literal["plan", "tale", "epic", "legend"]
+AuthoredPlanTier = Literal["tale", "epic", "legend"]
 PlanPhaseAvailability = Literal[
     "not-applicable",
     "available",
@@ -63,6 +63,7 @@ class PlanFileMetadata:
     # True when launch-mode compatibility supplied a legacy tale's missing size.
     size_defaulted: bool = False
     model: str | None = None
+    research: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +89,7 @@ class PlanDisplay:
     # True when launch-mode compatibility supplied a legacy tale's missing size.
     size_defaulted: bool = False
     model: str | None = None
+    research: tuple[str, ...] = ()
 
 
 __all__ = [

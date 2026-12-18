@@ -9,8 +9,11 @@ import pytest
 
 from sase.sdd.links import _list_sdd_files, validate_sdd_tree
 from sase.sdd.plan_tiers import (
+    PLAN_TIERS,
     cached_plan_tier,
     classify_plan_file,
+    is_multi_phase_tier,
+    normalize_plan_tier,
     read_plan_tier,
 )
 
@@ -21,6 +24,17 @@ def _write(path: Path, content: str) -> Path:
     return path
 
 
+def test_plan_tiers_include_legend() -> None:
+    assert PLAN_TIERS == ("tale", "epic", "legend")
+    assert normalize_plan_tier(" LEGEND ") == "legend"
+    assert is_multi_phase_tier("epic")
+    assert is_multi_phase_tier("legend")
+    assert is_multi_phase_tier(" Legend ")
+    assert not is_multi_phase_tier("tale")
+    assert not is_multi_phase_tier(None)
+    assert not is_multi_phase_tier("bogus")
+
+
 def test_tier_classification_uses_frontmatter(tmp_path: Path) -> None:
     plan = _write(
         tmp_path / "sdd" / "plans" / "202607" / "declared_epic.md",
@@ -29,6 +43,16 @@ def test_tier_classification_uses_frontmatter(tmp_path: Path) -> None:
 
     assert read_plan_tier(plan) == "epic"
     assert classify_plan_file(plan) == "epic"
+
+
+def test_legend_tier_classification_uses_frontmatter(tmp_path: Path) -> None:
+    plan = _write(
+        tmp_path / "sdd" / "plans" / "202612" / "declared_legend.md",
+        "---\ntier: ' Legend '\n---\n# Plan\n",
+    )
+
+    assert read_plan_tier(plan) == "legend"
+    assert classify_plan_file(plan) == "legend"
 
 
 def test_cached_plan_tier_invalidates_on_rewrite(tmp_path: Path) -> None:

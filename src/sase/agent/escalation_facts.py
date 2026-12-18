@@ -137,10 +137,7 @@ def gather_escalation_facts(
     voluntary_floor = ladder_list[-1] if ladder_list else None
     policy: dict[str, Any] = {
         "floors": {
-            "question": floors.question,
-            "tale_plan": floors.tale_plan,
-            "epic_plan": floors.epic_plan,
-            "strand": floors.strand,
+            **floors.as_wire(),
             "voluntary": voluntary_floor,
         },
         "ladder": list(ladder_list),

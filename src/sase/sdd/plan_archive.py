@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Literal
 if TYPE_CHECKING:
     from sase.sdd.store import SddStore
 
-PlanTier = Literal["tale", "epic"]
+PlanTier = Literal["tale", "epic", "legend"]
 
 
 @dataclass(frozen=True)
@@ -110,7 +110,7 @@ def archive_plan_file(
         set_frontmatter_fields,
     )
     from sase.sdd.plan_project import strip_plan_project
-    from sase.sdd.plan_tiers import read_plan_tier_from_content
+    from sase.sdd.plan_tiers import is_multi_phase_tier, read_plan_tier_from_content
     from sase.sdd.plan_header_writes import project_plan_header_sections
 
     content = format_with_prettier(source.read_text(encoding="utf-8"))
@@ -125,7 +125,7 @@ def archive_plan_file(
     if tier == "tale" and authored_tier != "tale" and "size" not in frontmatter:
         normalized_fields["size"] = "medium"
     content = set_frontmatter_fields(content, normalized_fields)
-    if tier == "tale" and authored_tier == "epic":
+    if tier == "tale" and is_multi_phase_tier(authored_tier):
         content = remove_frontmatter_fields(content, ("model",))
     # Validate before projection: projection only rewrites derived header
     # sections into canonical form, so a document that fails here would fail

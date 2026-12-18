@@ -27,6 +27,32 @@ phases:
 Implement the requested change.
 """
 
+VALID_LEGEND_PLAN = """---
+tier: legend
+title: Multi-epic platform program
+goal: Ship coordinated epics end to end
+research: research:202612/program_research.md
+phases:
+  - id: core
+    title: Core architecture
+    depends_on: []
+    description: Core architecture section delivers the foundational epic.
+    size: xlarge
+  - id: surface
+    title: Surface integration
+    depends_on: [core]
+    description: Surface integration section delivers the follow-on epic.
+    size: xlarge
+  - id: polish
+    title: Polish and docs
+    depends_on: [surface]
+    description: Polish section cleans up docs and checks.
+    size: small
+---
+# Legend Plan
+Coordinate the program.
+"""
+
 # ``VALID_EPIC_PLAN`` with a hand-authored trailing-text annotation on the
 # machine-owned ``PARENT`` header bullet -- the exact mistake that motivated
 # the ``header-invalid`` diagnostic (see plan_header_validation.md).

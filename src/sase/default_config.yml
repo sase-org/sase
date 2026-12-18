@@ -149,6 +149,7 @@ escalation:
     question: "@xlarge"
     tale_plan: "@large"
     epic_plan: "@large"
+    legend_plan: "@xlarge"
     strand: "@xlarge"
   ladder: ["@xsmall", "@small", "@medium", "@large", "@xlarge"]
   top_models: ["claude/claude-fable-*", "agy/gemini-4-carbon-high"]

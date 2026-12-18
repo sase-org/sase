@@ -5,10 +5,35 @@ from datetime import date
 import pytest
 
 from sase.sdd.plan_properties import (
+    PLAN_PROPERTY_ORDER,
     ordered_plan_property_items,
     plan_property_label,
     render_plan_value_lines,
 )
+
+
+def test_plan_property_order_places_research_after_goal() -> None:
+    assert (
+        PLAN_PROPERTY_ORDER.index("research") == PLAN_PROPERTY_ORDER.index("goal") + 1
+    )
+
+
+def test_ordered_plan_property_items_places_research_after_goal() -> None:
+    frontmatter = {
+        "title": "Legend",
+        "goal": "Ship it",
+        "research": "research:202612/program_research.md",
+        "tier": "legend",
+        "alpha": "tail",
+    }
+
+    assert [key for key, _value in ordered_plan_property_items(frontmatter)] == [
+        "title",
+        "tier",
+        "goal",
+        "research",
+        "alpha",
+    ]
 
 
 def test_ordered_plan_property_items_puts_known_keys_before_alphabetical_tail():

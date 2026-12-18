@@ -88,7 +88,7 @@ def archive_approved_plan(
     action_data: Mapping[str, str],
     src_plan: Path,
     *,
-    tier: Literal["tale", "epic"],
+    tier: Literal["tale", "epic", "legend"],
     push_after_commit: bool | Literal["async"] | None = None,
     project_name: str | None = None,
     if_exists: Literal["replace", "refuse"] = "replace",
@@ -120,6 +120,7 @@ def archive_approved_plan(
         ensure_bare_git_sdd_initialized,
     )
     from sase.sdd.plan_archive import archive_plan_file, plan_archive_destination
+    from sase.sdd.plan_tiers import is_multi_phase_tier
     from sase.sdd.plan_refs import canonicalize_plan_reference_from_roots
     from sase.sdd.store import materialize_sdd_store
     from sase.workspace_provider.lease import operational_workspace_lease
@@ -172,7 +173,7 @@ def archive_approved_plan(
                 sdd_store,
                 tier=tier,
                 preserve_existing=preserve_existing,
-                expect_prompt_snapshot=(tier == "epic"),
+                expect_prompt_snapshot=is_multi_phase_tier(tier),
             )
             if if_exists == "refuse" and not archived.written:
                 raise PlanAlreadyArchivedError(

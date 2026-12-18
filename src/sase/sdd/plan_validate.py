@@ -123,6 +123,7 @@ class _ValidatedPlan:
     decided_via: str | None = None
     # Tale-only: an epic opts out per phase, never at the top level.
     expect_commit: bool = True
+    research: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -143,7 +144,7 @@ def validate_plan(
 ) -> PlanValidationResult:
     """Validate one complete Markdown plan against ``tier``.
 
-    ``tier`` must be ``"tale"`` or ``"epic"``.  Invalid caller tiers are
+    ``tier`` must be ``"tale"``, ``"epic"``, or ``"legend"``.  Invalid caller tiers are
     rejected by the binding as usage errors; document problems are returned as
     diagnostics so callers receive every problem in one pass.
 
@@ -293,6 +294,7 @@ def _validated_plan_from_dict(payload: dict[str, Any]) -> _ValidatedPlan:
         decided_by=_optional_str(payload.get("decided_by")),
         decided_via=_optional_str(payload.get("decided_via")),
         expect_commit=payload.get("expect_commit") is not False,
+        research=tuple(str(item) for item in payload.get("research") or ()),
     )
 
 

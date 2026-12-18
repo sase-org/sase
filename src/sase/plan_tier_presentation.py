@@ -7,7 +7,10 @@ from typing import Literal
 
 from sase.sdd.plan_tiers import normalize_plan_tier
 
-PlanTierValue = Literal["tale", "epic"]
+PlanTierValue = Literal["tale", "epic", "legend"]
+
+PLAN_TIER_GLYPH_DEFAULT = "▤"
+PLAN_TIER_GLYPH_LEGEND = "✵"
 
 
 @dataclass(frozen=True)
@@ -16,6 +19,7 @@ class _PlanTierPresentation:
 
     label: str
     accent_color: str
+    glyph: str = PLAN_TIER_GLYPH_DEFAULT
 
     @property
     def rich_style(self) -> str:
@@ -26,6 +30,11 @@ class _PlanTierPresentation:
 PLAN_TIER_PRESENTATIONS: dict[PlanTierValue, _PlanTierPresentation] = {
     "tale": _PlanTierPresentation(label="Tale", accent_color="#FFD75F"),
     "epic": _PlanTierPresentation(label="Epic", accent_color="#AF87FF"),
+    "legend": _PlanTierPresentation(
+        label="Legend",
+        accent_color="#FF8700",
+        glyph=PLAN_TIER_GLYPH_LEGEND,
+    ),
 }
 
 # Fallback for a notification whose tier could not be resolved from any layer.
@@ -52,6 +61,8 @@ def plan_tier_presentation(value: object) -> _PlanTierPresentation:
 __all__ = [
     "GENERIC_PLAN_ACCENT",
     "GENERIC_PLAN_LABEL",
+    "PLAN_TIER_GLYPH_DEFAULT",
+    "PLAN_TIER_GLYPH_LEGEND",
     "PLAN_TIER_PRESENTATIONS",
     "PlanTierValue",
     "normalize_plan_tier_value",

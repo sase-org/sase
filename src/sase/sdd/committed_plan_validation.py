@@ -76,7 +76,7 @@ def inspect_committed_plan(
                     path=display_path,
                     severity="error",
                     code="plan-tier",
-                    message="'tier' must be either 'tale' or 'epic'",
+                    message="'tier' must be 'tale', 'epic', or 'legend'",
                     field_path="tier",
                 ),
             )

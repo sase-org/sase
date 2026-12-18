@@ -200,9 +200,9 @@ def test_plan_subcommand_help_is_complete() -> None:
     assert "sase plan approve updates_tab_cached_open" in approve_help
     assert "sase plan approve ./sase_plan_my_feature.md --dry-run" in approve_help
 
-    assert "{approve,commit,epic,tale}" in approve_help
-    assert "-k {approve,commit,epic,tale}" in approve_help
-    assert "--kind {approve,commit,epic,tale}" in approve_help
+    assert "{approve,commit,epic,legend,tale}" in approve_help
+    assert "-k {approve,commit,epic,legend,tale}" in approve_help
+    assert "--kind {approve,commit,epic,legend,tale}" in approve_help
     assert "-n" in approve_help
     assert "--dry-run" in approve_help
     assert "-m MODEL" in approve_help

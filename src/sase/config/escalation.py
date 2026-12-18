@@ -32,7 +32,18 @@ class EscalationFloorsConfig:
     question: str | None = "@xlarge"
     tale_plan: str | None = "@large"
     epic_plan: str | None = "@large"
+    legend_plan: str | None = "@xlarge"
     strand: str | None = "@xlarge"
+
+    def as_wire(self) -> dict[str, str | None]:
+        """Serialize floors for the capability-rung wire policy."""
+        return {
+            "question": self.question,
+            "tale_plan": self.tale_plan,
+            "epic_plan": self.epic_plan,
+            "legend_plan": self.legend_plan,
+            "strand": self.strand,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +124,11 @@ def get_escalation_config() -> EscalationConfig:
             floors.get("epic_plan", defaults.epic_plan),
             defaults.epic_plan,
             "escalation.floors.epic_plan",
+        ),
+        legend_plan=_rung(
+            floors.get("legend_plan", defaults.legend_plan),
+            defaults.legend_plan,
+            "escalation.floors.legend_plan",
         ),
         strand=_rung(
             floors.get("strand", defaults.strand),

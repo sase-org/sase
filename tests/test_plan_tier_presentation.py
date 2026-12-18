@@ -7,6 +7,8 @@ import pytest
 from sase.plan_tier_presentation import (
     GENERIC_PLAN_ACCENT,
     GENERIC_PLAN_LABEL,
+    PLAN_TIER_GLYPH_DEFAULT,
+    PLAN_TIER_GLYPH_LEGEND,
     PLAN_TIER_PRESENTATIONS,
     normalize_plan_tier_value,
     plan_tier_presentation,
@@ -25,7 +27,16 @@ class TestPlanTierPresentations:
         presentation = PLAN_TIER_PRESENTATIONS["epic"]
         assert presentation.label == "Epic"
         assert presentation.accent_color == "#AF87FF"
+        assert presentation.glyph == PLAN_TIER_GLYPH_DEFAULT
         assert presentation.rich_style == "bold #AF87FF"
+
+    def test_legend_label_and_accent(self) -> None:
+        presentation = PLAN_TIER_PRESENTATIONS["legend"]
+        assert presentation.label == "Legend"
+        assert presentation.accent_color == "#FF8700"
+        assert presentation.glyph == PLAN_TIER_GLYPH_LEGEND
+        assert presentation.glyph == "✵"
+        assert presentation.rich_style == "bold #FF8700"
 
     def test_generic_fallback_constants(self) -> None:
         assert GENERIC_PLAN_LABEL == "Plan"
@@ -33,7 +44,10 @@ class TestPlanTierPresentations:
 
 
 class TestNormalizePlanTierValue:
-    @pytest.mark.parametrize("value", ["tale", "epic", "TALE", " Epic ", "Tale "])
+    @pytest.mark.parametrize(
+        "value",
+        ["tale", "epic", "legend", "TALE", " Epic ", "Tale ", " LEGEND "],
+    )
     def test_accepts_known_spellings(self, value: str) -> None:
         assert normalize_plan_tier_value(value) == normalize_plan_tier(value)
 
@@ -50,10 +64,17 @@ class TestNormalizePlanTierValue:
 class TestPlanTierPresentationLookup:
     def test_returns_presentation_for_valid_tier(self) -> None:
         assert plan_tier_presentation("epic") is PLAN_TIER_PRESENTATIONS["epic"]
+        assert plan_tier_presentation("legend") is PLAN_TIER_PRESENTATIONS["legend"]
 
     def test_raises_for_invalid_tier(self) -> None:
         with pytest.raises(ValueError):
             plan_tier_presentation("bogus")
+
+
+def test_kind_styles_include_legend_accent() -> None:
+    from sase.plan_style import KIND_STYLES
+
+    assert KIND_STYLES["legend"] == "#FF8700"
 
 
 def test_auto_approve_kind_styles_values_unchanged() -> None:
@@ -65,4 +86,5 @@ def test_auto_approve_kind_styles_values_unchanged() -> None:
         "plan": ("⚡ PLAN", "bold #5FD7FF"),
         "tale": ("⚡ TALE", "bold #FFD75F"),
         "epic": ("⚡ EPIC", "bold #AF87FF"),
+        "legend": ("⚡ LEGEND", "bold #FF8700"),
     }

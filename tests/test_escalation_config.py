@@ -34,8 +34,16 @@ def test_escalation_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
         question="@xlarge",
         tale_plan="@large",
         epic_plan="@large",
+        legend_plan="@xlarge",
         strand="@xlarge",
     )
+    assert config.floors.as_wire() == {
+        "question": "@xlarge",
+        "tale_plan": "@large",
+        "epic_plan": "@large",
+        "legend_plan": "@xlarge",
+        "strand": "@xlarge",
+    }
     assert config.ladder == DEFAULT_ESCALATION_LADDER
     assert config.top_models == (
         "claude/claude-fable-*",
@@ -73,6 +81,7 @@ def test_custom_floors_and_null_disable(monkeypatch: pytest.MonkeyPatch) -> None
     assert config.floors.question is None
     assert config.floors.tale_plan == "@small"
     assert config.floors.epic_plan == "@large"
+    assert config.floors.legend_plan == "@xlarge"
     assert config.floors.strand == "@xlarge"
     assert config.ladder == ("@xsmall", "@small", "@large")
     assert config.top_models == ()
@@ -90,6 +99,7 @@ def test_schema_accepts_escalation_policy() -> None:
                     "question": "@xlarge",
                     "tale_plan": "@large",
                     "epic_plan": "@large",
+                    "legend_plan": "@xlarge",
                     "strand": None,
                 },
                 "ladder": list(DEFAULT_ESCALATION_LADDER),
