@@ -166,6 +166,23 @@ def _report_projection(report: ZombieReport) -> tuple[tuple[object, ...], ...]:
     )
 
 
+def _zombie_cache_fingerprint(project_key: str) -> str | None:
+    """Compose the zombie-cache fingerprint with active relaunch holds."""
+    base = project_store_fingerprint(project_key)
+    try:
+        from sase.bead.relaunch_hold import active_relaunch_held_beads
+
+        held = sorted(active_relaunch_held_beads(project_key))
+    except Exception:  # noqa: BLE001 - hold failures never break warmup.
+        held = []
+    if not held:
+        return base
+    suffix = "holds:" + ",".join(held)
+    if base is None:
+        return suffix
+    return base + "\x1f" + suffix
+
+
 def warm_zombie_reports(
     project_keys: Iterable[str],
     *,
@@ -194,7 +211,7 @@ def warm_zombie_reports(
             telemetry["zombie_fingerprint_probes"] = (
                 telemetry.get("zombie_fingerprint_probes", 0) + 1
             )
-        fingerprint = project_store_fingerprint(project_key)
+        fingerprint = _zombie_cache_fingerprint(project_key)
         now = monotonic()
         fingerprint_changed = (
             previous is not None and previous.fingerprint != fingerprint

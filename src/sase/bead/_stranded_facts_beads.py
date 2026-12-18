@@ -40,7 +40,16 @@ def payload_for_snapshot(
         project,
         {key for issue in candidates for key in _session_keys_for_issue(issue)},
     )
-    beads = [_bead_facts(issue, sessions, candidate=True) for issue in candidates]
+    try:
+        from sase.bead.relaunch_hold import active_relaunch_held_beads
+
+        held_beads = active_relaunch_held_beads(project, now=moment)
+    except Exception:  # noqa: BLE001 - hold failures never break collection.
+        held_beads = frozenset()
+    beads = [
+        _bead_facts(issue, sessions, candidate=True, held_beads=held_beads)
+        for issue in candidates
+    ]
     seen = {issue.id for issue in candidates}
     for issue in context:
         if issue.id in seen:
@@ -84,6 +93,7 @@ def _bead_facts(
     sessions: dict[str, tuple[list[AgentArtifactRecordWire], bool]],
     *,
     candidate: bool,
+    held_beads: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     assignee = issue.assignee.strip() or None
     records_available = True
@@ -94,7 +104,7 @@ def _bead_facts(
     if candidate:
         attach_declared_bead_action(members)
     failure = issue.completion_failure
-    return {
+    facts: dict[str, Any] = {
         "id": issue.id,
         "kind": _bead_kind(issue),
         "status": issue.status.value,
@@ -108,6 +118,9 @@ def _bead_facts(
             completion_failure_to_dict(failure) if failure is not None else None
         ),
     }
+    if candidate and issue.id in held_beads:
+        facts["relaunch_in_flight"] = True
+    return facts
 
 
 def _records_for_issue(

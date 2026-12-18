@@ -48,7 +48,8 @@ def collect_targeted_stranded_report(
     if beads_dir is None:
         raise RuntimeError(f"bead store is unavailable for project {project}")
     fingerprint = _bead_store_fingerprint(beads_dir)
-    cached = _read_cached(project, requested, fingerprint, now)
+    held = _held_for_cache(project, requested, now)
+    cached = _read_cached(project, requested, fingerprint, now, held=held)
     if cached is not None:
         return cached
 
@@ -56,7 +57,7 @@ def collect_targeted_stranded_report(
     titles = collect_issue_titles(project, bead_ids=requested)
     report = reduce_stranded_work(facts)
     snapshot = StrandedReport(report=report, titles=titles, generated_at=now)
-    _write_cached(project, requested, fingerprint, snapshot, now)
+    _write_cached(project, requested, fingerprint, snapshot, now, held=held)
     return snapshot
 
 
@@ -86,9 +87,29 @@ def _cache_path() -> Path:
     return sase_home() / "cache" / _CACHE_FILENAME
 
 
-def _cache_key(project: str, bead_ids: tuple[str, ...], fingerprint: str | None) -> str:
+def _held_for_cache(
+    project: str, bead_ids: tuple[str, ...], now: float
+) -> tuple[str, ...]:
+    """Return sorted active held bead IDs intersecting the request."""
+    try:
+        from sase.bead.relaunch_hold import active_relaunch_held_beads
+
+        held = active_relaunch_held_beads(project, now=now)
+    except Exception:  # noqa: BLE001 - cache invalidation is best-effort.
+        return ()
+    return tuple(sorted(set(held) & set(bead_ids)))
+
+
+def _cache_key(
+    project: str,
+    bead_ids: tuple[str, ...],
+    fingerprint: str | None,
+    held: tuple[str, ...] = (),
+) -> str:
     encoded = json.dumps(
-        [project, list(bead_ids), fingerprint], separators=(",", ":"), sort_keys=True
+        [project, list(bead_ids), fingerprint, list(held)],
+        separators=(",", ":"),
+        sort_keys=True,
     ).encode()
     return hashlib.sha256(encoded).hexdigest()
 
@@ -98,6 +119,8 @@ def _read_cached(
     bead_ids: tuple[str, ...],
     fingerprint: str | None,
     now: float,
+    *,
+    held: tuple[str, ...] = (),
 ) -> StrandedReport | None:
     try:
         raw = json.loads(_cache_path().read_text(encoding="utf-8"))
@@ -108,7 +131,7 @@ def _read_cached(
     entries = raw.get("entries")
     if not isinstance(entries, dict):
         return None
-    entry = entries.get(_cache_key(project, bead_ids, fingerprint))
+    entry = entries.get(_cache_key(project, bead_ids, fingerprint, held))
     if not isinstance(entry, dict):
         return None
     expires_at = entry.get("expires_at")
@@ -206,6 +229,8 @@ def _write_cached(
     fingerprint: str | None,
     snapshot: StrandedReport,
     now: float,
+    *,
+    held: tuple[str, ...] = (),
 ) -> None:
     path = _cache_path()
     try:
@@ -219,7 +244,7 @@ def _write_cached(
     ):
         raw = {"schema_version": _CACHE_SCHEMA_VERSION, "entries": {}}
     entries: dict[str, Any] = raw["entries"]
-    entries[_cache_key(project, bead_ids, fingerprint)] = {
+    entries[_cache_key(project, bead_ids, fingerprint, held)] = {
         "expires_at": now + STRANDED_REPORT_CACHE_TTL_SECONDS,
         "snapshot": _snapshot_to_json(snapshot),
     }

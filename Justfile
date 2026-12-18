@@ -632,6 +632,11 @@ _lint-patch-stitch-terminology: _setup
 # sase-203.3 (usage-config-loader) exports the usage stats envelope consumed
 # by sase-203.4 (usage-renderers-and-cli). Drop the row once that phase lands
 # its production consumer.
+# sase-209.2 (relaunch-hold-store-and-collectors) exports the durable
+# per-operation relaunch hold store; sase-209.3 (tui-relaunch-hold-lifecycle)
+# consumes the acquire/transition/attach/rename/restore/settle/release
+# lifecycle plus the prompt/agent target derivation in the TUI ,x/,X/w
+# flows. Drop each row once that phase lands its production consumer.
 _lint-symvision *args: _setup
     @{{ venv_bin }}/python tools/check_epic_symbol_freshness
     SASE_SYMVISION_BEAD_STATUS_ONLY=1 BD_COMMAND=tools/sase_bead {{ venv_bin }}/symvision src/sase \
@@ -644,6 +649,18 @@ _lint-symvision *args: _setup
         --epic-symbol "sase-204.3(TaleFollowupModelRoute)" \
         --epic-symbol "sase-204.3(validated_tale_followup_model_route)" \
         --epic-symbol "sase-203.4(usage_stats_envelope)" \
+        --epic-symbol "sase-209.3(RelaunchHoldRecord)" \
+        --epic-symbol "sase-209.3(RelaunchHoldTarget)" \
+        --epic-symbol "sase-209.3(acquire_relaunch_bead_holds)" \
+        --epic-symbol "sase-209.3(attach_relaunch_hold_procs)" \
+        --epic-symbol "sase-209.3(extract_relaunch_bead_ids_from_prompt)" \
+        --epic-symbol "sase-209.3(relaunch_hold_target_for_agent)" \
+        --epic-symbol "sase-209.3(release_relaunch_holds)" \
+        --epic-symbol "sase-209.3(release_tui_relaunch_holds)" \
+        --epic-symbol "sase-209.3(rename_relaunch_hold_proc_id)" \
+        --epic-symbol "sase-209.3(restore_relaunch_holds_to_editing)" \
+        --epic-symbol "sase-209.3(settle_relaunch_holds_for_proc)" \
+        --epic-symbol "sase-209.3(transition_relaunch_holds_to_launching)" \
         {{ args }}
 
 # Check Python file line counts (private, extracted for per-stage wrapping)

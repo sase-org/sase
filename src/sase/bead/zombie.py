@@ -68,7 +68,7 @@ class ZombieReport:
 def _collect_zombie_report_input(
     project: str,
     *,
-    now: float | None = None,  # noqa: ARG001 - reserved for future grace input
+    now: float | None = None,
 ) -> dict[str, Any]:
     """Build the shared-predicate evaluation input for *project*.
 
@@ -78,7 +78,9 @@ def _collect_zombie_report_input(
     stranded-work collector uses. Raises :class:`RuntimeError` when the
     store cannot be read or the installed core predates the bindings.
     """
-    del now
+    from time import time as _now
+
+    moment = float(now) if now is not None else _now()
     beads_dir = canonical_beads_dir_for_project(project)
     if beads_dir is None:
         raise _ZombieCollectionError(
@@ -111,7 +113,7 @@ def _collect_zombie_report_input(
         "unknown_reason": snapshot_raw.get("unknown_reason"),
         "beads": beads,
     }
-    owners = _owner_facts(project, beads)
+    owners = _owner_facts(project, beads, now=moment)
     return {
         "schema_version": ZOMBIE_PLAN_WIRE_SCHEMA_VERSION,
         "snapshot": snapshot,
@@ -132,7 +134,7 @@ def load_zombie_report(project: str, *, now: float | None = None) -> ZombieRepor
         collection_failed=True,
     )
     try:
-        payload = _collect_zombie_report_input(project)
+        payload = _collect_zombie_report_input(project, now=moment)
     except Exception as exc:  # noqa: BLE001 - callers must never see collector errors.
         _LOG.warning(
             "zombie-plan collector failed for project %s; returning failed report",
@@ -224,13 +226,24 @@ def _in_progress_plans(beads: list[Any]) -> list[Mapping[str, Any]]:
     return plans
 
 
-def _owner_facts(project: str, beads: list[Any]) -> list[dict[str, Any]]:
+def _owner_facts(
+    project: str, beads: list[Any], *, now: float | None = None
+) -> list[dict[str, Any]]:
     """Build one owner-facts entry per in-progress plan bead.
 
     Session records come from the same batched artifact-index reads the
     stranded-work collector uses, so the predicate sees identical liveness
     evidence in both reports.
     """
+    from time import time as _now
+
+    moment = float(now) if now is not None else _now()
+    try:
+        from sase.bead.relaunch_hold import active_relaunch_held_beads
+
+        held_beads = active_relaunch_held_beads(project, now=moment)
+    except Exception:  # noqa: BLE001 - hold failures never break collection.
+        held_beads = frozenset()
     plans = _in_progress_plans(beads)
     assignees = {
         str(bead["assignee"]).strip()
@@ -257,14 +270,15 @@ def _owner_facts(project: str, beads: list[Any]) -> list[dict[str, Any]]:
             seen.add(artifact_dir)
             members.append(member_facts(record))
         attach_declared_bead_action(members)
-        owners.append(
-            {
-                "plan_id": bead["id"],
-                "records_available": available,
-                "unknown_reason": None,
-                "members": members,
-            }
-        )
+        owner: dict[str, Any] = {
+            "plan_id": bead["id"],
+            "records_available": available,
+            "unknown_reason": None,
+            "members": members,
+        }
+        if isinstance(bead.get("id"), str) and bead["id"] in held_beads:
+            owner["relaunch_in_flight"] = True
+        owners.append(owner)
     return owners
 
 

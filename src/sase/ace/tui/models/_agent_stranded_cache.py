@@ -241,6 +241,23 @@ def project_store_fingerprint(project_key: str) -> str | None:
     return _project_fingerprint(project_key)
 
 
+def _stranded_cache_fingerprint(project_key: str) -> str | None:
+    """Compose the stranded-cache fingerprint with active relaunch holds."""
+    base = _project_fingerprint(project_key)
+    try:
+        from sase.bead.relaunch_hold import active_relaunch_held_beads
+
+        held = sorted(active_relaunch_held_beads(project_key))
+    except Exception:  # noqa: BLE001 - hold failures never break warmup.
+        held = []
+    if not held:
+        return base
+    suffix = "holds:" + ",".join(held)
+    if base is None:
+        return suffix
+    return base + "\x1f" + suffix
+
+
 def _project_fingerprint(project_key: str) -> str | None:
     """Read the bead-store fingerprint; called only by the warmup worker."""
     from sase.bead.store_locator import canonical_beads_dir_for_project
@@ -307,7 +324,7 @@ def warm_stranded_work_reports(
             telemetry["stranded_fingerprint_probes"] = (
                 telemetry.get("stranded_fingerprint_probes", 0) + 1
             )
-        fingerprint = _project_fingerprint(project_key)
+        fingerprint = _stranded_cache_fingerprint(project_key)
         now = monotonic()
         fingerprint_changed = (
             previous is not None and previous.fingerprint != fingerprint
