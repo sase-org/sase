@@ -2,13 +2,31 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
+from sase.agents_sync._commit_publication_transaction_steps import prepare_publications
+from sase.agents_sync._commit_publication_transaction_types import (
+    PublicationTransactionHooks,
+)
 from sase.agents_sync._publication_legacy_split import split_legacy_research_snapshot
+from sase.agents_sync.git import run_git
 from sase.agents_sync.inventory import InventoryRun, ProjectHoodInventory
+from sase.agents_sync.io import AgentsSyncRepositoryFormatError
 from sase.agents_sync.models import ProjectTarget
-from sase.agents_sync.publication import reconcile_agent_hoods
+from sase.agents_sync.publication_outbox import AgentPublicationOutboxItem
+from sase.agents_sync.publication import publish_agent_hood, reconcile_agent_hoods
 from sase.agents_sync.publication_hoods import publication_hood
-from sase.agents_sync.publication_planning import plan_targeted_hoods
-from sase.agents_sync.v2_io import content_digest, owner_manifest_path, v2_json_bytes
+from sase.agents_sync.publication_planning import (
+    plan_hoods,
+    plan_targeted_hoods,
+    shared_targeted_planning,
+)
+from sase.agents_sync.v2_io import (
+    content_digest,
+    decode_hood_snapshot_bytes,
+    owner_manifest_path,
+    v2_json_bytes,
+)
 from sase.agents_sync.v2_models import (
     V2ContainerRecord,
     V2HoodSnapshot,
@@ -261,3 +279,398 @@ def test_targeted_research_plan_migrates_root_and_keeps_unselected_shard(
         content_digest(v2_json_bytes(legacy.to_json_dict()))
         == entries["research"].digest
     )
+
+
+@pytest.mark.parametrize("targeted", [False, True])
+def test_research_root_omitted_from_valid_manifest_is_refused_before_publish(
+    tmp_path: Path,
+    targeted: bool,
+) -> None:
+    target = _target(tmp_path)
+    repo = target.sidecar_path
+    repo.mkdir()
+    legacy = V2HoodSnapshot(
+        OWNER,
+        PROJECT,
+        "research",
+        "alice.athena.research",
+        ("alice.athena.research",),
+        (_run("legacy", "research.alpha--code"),),
+    )
+    _write_snapshot_and_manifest(repo, {"research": legacy})
+    empty = V2OwnerManifest(OWNER, PROJECT, ())
+    (repo / owner_manifest_path(OWNER)).write_bytes(v2_json_bytes(empty.to_json_dict()))
+    inventory = ProjectHoodInventory(
+        OWNER,
+        "proj",
+        (_inventory_run("research.alpha--code", "21"),),
+    )
+
+    with pytest.raises(
+        AgentsSyncRepositoryFormatError,
+        match="legacy research root.*repair-manifest",
+    ):
+        if targeted:
+            plan_targeted_hoods(target, repo, inventory, ("research.alpha",), OWNER)
+        else:
+            plan_hoods(target, repo, inventory, ("research.alpha",), OWNER)
+
+
+def test_unrelated_omitted_snapshot_remains_diagnostic_only(tmp_path: Path) -> None:
+    target = _target(tmp_path)
+    repo = target.sidecar_path
+    repo.mkdir()
+    inventory = ProjectHoodInventory(
+        OWNER,
+        "proj",
+        (_inventory_run("foo.worker", "22"),),
+    )
+    # Seed a valid manifest for the selected hood, then leave an unrelated
+    # on-disk snapshot out of that manifest.
+    reconcile_agent_hoods(
+        target, repo, identity=AgentIdentitySnapshot(OWNER), inventory=inventory
+    )
+    orphan = repo / "users/alice/machines/athena/hoods/unselected/snapshot.json"
+    orphan.parent.mkdir(parents=True)
+    orphan.write_bytes(b"orphan remains diagnostic-only")
+
+    _payload, counts = plan_targeted_hoods(target, repo, inventory, ("foo",), OWNER)
+
+    assert any("omits 1 on-disk hood" in note for note in counts.diagnostics)
+
+
+@pytest.mark.parametrize("unsafe_alias", [False, True])
+def test_omitted_split_destination_is_refused_with_repair_hint(
+    tmp_path: Path,
+    unsafe_alias: bool,
+) -> None:
+    target = _target(tmp_path)
+    repo = target.sidecar_path
+    repo.mkdir()
+    legacy = V2HoodSnapshot(
+        OWNER,
+        PROJECT,
+        "research",
+        "alice.athena.research",
+        ("alice.athena.research",),
+        (_run("legacy", "research.alpha--code"),),
+    )
+    _write_snapshot_and_manifest(repo, {"research": legacy})
+    destination = repo / "users/alice/machines/athena/hoods/research.alpha"
+    if unsafe_alias:
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        destination.symlink_to(outside, target_is_directory=True)
+    else:
+        (destination / "snapshot.json").parent.mkdir(parents=True)
+        (destination / "snapshot.json").write_bytes(b"untracked authority")
+
+    with pytest.raises(
+        AgentsSyncRepositoryFormatError,
+        match="research.alpha.*repair-manifest",
+    ):
+        plan_targeted_hoods(
+            target,
+            repo,
+            ProjectHoodInventory(OWNER, "proj", ()),
+            ("research.alpha",),
+            OWNER,
+        )
+
+
+def test_selected_bare_research_run_survives_root_migration(tmp_path: Path) -> None:
+    target = _target(tmp_path)
+    repo = target.sidecar_path
+    repo.mkdir()
+    legacy = V2HoodSnapshot(
+        OWNER,
+        PROJECT,
+        "research",
+        "alice.athena.research",
+        ("alice.athena.research",),
+        (_run("legacy", "research.alpha--code"),),
+    )
+    _write_snapshot_and_manifest(repo, {"research": legacy})
+    inventory = ProjectHoodInventory(
+        OWNER,
+        "proj",
+        (_inventory_run("research--maintenance", "23"),),
+    )
+
+    payload, counts = plan_targeted_hoods(target, repo, inventory, ("research",), OWNER)
+
+    root_path = "users/alice/machines/athena/hoods/research/snapshot.json"
+    root = decode_hood_snapshot_bytes(payload[root_path])
+    assert [run.local_name for run in root.runs] == ["research--maintenance"]
+    assert root_path not in counts.deleted_paths
+
+
+def test_research_migration_rejects_ownership_collision_with_retained_history(
+    tmp_path: Path,
+) -> None:
+    target = _target(tmp_path)
+    repo = target.sidecar_path
+    repo.mkdir()
+    legacy = V2HoodSnapshot(
+        OWNER,
+        PROJECT,
+        "research",
+        "alice.athena.research",
+        ("alice.athena.research",),
+        (_run("shared-source", "research.alpha--code"),),
+    )
+    retained = V2HoodSnapshot(
+        OWNER,
+        PROJECT,
+        "other",
+        "alice.athena.other",
+        ("alice.athena.other",),
+        (_run("shared-source", "other.agent"),),
+    )
+    _write_snapshot_and_manifest(repo, {"research": legacy, "other": retained})
+
+    with pytest.raises(
+        AgentsSyncRepositoryFormatError,
+        match="source run 'shared-source' is assigned to multiple shards",
+    ):
+        plan_targeted_hoods(
+            target,
+            repo,
+            ProjectHoodInventory(OWNER, "proj", ()),
+            ("research.alpha",),
+            OWNER,
+        )
+
+
+def test_targeted_migration_apply_limit_is_repository_scoped(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase.agents_sync import v2_io
+
+    target = _target(tmp_path)
+    repo = target.sidecar_path
+    repo.mkdir()
+    legacy = V2HoodSnapshot(
+        OWNER,
+        PROJECT,
+        "research",
+        "alice.athena.research",
+        ("alice.athena.research",),
+        (_run("legacy", "research.alpha--code"),),
+    )
+    _write_snapshot_and_manifest(repo, {"research": legacy})
+    original_snapshot = _snapshot_path(repo, "research").read_bytes()
+    original_manifest = (repo / owner_manifest_path(OWNER)).read_bytes()
+    inventory = ProjectHoodInventory(
+        OWNER,
+        "proj",
+        (_inventory_run("research.alpha--code", "28"),),
+    )
+    monkeypatch.setattr(v2_io, "MAX_PAYLOAD_BYTES", 1)
+    charged: list[object] = []
+    request = AgentPublicationOutboxItem(
+        project_key="proj",
+        project="Project",
+        local_agent="research.alpha--code",
+        global_agent="alice.athena.research.alpha--code",
+        primary_revision="a" * 40,
+        local_hood="research.alpha",
+    )
+    hooks = PublicationTransactionHooks(
+        build_inventory=lambda *_a, **_k: inventory,
+        publish_hood=publish_agent_hood,
+        update_publications=lambda *args, **kwargs: charged.append((args, kwargs)),
+        acknowledge_publications=lambda *_a, **_k: None,
+        configured_max_attempts=lambda: 2,
+    )
+
+    with pytest.raises(
+        AgentsSyncRepositoryFormatError,
+        match="bounded full-reconciliation recovery path",
+    ) as error:
+        prepare_publications(
+            target,
+            OWNER,
+            (request,),
+            AgentIdentitySnapshot(OWNER),
+            inventory=inventory,
+            git_runner=run_git,
+            hooks=hooks,
+        )
+
+    assert "sase agent sync --project proj" in str(error.value)
+    assert charged == []
+    assert _snapshot_path(repo, "research").read_bytes() == original_snapshot
+    assert (repo / owner_manifest_path(OWNER)).read_bytes() == original_manifest
+    assert not _snapshot_path(repo, "research.alpha").exists()
+
+
+def test_warm_research_cache_is_evicted_when_split_is_planned(
+    tmp_path: Path,
+) -> None:
+    from sase.agents_sync import publication_planning as planning
+
+    target = _target(tmp_path)
+    repo = target.sidecar_path
+    repo.mkdir()
+    legacy = V2HoodSnapshot(
+        OWNER,
+        PROJECT,
+        "research",
+        "alice.athena.research",
+        ("alice.athena.research",),
+        (
+            _run("alpha", "research.alpha--code"),
+            _run("beta", "research.beta.agent"),
+        ),
+    )
+    unrelated = V2HoodSnapshot(
+        OWNER,
+        PROJECT,
+        "foo",
+        "alice.athena.foo",
+        ("alice.athena.foo",),
+        (_run("foo-old", "foo.worker"),),
+    )
+    _write_snapshot_and_manifest(repo, {"research": legacy, "foo": unrelated})
+    inventory = ProjectHoodInventory(
+        OWNER,
+        "proj",
+        (_inventory_run("foo.worker", "24"),),
+    )
+    cache_key = str(repo.resolve())
+
+    with shared_targeted_planning():
+        plan_targeted_hoods(target, repo, inventory, ("foo",), OWNER)
+        snapshot_cache = planning._TARGETED_SNAPSHOT_CACHE[cache_key]
+        roster_cache = planning._TARGETED_ROSTER_CACHE[cache_key]
+        assert (OWNER.username, OWNER.machine_name, "research") in snapshot_cache
+        assert any(key[4] == "research" for key in roster_cache)
+
+        payload, counts = plan_targeted_hoods(
+            target, repo, inventory, ("research.alpha",), OWNER
+        )
+
+        assert counts.legacy_migrated
+        assert (
+            "users/alice/machines/athena/hoods/research.alpha/snapshot.json" in payload
+        )
+        assert all(
+            key[2] not in {"research", "research.alpha", "research.beta"}
+            for key in snapshot_cache
+            if key[:2] == (OWNER.username, OWNER.machine_name)
+        )
+        assert all(
+            key[4] not in {"research", "research.alpha", "research.beta"}
+            for key in roster_cache
+            if key[:2] == (OWNER.username, OWNER.machine_name)
+        )
+
+        # The first plan was not applied. Planning the other shard must read
+        # the still-present root again instead of serving a selected cache row.
+        next_payload, next_counts = plan_targeted_hoods(
+            target, repo, inventory, ("research.beta",), OWNER
+        )
+        assert next_counts.legacy_migrated
+        assert (
+            "users/alice/machines/athena/hoods/research.beta/snapshot.json"
+            in next_payload
+        )
+        assert all(
+            key[2] not in {"research", "research.alpha", "research.beta"}
+            for key in snapshot_cache
+            if key[:2] == (OWNER.username, OWNER.machine_name)
+        )
+
+
+def test_failed_split_apply_replans_from_disk_without_stale_root_cache(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase.agents_sync import publication_planning as planning, v2_io
+
+    target = _target(tmp_path)
+    repo = target.sidecar_path
+    repo.mkdir()
+    legacy = V2HoodSnapshot(
+        OWNER,
+        PROJECT,
+        "research",
+        "alice.athena.research",
+        ("alice.athena.research",),
+        (
+            _run("alpha-prior", "research.alpha.old"),
+            _run("beta-prior", "research.beta.agent"),
+        ),
+    )
+    foo = V2HoodSnapshot(
+        OWNER,
+        PROJECT,
+        "foo",
+        "alice.athena.foo",
+        ("alice.athena.foo",),
+        (_run("foo-prior", "foo.worker"),),
+    )
+    _write_snapshot_and_manifest(repo, {"research": legacy, "foo": foo})
+    original_root = _snapshot_path(repo, "research").read_bytes()
+    inventory = ProjectHoodInventory(
+        OWNER,
+        "proj",
+        (
+            _inventory_run("foo.worker", "29"),
+            _inventory_run("research.alpha--code", "30"),
+        ),
+    )
+    cache_key = str(repo.resolve())
+
+    with shared_targeted_planning():
+        plan_targeted_hoods(target, repo, inventory, ("foo",), OWNER)
+        assert (
+            OWNER.username,
+            OWNER.machine_name,
+            "research",
+        ) in planning._TARGETED_SNAPSHOT_CACHE[cache_key]
+        real_write = v2_io.atomic_write_bytes
+        calls = 0
+
+        def fail_second_write(path: Path, payload: bytes) -> None:
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise OSError("injected migration apply failure")
+            real_write(path, payload)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(v2_io, "atomic_write_bytes", fail_second_write)
+            with pytest.raises(
+                AgentsSyncRepositoryFormatError,
+                match="injected migration apply failure",
+            ):
+                publish_agent_hood(
+                    target,
+                    repo,
+                    "research.alpha--code",
+                    identity=AgentIdentitySnapshot(OWNER),
+                    inventory=inventory,
+                )
+
+        assert _snapshot_path(repo, "research").read_bytes() == original_root
+        assert all(
+            key[2] not in {"research", "research.alpha", "research.beta"}
+            for key in planning._TARGETED_SNAPSHOT_CACHE[cache_key]
+            if key[:2] == (OWNER.username, OWNER.machine_name)
+        )
+        result = publish_agent_hood(
+            target,
+            repo,
+            "research.alpha--code",
+            identity=AgentIdentitySnapshot(OWNER),
+            inventory=inventory,
+        )
+
+        assert result.legacy_migrated
+        assert result.runs_published == 3
+        assert not _snapshot_path(repo, "research").exists()
+        assert _snapshot_path(repo, "research.alpha").is_file()
+        assert _snapshot_path(repo, "research.beta").is_file()

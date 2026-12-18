@@ -5,14 +5,19 @@ from __future__ import annotations
 from collections.abc import Iterable
 from pathlib import Path
 
+from sase._interruptions import PublicationDrainTimedOut
 from sase.agents_sync.git import GitRunner, run_git
 from sase.agents_sync.inventory import (
     ProjectHoodInventory,
     build_project_hood_inventory,
 )
-from sase.agents_sync.io import AgentsSyncFormatError
+from sase.agents_sync.io import AgentsSyncFormatError, AgentsSyncRepositoryFormatError
 from sase.agents_sync.models import ProjectTarget
-from sase.agents_sync.publication_planning import plan_hoods, plan_targeted_hoods
+from sase.agents_sync.publication_planning import (
+    migration_repository_error,
+    plan_hoods,
+    plan_targeted_hoods,
+)
 from sase.agents_sync.publication_hoods import publication_hood
 from sase.agents_sync.publication_timing import DrainTiming
 from sase.agents_sync.v2_io import (
@@ -144,27 +149,36 @@ def _publish_hoods(
             hoods,
             owner,
         )
+
+    def apply() -> None:
+        try:
+            _apply_payload(
+                repo_root,
+                payload,
+                counts,
+                bounded_apply=bounded_apply,
+                batch_budget_bytes=batch_budget_bytes,
+            )
+        except PublicationDrainTimedOut:
+            raise
+        except AgentsSyncRepositoryFormatError as exc:
+            if counts.legacy_migrated:
+                raise migration_repository_error(target, exc) from exc
+            raise
+        except Exception as exc:
+            if counts.legacy_migrated:
+                raise migration_repository_error(target, exc) from exc
+            raise
+
     if drain_timing is not None and counts.legacy_migrated:
         previous_stage = drain_timing.stage
         try:
             with drain_timing.record_stage("research_migration_apply"):
-                _apply_payload(
-                    repo_root,
-                    payload,
-                    counts,
-                    bounded_apply=bounded_apply,
-                    batch_budget_bytes=batch_budget_bytes,
-                )
+                apply()
         finally:
             drain_timing.stage = previous_stage
     else:
-        _apply_payload(
-            repo_root,
-            payload,
-            counts,
-            bounded_apply=bounded_apply,
-            batch_budget_bytes=batch_budget_bytes,
-        )
+        apply()
     return counts
 
 

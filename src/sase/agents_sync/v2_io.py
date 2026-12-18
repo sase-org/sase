@@ -272,18 +272,23 @@ def _apply_changed_payload(
     batches: tuple[tuple[str, ...], ...],
     deletions: Sequence[_PayloadDeletion] = (),
 ) -> bool:
-    stage = Path(tempfile.mkdtemp(prefix=".sase-v2-stage-", dir=repo_root))
-    backup_root = Path(tempfile.mkdtemp(prefix=".sase-v2-backup-", dir=repo_root))
+    stage: Path | None = None
+    backup_root: Path | None = None
     changed_by_relative = {item.relative: item for item in changed}
     backups: dict[str, Path | None] = {}
     unlinked_deletions: list[_PayloadDeletion] = []
     attempted_writes: list[_PayloadWrite] = []
     try:
+        stage = Path(tempfile.mkdtemp(prefix=".sase-v2-stage-", dir=repo_root))
+        backup_root = Path(tempfile.mkdtemp(prefix=".sase-v2-backup-", dir=repo_root))
         _stage_changed_payload(stage, changed)
         backups = _backup_changed_payload(backup_root, changed, deletions)
         for deletion in deletions:
-            deletion.destination.unlink()
+            # Record the attempt first. unlink() can remove the file and then
+            # raise (for example, when a drain deadline interrupts it), so
+            # recording only after return leaves no rollback path.
             unlinked_deletions.append(deletion)
+            deletion.destination.unlink()
         for batch in batches:
             for relative in batch:
                 item = changed_by_relative[relative]
@@ -298,14 +303,18 @@ def _apply_changed_payload(
             if unlinked_deletions or attempted_writes
             else ()
         )
-        cleanup_errors = _cleanup_transaction_dirs((stage, backup_root))
+        cleanup_errors = _cleanup_transaction_dirs(
+            tuple(path for path in (stage, backup_root) if path is not None)
+        )
         if rollback_errors or cleanup_errors:
             details = "; ".join((*rollback_errors, *cleanup_errors))
             raise RuntimeError(
                 f"publication apply failed and cleanup was incomplete: {details}"
             ) from error
         raise
-    cleanup_errors = _cleanup_transaction_dirs((stage, backup_root))
+    cleanup_errors = _cleanup_transaction_dirs(
+        tuple(path for path in (stage, backup_root) if path is not None)
+    )
     if cleanup_errors:
         raise RuntimeError(
             "publication apply succeeded but cleanup was incomplete: "

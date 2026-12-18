@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 
+from sase._interruptions import PublicationDrainTimedOut
 from sase.agents_sync.io import AgentsSyncFormatError, AgentsSyncRepositoryFormatError
 from sase.agents_sync.v2_io import (
     MAX_SNAPSHOT_READ_BYTES,
@@ -271,6 +272,8 @@ def _payload_bytes(repo_root: Path, payload: dict[str, bytes], path: str) -> byt
         return payload[path]
     try:
         return (repo_root / path).read_bytes()
+    except PublicationDrainTimedOut:
+        raise
     except OSError as exc:
         raise AgentsSyncFormatError(f"could not read referenced file {path!r}") from exc
 

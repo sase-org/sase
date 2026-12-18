@@ -5,8 +5,10 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+import os
 from pathlib import Path
 
+from sase._interruptions import PublicationDrainTimedOut
 from sase._git_remote import github_commit_url
 from sase.agents_sync.bead_links import build_bead_page_links
 from sase.agents_sync.inventory import ProjectHoodInventory
@@ -145,6 +147,53 @@ def _read_local_manifest_strict(
     )
 
 
+def _refuse_omitted_research_root(
+    repo_root: Path,
+    owner: AgentOwnerIdentity,
+    entries: dict[str, V2OwnerHoodEntry],
+) -> None:
+    if "research" in entries:
+        return
+    relative = snapshot_path(owner, "research")
+    if _has_existing_or_aliased_destination(repo_root, relative):
+        raise AgentsSyncRepositoryFormatError(
+            f"legacy research root {relative!r} is present on disk but absent from "
+            "the owner manifest; run `sase agent sync --repair-manifest` before "
+            "publishing"
+        )
+
+
+def _has_existing_or_aliased_destination(repo_root: Path, relative: str) -> bool:
+    path = repo_root / relative
+    readme = path.parent / "README.md"
+    for candidate in (path, readme):
+        cursor = repo_root
+        for part in candidate.relative_to(repo_root).parts:
+            cursor = cursor / part
+            if cursor.is_symlink():
+                return True
+        if os.path.lexists(candidate):
+            return True
+    return False
+
+
+def migration_repository_error(
+    target: ProjectTarget,
+    error: BaseException,
+) -> AgentsSyncRepositoryFormatError:
+    hint = (
+        "the bounded full-reconciliation recovery path is "
+        f"`sase agent sync --project {target.project_key}`"
+    )
+    message = str(error)
+    if hint not in message:
+        message = f"{message}; {hint}"
+    return AgentsSyncRepositoryFormatError(
+        message,
+        item_errors=getattr(error, "item_errors", ()),
+    )
+
+
 def _check_local_manifest_write_size(
     hood_count: int,
     manifest_bytes: bytes,
@@ -166,6 +215,24 @@ def _targeted_roster_cache_for(
     return _TARGETED_ROSTER_CACHE.setdefault(key, {})
 
 
+def _evict_shared_owner_cache(
+    repo_root: Path,
+    owner: AgentOwnerIdentity,
+    hoods: set[str],
+) -> None:
+    identity = (owner.username, owner.machine_name)
+    snapshots = _targeted_cache_for(repo_root)
+    if snapshots is not None:
+        for snapshot_key in tuple(snapshots):
+            if snapshot_key[:2] == identity and snapshot_key[2] in hoods:
+                snapshots.pop(snapshot_key, None)
+    rosters = _targeted_roster_cache_for(repo_root)
+    if rosters is not None:
+        for roster_key in tuple(rosters):
+            if roster_key[:2] == identity and roster_key[4] in hoods:
+                rosters.pop(roster_key, None)
+
+
 def plan_hoods(
     target: ProjectTarget,
     repo_root: Path,
@@ -178,13 +245,19 @@ def plan_hoods(
         repo_root, owner, project
     )
     original_entries = previous_manifest.by_hood()
-    split = split_legacy_research_snapshot(
-        repo_root,
-        owner,
-        project,
-        original_entries,
-        selected_hoods=None,
-    )
+    _refuse_omitted_research_root(repo_root, owner, original_entries)
+    try:
+        split = split_legacy_research_snapshot(
+            repo_root,
+            owner,
+            project,
+            original_entries,
+            selected_hoods=None,
+        )
+    except PublicationDrainTimedOut:
+        raise
+    except AgentsSyncRepositoryFormatError as exc:
+        raise migration_repository_error(target, exc) from exc
     entries = split.entries
     payload: dict[str, bytes] = {
         "schema.json": v2_json_bytes(v2_schema_document()),
@@ -260,33 +333,40 @@ def plan_hoods(
         current_snapshots[(owner.username, owner.machine_name, hood)] = hood_snapshot
         affected_hoods.add(hood)
 
-    manifest = V2OwnerManifest(owner, project, tuple(sorted(entries.items())))
-    manifest_bytes = v2_json_bytes(manifest.to_json_dict())
-    _check_local_manifest_write_size(len(manifest.hoods), manifest_bytes)
-    payload[owner_manifest_path(owner)] = manifest_bytes
-    manifests, snapshots, _summaries, diagnostics = load_validated_publication(
-        repo_root,
-        override_manifest=manifest,
-        override_snapshots=current_snapshots,
-        override_payload=payload,
-    )
-    bead_links, bead_diagnostics = build_bead_page_links(
-        snapshots.values(),
-        primary_root=target.primary_checkout,
-        project=target.project,
-    )
-    payload.update(
-        render_browsing_payload(
-            manifests,
-            snapshots,
-            commit_url_base=_commit_url_base(inventory.primary_remote_url),
-            commit_repo_name=inventory.primary_repo_name,
-            bead_links=bead_links,
+    try:
+        manifest = V2OwnerManifest(owner, project, tuple(sorted(entries.items())))
+        manifest_bytes = v2_json_bytes(manifest.to_json_dict())
+        _check_local_manifest_write_size(len(manifest.hoods), manifest_bytes)
+        payload[owner_manifest_path(owner)] = manifest_bytes
+        manifests, snapshots, _summaries, diagnostics = load_validated_publication(
+            repo_root,
+            override_manifest=manifest,
+            override_snapshots=current_snapshots,
+            override_payload=payload,
         )
-    )
-    published, refreshed, unchanged, sessions, runs = _count_changed_snapshots(
-        affected_hoods, current_snapshots, original_entries
-    )
+        bead_links, bead_diagnostics = build_bead_page_links(
+            snapshots.values(),
+            primary_root=target.primary_checkout,
+            project=target.project,
+        )
+        payload.update(
+            render_browsing_payload(
+                manifests,
+                snapshots,
+                commit_url_base=_commit_url_base(inventory.primary_remote_url),
+                commit_repo_name=inventory.primary_repo_name,
+                bead_links=bead_links,
+            )
+        )
+        published, refreshed, unchanged, sessions, runs = _count_changed_snapshots(
+            affected_hoods, current_snapshots, original_entries
+        )
+    except PublicationDrainTimedOut:
+        raise
+    except Exception as exc:
+        if split.affected_hoods:
+            raise migration_repository_error(target, exc) from exc
+        raise
     deleted_paths = [path for path in deleted_paths if path not in payload]
     counts = V2PublicationCounts(
         hoods_published=published,
@@ -349,18 +429,25 @@ def plan_targeted_hoods(
     migration_selected = any(
         hood == "research" or hood.startswith("research.") for hood in selected
     )
+    if migration_selected:
+        _refuse_omitted_research_root(repo_root, owner, original_entries)
     with _repository_stage(
         drain_timing,
         migration_selected and "research" in original_entries,
         "research_migration",
     ):
-        split = split_legacy_research_snapshot(
-            repo_root,
-            owner,
-            project,
-            original_entries,
-            selected_hoods=frozenset(selected),
-        )
+        try:
+            split = split_legacy_research_snapshot(
+                repo_root,
+                owner,
+                project,
+                original_entries,
+                selected_hoods=frozenset(selected),
+            )
+        except PublicationDrainTimedOut:
+            raise
+        except AgentsSyncRepositoryFormatError as exc:
+            raise migration_repository_error(target, exc) from exc
     entries = split.entries
     payload: dict[str, bytes] = {
         "schema.json": v2_json_bytes(v2_schema_document()),
@@ -376,6 +463,17 @@ def plan_targeted_hoods(
         for hood, snapshot in split.snapshots.items()
     }
     affected_hoods = set(split.affected_hoods)
+    cache_excluded_hoods = set(selected) | affected_hoods
+    selected_snapshot_cache = (
+        {
+            key: item
+            for key, item in cache.items()
+            if key[:2] == (owner.username, owner.machine_name) and key[2] in selected
+        }
+        if cache is not None
+        else None
+    )
+    _evict_shared_owner_cache(repo_root, owner, cache_excluded_hoods)
     deleted_paths = list(split.deleted_paths)
     withheld_runs: list[tuple[str, str]] = []
     withheld_hoods: list[tuple[str, str]] = []
@@ -399,7 +497,9 @@ def plan_targeted_hoods(
         else:
             if snapshot_path(owner, hood) not in split.deleted_paths:
                 _refuse_omitted_snapshot(repo_root, owner, hood, entries)
-            previous = _cached_previous_snapshot(repo_root, owner, hood, entry, cache)
+            previous = _cached_previous_snapshot(
+                repo_root, owner, hood, entry, selected_snapshot_cache
+            )
             if previous is None:
                 previous = previous_snapshot(repo_root, owner, hood, entry)
         try:
@@ -439,10 +539,22 @@ def plan_targeted_hoods(
         current_snapshots[key] = hood_snapshot
         affected_hoods.add(hood)
 
-    manifest = V2OwnerManifest(owner, project, tuple(sorted(entries.items())))
-    manifest_bytes = v2_json_bytes(manifest.to_json_dict())
-    _check_local_manifest_write_size(len(manifest.hoods), manifest_bytes)
-    payload[owner_manifest_path(owner)] = manifest_bytes
+    try:
+        with _repository_stage(
+            drain_timing,
+            bool(split.affected_hoods),
+            "research_migration_manifest",
+        ):
+            manifest = V2OwnerManifest(owner, project, tuple(sorted(entries.items())))
+            manifest_bytes = v2_json_bytes(manifest.to_json_dict())
+            _check_local_manifest_write_size(len(manifest.hoods), manifest_bytes)
+            payload[owner_manifest_path(owner)] = manifest_bytes
+    except PublicationDrainTimedOut:
+        raise
+    except Exception as exc:
+        if split.affected_hoods:
+            raise migration_repository_error(target, exc) from exc
+        raise
     base = (
         {
             key: item.snapshot
@@ -450,7 +562,7 @@ def plan_targeted_hoods(
             if key not in current_snapshots
             and not (
                 key[:2] == (owner.username, owner.machine_name)
-                and key[2] in affected_hoods
+                and key[2] in cache_excluded_hoods
             )
         }
         if cache is not None
@@ -463,7 +575,7 @@ def plan_targeted_hoods(
             if key not in current_snapshots
             and not (
                 key[:2] == (owner.username, owner.machine_name)
-                and key[2] in affected_hoods
+                and key[2] in cache_excluded_hoods
             )
         }
         if cache is not None
@@ -471,31 +583,40 @@ def plan_targeted_hoods(
     )
     base_rosters = dict(roster_cache) if roster_cache is not None else None
     if base_rosters is not None:
-        selected_identity = (owner.username, owner.machine_name)
         for roster_key in tuple(base_rosters):
-            if roster_key[:2] == selected_identity and roster_key[4] in affected_hoods:
+            if (
+                roster_key[:2] == (owner.username, owner.machine_name)
+                and roster_key[4] in cache_excluded_hoods
+            ):
                 base_rosters.pop(roster_key, None)
     validated_digests: dict[_SnapshotKey, str] | None = (
         {} if cache is not None else None
     )
-    with _repository_stage(
-        drain_timing,
-        bool(split.affected_hoods),
-        "research_migration_validate_render",
-    ):
-        manifests, snapshots, summaries, diagnostics = load_validated_publication(
-            repo_root,
-            override_manifest=manifest,
-            override_snapshots=current_snapshots,
-            override_payload=payload,
-            base_snapshots=base,
-            summarize_unselected=True,
-            base_summaries=base_rosters,
-            summary_cache_stats=summary_cache_stats,
-            summary_cache_path=summary_cache_path,
-            base_snapshot_digests=base_digests,
-            validated_digests=validated_digests,
-        )
+    try:
+        with _repository_stage(
+            drain_timing,
+            bool(split.affected_hoods),
+            "research_migration_validate_render",
+        ):
+            manifests, snapshots, summaries, diagnostics = load_validated_publication(
+                repo_root,
+                override_manifest=manifest,
+                override_snapshots=current_snapshots,
+                override_payload=payload,
+                base_snapshots=base,
+                summarize_unselected=True,
+                base_summaries=base_rosters,
+                summary_cache_stats=summary_cache_stats,
+                summary_cache_path=summary_cache_path,
+                base_snapshot_digests=base_digests,
+                validated_digests=validated_digests,
+            )
+    except PublicationDrainTimedOut:
+        raise
+    except Exception as exc:
+        if split.affected_hoods:
+            raise migration_repository_error(target, exc) from exc
+        raise
     # Cache unselected snapshots and summaries only. Selected hoods are rebuilt
     # fresh on every plan (and applied by the caller), so retaining their new
     # bytes could serve unapplied state to a later plan.
@@ -508,12 +629,18 @@ def plan_targeted_hoods(
                 key: _CachedSnapshot(validated_digests[key], value)
                 for key, value in snapshots.items()
                 if key not in current_snapshots
+                and not (
+                    key[:2] == (owner.username, owner.machine_name)
+                    and key[2] in cache_excluded_hoods
+                )
             }
         )
     if roster_cache is not None:
-        selected_identity = (owner.username, owner.machine_name)
         for roster_key in tuple(roster_cache):
-            if roster_key[:2] == selected_identity and roster_key[4] in affected_hoods:
+            if (
+                roster_key[:2] == (owner.username, owner.machine_name)
+                and roster_key[4] in cache_excluded_hoods
+            ):
                 roster_cache.pop(roster_key, None)
         for manifest_item in manifests:
             for hood, entry in manifest_item.hoods:
@@ -522,37 +649,61 @@ def plan_targeted_hoods(
                     manifest_item.owner.machine_name,
                     hood,
                 )
-                if key not in current_snapshots:
+                if key not in current_snapshots and not (
+                    key[:2] == (owner.username, owner.machine_name)
+                    and key[2] in cache_excluded_hoods
+                ):
                     roster_cache[
                         roster_summary_key(manifest_item, hood, entry.digest)
                     ] = summaries[key]
     selected_keys = frozenset(current_snapshots)
     # Bead links stay best-effort and scoped: only pages being written need
     # link resolution, so only selected snapshots are gathered.
-    with _repository_stage(
-        drain_timing,
-        bool(split.affected_hoods),
-        "research_migration_validate_render",
-    ):
-        bead_links, bead_diagnostics = build_bead_page_links(
-            tuple(snapshots[key] for key in sorted(selected_keys) if key in snapshots),
-            primary_root=target.primary_checkout,
-            project=target.project,
-        )
-        payload.update(
-            render_targeted_browsing_payload(
-                manifests,
-                snapshots,
-                summaries,
-                selected_keys,
-                commit_url_base=_commit_url_base(inventory.primary_remote_url),
-                commit_repo_name=inventory.primary_repo_name,
-                bead_links=bead_links,
+    try:
+        with _repository_stage(
+            drain_timing,
+            bool(split.affected_hoods),
+            "research_migration_validate_render",
+        ):
+            bead_links, bead_diagnostics = build_bead_page_links(
+                tuple(
+                    snapshots[key] for key in sorted(selected_keys) if key in snapshots
+                ),
+                primary_root=target.primary_checkout,
+                project=target.project,
             )
-        )
-    published, refreshed, unchanged, sessions, runs = _count_changed_snapshots(
-        affected_hoods, current_snapshots, original_entries
-    )
+            payload.update(
+                render_targeted_browsing_payload(
+                    manifests,
+                    snapshots,
+                    summaries,
+                    selected_keys,
+                    commit_url_base=_commit_url_base(inventory.primary_remote_url),
+                    commit_repo_name=inventory.primary_repo_name,
+                    bead_links=bead_links,
+                )
+            )
+    except PublicationDrainTimedOut:
+        raise
+    except Exception as exc:
+        if split.affected_hoods:
+            raise migration_repository_error(target, exc) from exc
+        raise
+    try:
+        with _repository_stage(
+            drain_timing,
+            bool(split.affected_hoods),
+            "research_migration_count",
+        ):
+            published, refreshed, unchanged, sessions, runs = _count_changed_snapshots(
+                affected_hoods, current_snapshots, original_entries
+            )
+    except PublicationDrainTimedOut:
+        raise
+    except Exception as exc:
+        if split.affected_hoods:
+            raise migration_repository_error(target, exc) from exc
+        raise
     deleted_paths = [path for path in deleted_paths if path not in payload]
     counts = V2PublicationCounts(
         hoods_published=published,
@@ -616,8 +767,7 @@ def _refuse_omitted_snapshot(
     if hood in entries:
         return
     relative = snapshot_path(owner, hood)
-    path = repo_root / relative
-    if path.exists() or (path.parent / "README.md").exists():
+    if _has_existing_or_aliased_destination(repo_root, relative):
         raise AgentsSyncRepositoryFormatError(
             f"publication destination {relative!r} is absent from the owner manifest; "
             "run `sase agent sync --repair-manifest` before publishing"

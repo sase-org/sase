@@ -109,9 +109,7 @@ def split_legacy_research_snapshot(
             existing_entry = original.get(hood)
             existing_path = repo_root / snapshot_path(owner, hood)
             if existing_entry is None:
-                if os.path.lexists(existing_path) or os.path.lexists(
-                    existing_path.parent / "README.md"
-                ):
+                if _has_existing_or_aliased_destination(repo_root, existing_path):
                     raise AgentsSyncFormatError(
                         f"legacy split destination {str(existing_path)!r} is absent from "
                         "the owner manifest; run `sase agent sync --repair-manifest`"
@@ -140,7 +138,26 @@ def split_legacy_research_snapshot(
 
         all_snapshots = dict(merged)
         _rewrite_cross_shard_edges(all_snapshots, owner)
-        _validate_output_ownership(all_snapshots)
+        ownership_snapshots = dict(all_snapshots)
+        affected = set(all_snapshots) | {root}
+        for hood, entry in original.items():
+            if hood in affected:
+                continue
+            retained = previous_snapshot(repo_root, owner, hood, entry)
+            assert retained is not None
+            if retained.project != project:
+                raise AgentsSyncFormatError(
+                    f"retained snapshot {snapshot_path(owner, hood)!r} belongs to "
+                    "another project"
+                )
+            if entry.files is not None:
+                check_explicit_file_set(
+                    retained,
+                    entry,
+                    (owner.username, owner.machine_name, hood),
+                )
+            ownership_snapshots[hood] = retained
+        _validate_output_ownership(ownership_snapshots)
         payload: dict[str, bytes] = {}
         final_entries = dict(original)
         final_entries.pop(root, None)
@@ -175,6 +192,21 @@ def split_legacy_research_snapshot(
         raise AgentsSyncRepositoryFormatError(
             f"legacy research split failed for {owner.username}.{owner.machine_name}: {exc}"
         ) from exc
+
+
+def _has_existing_or_aliased_destination(repo_root: Path, path: Path) -> bool:
+    """Treat dangling symlinks and symlinked parents as existing authorities."""
+
+    readme = path.parent / "README.md"
+    for candidate in (path, readme):
+        cursor = repo_root
+        for part in candidate.relative_to(repo_root).parts:
+            cursor = cursor / part
+            if cursor.is_symlink():
+                return True
+        if os.path.lexists(candidate):
+            return True
+    return False
 
 
 def _partition_legacy(snapshot: V2HoodSnapshot) -> dict[str, tuple[V2RunRecord, ...]]:

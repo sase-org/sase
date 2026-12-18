@@ -578,3 +578,94 @@ def test_batched_apply_preserves_batch_order_and_cleanup_diagnostics(
     assert not (tmp_path / "a.txt").exists()
     assert not (tmp_path / "b.txt").exists()
     assert not (tmp_path / "c.txt").exists()
+
+
+@pytest.mark.parametrize("batched", [False, True])
+def test_timeout_after_real_deletion_restores_deleted_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    batched: bool,
+) -> None:
+    snap_rel, readme_rel = _seed_hood(
+        tmp_path, snapshot_bytes=b"snapshot-before", readme_bytes=b"readme-before"
+    )
+    real_unlink = Path.unlink
+
+    def unlink_then_timeout(self: Path, missing_ok: bool = False) -> None:
+        real_unlink(self, missing_ok=missing_ok)
+        if self == tmp_path / snap_rel:
+            raise PublicationDrainTimedOut("interrupted after unlink")
+
+    monkeypatch.setattr(Path, "unlink", unlink_then_timeout)
+
+    with pytest.raises(PublicationDrainTimedOut, match="after unlink"):
+        _apply_mode(batched)(tmp_path, {}, (snap_rel, readme_rel))
+
+    assert (tmp_path / snap_rel).read_bytes() == b"snapshot-before"
+    assert (tmp_path / readme_rel).read_bytes() == b"readme-before"
+    assert not tuple(tmp_path.glob(".sase-v2-stage-*"))
+    assert not tuple(tmp_path.glob(".sase-v2-backup-*"))
+
+
+@pytest.mark.parametrize("batched", [False, True])
+def test_timeout_after_later_real_write_restores_old_and_removes_new_files(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    batched: bool,
+) -> None:
+    from sase.agents_sync import v2_io
+
+    existing = tmp_path / "existing.txt"
+    existing.write_bytes(b"old")
+    real_write = v2_io.atomic_write_bytes
+    calls = 0
+
+    def write_then_timeout(path: Path, payload: bytes) -> None:
+        nonlocal calls
+        calls += 1
+        real_write(path, payload)
+        if calls == 2:
+            raise PublicationDrainTimedOut("interrupted after later write")
+
+    monkeypatch.setattr(v2_io, "atomic_write_bytes", write_then_timeout)
+
+    with pytest.raises(PublicationDrainTimedOut, match="later write"):
+        _apply_mode(batched)(
+            tmp_path,
+            {"existing.txt": b"new", "nested/new.txt": b"created"},
+        )
+
+    assert existing.read_bytes() == b"old"
+    assert not (tmp_path / "nested" / "new.txt").exists()
+    assert not tuple(tmp_path.glob(".sase-v2-stage-*"))
+    assert not tuple(tmp_path.glob(".sase-v2-backup-*"))
+
+
+@pytest.mark.parametrize("batched", [False, True])
+def test_backup_scratch_allocation_failure_cleans_stage_directory(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    batched: bool,
+) -> None:
+    import tempfile
+
+    from sase.agents_sync import v2_io
+
+    real_mkdtemp = tempfile.mkdtemp
+    calls = 0
+
+    def fail_backup_scratch(*args, **kwargs):  # type: ignore[no-untyped-def]
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise OSError("backup scratch unavailable")
+        return real_mkdtemp(*args, **kwargs)
+
+    monkeypatch.setattr(v2_io.tempfile, "mkdtemp", fail_backup_scratch)
+
+    with pytest.raises(OSError, match="backup scratch unavailable"):
+        _apply_mode(batched)(tmp_path, {"new.txt": b"new"})
+
+    assert not (tmp_path / "new.txt").exists()
+    assert not tuple(tmp_path.glob(".sase-v2-stage-*"))
+    assert not tuple(tmp_path.glob(".sase-v2-backup-*"))
