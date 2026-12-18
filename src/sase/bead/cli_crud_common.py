@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from sase.agent.identity import discover_agent_identity
+from sase.bead.model import Issue
 from sase.bead.project import BeadProject
 
 
@@ -12,6 +13,13 @@ def mutation_outcome_ids(outcome: dict[str, object], field: str) -> list[str]:
     if not isinstance(values, list):
         return []
     return [str(value) for value in values]
+
+
+def issue_output_title(issue: Issue) -> str:
+    """Return a terminal-safe title for a bead summary."""
+    if issue.task_type == "bob":
+        return "private Bob task"
+    return issue.title
 
 
 def resolve_mutation_author(project: BeadProject) -> str:

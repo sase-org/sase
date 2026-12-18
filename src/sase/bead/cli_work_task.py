@@ -18,6 +18,7 @@ from sase.bead.cli_work_cleanup import (
     rollback_task_work_launch,
 )
 from sase.bead.cli_work_cleanup_types import format_blocked_cleanup_error
+from sase.bead.cli_crud_common import issue_output_title
 from sase.bead.cli_work_commit import (
     TaskLaunchCheckpointError,
     checkpoint_task_work_launch,
@@ -54,9 +55,7 @@ type TaskLaunchState = Literal[
 
 def _task_output_title(issue: Any) -> str:
     """Return a terminal-safe title for task work launch messages."""
-    if getattr(issue, "task_type", None) == "bob":
-        return "private Bob task"
-    return str(getattr(issue, "title", ""))
+    return issue_output_title(issue)
 
 
 @dataclass(frozen=True)

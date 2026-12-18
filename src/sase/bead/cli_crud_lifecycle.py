@@ -14,6 +14,7 @@ from sase.bead.cli_common import (
     resolve_bead_operation_context,
 )
 from sase.bead.cli_crud_common import (
+    issue_output_title,
     mutation_outcome_ids,
     print_attachment_echo_rows,
     resolve_mutation_author,
@@ -136,7 +137,7 @@ def _print_close_result_row(
     suffix: str = "",
 ) -> None:
     prefix = f"{glyph} {label}"
-    print(f"{prefix:<18}{issue.id} — {issue.title}{suffix}")
+    print(f"{prefix:<18}{issue.id} — {issue_output_title(issue)}{suffix}")
 
 
 def refuse_leftover_epic_symbols(

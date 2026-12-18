@@ -63,6 +63,32 @@ def test_close_with_note_uses_one_slow_path_commit_and_agent_attribution(
     )
 
 
+def test_close_redacts_bob_task_title_from_terminal_output(
+    project_dir: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    private_title = "Privacy Marker Bob Close Title"
+    with BeadProject(project_dir) as project:
+        issue = project.create(
+            private_title,
+            IssueType.TASK,
+            task_type="bob",
+            size="medium",
+            task_type_fields={
+                "request_digest": "a1b2c3d4e5f6",
+                "generation": "1",
+                "mode": "direct",
+            },
+        )
+
+    args = create_parser().parse_args(["bead", "close", issue.id])
+    bead_cli.handle_bead_close(args)
+
+    output = capsys.readouterr().out
+    assert private_title not in output
+    assert f"{issue.id} — private Bob task" in output
+
+
 def test_close_with_note_applies_to_each_explicit_id(
     project_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
