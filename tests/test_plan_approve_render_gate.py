@@ -21,13 +21,14 @@ from tests._plan_approve_render_helpers import (
 )
 
 
-def _pending_plan() -> PendingPlan:
+def _pending_plan(*, tier: str = "tale") -> PendingPlan:
+    action = "EpicApproval" if tier in {"epic", "legend"} else "PlanApproval"
     notification = Notification(
         id="a1b2c3d4e5f6",
         timestamp=datetime.now(get_timezone()).isoformat(),
         sender="plan",
         files=["/plans/updates_tab.md"],
-        action="PlanApproval",
+        action=action,
         action_data={},
     )
     return PendingPlan(
@@ -37,7 +38,7 @@ def _pending_plan() -> PendingPlan:
         archive_path=None,
         bundle_plan_path=None,
         title="Cache the Updates tab's first open",
-        tier="tale",
+        tier=tier,
         agent="planner",
         age="1m",
     )
@@ -120,10 +121,103 @@ def test_gate_epic_approval_shows_proc_launch(
 def test_gate_dry_run_card_changes_nothing(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    render_gate_approval_dry_run(_pending_plan(), "tale")
+    render_gate_approval_dry_run(_pending_plan(), "tale", launches_coder=True)
 
     out, err = read_output(capsys)
     assert err == ""
     assert "◇ Dry run · updates_tab would be approved as a tale" in out
     assert "gate    a1b2c3d4 · the gate turn launches the coder" in out
     assert "Nothing was changed. Re-run without -n/--dry-run to approve." in out
+
+
+def test_gate_dry_run_coder_line_for_plan_model(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    render_gate_approval_dry_run(
+        _pending_plan(),
+        "tale",
+        model_directive="@small",
+        launches_coder=True,
+    )
+
+    out, err = read_output(capsys)
+    assert err == ""
+    assert "coder   %model:@small" in out
+    assert "the gate turn launches the coder" in out
+
+
+def test_gate_dry_run_coder_line_for_override(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    render_gate_approval_dry_run(
+        _pending_plan(),
+        "tale",
+        model_directive="claude/opus@xhigh",
+        launches_coder=True,
+    )
+
+    out, _ = read_output(capsys)
+    assert "coder   %model:claude/opus@xhigh" in out
+
+
+def test_gate_dry_run_coder_line_for_custom_prompt(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    render_gate_approval_dry_run(
+        _pending_plan(),
+        "tale",
+        model_directive="",
+        launches_coder=True,
+    )
+
+    out, _ = read_output(capsys)
+    assert "coder   %model:custom" in out
+
+
+def test_gate_dry_run_commit_only_omits_coder(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    render_gate_approval_dry_run(
+        _pending_plan(),
+        "commit",
+        model_directive="@small",
+        launches_coder=False,
+    )
+
+    out, _ = read_output(capsys)
+    assert "coder" not in out
+    assert "the gate turn launches the coder" not in out
+    assert "would be approved as a commit" in out
+
+
+def test_gate_dry_run_multi_phase_omits_coder(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    render_gate_approval_dry_run(
+        _pending_plan(tier="epic"),
+        "epic",
+        model_directive="@xlarge",
+        launches_coder=False,
+    )
+
+    out, _ = read_output(capsys)
+    assert "coder" not in out
+    assert "the gate turn launches the coder" not in out
+    assert "would be approved as a epic" in out
+
+
+def test_gate_dry_run_decision_card_early_return(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    render_gate_approval_dry_run(
+        _pending_plan(),
+        "tale",
+        decision_lines=["grouping → pane"],
+        model_directive="@small",
+        launches_coder=True,
+    )
+
+    out, _ = read_output(capsys)
+    assert "grouping → pane" in out
+    assert "Dry run" not in out
+    assert "coder" not in out

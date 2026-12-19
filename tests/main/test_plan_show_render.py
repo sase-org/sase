@@ -112,6 +112,44 @@ def test_full_render_covers_a_tale_in_documented_section_order() -> None:
     assert "sase plan validate" in rendered
 
 
+def test_full_render_appends_tale_model_to_the_size_row() -> None:
+    record = _record(
+        plan=_plan(frontmatter={"size": "small", "model": "claude/opus@xhigh"})
+    )
+
+    rendered = _render(record)
+
+    assert "small" in rendered
+    assert " · model " in rendered
+    assert "claude/opus@xhigh" in rendered
+
+
+def test_full_render_shows_epic_land_model_and_phase_model() -> None:
+    phase = PlanShowPhase(
+        id="implementation",
+        title="Implement the change",
+        depends_on=(),
+        size="small",
+        model="claude/opus@xhigh",
+        description="Ship it.",
+    )
+    record = _record(
+        plan=_plan(
+            tier="epic",
+            frontmatter={"model": "@xlarge"},
+            phases=(phase,),
+            waves=(("implementation",),),
+        )
+    )
+
+    rendered = _render(record)
+
+    assert "model" in rendered
+    assert "@xlarge" in rendered
+    assert "claude/opus@xhigh" in rendered
+    assert " · model " in rendered
+
+
 def test_full_render_marks_legacy_tale_size_as_defaulted() -> None:
     record = _record(plan=_plan(frontmatter={}))
 

@@ -14,6 +14,8 @@ import asyncio
 import os
 from typing import Any
 
+from rich.text import Text
+
 from sase.ace.tui.util.pump_tasks import (
     cancel_pump_free_tasks,
     spawn_pump_free_task,
@@ -51,6 +53,7 @@ class PlanApprovalControlsMixin:
     _request_id: str | None
     _settled_text: str | None
     _callout_spans: list[dict[str, Any]]
+    _cached_enter_badge: Text | None
 
     def _gate_control_ids(self) -> list[str]:
         try:
@@ -374,6 +377,14 @@ class PlanApprovalControlsMixin:
             result.option_inputs = merged
         result.review_revision = self._review_revision
         return result
+
+    def on_gate_branch_controls_selection_changed(
+        self, event: GateBranchControls.SelectionChanged
+    ) -> None:
+        """Refresh the verdict after a Launch-coder / Commit-plan toggle."""
+        event.stop()
+        self._cached_enter_badge = None
+        self._refresh_verdict_summary()  # type: ignore[attr-defined]
 
     def on_gate_branch_controls_resolved(
         self, event: GateBranchControls.Resolved

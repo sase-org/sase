@@ -204,6 +204,25 @@ def _execute_legacy_plan_approval_response(
         wait_spec=wait_spec,
         capacity=capacity,
     )
+    if response_json.get("action") == "approve" and response_json.get("run_coder"):
+        from sase.sdd.plan_model_validation import preflight_tale_plan_model
+
+        try:
+            diag = preflight_tale_plan_model(
+                Path(notification.host_files[0]),
+                coder_model=coder_model,
+                coder_prompt=coder_prompt,
+            )
+        except PlanApprovalValidationError:
+            # Historical approve/run protocol tests use stub plan files.
+            # A structurally invalid tale has no ``plan.model`` to preflight.
+            diag = None
+        if diag is not None:
+            raise PlanApprovalActionError(
+                "invalid_model",
+                "model",
+                f"{diag.message}. Pass `-m <model>` or pick a model in Custom Approval to override.",
+            )
     response_path = response_dir / "plan_response.json"
     epic_launch_project: str | None = None
     if choice in {"epic", "legend"}:

@@ -200,6 +200,31 @@ def test_json_envelope_has_schema_version_and_full_key_set(
     }
 
 
+def test_json_envelope_keeps_model_in_raw_frontmatter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    plan_path = tmp_path / "a.md"
+    plan_path.write_text(_PLAN_TEXT, encoding="utf-8")
+    _stub(
+        monkeypatch,
+        _record(
+            plan_path,
+            plan=_plan(
+                plan_path,
+                frontmatter={"size": "small", "model": "claude/opus@xhigh"},
+            ),
+        ),
+    )
+
+    exit_code = handle_plan_show_command(_args("a", format="json"))
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["schema_version"] == 1
+    assert "model" not in payload["plan"]
+    assert payload["plan"]["frontmatter"]["model"] == "claude/opus@xhigh"
+
+
 def test_json_envelope_includes_proposal_and_bead_when_set(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

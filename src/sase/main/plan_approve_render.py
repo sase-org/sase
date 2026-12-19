@@ -91,6 +91,7 @@ def render_gate_approval_dry_run(
     *,
     decision_lines: list[str] | None = None,
     model_directive: str | None = None,
+    launches_coder: bool = False,
 ) -> None:
     """Render a read-only preview of a live-gate approval."""
     out = _console(stderr=False)
@@ -103,7 +104,7 @@ def render_gate_approval_dry_run(
     )
     if plan.title:
         out.print(f"  {plan.title}")
-    if model_directive is not None:
+    if launches_coder and model_directive is not None:
         from sase.macro._directive_edit_model import format_model_directive
 
         coder_value = (
@@ -112,9 +113,8 @@ def render_gate_approval_dry_run(
             else "%model:custom"
         )
         out.print(f"  [dim]coder[/dim]   {coder_value}")
-    out.print(
-        f"  [dim]gate[/dim]    {plan.notification.id[:8]} · the gate turn launches the coder"
-    )
+    gate_suffix = " · the gate turn launches the coder" if launches_coder else ""
+    out.print(f"  [dim]gate[/dim]    {plan.notification.id[:8]}{gate_suffix}")
     out.print(
         "\n  [dim]Nothing was changed. Re-run without -n/--dry-run to approve.[/dim]"
     )

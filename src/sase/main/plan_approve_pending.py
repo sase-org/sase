@@ -6,6 +6,7 @@ a pending plan proposal, including frozen Plan Decisions handling.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import cast
 
 from sase.main._plan_approve_shared import RenderedSelectionError
@@ -44,25 +45,9 @@ def approve_pending_plan(
             "project",
             "-P/--project only applies to plans without a live approval gate",
         )
+    bundle = _live_action_bundle(plan)
     if is_multi_phase_tier(plan.tier) and kind is None:
-        from sase.main.plan_direct_approval import (
-            DirectApprovalRefusal,
-            DirectApprovalRefused,
-        )
-
-        displayed = selector or plan.display_name
-        article = "an" if plan.tier == "epic" else "a"
-        raise DirectApprovalRefused(
-            DirectApprovalRefusal(
-                code="epic_guard",
-                header=f"✗ {plan.display_name} is {article} {plan.tier} plan",
-                detail_lines=(
-                    f"Approve it as {article} {plan.tier}:".ljust(30)
-                    + f"sase plan approve {displayed} -k {plan.tier}",
-                    f"Or run it as a single tale:   sase plan approve {displayed} -k tale",
-                ),
-            )
-        )
+        raise _epic_guard_refusal(plan, selector, bundle)
     selected_kind = kind or "tale"
     notification = plan.notification
     ensure_plan_notification_available(notification)
@@ -76,8 +61,10 @@ def approve_pending_plan(
         from sase.main.plan_approve_render import render_gate_approval_dry_run
         from sase._plan_approval_protocol import resolve_plan_approval_choice
 
+        launches_coder = _live_gate_preview_launches_coder(plan, selected_kind, bundle)
         resolve_plan_approval_choice(notification.files[0], selected_kind)
-        if selected_kind in ("tale", "approve"):
+        model_directive: str | None = None
+        if launches_coder:
             from sase.sdd.plan_model_validation import preflight_tale_plan_model
 
             diag = preflight_tale_plan_model(
@@ -91,8 +78,6 @@ def approve_pending_plan(
                     "model",
                     f"{diag.message}. Pass `-m <model>` or pick a model in Custom Approval to override.",
                 )
-        model_directive: str | None = None
-        if selected_kind in ("tale", "approve"):
             from sase.main.plan_direct_approval_placement import (
                 resolve_model_directive,
             )
@@ -109,6 +94,7 @@ def approve_pending_plan(
                 dry_run=True,
             ),
             model_directive=model_directive,
+            launches_coder=launches_coder,
         )
         return None
     option_inputs: dict[str, dict[str, object]] | None = None
@@ -335,6 +321,112 @@ def _live_gate_decisions(
         review_revision,
         declaring,
     )
+
+
+def _live_action_bundle(plan: PendingPlan) -> object | None:
+    """Resolve the live gate bundle, or ``None`` when lookup fails."""
+    try:
+        from sase.notification_gates.paths import resolve_action_bundle
+    except Exception:
+        return None
+    try:
+        action = "EpicApproval" if is_multi_phase_tier(plan.tier) else "PlanApproval"
+        return resolve_action_bundle(action, plan.notification.action_data)
+    except Exception:
+        return None
+
+
+def _epic_guard_refusal(
+    plan: PendingPlan, selector: str | None, bundle: object | None
+) -> Exception:
+    """Refuse an omitted kind on a multi-phase live gate."""
+    from sase.main.plan_direct_approval import (
+        DirectApprovalRefusal,
+        DirectApprovalRefused,
+    )
+
+    displayed = selector or plan.display_name
+    article = "an" if plan.tier == "epic" else "a"
+    detail_lines = [
+        f"Approve it as {article} {plan.tier}:".ljust(30)
+        + f"sase plan approve {displayed} -k {plan.tier}",
+    ]
+    # Neutral EpicApproval has no tale option; only legacy bundles still
+    # accept ``-k tale`` as a product-level downgrade.
+    if bundle is None or getattr(bundle, "legacy", True):
+        detail_lines.append(
+            f"Or run it as a single tale:   sase plan approve {displayed} -k tale"
+        )
+    return DirectApprovalRefused(
+        DirectApprovalRefusal(
+            code="epic_guard",
+            header=f"✗ {plan.display_name} is {article} {plan.tier} plan",
+            detail_lines=tuple(detail_lines),
+        )
+    )
+
+
+def _authored_tier_for_live_bundle(
+    bundle: object | None, plan: PendingPlan
+) -> PlanApprovalTier:
+    """Return the bundle's authored tier, falling back to the pending plan."""
+    fallback: PlanApprovalTier = (
+        cast(PlanApprovalTier, plan.tier) if is_multi_phase_tier(plan.tier) else "tale"
+    )
+    if bundle is None or getattr(bundle, "legacy", True):
+        return fallback
+    root = getattr(bundle, "root", None)
+    if root is None:
+        return fallback
+    try:
+        from sase._plan_gate_shared import authored_tier_from_payload
+        from sase.notification_gates.hashing import load_and_verify_bundle
+
+        envelope, _adapter = load_and_verify_bundle(root)
+    except Exception:
+        return fallback
+    payload = envelope.get("payload")
+    return authored_tier_from_payload(
+        payload if isinstance(payload, Mapping) else None,
+        str(envelope.get("kind") or "plan"),
+    )
+
+
+def _live_gate_preview_launches_coder(
+    plan: PendingPlan, selected_kind: str, bundle: object | None
+) -> bool:
+    """Whether a dry-run of *selected_kind* would launch a tale coder.
+
+    Neutral bundles reuse :func:`plan_approval_selection_for_choice` so
+    ``-k tale`` on a real EpicApproval raises ``unsupported_action`` before
+    the preview promises a launch.
+    """
+    from sase.plan_approval_choices import (
+        plan_approval_selection_for_choice,
+        require_plan_approval_choice,
+    )
+
+    if bundle is not None and not getattr(bundle, "legacy", True):
+        tier = _authored_tier_for_live_bundle(bundle, plan)
+        try:
+            selected = plan_approval_selection_for_choice(selected_kind, tier=tier)
+        except (KeyError, ValueError) as exc:
+            raise PlanApprovalActionError(
+                "unsupported_action",
+                selected_kind,
+                f"unsupported {tier} plan action selection",
+            ) from exc
+        return tier == "tale" and "approve" in selected
+    try:
+        record = require_plan_approval_choice(selected_kind)
+    except KeyError as exc:
+        raise PlanApprovalActionError(
+            "unsupported_action",
+            selected_kind,
+            "unsupported plan action choice",
+        ) from exc
+    protocol = record.protocol
+    return protocol is not None and protocol.action == "approve" and protocol.run_coder
 
 
 def _rendered_stale_review_error(plan: PendingPlan) -> PlanApprovalActionError:

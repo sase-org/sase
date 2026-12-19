@@ -124,18 +124,25 @@ class PlanApprovalViewMixin:
         )
         if summary is not None and summary.research_refs:
             return tuple(summary.research_refs)
+        cached = getattr(self, "_research_refs_cache", None)
         content = getattr(self, "_plan_content", None)
-        plan_file = getattr(self, "_plan_file", None)
-        if content is None and isinstance(plan_file, str) and plan_file:
-            try:
-                content = self._read_plan_file()
-            except Exception:
-                content = None
+        if content is None:
+            # Path-only modals: reuse the first-paint cache on keypress so
+            # toggling Launch coder does not re-read the plan file.
+            if isinstance(cached, tuple) and len(cached) == 2:
+                return cached[1]
+            plan_file = getattr(self, "_plan_file", None)
+            if isinstance(plan_file, str) and plan_file:
+                try:
+                    content = self._read_plan_file()
+                except Exception:
+                    content = None
+            if not isinstance(content, str):
+                return ()
+        elif isinstance(cached, tuple) and len(cached) == 2 and cached[0] == content:
+            return cached[1]
         if not isinstance(content, str):
             return ()
-        cached = getattr(self, "_research_refs_cache", None)
-        if isinstance(cached, tuple) and len(cached) == 2 and cached[0] == content:
-            return cached[1]
         refs = extract_research_refs_from_content(content)
         self._research_refs_cache = (content, refs)
         return refs

@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
+from sase._plan_archive_approval import _ApprovedPlanArchive
+from sase.core.time import get_timezone
 from sase.llm_provider.load_balancing import rotation_state_path
 from sase.main._plan_propose_validation import validate_plan_text
 from sase.main.plan_approve_cli import _approve_plan_from_cli
@@ -25,14 +28,23 @@ from sase.main.plan_validate_handler import handle_plan_validate_command
 from sase.notification_gates.executor import execute_gate_selection
 from sase.notification_gates.models import GateError
 from sase.notification_gates.service import create_gate
+from sase.notifications.models import Notification
 from sase.notifications.store import load_notifications
-from sase.plan_approval_actions import PlanApprovalActionError
+from sase.plan_approval_actions import (
+    PlanApprovalActionContext,
+    PlanApprovalActionError,
+    execute_plan_approval_response,
+)
 from sase.plan_gate import build_plan_approval_gate_spec
 from sase.sdd.committed_plan_validation import (
     inspect_committed_plan,
     validate_plan_for_commit,
 )
 from sase.sdd.plan_validate import validate_plan
+from tests._plan_approve_render_helpers import (
+    no_color,  # noqa: F401 (registers the autouse fixture)
+    read_output,
+)
 from tests._plan_gate_fixtures import (
     plan_gate_home,  # noqa: F401
     write_plan,
@@ -387,8 +399,9 @@ def test_live_gate_dry_run_matches_preflight_and_handles_cross_tier(
         dry_run=True,
         project=None,
     )
+    assert not tale_gate.response_path.exists()
 
-    # Cross-tier epic->tale dry-run ignores epic's top-level land model:
+    # Neutral EpicApproval has no tale option; dry-run matches execution.
     epic_plan = write_plan(
         gate_home, "epic-dry.md", _epic_with_land_model('"@missing"')
     )
@@ -407,9 +420,107 @@ def test_live_gate_dry_run_matches_preflight_and_handles_cross_tier(
         agent="planner",
         age="1m",
     )
+    with pytest.raises(PlanApprovalActionError) as epic_exc:
+        approve_pending_plan(
+            epic_pending,
+            selector="dry-epic-1",
+            kind="tale",
+            coder_prompt=None,
+            coder_model=None,
+            wait=None,
+            dry_run=True,
+            project=None,
+        )
+    assert epic_exc.value.code == "unsupported_action"
+    assert not epic_gate.response_path.exists()
+
+
+def _pending_from_notification(
+    notification: Notification,
+    *,
+    name: str,
+    title: str,
+    tier: str,
+    bundle_plan_path: str | None = None,
+) -> PendingPlan:
+    return PendingPlan(
+        notification=notification,
+        name=name,
+        display_name=name,
+        archive_path=None,
+        bundle_plan_path=bundle_plan_path,
+        title=title,
+        tier=tier,
+        agent="planner",
+        age="1m",
+    )
+
+
+def _legacy_pending(
+    gate_home: Path,
+    *,
+    name: str,
+    content: str,
+    tier: str,
+    action: str,
+) -> tuple[PendingPlan, Path]:
+    response_dir = gate_home / f"{name}-response"
+    response_dir.mkdir()
+    (response_dir / "plan_request.json").write_text("{}", encoding="utf-8")
+    plan_file = write_plan(gate_home, f"{name}.md", content)
+    notification = Notification(
+        id=f"legacy-{name}",
+        timestamp=datetime.now(get_timezone()).isoformat(),
+        sender="plan" if action == "PlanApproval" else "epic",
+        files=[str(plan_file)],
+        action=action,
+        action_data={"response_dir": str(response_dir)},
+    )
+    return (
+        _pending_from_notification(
+            notification, name=name, title="Legacy pending", tier=tier
+        ),
+        response_dir,
+    )
+
+
+def _legacy_execute_context(
+    tmp_path: Path, content: str
+) -> tuple[PlanApprovalActionContext, Path]:
+    response_dir = tmp_path / "agent" / "plan_approval"
+    response_dir.mkdir(parents=True)
+    (response_dir / "plan_request.json").write_text("{}", encoding="utf-8")
+    (response_dir.parent / "agent_meta.json").write_text("{}", encoding="utf-8")
+    plan = tmp_path / "plan.md"
+    plan.write_text(content, encoding="utf-8")
+    return (
+        PlanApprovalActionContext(
+            id="notif-legacy-model",
+            host_files=(str(plan),),
+            host_action_data={
+                "response_dir": str(response_dir),
+                "project_dir": str(tmp_path / "workspace"),
+            },
+        ),
+        response_dir,
+    )
+
+
+def test_legacy_epic_to_tale_dry_run_strips_land_model(
+    gate_home: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pending, response_dir = _legacy_pending(
+        gate_home,
+        name="legacy-epic-dry",
+        content=_epic_with_land_model('"@missing"'),
+        tier="epic",
+        action="EpicApproval",
+    )
+
     approve_pending_plan(
-        epic_pending,
-        selector="dry-epic-1",
+        pending,
+        selector="legacy-epic-dry",
         kind="tale",
         coder_prompt=None,
         coder_model=None,
@@ -417,6 +528,176 @@ def test_live_gate_dry_run_matches_preflight_and_handles_cross_tier(
         dry_run=True,
         project=None,
     )
+
+    out, err = read_output(capsys)
+    assert err == ""
+    assert "coder   %model:@medium" in out
+    assert "the gate turn launches the coder" in out
+    assert (response_dir / "plan_request.json").is_file()
+    assert not (response_dir / "plan_response.json").exists()
+
+
+def test_live_gate_dry_run_coder_preview_lines(
+    gate_home: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    plan = write_plan(gate_home, "preview.md", _tale_with_model("claude/opus@xhigh"))
+    gate = create_gate(build_plan_approval_gate_spec(plan, "preview-1"))
+    notification = next(n for n in load_notifications() if n.id == gate.notification_id)
+    pending = _pending_from_notification(
+        notification,
+        name="preview",
+        title="Preview coder",
+        tier="tale",
+        bundle_plan_path=str(gate.bundle_path / "plan.md"),
+    )
+
+    approve_pending_plan(
+        pending,
+        selector="preview-1",
+        kind=None,
+        coder_prompt=None,
+        coder_model=None,
+        wait=None,
+        dry_run=True,
+        project=None,
+    )
+    out, err = read_output(capsys)
+    assert err == ""
+    assert "coder   %model:claude/opus@xhigh" in out
+    assert "the gate turn launches the coder" in out
+    assert not gate.response_path.exists()
+
+    approve_pending_plan(
+        pending,
+        selector="preview-1",
+        kind=None,
+        coder_prompt=None,
+        coder_model="sonnet",
+        wait=None,
+        dry_run=True,
+        project=None,
+    )
+    out, _ = read_output(capsys)
+    assert "coder   %model:sonnet" in out
+    assert not gate.response_path.exists()
+
+    approve_pending_plan(
+        pending,
+        selector="preview-1",
+        kind=None,
+        coder_prompt="%model:custom\nGo",
+        coder_model=None,
+        wait=None,
+        dry_run=True,
+        project=None,
+    )
+    out, _ = read_output(capsys)
+    assert "coder   %model:custom" in out
+    assert not gate.response_path.exists()
+
+    approve_pending_plan(
+        pending,
+        selector="preview-1",
+        kind="commit",
+        coder_prompt=None,
+        coder_model=None,
+        wait=None,
+        dry_run=True,
+        project=None,
+    )
+    out, _ = read_output(capsys)
+    assert "coder   " not in out
+    assert "the gate turn launches the coder" not in out
+    assert not gate.response_path.exists()
+
+
+def test_neutral_epic_dry_run_omits_coder(
+    gate_home: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    epic_plan = write_plan(gate_home, "epic-preview.md", VALID_EPIC_PLAN)
+    epic_gate = create_gate(build_plan_approval_gate_spec(epic_plan, "epic-preview-1"))
+    notification = next(
+        n for n in load_notifications() if n.id == epic_gate.notification_id
+    )
+    pending = _pending_from_notification(
+        notification,
+        name="epic-preview",
+        title="Epic preview",
+        tier="epic",
+        bundle_plan_path=str(epic_gate.bundle_path / "plan.md"),
+    )
+
+    for kind in ("epic", "approve"):
+        approve_pending_plan(
+            pending,
+            selector="epic-preview-1",
+            kind=kind,
+            coder_prompt=None,
+            coder_model="sonnet",
+            wait=None,
+            dry_run=True,
+            project=None,
+        )
+        out, err = read_output(capsys)
+        assert err == ""
+        assert "coder   " not in out
+        assert "the gate turn launches the coder" not in out
+        assert not epic_gate.response_path.exists()
+
+
+def test_legacy_execute_refuses_invalid_model_before_writes(tmp_path: Path) -> None:
+    context, response_dir = _legacy_execute_context(
+        tmp_path, _tale_with_model('"@missing"')
+    )
+
+    with (
+        patch("sase.plan_approval_actions._archive_plan_for_approval") as archive,
+        pytest.raises(PlanApprovalActionError) as exc_info,
+    ):
+        execute_plan_approval_response(context, "tale")
+
+    assert exc_info.value.code == "invalid_model"
+    assert "@missing" in str(exc_info.value)
+    assert "Pass `-m <model>`" in str(exc_info.value)
+    archive.assert_not_called()
+    assert (response_dir / "plan_request.json").is_file()
+    assert not (response_dir / "plan_response.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("choice", "kwargs"),
+    [
+        ("commit", {}),
+        ("tale", {"coder_model": "claude/opus@xhigh"}),
+        ("tale", {"coder_prompt": "%model:claude/opus@xhigh\nGo"}),
+    ],
+    ids=["commit-only", "picker", "custom-prompt"],
+)
+def test_legacy_execute_rescues_invalid_model(
+    tmp_path: Path,
+    choice: str,
+    kwargs: dict[str, str],
+) -> None:
+    context, response_dir = _legacy_execute_context(
+        tmp_path, _tale_with_model('"@missing"')
+    )
+    saved_plan_path = str(tmp_path / "sdd" / "plans" / "202612" / "rescued.md")
+
+    with patch(
+        "sase.plan_approval_actions._archive_plan_for_approval",
+        return_value=_ApprovedPlanArchive(
+            saved_plan_path,
+            "plan:202612/rescued.md",
+        ),
+    ) as archive:
+        result = execute_plan_approval_response(context, choice, **kwargs)
+
+    archive.assert_called()
+    assert result.response_json["action"] == "approve"
+    assert result.response_json["run_coder"] is (choice != "commit")
+    assert (response_dir / "plan_response.json").is_file()
 
 
 def test_live_gate_preflight_with_decisions_reads_normalized_option_inputs(

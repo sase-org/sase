@@ -97,6 +97,48 @@ async def test_initial_model_restoration() -> None:
         assert "CLAUDE(opus)" in display_text
 
 
+async def test_plan_model_label_includes_effort(tmp_path) -> None:
+    """An authored ``plan.model`` with effort uses the Plan-model lane."""
+    plan_file = tmp_path / "plan.md"
+    plan_file.write_text(
+        VALID_TALE_PLAN.replace(
+            "size: small\n",
+            "size: small\nmodel: claude/opus@xhigh\n",
+        ),
+        encoding="utf-8",
+    )
+    with patch(
+        "sase.llm_provider.registry.resolve_model_provider",
+        return_value=("claude", "opus"),
+    ):
+        async with ApproveOptionsApp().run_test() as pilot:
+            modal = ApproveOptionsModal(plan_file=str(plan_file))
+            pilot.app.push_screen(modal)
+            await pilot.pause()
+
+            model_display = modal.query_one("#coder-model-display", Static)
+            display_text = str(model_display.render())
+            assert "Plan model — CLAUDE(opus) @ xhigh" in display_text
+
+
+async def test_picker_model_label_includes_effort() -> None:
+    """An explicit picker model keeps the ``@ effort`` suffix."""
+    with patch(
+        "sase.llm_provider.registry.resolve_model_provider",
+        return_value=("claude", "opus"),
+    ):
+        async with ApproveOptionsApp().run_test() as pilot:
+            modal = ApproveOptionsModal(coder_model="claude/opus@xhigh")
+            pilot.app.push_screen(modal)
+            await pilot.pause()
+
+            model_display = modal.query_one("#coder-model-display", Static)
+            display_text = str(model_display.render())
+            assert "CLAUDE(opus) @ xhigh" in display_text
+            assert "Plan model" not in display_text
+            assert "Follow-up" not in display_text
+
+
 async def test_default_model_shows_tale_size_alias_label(tmp_path) -> None:
     """No coder_model should display the resolved tale-size alias."""
     plan_file = _write_tale_plan(tmp_path, size="small")

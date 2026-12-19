@@ -80,6 +80,13 @@ class GateBranchControls(VerticalScroll):
                 dict(option_inputs) if option_inputs else {}
             )
 
+    class SelectionChanged(Message):
+        """AND-member selection changed without submitting the branch."""
+
+        def __init__(self, selected_option_ids: tuple[str, ...]) -> None:
+            super().__init__()
+            self.selected_option_ids = selected_option_ids
+
     def __init__(
         self,
         data: GateBranchData,
@@ -307,6 +314,7 @@ class GateBranchControls(VerticalScroll):
         ).label = label
         self._set_active_branch(branch_index)
         self._update_submit_state(branch_index)
+        self.post_message(self.SelectionChanged(self.selected_option_ids(branch_index)))
 
     def toggle_focused_option(self) -> None:
         focused = self.screen.focused

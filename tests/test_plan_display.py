@@ -20,6 +20,8 @@ from sase.sdd.plan_display import (
     COLOR_PLAN_PRIMARY,
     COLOR_PLAN_SUBHEADER,
     PLAN_FIELD_LABEL_WIDTH,
+    PLAN_MODEL_ROW_LABEL,
+    PLAN_PHASE_MODEL_STYLE,
     PLAN_PROVENANCE_ENTRY_LIMIT,
     PLAN_SIZE_ROW_LABEL,
     PlanDisplay,
@@ -558,6 +560,49 @@ def test_plan_field_rows_render_authored_tale_size_chip(tmp_path: Path) -> None:
     assert cell_len(PLAN_SIZE_ROW_LABEL) == PLAN_FIELD_LABEL_WIDTH
     assert size_value.plain == " small "
     assert str(size_value.style) == PHASE_SIZE_STYLES["small"]
+
+
+def test_plan_field_rows_append_tale_model_to_size_chip(tmp_path: Path) -> None:
+    tale = tmp_path / "tale.md"
+    tale.write_text(
+        VALID_TALE_PLAN.replace(
+            "size: small\n",
+            "size: small\nmodel: claude/opus@xhigh\n",
+        ),
+        encoding="utf-8",
+    )
+    loaded = load_plan_display(tale, display_path="plans/tale.md")
+
+    size_value = _size_value(plan_field_rows(loaded))
+
+    assert loaded.model == "claude/opus@xhigh"
+    assert size_value.plain == " small  · model claude/opus@xhigh"
+    model_span = next(
+        span
+        for span in size_value.spans
+        if size_value.plain[span.start : span.end] == "claude/opus@xhigh"
+    )
+    assert str(model_span.style) == PLAN_PHASE_MODEL_STYLE
+
+
+def test_plan_field_rows_render_epic_land_model(tmp_path: Path) -> None:
+    epic = tmp_path / "epic.md"
+    epic.write_text(
+        VALID_EPIC_PLAN.replace(
+            "title: Approved implementation\n",
+            'title: Approved implementation\nmodel: "@xlarge"\n',
+        ),
+        encoding="utf-8",
+    )
+    loaded = load_plan_display(epic, display_path="plans/epic.md")
+
+    rows = plan_field_rows(loaded)
+    model_value = next(value for label, value in rows if label == PLAN_MODEL_ROW_LABEL)
+
+    assert loaded.model == "@xlarge"
+    assert PLAN_SIZE_ROW_LABEL not in [label for label, _value in rows]
+    assert model_value.plain == "@xlarge"
+    assert str(model_value.style) == PLAN_PHASE_MODEL_STYLE
 
 
 def test_plan_field_rows_render_legacy_tale_size_as_defaulted(
