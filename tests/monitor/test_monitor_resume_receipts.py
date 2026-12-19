@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -21,11 +22,21 @@ from sase.monitor.delivery import (
     load_delivery_records,
     update_delivery_workspace,
 )
+from sase.core.process_identity import identity_boot_id
 from sase.monitor.delivery_receipts import (
+    live_receiver_launch_for_identity,
     load_receiver_launch,
     receiver_launch_alive,
+    receiver_launch_strictly_alive,
+    receiver_launches_for_identity,
+    _load_receiver_launches,
     _receiver_launch_path,
     _record_receiver_launch,
+)
+from sase.monitor.identity import process_identity
+from tests._monitor_wait_dependency_helpers import (
+    live_receiver_process,
+    write_receiver_launch_receipt,
 )
 from sase.monitor.models import MonitorRecord
 from sase.monitor.resume import reconcile_terminal_delivery, resume_monitor
@@ -285,3 +296,114 @@ def test_receiver_is_live_consults_receipts_for_known_keys(tmp_path: Path) -> No
     assert receiver_is_live("", "acme--1", artifacts_dir=tmp_path, keys=[key])
     assert not receiver_is_live("", "acme--2", artifacts_dir=tmp_path, keys=[key])
     assert not receiver_is_live("", "acme--1")
+
+
+def test_load_receiver_launches_skips_corrupt_and_untrusted_files(
+    tmp_path: Path,
+) -> None:
+    pid, token = live_receiver_process()
+    write_receiver_launch_receipt(
+        tmp_path,
+        identity="acme--1",
+        pid=pid,
+        process_identity=token,
+        monitor_id="mon-a",
+        result_id="res-a",
+    )
+    write_receiver_launch_receipt(
+        tmp_path,
+        identity="acme--2",
+        pid=DEAD_RECEIVER_PID,
+        process_identity="boot:1",
+        monitor_id="mon-b",
+        result_id="res-b",
+    )
+    write_receiver_launch_receipt(
+        tmp_path,
+        identity="acme--3",
+        pid=pid,
+        filename="corrupt.json",
+        payload="{not json",
+    )
+    write_receiver_launch_receipt(
+        tmp_path,
+        identity="acme--4",
+        pid=pid,
+        filename="list.json",
+        payload=["not", "a", "dict"],
+    )
+    write_receiver_launch_receipt(
+        tmp_path,
+        identity="acme--5",
+        pid=pid,
+        process_identity=token,
+        schema_version=99,
+        monitor_id="mon-c",
+        result_id="res-c",
+    )
+    write_receiver_launch_receipt(
+        tmp_path,
+        identity="acme--6",
+        pid=pid,
+        process_identity=token,
+        filename="wrong-name.json",
+        monitor_id="mon-d",
+        result_id="res-d",
+    )
+
+    receipts = _load_receiver_launches(tmp_path)
+    assert {item["identity"] for item in receipts} == {"acme--1", "acme--2"}
+    assert receiver_launches_for_identity(tmp_path, "acme--1") == [
+        receipts[0] if receipts[0]["identity"] == "acme--1" else receipts[1]
+    ]
+    assert receiver_launches_for_identity(tmp_path, "acme--missing") == []
+    assert receiver_launches_for_identity(tmp_path, "") == []
+    assert receiver_launches_for_identity(tmp_path, None) == []
+    assert _load_receiver_launches(tmp_path / "missing") == []
+    assert live_receiver_launch_for_identity(tmp_path, "acme--1") is not None
+    assert live_receiver_launch_for_identity(tmp_path, "acme--2") is None
+    assert live_receiver_launch_for_identity(tmp_path, "acme--missing") is None
+
+
+def test_strict_liveness_rejects_unprovable_receipts(tmp_path: Path) -> None:
+    pid, token = live_receiver_process()
+    live = write_receiver_launch_receipt(
+        tmp_path,
+        identity="acme--1",
+        pid=pid,
+        process_identity=token,
+        monitor_id="live",
+    )
+    payload = json.loads(live.read_text(encoding="utf-8"))
+    assert receiver_launch_strictly_alive(payload, "acme--1") is True
+    assert receiver_launch_alive(payload, "acme--1") is True
+
+    missing_token = dict(payload, process_identity=None)
+    assert receiver_launch_strictly_alive(missing_token, "acme--1") is False
+    assert receiver_launch_alive(missing_token, "acme--1") is True
+
+    malformed = dict(payload, process_identity="not-a-token")
+    assert identity_boot_id("not-a-token") is None
+    assert receiver_launch_strictly_alive(malformed, "acme--1") is False
+
+    empty_boot = dict(payload, process_identity=":123")
+    assert identity_boot_id(":123") is None
+    assert receiver_launch_strictly_alive(empty_boot, "acme--1") is False
+
+    recycled = dict(payload, process_identity="foreign-boot:1")
+    assert receiver_launch_strictly_alive(recycled, "acme--1") is False
+    assert receiver_launch_alive(recycled, "acme--1") is False
+
+    dead = dict(payload, pid=DEAD_RECEIVER_PID, process_identity="boot:1")
+    assert receiver_launch_strictly_alive(dead, "acme--1") is False
+
+    overflow = dict(payload, pid=2**64)
+    assert receiver_launch_strictly_alive(overflow, "acme--1") is False
+
+    wrong_identity = dict(payload)
+    assert receiver_launch_strictly_alive(wrong_identity, "acme--other") is False
+    assert receiver_launch_strictly_alive(None, "acme--1") is False
+    assert receiver_launch_strictly_alive(payload, None) is False
+    assert live_receiver_launch_for_identity(tmp_path / "missing", "acme--1") is None
+    current = process_identity(pid)
+    assert current == token

@@ -63,6 +63,8 @@ def _assert_settled_once(
     assert done["monitor_exit_code"] == outcome.exit_code
     assert done["monitor_followup_outcome"] == followup_outcome
     assert meta["monitor_followup_outcome"] == followup_outcome
+    if meta.get("monitor_followup_agent"):
+        assert done.get("monitor_followup_agent") == meta["monitor_followup_agent"]
     assert done["response_path"]
     assert settlement.workflow_status == "completed"
 

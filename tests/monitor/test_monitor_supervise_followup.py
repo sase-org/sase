@@ -42,6 +42,8 @@ def test_run_supervisor_holds_the_claim_when_the_followup_launch_succeeds(
     assert meta["monitor_state"] == "completed"
     assert meta["monitor_settled"] is True
     assert done_path.exists()
+    done = json.loads(done_path.read_text())
+    assert done["monitor_followup_agent"] == "acme--1"
     # engine-next transfers this claim to the follow-up agent it launches;
     # the supervisor itself must never release it on success.
     assert len(get_claimed_workspaces(project_file)) == 1
@@ -137,6 +139,7 @@ def test_run_supervisor_records_degraded_followup_and_releases_monitor_claim(
         "fresh claim on the same workspace"
     )
     done = json.loads((Path(artifacts_dir) / "done.json").read_text())
+    assert done["monitor_followup_agent"] == "acme--1"
     assert done["monitor_followup_outcome"] == "launched-degraded"
     assert done["monitor_followup_degraded_reason"] == (
         "fresh claim on the same workspace"

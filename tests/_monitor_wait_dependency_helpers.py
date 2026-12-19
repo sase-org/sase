@@ -8,8 +8,19 @@ builders without importing ``_``-prefixed names across files.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
+from typing import Any
 
+import pytest
+
+from sase.core.process_identity import identity_boot_id
+from sase.monitor.delivery import DELIVERY_DIRNAME, delivery_record_filename
+from sase.monitor.delivery_receipts import (
+    RECEIVER_RECEIPT_DIRNAME,
+    RECEIVER_RECEIPT_SCHEMA_VERSION,
+)
+from sase.monitor.identity import process_identity
 from tests._agent_names_fixtures import make_agent
 
 
@@ -200,3 +211,74 @@ def monitor_handoff_agent_session(
 def write_completed_workflow_state(artifact_dir: Path) -> None:
     """Public alias for split test modules (see module docstring)."""
     _write_completed_workflow_state(artifact_dir)
+
+
+def write_receiver_launch_receipt(
+    artifacts_dir: Path,
+    *,
+    identity: str,
+    pid: int,
+    process_identity: str | None = None,
+    receiver_artifacts_dir: str | None = None,
+    monitor_id: str = "mon-1",
+    result_id: str = "res-1",
+    branch: str = "failed",
+    schema_version: int = RECEIVER_RECEIPT_SCHEMA_VERSION,
+    filename: str | None = None,
+    payload: Any | None = None,
+) -> Path:
+    """Write one receiver launch receipt under *artifacts_dir*."""
+    key = {
+        "monitor_id": monitor_id,
+        "result_id": result_id,
+        "branch": branch,
+    }
+    directory = (
+        Path(artifacts_dir)
+        / "continuation"
+        / DELIVERY_DIRNAME
+        / RECEIVER_RECEIPT_DIRNAME
+    )
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / (filename or delivery_record_filename(key))
+    if payload is None:
+        payload = {
+            "schema_version": schema_version,
+            "key": key,
+            "identity": identity,
+            "pid": pid,
+            "process_identity": process_identity,
+            "receiver_artifacts_dir": receiver_artifacts_dir,
+            "recorded_at": "2026-12-18T00:00:00Z",
+        }
+    if isinstance(payload, (dict, list)):
+        path.write_text(json.dumps(payload), encoding="utf-8")
+    else:
+        path.write_text(str(payload), encoding="utf-8")
+    return path
+
+
+def live_receiver_process() -> tuple[int, str]:
+    """Return this process's pid and a verifiable identity token.
+
+    Skips the calling test when the host cannot prove boot-id identity.
+    """
+
+    pid = os.getpid()
+    token = process_identity(pid)
+    if identity_boot_id(token) is None:
+        pytest.skip("no verifiable process identity on this host")
+    return pid, token
+
+
+def assign_clan(
+    *artifact_dirs: Path, generation: str, clan: str = "monitor-lane"
+) -> None:
+    """Stamp every member with the same clan generation used by wait tests."""
+
+    for artifact_dir in artifact_dirs:
+        _update_meta(
+            artifact_dir,
+            agent_clan=clan,
+            agent_clan_generation=generation,
+        )

@@ -183,6 +183,9 @@ def test_settle_monitor_followup_persists_stopped_at_after_wait(
     assert isinstance(on_disk.get("stopped_at"), str)
     assert on_disk["monitor_settled"] is True
     assert on_disk["monitor_followup_outcome"] == "launched"
+    done = json.loads((Path(artifacts_dir) / "done.json").read_text())
+    assert done["monitor_followup_agent"] == "acme--1"
+    assert done["monitor_followup_outcome"] == "launched"
     assert (Path(artifacts_dir) / "done.json").exists()
 
 

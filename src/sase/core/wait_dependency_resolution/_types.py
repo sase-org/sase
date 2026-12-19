@@ -77,6 +77,8 @@ class ArtifactCandidate:
     # parked. Populated from ``done.json`` at index time (no extra I/O).
     hijack_successor: str | None = None
     hijack_recovery_state: str | None = None
+    # Imported or foreign-machine rows never get local receiver-launch probes.
+    remote: bool = False
 
 
 @dataclass(frozen=True)

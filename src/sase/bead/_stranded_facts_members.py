@@ -58,7 +58,7 @@ def member_facts(record: AgentArtifactRecordWire) -> dict[str, Any]:
         "turn_kind": turn_kind,
         "lifecycle": lifecycle,
         "process_live": process_live,
-        "remote": _is_remote(record),
+        "remote": record_is_remote(record),
         "finalizing": _is_finalizing(record),
         "pending_handoff": pending,
         "staged_handoff": staged_kind,
@@ -309,7 +309,8 @@ def _process_live(record: AgentArtifactRecordWire) -> bool:
     return record_is_live(record)
 
 
-def _is_remote(record: AgentArtifactRecordWire) -> bool:
+def record_is_remote(record: AgentArtifactRecordWire) -> bool:
+    """Return whether *record* was imported from another machine."""
     meta = record.agent_meta
     if meta is not None and (meta.source_machine or meta.imported_source_owner):
         return True

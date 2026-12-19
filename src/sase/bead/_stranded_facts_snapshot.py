@@ -204,13 +204,14 @@ def _group_records_by_assignee(
         for key in keys:
             if record.artifact_dir in seen_dirs[key]:
                 continue
-            if _record_matches_assignee(record, key):
+            if record_matches_assignee(record, key):
                 seen_dirs[key].add(record.artifact_dir)
                 grouped[key].append(record)
     return grouped
 
 
-def _record_matches_assignee(record: AgentArtifactRecordWire, assignee: str) -> bool:
+def record_matches_assignee(record: AgentArtifactRecordWire, assignee: str) -> bool:
+    """Return whether *record* belongs to *assignee* by session or name."""
     meta = record.agent_meta
     if meta is None:
         return False

@@ -81,6 +81,12 @@ class WaitDependencyIndex(WaitDependencyIndexQueries):
         compare=False,
         default_factory=dict,
     )
+    _receiver_launch_cache: dict[tuple[str, str], tuple[dict[str, Any], ...]] = field(
+        init=False,
+        repr=False,
+        compare=False,
+        default_factory=dict,
+    )
 
     @classmethod
     def empty(
@@ -380,6 +386,7 @@ class WaitDependencyIndex(WaitDependencyIndexQueries):
             is_epic_worker=is_epic_worker,
             hijack_successor=hijack_successor,
             hijack_recovery_state=hijack_recovery_state,
+            remote=_candidate_is_remote(meta, done_data),
         )
         if project_name:
             self.artifacts[(project_name, timestamp)] = artifact
@@ -414,6 +421,7 @@ class WaitDependencyIndex(WaitDependencyIndexQueries):
     def _invalidate_query_caches(self) -> None:
         self._artifacts_by_dir_key_cache = None
         self._tribe_member_rows_cache = None
+        self._receiver_launch_cache.clear()
 
     @staticmethod
     def _valid_tribe(value: object) -> str | None:
@@ -536,6 +544,18 @@ class WaitDependencyIndex(WaitDependencyIndexQueries):
             or (prefer_on_tie and candidate.timestamp == latest.timestamp)
         ):
             self.named[name] = candidate
+
+
+def _candidate_is_remote(
+    meta: Mapping[str, Any],
+    done_data: Mapping[str, Any] | None,
+) -> bool:
+    for data in (meta, done_data):
+        if not isinstance(data, Mapping):
+            continue
+        if data.get("source_machine") or data.get("imported_source_owner"):
+            return True
+    return False
 
 
 def _epic_follow_facts_from_meta(

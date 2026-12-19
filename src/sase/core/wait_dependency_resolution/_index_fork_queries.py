@@ -9,11 +9,13 @@ from typing import Any, Protocol, cast
 from sase.agent.fork_waits import fork_source_follows_promotion
 
 from ._index_entities import WaitEntity
+from ._index_inflight import inflight_monitor_dirs_for_members
 from ._types import ArtifactCandidate, AgentSessionCandidate, WaitDependencyStatus
 
 
 class _ForkQueryIndex(Protocol):
     clans: dict[str, dict[str, list[ArtifactCandidate]]]
+    _receiver_launch_cache: dict[tuple[str, str], tuple[dict[str, Any], ...]]
 
     def _aggregate_candidates(
         self,
@@ -42,6 +44,16 @@ class _ForkQueryIndex(Protocol):
         self,
         dependency: Mapping[str, Any],
     ) -> ArtifactCandidate | None: ...
+
+    def _artifact_candidate_for_dir(
+        self,
+        artifact_dir: str | Path | None,
+    ) -> ArtifactCandidate | None: ...
+
+    def _excluded_present_names(
+        self,
+        exclude_artifact_dir: str | Path | None,
+    ) -> frozenset[str]: ...
 
     def agent_session_candidate_for_root(
         self,
@@ -176,6 +188,15 @@ class WaitDependencyForkQueries:
             )
             if not members:
                 return WaitDependencyStatus("waiting")
+            inflight = inflight_monitor_dirs_for_members(
+                index,
+                members,
+                kind="clan",
+                exclude_artifact_dir=exclude_artifact_dir,
+                selected_clan_generation=generation,
+            )
+            if inflight:
+                return WaitDependencyStatus("waiting")
             return _fork_status(
                 all(_candidate_terminal_for_fork(member) for member in members)
             )
@@ -217,6 +238,8 @@ def _candidate_terminal_for_fork(candidate: ArtifactCandidate) -> bool:
 
 
 def _entity_terminal_for_fork(entity: WaitEntity) -> bool:
+    if entity.inflight_monitor_dirs:
+        return False
     return bool(entity.members) and all(
         _candidate_terminal_for_fork(member) for member in entity.members
     )

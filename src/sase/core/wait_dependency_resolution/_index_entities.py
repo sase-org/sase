@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from sase.core.agent_identity_facade import agent_name_in_hood
 
 from ._artifact_state import artifact_dir_key
+from ._index_inflight import InFlightKind, inflight_monitor_dirs_for_members
 from ._types import (
     ArtifactCandidate,
     SUCCESSFUL_TURN_FOLLOWUP_OUTCOMES,
@@ -22,6 +24,7 @@ class WaitEntity:
     is_resolved: bool
     is_done: bool
     members: tuple[ArtifactCandidate, ...] = ()
+    inflight_monitor_dirs: frozenset[str] = frozenset()
 
 
 def _newest_timestamp_by_turn_kind(
@@ -134,6 +137,7 @@ class WaitDependencyEntityQueries:
     clans: dict[str, dict[str, list[ArtifactCandidate]]]
     artifacts_by_dir: dict[str, ArtifactCandidate]
     _artifacts_by_dir_key_cache: dict[str, ArtifactCandidate] | None
+    _receiver_launch_cache: dict[tuple[str, str], tuple[dict[str, Any], ...]]
 
     def _clan_entity(
         self,
@@ -154,11 +158,20 @@ class WaitDependencyEntityQueries:
         )
         if not members:
             return None
+        inflight = self._inflight_monitor_dirs(
+            members,
+            kind="clan",
+            exclude_artifact_dir=exclude_artifact_dir,
+            selected_clan_generation=generation,
+        )
         return WaitEntity(
             timestamp=max(member.timestamp for member in members),
-            is_resolved=all(member.is_resolved for member in members),
+            is_resolved=(
+                all(member.is_resolved for member in members) and not inflight
+            ),
             is_done=all(member.is_done for member in members),
             members=members,
+            inflight_monitor_dirs=inflight,
         )
 
     def _agent_session_entity(
@@ -190,28 +203,44 @@ class WaitDependencyEntityQueries:
                 (candidate.timestamp for candidate in generation),
                 default=root.timestamp,
             )
+            inflight = self._inflight_monitor_dirs(
+                effective_generation,
+                kind="session",
+                exclude_artifact_dir=exclude_artifact_dir,
+                raw_generation=generation,
+            )
             return WaitEntity(
                 timestamp=newest_timestamp,
                 is_resolved=(
                     handoffs_present
                     and all(candidate.is_resolved for candidate in effective_generation)
+                    and not inflight
                 ),
                 is_done=any(candidate.is_done for candidate in effective_generation),
                 members=effective_generation,
+                inflight_monitor_dirs=inflight,
             )
 
         effective_session_agents, handoffs_present = self._agent_session_handoff_state(
             tuple(session_agents),
             extra_present_names=extra_present_names,
         )
+        inflight = self._inflight_monitor_dirs(
+            effective_session_agents,
+            kind="session",
+            exclude_artifact_dir=exclude_artifact_dir,
+            raw_generation=tuple(session_agents),
+        )
         return WaitEntity(
             timestamp=max(candidate.timestamp for candidate in session_agents),
             is_resolved=(
                 handoffs_present
                 and all(candidate.is_resolved for candidate in effective_session_agents)
+                and not inflight
             ),
             is_done=any(candidate.is_done for candidate in effective_session_agents),
             members=effective_session_agents,
+            inflight_monitor_dirs=inflight,
         )
 
     def _workflow_entity(
@@ -232,11 +261,19 @@ class WaitDependencyEntityQueries:
         ]
         if not roots:
             latest = max(workflow_agents, key=lambda candidate: candidate.timestamp)
+            latest_members = (latest,)
+            inflight = self._inflight_monitor_dirs(
+                latest_members,
+                kind="workflow",
+                exclude_artifact_dir=exclude_artifact_dir,
+                workflow_name=name,
+            )
             return WaitEntity(
                 timestamp=latest.timestamp,
-                is_resolved=latest.is_resolved,
+                is_resolved=latest.is_resolved and not inflight,
                 is_done=latest.is_done,
-                members=(latest,),
+                members=latest_members,
+                inflight_monitor_dirs=inflight,
             )
 
         root = max(roots, key=lambda candidate: candidate.timestamp)
@@ -248,11 +285,20 @@ class WaitDependencyEntityQueries:
                 if child.parent_timestamp == root.timestamp
             ],
         )
+        inflight = self._inflight_monitor_dirs(
+            generation,
+            kind="workflow",
+            exclude_artifact_dir=exclude_artifact_dir,
+            workflow_name=name,
+        )
         return WaitEntity(
             timestamp=root.timestamp,
-            is_resolved=all(candidate.is_resolved for candidate in generation),
+            is_resolved=(
+                all(candidate.is_resolved for candidate in generation) and not inflight
+            ),
             is_done=any(candidate.is_done for candidate in generation),
             members=generation,
+            inflight_monitor_dirs=inflight,
         )
 
     def _named_entity(self, name: str) -> WaitEntity | None:
@@ -287,11 +333,21 @@ class WaitDependencyEntityQueries:
         )
         if not members:
             return None
+        inflight = self._inflight_monitor_dirs(
+            members,
+            kind="hood",
+            exclude_artifact_dir=exclude_artifact_dir,
+            launched_at_or_before=launched_at_or_before,
+            hood=hood,
+        )
         return WaitEntity(
             timestamp=max(member.timestamp for member in members),
-            is_resolved=all(member.is_resolved for member in members),
+            is_resolved=(
+                all(member.is_resolved for member in members) and not inflight
+            ),
             is_done=all(member.is_done for member in members),
             members=members,
+            inflight_monitor_dirs=inflight,
         )
 
     def _hood_candidates(
@@ -329,6 +385,30 @@ class WaitDependencyEntityQueries:
                 if previous is None or candidate.timestamp > previous.timestamp:
                     members_by_name[candidate.name] = candidate
         return tuple(members_by_name.values())
+
+    def _inflight_monitor_dirs(
+        self,
+        members: tuple[ArtifactCandidate, ...],
+        *,
+        kind: InFlightKind,
+        exclude_artifact_dir: str | Path | None = None,
+        launched_at_or_before: str | None = None,
+        raw_generation: tuple[ArtifactCandidate, ...] | None = None,
+        selected_clan_generation: str | None = None,
+        hood: str | None = None,
+        workflow_name: str | None = None,
+    ) -> frozenset[str]:
+        return inflight_monitor_dirs_for_members(
+            self,
+            members,
+            kind=kind,
+            exclude_artifact_dir=exclude_artifact_dir,
+            launched_at_or_before=launched_at_or_before,
+            raw_generation=raw_generation,
+            selected_clan_generation=selected_clan_generation,
+            hood=hood,
+            workflow_name=workflow_name,
+        )
 
     def _excluded_member_name(
         self,

@@ -75,6 +75,8 @@ def chain_member_is_live(facts: Mapping[str, Any]) -> bool:
         return True
     if facts.get("remote") and lifecycle not in {"done", "failed", "stopped"}:
         return True
+    if _live_monitor_followup_receiver(facts):
+        return True
     return (
         _is_turn_member(facts)
         and str(facts.get("turn_state") or "").strip().lower() in _ACTIVE_TURN_STATES
@@ -100,6 +102,73 @@ def chain_followup_disposition(
 
 def _is_turn_member(facts: Mapping[str, Any]) -> bool:
     return facts.get("turn_kind") in _TURN_MEMBER_KINDS
+
+
+def _live_monitor_followup_receiver(facts: Mapping[str, Any]) -> bool:
+    if facts.get("turn_kind") != "monitor" or facts.get("remote"):
+        return False
+    from sase.core.wait_dependency_resolution._types import (
+        SUCCESSFUL_TURN_FOLLOWUP_OUTCOMES,
+    )
+
+    outcome = str(facts.get("followup_outcome") or "").strip()
+    if outcome not in SUCCESSFUL_TURN_FOLLOWUP_OUTCOMES:
+        return False
+    followup_agent = facts.get("followup_agent")
+    artifact_dir = facts.get("artifact_dir")
+    if not isinstance(followup_agent, str) or not followup_agent:
+        return False
+    if not isinstance(artifact_dir, str) or not artifact_dir:
+        return False
+    from sase.monitor.delivery_receipts import live_receiver_launch_for_identity
+
+    return live_receiver_launch_for_identity(artifact_dir, followup_agent) is not None
+
+
+def receipt_published_successor_dir(
+    facts: Mapping[str, Any],
+    incident_id: str,
+) -> str | None:
+    """Return a receipt path that now names the expected lineage successor.
+
+    Used when the recorded receiver PID is gone but the path already
+    published a matching name. Callers re-resolve the chain head once.
+    """
+    if not incident_id or facts.get("turn_kind") != "monitor" or facts.get("remote"):
+        return None
+    from sase.core.wait_dependency_resolution._types import (
+        SUCCESSFUL_TURN_FOLLOWUP_OUTCOMES,
+    )
+
+    outcome = str(facts.get("followup_outcome") or "").strip()
+    if outcome not in SUCCESSFUL_TURN_FOLLOWUP_OUTCOMES:
+        return None
+    followup_agent = facts.get("followup_agent")
+    artifact_dir = facts.get("artifact_dir")
+    if not isinstance(followup_agent, str) or not followup_agent:
+        return None
+    if not isinstance(artifact_dir, str) or not artifact_dir:
+        return None
+    from sase.monitor.delivery_receipts import (
+        receiver_launch_strictly_alive,
+        receiver_launches_for_identity,
+        validated_receiver_artifacts_dir,
+    )
+
+    for receipt in receiver_launches_for_identity(artifact_dir, followup_agent):
+        if receiver_launch_strictly_alive(receipt, followup_agent):
+            continue
+        receiver_dir = validated_receiver_artifacts_dir(receipt, artifact_dir)
+        if receiver_dir is None:
+            continue
+        named = _named_from_artifacts(receiver_dir)
+        if named is None or named.name != followup_agent:
+            continue
+        lineage = read_escalation_lineage(str(receiver_dir))
+        if lineage is None or lineage.incident_id != incident_id:
+            continue
+        return str(receiver_dir)
+    return None
 
 
 def _followup_attempt_is_live(artifacts_dir: str) -> bool:
@@ -166,5 +235,6 @@ __all__ = [
     "chain_followup_disposition",
     "chain_member_is_live",
     "read_chain_member_facts",
+    "receipt_published_successor_dir",
     "resolve_chain_head",
 ]

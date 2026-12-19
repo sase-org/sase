@@ -231,6 +231,7 @@ def settle_monitor_followup(state: dict[str, Any]) -> None:
         done_marker["monitor_followup_error"] = followup_error
     for key in (
         "monitor_followup_outcome",
+        "monitor_followup_agent",
         "monitor_followup_degraded_reason",
         "monitor_followup_prompt_path",
         "monitor_worktree_recovery_diff_path",

@@ -32,6 +32,7 @@ from sase.scripts._escalation_chop_successor import (
     chain_followup_disposition,
     chain_member_is_live,
     read_chain_member_facts,
+    receipt_published_successor_dir,
     resolve_chain_head,
 )
 from sase.scripts._escalation_chop_transitions import (
@@ -303,6 +304,13 @@ def _reconcile_one(incident: dict[str, Any], *, now: float, counts: Counts) -> b
         )
         return False
     facts = read_chain_member_facts(successor.artifacts_dir)
+    if facts is not None and chain_member_is_live(facts):
+        return False
+    published_dir = (
+        receipt_published_successor_dir(facts, incident_id)
+        if facts is not None
+        else None
+    )
     if facts is None or not chain_member_is_live(facts):
         try:
             head = resolve_chain_head(incident, successor)
@@ -313,6 +321,9 @@ def _reconcile_one(incident: dict[str, Any], *, now: float, counts: Counts) -> b
         if head is not successor:
             successor = head
             facts = read_chain_member_facts(successor.artifacts_dir)
+        elif published_dir is not None:
+            counts.deferred += 1
+            return False
     if facts is None:
         counts.deferred += 1
         counts.warnings.append(

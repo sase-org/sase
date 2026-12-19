@@ -84,6 +84,7 @@ _UNPROVABLE_LAUNCH_REFUSAL = (
 #: ``done.json`` copies these from the member's metadata when they are set.
 _DONE_MARKER_META_FIELDS = (
     "monitor_followup_outcome",
+    "monitor_followup_agent",
     "monitor_followup_degraded_reason",
     "monitor_followup_prompt_path",
     "monitor_worktree_recovery_diff_path",

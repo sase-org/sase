@@ -18,6 +18,7 @@ import sase.scripts._chop_wait_checks_terminal as wait_checks_terminal
 from sase.agent.pending_handoff import GATE_PENDING_MARKER, MONITOR_PENDING_MARKER
 from sase.bead.model import Status
 from sase.core.agent_scan_wire import DoneMarkerWire
+from sase.core.agent_scan_wire_agent_session_turn import AgentSessionTurnWire
 from sase.core.stranded_work_facade import StrandedWorkVerdict
 from sase.notifications.models import Notification
 from sase.notifications.store import (
@@ -27,6 +28,7 @@ from sase.notifications.store import (
 )
 from sase.scripts._chop_wait_checks_common import StrandedBeadWaiter
 
+from tests._agent_names_fixtures import DEAD_PID
 from tests._axe_chop_wait_checks_helpers import make_waiting_agent, run_wait_checks
 from tests._axe_chop_wait_checks_stranded_beads_helpers import (
     STRANDED_BEAD_ID,
@@ -34,6 +36,10 @@ from tests._axe_chop_wait_checks_stranded_beads_helpers import (
     make_waiters,
     point_wait_bead_status,
     wire_targeted_collector,
+)
+from tests._monitor_wait_dependency_helpers import (
+    live_receiver_process,
+    write_receiver_launch_receipt,
 )
 from tests._stranded_collector_helpers import epic, phase, record
 
@@ -48,7 +54,33 @@ __all__ = [
     "test_stranded_bead_waiters_share_one_notification",
     "test_task_stranded_bead_notification_has_task_relaunch_command",
     "test_wait_checks_does_not_notify_before_stranding",
+    "test_live_monitor_followup_receipt_suppresses_stranded_wait_alert",
+    "test_dead_monitor_followup_receipt_emits_stranded_wait_alert",
 ]
+
+
+_FOLLOWUP = f"{STRANDED_BEAD_ID}--1"
+
+
+def _monitor_record(artifact: Path, *, now: float) -> object:
+    turn = AgentSessionTurnWire(
+        kind="monitor",
+        state="timeout",
+        followup_agent=_FOLLOWUP,
+        followup_outcome="launched",
+    )
+    return record(
+        artifact,
+        name=f"{STRANDED_BEAD_ID}--mon",
+        session=STRANDED_BEAD_ID,
+        turn_kind="monitor",
+        agent_session_turn=turn,
+        done=DoneMarkerWire(
+            outcome="monitored",
+            finished_at=now - 3600,
+            agent_session_turn=turn,
+        ),
+    )
 
 
 def test_stranded_bead_waiters_share_one_notification(
@@ -538,3 +570,71 @@ def test_stranded_alert_dismisses_when_waiter_died(
     closed_ids.add(STRANDED_BEAD_ID)
     run_wait_checks(tmp_path, monkeypatch)
     assert load_notifications() == []
+
+
+def test_live_monitor_followup_receipt_suppresses_stranded_wait_alert(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    point_wait_bead_status(monkeypatch)
+    now = time.time()
+    artifact = tmp_path / "monitor-turn"
+    artifact.mkdir()
+    pid, token = live_receiver_process()
+    write_receiver_launch_receipt(
+        artifact,
+        identity=_FOLLOWUP,
+        pid=pid,
+        process_identity=token,
+    )
+    wire_targeted_collector(
+        monkeypatch,
+        tmp_path,
+        [
+            phase(
+                STRANDED_BEAD_ID,
+                assignee=STRANDED_BEAD_ID,
+                parent_id=STRANDED_PARENT_ID,
+            )
+        ],
+        [_monitor_record(artifact, now=now)],
+    )
+    make_waiters(tmp_path, "waiter")
+
+    run_wait_checks(tmp_path, monkeypatch)
+    assert load_notifications() == []
+
+
+def test_dead_monitor_followup_receipt_emits_stranded_wait_alert(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    point_wait_bead_status(monkeypatch)
+    now = time.time()
+    artifact = tmp_path / "monitor-turn"
+    artifact.mkdir()
+    write_receiver_launch_receipt(
+        artifact,
+        identity=_FOLLOWUP,
+        pid=DEAD_PID,
+        process_identity="boot:1",
+    )
+    wire_targeted_collector(
+        monkeypatch,
+        tmp_path,
+        [
+            phase(
+                STRANDED_BEAD_ID,
+                assignee=STRANDED_BEAD_ID,
+                parent_id=STRANDED_PARENT_ID,
+            )
+        ],
+        [_monitor_record(artifact, now=now)],
+    )
+    make_waiters(tmp_path, "waiter")
+
+    run_wait_checks(tmp_path, monkeypatch)
+    notes = load_notifications()
+    assert notes
+    assert notes[0].sender == "wait_checks"
+    assert "stranded" in notes[0].tags

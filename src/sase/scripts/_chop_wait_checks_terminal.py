@@ -76,6 +76,27 @@ def terminal_blockers(
         if candidate is not None and _identity_terminal_blocker(candidate):
             if recovery_in_flight(candidate.artifact_dir):
                 continue
+            if dependency.get("target") != "turn" and not candidate.parent_timestamp:
+                root_blockers = (
+                    dependency_index.terminal_blocking_artifacts_for_session_root(
+                        candidate,
+                        exclude_artifact_dir=self_artifact_dir,
+                    )
+                )
+                if root_blockers is not None:
+                    for blocker in root_blockers:
+                        if recovery_in_flight(blocker.artifact_dir):
+                            continue
+                        assert blocker.outcome is not None
+                        blockers.append(
+                            TerminalBlocker(
+                                dependency=label,
+                                artifact_dir=blocker.artifact_dir,
+                                outcome=blocker.outcome,
+                                blocker_name=blocker.name or None,
+                            )
+                        )
+                    continue
             outcome = candidate.outcome
             assert outcome is not None
             blockers.append(

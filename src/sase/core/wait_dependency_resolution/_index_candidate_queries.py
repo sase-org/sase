@@ -18,6 +18,7 @@ from ._hijack_follow import (
 from ._index_entities import WaitDependencyEntityQueries, WaitEntity
 from ._index_fork_queries import WaitDependencyForkQueries
 from ._index_identity_queries import WaitDependencyIdentityQueries
+from ._index_inflight import inflight_masks_failure
 from ._tribe_binding import TribeMemberRow, resolve_tribe_wait_binding
 from ._types import (
     ArtifactCandidate,
@@ -54,23 +55,27 @@ def _member_may_still_run(candidate: ArtifactCandidate) -> bool:
 
 def _terminal_blocker_members(
     members: tuple[ArtifactCandidate, ...],
+    inflight_monitor_dirs: frozenset[str] = frozenset(),
 ) -> tuple[ArtifactCandidate, ...]:
     """Return the failed done members that terminally block a wait.
 
     A failed member blocks terminally only when it is the entity's newest
     failed member (an older failure is superseded by the newer one), no
-    running, queued, or waiting member is newer than it (the wait may still
-    self-resolve through them), and it is not a monitor whose follow-up
-    already launched and whose recorded follow-up agent is present as a
-    newer member. A launched follow-up with no recorded agent, or whose
-    follow-up never materialized, still blocks: the handoff lane is
-    unproven.
+    running, queued, or waiting member is newer than it (the wait may
+    still self-resolve through them), and it is not a monitor whose
+    follow-up already launched and whose recorded follow-up agent is
+    present as a newer member. A launched follow-up with no recorded
+    agent, or whose follow-up never materialized, still blocks: the
+    handoff lane is unproven.
 
     Failed agent turns superseded by their own launched monitor or gate
     handoff are already dropped from the effective generation by
     ``_agent_session_members_after_shell_handoffs``, so they never reach
     this function. If the newest follow-up then fails, that follow-up is
-    the terminal blocker.
+    the terminal blocker. An in-flight monitor in *inflight_monitor_dirs*
+    is omitted from the failed set; ``inflight_masks_failure`` then skips
+    a starter parented to that monitor without swallowing an unrelated
+    older failure in the same entity.
     """
     failed = [
         member
@@ -78,6 +83,7 @@ def _terminal_blocker_members(
         if member.has_done_marker
         and member.outcome is not None
         and member.outcome not in WAIT_SUCCESS_OUTCOMES
+        and member.artifact_dir not in inflight_monitor_dirs
     ]
     if not failed:
         return ()
@@ -85,6 +91,8 @@ def _terminal_blocker_members(
     blockers: list[ArtifactCandidate] = []
     for member in failed:
         if member.timestamp != newest_failed_timestamp:
+            continue
+        if inflight_masks_failure(member, members, inflight_monitor_dirs):
             continue
         if any(
             other.timestamp > member.timestamp and _member_may_still_run(other)
@@ -106,6 +114,15 @@ def _terminal_blocker_members(
     return tuple(blockers)
 
 
+def _entity_is_failed(entity: WaitEntity) -> bool:
+    inflight = entity.inflight_monitor_dirs
+    return any(
+        member.is_failed
+        and not inflight_masks_failure(member, entity.members, inflight)
+        for member in entity.members
+    )
+
+
 class WaitDependencyCandidateQueries(
     WaitDependencyForkQueries,
     WaitDependencyIdentityQueries,
@@ -121,6 +138,7 @@ class WaitDependencyCandidateQueries(
     named: dict[str, WaitCandidate]
     artifacts_by_dir: dict[str, ArtifactCandidate]
     _tribe_member_rows_cache: list[TribeMemberRow] | None
+    _receiver_launch_cache: dict[tuple[str, str], tuple[dict[str, object], ...]]
 
     def stored_tribe_names(self) -> tuple[str, ...]:
         """Return the one stored-tribe evidence set wait, fork, and completion share.
@@ -262,7 +280,7 @@ class WaitDependencyCandidateQueries(
             is_identity_success=all(
                 member.is_identity_success for member in entity.members
             ),
-            is_failed=any(member.is_failed for member in entity.members),
+            is_failed=_entity_is_failed(entity),
         )
 
     def agent_session_candidate(
@@ -283,7 +301,7 @@ class WaitDependencyCandidateQueries(
             is_identity_success=any(
                 candidate.is_identity_success for candidate in entity.members
             ),
-            is_failed=any(candidate.is_failed for candidate in entity.members),
+            is_failed=_entity_is_failed(entity),
         )
 
     def agent_session_candidate_for_root(
@@ -339,6 +357,63 @@ class WaitDependencyCandidateQueries(
             and any(candidate.is_failed for candidate in effective_generation),
             is_settled=settled,
         )
+
+    def terminal_blocking_artifacts_for_session_root(
+        self,
+        root: ArtifactCandidate,
+        *,
+        exclude_artifact_dir: str | Path | None = None,
+    ) -> tuple[ArtifactCandidate, ...] | None:
+        """Return blockers for a pinned failed session root, or ``None``.
+
+        ``None`` keeps the original pinned-root path. An empty tuple
+        suppresses the alert while a monitor follow-up is still booting.
+        A nonempty tuple is the indexed successor's terminal blockers.
+        """
+        if root.parent_timestamp:
+            return None
+        agent_session_name = root.agent_session_name or root.name
+        if not agent_session_name:
+            return None
+        session_agents = self._aggregate_candidates(
+            self.agent_sessions.get(agent_session_name),
+            exclude_artifact_dir=exclude_artifact_dir,
+            exclude_slot_queued=False,
+        )
+        if not session_agents:
+            return None
+        generation = tuple(self._agent_session_chain(session_agents, root))
+        if not generation:
+            return None
+        launched_monitors = [
+            member
+            for member in generation
+            if member.turn_member_kind == "monitor"
+            and member.turn_followup_outcome in SUCCESSFUL_TURN_FOLLOWUP_OUTCOMES
+            and member.turn_followup_agent
+        ]
+        if not launched_monitors:
+            return None
+        extra_present_names = self._excluded_present_names(exclude_artifact_dir)
+        effective_generation, handoffs_present = self._agent_session_handoff_state(
+            generation,
+            extra_present_names=extra_present_names,
+        )
+        inflight = self._inflight_monitor_dirs(
+            effective_generation,
+            kind="session",
+            exclude_artifact_dir=exclude_artifact_dir,
+            raw_generation=generation,
+        )
+        if inflight:
+            return ()
+        names = {member.name for member in generation if member.name}
+        has_successor = any(
+            member.turn_followup_agent in names for member in launched_monitors
+        )
+        if not has_successor and not handoffs_present:
+            return None
+        return _terminal_blocker_members(effective_generation, inflight)
 
     def workflow_candidate(
         self,
@@ -535,7 +610,7 @@ class WaitDependencyCandidateQueries(
         )
         if entity is None:
             return ()
-        return _terminal_blocker_members(entity.members)
+        return _terminal_blocker_members(entity.members, entity.inflight_monitor_dirs)
 
     def pending_blocking_members_for_name(
         self,
@@ -614,7 +689,7 @@ class WaitDependencyCandidateQueries(
         )
         if entity is None or (entity.is_resolved and entity.is_done):
             return ()
-        return _terminal_blocker_members(entity.members)
+        return _terminal_blocker_members(entity.members, entity.inflight_monitor_dirs)
 
     def pending_blocking_members_for_hood(
         self,

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from tests.test_axe_chop_wait_checks_stranded_beads_notify import (
     test_collector_failure_leaves_waiter_parked_and_notifications_unchanged,
+    test_dead_monitor_followup_receipt_emits_stranded_wait_alert,
+    test_live_monitor_followup_receipt_suppresses_stranded_wait_alert,
     test_open_child_plan_suppresses_stranded_wait_alert,
     test_pending_monitor_or_gate_handoff_suppresses_stranded_wait_alert,
     test_stranded_alert_dismisses_when_waiter_died,
@@ -36,6 +38,8 @@ __all__ = [
     "test_closed_bead_absent_from_reducer_still_dismisses_outstanding_alert",
     "test_collection_failure_retains_outstanding_stranded_alert",
     "test_collector_failure_leaves_waiter_parked_and_notifications_unchanged",
+    "test_dead_monitor_followup_receipt_emits_stranded_wait_alert",
+    "test_live_monitor_followup_receipt_suppresses_stranded_wait_alert",
     "test_no_stranded_work_without_pending_waits_or_active_alerts",
     "test_notification_only_reconciliation_dismisses_resolved_states",
     "test_open_child_plan_suppresses_stranded_wait_alert",
