@@ -43,6 +43,7 @@ class HostCompletion:
     waiting: bool = False
 
 
+# symvision: https://github.com/bobs-org/sase-bob.git
 @dataclass(frozen=True, slots=True)
 class ResearchReportRecord:
     """One durable explicit canonical research report owned by an agent."""
@@ -54,6 +55,7 @@ class ResearchReportRecord:
     source_path: str | None = None
 
 
+# symvision: https://github.com/bobs-org/sase-bob.git
 @dataclass(frozen=True, slots=True)
 class ResearchClanStatus:
     """Summary completion and canonical-report state for one research clan."""
@@ -191,6 +193,7 @@ def lookup(name: str) -> HostCompletion | None:
     return _verdict_from_records(records)
 
 
+# symvision: https://github.com/bobs-org/sase-bob.git
 def lookup_research_report(agent_name: str) -> tuple[ResearchReportRecord, ...]:
     """Return canonical explicit ``research:<YYYYMM>/<name>/<name>.md`` reports owned by *agent_name*."""
     if not isinstance(agent_name, str) or not agent_name.strip():
@@ -205,6 +208,7 @@ def lookup_research_report(agent_name: str) -> tuple[ResearchReportRecord, ...]:
     return _research_reports_for_dirs(target, (named.artifacts_dir,))
 
 
+# symvision: https://github.com/bobs-org/sase-bob.git
 def lookup_research_clan(clan: str) -> ResearchClanStatus | None:
     """Return fail-closed completion and canonical report state for a research clan."""
     if not isinstance(clan, str) or not clan.strip():
