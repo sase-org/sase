@@ -11,14 +11,17 @@ from pathlib import Path
 from typing import Any
 
 
+# symvision: https://github.com/bobs-org/sase-bob.git
 class BeadBindingError(RuntimeError):
     """A bead could not be bound to the current turn."""
 
 
+# symvision: https://github.com/bobs-org/sase-bob.git
 class BeadBindingConflictError(BeadBindingError):
     """The turn already has an incompatible bead association."""
 
 
+# symvision: https://github.com/bobs-org/sase-bob.git
 @dataclass(frozen=True, slots=True)
 class BindTurnBeadResult:
     """Result of binding a turn to a bead."""
@@ -27,6 +30,7 @@ class BindTurnBeadResult:
     changed: bool
 
 
+# symvision: https://github.com/bobs-org/sase-bob.git
 def bind_turn_bead(
     artifacts_dir: Path | str,
     bead_id: str,

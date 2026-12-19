@@ -619,20 +619,17 @@ _lint-patch-stitch-terminology: _setup
 # sase-1yx.6.1.6 (sase-admission) exports the bridge-facing approved-launch
 # setters; sase-bob consumes report_source (the per-tick intake/backlog report)
 # and reservation (harvest launch proofs), tracked by URI pragmas on the APIs.
+# Check the turn-binding pragmas against this workspace's sase-bob when open.
+# Symvision otherwise looks for siblings and misses nested linked checkouts.
 # Never put a comment
 # line inside the continued command below: just joins the lines, so the comment
 # would swallow every later argument.
-# sase-20d.1 exports the turn-binding API consumed by the linked sase-bob
-# adapters in sase-20d.2. Drop these rows once that phase lands its consumer.
 _lint-symvision *args: _setup
     @{{ venv_bin }}/python tools/check_epic_symbol_freshness
     SASE_SYMVISION_BEAD_STATUS_ONLY=1 BD_COMMAND=tools/sase_bead {{ venv_bin }}/symvision src/sase \
         --exclude-decorator gate_command_entrypoint \
         --exclude-decorator builtin_chop \
-        --epic-symbol "sase-20d.2(BeadBindingConflictError)" \
-        --epic-symbol "sase-20d.2(BeadBindingError)" \
-        --epic-symbol "sase-20d.2(BindTurnBeadResult)" \
-        --epic-symbol "sase-20d.2(bind_turn_bead)" \
+        --external-repo-path sase/repos/linked/sase-bob \
         {{ args }}
 
 # Check Python file line counts (private, extracted for per-stage wrapping)
