@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+from textual.widgets.text_area import Selection
+
 from sase.ace.tui.widgets.prompt_text_area import PromptTextArea
 
 from ._prompt_snippet_expansion_shared import SnippetTestApp
@@ -116,3 +118,71 @@ class TestNestedSessions:
             # $0 was the last stop: advancing past it ends the session.
             assert ta._try_advance_tabstop() is False
             assert ta.snippet_session_active is False
+
+    async def test_stopless_word_snippet_away_from_point_stop_keeps_caret(
+        self,
+    ) -> None:
+        app = SnippetTestApp({"outer": "open $1 for gh review $2", "gh": "GitHub"})
+        async with app.run_test() as pilot:
+            ta = app.query_one(PromptTextArea)
+            ta.load_text("outer")
+            ta.cursor_location = (0, len("outer"))
+            with patch.object(
+                type(ta),
+                "_ace_app",
+                new_callable=lambda: property(lambda _self: app),
+            ):
+                await pilot.press("tab")
+                assert ta.text == "open  for gh review "
+                assert ta.cursor_location == (0, len("open "))
+
+                gh_end = ta.text.index("gh") + len("gh")
+                ta.cursor_location = ta._location_from_absolute(gh_end)
+                await pilot.press("tab")
+
+                expected_caret = (0, len("open  for GitHub"))
+                assert ta.text == "open  for GitHub review "
+                assert ta.selection == Selection.cursor(expected_caret)
+                assert ta.selected_text == ""
+                assert ta.snippet_session_active is True
+                assert ta._snippet_session.index == 0
+
+                await pilot.press("tab")
+                assert ta._snippet_session.index == 1
+                assert ta.cursor_location == (0, len(ta.text))
+
+    async def test_stopless_suffix_snippet_away_from_default_stop_keeps_caret(
+        self,
+    ) -> None:
+        app = SnippetTestApp(
+            {"outer": "hi ${1:team}, say hello-- soon $2", "--": "—"},
+            match_modes={"--": "suffix"},
+        )
+        async with app.run_test() as pilot:
+            ta = app.query_one(PromptTextArea)
+            ta.load_text("outer")
+            ta.cursor_location = (0, len("outer"))
+            with patch.object(
+                type(ta),
+                "_ace_app",
+                new_callable=lambda: property(lambda _self: app),
+            ):
+                await pilot.press("tab")
+                assert ta.text == "hi team, say hello-- soon "
+                assert ta.selected_text == "team"
+
+                dash_end = ta.text.index("hello--") + len("hello--")
+                ta.cursor_location = ta._location_from_absolute(dash_end)
+                await pilot.press("tab")
+
+                expected_caret = (0, len("hi team, say hello—"))
+                assert ta.text == "hi team, say hello— soon "
+                assert ta.selection == Selection.cursor(expected_caret)
+                assert ta.selected_text == ""
+                assert ta.snippet_session_active is True
+                assert ta._snippet_session.index == 0
+
+                await pilot.press("tab")
+                assert ta._snippet_session.index == 1
+                assert ta.cursor_location == (0, len(ta.text))
+                assert ta.selected_text == ""

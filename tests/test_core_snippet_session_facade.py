@@ -358,3 +358,59 @@ def test_rich_snippet_session_facade_preserves_default_stop_lengths() -> None:
     retreated = facade.retreat_snippet_session(third.state)
     assert retreated.cursor_offset == 15
     assert retreated.cursor_length == 6
+
+
+def test_expand_rich_stopless_preserves_outer_state_and_omits_cursor_target() -> None:
+    point_outer = facade.expand_rich_snippet_session(
+        facade.empty_snippet_session(),
+        range_start=0,
+        range_end=15,
+        stops=facade.plan_rich_snippet_expansion(
+            "foo $1 bar $2",
+            "",
+            indent_continuation_lines=False,
+        ).stops,
+    )
+    point_nested = facade.expand_rich_snippet_session(
+        point_outer.state,
+        range_start=6,
+        range_end=10,
+        stops=(),
+    )
+    assert point_nested.cursor_offset is None
+    assert point_nested.cursor_length is None
+    assert point_nested.state == point_outer.state
+    assert facade.advance_snippet_session(point_nested.state).cursor_offset == 9
+
+    default_outer = facade.expand_rich_snippet_session(
+        facade.empty_snippet_session(),
+        range_start=0,
+        range_end=22,
+        stops=facade.plan_rich_snippet_expansion(
+            "hello ${1:world} to ${2:friend}!$0",
+            "",
+            indent_continuation_lines=False,
+        ).stops,
+    )
+    default_nested = facade.expand_rich_snippet_session(
+        default_outer.state,
+        range_start=12,
+        range_end=14,
+        stops=(),
+    )
+    assert default_nested.cursor_offset is None
+    assert default_nested.cursor_length is None
+    assert default_nested.state == default_outer.state
+    next_stop = facade.advance_snippet_session(default_nested.state)
+    assert next_stop.cursor_offset == 15
+    assert next_stop.cursor_length == 6
+
+    outside = facade.expand_rich_snippet_session(
+        default_outer.state,
+        range_start=30,
+        range_end=35,
+        stops=(),
+    )
+    assert outside.cursor_offset is None
+    assert outside.cursor_length is None
+    assert outside.state == facade.empty_snippet_session()

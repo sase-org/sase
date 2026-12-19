@@ -273,7 +273,12 @@ class SnippetExpansionMixin(_MixinBase):
             stops=plan.stops,
         )
         self._snippet_session = transition.state
-        self._apply_snippet_cursor(transition.cursor_offset, transition.cursor_length)
+        if plan.stops:
+            # Markerless text keeps the insertion caret even with a binding
+            # that reports the outer stop.
+            self._apply_snippet_cursor(
+                transition.cursor_offset, transition.cursor_length
+            )
         try:
             clearer = getattr(self, "_clear_next_word_chain", None)
             if callable(clearer):

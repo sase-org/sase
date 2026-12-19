@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from textual.widgets.text_area import Selection
+
 from sase.ace.tui.widgets.file_completion import CompletionCandidate
 from sase.ace.tui.widgets.prompt_completion import PromptSoftCompletion
 from sase.ace.tui.widgets.prompt_input_bar import PromptInputBar
@@ -188,5 +190,103 @@ async def test_whole_pane_local_macro_skeleton_resets_active_session() -> None:
         assert len(ta._snippet_session.sessions) == 1
         assert ta._try_advance_tabstop() is True
         assert ta.cursor_location == (0, len("#_helper(arg=)"))
+        assert ta._try_advance_tabstop() is False
+        assert ta.snippet_session_active is False
+
+
+async def test_smart_selector_single_required_macro_away_from_stop_keeps_caret() -> (
+    None
+):
+    entry = _entry("review", inputs=(_input("path"),))
+    app = CompletionTestApp()
+    async with app.run_test():
+        bar = app.query_one(PromptInputBar)
+        ta = app.query_one(PromptTextArea)
+        ta.load_text("wrap")
+        ta.cursor_location = (0, len("wrap"))
+        assert ta._expand_snippet_template_at_range(
+            "(${1:topic} mid )$0",
+            (0, 0),
+            (0, len("wrap")),
+            session_policy="nest",
+        )
+        assert ta.text == "(topic mid )"
+        assert ta.selected_text == "topic"
+
+        insert_at = (0, len("(topic mid "))
+        ta.cursor_location = insert_at
+        ta._replace_via_keyboard("#r", insert_at, insert_at)
+        assert ta.text == "(topic mid #r)"
+
+        assert (
+            bar._insert_macro_smart_snippet(
+                ta,
+                entry,
+                (0, len("(topic mid #")),
+                (0, len("(topic mid #r")),
+            )
+            is True
+        )
+
+        expected_caret = (0, len("(topic mid #review:"))
+        assert ta.text == "(topic mid #review:)"
+        assert ta.selection == Selection.cursor(expected_caret)
+        assert ta.selected_text == ""
+        assert len(ta._snippet_session.sessions) == 1
+        assert ta._snippet_session.index == 0
+        assert ta._try_advance_tabstop() is True
+        assert ta.cursor_location == (0, len(ta.text))
+        assert ta._try_advance_tabstop() is False
+        assert ta.snippet_session_active is False
+
+
+async def test_soft_completion_single_required_macro_away_from_stop_keeps_caret() -> (
+    None
+):
+    entry = _entry("review", inputs=(_input("path"),))
+    app = CompletionTestApp()
+    async with app.run_test():
+        ta = app.query_one(PromptTextArea)
+        ta.load_text("wrap")
+        ta.cursor_location = (0, len("wrap"))
+        assert ta._expand_snippet_template_at_range(
+            "(${1:topic} mid )$0",
+            (0, 0),
+            (0, len("wrap")),
+            session_policy="nest",
+        )
+        insert_at = (0, len("(topic mid "))
+        ta.cursor_location = insert_at
+        start, end = _insert_at_cursor(ta, "#r")
+        ta._soft_completion = PromptSoftCompletion(
+            candidate=CompletionCandidate(
+                display="#review",
+                insertion=entry.insertion,
+                is_dir=False,
+                name=entry.name,
+                metadata=entry,
+            ),
+            completion_kind="macro",
+            replacement_start=ta._absolute_offset(start),
+            replacement_end=ta._absolute_offset(end),
+            replacement_token="#r",
+            display="#review",
+        )
+
+        original_blocked = ta._soft_completion_blocked
+        ta._soft_completion_blocked = lambda: False  # type: ignore[method-assign]
+        try:
+            assert ta._accept_soft_completion() is True
+        finally:
+            ta._soft_completion_blocked = original_blocked  # type: ignore[method-assign]
+
+        expected_caret = (0, len("(topic mid #review:"))
+        assert ta.text == "(topic mid #review:)"
+        assert ta.selection == Selection.cursor(expected_caret)
+        assert ta.selected_text == ""
+        assert len(ta._snippet_session.sessions) == 1
+        assert ta._snippet_session.index == 0
+        assert ta._try_advance_tabstop() is True
+        assert ta.cursor_location == (0, len(ta.text))
         assert ta._try_advance_tabstop() is False
         assert ta.snippet_session_active is False

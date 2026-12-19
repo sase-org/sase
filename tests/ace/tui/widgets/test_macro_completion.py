@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from unittest.mock import patch
+
 from rich.text import Text
 from textual.widgets import Static
+from textual.widgets.text_area import Selection
 
 from sase.ace.tui.widgets._prompt_input_bar_completion_rows import (
     append_macro_completion_row,
@@ -661,3 +664,71 @@ async def test_slash_skill_multiple_candidates_opens_completion_panel() -> None:
         assert ta._completion_kind == "macro"
         assert "/sase_plan  skill" in rendered.plain
         assert "/sase_questions  skill" in rendered.plain
+
+
+async def test_auto_macro_completion_accept_in_live_snippet_keeps_caret_and_spacer() -> (
+    None
+):
+    work_template = (
+        "Can you help me complete the work associated with $1? #plan %m:@xlarge $2"
+    )
+    app = CompletionTestApp({"work": work_template})
+    async with app.run_test() as pilot:
+        ta = app.query_one(PromptTextArea)
+        _seed_entries(
+            ta,
+            [
+                _entry(
+                    "grill",
+                    inputs=(
+                        _input(
+                            "model_name",
+                            "line",
+                            required=False,
+                            default_display="codex/gpt-6.3-astra",
+                        ),
+                    ),
+                )
+            ],
+        )
+
+        ta.load_text("work")
+        ta.cursor_location = (0, len("work"))
+        with patch.object(
+            type(ta),
+            "_ace_app",
+            new_callable=lambda: property(lambda _self: app),
+        ):
+            assert ta._try_expand_snippet() is True
+
+        value = "the ^fix-f-keymap task in the ~/bob/bob.md file"
+        ta._replace_via_keyboard(value, ta.cursor_location, ta.cursor_location)
+        assert ta.text[ta._absolute_offset(ta.cursor_location)] == "?"
+        assert ta._snippet_session.index == 0
+
+        await pilot.press("right", "space", "#", "g", "r")
+
+        assert "? #gr #plan" in ta.text
+        assert ta._file_completion_active is True
+        assert ta._completion_kind == "macro"
+        assert [c.insertion for c in ta._file_completion_candidates] == ["#grill"]
+
+        await pilot.press("ctrl+f")
+
+        assert "? #grill  #plan" in ta.text
+        spacer_offset = ta.text.index("? #grill  #plan") + len("? #grill")
+        assert ta.selection == Selection.cursor(
+            ta._location_from_absolute(spacer_offset + 1)
+        )
+        assert ta.selected_text == ""
+        assert ta._pending_macro_completion_spacer is not None
+        assert ta._pending_macro_completion_spacer.spacer_offset == spacer_offset
+        assert ta._snippet_session.index == 0
+
+        await pilot.press("tab")
+
+        assert "? #grill #plan" in ta.text
+        assert "? #grill  #plan" not in ta.text
+        assert ta._pending_macro_completion_spacer is None
+        assert ta._snippet_session.index == 1
+        assert ta.cursor_location == (0, len(ta.text))
