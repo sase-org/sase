@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Mapping
 from pathlib import Path
 import sys
-from typing import TYPE_CHECKING, TextIO
+from typing import TYPE_CHECKING, Protocol, TextIO
 
+from sase._interruptions import PublicationDrainTimedOut
 from sase._linked_repo_config import (
     AGENTS_SIDECAR_ROLE,
     ATTACHMENTS_PRIVATE_SIDECAR_ROLE,
     ATTACHMENTS_SIDECAR_ROLE,
+    BEADS_SIDECAR_ROLE,
 )
 from sase.sdd._sidecar_bare import is_bare_sidecar_clone
 
@@ -22,7 +25,16 @@ if TYPE_CHECKING:
         PrimaryRepoVisibility,
         SidecarVisibilityPolicy,
     )
+    from sase.sdd._store_types import SddStoreRecord
     from sase.workspace_provider import SddSidecarPreflight
+
+
+class _SidecarOutcome(Protocol):
+    @property
+    def record(self) -> SddStoreRecord | None: ...
+
+    @property
+    def roots(self) -> Mapping[str, Path]: ...
 
 
 #: Hidden sidecar roles whose absence never blocks ``sase repo init``: a
@@ -93,7 +105,8 @@ def run_configured_sidecars(
         for line in format_visibility_notes(visibility_policy, primary_visibility):
             print(line, file=sys.stderr)
     stdin: TextIO = getattr(args, "_init_stdin", None) or sys.stdin
-    if missing and getattr(args, "onboarding", False) and not stdin.isatty():
+    is_tty = stdin.isatty()
+    if missing and getattr(args, "onboarding", False) and not is_tty:
         deferred = list(getattr(args, "_init_deferred", ()))
         deferred_document_roles = False
         for role, preflight in missing.items():
@@ -116,6 +129,16 @@ def run_configured_sidecars(
         if deferred_document_roles:
             return 0
 
+    spec_by_role = {spec.role: spec for spec in specs}
+    deferred_attachments = _deferred_public_attachments_spec(
+        spec_by_role.get(ATTACHMENTS_SIDECAR_ROLE),
+        preflights.get(ATTACHMENTS_SIDECAR_ROLE),
+        selected_roles=selected_roles,
+        is_tty=is_tty,
+    )
+    if deferred_attachments is not None:
+        selected_roles.discard(ATTACHMENTS_SIDECAR_ROLE)
+
     for role, preflight in preflights.items():
         if preflight.status == "not_found":
             if role not in selected_roles:
@@ -127,19 +150,45 @@ def run_configured_sidecars(
                 return 1
             authorizations[role] = True
 
+    publish_changes = not getattr(args, "no_commit", False)
     selected_specs = tuple(spec for spec in specs if spec.role in selected_roles)
-    if not selected_specs:
+    outcome: _SidecarOutcome | None = None
+    if selected_specs:
+        outcome = initialize_sidecars(
+            project_root,
+            1,
+            selected_specs,
+            creation_authorized=authorizations,
+            publish_sidecar_changes=publish_changes,
+        )
+        for spec in selected_specs:
+            print(_initialized_sidecar_path(outcome.roots[spec.role], spec.role))
+
+    if deferred_attachments is None:
         return 0
 
-    outcome = initialize_sidecars(
+    if not _verify_beads_public_for_attachments(
+        selected_specs=selected_specs,
+        outcome=outcome,
+    ):
+        return 0
+    if not _prompt_public_attachments_creation(
+        args, preflights[ATTACHMENTS_SIDECAR_ROLE]
+    ):
+        return 0
+    attachments_outcome = initialize_sidecars(
         project_root,
         1,
-        selected_specs,
-        creation_authorized=authorizations,
-        publish_sidecar_changes=not getattr(args, "no_commit", False),
+        (deferred_attachments,),
+        creation_authorized={ATTACHMENTS_SIDECAR_ROLE: True},
+        publish_sidecar_changes=publish_changes,
     )
-    for spec in selected_specs:
-        print(_initialized_sidecar_path(outcome.roots[spec.role], spec.role))
+    print(
+        _initialized_sidecar_path(
+            attachments_outcome.roots[ATTACHMENTS_SIDECAR_ROLE],
+            ATTACHMENTS_SIDECAR_ROLE,
+        )
+    )
     return 0
 
 
@@ -292,73 +341,124 @@ def _confirm_agents_sidecar_creation(
     return False
 
 
-def _beads_remote_for_public_probe() -> str | None:
-    """Return the beads sidecar remote URL for the public-store probe."""
+def _deferred_public_attachments_spec(
+    spec: SidecarInitSpec | None,
+    preflight: SddSidecarPreflight | None,
+    *,
+    selected_roles: set[str],
+    is_tty: bool,
+) -> SidecarInitSpec | None:
+    """Return the missing public attachments spec for post-init verification."""
+
+    if (
+        not is_tty
+        or spec is None
+        or preflight is None
+        or ATTACHMENTS_SIDECAR_ROLE not in selected_roles
+        or preflight.status != "not_found"
+        or spec.visibility.strip().casefold() != "public"
+        or preflight.visibility.strip().casefold() != "public"
+    ):
+        return None
+    return spec
+
+
+def _initialized_beads_remote_url(outcome: _SidecarOutcome) -> str | None:
+    """Return the actual remote URL for the initialized beads sidecar."""
+
+    record = outcome.record
+    if record is not None:
+        beads = record.beads
+        if beads is not None and beads.remote_url.strip():
+            return beads.remote_url.strip()
+        return None
+    beads_root = outcome.roots.get(BEADS_SIDECAR_ROLE)
+    if beads_root is None:
+        return None
+    from sase.sdd._store_git import git_remote_url
+
+    origin = git_remote_url(Path(beads_root))
+    return origin.strip() if origin and origin.strip() else None
+
+
+def _verify_beads_public_for_attachments(
+    *,
+    selected_specs: tuple[SidecarInitSpec, ...],
+    outcome: _SidecarOutcome | None,
+) -> bool:
+    """Verify that this project's initialized beads sidecar is publicly readable."""
+
+    beads_spec = next(
+        (spec for spec in selected_specs if spec.role == BEADS_SIDECAR_ROLE),
+        None,
+    )
+    if beads_spec is None or outcome is None:
+        print(
+            "warning: attachments sidecar creation skipped: the beads sidecar is "
+            "not enabled for this project; enable it and rerun `sase repo init` "
+            "(or set repos.sidecar.builtin.attachments.disabled: true to opt "
+            "out); continuing without the attachments sidecar",
+            file=sys.stderr,
+        )
+        return False
+    if beads_spec.visibility.strip().casefold() != "public":
+        print(
+            "warning: attachments sidecar creation skipped: the beads sidecar is "
+            "configured as private (repos.sidecar.builtin.beads.visibility: "
+            "private); continuing without the attachments sidecar",
+            file=sys.stderr,
+        )
+        return False
+
+    beads_remote = _initialized_beads_remote_url(outcome)
+    if not beads_remote:
+        print(
+            "warning: attachments sidecar creation skipped: could not determine "
+            "the beads sidecar remote URL to verify anonymous access; rerun "
+            "`sase repo init` once the remote is configured; continuing without "
+            "the attachments sidecar",
+            file=sys.stderr,
+        )
+        return False
 
     try:
-        from pathlib import Path as _Path
+        from sase.bead.attachments.remote_visibility import resolve_remote_visibility
 
-        from sase._linked_repo_config import (
-            merged_sidecar_entries_from_config,
-            resolution_config,
-        )
-        from sase._linked_repo_config_keys import (
-            SIDECAR_REMOTE_URL_KEY,
-            SIDECAR_ROLE_KEY,
-        )
-
-        workspace = str(_Path.cwd())
-        config = resolution_config(workspace, None)
-        for entry in merged_sidecar_entries_from_config(
-            config, primary_workspace_dir=workspace
-        ):
-            role = entry.get(SIDECAR_ROLE_KEY) or entry.get("role")
-            if role == "beads":
-                remote = entry.get(SIDECAR_REMOTE_URL_KEY) or entry.get("remote_url")
-                if isinstance(remote, str) and remote.strip():
-                    return remote.strip()
-                raw_remote = entry.get("remote_url")
-                if isinstance(raw_remote, str) and raw_remote.strip():
-                    return raw_remote.strip()
-                return None
+        visibility = resolve_remote_visibility(beads_remote, refresh=True)
+    except PublicationDrainTimedOut:
+        raise
     except Exception:
-        return None
-    return None
+        visibility = "unknown"
+
+    if visibility == "public":
+        return True
+    if visibility == "private":
+        print(
+            f"warning: attachments sidecar creation skipped: the beads remote "
+            f"{beads_remote} denied anonymous access; verify that the "
+            "repository is public and rerun `sase repo init` (or set "
+            "repos.sidecar.builtin.attachments.disabled: true to opt out); "
+            "continuing without the attachments sidecar",
+            file=sys.stderr,
+        )
+        return False
+    print(
+        f"warning: attachments sidecar creation skipped: could not verify "
+        f"anonymous access to the beads remote {beads_remote} (probe was "
+        "unavailable or inconclusive); rerun `sase repo init` to retry "
+        "verification; continuing without the attachments sidecar",
+        file=sys.stderr,
+    )
+    return False
 
 
-def _confirm_attachments_sidecar_creation(
+def _prompt_public_attachments_creation(
     args: argparse.Namespace,
     preflight: SddSidecarPreflight,
 ) -> bool:
-    stdin: TextIO = getattr(args, "_init_stdin", None) or sys.stdin
-    resource = f"{preflight.provider} attachments sidecar repository"
-    if not stdin.isatty():
-        print(
-            f"warning: {resource} creation refused: interactive confirmation "
-            "is required; run `sase repo init` interactively to create it; "
-            "continuing without the attachments sidecar",
-            file=sys.stderr,
-        )
-        return False
-    try:
-        from sase.bead.attachments.remote_visibility import (
-            resolve_remote_visibility,
-        )
+    """Ask the user for consent to create the public attachments sidecar."""
 
-        beads_remote = _beads_remote_for_public_probe()
-        visibility = (
-            resolve_remote_visibility(beads_remote) if beads_remote else "unknown"
-        )
-    except Exception:
-        visibility = "unknown"
-    if visibility != "public":
-        print(
-            "warning: attachments sidecar creation refused: the beads sidecar "
-            "is not public (repos.sidecar.builtin.beads.visibility: private); "
-            "continuing without the attachments sidecar",
-            file=sys.stderr,
-        )
-        return False
+    resource = f"{preflight.provider} attachments sidecar repository"
     input_func = getattr(args, "_init_input_func", None) or input
     prompt = (
         "The attachments sidecar will hold public bead attachment bytes for "
@@ -392,6 +492,28 @@ def _confirm_attachments_sidecar_creation(
     print(
         "warning: attachments sidecar creation declined; continuing without "
         "the attachments sidecar",
+        file=sys.stderr,
+    )
+    return False
+
+
+def _confirm_attachments_sidecar_creation(
+    args: argparse.Namespace,
+    preflight: SddSidecarPreflight,
+) -> bool:
+    stdin: TextIO = getattr(args, "_init_stdin", None) or sys.stdin
+    resource = f"{preflight.provider} attachments sidecar repository"
+    if not stdin.isatty():
+        print(
+            f"warning: {resource} creation refused: interactive confirmation "
+            "is required; run `sase repo init` interactively to create it; "
+            "continuing without the attachments sidecar",
+            file=sys.stderr,
+        )
+        return False
+    print(
+        "warning: attachments sidecar creation skipped: public visibility is "
+        "required; continuing without the attachments sidecar",
         file=sys.stderr,
     )
     return False

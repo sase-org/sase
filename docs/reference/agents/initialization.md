@@ -296,12 +296,18 @@ opt-out. Declining continues initialization without that sidecar. The clone is a
 partial repository at `~/.sase/projects/<project_key>/repos/attachments-private`. It has
 no worktree and no README, so initialization prints the clone path itself. A
 `visibility: public` override resolves to `private` for remote creation. Check an
-existing remote's visibility before storing attachments there. On projects with a public
-beads sidecar whose primary repository is verified public, initialization also offers to
-create the public `<project>--attachments` sidecar that holds public attachment bytes;
-the prompt names its PUBLIC visibility and refuses when the beads sidecar is not public.
-Declining leaves public uploads queued with `⇡ pending upload` until the store exists,
-and `repos.sidecar.builtin.attachments.disabled: true` opts out. Disabling either
+existing remote's visibility before storing attachments there. On projects with an
+enabled public `beads` sidecar whose primary repository is verified public,
+initialization sets aside creation of a missing `<project>--attachments` sidecar until
+after the other selected sidecars are initialized, then runs a fresh anonymous check
+against the initialized `beads` remote (refreshing any stale cached entry for that URL
+on a definitive result). Only when that check confirms public access does it offer the
+`PUBLIC` `[Y/n]` prompt for `<project>--attachments`; otherwise it leaves the other
+roles initialized and reports why `attachments` was skipped (private `beads` config,
+missing or unenabled `beads`, denied anonymous access, or an unavailable probe) so you
+can rerun `sase repo init` once public access is available. Declining leaves public
+uploads queued with `⇡ pending upload` until the store exists, and
+`repos.sidecar.builtin.attachments.disabled: true` opts out. Disabling either
 attachments role later hides it even when a clone already exists; use `-L/--local-only`
 for a particular attachment. See
 [Attachments](../work-units/bead-attachments.md#attachments).

@@ -63,14 +63,26 @@ def test_existing_sidecar_initializes_without_creation_prompt(
 def test_public_sidecar_prompt_defaults_yes_and_names_public(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    import urllib.request
+
+    from sase.sdd._store_types import (
+        SDD_STORAGE_SIDECAR_REPOS,
+        SddSidecar,
+        SddStoreRecord,
+    )
+
     mark_managed_project(tmp_path)
     patch_agents_project_key(tmp_path, monkeypatch)
     specs = (
+        SidecarInitSpec(role="plans", repo="acme/widget--plans", visibility="public"),
+        SidecarInitSpec(role="beads", repo="acme/widget--beads", visibility="public"),
         SidecarInitSpec(
             role="attachments", repo="acme/widget--attachments", visibility="public"
         ),
     )
     prompts: list[str] = []
+    init_calls: list[tuple[tuple[str, ...], dict[str, bool] | None]] = []
+    probed_urls: list[str] = []
     monkeypatch.setattr(
         "sase.main.repo_init_handler._project_provider_sdd_policy",
         lambda _root: "separate_repo",
@@ -82,17 +94,30 @@ def test_public_sidecar_prompt_defaults_yes_and_names_public(
     monkeypatch.setattr(
         "sase.sdd._sidecar_init.preflight_sidecars",
         lambda *_args: {
-            "attachments": make_preflight("attachments", visibility="public")
+            "plans": make_preflight("plans", status="found", visibility="public"),
+            "beads": make_preflight("beads", status="found", visibility="public"),
+            "attachments": make_preflight("attachments", visibility="public"),
         },
     )
-    monkeypatch.setattr(
-        "sase.bead.attachments.remote_visibility.resolve_remote_visibility",
-        lambda _url: "public",
-    )
-    monkeypatch.setattr(
-        "sase.main._repo_init_sidecars._beads_remote_for_public_probe",
-        lambda: "https://github.com/acme/widget--beads.git",
-    )
+
+    class FakeResponse:
+        status = 200
+        headers = {"Content-Type": "application/x-git-upload-pack-advertisement"}
+
+        def __enter__(self) -> FakeResponse:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+    class FakeOpener:
+        def open(
+            self, request: urllib.request.Request, **_kwargs: object
+        ) -> FakeResponse:
+            probed_urls.append(request.full_url)
+            return FakeResponse()
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: FakeOpener())
 
     def initialize(
         _root: Path,
@@ -102,8 +127,27 @@ def test_public_sidecar_prompt_defaults_yes_and_names_public(
         creation_authorized: dict[str, bool] | None = None,
         publish_sidecar_changes: bool = True,
     ) -> Any:
-        assert creation_authorized == {"attachments": True}
-        return sidecar_outcome(tmp_path, selected)
+        del publish_sidecar_changes
+        init_calls.append((tuple(spec.role for spec in selected), creation_authorized))
+        outcome = sidecar_outcome(tmp_path, selected)
+        outcome.record = SddStoreRecord(
+            schema_version=3,
+            storage=SDD_STORAGE_SIDECAR_REPOS,
+            provider="github",
+            host="github.com",
+            discovery="found",
+            sidecars={
+                "plans": SddSidecar(
+                    repo="acme/widget--plans",
+                    remote_url="git@github.com:acme/widget--plans.git",
+                ),
+                "beads": SddSidecar(
+                    repo="acme/widget--beads",
+                    remote_url="git@github.com:acme/widget--beads.git",
+                ),
+            },
+        )
+        return outcome
 
     monkeypatch.setattr("sase.sdd._sidecar_init.initialize_sidecars", initialize)
     args = make_args(tmp_path)
@@ -112,6 +156,13 @@ def test_public_sidecar_prompt_defaults_yes_and_names_public(
     assert run_repo_init(args) == 0
     assert prompts and "Repository visibility: PUBLIC." in prompts[0]
     assert "[Y/n]" in prompts[0]
+    assert probed_urls == [
+        "https://github.com/acme/widget--beads/info/refs?service=git-upload-pack"
+    ]
+    assert init_calls == [
+        (("plans", "beads"), {}),
+        (("attachments",), {"attachments": True}),
+    ]
 
 
 def test_public_sidecar_refused_when_beads_private(
@@ -120,10 +171,12 @@ def test_public_sidecar_refused_when_beads_private(
     mark_managed_project(tmp_path)
     patch_agents_project_key(tmp_path, monkeypatch)
     specs = (
+        SidecarInitSpec(role="beads", repo="acme/widget--beads", visibility="private"),
         SidecarInitSpec(
             role="attachments", repo="acme/widget--attachments", visibility="public"
         ),
     )
+    init_calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(
         "sase.main.repo_init_handler._project_provider_sdd_policy",
         lambda _root: "separate_repo",
@@ -135,25 +188,26 @@ def test_public_sidecar_refused_when_beads_private(
     monkeypatch.setattr(
         "sase.sdd._sidecar_init.preflight_sidecars",
         lambda *_args: {
-            "attachments": make_preflight("attachments", visibility="public")
+            "beads": make_preflight("beads", status="found", visibility="private"),
+            "attachments": make_preflight("attachments", visibility="public"),
         },
     )
-    monkeypatch.setattr(
-        "sase.bead.attachments.remote_visibility.resolve_remote_visibility",
-        lambda _url: "private",
-    )
-    monkeypatch.setattr(
-        "sase.main._repo_init_sidecars._beads_remote_for_public_probe",
-        lambda: "https://github.com/acme/widget--beads.git",
-    )
-    monkeypatch.setattr(
-        "sase.sdd._sidecar_init.initialize_sidecars",
-        lambda _r, _w, selected, **_k: sidecar_outcome(tmp_path, selected),
-    )
+
+    def initialize(
+        _root: Path,
+        _workspace: int,
+        selected: tuple[SidecarInitSpec, ...],
+        **_kwargs: object,
+    ) -> Any:
+        init_calls.append(tuple(spec.role for spec in selected))
+        return sidecar_outcome(tmp_path, selected)
+
+    monkeypatch.setattr("sase.sdd._sidecar_init.initialize_sidecars", initialize)
     args = make_args(tmp_path)
     args._init_stdin = Tty()
-    args._init_input_func = lambda prompt: ""
+    args._init_input_func = lambda _prompt: pytest.fail("must not prompt")
     assert run_repo_init(args) == 0
+    assert init_calls == [("beads",)]
     stderr = capsys.readouterr().err
     assert "repos.sidecar.builtin.beads.visibility: private" in stderr
 

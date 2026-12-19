@@ -37,8 +37,16 @@ def set_remote_visibility_prober(
     _PROBER = prober
 
 
-def resolve_remote_visibility(origin_url: str | None) -> str:
-    """Return ``public`` | ``private`` | ``unknown`` for *origin_url*."""
+def resolve_remote_visibility(
+    origin_url: str | None,
+    *,
+    refresh: bool = False,
+) -> str:
+    """Return ``public`` | ``private`` | ``unknown`` for *origin_url*.
+
+    When *refresh* is true, bypass cached reads for this URL, rerun the
+    anonymous probe, and update the cache only on a definitive result.
+    """
     if not origin_url or not origin_url.strip():
         return "unknown"
     if _PROBER is not None:
@@ -55,9 +63,10 @@ def resolve_remote_visibility(origin_url: str | None) -> str:
     if parsed is None:
         return "unknown"
     https_url = f"https://{parsed.host}/{parsed.repo}/info/refs?service=git-upload-pack"
-    cached = _read_cache(https_url)
-    if cached is not None:
-        return cached
+    if not refresh:
+        cached = _read_cache(https_url)
+        if cached is not None:
+            return cached
     visibility = _probe_https(https_url)
     _write_cache(https_url, visibility)
     return visibility
