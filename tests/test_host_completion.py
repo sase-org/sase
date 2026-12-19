@@ -276,11 +276,11 @@ def test_lookup_populates_waiting_boolean_from_verdict(monkeypatch) -> None:
 
 
 @pytest.mark.parametrize(
-    ("verdict", "expected_gate_id", "expected_notification_id"),
+    ("verdict", "expected_gate_id", "expected_notification_id", "expected_kind"),
     [
-        ("needs_you", "gate-1", "notification-1"),
-        ("running", None, None),
-        ("settled", None, None),
+        ("needs_you", "gate-1", "notification-1", "plan"),
+        ("running", None, None, None),
+        ("settled", None, None, None),
     ],
 )
 def test_lookup_exposes_pending_gate_identity_only_while_needs_you(
@@ -288,6 +288,7 @@ def test_lookup_exposes_pending_gate_identity_only_while_needs_you(
     verdict: str,
     expected_gate_id: str | None,
     expected_notification_id: str | None,
+    expected_kind: str | None,
 ) -> None:
     record = _record()
     monkeypatch.setattr(
@@ -321,6 +322,7 @@ def test_lookup_exposes_pending_gate_identity_only_while_needs_you(
                 "verdict": verdict,
                 "pending_gate_id": "gate-1",
                 "pending_notification_id": "notification-1",
+                "pending_gate_kind": "plan",
             }
         ),
     )
@@ -330,6 +332,7 @@ def test_lookup_exposes_pending_gate_identity_only_while_needs_you(
     assert result is not None
     assert result.pending_gate_id == expected_gate_id
     assert result.pending_notification_id == expected_notification_id
+    assert result.pending_gate_kind == expected_kind
 
 
 def test_lookup_leaves_pending_gate_identity_empty_when_core_has_no_gate_turn(
@@ -370,6 +373,7 @@ def test_lookup_leaves_pending_gate_identity_empty_when_core_has_no_gate_turn(
     assert result is not None
     assert result.pending_gate_id is None
     assert result.pending_notification_id is None
+    assert result.pending_gate_kind is None
 
 
 def test_lookup_research_report_accepts_only_explicit_canonical_reports(

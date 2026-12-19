@@ -43,6 +43,7 @@ class HostCompletion:
     waiting: bool = False
     pending_gate_id: str | None = None
     pending_notification_id: str | None = None
+    pending_gate_kind: str | None = None
 
 
 # symvision: https://github.com/bobs-org/sase-bob.git
@@ -381,6 +382,11 @@ def _verdict_from_records(records: Sequence[Any]) -> HostCompletion:
         ),
         pending_notification_id=(
             _optional_str(payload.get("pending_notification_id"))
+            if verdict == "needs_you"
+            else None
+        ),
+        pending_gate_kind=(
+            _optional_str(payload.get("pending_gate_kind"))
             if verdict == "needs_you"
             else None
         ),

@@ -22,10 +22,12 @@ elif completion.verdict == "settled":
 ```
 
 The returned value carries `outcome`, `finalizer_status`, `commits`, `artifacts`,
-`host`, `model`, `launched_at`, `ended_at`, and `latest_turn` alongside `verdict`.
-`lookup` returns `None` only when the name is absent. An unreadable artifact or
-incomplete indexed session history returns `verdict="unknown"`; plugins must not
-interpret that as completion.
+`host`, `model`, `launched_at`, `ended_at`, `latest_turn`, and `waiting` alongside
+`verdict`. `pending_gate_id`, `pending_notification_id`, and `pending_gate_kind` are
+populated only while `verdict == "needs_you"`; every other verdict clears them. `lookup`
+returns `None` only when the name is absent. An unreadable artifact or incomplete
+indexed session history returns `verdict="unknown"`; plugins must not interpret that as
+completion.
 
 The verdicts are:
 
