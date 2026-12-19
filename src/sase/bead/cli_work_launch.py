@@ -24,6 +24,7 @@ def launch_bead_work_agents(
     generic CWD launcher, which resolves project context from the workspace.
     """
     from sase.agent import launcher as _launcher
+    from sase.agent.multi_prompt import split_segments_protecting_fences
 
     if launch_context is None:
         return [
@@ -32,7 +33,7 @@ def launch_bead_work_agents(
             )
         ]
     return _launcher.launch_planned_bead_work_agents(
-        segments=query.split("\n---\n"),
+        segments=split_segments_protecting_fences(query),
         segment_extra_env=segment_extra_env,
         expected_names=expected_names,
         project_name=launch_context.project_name,

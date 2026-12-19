@@ -16,6 +16,7 @@ def preview_legacy_bead_work_force_reuse(
 ) -> CleanupPreview:
     """Describe owners affected by the older name-only force-reuse contract."""
     from sase.agent.launch_validation import force_reuse_owner_names
+    from sase.agent.multi_prompt import split_segments_protecting_fences
     from sase.agent.names import (
         find_agent_clan,
         find_agent_session,
@@ -27,7 +28,7 @@ def preview_legacy_bead_work_force_reuse(
     from sase.bead.cli_work_cleanup_types import CleanupPreview, CleanupTarget
     from sase.bead.cli_work_name_cleanup import ForcedReuseCleanupError
 
-    directive_names = force_reuse_owner_names(query.split("\n---\n"))
+    directive_names = force_reuse_owner_names(split_segments_protecting_fences(query))
     if set(directive_names) != set(expected_names):
         raise ForcedReuseCleanupError(
             "rendered bead-work prompt force-reuse names "

@@ -83,8 +83,11 @@ def preview_bead_work_launch_selection(
 ) -> CleanupPreview:
     """Return the assignment-aware relaunch selection for rendered bead work."""
     from sase.agent.launch_validation import force_reuse_owner_names
+    from sase.agent.multi_prompt import split_segments_protecting_fences
 
-    parsed_directive_names = set(force_reuse_owner_names(query.split("\n---\n")))
+    parsed_directive_names = set(
+        force_reuse_owner_names(split_segments_protecting_fences(query))
+    )
     if parsed_directive_names != set(directive_names):
         raise ForcedReuseCleanupError(
             "rendered bead-work prompt force-reuse names "

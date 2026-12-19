@@ -36,8 +36,9 @@ def prepare_selected_bead_work_force_reuse(
         force_reuse_owner_names,
         rewrite_force_reuse_name_directives,
     )
+    from sase.agent.multi_prompt import split_segments_protecting_fences
 
-    segments = query.split("\n---\n") if query else []
+    segments = split_segments_protecting_fences(query) if query else []
     directive_names = set(force_reuse_owner_names(segments))
     if directive_names != set(selection.launch_names):
         raise ForcedReuseCleanupError(
