@@ -146,6 +146,7 @@ class SnippetPaneTarget:
     save_warning: str | None = None
     scope: str = "global"
     scope_overridden: bool = False
+    source_scope: str | None = None
     source_digest: str = ""
 
 

@@ -141,6 +141,39 @@ async def test_no_change_closes_without_write() -> None:
     assert results == ["close"]
 
 
+async def test_scope_only_change_is_saved_from_stored_scope() -> None:
+    results: list[str | None] = []
+    async with _open_modal(
+        SnippetSaveConfirmState(
+            trigger="todo",
+            display_path="snippets.yml",
+            body="same body",
+            exists=True,
+            existing_body="same body",
+            scope="sase",
+            original_scope="sase",
+        ),
+        results,
+    ) as (app, pilot):
+        modal = app.screen
+        assert isinstance(modal, SnippetSaveConfirmModal)
+        from sase.ace.tui.modals.snippet_scope_toggle import SnippetScopeToggle
+
+        toggle = modal.query_one("#snippet-save-confirm-scope", SnippetScopeToggle)
+        assert toggle.scope == "sase"
+        toggle.action_cycle_scope()
+        await pilot.pause()
+        preview = _static_text(modal.query_one("#snippet-save-confirm-preview", Static))
+        assert "-scopes:" in preview
+        assert "+snippets:" in preview
+        assert "-    todo:" in preview
+        assert "+  todo:" in preview
+        await pilot.press("enter")
+        await pilot.pause()
+
+    assert results == ["save"]
+
+
 async def test_changed_on_disk_offers_reload_or_overwrite() -> None:
     results: list[str | None] = []
     async with _open_modal(

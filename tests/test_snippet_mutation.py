@@ -26,7 +26,6 @@ from sase.snippet.mutation import (
     delete_snippet,
     move_snippet,
     update_snippet,
-    upsert_snippet_at_path,
 )
 
 
@@ -365,13 +364,13 @@ def test_update_requires_existing_destination_entry(
         update_snippet("demo", "todo", "NEW$0", target=str(config_path))
 
 
-def test_upsert_at_path_rewires_prompt_save(
+def test_add_at_config_path_writes_snippet(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config_path = tmp_path / "custom.yml"
     monkeypatch.setattr("sase.macro.loader.get_all_macros", lambda project=None: {})
 
-    outcome = upsert_snippet_at_path(config_path, "saved", "body$0")
+    outcome = add_snippet(None, "saved", "body$0", target=str(config_path))
 
     assert outcome.created is True
     assert config_path.is_file()

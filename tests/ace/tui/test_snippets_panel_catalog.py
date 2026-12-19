@@ -332,6 +332,77 @@ def test_invalidate_unknown_project_is_a_no_op() -> None:
     panel_catalog.invalidate_snippet_project("does-not-exist")
 
 
+def test_managed_contribution_paths_deduplicate_by_physical_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from sase.macro.snippet_targets import (
+        SnippetConfigLocation,
+        SnippetSaveTarget,
+    )
+    from sase.snippet.models import SnippetSourceContribution
+
+    logical = tmp_path / "home" / ".config" / "snipstop" / "snippets.yml"
+    source = tmp_path / "chezmoi" / "dot_config" / "snipstop" / "snippets.yml"
+    source.parent.mkdir(parents=True)
+    source.write_text("snippets: {}\n", encoding="utf-8")
+    target = SnippetSaveTarget(
+        read_path=logical,
+        write_path=source,
+        apply_target=logical,
+        via_chezmoi=True,
+        display_path="~/.config/snipstop/snippets.yml",
+        source="configured",
+        fallback_reason=None,
+    )
+    monkeypatch.setattr(
+        "sase.ace.tui.snippets_panel_catalog.load_snippet_config_locations",
+        lambda *_args, **_kwargs: [
+            SnippetConfigLocation(
+                "User snippets.yml",
+                str(source),
+                "~/.config/snipstop/snippets.yml",
+                read_path=str(logical),
+            )
+        ],
+    )
+    monkeypatch.setattr(
+        "sase.macro.snippet_targets.resolve_snippet_save_target",
+        lambda _path: target,
+    )
+
+    def contribution(path: Path) -> SnippetSourceContribution:
+        return SnippetSourceContribution(
+            trigger="todo",
+            template="body",
+            kind="user",
+            path=str(path),
+            display_path=str(path),
+            writable=True,
+            layer="user",
+        )
+
+    catalog = SimpleNamespace(
+        entries=(
+            SimpleNamespace(
+                contributions=(contribution(logical), contribution(source))
+            ),
+        )
+    )
+    ref = panel_catalog.SnippetProjectRef(
+        key="sase", display_name="SASE", workspace_dir=str(tmp_path)
+    )
+
+    destinations, default_path = panel_catalog._snapshot_destinations(ref)
+    merged = panel_catalog._merge_contribution_destinations(destinations, catalog)
+
+    assert default_path == str(logical)
+    assert len(merged) == 1
+    assert merged[0].path == str(logical)
+    assert merged[0].write_path == str(source)
+
+
 def test_snippet_entry_relations_returns_outbound_and_inbound_entries() -> None:
     from tests.ace.tui.modals.snippets_panel_test_helpers import (
         project_ref,

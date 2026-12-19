@@ -198,6 +198,47 @@ async def test_ctrl_x_toggles_in_screen_snippet_mode(tmp_path: Path) -> None:
     assert result.scope == "global"
 
 
+async def test_snippet_result_preserves_logical_and_physical_targets(
+    tmp_path: Path,
+) -> None:
+    directory = tmp_path / "macros"
+    directory.mkdir()
+    logical = tmp_path / "home" / ".config" / "snipstop" / "snippets.yml"
+    source = tmp_path / "chezmoi" / "dot_config" / "snipstop" / "snippets.yml"
+    row = UnifiedSaveLocation(
+        location=MacroLocation("User snippets.yml", str(source), "config"),
+        group="Config files",
+        display_path="~/.config/snipstop/snippets.yml",
+        names=frozenset(),
+        source_digest="empty-config-digest",
+        read_path=str(logical),
+        apply_target=str(logical),
+        via_chezmoi=True,
+    )
+    results: list[UnifiedMacroSaveResult | None] = []
+    app = _ModalApp()
+
+    async with app.run_test(size=(105, 36)) as pilot:
+        app.push_screen(
+            UnifiedMacroSaveModal(
+                [_row(directory)],
+                snippet_locations=[row],
+                snippet_body="active pane",
+            ),
+            results.append,
+        )
+        await pilot.pause()
+        await pilot.press("ctrl+x", "t", "o", "d", "o", "enter")
+        await pilot.pause()
+
+    result = results[0]
+    assert result is not None
+    assert result.path == str(source)
+    assert result.read_path == str(logical)
+    assert result.apply_target == str(logical)
+    assert result.via_chezmoi is True
+
+
 async def test_preferred_snippet_path_wins_over_other_selectable_locations(
     tmp_path: Path,
 ) -> None:

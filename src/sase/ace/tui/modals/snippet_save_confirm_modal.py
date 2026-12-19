@@ -42,6 +42,7 @@ class SnippetSaveConfirmState:
     scope: str = SCOPE_GLOBAL
     scope_overridden: bool = False
     source_digest: str = ""
+    original_scope: str | None = None
 
 
 class SnippetSaveConfirmModal(
@@ -75,10 +76,14 @@ class SnippetSaveConfirmModal(
             yield Static("", id="snippet-save-confirm-header", markup=False)
             yield Static("Scope", classes="snippet-save-confirm-label")
             yield SnippetScopeToggle(
-                infer_scope_unless_overridden(
-                    self._state.body,
-                    overridden=self._state.scope_overridden,
-                    current=self._state.scope,
+                (
+                    self._state.scope
+                    if self._state.existing_body is not None
+                    else infer_scope_unless_overridden(
+                        self._state.body,
+                        overridden=self._state.scope_overridden,
+                        current=self._state.scope,
+                    )
                 ),
                 overridden=self._state.scope_overridden,
                 id="snippet-save-confirm-scope",
@@ -228,7 +233,10 @@ class SnippetSaveConfirmModal(
         if self._preview_tab == "existing":
             preview.update(
                 Syntax(
-                    self._entry_yaml(existing_body),
+                    self._entry_yaml(
+                        existing_body,
+                        self._state.original_scope or self._state.scope,
+                    ),
                     "yaml",
                     theme="ansi_dark",
                     word_wrap=False,
@@ -237,7 +245,10 @@ class SnippetSaveConfirmModal(
             return
         diff = "".join(
             difflib.unified_diff(
-                self._entry_yaml(existing_body).splitlines(keepends=True),
+                self._entry_yaml(
+                    existing_body,
+                    self._state.original_scope or self._state.scope,
+                ).splitlines(keepends=True),
                 self._entry_yaml(self._state.body).splitlines(keepends=True),
                 fromfile=f"a/{Path(self._state.display_path).name}",
                 tofile=f"b/{Path(self._state.display_path).name}",
@@ -280,16 +291,16 @@ class SnippetSaveConfirmModal(
     def _is_no_change(self) -> bool:
         existing_body = self._state.existing_body
         return existing_body is not None and self._entry_yaml(
-            existing_body
-        ) == self._entry_yaml(self._state.body)
+            existing_body, self._state.original_scope or self._state.scope
+        ) == self._entry_yaml(self._state.body, self.scope)
 
     def _tabs(self) -> tuple[SnippetSavePreviewTab, ...]:
         if self._state.existing_body is None:
             return ("draft",)
         return ("draft", "existing", "diff")
 
-    def _entry_yaml(self, body: str) -> str:
-        return snipstop_preview_yaml(self._state.trigger, body, self.scope)
+    def _entry_yaml(self, body: str, scope: str | None = None) -> str:
+        return snipstop_preview_yaml(self._state.trigger, body, scope or self.scope)
 
 
 __all__ = [

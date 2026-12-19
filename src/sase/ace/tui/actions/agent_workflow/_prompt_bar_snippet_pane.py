@@ -66,11 +66,21 @@ class PromptBarSnippetPaneMixin:
         replace_draft: bool = False,
     ) -> None:
         """Apply a modal result after off-thread fingerprint/existence checks."""
-        destination_exists, loaded_fingerprint, source_digest = await asyncio.to_thread(
-            _snippet_destination_state,
-            str(result.target.write_path),
-            result.trigger,
-        )
+        try:
+            (
+                destination_exists,
+                loaded_fingerprint,
+                source_digest,
+            ) = await asyncio.to_thread(
+                _snippet_destination_state,
+                str(result.target.write_path),
+                result.trigger,
+            )
+        except Exception as exc:
+            self.notify(  # type: ignore[attr-defined]
+                f"Could not read snippet destination: {exc}", severity="error"
+            )
+            return
         if not origin_bar.is_mounted:
             return
         opened = origin_bar.open_snippet_target_pane(
@@ -110,29 +120,14 @@ def _snippet_destination_state(
     write_path: str,
     trigger: str,
 ) -> tuple[bool, SourceFingerprint | None, str]:
-    from pathlib import Path
+    from ._prompt_bar_save_macro_snippets import read_snippet_disk_snapshot
 
-    from sase.ace.tui.widgets.prompt_stack import SourceFingerprint
-    from sase.core.snipstop_facade import snipstop_content_digest
-    from sase.macro.snippet_targets import load_snippet_template
-
-    try:
-        load_snippet_template(write_path, trigger)
-    except Exception:
-        destination_exists = False
-    else:
-        destination_exists = True
-
-    try:
-        fingerprint = SourceFingerprint.from_path(write_path)
-    except OSError:
-        fingerprint = None
-    digest = ""
-    try:
-        digest = snipstop_content_digest(Path(write_path).read_bytes())
-    except Exception:
-        digest = ""
-    return destination_exists, fingerprint, digest
+    state = read_snippet_disk_snapshot(write_path, trigger)
+    return (
+        state.existing_body is not None,
+        state.current_fingerprint,
+        state.source_digest,
+    )
 
 
 __all__ = ["PromptBarSnippetPaneMixin"]

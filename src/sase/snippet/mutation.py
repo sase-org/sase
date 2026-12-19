@@ -130,55 +130,6 @@ def update_snippet(
     )
 
 
-def upsert_snippet_at_path(
-    config_path: str | Path,
-    trigger: str,
-    template: str,
-    *,
-    scope: WritableSnippetScope | None = None,
-    match_mode: SnippetMatchMode = "word",
-    capitalize: bool | None = None,
-    description: str | None = None,
-    direct_tab: bool | None = None,
-    force: bool = True,
-    dry_run: bool = False,
-    expected_digest: str | None = None,
-) -> SnippetMutationOutcome:
-    """Write *trigger* to an already-resolved Snipstop YAML path."""
-    cleaned_trigger = _require_trigger(trigger, match_mode=match_mode)
-    cleaned_template = _require_template(template)
-    target_path = Path(config_path).expanduser()
-    catalog = load_snippet_catalog(config_path=target_path)
-    effective_scope = _resolve_effective_scope(
-        requested_scope=scope,
-        template=cleaned_template,
-        trigger=cleaned_trigger,
-        catalog=catalog,
-        existing_entry=catalog.entry_for(cleaned_trigger),
-        require_existing=False,
-    )
-    if not force:
-        _refuse_collision(catalog, cleaned_trigger, str(target_path))
-    return _apply_upsert(
-        catalog=catalog,
-        context=catalog.context,
-        config_path=target_path,
-        project_overlay_path=None,
-        trigger=cleaned_trigger,
-        template=cleaned_template,
-        scope=effective_scope,
-        match_mode=match_mode,
-        capitalize=capitalize,
-        description=description,
-        direct_tab=direct_tab,
-        source_kind="configured",
-        force=force,
-        dry_run=dry_run,
-        expected_digest=expected_digest,
-        require_existing=False,
-    )
-
-
 def delete_snippet(
     project_ref: str | None,
     trigger: str,
@@ -813,5 +764,4 @@ __all__ = [
     "delete_snippet",
     "move_snippet",
     "update_snippet",
-    "upsert_snippet_at_path",
 ]

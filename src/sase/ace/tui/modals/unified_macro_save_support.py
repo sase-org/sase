@@ -68,6 +68,10 @@ class UnifiedSaveLocation:
     as ``expected_digest`` and surface a conflict modal instead of silently
     overwriting a concurrent disk edit. Macro rows leave it empty.
     """
+    read_path: str | None = None
+    apply_target: str | None = None
+    via_chezmoi: bool = False
+    snippet_scopes: tuple[tuple[str, str], ...] = ()
 
     @property
     def is_selectable(self) -> bool:
@@ -89,6 +93,11 @@ class UnifiedMacroSaveResult:
     frontmatter: PromptFrontmatter
     scope: str = "global"
     source_digest: str = ""
+    read_path: str | None = None
+    apply_target: str | None = None
+    via_chezmoi: bool = False
+    scope_overridden: bool = False
+    original_scope: str | None = None
 
 
 def load_unified_save_locations(
@@ -180,13 +189,14 @@ def _skill_save_location(
 
 
 def _snippet_config_source_digest(path: str) -> str:
-    """Return the SHA-256 of one snippet config file, or ``""`` when unreadable."""
-    try:
-        from sase.core.snipstop_facade import snipstop_content_digest
+    """Return the SHA-256 of one snippet config file, including an empty file."""
+    from sase.core.snipstop_facade import snipstop_content_digest
 
-        return snipstop_content_digest(Path(path).read_bytes())
-    except Exception:
-        return ""
+    try:
+        content = Path(path).read_bytes()
+    except FileNotFoundError:
+        content = b""
+    return snipstop_content_digest(content)
 
 
 def load_unified_snippet_locations(
@@ -205,6 +215,14 @@ def load_unified_snippet_locations(
                 will_create=not Path(location.path).exists(),
                 precedence=ordinal,
                 source_digest=_snippet_config_source_digest(location.path),
+                read_path=location.read_path or location.path,
+                apply_target=(
+                    location.read_path
+                    if location.path != (location.read_path or location.path)
+                    else None
+                ),
+                via_chezmoi=location.path != (location.read_path or location.path),
+                snippet_scopes=_snippet_config_scopes(location.path),
             )
         )
     return rows
@@ -233,8 +251,24 @@ def ensure_unified_snippet_target_location(
         will_create=not Path(path).exists(),
         precedence=-1,
         source_digest=_snippet_config_source_digest(path),
+        read_path=str(target.read_path),
+        apply_target=(
+            str(target.apply_target) if target.apply_target is not None else None
+        ),
+        via_chezmoi=target.via_chezmoi,
+        snippet_scopes=_snippet_config_scopes(path),
     )
     return [configured, *rows]
+
+
+def _snippet_config_scopes(path: str) -> tuple[tuple[str, str], ...]:
+    """Index each explicit trigger's stored scope for overwrite/move saves."""
+    if not Path(path).is_file():
+        return ()
+    from sase.core.snippet_catalog_facade import load_snipstop_catalog
+
+    catalog = load_snipstop_catalog(config_path=Path(path))
+    return tuple((entry.trigger, entry.scope) for entry in catalog.entries)
 
 
 def _with_missing_standard_directories(

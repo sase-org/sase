@@ -501,6 +501,17 @@ class UnifiedMacroSaveModal(
                 frontmatter=frontmatter,
                 scope=self._current_scope(),
                 source_digest=row.source_digest if self._mode == "snippet" else "",
+                read_path=row.read_path if self._mode == "snippet" else None,
+                apply_target=row.apply_target if self._mode == "snippet" else None,
+                via_chezmoi=row.via_chezmoi if self._mode == "snippet" else False,
+                scope_overridden=(
+                    self._scope_overridden if self._mode == "snippet" else False
+                ),
+                original_scope=(
+                    dict(row.snippet_scopes).get(name)
+                    if self._mode == "snippet"
+                    else None
+                ),
             )
         )
 

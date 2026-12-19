@@ -67,6 +67,7 @@ class SnippetWritePayload:
     draft_force: bool = False
     draft_mode: SnippetWriteKind | None = None
     draft_scope: str = SCOPE_GLOBAL
+    draft_scope_overridden: bool = False
     original_scope: str | None = None
     draft_caret: tuple[int, int] | None = None
     disk_body: str | None = None
@@ -86,6 +87,7 @@ def run_snippets_panel_write(
     preferred_trigger: str | None = None,
     pending_saves: dict[str, str] | None = None,
     scope: str = SCOPE_GLOBAL,
+    scope_overridden: bool = False,
     original_scope: str | None = None,
     caret: tuple[int, int] | None = None,
 ) -> TrackedProcResult[SnippetWritePayload]:
@@ -143,6 +145,7 @@ def run_snippets_panel_write(
                 draft_force=force,
                 draft_mode=kind,
                 draft_scope=scope,
+                draft_scope_overridden=scope_overridden,
                 original_scope=original_scope,
                 draft_caret=caret,
                 disk_body=disk_body,

@@ -47,6 +47,7 @@ class SnippetNameResult:
     save_warning: str | None = None
     scope: str = SCOPE_GLOBAL
     scope_overridden: bool = False
+    source_scope: str | None = None
 
 
 class _SnippetNameInput(Input):

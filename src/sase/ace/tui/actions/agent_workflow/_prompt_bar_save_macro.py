@@ -116,6 +116,12 @@ class PromptBarSaveMacroMixin(
             if self._prompt_context is not None
             else None
         )
+        if origin_bar is not None and origin_bar.is_mounted:
+            origin_bar._sync_state_from_widgets()
+            selected = origin_bar._stack.selected_item
+            origin_pane_id = origin_bar._pane_id(selected)
+        else:
+            origin_pane_id = ""
         # A draft declaring ``skill:`` may only be written to a canonical
         # ``skills/`` directory, so it gets a different destination index.
         locations, snippet_locations, last_used, snippet_target = await asyncio.gather(
@@ -126,7 +132,8 @@ class PromptBarSaveMacroMixin(
             asyncio.to_thread(load_last_used_locations),
             asyncio.to_thread(resolve_snippet_save_target, None),
         )
-        snippet_locations = ensure_unified_snippet_target_location(
+        snippet_locations = await asyncio.to_thread(
+            ensure_unified_snippet_target_location,
             snippet_locations,
             snippet_target,
         )
@@ -159,7 +166,12 @@ class PromptBarSaveMacroMixin(
                 )
                 return
             self._spawn_macro_save_task(
-                self._write_snippet_target(target, snippet_body)
+                self._write_snippet_target(
+                    target,
+                    snippet_body,
+                    origin_bar=origin_bar,
+                    origin_pane_id=origin_pane_id,
+                )
             )
 
         self.push_screen(  # type: ignore[attr-defined]

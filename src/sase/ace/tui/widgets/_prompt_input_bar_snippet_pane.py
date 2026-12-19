@@ -111,6 +111,7 @@ class PromptInputBarSnippetPaneMixin(_MixinBase):
         loaded_fingerprint: SourceFingerprint | None,
         replace_draft: bool = False,
         source_digest: str = "",
+        draft_body: str | None = None,
     ) -> bool:
         """Open or retarget the single pinned snippet pane from a name result."""
         if self._mode != "prompt" or not self.is_mounted:
@@ -155,7 +156,10 @@ class PromptInputBarSnippetPaneMixin(_MixinBase):
             self._mini_macro_focus_restore = None
         self._snippet_focus_restore = restore
         self._clear_active_completion_state()
-        self._stack.append_snippet_pane(result.existing_body or "", target)
+        self._stack.append_snippet_pane(
+            draft_body if draft_body is not None else (result.existing_body or ""),
+            target,
+        )
         self._rebuild_stack(enter_mode="insert")
         return True
 
@@ -219,6 +223,9 @@ class PromptInputBarSnippetPaneMixin(_MixinBase):
             save_warning=result.save_warning,
             scope=result.scope,
             scope_overridden=result.scope_overridden,
+            source_scope=(
+                (result.source_scope or result.scope) if destination_exists else None
+            ),
             source_digest=source_digest,
         )
 
@@ -395,6 +402,9 @@ class PromptInputBarSnippetPaneMixin(_MixinBase):
         loaded_fingerprint: SourceFingerprint | None,
         source_digest: str,
         exists: bool | None = None,
+        scope: str | None = None,
+        scope_overridden: bool | None = None,
+        source_scope: str | None = None,
     ) -> bool:
         """Refresh digest and fingerprint while keeping the draft body."""
         if self._mode != "prompt" or not self.is_mounted:
@@ -408,5 +418,16 @@ class PromptInputBarSnippetPaneMixin(_MixinBase):
             exists=snippet.snippet_target.exists if exists is None else exists,
             loaded_fingerprint=loaded_fingerprint,
             source_digest=source_digest,
+            scope=snippet.snippet_target.scope if scope is None else scope,
+            scope_overridden=(
+                snippet.snippet_target.scope_overridden
+                if scope_overridden is None
+                else scope_overridden
+            ),
+            source_scope=(
+                snippet.snippet_target.source_scope
+                if source_scope is None
+                else source_scope
+            ),
         )
         return True

@@ -49,6 +49,7 @@ class SnippetDestination:
     display_path: str
     digest: str = ""
     selectable: bool = True
+    write_path: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -248,18 +249,21 @@ def _snapshot_destinations(
     destinations: list[SnippetDestination] = []
     default_path: str | None = None
     for location in locations:
-        digest = _path_digest(location.path) if location.is_selectable else ""
+        physical_path = location.path
+        logical_path = location.read_path or location.path
+        digest = _path_digest(physical_path) if location.is_selectable else ""
         destinations.append(
             SnippetDestination(
                 label=location.label,
-                path=location.path,
+                path=logical_path,
                 display_path=location.display_path,
                 digest=digest,
                 selectable=location.is_selectable,
+                write_path=physical_path,
             )
         )
         if default_path is None and location.is_selectable:
-            default_path = location.path
+            default_path = logical_path
     return tuple(destinations), default_path
 
 
@@ -268,23 +272,41 @@ def _merge_contribution_destinations(
     catalog: SnippetCatalog,
 ) -> tuple[SnippetDestination, ...]:
     """Include writable contribution paths that discovery did not list."""
-    seen = {item.path for item in destinations}
+    seen = {_canonical_path(item.write_path or item.path) for item in destinations}
     extra: list[SnippetDestination] = []
     for entry in catalog.entries:
         for contribution in entry.contributions:
             path = contribution.path
-            if not path or not contribution.writable or path in seen:
+            if not path or not contribution.writable:
+                continue
+            if _canonical_path(path) in seen:
+                continue
+            try:
+                from sase.macro.snippet_targets import resolve_snippet_save_target
+
+                selected = resolve_snippet_save_target(path)
+            except Exception:
+                selected = None
+            if selected is None or selected.fallback_reason is not None:
+                read_path = path
+                write_path = path
+            else:
+                read_path = str(selected.read_path)
+                write_path = str(selected.write_path)
+            physical_key = _canonical_path(write_path)
+            if physical_key in seen:
                 continue
             extra.append(
                 SnippetDestination(
                     label=contribution.kind,
-                    path=path,
+                    path=read_path,
                     display_path=contribution.display_path or path,
-                    digest=_path_digest(path),
+                    digest=_path_digest(write_path),
                     selectable=True,
+                    write_path=write_path,
                 )
             )
-            seen.add(path)
+            seen.add(physical_key)
     if not extra:
         return destinations
     return (*destinations, *extra)
@@ -293,10 +315,14 @@ def _merge_contribution_destinations(
 def _path_digest(path: str) -> str:
     file_path = Path(path)
     try:
-        data = file_path.read_bytes() if file_path.is_file() else b""
-    except OSError:
+        data = file_path.read_bytes()
+    except FileNotFoundError:
         data = b""
     return snipstop_content_digest(data)
+
+
+def _canonical_path(path: str) -> str:
+    return str(Path(path).expanduser().resolve(strict=False))
 
 
 def _format_layer_diagnostic(item: Any) -> str:

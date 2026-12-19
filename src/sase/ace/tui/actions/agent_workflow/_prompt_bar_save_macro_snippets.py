@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+import hashlib
 import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -19,6 +20,7 @@ if TYPE_CHECKING:
     )
     from sase.ace.tui.widgets import PromptInputBar
     from sase.ace.tui.widgets.prompt_stack import SnippetPaneTarget, SourceFingerprint
+    from sase.snippet.models import SnippetMutationOutcome
 
 log = logging.getLogger(__name__)
 
@@ -38,6 +40,7 @@ class _SnippetSaveDiskState:
     changed_on_disk: bool
     current_fingerprint: SourceFingerprint | None
     source_digest: str = ""
+    source_scope: str | None = None
 
 
 class PromptBarSaveSnippetMixin(
@@ -95,28 +98,40 @@ class PromptBarSaveSnippetMixin(
             warning=warning,
             scope=snapshot.target.scope,
             scope_overridden=snapshot.target.scope_overridden,
-            source_digest=snapshot.target.source_digest,
+            source_digest=disk_state.source_digest,
+            original_scope=(
+                disk_state.source_scope
+                if disk_state.existing_body is not None
+                else None
+            ),
         )
         modal = SnippetSaveConfirmModal(state)
 
         def _on_confirm(choice: object | None) -> None:
             if choice == "reload":
-                self._refresh_snippet_pane_digest(snapshot, disk_state)
+                self._spawn_macro_save_task(
+                    self._refresh_snippet_pane_disk_state(
+                        snapshot,
+                        scope=modal.scope,
+                        scope_overridden=modal.scope_overridden,
+                    )
+                )
                 return
             if choice == "close":
                 snapshot.bar.close_snippet_target("saved")
                 return
             if choice == "save":
-                expected = (
-                    disk_state.source_digest
-                    if disk_state.changed_on_disk
-                    else snapshot.target.source_digest
-                )
                 self._spawn_macro_save_task(
                     self._save_confirmed_snippet_pane(
                         snapshot,
                         scope=modal.scope,
-                        expected_digest=expected or None,
+                        expected_digest=disk_state.source_digest or None,
+                        scope_overridden=modal.scope_overridden,
+                        original_scope=(
+                            disk_state.source_scope
+                            if disk_state.existing_body is not None
+                            else None
+                        ),
                     )
                 )
 
@@ -161,51 +176,53 @@ class PromptBarSaveSnippetMixin(
             and snippet.text.strip() == snapshot.body
         )
 
-    def _reload_snippet_pane_from_disk(
+    async def _refresh_snippet_pane_disk_state(
         self,
         snapshot: _SnippetPaneSaveSnapshot,
-        disk_state: _SnippetSaveDiskState,
+        *,
+        scope: str,
+        scope_overridden: bool,
     ) -> None:
-        if disk_state.existing_body is None:
-            self.notify(  # type: ignore[attr-defined]
-                "Snippet no longer exists on disk",
-                severity="warning",
-            )
-            return
+        disk_state, _warning = await asyncio.to_thread(
+            _load_snippet_save_disk_state,
+            snapshot.target,
+            _snippet_save_project(self),
+        )
         if not self._snippet_pane_snapshot_current(snapshot):
-            self.notify(  # type: ignore[attr-defined]
-                "Snippet draft changed - reload canceled",
-                severity="warning",
-            )
             return
-        if snapshot.bar.reload_snippet_target_body(
-            disk_state.existing_body,
-            loaded_fingerprint=disk_state.current_fingerprint,
-            source_digest=disk_state.source_digest,
-        ):
-            self.notify(  # type: ignore[attr-defined]
-                f"Reloaded snippet '{snapshot.target.trigger}'"
-            )
-
-    def _refresh_snippet_pane_digest(
-        self,
-        snapshot: _SnippetPaneSaveSnapshot,
-        disk_state: _SnippetSaveDiskState,
-    ) -> None:
-        if not self._snippet_pane_snapshot_current(snapshot):
-            self.notify(  # type: ignore[attr-defined]
-                "Snippet draft changed - reload canceled",
-                severity="warning",
-            )
-            return
-        if snapshot.bar.refresh_snippet_target_disk_state(
+        refreshed = snapshot.bar.refresh_snippet_target_disk_state(
             loaded_fingerprint=disk_state.current_fingerprint,
             source_digest=disk_state.source_digest,
             exists=disk_state.existing_body is not None,
+            scope=scope,
+            scope_overridden=scope_overridden,
+            source_scope=disk_state.source_scope,
+        )
+        if refreshed and self._snippet_pane_snapshot_current_after_refresh(
+            snapshot, scope=scope, scope_overridden=scope_overridden
         ):
             self.notify(  # type: ignore[attr-defined]
                 f"Kept draft for '{snapshot.target.trigger}' · digest refreshed"
             )
+
+    @staticmethod
+    def _snippet_pane_snapshot_current_after_refresh(
+        snapshot: _SnippetPaneSaveSnapshot,
+        *,
+        scope: str,
+        scope_overridden: bool,
+    ) -> bool:
+        bar = snapshot.bar
+        if not bar.is_mounted or bar._generation != snapshot.generation:
+            return False
+        snippet = bar._stack.snippet_item
+        return (
+            snippet is not None
+            and snippet.item_id == snapshot.item_id
+            and snippet.snippet_target is not None
+            and snippet.snippet_target.scope == scope
+            and snippet.snippet_target.scope_overridden == scope_overridden
+        )
 
     async def _save_confirmed_snippet_pane(
         self,
@@ -213,14 +230,22 @@ class PromptBarSaveSnippetMixin(
         *,
         scope: str,
         expected_digest: str | None,
+        scope_overridden: bool = False,
+        original_scope: str | None = None,
     ) -> None:
         def _on_digest_refreshed(
             loaded_fingerprint: SourceFingerprint | None,
             source_digest: str,
-        ) -> None:
-            snapshot.bar.refresh_snippet_target_disk_state(
+            source_scope: str | None,
+        ) -> bool:
+            if not self._snippet_pane_snapshot_current(snapshot):
+                return False
+            return snapshot.bar.refresh_snippet_target_disk_state(
                 loaded_fingerprint=loaded_fingerprint,
                 source_digest=source_digest,
+                scope=scope,
+                scope_overridden=scope_overridden,
+                source_scope=source_scope,
             )
 
         success = await self.save_snippet(
@@ -234,6 +259,8 @@ class PromptBarSaveSnippetMixin(
             apply_target=snapshot.target.apply_target,
             via_chezmoi=snapshot.target.via_chezmoi,
             scope=scope,
+            scope_overridden=scope_overridden,
+            original_scope=original_scope,
             expected_digest=expected_digest,
             on_digest_refreshed=_on_digest_refreshed,
         )
@@ -244,17 +271,71 @@ class PromptBarSaveSnippetMixin(
         self,
         target: UnifiedMacroSaveResult,
         body: str,
+        *,
+        origin_bar: PromptInputBar | None = None,
+        origin_pane_id: str = "",
     ) -> None:
+        def _on_conflict_reload(
+            disk_body: str | None,
+            fingerprint: SourceFingerprint | None,
+            digest: str,
+            source_scope: str | None,
+        ) -> bool:
+            if origin_bar is None:
+                return False
+            from pathlib import Path
+
+            from ...modals.snippet_name_modal import SnippetNameResult
+            from sase.macro.snippet_targets import SnippetSaveTarget
+
+            read_path = target.read_path or target.path
+            save_target = SnippetSaveTarget(
+                read_path=Path(read_path),
+                write_path=Path(target.path),
+                apply_target=(
+                    None if target.apply_target is None else Path(target.apply_target)
+                ),
+                via_chezmoi=target.via_chezmoi,
+                display_path=target.display_path,
+                source="configured",
+                fallback_reason=None,
+            )
+            result = SnippetNameResult(
+                trigger=target.name,
+                target=save_target,
+                exists=disk_body is not None,
+                existing_body=disk_body,
+                derived_from=None,
+                scope=target.scope,
+                scope_overridden=target.scope_overridden,
+                source_scope=source_scope,
+            )
+            return origin_bar.open_snippet_target_pane(
+                result,
+                origin_pane_id=origin_pane_id,
+                destination_exists=disk_body is not None,
+                loaded_fingerprint=fingerprint,
+                source_digest=digest,
+                draft_body=body,
+            )
+
         await self.save_snippet(
             write_path=target.path,
-            read_path=target.path,
+            read_path=target.read_path or target.path,
             location_path=target.location_path,
             display_path=target.display_path,
             trigger=target.name,
             body=body,
             exists=target.exists,
+            apply_target=target.apply_target,
+            via_chezmoi=target.via_chezmoi,
             scope=target.scope,
+            scope_overridden=target.scope_overridden,
             expected_digest=target.source_digest or None,
+            original_scope=target.original_scope,
+            on_conflict_reload=(
+                _on_conflict_reload if origin_bar is not None else None
+            ),
         )
 
     async def save_snippet(
@@ -270,8 +351,16 @@ class PromptBarSaveSnippetMixin(
         apply_target: str | None = None,
         via_chezmoi: bool = False,
         scope: str = "global",
+        scope_overridden: bool = False,
+        original_scope: str | None = None,
         expected_digest: str | None = None,
-        on_digest_refreshed: Callable[[SourceFingerprint | None, str], None]
+        on_digest_refreshed: Callable[
+            [SourceFingerprint | None, str, str | None], bool | None
+        ]
+        | None = None,
+        on_conflict_reload: Callable[
+            [str | None, SourceFingerprint | None, str, str | None], bool | None
+        ]
         | None = None,
     ) -> bool:
         """Write one snippet, publish it live, and offer post-write actions."""
@@ -281,11 +370,15 @@ class PromptBarSaveSnippetMixin(
         try:
             outcome = await asyncio.to_thread(
                 write_snippet_sync,
-                write_path,
+                read_path,
                 trigger,
                 body,
                 scope=scope,
                 expected_digest=expected_digest,
+                expected_write_path=write_path,
+                expected_apply_target=apply_target,
+                expected_via_chezmoi=via_chezmoi,
+                original_scope=original_scope,
             )
         except SnippetConflictError as exc:
             recovered = await self._recover_snippet_conflict(
@@ -300,7 +393,10 @@ class PromptBarSaveSnippetMixin(
                 apply_target=apply_target,
                 via_chezmoi=via_chezmoi,
                 scope=scope,
+                scope_overridden=scope_overridden,
+                original_scope=original_scope,
                 on_digest_refreshed=on_digest_refreshed,
+                on_conflict_reload=on_conflict_reload,
             )
             return recovered
         except Exception as exc:
@@ -338,19 +434,23 @@ class PromptBarSaveSnippetMixin(
             write_target_for_written_path,
         )
 
-        if via_chezmoi or apply_target is not None:
+        outcome_read_path = str(getattr(outcome, "read_path", read_path))
+        outcome_write_path = str(getattr(outcome, "write_path", write_path))
+        outcome_apply_target = getattr(outcome, "apply_target", apply_target)
+        outcome_via_chezmoi = bool(getattr(outcome, "via_chezmoi", via_chezmoi))
+        if outcome_via_chezmoi or outcome_apply_target is not None:
             post_write_target = MacroWriteTarget(
-                read_path=Path(read_path).expanduser(),
-                write_path=Path(write_path).expanduser(),
+                read_path=Path(outcome_read_path).expanduser(),
+                write_path=Path(outcome_write_path).expanduser(),
                 apply_target=(
-                    Path(apply_target).expanduser()
-                    if apply_target is not None
+                    Path(outcome_apply_target).expanduser()
+                    if outcome_apply_target is not None
                     else None
                 ),
-                via_chezmoi=via_chezmoi,
+                via_chezmoi=outcome_via_chezmoi,
             )
         else:
-            post_write_target = write_target_for_written_path(write_path)
+            post_write_target = write_target_for_written_path(outcome_write_path)
         kind = classify_written_file(
             post_write_target.write_path,
             read_path=post_write_target.read_path,
@@ -429,7 +529,15 @@ class PromptBarSaveSnippetMixin(
         apply_target: str | None,
         via_chezmoi: bool,
         scope: str,
-        on_digest_refreshed: Callable[[SourceFingerprint | None, str], None]
+        scope_overridden: bool = False,
+        original_scope: str | None = None,
+        on_digest_refreshed: Callable[
+            [SourceFingerprint | None, str, str | None], bool | None
+        ]
+        | None = None,
+        on_conflict_reload: Callable[
+            [str | None, SourceFingerprint | None, str, str | None], bool | None
+        ]
         | None = None,
     ) -> bool:
         from sase.ace.tui.modals.snippet_conflict_modal import (
@@ -437,41 +545,37 @@ class PromptBarSaveSnippetMixin(
             SnippetConflictState,
         )
         from sase.ace.tui.modals.snippet_scope_ux import unified_snippet_diff
-        from sase.core.snipstop_facade import snipstop_content_digest
-        from sase.macro.snippet_targets import load_snippet_template
         from sase.snippet.mutation import SnippetConflictError
 
         if not isinstance(exc, SnippetConflictError):
             return False
-        disk_body: str | None = None
         try:
-            disk_body = await asyncio.to_thread(
-                load_snippet_template, exc.path, trigger
+            disk_state = await asyncio.to_thread(
+                read_snippet_disk_snapshot, write_path, trigger
             )
         except Exception:
-            disk_body = None
-        disk_digest = exc.actual
-        if not disk_digest:
-            try:
-                disk_digest = await asyncio.to_thread(
-                    lambda: snipstop_content_digest(Path(exc.path).read_bytes())
-                )
-            except Exception:
-                disk_digest = ""
+            disk_state = _SnippetSaveDiskState(
+                existing_body=None,
+                changed_on_disk=True,
+                current_fingerprint=None,
+                source_digest="",
+            )
+        disk_body = disk_state.existing_body
+        disk_digest = disk_state.source_digest or exc.actual
         try:
             diff = unified_snippet_diff(
                 trigger=trigger,
                 draft_body=body,
                 disk_body=disk_body,
                 scope=scope,
-                display_path=display_path or exc.path,
+                display_path=display_path or write_path,
             )
         except Exception:
             diff = ""
         choice = await self._await_screen(
             SnippetConflictModal(
                 SnippetConflictState(
-                    path=exc.path,
+                    path=write_path,
                     trigger=trigger,
                     draft_body=body,
                     draft_scope=scope,
@@ -493,23 +597,48 @@ class PromptBarSaveSnippetMixin(
                 apply_target=apply_target,
                 via_chezmoi=via_chezmoi,
                 scope=scope,
+                scope_overridden=scope_overridden,
+                original_scope=original_scope,
                 expected_digest=disk_digest,
+                on_digest_refreshed=on_digest_refreshed,
+                on_conflict_reload=on_conflict_reload,
             )
         if choice == "reload":
-            refreshed_fingerprint = None
             try:
-                from sase.ace.tui.widgets.prompt_stack import SourceFingerprint
-
-                refreshed_fingerprint = await asyncio.to_thread(
-                    SourceFingerprint.from_path, exc.path
+                refreshed = await asyncio.to_thread(
+                    read_snippet_disk_snapshot, write_path, trigger
                 )
-            except OSError:
-                refreshed_fingerprint = None
+            except Exception as err:
+                self.notify(  # type: ignore[attr-defined]
+                    f"Could not refresh snippet digest: {err}",
+                    severity="error",
+                )
+                return False
+            applied = False
+            if on_conflict_reload is not None:
+                applied = bool(
+                    on_conflict_reload(
+                        refreshed.existing_body,
+                        refreshed.current_fingerprint,
+                        refreshed.source_digest,
+                        refreshed.source_scope,
+                    )
+                )
             if on_digest_refreshed is not None:
-                on_digest_refreshed(refreshed_fingerprint, disk_digest)
-            self.notify(  # type: ignore[attr-defined]
-                f"Kept draft for '{trigger}' · digest refreshed",
-            )
+                applied = (
+                    bool(
+                        on_digest_refreshed(
+                            refreshed.current_fingerprint,
+                            refreshed.source_digest,
+                            refreshed.source_scope,
+                        )
+                    )
+                    or applied
+                )
+            if applied:
+                self.notify(  # type: ignore[attr-defined]
+                    f"Kept draft for '{trigger}' · digest refreshed",
+                )
         return False
 
     async def _retry_snippet_chezmoi_apply(self, outcome: object) -> bool:
@@ -581,18 +710,84 @@ def write_snippet_sync(
     *,
     scope: str = "global",
     expected_digest: str | None = None,
-) -> object:
-    from sase.snippet.mutation import upsert_snippet_at_path
+    expected_write_path: str | None = None,
+    expected_apply_target: str | None = None,
+    expected_via_chezmoi: bool | None = None,
+    original_scope: str | None = None,
+) -> SnippetMutationOutcome:
+    from sase.core.snipstop_facade import snipstop_content_digest
+    from sase.macro.snippet_targets import resolve_snippet_save_target
+    from sase.snippet.models import SnippetMutationOutcome
+    from sase.snippet.mutation import add_snippet, move_snippet, update_snippet
 
     writable = scope if scope in {"global", "sase"} else "global"
-    return upsert_snippet_at_path(
-        config_path,
+    selected = resolve_snippet_save_target(config_path)
+    if selected.fallback_reason is not None:
+        raise ValueError(f"invalid snippet destination: {selected.fallback_reason}")
+    physical_path = str(selected.write_path)
+    if expected_write_path is not None and not _same_physical_path(
+        physical_path, expected_write_path
+    ):
+        raise ValueError("selected snippet destination changed; reopen the save panel")
+    selected_apply = (
+        None if selected.apply_target is None else str(selected.apply_target)
+    )
+    if expected_write_path is not None:
+        apply_matches = (selected_apply is None) == (expected_apply_target is None)
+        if selected_apply is not None and expected_apply_target is not None:
+            apply_matches = _same_physical_path(selected_apply, expected_apply_target)
+        if not apply_matches:
+            raise ValueError(
+                "selected snippet apply target changed; reopen the save panel"
+            )
+    if (
+        expected_via_chezmoi is not None
+        and selected.via_chezmoi != expected_via_chezmoi
+    ):
+        raise ValueError("selected snippet write mode changed; reopen the save panel")
+    if not expected_digest:
+        try:
+            current_bytes = Path(physical_path).read_bytes()
+        except FileNotFoundError:
+            current_bytes = b""
+        expected_digest = snipstop_content_digest(current_bytes)
+
+    if original_scope in {"global", "sase"} and original_scope != writable:
+        moved = move_snippet(
+            None,
+            name,
+            from_scope=original_scope,  # type: ignore[arg-type]
+            to_scope=writable,  # type: ignore[arg-type]
+            target=config_path,
+            force=False,
+            expected_digest=expected_digest,
+        )
+        if moved.template == body:
+            return moved
+        return update_snippet(
+            None,
+            name,
+            body,
+            scope=writable,  # type: ignore[arg-type]
+            target=config_path,
+            expected_digest=moved.content_digest,
+        )
+
+    return add_snippet(
+        None,
         name,
         body,
         scope=writable,  # type: ignore[arg-type]
+        target=config_path,
         force=True,
         expected_digest=expected_digest,
     )
+
+
+def _same_physical_path(left: str, right: str) -> bool:
+    return Path(left).expanduser().resolve(strict=False) == Path(
+        right
+    ).expanduser().resolve(strict=False)
 
 
 def _snippet_save_project(host: object) -> str | None:
@@ -629,43 +824,86 @@ def _load_snippet_save_disk_state(
     target: SnippetPaneTarget,
     project: str | None = None,
 ) -> tuple[_SnippetSaveDiskState, str | None]:
-    from sase.ace.tui.widgets.prompt_stack import SourceFingerprint
-    from sase.macro.snippet_targets import load_snippet_template
-
-    try:
-        existing_body = load_snippet_template(target.write_path, target.trigger)
-    except Exception:
-        existing_body = None
-
-    current_signature = SourceFingerprint.stat_signature(target.write_path)
+    current = read_snippet_disk_snapshot(target.write_path, target.trigger)
+    current_signature = (
+        None
+        if current.current_fingerprint is None
+        else (current.current_fingerprint.mtime_ns, current.current_fingerprint.size)
+    )
     loaded_signature = (
         None
         if target.loaded_fingerprint is None
         else (target.loaded_fingerprint.mtime_ns, target.loaded_fingerprint.size)
     )
     changed_on_disk = current_signature != loaded_signature
-    try:
-        current_fingerprint = SourceFingerprint.from_path(target.write_path)
-    except OSError:
-        current_fingerprint = None
-    source_digest = ""
-    try:
-        from sase.core.snipstop_facade import snipstop_content_digest
-
-        source_digest = snipstop_content_digest(Path(target.write_path).read_bytes())
-    except Exception:
-        source_digest = ""
     disk_state = _SnippetSaveDiskState(
-        existing_body=existing_body,
+        existing_body=current.existing_body,
         changed_on_disk=changed_on_disk,
-        current_fingerprint=current_fingerprint,
-        source_digest=source_digest,
+        current_fingerprint=current.current_fingerprint,
+        source_digest=current.source_digest,
+        source_scope=current.source_scope,
     )
     try:
         warning = _refresh_snippet_save_warning(project, target)
     except Exception:
         warning = _snippet_save_warning(target)
     return disk_state, warning
+
+
+def read_snippet_disk_snapshot(path: str | Path, trigger: str) -> _SnippetSaveDiskState:
+    """Read a stable file digest, fingerprint, body, and scope as one snapshot."""
+    from sase.ace.tui.widgets.prompt_stack import SourceFingerprint
+    from sase.core.snipstop_facade import snipstop_content_digest
+    from sase.core.snippet_catalog_facade import load_snipstop_catalog
+
+    file_path = Path(path).expanduser()
+    for _attempt in range(3):
+        try:
+            before_stat = file_path.stat()
+            before_bytes = file_path.read_bytes()
+        except FileNotFoundError:
+            try:
+                file_path.stat()
+            except FileNotFoundError:
+                return _SnippetSaveDiskState(
+                    existing_body=None,
+                    changed_on_disk=True,
+                    current_fingerprint=None,
+                    source_digest=snipstop_content_digest(b""),
+                )
+            continue
+
+        catalog = load_snipstop_catalog(config_path=file_path)
+        entry = next(
+            (
+                candidate
+                for candidate in catalog.entries
+                if candidate.trigger == trigger
+            ),
+            None,
+        )
+        try:
+            after_bytes = file_path.read_bytes()
+            after_stat = file_path.stat()
+        except OSError:
+            continue
+        if before_bytes != after_bytes or (
+            before_stat.st_mtime_ns,
+            before_stat.st_size,
+        ) != (after_stat.st_mtime_ns, after_stat.st_size):
+            continue
+        return _SnippetSaveDiskState(
+            existing_body=None if entry is None else entry.raw_template,
+            changed_on_disk=False,
+            current_fingerprint=SourceFingerprint(
+                mtime_ns=after_stat.st_mtime_ns,
+                size=after_stat.st_size,
+                content_hash=hashlib.sha256(after_bytes).hexdigest(),
+            ),
+            source_digest=snipstop_content_digest(after_bytes),
+            source_scope=None if entry is None else entry.scope,
+        )
+    raise OSError(f"{file_path} changed while reading snippet save state")
 
 
 def _snippet_save_warning(target: SnippetPaneTarget) -> str | None:

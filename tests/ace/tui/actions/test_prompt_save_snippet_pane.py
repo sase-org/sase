@@ -627,16 +627,38 @@ def test_refresh_snippet_save_warning_recomputes_from_catalog(
 async def test_snippet_pane_conflict_reload_refreshes_digest_then_saves(
     tmp_path: Path,
 ) -> None:
-    """Reload in the conflict modal refreshes the pane digest so the next save lands."""
+    """Nested conflict recovery refreshes the pane from the latest reviewed version."""
     from sase.core.snipstop_facade import snipstop_content_digest
+    from sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets import (
+        write_snippet_sync as write_snippet_sync_real,
+    )
 
     config = tmp_path / "sase.yml"
     _write_snippet_config(config, {"todo": "original body"})
     app = _SaveFlowApp("agent prompt")
 
-    with patch(
-        "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets._refresh_snippet_save_warning",
-        return_value=None,
+    writes = 0
+
+    def conflict_twice(*args: object, **kwargs: object) -> object:
+        nonlocal writes
+        writes += 1
+        if writes <= 2:
+            raise SnippetConflictError(
+                config,
+                expected="reviewed version",
+                actual=snipstop_content_digest(config.read_bytes()),
+            )
+        return write_snippet_sync_real(*args, **kwargs)  # type: ignore[arg-type]
+
+    with (
+        patch(
+            "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets._refresh_snippet_save_warning",
+            return_value=None,
+        ),
+        patch(
+            "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets.write_snippet_sync",
+            side_effect=conflict_twice,
+        ),
     ):
         async with app.run_test(size=(100, 30)) as pilot:
             await pilot.pause()
@@ -653,6 +675,7 @@ async def test_snippet_pane_conflict_reload_refreshes_digest_then_saves(
             await _wait_save_tasks(app)
             await pilot.pause()
             assert isinstance(app.screen, SnippetSaveConfirmModal)
+            await pilot.press("ctrl+g")
 
             # A second concurrent edit lands while the confirm modal is open,
             # so confirming the save raises a digest conflict.
@@ -661,6 +684,11 @@ async def test_snippet_pane_conflict_reload_refreshes_digest_then_saves(
             await wait_for(pilot, lambda: isinstance(app.screen, SnippetConflictModal))
 
             before = bar._stack.snippet_item.snippet_target.source_digest
+            await pilot.press("d")
+            _write_snippet_config(config, {"todo": "disk edit three"})
+            await pilot.press("enter")
+            await wait_for(pilot, lambda: isinstance(app.screen, SnippetConflictModal))
+            _write_snippet_config(config, {"todo": "disk edit four"})
             await pilot.press("r")
             await _wait_save_tasks(app)
             await pilot.pause()
@@ -669,6 +697,8 @@ async def test_snippet_pane_conflict_reload_refreshes_digest_then_saves(
             assert snippet is not None
             assert snippet.snippet_target is not None
             assert bar.active_text() == "draft body"
+            assert snippet.snippet_target.scope == "sase"
+            assert snippet.snippet_target.scope_overridden is True
             refreshed = snippet.snippet_target.source_digest
             assert refreshed
             assert refreshed != before
@@ -684,4 +714,5 @@ async def test_snippet_pane_conflict_reload_refreshes_digest_then_saves(
             await pilot.pause()
 
     payload = yaml.safe_load(config.read_text(encoding="utf-8"))
-    assert payload["snippets"] == {"todo": "draft body"}
+    assert payload["scopes"]["sase"]["todo"] == "draft body"
+    assert writes == 3

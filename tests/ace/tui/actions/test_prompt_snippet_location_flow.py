@@ -39,7 +39,7 @@ class _SnippetFlowApp(PromptBarSnippetPaneMixin, _SaveFlowApp):
 def _write_snippet_config(path: Path, snippets: dict[str, str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        yaml.safe_dump({"ace": {"snippets": snippets}}),
+        yaml.safe_dump({"snippets": snippets}),
         encoding="utf-8",
     )
 

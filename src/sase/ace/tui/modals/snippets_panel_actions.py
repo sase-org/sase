@@ -222,6 +222,7 @@ class SnippetsPanelActionsMixin(_MixinBase):
             force=draft.force,
             preferred_trigger=draft.trigger,
             scope=draft.scope,
+            scope_overridden=draft.scope_overridden,
             original_scope=draft.original_scope,
             caret=draft.caret,
         )
@@ -256,6 +257,7 @@ class SnippetsPanelActionsMixin(_MixinBase):
         force: bool = False,
         preferred_trigger: str | None = None,
         scope: str = SCOPE_GLOBAL,
+        scope_overridden: bool = False,
         original_scope: str | None = None,
         caret: tuple[int, int] | None = None,
     ) -> None:
@@ -289,6 +291,7 @@ class SnippetsPanelActionsMixin(_MixinBase):
                 preferred_trigger=preferred_trigger,
                 pending_saves=pending,
                 scope=scope,
+                scope_overridden=scope_overridden,
                 original_scope=original_scope,
                 caret=caret,
             )
@@ -381,6 +384,7 @@ class SnippetsPanelActionsMixin(_MixinBase):
                 force=payload.draft_force,
                 mode=mode,  # type: ignore[arg-type]
                 scope=payload.draft_scope,  # type: ignore[arg-type]
+                scope_overridden=payload.draft_scope_overridden,
                 original_scope=payload.original_scope,  # type: ignore[arg-type]
                 caret=payload.draft_caret,
             )
@@ -413,6 +417,7 @@ class SnippetsPanelActionsMixin(_MixinBase):
                     force=draft.force,
                     preferred_trigger=draft.trigger,
                     scope=draft.scope,
+                    scope_overridden=draft.scope_overridden,
                     original_scope=draft.original_scope,
                     caret=draft.caret,
                 )
@@ -510,7 +515,7 @@ def _digest_for_path(
     if snapshot is None or not path:
         return None
     for destination in snapshot.destinations:
-        if destination.path == path:
+        if destination.path == path or destination.write_path == path:
             return destination.digest
     return None
 
