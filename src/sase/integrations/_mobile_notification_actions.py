@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+import hashlib
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +51,8 @@ def execute_mobile_gate_action(
     *,
     feedback: str | None = None,
     option_inputs: Mapping[str, object] | None = None,
+    expected_gate_id: str | None = None,
+    expected_version: str | None = None,
 ) -> MobileGateActionResult:
     """Resolve any non-question mobile gate through the verified executor."""
     notification = _resolve_gate_notification(prefix)
@@ -79,6 +82,27 @@ def execute_mobile_gate_action(
         envelope, _adapter = load_and_verify_bundle(bundle.root)
     except GateError as exc:
         raise MobileGateActionError("invalid_request", "bundle_path", str(exc)) from exc
+    _verify_expected_gate_identity(
+        expected_gate_id,
+        expected_version,
+        actual_gate_id=str(envelope.get("request_id") or ""),
+        actual_version=_gate_version(envelope),
+    )
+    options = envelope.get("options")
+    if isinstance(options, list):
+        selected = set(selected_option_ids)
+        for option in options:
+            if (
+                isinstance(option, dict)
+                and option.get("id") in selected
+                and option.get("requires_tty") is True
+            ):
+                option_id = option.get("id")
+                raise MobileGateActionError(
+                    "unsupported_action",
+                    option_id if isinstance(option_id, str) else "option",
+                    "option requires a local terminal",
+                )
     turn_backed = isinstance(envelope.get("turn"), dict) or isinstance(
         envelope.get("shell"), dict
     )
@@ -246,6 +270,8 @@ def execute_mobile_question_action(
     selected_option_index: int | None = None,
     custom_answer: str | None = None,
     global_note: str | None = None,
+    expected_gate_id: str | None = None,
+    expected_version: str | None = None,
 ) -> MobileGateActionResult:
     """Execute a complete user-question form through the shared gate path."""
     notification = _resolve_action_notification(prefix, "UserQuestion")
@@ -272,6 +298,13 @@ def execute_mobile_question_action(
     except UserQuestionActionError as exc:
         raise MobileGateActionError(exc.code, exc.target, str(exc)) from exc
 
+    _verify_expected_question_identity(
+        notification,
+        response_dir,
+        expected_gate_id,
+        expected_version,
+    )
+
     response_json = _question_response_json(
         request_data,
         choice,
@@ -297,6 +330,76 @@ def execute_mobile_question_action(
         response_file=result.response_file,
         response_json=result.response_json,
         message=result.message,
+    )
+
+
+def _gate_version(envelope: Mapping[str, Any]) -> str | None:
+    schema_version = envelope.get("schema_version")
+    hashes = envelope.get("hashes")
+    request_hash = hashes.get("request") if isinstance(hashes, Mapping) else None
+    if (
+        isinstance(schema_version, int)
+        and not isinstance(schema_version, bool)
+        and isinstance(request_hash, str)
+        and request_hash.strip()
+    ):
+        return f"v{schema_version}:{request_hash}"
+    return None
+
+
+def _verify_expected_gate_identity(
+    expected_gate_id: str | None,
+    expected_version: str | None,
+    *,
+    actual_gate_id: str,
+    actual_version: str | None,
+) -> None:
+    if expected_gate_id is not None and expected_gate_id != actual_gate_id:
+        raise MobileGateActionError(
+            "gone_stale", "expected_gate_id", "gate identity changed"
+        )
+    if expected_version is not None and expected_version != actual_version:
+        raise MobileGateActionError(
+            "gone_stale", "expected_version", "gate version is stale"
+        )
+
+
+def _verify_expected_question_identity(
+    notification: MobileNotificationBridgeRow,
+    response_dir: Path,
+    expected_gate_id: str | None,
+    expected_version: str | None,
+) -> None:
+    actual_gate_id = notification.id
+    actual_version: str | None = None
+    from sase.notification_gates.hashing import load_and_verify_bundle
+    from sase.notification_gates.models import GateError
+    from sase.notification_gates.paths import resolve_action_bundle
+    from sase.user_question_actions import QUESTION_REQUEST_FILE
+
+    bundle = resolve_action_bundle("UserQuestion", notification.host_action_data)
+    if bundle is not None and not bundle.legacy:
+        try:
+            envelope, adapter = load_and_verify_bundle(bundle.root)
+        except (GateError, OSError, TypeError, ValueError):
+            pass
+        else:
+            if adapter.kind == "question":
+                actual_gate_id = str(envelope.get("request_id") or "")
+                actual_version = _gate_version(envelope)
+
+    if actual_version is None:
+        try:
+            question_bytes = (response_dir / QUESTION_REQUEST_FILE).read_bytes()
+        except OSError:
+            question_bytes = b""
+        if question_bytes:
+            actual_version = f"q1:{hashlib.sha256(question_bytes).hexdigest()}"
+    _verify_expected_gate_identity(
+        expected_gate_id,
+        expected_version,
+        actual_gate_id=actual_gate_id,
+        actual_version=actual_version,
     )
 
 

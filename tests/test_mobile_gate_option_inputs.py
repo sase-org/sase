@@ -293,11 +293,13 @@ def test_mobile_notification_bridge_forwards_option_inputs() -> None:
         ["approve", "audit"],
         feedback=None,
         option_inputs={"approve": {"reason": "looks good"}},
+        expected_gate_id=None,
+        expected_version=None,
     )
 
 
-@pytest.mark.parametrize("schema_version", [4, 5])
-def test_mobile_notification_bridge_accepts_schema_versions_4_and_5(
+@pytest.mark.parametrize("schema_version", [4, 5, 6])
+def test_mobile_notification_bridge_accepts_schema_versions_4_through_6(
     schema_version: int,
 ) -> None:
     stdin = StringIO(
@@ -331,7 +333,7 @@ def test_mobile_notification_bridge_accepts_schema_versions_4_and_5(
     assert stderr.getvalue() == ""
 
 
-@pytest.mark.parametrize("schema_version", [0, 6])
+@pytest.mark.parametrize("schema_version", [0, 7])
 def test_mobile_notification_bridge_rejects_schema_versions_outside_range(
     schema_version: int,
 ) -> None:
@@ -396,3 +398,146 @@ def test_mobile_notification_bridge_rejects_non_object_option_inputs() -> None:
 
     assert exit_code == 2
     assert json.loads(stderr.getvalue())["target"] == "option_inputs"
+
+
+@pytest.mark.parametrize("field", ["expected_gate_id", "expected_version"])
+def test_mobile_notification_bridge_rejects_identity_fields_below_schema_6(
+    field: str,
+) -> None:
+    stdin = StringIO(
+        f'{{"schema_version":5,"prefix":"mobile-c","selected_option_ids":["approve"],'
+        f'"{field}":"gate-1"}}'
+    )
+    stdout = StringIO()
+    stderr = StringIO()
+    args = SimpleNamespace(mobile_notification_bridge_subcommand="gate-action")
+
+    exit_code = handle_mobile_notification_bridge(
+        args,
+        stdin=stdin,
+        stdout=stdout,
+        stderr=stderr,
+    )
+
+    assert exit_code == 2
+    assert json.loads(stderr.getvalue())["target"] == field
+
+
+@pytest.mark.parametrize(
+    ("field_value", "expected_target"),
+    [
+        ("", "expected_gate_id"),
+        ("x" * 129, "expected_gate_id"),
+        (3, "expected_gate_id"),
+    ],
+)
+def test_mobile_notification_bridge_validates_expected_identity_fields(
+    field_value: object,
+    expected_target: str,
+) -> None:
+    stdin = StringIO(
+        json.dumps(
+            {
+                "schema_version": 6,
+                "prefix": "mobile-c",
+                "selected_option_ids": ["approve"],
+                "expected_gate_id": field_value,
+            }
+        )
+    )
+    stdout = StringIO()
+    stderr = StringIO()
+    args = SimpleNamespace(mobile_notification_bridge_subcommand="gate-action")
+
+    exit_code = handle_mobile_notification_bridge(
+        args,
+        stdin=stdin,
+        stdout=stdout,
+        stderr=stderr,
+    )
+
+    assert exit_code == 2
+    assert json.loads(stderr.getvalue())["target"] == expected_target
+
+
+def test_mobile_notification_bridge_forwards_expected_identity_fields() -> None:
+    stdin = StringIO(
+        '{"schema_version":6,"prefix":"mobile-c","selected_option_ids":["approve"],'
+        '"expected_gate_id":"gate-1","expected_version":"v3:abc"}'
+    )
+    stdout = StringIO()
+    stderr = StringIO()
+    args = SimpleNamespace(mobile_notification_bridge_subcommand="gate-action")
+    expected = MobileGateActionResult(
+        prefix="mobile-c",
+        notification_id="mobile-custom-row",
+        action_kind="custom_gate",
+        response_file="response.json",
+        response_json={"selected_option_ids": ["approve"]},
+        message="Gate resolved",
+    )
+
+    with patch(
+        "sase.integrations.mobile_notifications.execute_mobile_gate_action",
+        return_value=expected,
+    ) as execute:
+        exit_code = handle_mobile_notification_bridge(
+            args,
+            stdin=stdin,
+            stdout=stdout,
+            stderr=stderr,
+        )
+
+    assert exit_code == 0
+    execute.assert_called_once_with(
+        "mobile-c",
+        ["approve"],
+        feedback=None,
+        option_inputs=None,
+        expected_gate_id="gate-1",
+        expected_version="v3:abc",
+    )
+
+
+def test_mobile_notification_bridge_forwards_question_identity_fields() -> None:
+    stdin = StringIO(
+        '{"schema_version":6,"prefix":"mobile-q","choice":"answer",'
+        '"selected_option_id":"fast","expected_gate_id":"question-1",'
+        '"expected_version":"q1:abc"}'
+    )
+    stdout = StringIO()
+    stderr = StringIO()
+    args = SimpleNamespace(mobile_notification_bridge_subcommand="question-action")
+    expected = MobileGateActionResult(
+        prefix="mobile-q",
+        notification_id="mobile-question-row",
+        action_kind="user_question",
+        response_file="question_response.json",
+        response_json={"answers": []},
+        message="Question answered",
+    )
+
+    with patch(
+        "sase.integrations.mobile_notifications.execute_mobile_question_action",
+        return_value=expected,
+    ) as execute:
+        exit_code = handle_mobile_notification_bridge(
+            args,
+            stdin=stdin,
+            stdout=stdout,
+            stderr=stderr,
+        )
+
+    assert exit_code == 0
+    execute.assert_called_once_with(
+        "mobile-q",
+        "answer",
+        question_index=None,
+        selected_option_id="fast",
+        selected_option_label=None,
+        selected_option_index=None,
+        custom_answer=None,
+        global_note=None,
+        expected_gate_id="question-1",
+        expected_version="q1:abc",
+    )

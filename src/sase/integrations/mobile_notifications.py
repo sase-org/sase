@@ -44,7 +44,7 @@ __all__ = [
 ]
 
 
-MOBILE_NOTIFICATION_WIRE_SCHEMA_VERSION = 5
+MOBILE_NOTIFICATION_WIRE_SCHEMA_VERSION = 6
 
 
 def handle_mobile_notification_bridge(
@@ -91,6 +91,12 @@ def handle_mobile_notification_bridge(
             raise MobileGateActionError(
                 "invalid_request", "prefix", "prefix must be a non-empty string"
             )
+        expected_gate_id = _optional_action_identity(
+            request, "expected_gate_id", schema_version
+        )
+        expected_version = _optional_action_identity(
+            request, "expected_version", schema_version
+        )
         if operation == "gate-action":
             selected_option_ids = request.get("selected_option_ids")
             feedback = request.get("feedback")
@@ -129,6 +135,8 @@ def handle_mobile_notification_bridge(
                 selected_option_ids,
                 feedback=feedback,
                 option_inputs=option_inputs,
+                expected_gate_id=expected_gate_id,
+                expected_version=expected_version,
             )
         else:
             choice = request.get("choice")
@@ -145,6 +153,8 @@ def handle_mobile_notification_bridge(
                 selected_option_index=request.get("selected_option_index"),
                 custom_answer=request.get("custom_answer"),
                 global_note=request.get("global_note"),
+                expected_gate_id=expected_gate_id,
+                expected_version=expected_version,
             )
     except MobileGateActionError as exc:
         json.dump(
@@ -193,6 +203,27 @@ def _read_bridge_request(stdin: TextIO) -> dict[str, Any]:
             "invalid_request", "request", "request JSON must be an object"
         )
     return payload
+
+
+def _optional_action_identity(
+    request: dict[str, Any], field: str, schema_version: int
+) -> str | None:
+    value = request.get(field)
+    if value is None:
+        return None
+    if schema_version < 6:
+        raise MobileGateActionError(
+            "invalid_request",
+            field,
+            f"{field} requires schema_version 6 or newer",
+        )
+    if not isinstance(value, str) or not value.strip() or len(value) > 128:
+        raise MobileGateActionError(
+            "invalid_request",
+            field,
+            f"{field} must be a non-empty string of at most 128 chars",
+        )
+    return value
 
 
 def _bridge_error_exit_code(code: str) -> int:

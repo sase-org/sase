@@ -54,6 +54,8 @@ def test_mobile_notification_bridge_forwards_gate_selection_unchanged() -> None:
         ["approve", "audit"],
         feedback="Approved from mobile",
         option_inputs=None,
+        expected_gate_id=None,
+        expected_version=None,
     )
     assert json.loads(stdout.getvalue())["response_json"] == {
         "selected_option_ids": ["approve", "audit"]

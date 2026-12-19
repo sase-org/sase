@@ -268,6 +268,103 @@ def test_lookup_populates_waiting_boolean_from_verdict(monkeypatch) -> None:
     assert result.waiting is True
 
 
+@pytest.mark.parametrize(
+    ("verdict", "expected_gate_id", "expected_notification_id"),
+    [
+        ("needs_you", "gate-1", "notification-1"),
+        ("running", None, None),
+        ("settled", None, None),
+    ],
+)
+def test_lookup_exposes_pending_gate_identity_only_while_needs_you(
+    monkeypatch,
+    verdict: str,
+    expected_gate_id: str | None,
+    expected_notification_id: str | None,
+) -> None:
+    record = _record()
+    monkeypatch.setattr(
+        host_completion,
+        "find_named_agent",
+        lambda *_a, **_k: SimpleNamespace(
+            name="worker", artifacts_dir=record.artifact_dir
+        ),
+    )
+    monkeypatch.setattr(host_completion, "projects_root", lambda: "/projects")
+    monkeypatch.setattr(
+        host_completion,
+        "scan_agent_artifact_dirs",
+        lambda *_a, **_k: _snapshot(records=[record]),
+    )
+    monkeypatch.setattr(
+        host_completion,
+        "query_agent_artifact_index",
+        lambda *_a, **_k: _snapshot(records=[record]),
+    )
+    monkeypatch.setattr(
+        host_completion,
+        "agent_scan_wire_to_json_dict",
+        lambda _records: [],
+    )
+    monkeypatch.setattr(
+        host_completion,
+        "require_rust_binding",
+        lambda _name: (
+            lambda _records: {
+                "verdict": verdict,
+                "pending_gate_id": "gate-1",
+                "pending_notification_id": "notification-1",
+            }
+        ),
+    )
+
+    result = host_completion.lookup("worker")
+
+    assert result is not None
+    assert result.pending_gate_id == expected_gate_id
+    assert result.pending_notification_id == expected_notification_id
+
+
+def test_lookup_leaves_pending_gate_identity_empty_when_core_has_no_gate_turn(
+    monkeypatch,
+) -> None:
+    record = _record()
+    monkeypatch.setattr(
+        host_completion,
+        "find_named_agent",
+        lambda *_a, **_k: SimpleNamespace(
+            name="worker", artifacts_dir=record.artifact_dir
+        ),
+    )
+    monkeypatch.setattr(host_completion, "projects_root", lambda: "/projects")
+    monkeypatch.setattr(
+        host_completion,
+        "scan_agent_artifact_dirs",
+        lambda *_a, **_k: _snapshot(records=[record]),
+    )
+    monkeypatch.setattr(
+        host_completion,
+        "query_agent_artifact_index",
+        lambda *_a, **_k: _snapshot(records=[record]),
+    )
+    monkeypatch.setattr(
+        host_completion,
+        "agent_scan_wire_to_json_dict",
+        lambda _records: [],
+    )
+    monkeypatch.setattr(
+        host_completion,
+        "require_rust_binding",
+        lambda _name: lambda _records: {"verdict": "needs_you"},
+    )
+
+    result = host_completion.lookup("worker")
+
+    assert result is not None
+    assert result.pending_gate_id is None
+    assert result.pending_notification_id is None
+
+
 def test_lookup_research_report_accepts_only_explicit_canonical_reports(
     monkeypatch,
 ) -> None:
