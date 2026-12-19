@@ -26,6 +26,17 @@ from sase.core.snippet_catalog_facade import (
     validate_snippet_trigger,
 )
 from sase.snippet.models import SnippetCatalog
+from sase.snippet.scope import infer_default_snippet_scope
+
+from .snippet_scope_toggle import SnippetScopeToggle
+from .snippet_scope_ux import (
+    SCOPE_GLOBAL,
+    SnippetScope,
+    capability_badge_style,
+    coerce_snippet_scope,
+    infer_scope_unless_overridden,
+    preview_capability_badge,
+)
 
 _VALIDATE_DELAY_S = 0.15
 _PREVIEW_MAX_CHARS = 400
@@ -42,6 +53,10 @@ class SnippetFormDraft:
     expected_digest: str | None
     force: bool
     mode: _FormMode
+    scope: SnippetScope = SCOPE_GLOBAL
+    scope_overridden: bool = False
+    original_scope: SnippetScope | None = None
+    caret: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,6 +202,7 @@ class SnippetFormModal(ModalScreen[SnippetFormDraft | None]):
         ),
         Binding("ctrl+n", "next_destination", "Next destination", show=False),
         Binding("ctrl+p", "prev_destination", "Previous destination", show=False),
+        Binding("ctrl+g", "toggle_scope", "Toggle Scope", show=False),
     ]
 
     def __init__(
@@ -199,6 +215,11 @@ class SnippetFormModal(ModalScreen[SnippetFormDraft | None]):
         project_display_name: str = "",
         initial_trigger: str = "",
         initial_template: str = "",
+        initial_scope: str | None = None,
+        scope_overridden: bool | None = None,
+        original_scope: str | None = None,
+        initial_caret: tuple[int, int] | None = None,
+        initial_digest: str | None = None,
         accent: str = "#87D7FF",
     ) -> None:
         super().__init__()
@@ -212,6 +233,21 @@ class SnippetFormModal(ModalScreen[SnippetFormDraft | None]):
         self._project_display_name = project_display_name
         self._initial_trigger = initial_trigger
         self._initial_template = initial_template
+        self._original_scope: SnippetScope | None = (
+            None if original_scope is None else coerce_snippet_scope(original_scope)
+        )
+        if scope_overridden is None:
+            self._scope_overridden = mode == "edit"
+        else:
+            self._scope_overridden = scope_overridden
+        if initial_scope is not None:
+            self._initial_scope = coerce_snippet_scope(initial_scope)
+        elif self._scope_overridden:
+            self._initial_scope = self._original_scope or SCOPE_GLOBAL
+        else:
+            self._initial_scope = infer_default_snippet_scope(initial_template)
+        self._initial_caret = initial_caret
+        self._digest_override = initial_digest
         self._accent = accent
         self._submitted = False
         self._validate_timer: Timer | None = None
@@ -240,6 +276,14 @@ class SnippetFormModal(ModalScreen[SnippetFormDraft | None]):
                     id="snippets-form-template-error",
                     classes="snippets-form-error",
                 )
+                yield Static("Scope", classes="snippets-form-label")
+                yield SnippetScopeToggle(
+                    self._initial_scope,
+                    overridden=self._scope_overridden,
+                    accent=self._accent,
+                    id="snippets-form-scope",
+                )
+                yield Static("", id="snippets-form-badge")
                 yield Static("Destination", classes="snippets-form-label")
                 yield Static(self._destination_text(), id="snippets-form-destination")
                 yield Static(
@@ -249,15 +293,23 @@ class SnippetFormModal(ModalScreen[SnippetFormDraft | None]):
                 )
                 yield Static("", id="snippets-form-preview")
             yield Static(
-                "ctrl+s submit  ·  tab field  ·  ctrl+n/p destination  ·  esc cancel",
+                "ctrl+s submit  ·  tab field  ·  space/←→ scope  ·  "
+                "ctrl+n/p destination  ·  esc cancel",
                 id="snippets-form-hints",
             )
 
     def on_mount(self) -> None:
+        template = self.query_one("#snippets-form-template", TextArea)
         if self._mode == "edit":
-            self.query_one("#snippets-form-template", TextArea).focus()
+            template.focus()
         else:
             self.query_one("#snippets-form-trigger", Input).focus()
+        if self._initial_caret is not None:
+            try:
+                template.cursor_location = self._initial_caret
+            except Exception:
+                pass
+        self._refresh_badge()
         self._validate_now()
 
     def on_unmount(self) -> None:
@@ -273,16 +325,29 @@ class SnippetFormModal(ModalScreen[SnippetFormDraft | None]):
         if plan.blocking:
             return
         trigger = self.query_one("#snippets-form-trigger", Input).value.strip()
-        template = self.query_one("#snippets-form-template", TextArea).text
+        template_widget = self.query_one("#snippets-form-template", TextArea)
+        template = template_widget.text
         destination = self._current_destination()
+        toggle = self.query_one("#snippets-form-scope", SnippetScopeToggle)
+        caret: tuple[int, int] | None
+        try:
+            caret = template_widget.cursor_location
+        except Exception:
+            caret = None
         self.dismiss(
             SnippetFormDraft(
                 trigger=trigger,
                 template=template,
                 target=None if destination is None else destination.path,
-                expected_digest=(None if destination is None else destination.digest),
+                expected_digest=_expected_digest(
+                    destination, override=self._digest_override
+                ),
                 force=plan.force or self._mode == "edit",
                 mode=self._mode,
+                scope=toggle.scope,
+                scope_overridden=toggle.overridden,
+                original_scope=self._original_scope,
+                caret=caret,
             )
         )
 
@@ -291,6 +356,9 @@ class SnippetFormModal(ModalScreen[SnippetFormDraft | None]):
 
     def action_prev_destination(self) -> None:
         self._cycle_destination(-1)
+
+    def action_toggle_scope(self) -> None:
+        self.query_one("#snippets-form-scope", SnippetScopeToggle).action_cycle_scope()
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if event.input.id == "snippets-form-trigger":
@@ -302,7 +370,16 @@ class SnippetFormModal(ModalScreen[SnippetFormDraft | None]):
 
     def on_text_area_changed(self, event: TextArea.Changed) -> None:
         if event.text_area.id == "snippets-form-template":
+            self._sync_smart_scope()
             self._schedule_validate()
+
+    def on_snippet_scope_toggle_changed(
+        self, event: SnippetScopeToggle.Changed
+    ) -> None:
+        if event.control is None or event.control.id != "snippets-form-scope":
+            return
+        self._refresh_badge()
+        self._schedule_validate()
 
     def _cycle_destination(self, delta: int) -> None:
         if self._mode == "edit" or len(self._destinations) <= 1:
@@ -323,10 +400,32 @@ class SnippetFormModal(ModalScreen[SnippetFormDraft | None]):
     def _destination_text(self) -> str:
         destination = self._current_destination()
         if destination is None:
-            return "(default snippet config path)"
+            return "~/.config/snipstop/snippets.yml"
         count = len(self._destinations)
         index = self._destination_index + 1
         return f"{destination.label}  ·  {destination.display_path}  ({index}/{count})"
+
+    def _sync_smart_scope(self) -> None:
+        toggle = self.query_one("#snippets-form-scope", SnippetScopeToggle)
+        template = self.query_one("#snippets-form-template", TextArea).text
+        next_scope = infer_scope_unless_overridden(
+            template,
+            overridden=toggle.overridden,
+            current=toggle.scope,
+        )
+        toggle.set_scope(next_scope, overridden=toggle.overridden)
+        self._refresh_badge()
+
+    def _refresh_badge(self) -> None:
+        try:
+            template = self.query_one("#snippets-form-template", TextArea).text
+            toggle = self.query_one("#snippets-form-scope", SnippetScopeToggle)
+        except Exception:
+            return
+        badge = preview_capability_badge(template, toggle.scope)
+        text = Text()
+        text.append(badge, style=capability_badge_style(badge))
+        self.query_one("#snippets-form-badge", Static).update(text)
 
     def _title_text(self) -> Text:
         title = "Edit snippet" if self._mode == "edit" else "Add snippet"
@@ -394,6 +493,16 @@ class SnippetFormModal(ModalScreen[SnippetFormDraft | None]):
             preview_widget.update(text)
         else:
             preview_widget.update("")
+
+
+def _expected_digest(
+    destination: SnippetDestination | None, *, override: str | None
+) -> str | None:
+    if override is not None:
+        return override
+    if destination is None:
+        return None
+    return destination.digest
 
 
 def _index_for_path(

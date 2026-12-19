@@ -164,3 +164,67 @@ async def test_changed_on_disk_offers_reload_or_overwrite() -> None:
         await pilot.pause()
 
     assert results == ["reload"]
+
+
+async def test_confirm_infers_sase_scope_until_overridden() -> None:
+    results: list[str | None] = []
+    async with _open_modal(
+        SnippetSaveConfirmState(
+            trigger="greet",
+            display_path="snippets.yml",
+            body="Hello #{name}$0",
+            exists=False,
+            existing_body=None,
+        ),
+        results,
+    ) as (app, pilot):
+        modal = app.screen
+        assert isinstance(modal, SnippetSaveConfirmModal)
+        from sase.ace.tui.modals.snippet_scope_toggle import SnippetScopeToggle
+
+        toggle = modal.query_one("#snippet-save-confirm-scope", SnippetScopeToggle)
+        assert toggle.scope == "sase"
+        assert toggle.overridden is False
+        preview = _static_text(modal.query_one("#snippet-save-confirm-preview", Static))
+        assert "scopes:" in preview
+        toggle.action_cycle_scope()
+        assert toggle.scope == "global"
+        assert toggle.overridden is True
+        await pilot.pause()
+        preview = _static_text(modal.query_one("#snippet-save-confirm-preview", Static))
+        assert preview.startswith("snippets:")
+        captured_scope = modal.scope
+        captured_overridden = modal.scope_overridden
+        await pilot.press("enter")
+        await pilot.pause()
+
+    assert results == ["save"]
+    assert captured_scope == "global"
+    assert captured_overridden is True
+
+
+async def test_confirm_keeps_explicit_global_override() -> None:
+    results: list[str | None] = []
+    async with _open_modal(
+        SnippetSaveConfirmState(
+            trigger="greet",
+            display_path="snippets.yml",
+            body="Hello #{name}$0",
+            exists=False,
+            existing_body=None,
+            scope="global",
+            scope_overridden=True,
+        ),
+        results,
+    ) as (app, _pilot):
+        modal = app.screen
+        assert isinstance(modal, SnippetSaveConfirmModal)
+        from sase.ace.tui.modals.snippet_scope_toggle import SnippetScopeToggle
+
+        toggle = modal.query_one("#snippet-save-confirm-scope", SnippetScopeToggle)
+        assert toggle.scope == "global"
+        assert toggle.overridden is True
+        await _pilot.press("enter")
+        await _pilot.pause()
+
+    assert results == ["save"]

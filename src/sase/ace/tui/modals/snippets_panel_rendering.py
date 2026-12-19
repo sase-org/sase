@@ -19,7 +19,10 @@ from sase.ace.tui.keymaps.display import key_display_name
 from sase.legacy_xprompt_names import LEGACY_XPROMPT_SOURCE_KIND
 from sase.core.snippet_catalog_facade import SnippetCall
 from sase.snippet.models import SnippetCatalog, SnippetEntry, SnippetSourceKind
+from sase.snippet.scope import snippet_capability_badge
 from sase.macro.highlight_theme import derive_argument_color
+
+from .snippet_scope_ux import capability_badge_style, scope_label
 
 from .glossary_preview_render import build_alias_chips, build_numbered_chip_rows
 from .trail_strip import build_trail_strip
@@ -30,7 +33,7 @@ _BADGE_FOREGROUND = "#1a1a1a"
 _FALLBACK_ACCENT = "#87D7FF"
 _DIAGNOSTIC_CHIP = "#808080"
 
-_TABSTOP_RE = re.compile(r"\$\{\d+\}|\$\d+")
+_TABSTOP_RE = re.compile(r"\$\{\d+(?::[^}]*)?\}|\$\d+")
 
 _KIND_LABEL: dict[str, str] = {
     "macro": "ma",
@@ -144,6 +147,9 @@ def build_trigger_row_text(entry: SnippetEntry) -> Text:
         badges.append("←")
     text.append("  ")
     text.append(" ".join(badges), style="dim")
+    capability = snippet_capability_badge(entry)
+    text.append("  ")
+    text.append(capability, style=capability_badge_style(capability))
     return text
 
 
@@ -269,6 +275,9 @@ def build_snippet_card_title(
     if not entry.origin.writable:
         identity.append("  ")
         identity.append("read-only", style="dim")
+    capability = snippet_capability_badge(entry)
+    identity.append("  ")
+    identity.append(capability, style=capability_badge_style(capability))
 
     if not project_name:
         return identity
@@ -436,8 +445,11 @@ def _property_grid(
     source = entry.origin.display_path or entry.origin.path
     if source:
         rows.append(("Source", source))
+        rows.append(("Destination", source))
     if entry.origin.macro_name:
         rows.append(("Macro", entry.origin.macro_name))
+    rows.append(("Scope", scope_label(entry.scope)))
+    rows.append(("Capability", snippet_capability_badge(entry)))
     rows.append(("Writable", "yes" if entry.origin.writable else "no"))
     shadowed = tuple(
         item.kind for item in entry.contributions if item.shadowed_by is not None

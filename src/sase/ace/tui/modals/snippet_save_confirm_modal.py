@@ -8,13 +8,21 @@ from pathlib import Path
 from typing import Literal
 
 from rich.syntax import Syntax
+from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Container, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Label, Static
 
-from sase.core.snippet_catalog_facade import render_snipstop_entry_yaml
+from sase.ace.tui.modals.snippet_scope_toggle import SnippetScopeToggle
+from sase.ace.tui.modals.snippet_scope_ux import (
+    SCOPE_GLOBAL,
+    capability_badge_style,
+    infer_scope_unless_overridden,
+    preview_capability_badge,
+    snipstop_preview_yaml,
+)
 
 SnippetSaveConfirmResult = Literal["save", "close", "reload"]
 SnippetSavePreviewTab = Literal["draft", "existing", "diff"]
@@ -31,6 +39,9 @@ class SnippetSaveConfirmState:
     existing_body: str | None
     changed_on_disk: bool = False
     warning: str | None = None
+    scope: str = SCOPE_GLOBAL
+    scope_overridden: bool = False
+    source_digest: str = ""
 
 
 class SnippetSaveConfirmModal(
@@ -40,8 +51,9 @@ class SnippetSaveConfirmModal(
 
     BINDINGS = [
         Binding("escape", "cancel", "Cancel"),
-        Binding("enter", "save", "Save", show=False),
+        Binding("enter", "save", "Save", show=False, priority=True),
         Binding("r", "reload_current", "Reload", show=False),
+        Binding("ctrl+g", "toggle_scope", "Toggle Scope", show=False),
         Binding("ctrl+o", "cycle_preview", "Cycle preview", show=False),
         Binding("ctrl+d", "scroll_preview_down", "Scroll down", show=False),
         Binding("ctrl+u", "scroll_preview_up", "Scroll up", show=False),
@@ -61,6 +73,17 @@ class SnippetSaveConfirmModal(
                 id="snippet-save-confirm-title",
             )
             yield Static("", id="snippet-save-confirm-header", markup=False)
+            yield Static("Scope", classes="snippet-save-confirm-label")
+            yield SnippetScopeToggle(
+                infer_scope_unless_overridden(
+                    self._state.body,
+                    overridden=self._state.scope_overridden,
+                    current=self._state.scope,
+                ),
+                overridden=self._state.scope_overridden,
+                id="snippet-save-confirm-scope",
+            )
+            yield Static("", id="snippet-save-confirm-badge", markup=False)
             if self._state.warning:
                 yield Static(
                     self._state.warning,
@@ -73,13 +96,56 @@ class SnippetSaveConfirmModal(
                 yield Static("", id="snippet-save-confirm-preview", markup=False)
             yield Static("", id="snippet-save-confirm-verdict", markup=False)
             yield Static(
-                "enter save · esc return · ^o preview · ^d/^u scroll",
+                "enter save · esc return · ^g scope · ^o preview · ^d/^u scroll",
                 id="snippet-save-confirm-hints",
                 markup=False,
             )
 
     def on_mount(self) -> None:
         self._refresh()
+        self._refresh_badge()
+
+    def action_toggle_scope(self) -> None:
+        self.query_one(
+            "#snippet-save-confirm-scope", SnippetScopeToggle
+        ).action_cycle_scope()
+
+    def on_snippet_scope_toggle_changed(
+        self, event: SnippetScopeToggle.Changed
+    ) -> None:
+        if event.control is None or event.control.id != "snippet-save-confirm-scope":
+            return
+        self._refresh_badge()
+        self._refresh_preview()
+        self._refresh_verdict()
+
+    @property
+    def scope(self) -> str:
+        try:
+            return self.query_one(
+                "#snippet-save-confirm-scope", SnippetScopeToggle
+            ).scope
+        except Exception:
+            return self._state.scope
+
+    @property
+    def scope_overridden(self) -> bool:
+        try:
+            return self.query_one(
+                "#snippet-save-confirm-scope", SnippetScopeToggle
+            ).overridden
+        except Exception:
+            return self._state.scope_overridden
+
+    def _refresh_badge(self) -> None:
+        try:
+            badge_widget = self.query_one("#snippet-save-confirm-badge", Static)
+        except Exception:
+            return
+        badge = preview_capability_badge(self._state.body, self.scope)
+        text = Text()
+        text.append(badge, style=capability_badge_style(badge))
+        badge_widget.update(text)
 
     def action_cycle_preview(self) -> None:
         tabs = self._tabs()
@@ -223,12 +289,7 @@ class SnippetSaveConfirmModal(
         return ("draft", "existing", "diff")
 
     def _entry_yaml(self, body: str) -> str:
-        lines = render_snipstop_entry_yaml(
-            self._state.trigger,
-            body,
-            entry_indent=2,
-        )
-        return "\n".join(lines) + "\n"
+        return snipstop_preview_yaml(self._state.trigger, body, self.scope)
 
 
 __all__ = [

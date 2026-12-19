@@ -80,6 +80,7 @@ class UnifiedMacroSaveResult:
     display_path: str
     exists: bool
     frontmatter: PromptFrontmatter
+    scope: str = "global"
 
 
 def load_unified_save_locations(

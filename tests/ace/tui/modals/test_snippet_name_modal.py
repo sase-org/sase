@@ -15,6 +15,7 @@ from sase.ace.tui.modals.snippet_name_modal import (
     SnippetNameModal,
     SnippetNameResult,
 )
+from sase.ace.tui.modals.snippet_scope_toggle import SnippetScopeToggle
 from sase.macro.snippet_bridge import MacroSnippetEntry
 from sase.macro.snippet_targets import (
     SnippetConfigLocation,
@@ -209,6 +210,8 @@ async def test_new_trigger_returns_empty_starting_body(tmp_path: Path) -> None:
     assert result.target.write_path == config
     assert result.exists is False
     assert result.existing_body is None
+    assert result.scope == "global"
+    assert result.scope_overridden is False
 
 
 async def test_unused_prefix_of_destination_match_creates_new_snippet(
@@ -587,3 +590,36 @@ async def test_project_destination_warns_it_will_override_user(
     assert result.existing_body == "user"
     assert result.save_warning is not None
     assert "will override it" in result.save_warning
+
+
+async def test_name_modal_infers_sase_scope_until_overridden(tmp_path: Path) -> None:
+    config = tmp_path / "sase.yml"
+    _write_snippets(config, {"greet": "Hello #{name}$0"})
+    results: list[SnippetNameResult | None] = []
+    app = _ModalApp()
+
+    async with app.run_test(size=(100, 32)) as pilot:
+        app.push_screen(
+            SnippetNameModal(
+                _target(config),
+                [_location(config)],
+                catalog=_catalog_for(config, {"greet": "Hello #{name}$0"}),
+                initial_trigger="greet",
+            ),
+            results.append,
+        )
+        modal = await _wait_for_modal(pilot, app)
+        toggle = modal.query_one("#snippet-name-scope", SnippetScopeToggle)
+        await wait_for(pilot, lambda: toggle.scope == "sase")
+        assert toggle.overridden is False
+        toggle.action_cycle_scope()
+        assert toggle.scope == "global"
+        assert toggle.overridden is True
+        await pilot.press("enter")
+        await wait_for(pilot, lambda: bool(results))
+
+    result = results[0]
+    assert result is not None
+    assert result.scope == "global"
+    assert result.scope_overridden is True
+    assert result.exists is True

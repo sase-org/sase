@@ -627,9 +627,6 @@ _lint-patch-stitch-terminology: _setup
 # its production consumer.
 # sase-20d.1 exports the turn-binding API consumed by the linked sase-bob
 # adapters in sase-20d.2. Drop these rows once that phase lands its consumer.
-# dev-q.3.1.3 (sase-catalog-cli-doctor) exports move_snippet for dev-q.3.1.4
-# (sase-tui-ux), which consumes it on Edit scope changes (rewriting inbound
-# callers). Drop this row once dev-q.3.1.4 lands its production consumer.
 _lint-symvision *args: _setup
     @{{ venv_bin }}/python tools/check_epic_symbol_freshness
     SASE_SYMVISION_BEAD_STATUS_ONLY=1 BD_COMMAND=tools/sase_bead {{ venv_bin }}/symvision src/sase \
@@ -640,7 +637,6 @@ _lint-symvision *args: _setup
         --epic-symbol "sase-20d.2(BeadBindingError)" \
         --epic-symbol "sase-20d.2(BindTurnBeadResult)" \
         --epic-symbol "sase-20d.2(bind_turn_bead)" \
-        --epic-symbol "dev-q.3.1.4(move_snippet)" \
         {{ args }}
 
 # Check Python file line counts (private, extracted for per-stage wrapping)

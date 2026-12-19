@@ -110,6 +110,7 @@ class PromptInputBarSnippetPaneMixin(_MixinBase):
         destination_exists: bool,
         loaded_fingerprint: SourceFingerprint | None,
         replace_draft: bool = False,
+        source_digest: str = "",
     ) -> bool:
         """Open or retarget the single pinned snippet pane from a name result."""
         if self._mode != "prompt" or not self.is_mounted:
@@ -119,6 +120,7 @@ class PromptInputBarSnippetPaneMixin(_MixinBase):
             result,
             destination_exists=destination_exists,
             loaded_fingerprint=loaded_fingerprint,
+            source_digest=source_digest,
         )
         snippet_index = self._stack.snippet_index
         if snippet_index is not None:
@@ -198,6 +200,7 @@ class PromptInputBarSnippetPaneMixin(_MixinBase):
         *,
         destination_exists: bool,
         loaded_fingerprint: SourceFingerprint | None,
+        source_digest: str = "",
     ) -> SnippetPaneTarget:
         target = result.target
         return SnippetPaneTarget(
@@ -214,6 +217,9 @@ class PromptInputBarSnippetPaneMixin(_MixinBase):
             loaded_fingerprint=loaded_fingerprint,
             derived_from=result.derived_from,
             save_warning=result.save_warning,
+            scope=result.scope,
+            scope_overridden=result.scope_overridden,
+            source_digest=source_digest,
         )
 
     def _item_index_for_pane_id(self, pane_id: str) -> int | None:
@@ -357,6 +363,7 @@ class PromptInputBarSnippetPaneMixin(_MixinBase):
         body: str,
         *,
         loaded_fingerprint: SourceFingerprint | None,
+        source_digest: str | None = None,
     ) -> bool:
         """Replace the snippet draft with the current disk definition."""
         if self._mode != "prompt" or not self.is_mounted:
@@ -367,15 +374,39 @@ class PromptInputBarSnippetPaneMixin(_MixinBase):
         if index is None or snippet is None or snippet.snippet_target is None:
             return False
         snippet.text = body
-        snippet.snippet_target = replace(
-            snippet.snippet_target,
-            exists=True,
-            loaded_body=body,
-            loaded_fingerprint=loaded_fingerprint,
-            derived_from=None,
-            save_warning=None,
-        )
+        updates: dict[str, Any] = {
+            "exists": True,
+            "loaded_body": body,
+            "loaded_fingerprint": loaded_fingerprint,
+            "derived_from": None,
+            "save_warning": None,
+        }
+        if source_digest is not None:
+            updates["source_digest"] = source_digest
+        snippet.snippet_target = replace(snippet.snippet_target, **updates)
         self._stack.selected_index = index
         self._clear_active_completion_state()
         self._rebuild_stack(enter_mode="insert")
+        return True
+
+    def refresh_snippet_target_disk_state(
+        self,
+        *,
+        loaded_fingerprint: SourceFingerprint | None,
+        source_digest: str,
+        exists: bool | None = None,
+    ) -> bool:
+        """Refresh digest and fingerprint while keeping the draft body."""
+        if self._mode != "prompt" or not self.is_mounted:
+            return False
+        self._sync_state_from_widgets()
+        snippet = self._stack.snippet_item
+        if snippet is None or snippet.snippet_target is None:
+            return False
+        snippet.snippet_target = replace(
+            snippet.snippet_target,
+            exists=snippet.snippet_target.exists if exists is None else exists,
+            loaded_fingerprint=loaded_fingerprint,
+            source_digest=source_digest,
+        )
         return True

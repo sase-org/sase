@@ -126,7 +126,7 @@ def _snippet_choices() -> tuple[SaveLocationChoice, ...]:
             "c",
             "Configured",
             label="Configured snippet config",
-            preview="→ /custom/snippets.yml · ace.snippets.<trigger> · 4 snippets here",
+            preview="→ /custom/snippets.yml · ⇥ <trigger> · 4 snippets here",
         ),
         _choice(
             "./sase/sase.yml",
@@ -134,7 +134,7 @@ def _snippet_choices() -> tuple[SaveLocationChoice, ...]:
             "Project · sase",
             label="Project config",
             badges=("has ⇥ todo",),
-            preview="→ ./sase/sase.yml · ace.snippets.todo · 1 snippets here",
+            preview="→ ./sase/sase.yml · ⇥ todo · 1 snippets here",
         ),
         _choice(
             "~/.config/sase/sase.yml",
@@ -142,7 +142,7 @@ def _snippet_choices() -> tuple[SaveLocationChoice, ...]:
             "Home",
             label="User config",
             badges=("★ default",),
-            preview="→ ~/.config/sase/sase.yml · ace.snippets.todo · 12 snippets here",
+            preview="→ ~/.config/sase/sase.yml · ⇥ todo · 12 snippets here",
             is_default=True,
         ),
     )

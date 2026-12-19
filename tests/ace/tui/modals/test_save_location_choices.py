@@ -373,8 +373,9 @@ def test_snippet_has_trigger_badges_and_previews(tmp_path: Path) -> None:
 
     by_label = _by_label(choices)
     assert "has ⇥ todo" in by_label["User config"].badges
-    assert "ace.snippets.todo" in by_label["User config"].preview
+    assert "⇥ todo" in by_label["User config"].preview
     assert "1 snippets here" in by_label["User config"].preview
+    assert "ace.snippets" not in by_label["User config"].preview
 
     choices, _default = snippet_location_choices(
         locations,
@@ -382,7 +383,8 @@ def test_snippet_has_trigger_badges_and_previews(tmp_path: Path) -> None:
         names_by_path={},
         project="sase",
     )
-    assert "ace.snippets.<trigger>" in _by_label(choices)["User config"].preview
+    assert "⇥ <trigger>" in _by_label(choices)["User config"].preview
+    assert "ace.snippets" not in _by_label(choices)["User config"].preview
 
 
 def test_unified_save_has_single_canonical_project_and_home_dirs(

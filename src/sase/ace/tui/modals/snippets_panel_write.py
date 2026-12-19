@@ -18,6 +18,11 @@ from sase.ace.tui.snippets_panel_catalog import (
     invalidate_snippet_project,
     load_snippet_project_snapshot,
 )
+from sase.core.snipstop_facade import (
+    retry_snipstop_chezmoi_apply,
+    snipstop_content_digest,
+)
+from sase.macro.snippet_targets import load_snippet_template
 from sase.snippet.lookup import SnippetLookupError
 from sase.snippet.models import SnippetMutationOutcome
 from sase.snippet.mutation import (
@@ -27,6 +32,7 @@ from sase.snippet.mutation import (
     SnippetValidationError,
     add_snippet,
     delete_snippet,
+    move_snippet,
     update_snippet,
 )
 from sase.macro.write_targets import (
@@ -35,6 +41,8 @@ from sase.macro.write_targets import (
     build_post_write_action_offers,
     classify_written_file,
 )
+
+from .snippet_scope_ux import SCOPE_GLOBAL, unified_snippet_diff
 
 SnippetWriteKind = Literal["add", "edit", "delete"]
 
@@ -58,6 +66,12 @@ class SnippetWritePayload:
     draft_digest: str | None = None
     draft_force: bool = False
     draft_mode: SnippetWriteKind | None = None
+    draft_scope: str = SCOPE_GLOBAL
+    original_scope: str | None = None
+    draft_caret: tuple[int, int] | None = None
+    disk_body: str | None = None
+    disk_digest: str | None = None
+    unified_diff: str = ""
 
 
 def run_snippets_panel_write(
@@ -71,6 +85,9 @@ def run_snippets_panel_write(
     force: bool = False,
     preferred_trigger: str | None = None,
     pending_saves: dict[str, str] | None = None,
+    scope: str = SCOPE_GLOBAL,
+    original_scope: str | None = None,
+    caret: tuple[int, int] | None = None,
 ) -> TrackedProcResult[SnippetWritePayload]:
     """Apply one add/edit/delete and reload that project's snapshot."""
     try:
@@ -79,15 +96,18 @@ def run_snippets_panel_write(
                 project.key,
                 trigger,
                 template,
+                scope=scope,  # type: ignore[arg-type]
                 target=target,
                 force=force,
                 expected_digest=expected_digest,
             )
         elif kind == "edit":
-            outcome = update_snippet(
-                project.key,
-                trigger,
-                template,
+            outcome = _edit_snippet(
+                project_key=project.key,
+                trigger=trigger,
+                template=template,
+                scope=scope,
+                original_scope=original_scope,
                 target=target,
                 expected_digest=expected_digest,
             )
@@ -104,6 +124,12 @@ def run_snippets_panel_write(
             payload=SnippetWritePayload(kind=kind, error="validation"),
         )
     except SnippetConflictError as exc:
+        disk_body, disk_digest, diff = _conflict_review(
+            exc,
+            trigger=trigger,
+            template=template,
+            scope=scope,
+        )
         return TrackedProcResult(
             False,
             str(exc),
@@ -116,6 +142,12 @@ def run_snippets_panel_write(
                 draft_digest=expected_digest,
                 draft_force=force,
                 draft_mode=kind,
+                draft_scope=scope,
+                original_scope=original_scope,
+                draft_caret=caret,
+                disk_body=disk_body,
+                disk_digest=disk_digest,
+                unified_diff=diff,
             ),
         )
     except SnippetReadOnlyError as exc:
@@ -175,6 +207,89 @@ def run_snippets_panel_write(
     )
 
 
+def run_snippets_panel_apply_retry(
+    apply_target: str,
+) -> TrackedProcResult[None]:
+    """Retry a targeted chezmoi apply off the event loop."""
+    try:
+        applied = retry_snipstop_chezmoi_apply(apply_target)
+    except Exception as exc:
+        return TrackedProcResult(False, str(exc))
+    if applied:
+        return TrackedProcResult(True, "chezmoi apply succeeded")
+    return TrackedProcResult(False, "chezmoi apply failed")
+
+
+def _edit_snippet(
+    *,
+    project_key: str | None,
+    trigger: str,
+    template: str,
+    scope: str,
+    original_scope: str | None,
+    target: str | None,
+    expected_digest: str | None,
+) -> SnippetMutationOutcome:
+    """Move between Scopes when needed, then update the template."""
+    writable_scope = scope if scope in {"global", "sase"} else SCOPE_GLOBAL
+    from_scope = (
+        original_scope if original_scope in {"global", "sase"} else writable_scope
+    )
+    digest = expected_digest
+    if from_scope != writable_scope:
+        moved = move_snippet(
+            project_key,
+            trigger,
+            from_scope=from_scope,  # type: ignore[arg-type]
+            to_scope=writable_scope,  # type: ignore[arg-type]
+            target=target,
+            expected_digest=digest,
+        )
+        if template == moved.template:
+            return moved
+        digest = moved.content_digest or digest
+    return update_snippet(
+        project_key,
+        trigger,
+        template,
+        scope=writable_scope,  # type: ignore[arg-type]
+        target=target,
+        expected_digest=digest,
+    )
+
+
+def _conflict_review(
+    exc: SnippetConflictError,
+    *,
+    trigger: str,
+    template: str,
+    scope: str,
+) -> tuple[str | None, str, str]:
+    """Load disk YAML facts for Reload / Review without dropping the draft."""
+    disk_body: str | None = None
+    disk_digest = exc.actual
+    try:
+        disk_body = load_snippet_template(exc.path, trigger)
+    except Exception:
+        disk_body = None
+    if not disk_digest:
+        try:
+            disk_digest = snipstop_content_digest(Path(exc.path).read_bytes())
+        except Exception:
+            disk_digest = ""
+    try:
+        diff = unified_snippet_diff(
+            trigger=trigger,
+            draft_body=template,
+            disk_body=disk_body,
+            scope=scope,
+            display_path=exc.path,
+        )
+    except Exception:
+        diff = ""
+    return disk_body, disk_digest, diff
+
+
 def _compose_pending(
     snapshot: SnippetProjectSnapshot, pending: dict[str, str]
 ) -> dict[str, str]:
@@ -218,5 +333,6 @@ def _validation_message(exc: SnippetValidationError) -> str:
 __all__ = [
     "SnippetWriteKind",
     "SnippetWritePayload",
+    "run_snippets_panel_apply_retry",
     "run_snippets_panel_write",
 ]

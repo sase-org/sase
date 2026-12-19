@@ -109,11 +109,50 @@ async def test_form_submit_returns_draft() -> None:
         form.query_one("#snippets-form-template", TextArea).text = "TODO($1)$0"
         form.action_submit()
         await wait_for(pilot, lambda: isinstance(app.result, SnippetFormDraft))
-    assert app.result == SnippetFormDraft(
-        trigger="todo",
-        template="TODO($1)$0",
-        target="/tmp/sase.yml",
-        expected_digest="abc",
-        force=False,
-        mode="add",
+    result = app.result
+    assert isinstance(result, SnippetFormDraft)
+    assert result.trigger == "todo"
+    assert result.template == "TODO($1)$0"
+    assert result.target == "/tmp/sase.yml"
+    assert result.expected_digest == "abc"
+    assert result.force is False
+    assert result.mode == "add"
+    assert result.scope == "global"
+    assert result.scope_overridden is False
+
+
+async def test_form_infers_sase_scope_until_overridden() -> None:
+    modal = SnippetFormModal(
+        destinations=(_destination(),),
+        default_destination_path="/tmp/sase.yml",
+        project_display_name="sase",
     )
+    app = _FormApp(modal)
+    async with app.run_test(size=(100, 40)) as pilot:
+        await wait_for(pilot, lambda: isinstance(app.screen, SnippetFormModal))
+        form = app.screen
+        assert isinstance(form, SnippetFormModal)
+        from sase.ace.tui.modals.snippet_scope_toggle import SnippetScopeToggle
+
+        form.query_one("#snippets-form-trigger", Input).value = "greet"
+        form.query_one("#snippets-form-template", TextArea).text = "Hello #{name}$0"
+        form._sync_smart_scope()
+        toggle = form.query_one("#snippets-form-scope", SnippetScopeToggle)
+        assert toggle.scope == "sase"
+        assert toggle.overridden is False
+        badge = form.query_one("#snippets-form-badge", Static)
+        badge_renderable = getattr(badge, "_Static__content", badge.render())
+        assert "SASE only" in getattr(badge_renderable, "plain", str(badge_renderable))
+        toggle.action_cycle_scope()
+        assert toggle.scope == "global"
+        assert toggle.overridden is True
+        form.query_one("#snippets-form-template", TextArea).text = "Hello #{name}$0\n"
+        form._sync_smart_scope()
+        assert toggle.scope == "global"
+        assert toggle.overridden is True
+        form.action_submit()
+        await wait_for(pilot, lambda: isinstance(app.result, SnippetFormDraft))
+    result = app.result
+    assert isinstance(result, SnippetFormDraft)
+    assert result.scope == "global"
+    assert result.scope_overridden is True

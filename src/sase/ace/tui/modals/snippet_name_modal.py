@@ -21,6 +21,13 @@ from sase.ace.tui.modals.snippet_name_analysis import (
     derived_from_for,
     existing_body_for,
 )
+from sase.ace.tui.modals.snippet_scope_toggle import SnippetScopeToggle
+from sase.ace.tui.modals.snippet_scope_ux import (
+    SCOPE_GLOBAL,
+    capability_badge_style,
+    infer_scope_unless_overridden,
+    preview_capability_badge,
+)
 from sase.macro.naming import validate_snippet_trigger
 from sase.macro.snippet_targets import SnippetConfigLocation, SnippetSaveTarget
 from sase.snippet.catalog import empty_snippet_catalog
@@ -37,6 +44,8 @@ class SnippetNameResult:
     existing_body: str | None
     derived_from: str | None
     save_warning: str | None = None
+    scope: str = SCOPE_GLOBAL
+    scope_overridden: bool = False
 
 
 class _SnippetNameInput(Input):
@@ -86,13 +95,14 @@ class SnippetNameModal(
 
     BINDINGS = [
         Binding("escape", "cancel", "Cancel"),
-        Binding("enter", "open", "Open", show=False),
+        Binding("enter", "open", "Open", show=False, priority=True),
         Binding("tab", "complete_match", "Complete", show=False),
         Binding("shift+tab", "change_location", "Change location", show=False),
         Binding("up", "prev_match", "Previous match", show=False),
         Binding("down", "next_match", "Next match", show=False),
         Binding("ctrl+n", "next_match", "Next match", show=False),
         Binding("ctrl+p", "prev_match", "Previous match", show=False),
+        Binding("ctrl+g", "toggle_scope", "Toggle Scope", show=False),
     ]
 
     def __init__(
@@ -137,9 +147,16 @@ class SnippetNameModal(
                         classes="snippet-name-change-hint",
                         markup=False,
                     )
+            with Horizontal(classes="snippet-name-field", id="snippet-name-scope-row"):
+                yield Label("Scope", classes="snippet-name-field-label")
+                yield SnippetScopeToggle(
+                    SCOPE_GLOBAL,
+                    id="snippet-name-scope",
+                )
+                yield Static("", id="snippet-name-badge", markup=False)
             yield Static("", id="snippet-name-verdict", markup=False)
             yield Static(
-                "tab complete · ↑↓ matches · ⇧tab location · enter open · esc cancel",
+                "tab complete · ↑↓ matches · ⇧tab location · ^g scope · enter open · esc cancel",
                 id="snippet-name-hints",
                 markup=False,
             )
@@ -194,8 +211,49 @@ class SnippetNameModal(
 
     def _refresh(self) -> None:
         self._refresh_destination()
+        self._sync_smart_scope()
         self._refresh_matches()
         self._refresh_verdict()
+
+    def action_toggle_scope(self) -> None:
+        self.query_one("#snippet-name-scope", SnippetScopeToggle).action_cycle_scope()
+
+    def on_snippet_scope_toggle_changed(
+        self, event: SnippetScopeToggle.Changed
+    ) -> None:
+        if event.control is None or event.control.id != "snippet-name-scope":
+            return
+        self._refresh_badge()
+
+    def _draft_template(self) -> str:
+        analysis = self._analysis()
+        if analysis is None:
+            return ""
+        return existing_body_for(analysis.redefinition) or ""
+
+    def _sync_smart_scope(self) -> None:
+        try:
+            toggle = self.query_one("#snippet-name-scope", SnippetScopeToggle)
+        except Exception:
+            return
+        next_scope = infer_scope_unless_overridden(
+            self._draft_template(),
+            overridden=toggle.overridden,
+            current=toggle.scope,
+        )
+        toggle.set_scope(next_scope, overridden=toggle.overridden)
+        self._refresh_badge()
+
+    def _refresh_badge(self) -> None:
+        try:
+            toggle = self.query_one("#snippet-name-scope", SnippetScopeToggle)
+            badge_widget = self.query_one("#snippet-name-badge", Static)
+        except Exception:
+            return
+        badge = preview_capability_badge(self._draft_template(), toggle.scope)
+        text = Text()
+        text.append(badge, style=capability_badge_style(badge))
+        badge_widget.update(text)
 
     def _location_label(self) -> str:
         """Return the picker label for the locked destination."""
@@ -282,6 +340,7 @@ class SnippetNameModal(
             self._refresh()
             return
         redef = analysis.redefinition
+        toggle = self.query_one("#snippet-name-scope", SnippetScopeToggle)
         self.dismiss(
             SnippetNameResult(
                 trigger=trigger,
@@ -290,6 +349,8 @@ class SnippetNameModal(
                 existing_body=existing_body_for(redef),
                 derived_from=derived_from_for(redef),
                 save_warning=analysis.save_warning,
+                scope=toggle.scope,
+                scope_overridden=toggle.overridden,
             )
         )
 

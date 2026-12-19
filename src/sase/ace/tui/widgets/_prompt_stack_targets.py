@@ -144,6 +144,9 @@ class SnippetPaneTarget:
     loaded_fingerprint: SourceFingerprint | None
     derived_from: str | None = None
     save_warning: str | None = None
+    scope: str = "global"
+    scope_overridden: bool = False
+    source_digest: str = ""
 
 
 def mini_macro_draft_hash(frontmatter: str, body: str) -> str:

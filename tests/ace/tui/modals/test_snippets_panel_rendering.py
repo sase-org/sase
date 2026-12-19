@@ -7,10 +7,12 @@ from sase.ace.tui.modals.snippets_panel_help_modal import SnippetsPanelHelpModal
 from sase.ace.tui.modals.snippets_panel_rendering import (
     _bound_composed_preview,
     _highlight_raw_template,
+    _property_grid,
     _snippet_call_diagnostics,
     build_empty_project_message,
     build_panel_footer,
     build_trail_strip,
+    build_trigger_row_text,
     trigger_rail_width,
 )
 from sase.core.snippet_catalog_facade import SnippetCall, SnippetSourceSpan
@@ -100,6 +102,52 @@ def test_trigger_rail_width_clamps_above_the_maximum() -> None:
     assert trigger_rail_width((entry,), available_width=1000) == 52
 
 
+def test_highlight_raw_template_marks_braced_placeholders() -> None:
+    template = "Hello ${1:world} and ${2}$0"
+    text = _highlight_raw_template(template, (), accent="#87D7FF")
+    assert text.plain == template
+    marked = {template[span.start : span.end] for span in text.spans}
+    assert "${1:world}" in marked
+    assert "${2}" in marked
+    assert "$0" in marked
+
+
+def test_trigger_row_and_property_grid_show_capability_badges() -> None:
+    capture = snippet_entry("demo", capture_field_count=2)
+    sase = snippet_entry("greet", scope="sase", capture_eligible=False)
+    multiline = snippet_entry(
+        "note",
+        capture_eligible=False,
+        capture_omission_reason="multiline",
+    )
+    macro = snippet_entry(
+        "helper",
+        kind="macro",
+        writable=False,
+        path="/tmp/helper.md",
+        macro_name="helper",
+    )
+    assert "Capture ✓ · 2 fields" in build_trigger_row_text(capture).plain
+    assert "SASE only" in build_trigger_row_text(sase).plain
+    assert (
+        "Global · Capture skips multiple lines"
+        in build_trigger_row_text(multiline).plain
+    )
+    assert "Macro · read only" in build_trigger_row_text(macro).plain
+
+    grid = _property_grid(sase, project_name="sase", accent="#87D7FF")
+    from rich.console import Console
+
+    console = Console(width=80, no_color=True, legacy_windows=False)
+    with console.capture() as capture_out:
+        console.print(grid)
+    text = capture_out.get()
+    assert "Destination" in text
+    assert "Scope" in text
+    assert "SASE only" in text
+    assert "Capability" in text
+
+
 def test_highlight_raw_template_marks_tabstops_and_calls() -> None:
     template = "before #[helper] $0 after"
     call_start = template.index("#[helper]")
@@ -184,3 +232,7 @@ def test_help_modal_lists_browsing_and_crud_keys() -> None:
     assert "Add Snippet" in text
     assert "Edit Snippet" in text
     assert "Delete Snippet" in text
+    assert "Toggle Scope" in text
+    assert "Reload digest" in text
+    assert "Review disk vs draft" in text
+    assert "Retry chezmoi apply" in text

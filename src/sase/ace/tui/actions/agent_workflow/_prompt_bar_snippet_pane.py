@@ -66,7 +66,7 @@ class PromptBarSnippetPaneMixin:
         replace_draft: bool = False,
     ) -> None:
         """Apply a modal result after off-thread fingerprint/existence checks."""
-        destination_exists, loaded_fingerprint = await asyncio.to_thread(
+        destination_exists, loaded_fingerprint, source_digest = await asyncio.to_thread(
             _snippet_destination_state,
             str(result.target.write_path),
             result.trigger,
@@ -79,6 +79,7 @@ class PromptBarSnippetPaneMixin:
             destination_exists=destination_exists,
             loaded_fingerprint=loaded_fingerprint,
             replace_draft=replace_draft,
+            source_digest=source_digest,
         )
         if not opened:
             self.notify(  # type: ignore[attr-defined]
@@ -108,8 +109,11 @@ class PromptBarSnippetPaneMixin:
 def _snippet_destination_state(
     write_path: str,
     trigger: str,
-) -> tuple[bool, SourceFingerprint | None]:
+) -> tuple[bool, SourceFingerprint | None, str]:
+    from pathlib import Path
+
     from sase.ace.tui.widgets.prompt_stack import SourceFingerprint
+    from sase.core.snipstop_facade import snipstop_content_digest
     from sase.macro.snippet_targets import load_snippet_template
 
     try:
@@ -123,7 +127,12 @@ def _snippet_destination_state(
         fingerprint = SourceFingerprint.from_path(write_path)
     except OSError:
         fingerprint = None
-    return destination_exists, fingerprint
+    digest = ""
+    try:
+        digest = snipstop_content_digest(Path(write_path).read_bytes())
+    except Exception:
+        digest = ""
+    return destination_exists, fingerprint, digest
 
 
 __all__ = ["PromptBarSnippetPaneMixin"]

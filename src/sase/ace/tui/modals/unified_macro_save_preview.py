@@ -16,7 +16,7 @@ from sase.macro.config_yaml import generate_macro_yaml
 from sase.macro.naming import markdown_save_plan
 from sase.macro.prompt_frontmatter import PromptFrontmatter
 from sase.macro.save import build_markdown_macro
-from sase.core.snippet_catalog_facade import render_snipstop_entry_yaml
+from sase.ace.tui.modals.snippet_scope_ux import snipstop_preview_yaml
 from sase.macro.save_index import DefinitionKind
 
 from .unified_macro_save_support import SaveMode, UnifiedSaveLocation
@@ -57,6 +57,7 @@ class UnifiedMacroSavePreviewMixin(_MixinBase):
         def _storage_name(self, row: UnifiedSaveLocation, name: str) -> str: ...
         def _target_path(self, row: UnifiedSaveLocation, name: str) -> str: ...
         def _validation_error(self) -> str | None: ...
+        def _current_scope(self) -> str: ...
 
     def action_cycle_preview(self) -> None:
         self._disarm()
@@ -146,18 +147,8 @@ class UnifiedMacroSavePreviewMixin(_MixinBase):
 
     def _draft_text(self, row: UnifiedSaveLocation, name: str) -> str:
         if self._mode == "snippet":
-            return (
-                "\n".join(
-                    [
-                        "snippets:",
-                        *render_snipstop_entry_yaml(
-                            name,
-                            self._snippet_body,
-                            entry_indent=2,
-                        ),
-                    ]
-                )
-                + "\n"
+            return snipstop_preview_yaml(
+                name, self._snippet_body, self._current_scope()
             )
         frontmatter = self._prepared_frontmatter()
         storage_name = self._storage_name(row, name)

@@ -21,12 +21,18 @@ from sase.ace.tui.modals.snippet_name_modal import (
     SnippetNameModal,
     SnippetNameResult,
 )
+from sase.ace.tui.modals.snippet_apply_retry_modal import (
+    APPLY_FAILED_LABEL,
+    SnippetApplyRetryModal,
+)
+from sase.ace.tui.modals.snippet_conflict_modal import SnippetConflictModal
 from sase.ace.tui.modals.snippet_save_confirm_modal import SnippetSaveConfirmModal
 from sase.ace.tui.widgets.prompt_input_bar import PromptInputBar
 from sase.ace.tui.widgets.prompt_stack import SourceFingerprint
 from sase.macro.snippet_targets import SnippetConfigLocation, SnippetSaveTarget
 from sase.snippet.catalog import _build_snippet_catalog
-from sase.snippet.models import SnippetCatalogContext
+from sase.snippet.models import SnippetCatalogContext, SnippetMutationOutcome
+from sase.snippet.mutation import SnippetConflictError
 
 from ._prompt_save_macro_helpers import _SaveFlowApp, _wait_save_tasks
 
@@ -433,11 +439,128 @@ async def test_snippet_pane_changed_on_disk_reload_updates_draft(
         await pilot.pause()
 
         assert bar._stack.has_snippet_pane
-        assert bar.active_text() == "disk body changed"
+        assert bar.active_text() == "draft body"
         snippet = bar._stack.snippet_item
         assert snippet is not None
         assert snippet.snippet_target is not None
-        assert snippet.snippet_target.loaded_body == "disk body changed"
+        assert snippet.snippet_target.loaded_body == "old body"
+        assert snippet.snippet_target.source_digest
+
+
+async def test_snippet_pane_conflict_retains_draft(tmp_path: Path) -> None:
+    config = tmp_path / "sase.yml"
+    _write_snippet_config(config, {})
+    app = _SaveFlowApp("agent prompt")
+
+    with patch(
+        "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets._refresh_snippet_save_warning",
+        return_value=None,
+    ):
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.pause()
+            bar = app.query_one(PromptInputBar)
+            await _open_snippet_pane(
+                pilot,
+                bar,
+                config,
+                existing_body=None,
+                body="draft body",
+            )
+            await pilot.press("enter")
+            await _wait_save_tasks(app)
+            await pilot.pause()
+            assert isinstance(app.screen, SnippetSaveConfirmModal)
+            with patch(
+                "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets.write_snippet_sync",
+                side_effect=SnippetConflictError(
+                    config, expected="abc", actual="diskdigest"
+                ),
+            ):
+                await pilot.press("enter")
+                await wait_for(
+                    pilot, lambda: isinstance(app.screen, SnippetConflictModal)
+                )
+                conflict = app.screen
+                assert isinstance(conflict, SnippetConflictModal)
+                assert "kept" in conflict._message_text().lower()
+                await pilot.press("escape")
+                await _wait_save_tasks(app)
+                await pilot.pause()
+
+            assert bar._stack.has_snippet_pane
+            assert bar.active_text() == "draft body"
+
+
+async def test_snippet_pane_apply_failed_offers_retry(tmp_path: Path) -> None:
+    config = tmp_path / "sase.yml"
+    _write_snippet_config(config, {})
+    app = _SaveFlowApp("agent prompt")
+    outcome = SnippetMutationOutcome(
+        project_name="sase",
+        trigger="todo",
+        template="draft body",
+        action="created",
+        read_path=str(config),
+        write_path=str(config),
+        apply_target="/tmp/chezmoi-target",
+        source_kind="user",
+        via_chezmoi=True,
+        restore_command="sase snippet add todo 'draft body'",
+        affected_backlinks=(),
+        revealed=None,
+        removed_paths=(),
+        dry_run=False,
+        content_digest="abc",
+        created=True,
+        source_saved=True,
+        chezmoi_applied=False,
+        apply_error="chezmoi apply exited 1",
+    )
+    retries: list[str] = []
+
+    with (
+        patch(
+            "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets._refresh_snippet_save_warning",
+            return_value=None,
+        ),
+        patch("sase.macro.save_state.save_last_used_location", return_value=True),
+        patch(
+            "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets.write_snippet_sync",
+            return_value=outcome,
+        ),
+        patch(
+            "sase.core.snipstop_facade.retry_snipstop_chezmoi_apply",
+            side_effect=lambda target: retries.append(target) or True,
+        ),
+    ):
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.pause()
+            bar = app.query_one(PromptInputBar)
+            await _open_snippet_pane(
+                pilot,
+                bar,
+                config,
+                existing_body=None,
+                body="draft body",
+            )
+            await pilot.press("enter")
+            await _wait_save_tasks(app)
+            await pilot.pause()
+            assert isinstance(app.screen, SnippetSaveConfirmModal)
+            await pilot.press("enter")
+            await wait_for(
+                pilot, lambda: isinstance(app.screen, SnippetApplyRetryModal)
+            )
+            retry_modal = app.screen
+            assert isinstance(retry_modal, SnippetApplyRetryModal)
+            title = retry_modal.query_one("#snippet-apply-retry-title", Static).render()
+            assert APPLY_FAILED_LABEL in getattr(title, "plain", str(title))
+            await pilot.press("r")
+            await _wait_save_tasks(app)
+            await pilot.pause()
+
+    assert retries == ["/tmp/chezmoi-target"]
+    assert any(msg == APPLY_FAILED_LABEL for msg, _sev in app.notifications)
 
 
 def test_refresh_snippet_save_warning_recomputes_from_catalog(

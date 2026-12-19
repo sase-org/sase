@@ -5816,6 +5816,19 @@ UnifiedMacroSaveModal .unified-save-field Input {
     width: 1fr;
 }
 
+UnifiedMacroSaveModal #unified-save-scope {
+    width: 1fr;
+    height: 3;
+    padding-top: 1;
+}
+
+UnifiedMacroSaveModal #unified-save-badge {
+    width: auto;
+    height: 3;
+    padding-top: 1;
+    margin-left: 2;
+}
+
 UnifiedMacroSaveModal #unified-save-panels {
     height: 1fr;
 }
@@ -5882,7 +5895,7 @@ SnippetNameModal {
 
 SnippetNameModal > Container {
     width: 86%;
-    height: 52%;
+    height: 62%;
     border: thick $primary;
     background: $surface;
     padding: 1 2;
@@ -5938,6 +5951,24 @@ SnippetNameModal #snippet-name-destination {
     height: auto;
     border: solid $secondary;
     padding: 1;
+}
+
+SnippetNameModal #snippet-name-scope-row {
+    height: 3;
+    margin-top: 1;
+}
+
+SnippetNameModal #snippet-name-scope {
+    width: 1fr;
+    height: 3;
+    padding-top: 1;
+}
+
+SnippetNameModal #snippet-name-badge {
+    width: auto;
+    height: 3;
+    padding-top: 1;
+    margin-left: 2;
 }
 
 SnippetNameModal .snippet-name-change-hint {
@@ -6195,6 +6226,21 @@ SnippetSaveConfirmModal #snippet-save-confirm-title {
 SnippetSaveConfirmModal #snippet-save-confirm-header {
     height: 2;
     text-style: bold;
+}
+
+SnippetSaveConfirmModal .snippet-save-confirm-label {
+    height: 1;
+    color: $text-muted;
+    margin-top: 1;
+}
+
+SnippetSaveConfirmModal #snippet-save-confirm-scope {
+    height: 1;
+}
+
+SnippetSaveConfirmModal #snippet-save-confirm-badge {
+    height: auto;
+    margin-bottom: 1;
 }
 
 SnippetSaveConfirmModal #snippet-save-confirm-warning {
@@ -8356,6 +8402,90 @@ SnippetFormModal #snippets-form-hints {
     color: $text-muted;
     height: auto;
     margin-top: 1;
+}
+
+SnippetFormModal #snippets-form-scope {
+    height: 1;
+    width: 100%;
+}
+
+SnippetFormModal #snippets-form-badge {
+    height: auto;
+    margin-top: 0;
+}
+
+SnippetScopeToggle:focus {
+    text-style: underline;
+}
+
+SnippetConflictModal {
+    align: center middle;
+}
+
+SnippetConflictModal > Container {
+    width: 86%;
+    height: auto;
+    max-height: 80%;
+    border: thick $warning;
+    background: $surface;
+    padding: 1 2;
+}
+
+SnippetConflictModal #snippet-conflict-title {
+    text-style: bold;
+    text-align: center;
+    height: auto;
+    margin-bottom: 1;
+}
+
+SnippetConflictModal #snippet-conflict-message {
+    height: auto;
+    margin-bottom: 1;
+}
+
+SnippetConflictModal #snippet-conflict-diff-scroll {
+    height: 16;
+    max-height: 20;
+    border: solid $secondary;
+    padding: 0 1;
+}
+
+SnippetConflictModal #snippet-conflict-hints {
+    text-align: center;
+    color: $text-muted;
+    height: auto;
+    margin-top: 1;
+}
+
+SnippetApplyRetryModal {
+    align: center middle;
+}
+
+SnippetApplyRetryModal > Container {
+    width: 72;
+    max-width: 90%;
+    height: auto;
+    border: thick $warning;
+    background: $surface;
+    padding: 1 2;
+}
+
+SnippetApplyRetryModal #snippet-apply-retry-title {
+    text-style: bold;
+    text-align: center;
+    height: auto;
+    margin-bottom: 1;
+}
+
+SnippetApplyRetryModal #snippet-apply-retry-message {
+    height: auto;
+    margin-bottom: 1;
+}
+
+SnippetApplyRetryModal #snippet-apply-retry-hints {
+    text-align: center;
+    color: $text-muted;
+    height: auto;
 }
 
 /* ===== Notification Report Modal Styling ===== */

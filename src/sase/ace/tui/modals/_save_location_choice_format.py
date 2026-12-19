@@ -22,6 +22,7 @@ from sase.macro.snippet_targets import (
     SNIPPET_USER_OVERLAY_LABEL_PREFIX,
 )
 from sase.macro.write_targets import resolve_macro_write_target
+from sase.ace.tui.modals.snippet_scope_ux import snippet_destination_preview
 
 __all__ = [
     "badges",
@@ -131,10 +132,7 @@ def macro_preview(
 
 def snippet_preview(display_path: str, *, trigger: str, count: int) -> str:
     """Return the footer preview for one snippet destination row."""
-    return (
-        f"→ {display_path} · ace.snippets.{trigger or '<trigger>'} "
-        f"· {count} snippets here"
-    )
+    return snippet_destination_preview(display_path, trigger=trigger, count=count)
 
 
 def badges(

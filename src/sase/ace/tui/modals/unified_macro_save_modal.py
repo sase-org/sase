@@ -7,6 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 import time
 
+from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Container, Horizontal, Vertical, VerticalScroll
@@ -36,6 +37,13 @@ from .unified_macro_save_destinations import (
 from .unified_macro_save_preview import (
     PreviewTab,
     UnifiedMacroSavePreviewMixin,
+)
+from .snippet_scope_toggle import SnippetScopeToggle
+from .snippet_scope_ux import (
+    SCOPE_GLOBAL,
+    capability_badge_style,
+    infer_default_snippet_scope,
+    preview_capability_badge,
 )
 from .unified_macro_save_support import (
     SaveMode,
@@ -76,7 +84,8 @@ class UnifiedMacroSaveModal(
         Binding("ctrl+o", "cycle_preview", "Cycle preview", show=False),
         Binding("ctrl+d", "scroll_preview_down", "Scroll down", show=False),
         Binding("ctrl+u", "scroll_preview_up", "Scroll up", show=False),
-        Binding("enter", "save", "Save", show=False),
+        Binding("enter", "save", "Save", show=False, priority=True),
+        Binding("ctrl+g", "toggle_scope", "Toggle Scope", show=False),
     ]
 
     def __init__(
@@ -118,6 +127,8 @@ class UnifiedMacroSaveModal(
         self._preview_debouncer: DetailPanelDebouncer | None = None
         self._preview_tasks: set[asyncio.Task[None]] = set()
         self._existing_cache: dict[tuple[SaveMode, str, str], str] = {}
+        self._scope_overridden = False
+        self._initial_snippet_scope = infer_default_snippet_scope(self._snippet_body)
 
     @property
     def _locations(self) -> list[UnifiedSaveLocation]:
@@ -142,6 +153,13 @@ class UnifiedMacroSaveModal(
                     placeholder="Optional metadata",
                     id="unified-save-description",
                 )
+            with Horizontal(classes="unified-save-field", id="unified-save-scope-row"):
+                yield Label("Scope", classes="unified-save-field-label")
+                yield SnippetScopeToggle(
+                    self._initial_snippet_scope,
+                    id="unified-save-scope",
+                )
+                yield Static("", id="unified-save-badge", markup=False)
             with Horizontal(id="unified-save-panels"):
                 with Vertical(id="unified-save-locations-panel"):
                     yield Static("Destination", classes="unified-save-panel-title")
@@ -151,11 +169,7 @@ class UnifiedMacroSaveModal(
                     with VerticalScroll(id="unified-save-preview-scroll"):
                         yield Static("", id="unified-save-preview", markup=False)
             yield Static("", id="unified-save-verdict", markup=False)
-            yield Static(
-                "↑↓ destination · tab next field · ^o preview · ^x snippet · ^d/^u scroll · esc cancel",
-                id="unified-save-hints",
-                markup=False,
-            )
+            yield Static(self._hints_text(), id="unified-save-hints", markup=False)
 
     def on_mount(self) -> None:
         self._preview_debouncer = DetailPanelDebouncer(self.app)
@@ -198,6 +212,41 @@ class UnifiedMacroSaveModal(
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         self.action_save()
 
+    def action_toggle_scope(self) -> None:
+        if self._mode != "snippet":
+            return
+        self.query_one("#unified-save-scope", SnippetScopeToggle).action_cycle_scope()
+
+    def on_snippet_scope_toggle_changed(
+        self, event: SnippetScopeToggle.Changed
+    ) -> None:
+        if event.control is None or event.control.id != "unified-save-scope":
+            return
+        self._scope_overridden = event.overridden
+        self._refresh_scope_badge()
+        self._refresh_preview()
+
+    def _current_scope(self) -> str:
+        if self._mode != "snippet":
+            return SCOPE_GLOBAL
+        try:
+            return self.query_one("#unified-save-scope", SnippetScopeToggle).scope
+        except Exception:
+            return self._initial_snippet_scope
+
+    def _refresh_scope_badge(self) -> None:
+        try:
+            badge_widget = self.query_one("#unified-save-badge", Static)
+        except Exception:
+            return
+        if self._mode != "snippet":
+            badge_widget.update("")
+            return
+        badge = preview_capability_badge(self._snippet_body, self._current_scope())
+        text = Text()
+        text.append(badge, style=capability_badge_style(badge))
+        badge_widget.update(text)
+
     def action_toggle_mode(self) -> None:
         name = self.query_one("#unified-save-name", UnifiedSaveInput)
         self._mode_names[self._mode] = name.value
@@ -219,6 +268,16 @@ class UnifiedMacroSaveModal(
         self.query_one("#unified-save-description-row", Horizontal).display = (
             self._mode == "macro"
         )
+        self.query_one("#unified-save-scope-row", Horizontal).display = (
+            self._mode == "snippet"
+        )
+        self.query_one("#unified-save-badge", Static).display = self._mode == "snippet"
+        if self._mode == "snippet" and not self._scope_overridden:
+            self.query_one("#unified-save-scope", SnippetScopeToggle).set_scope(
+                infer_default_snippet_scope(self._snippet_body)
+            )
+        self._refresh_scope_badge()
+        self._refresh_hints()
         self._update_title()
         preferred = self._default_location_path()
         self._rebuild_options(preferred)
@@ -237,6 +296,23 @@ class UnifiedMacroSaveModal(
                 f"frontmatter {marker}"
             )
         self.query_one("#unified-save-title", Label).update(title)
+
+    def _hints_text(self) -> str:
+        if self._mode == "snippet":
+            return (
+                "↑↓ destination · tab next field · ^o preview · ^x snippet · "
+                "^g scope · ^d/^u scroll · esc cancel"
+            )
+        return (
+            "↑↓ destination · tab next field · ^o preview · ^x snippet · "
+            "^d/^u scroll · esc cancel"
+        )
+
+    def _refresh_hints(self) -> None:
+        try:
+            self.query_one("#unified-save-hints", Static).update(self._hints_text())
+        except Exception:
+            return
 
     def _current_name(self) -> str:
         return self.query_one("#unified-save-name", UnifiedSaveInput).value.strip()
@@ -423,6 +499,7 @@ class UnifiedMacroSaveModal(
                 display_path=self._short_path(path),
                 exists=collision,
                 frontmatter=frontmatter,
+                scope=self._current_scope(),
             )
         )
 

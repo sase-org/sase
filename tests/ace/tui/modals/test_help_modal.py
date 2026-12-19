@@ -65,13 +65,17 @@ def test_help_modal_refresh_for_tab_rebuilds_sections() -> None:
     assert "gm / Ctrl+G m" in combined
     assert "Snippets Panel" in combined
     assert "gT / Ctrl+G T" in combined
+    assert "Toggle Scope" in combined
+    assert "Reload digest, keep draft" in combined
+    assert "Review disk vs draft" in combined
+    assert "Retry chezmoi apply" in combined
     # Loose balance guard: a better split point would move the right column's
     # first section and re-baseline the help keymap PNG goldens, so tolerate the
     # small drift that new right-column rows (e.g. General) add over time.
     # Hiding the Agent and beta Files sections trims the left column.
     # The Prompt Inputs Apply and g< fill rows each add one line of prompt help, and
     # so do the menu replace and add keys.
-    assert abs(len(left.splitlines()) - len(right.splitlines())) <= 70
+    assert abs(len(left.splitlines()) - len(right.splitlines())) <= 80
 
     modal.refresh_for_tab("agents", active_query=None)
 

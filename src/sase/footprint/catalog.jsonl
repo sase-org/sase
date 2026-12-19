@@ -1,4 +1,4 @@
-{"count": 3810, "rev": "4dee2cf1ac21", "schema": "sase.footprint.catalog/1"}
+{"count": 3812, "rev": "5f44c8b99ea2", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -3762,6 +3762,8 @@
 {"area": "modals", "id": "view:modal.saved_agent_group_revival", "kind": "modal", "label": "Saved agent group revival dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/saved_agent_group_revival_modal.py:SavedAgentGroupRevivalModal"}
 {"area": "modals", "id": "view:modal.saved_query_picker", "kind": "modal", "label": "Saved query picker dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/saved_query_picker.py:SavedQueryPickerModal"}
 {"area": "modals", "id": "view:modal.selector_builder", "kind": "modal", "label": "Selector builder dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/models_panel_selector_builder.py:SelectorBuilderModal"}
+{"area": "modals", "id": "view:modal.snippet_apply_retry", "kind": "modal", "label": "Snippet apply retry dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/snippet_apply_retry_modal.py:SnippetApplyRetryModal"}
+{"area": "modals", "id": "view:modal.snippet_conflict", "kind": "modal", "label": "Snippet conflict dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/snippet_conflict_modal.py:SnippetConflictModal"}
 {"area": "modals", "id": "view:modal.snippet_form", "kind": "modal", "label": "Snippet form dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/snippets_panel_add.py:SnippetFormModal"}
 {"area": "modals", "id": "view:modal.snippet_name", "kind": "modal", "label": "Snippet name dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/snippet_name_modal.py:SnippetNameModal"}
 {"area": "modals", "id": "view:modal.snippet_save_confirm", "kind": "modal", "label": "Snippet save confirm dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/snippet_save_confirm_modal.py:SnippetSaveConfirmModal"}

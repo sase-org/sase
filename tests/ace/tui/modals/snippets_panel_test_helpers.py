@@ -105,6 +105,10 @@ def snippet_entry(
     calls: tuple[SnippetCall, ...] = (),
     macro_name: str | None = None,
     contributions: tuple[SnippetSourceContribution, ...] | None = None,
+    scope: str = "global",
+    capture_eligible: bool = True,
+    capture_field_count: int = 0,
+    capture_omission_reason: str | None = None,
 ) -> SnippetEntry:
     template = raw if raw is not None else f"{trigger}$0"
     origin = SnippetSourceContribution(
@@ -115,6 +119,7 @@ def snippet_entry(
         display_path=path,
         writable=writable,
         macro_name=macro_name,
+        scope=scope,
     )
     return SnippetEntry(
         trigger=trigger,
@@ -125,6 +130,10 @@ def snippet_entry(
         contributions=contributions or (origin,),
         relations=SnippetRelations(outbound=outbound, inbound=inbound, calls=calls),
         diagnostics=(),
+        scope=scope,
+        capture_eligible=capture_eligible,
+        capture_field_count=capture_field_count,
+        capture_omission_reason=capture_omission_reason,
     )
 
 

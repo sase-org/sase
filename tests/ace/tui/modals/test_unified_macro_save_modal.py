@@ -7,6 +7,9 @@ from pathlib import Path
 from textual.app import App, ComposeResult
 from textual.widgets import Input, Label, OptionList, Static
 
+from textual.containers import Horizontal
+
+from sase.ace.tui.modals.snippet_scope_toggle import SnippetScopeToggle
 from sase.ace.tui.modals.unified_macro_save_modal import (
     UnifiedSaveLocation,
     UnifiedMacroSaveModal,
@@ -192,6 +195,7 @@ async def test_ctrl_x_toggles_in_screen_snippet_mode(tmp_path: Path) -> None:
     assert result.mode == "snippet"
     assert result.name == "review"
     assert result.path == str(config)
+    assert result.scope == "global"
 
 
 async def test_preferred_snippet_path_wins_over_other_selectable_locations(
@@ -538,3 +542,96 @@ async def test_no_writable_locations_state(tmp_path: Path) -> None:
             "No writable destinations"
             in modal.query_one("#unified-save-verdict", Static).render().plain
         )
+
+
+async def test_macro_mode_hides_scope_and_keeps_description(tmp_path: Path) -> None:
+    directory = tmp_path / "macros"
+    directory.mkdir()
+    app = _ModalApp()
+    async with app.run_test(size=(110, 40)) as pilot:
+        app.push_screen(
+            UnifiedMacroSaveModal(
+                [_row(directory)],
+                snippet_locations=[_row(tmp_path / "sase.yml", location_type="config")],
+                initial_name="review",
+                body="review this",
+                snippet_body="Hello #{name}$0",
+            )
+        )
+        await pilot.pause()
+        modal = app.screen
+        assert isinstance(modal, UnifiedMacroSaveModal)
+        assert modal.query_one("#unified-save-scope-row", Horizontal).display is False
+        assert (
+            modal.query_one("#unified-save-description-row", Horizontal).display is True
+        )
+        assert modal.query_one("#unified-save-badge", Static).display is False
+
+
+async def test_snippet_mode_scope_infers_until_overridden(tmp_path: Path) -> None:
+    directory = tmp_path / "macros"
+    directory.mkdir()
+    config = tmp_path / "sase.yml"
+    config.write_text("snippets: {}\n", encoding="utf-8")
+    results: list[UnifiedMacroSaveResult | None] = []
+    app = _ModalApp()
+    async with app.run_test(size=(110, 40)) as pilot:
+        app.push_screen(
+            UnifiedMacroSaveModal(
+                [_row(directory)],
+                snippet_locations=[_row(config, location_type="config")],
+                body="review this",
+                snippet_body="Hello #{name}$0",
+            ),
+            results.append,
+        )
+        await pilot.pause()
+        modal = app.screen
+        assert isinstance(modal, UnifiedMacroSaveModal)
+        await pilot.press("ctrl+x")
+        await pilot.pause()
+        assert modal.query_one("#unified-save-scope-row", Horizontal).display is True
+        assert (
+            modal.query_one("#unified-save-description-row", Horizontal).display
+            is False
+        )
+        toggle = modal.query_one("#unified-save-scope", SnippetScopeToggle)
+        assert toggle.scope == "sase"
+        assert toggle.overridden is False
+        toggle.action_cycle_scope()
+        assert toggle.scope == "global"
+        assert toggle.overridden is True
+        await pilot.press("g", "r", "e", "e", "t", "enter")
+        await pilot.pause()
+
+    result = results[0]
+    assert result is not None
+    assert result.mode == "snippet"
+    assert result.name == "greet"
+    assert result.scope == "global"
+
+
+async def test_snippet_mode_saves_inferred_sase_scope(tmp_path: Path) -> None:
+    directory = tmp_path / "macros"
+    directory.mkdir()
+    config = tmp_path / "sase.yml"
+    config.write_text("snippets: {}\n", encoding="utf-8")
+    results: list[UnifiedMacroSaveResult | None] = []
+    app = _ModalApp()
+    async with app.run_test(size=(110, 40)) as pilot:
+        app.push_screen(
+            UnifiedMacroSaveModal(
+                [_row(directory)],
+                snippet_locations=[_row(config, location_type="config")],
+                snippet_body="Hello #{name}$0",
+            ),
+            results.append,
+        )
+        await pilot.pause()
+        await pilot.press("ctrl+x", "g", "r", "e", "e", "t", "enter")
+        await pilot.pause()
+
+    result = results[0]
+    assert result is not None
+    assert result.mode == "snippet"
+    assert result.scope == "sase"

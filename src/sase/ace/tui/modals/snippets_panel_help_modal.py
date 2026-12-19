@@ -60,9 +60,15 @@ class SnippetsPanelHelpModal(ModalScreen[None]):
 
     def _content(self) -> RenderableType:
         text = Text()
-        for index, (key, description) in enumerate(
-            snippet_help_bindings(self._keymaps)
-        ):
+        extra = (
+            ("space / ← →", "Toggle Scope on the add/edit form"),
+            ("ctrl+g", "Toggle Scope on the add/edit form"),
+            ("r", "Reload digest on conflict; keep draft"),
+            ("d", "Review disk vs draft on conflict"),
+            ("r", "Retry chezmoi apply after source save"),
+        )
+        rows = [*snippet_help_bindings(self._keymaps), *extra]
+        for index, (key, description) in enumerate(rows):
             if index:
                 text.append("\n")
             text.append(f" {key} ", style=f"bold reverse {_ACCENT}")
