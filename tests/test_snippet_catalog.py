@@ -308,3 +308,40 @@ def test_no_parent_overlay_or_invalid_spelling_in_editor(
     }
     assert catalog.project_overlay_path is None
     assert load_snippet_catalog(launch_workspace=tmp_path).entry_for("todo") is not None
+
+
+def test_compose_hybrid_catalog_preserves_unguarded_variable() -> None:
+    from sase.core._snippet_wire_common import SnippetDiagnostic
+    from sase.core.snipstop_facade import SnipstopCatalogResult, SnipstopSettings
+    from sase.snippet.catalog import _compose_hybrid_catalog
+
+    snipstop = SnipstopCatalogResult(
+        schema_version=1,
+        config_path="snippets.yml",
+        config_exists=True,
+        project_overlay_path=None,
+        revision_digest="r",
+        config_digest="c",
+        project_overlay_digest=None,
+        settings=SnipstopSettings(
+            capitalize_aliases=True, chezmoi=False, capture_tab_mode="tab"
+        ),
+        entries=(),
+        composed_templates={},
+        alias_provenance={},
+        diagnostics=(
+            SnippetDiagnostic(code="unguarded_variable", message="m", trigger="t"),
+            SnippetDiagnostic(code="scope_violation", message="m", trigger="t"),
+            SnippetDiagnostic(code="missing_target", message="m", trigger="t"),
+        ),
+    )
+    hybrid = _compose_hybrid_catalog(
+        explicit={},
+        by_trigger={},
+        snipstop=snipstop,
+        snipstop_by_trigger={},
+    )
+    assert [d.code for d in hybrid.diagnostics] == [
+        "unguarded_variable",
+        "scope_violation",
+    ]

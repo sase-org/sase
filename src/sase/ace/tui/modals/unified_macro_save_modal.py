@@ -500,6 +500,7 @@ class UnifiedMacroSaveModal(
                 exists=collision,
                 frontmatter=frontmatter,
                 scope=self._current_scope(),
+                source_digest=row.source_digest if self._mode == "snippet" else "",
             )
         )
 

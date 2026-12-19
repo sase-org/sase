@@ -451,12 +451,14 @@ def _compose_hybrid_catalog(
         diagnostics.append(diag)
 
     # The compatibility composer accepts only a template map. Keep the
-    # scope checks and alias policy from the full Snipstop catalog.
+    # scope checks, unguarded-variable notes, and alias policy from the
+    # full Snipstop catalog.
     if snipstop is not None:
         diagnostics.extend(
             diag
             for diag in snipstop.diagnostics
-            if diag.code == "scope_violation" and diag not in diagnostics
+            if diag.code in ("scope_violation", "unguarded_variable")
+            and diag not in diagnostics
         )
     for trigger, mode in mode_by_trigger.items():
         triggers[trigger] = validate_snippet_trigger_for_mode(trigger, mode)

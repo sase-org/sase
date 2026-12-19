@@ -623,3 +623,48 @@ async def test_name_modal_infers_sase_scope_until_overridden(tmp_path: Path) -> 
     assert result.scope == "global"
     assert result.scope_overridden is True
     assert result.exists is True
+
+
+async def test_name_modal_preserves_existing_sase_scope(tmp_path: Path) -> None:
+    config = tmp_path / "sase.yml"
+    _write_snippets(config, {})
+    results: list[SnippetNameResult | None] = []
+    app = _ModalApp()
+    catalog = _catalog_for(
+        config,
+        {},
+        extra=[
+            SnippetSourceContribution(
+                trigger="greet",
+                template="hello",
+                kind="user",  # type: ignore[arg-type]
+                path=str(config),
+                display_path=str(config),
+                writable=True,
+                layer="user",
+                scope="sase",
+            )
+        ],
+    )
+
+    async with app.run_test(size=(100, 32)) as pilot:
+        app.push_screen(
+            SnippetNameModal(
+                _target(config),
+                [_location(config)],
+                catalog=catalog,
+                initial_trigger="greet",
+            ),
+            results.append,
+        )
+        modal = await _wait_for_modal(pilot, app)
+        toggle = modal.query_one("#snippet-name-scope", SnippetScopeToggle)
+        await wait_for(pilot, lambda: toggle.scope == "sase")
+        assert toggle.overridden is False
+        await pilot.press("enter")
+        await wait_for(pilot, lambda: bool(results))
+
+    result = results[0]
+    assert result is not None
+    assert result.scope == "sase"
+    assert result.scope_overridden is False

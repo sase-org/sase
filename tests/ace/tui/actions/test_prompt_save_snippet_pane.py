@@ -622,3 +622,66 @@ def test_refresh_snippet_save_warning_recomputes_from_catalog(
     assert warning is not None
     assert "will override it" in warning
     assert "stale warning" not in warning
+
+
+async def test_snippet_pane_conflict_reload_refreshes_digest_then_saves(
+    tmp_path: Path,
+) -> None:
+    """Reload in the conflict modal refreshes the pane digest so the next save lands."""
+    from sase.core.snipstop_facade import snipstop_content_digest
+
+    config = tmp_path / "sase.yml"
+    _write_snippet_config(config, {"todo": "original body"})
+    app = _SaveFlowApp("agent prompt")
+
+    with patch(
+        "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets._refresh_snippet_save_warning",
+        return_value=None,
+    ):
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.pause()
+            bar = app.query_one(PromptInputBar)
+            await _open_snippet_pane(
+                pilot,
+                bar,
+                config,
+                existing_body="original body",
+                body="draft body",
+            )
+            _write_snippet_config(config, {"todo": "disk edit one"})
+            await pilot.press("enter")
+            await _wait_save_tasks(app)
+            await pilot.pause()
+            assert isinstance(app.screen, SnippetSaveConfirmModal)
+
+            # A second concurrent edit lands while the confirm modal is open,
+            # so confirming the save raises a digest conflict.
+            _write_snippet_config(config, {"todo": "disk edit two"})
+            await pilot.press("enter")
+            await wait_for(pilot, lambda: isinstance(app.screen, SnippetConflictModal))
+
+            before = bar._stack.snippet_item.snippet_target.source_digest
+            await pilot.press("r")
+            await _wait_save_tasks(app)
+            await pilot.pause()
+
+            snippet = bar._stack.snippet_item
+            assert snippet is not None
+            assert snippet.snippet_target is not None
+            assert bar.active_text() == "draft body"
+            refreshed = snippet.snippet_target.source_digest
+            assert refreshed
+            assert refreshed != before
+            assert refreshed == snipstop_content_digest(config.read_bytes())
+
+            # The refreshed digest lets the next save succeed without conflict.
+            await pilot.press("enter")
+            await _wait_save_tasks(app)
+            await pilot.pause()
+            assert isinstance(app.screen, SnippetSaveConfirmModal)
+            await pilot.press("enter")
+            await _wait_save_tasks(app)
+            await pilot.pause()
+
+    payload = yaml.safe_load(config.read_text(encoding="utf-8"))
+    assert payload["snippets"] == {"todo": "draft body"}

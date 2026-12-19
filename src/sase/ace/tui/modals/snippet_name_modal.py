@@ -24,6 +24,7 @@ from sase.ace.tui.modals.snippet_name_analysis import (
 from sase.ace.tui.modals.snippet_scope_toggle import SnippetScopeToggle
 from sase.ace.tui.modals.snippet_scope_ux import (
     SCOPE_GLOBAL,
+    SCOPE_SASE,
     capability_badge_style,
     infer_scope_unless_overridden,
     preview_capability_badge,
@@ -241,6 +242,10 @@ class SnippetNameModal(
             overridden=toggle.overridden,
             current=toggle.scope,
         )
+        if not toggle.overridden and next_scope == SCOPE_GLOBAL:
+            entry = self._catalog.entry_for(self._current_trigger())
+            if entry is not None and entry.scope == SCOPE_SASE:
+                next_scope = SCOPE_SASE
         toggle.set_scope(next_scope, overridden=toggle.overridden)
         self._refresh_badge()
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,10 +10,12 @@ from unittest.mock import patch
 
 import yaml  # type: ignore[import-untyped]
 
+from sase.ace.testing import wait_for
 from sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_targets import (
     write_binding_sync,
 )
 from sase.ace.tui.modals import UnifiedMacroSaveResult
+from sase.ace.tui.modals.snippet_conflict_modal import SnippetConflictModal
 from sase.ace.tui.widgets.prompt_stack import MacroBinding as MacroBinding
 from sase.ace.tui.widgets.prompt_text_area import PromptTextArea
 from sase.macro.prompt_frontmatter import PromptFrontmatter
@@ -271,3 +274,51 @@ async def test_save_snippet_uses_resolved_chezmoi_target_for_post_write(
     assert target.read_path == home_target
     assert target.apply_target == home_target
     assert target.via_chezmoi is True
+
+
+async def test_gx_stale_digest_conflict_keeps_draft_and_scope(
+    tmp_path: Path,
+) -> None:
+    """A concurrent disk edit behind a gX save surfaces a conflict, not a silent write."""
+    from sase.core.snipstop_facade import snipstop_content_digest
+
+    config = tmp_path / "sase.yml"
+    config.write_text(
+        yaml.safe_dump({"snippets": {"todo": "original body"}}), encoding="utf-8"
+    )
+    indexed_digest = snipstop_content_digest(config.read_bytes())
+    # A concurrent edit lands after gX indexed its digest.
+    config.write_text(
+        yaml.safe_dump({"snippets": {"todo": "concurrent edit"}}), encoding="utf-8"
+    )
+    app = _SaveFlowApp("agent prompt")
+    target = UnifiedMacroSaveResult(
+        mode="snippet",
+        name="todo",
+        path=str(config),
+        location_path=str(config),
+        target_format=None,
+        entry_name="todo",
+        display_path=str(config),
+        exists=True,
+        frontmatter=PromptFrontmatter(),
+        scope="sase",
+        source_digest=indexed_digest,
+    )
+
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        task = asyncio.ensure_future(app._write_snippet_target(target, "gx draft"))
+        await wait_for(pilot, lambda: isinstance(app.screen, SnippetConflictModal))
+        modal = app.screen
+        assert isinstance(modal, SnippetConflictModal)
+        assert modal._state.trigger == "todo"
+        assert modal._state.draft_body == "gx draft"
+        assert modal._state.draft_scope == "sase"
+        assert modal._state.disk_body == "concurrent edit"
+        await pilot.press("escape")
+        await task
+        await pilot.pause()
+
+    payload = yaml.safe_load(config.read_text(encoding="utf-8"))
+    assert payload["snippets"] == {"todo": "concurrent edit"}

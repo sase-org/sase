@@ -292,17 +292,22 @@ Two navigation axes stay synchronized:
 clears the trail and the filter and restores that project's last-selected trigger for
 the life of the panel.
 
-`a` opens a trigger/template form with live trigger and link diagnostics, destination
-cycling (`Ctrl+N` / `Ctrl+P`), a composed preview, and explicit collision wording
-(replace vs shadow). `e` preloads an authored config template and its source
+`a` opens a trigger/template form with live trigger and link diagnostics, braced
+`${1:default}` placeholders, a focusable Scope toggle (`SASE only` vs shared-with-Capture
+`Global`), plain-word capability badges, destination cycling (`Ctrl+N` / `Ctrl+P`), a
+composed preview, and explicit collision wording (replace vs shadow). Typing an existing
+`scopes.sase` trigger keeps `SASE only` as the default Scope unless explicitly
+overridden. `e` preloads an authored config template and its source
 fingerprint; on a macro entry it opens the real source. `d` confirms a delete naming
 backlinks, the exact file being changed, and any lower-priority definition that will
 become effective. Writes use the same engine as `sase snippet add` / `delete`, run as
 tracked procs with one exclusive scope per project and destination, refresh the panel,
 publish the change to every mounted prompt immediately (including removing a pending
 session overlay on delete), and offer the usual commit/push and scoped chezmoi-apply
-follow-ups. A stale-write conflict keeps the draft and offers reload. A failed write
-leaves the panel open and unchanged.
+follow-ups. A stale-write conflict keeps the draft (with its body and scope) and offers
+stale-digest Reload (`r`, which refreshes the digest so the next save lands) or Review
+diff (`d`). A source-saved chezmoi-apply failure opens a one-key (`r`) retry reading
+"Source saved · apply failed". A failed write leaves the panel open and unchanged.
 
 A project with no snippets shows a centered empty state. A project whose catalog failed
 to load shows the diagnostics. `?` opens a panel-scoped help overlay. `y` copies the raw

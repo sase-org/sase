@@ -61,6 +61,13 @@ class UnifiedSaveLocation:
     :attr:`skill_project` carries that namespace instead.
     """
     skill_project: str | None = None
+    source_digest: str = ""
+    """SHA-256 of the destination file when the row was indexed.
+
+    Snippet rows populate this off-thread so the ``gX`` save path can pass it
+    as ``expected_digest`` and surface a conflict modal instead of silently
+    overwriting a concurrent disk edit. Macro rows leave it empty.
+    """
 
     @property
     def is_selectable(self) -> bool:
@@ -81,6 +88,7 @@ class UnifiedMacroSaveResult:
     exists: bool
     frontmatter: PromptFrontmatter
     scope: str = "global"
+    source_digest: str = ""
 
 
 def load_unified_save_locations(
@@ -171,6 +179,16 @@ def _skill_save_location(
     )
 
 
+def _snippet_config_source_digest(path: str) -> str:
+    """Return the SHA-256 of one snippet config file, or ``""`` when unreadable."""
+    try:
+        from sase.core.snipstop_facade import snipstop_content_digest
+
+        return snipstop_content_digest(Path(path).read_bytes())
+    except Exception:
+        return ""
+
+
 def load_unified_snippet_locations(
     project: str | None,
 ) -> list[UnifiedSaveLocation]:
@@ -186,6 +204,7 @@ def load_unified_snippet_locations(
                 disabled_reason=location.disabled_reason,
                 will_create=not Path(location.path).exists(),
                 precedence=ordinal,
+                source_digest=_snippet_config_source_digest(location.path),
             )
         )
     return rows
@@ -213,6 +232,7 @@ def ensure_unified_snippet_target_location(
         disabled_reason=None,
         will_create=not Path(path).exists(),
         precedence=-1,
+        source_digest=_snippet_config_source_digest(path),
     )
     return [configured, *rows]
 

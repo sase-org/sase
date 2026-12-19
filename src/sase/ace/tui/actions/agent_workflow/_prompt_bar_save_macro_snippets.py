@@ -12,6 +12,8 @@ from ._prompt_bar_save_macro_git import PromptBarSaveMacroGitMixin
 from ._prompt_bar_save_macro_procs import PromptBarSaveMacroTaskMixin
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from sase.ace.tui.modals.unified_macro_save_modal import (
         UnifiedMacroSaveResult,
     )
@@ -212,6 +214,15 @@ class PromptBarSaveSnippetMixin(
         scope: str,
         expected_digest: str | None,
     ) -> None:
+        def _on_digest_refreshed(
+            loaded_fingerprint: SourceFingerprint | None,
+            source_digest: str,
+        ) -> None:
+            snapshot.bar.refresh_snippet_target_disk_state(
+                loaded_fingerprint=loaded_fingerprint,
+                source_digest=source_digest,
+            )
+
         success = await self.save_snippet(
             write_path=snapshot.target.write_path,
             read_path=snapshot.target.read_path,
@@ -224,6 +235,7 @@ class PromptBarSaveSnippetMixin(
             via_chezmoi=snapshot.target.via_chezmoi,
             scope=scope,
             expected_digest=expected_digest,
+            on_digest_refreshed=_on_digest_refreshed,
         )
         if success and self._snippet_pane_snapshot_current(snapshot):
             snapshot.bar.close_snippet_target("saved")
@@ -242,6 +254,7 @@ class PromptBarSaveSnippetMixin(
             body=body,
             exists=target.exists,
             scope=target.scope,
+            expected_digest=target.source_digest or None,
         )
 
     async def save_snippet(
@@ -258,6 +271,8 @@ class PromptBarSaveSnippetMixin(
         via_chezmoi: bool = False,
         scope: str = "global",
         expected_digest: str | None = None,
+        on_digest_refreshed: Callable[[SourceFingerprint | None, str], None]
+        | None = None,
     ) -> bool:
         """Write one snippet, publish it live, and offer post-write actions."""
         from sase.macro.save_state import save_last_used_location
@@ -285,6 +300,7 @@ class PromptBarSaveSnippetMixin(
                 apply_target=apply_target,
                 via_chezmoi=via_chezmoi,
                 scope=scope,
+                on_digest_refreshed=on_digest_refreshed,
             )
             return recovered
         except Exception as exc:
@@ -413,6 +429,8 @@ class PromptBarSaveSnippetMixin(
         apply_target: str | None,
         via_chezmoi: bool,
         scope: str,
+        on_digest_refreshed: Callable[[SourceFingerprint | None, str], None]
+        | None = None,
     ) -> bool:
         from sase.ace.tui.modals.snippet_conflict_modal import (
             SnippetConflictModal,
@@ -478,6 +496,17 @@ class PromptBarSaveSnippetMixin(
                 expected_digest=disk_digest,
             )
         if choice == "reload":
+            refreshed_fingerprint = None
+            try:
+                from sase.ace.tui.widgets.prompt_stack import SourceFingerprint
+
+                refreshed_fingerprint = await asyncio.to_thread(
+                    SourceFingerprint.from_path, exc.path
+                )
+            except OSError:
+                refreshed_fingerprint = None
+            if on_digest_refreshed is not None:
+                on_digest_refreshed(refreshed_fingerprint, disk_digest)
             self.notify(  # type: ignore[attr-defined]
                 f"Kept draft for '{trigger}' · digest refreshed",
             )
