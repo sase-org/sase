@@ -53,7 +53,10 @@ def build_begin_request(
         ),
         "bead": (
             (
-                os.environ.get("SASE_BEAD_ID") or os.environ.get("SASE_BEAD") or ""
+                os.environ.get("SASE_BEAD_ID")
+                or os.environ.get("SASE_BEAD")
+                or _resolved_assigned_bead_id()
+                or ""
             ).strip()
             or None
         ),
@@ -177,6 +180,16 @@ def _already_settled(run_id: str) -> bool:
         return False
     state = str(run.get("state") or "")
     return bool(state) and state not in {"created", "running"}
+
+
+def _resolved_assigned_bead_id() -> str | None:
+    """Resolve a live mid-turn bead binding fail-open for ToolRun recording."""
+    try:
+        from sase.bead.assigned_bead import resolve_assigned_bead_id
+
+        return resolve_assigned_bead_id()
+    except Exception:  # noqa: BLE001 - recording never breaks tool execution.
+        return None
 
 
 __all__ = ["begin_tool_run", "build_begin_request", "finish_tool_run"]

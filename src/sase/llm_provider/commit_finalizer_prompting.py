@@ -115,9 +115,11 @@ def build_pre_existing_details(
 
 
 def _sibling_commit_instruction() -> str:
+    from sase.bead.assigned_bead import resolve_assigned_bead_id
+
     method = os.environ.get("SASE_COMMIT_METHOD", "")
     instruction = build_commit_instruction_message(
-        "/sase_git_commit", method, os.environ.get("SASE_BEAD_ID")
+        "/sase_git_commit", method, resolve_assigned_bead_id()
     )
     name_instruction = build_name_instruction_text()
     if name_instruction:

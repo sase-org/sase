@@ -182,3 +182,45 @@ def test_binding_uses_atomic_agent_meta_writer(
         bind_turn_bead(tmp_path, "sase-20d.1", env={})
 
     assert calls == [str(tmp_path)]
+
+
+def test_sibling_commit_instruction_and_tool_recording_resolve_mid_turn_bead(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase.llm_provider.commit_finalizer_prompting import _sibling_commit_instruction
+    from sase.tool.argv import ResolvedToolArgv
+    from sase.tool.executor_recording import build_begin_request
+
+    _write_meta(tmp_path, {"bead_id": "sase-bob.42"})
+    monkeypatch.delenv("SASE_BEAD_ID", raising=False)
+    monkeypatch.delenv("SASE_BEAD", raising=False)
+    monkeypatch.delenv("SASE_PHASE_BEAD_ID", raising=False)
+    monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(tmp_path))
+
+    instruction = _sibling_commit_instruction()
+    assert "sase-bob.42" in instruction
+
+    resolved = ResolvedToolArgv(
+        tool_name="check",
+        argv=("echo", "ok"),
+        extra_args=(),
+        display_argv=("echo", "ok"),
+        private_argv=None,
+        definition={"name": "check", "command": ["echo", "ok"]},
+        digest=None,
+        cwd=str(tmp_path),
+        adhoc=False,
+        project_identity="sase",
+    )
+    begin_req = build_begin_request(
+        "run-1",
+        resolved=resolved,
+        owner_kind=None,
+        owner_id=None,
+        parent_run_id=None,
+        events_path=None,
+        stdout_path=None,
+        stderr_path=None,
+    )
+    assert begin_req["bead"] == "sase-bob.42"
