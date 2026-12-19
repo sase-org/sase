@@ -5,7 +5,12 @@ from __future__ import annotations
 import argparse
 
 from sase.completion.kinds import ValueKind, set_completion_kind
-from sase.stats.registry import PROJECT_REPORT_GROUPINGS, PROJECT_REPORT_LEGENDS
+from sase.stats.registry import (
+    PROJECT_REPORT_GROUPINGS,
+    PROJECT_REPORT_LEGENDS,
+    USAGE_REPORT_GROUPINGS,
+    USAGE_REPORT_LEGENDS,
+)
 
 from ._help_format import StableInvocationHelpFormatter
 
@@ -30,6 +35,7 @@ _PROJECT_DESCRIPTION = (
 )
 _FORMAT_CHOICES = ("json", "markdown", "rich")
 _GROUP_CHOICES = tuple(sorted(PROJECT_REPORT_GROUPINGS))
+_USAGE_GROUP_CHOICES = tuple(sorted(USAGE_REPORT_GROUPINGS))
 
 
 def register_stats_parser(subparsers: argparse._SubParsersAction) -> None:
@@ -47,15 +53,18 @@ def register_stats_parser(subparsers: argparse._SubParsersAction) -> None:
             "  sase stats\n"
             "  sase stats project\n"
             "  sase stats project -p sase -r all\n"
+            "  sase stats usage\n"
+            "  sase stats usage -p claude -w weekly -r 30d\n"
             "  sase stats project -p sase -j | jq '.data.projects[0].models'"
         ),
     )
     stats_sub = stats_parser.add_subparsers(
         dest="stats_subcommand",
         help="Statistics views",
-        metavar="{project}",
+        metavar="{project,usage}",
     )
     _register_project_parser(stats_sub)
+    _register_usage_parser(stats_sub)
 
 
 def _register_project_parser(stats_sub: argparse._SubParsersAction) -> None:
@@ -126,6 +135,89 @@ def _register_project_parser(stats_sub: argparse._SubParsersAction) -> None:
             "or START..END (default: 7d, the TUI default)"
         ),
     )
+
+
+def _register_usage_parser(stats_sub: argparse._SubParsersAction) -> None:
+    usage_parser = stats_sub.add_parser(
+        "usage",
+        help="Show subscription allowance history and current windows",
+        description=(
+            "Show offline provider subscription allowance history. One -p selects "
+            "a provider Drilldown; repeated -p values filter the Overview. This "
+            "report never probes providers or applies the Project filter."
+        ),
+        formatter_class=StableInvocationHelpFormatter,
+        epilog=_usage_epilog(),
+    )
+    usage_parser.add_argument(
+        "-D",
+        "--include-disabled",
+        action="store_true",
+        help="Also include history for providers outside current eligibility",
+    )
+    usage_parser.add_argument(
+        "-f",
+        "--format",
+        choices=_FORMAT_CHOICES,
+        default=None,
+        help="Output format (default: rich)",
+    )
+    usage_parser.add_argument(
+        "-g",
+        "--group-by",
+        choices=_USAGE_GROUP_CHOICES,
+        default=None,
+        help="Overview lens: weekly, session, or all windows",
+    )
+    usage_parser.add_argument(
+        "-j",
+        "--json",
+        action="store_true",
+        help="Shorthand for --format json",
+    )
+    provider_action = usage_parser.add_argument(
+        "-p",
+        "--provider",
+        action="append",
+        default=None,
+        metavar="PROVIDER",
+        help="Provider id; repeat to filter several providers",
+    )
+    set_completion_kind(provider_action, ValueKind.PROVIDER)
+    usage_parser.add_argument(
+        "-r",
+        "--range",
+        default=None,
+        metavar="RANGE",
+        help=(
+            "today, 24h, 7d, 30d, 90d, all, Nh/Nd/Nw, YYYY-MM, YYYY-MM-DD, "
+            "or START..END (default: 7d)"
+        ),
+    )
+    usage_parser.add_argument(
+        "-w",
+        "--window",
+        action="append",
+        default=None,
+        metavar="WINDOW",
+        help="Window key; repeatable",
+    )
+
+
+def _usage_epilog() -> str:
+    lines = ["definitions:"]
+    lines.extend(f"  {entry.term}: {entry.meaning}" for entry in USAGE_REPORT_LEGENDS)
+    lines.extend(
+        [
+            "",
+            "examples:",
+            "  sase stats usage",
+            "  sase stats usage -p claude -r 30d",
+            "  sase stats usage -p claude -w weekly -f markdown > usage.md",
+            "  sase stats usage -j | jq '.data.providers[].windows[] | {key, current, range_stats}'",
+        ]
+    )
+    return "\n".join(lines)
 
 
 def _project_epilog() -> str:

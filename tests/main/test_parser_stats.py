@@ -100,6 +100,69 @@ def test_project_options_are_sorted_with_short_aliases() -> None:
     assert shorts == ["-D", "-F", "-f", "-g", "-j", "-p", "-r"]
 
 
+def test_usage_options_parse_including_repeated_selectors() -> None:
+    args = parse_sase_args(
+        [
+            "stats",
+            "usage",
+            "-D",
+            "-f",
+            "markdown",
+            "-g",
+            "session",
+            "-j",
+            "-p",
+            "claude",
+            "-p",
+            "agy",
+            "-r",
+            "30d",
+            "-w",
+            "weekly",
+            "-w",
+            "session",
+        ]
+    )
+
+    assert args.stats_subcommand == "usage"
+    assert args.include_disabled is True
+    assert args.format == "markdown"
+    assert args.group_by == "session"
+    assert args.json is True
+    assert args.provider == ["claude", "agy"]
+    assert args.range == "30d"
+    assert args.window == ["weekly", "session"]
+
+
+def test_usage_options_are_sorted_with_short_aliases() -> None:
+    parser = parser_for(("sase", "stats", "usage"))
+    shorts: list[str] = []
+    for action in parser._actions:
+        if not action.option_strings or "--help" in action.option_strings:
+            continue
+        short = [
+            opt
+            for opt in action.option_strings
+            if opt.startswith("-") and not opt.startswith("--")
+        ]
+        long = [opt for opt in action.option_strings if opt.startswith("--")]
+        assert short, action.option_strings
+        assert long, action.option_strings
+        shorts.append(short[0])
+    assert shorts == sorted(shorts)
+    assert shorts == ["-D", "-f", "-g", "-j", "-p", "-r", "-w"]
+
+
+def test_usage_group_by_choices_match_registry() -> None:
+    from sase.stats.registry import USAGE_REPORT_GROUPINGS
+
+    parser = parser_for(("sase", "stats", "usage"))
+    action = next(
+        item for item in parser._actions if "--group-by" in item.option_strings
+    )
+    assert tuple(action.choices or ()) == tuple(sorted(USAGE_REPORT_GROUPINGS))
+
+
 def test_group_by_choices_match_registry() -> None:
     parser = parser_for(("sase", "stats", "project"))
     action = next(
@@ -151,3 +214,28 @@ def test_project_help_includes_definitions_and_examples(
     assert "-j, --json" in help_text
     assert_metavar_option_documented(help_text, "-p", "--project", "PROJECT")
     assert_metavar_option_documented(help_text, "-r", "--range", "RANGE")
+
+
+def test_usage_help_includes_legend_and_examples(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sase.stats.registry import USAGE_REPORT_LEGENDS
+
+    monkeypatch.setenv("COLUMNS", "100")
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
+    monkeypatch.delenv("PYTHON_COLORS", raising=False)
+    help_text = parse_and_capture_help(["stats", "usage", "-h"], capsys)
+    assert "definitions:" in help_text
+    assert "jq" in help_text
+    for entry in USAGE_REPORT_LEGENDS:
+        assert entry.term in help_text
+    assert_metavar_option_documented(
+        help_text, "-f", "--format", "{json,markdown,rich}"
+    )
+    assert_metavar_option_documented(
+        help_text, "-g", "--group-by", "{all,session,weekly}"
+    )
+    assert_metavar_option_documented(help_text, "-p", "--provider", "PROVIDER")
+    assert_metavar_option_documented(help_text, "-r", "--range", "RANGE")
+    assert_metavar_option_documented(help_text, "-w", "--window", "WINDOW")

@@ -1,4 +1,4 @@
-{"count": 3812, "rev": "5f44c8b99ea2", "schema": "sase.footprint.catalog/1"}
+{"count": 3820, "rev": "3c3bc8b63e5e", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -1872,6 +1872,14 @@
 {"area": "cli.stats", "id": "cli:stats.project#json", "kind": "option", "label": "Option --json of cli:stats.project", "ns": "cli", "parent": "cli:stats.project", "src": "sase/main/parser_stats.py:register_stats_parser"}
 {"area": "cli.stats", "id": "cli:stats.project#project", "kind": "option", "label": "Option --project of cli:stats.project", "ns": "cli", "parent": "cli:stats.project", "src": "sase/main/parser_stats.py:register_stats_parser"}
 {"area": "cli.stats", "id": "cli:stats.project#range", "kind": "option", "label": "Option --range of cli:stats.project", "ns": "cli", "parent": "cli:stats.project", "src": "sase/main/parser_stats.py:register_stats_parser"}
+{"area": "cli.stats", "id": "cli:stats.usage", "kind": "command", "label": "Show subscription allowance history and current windows", "ns": "cli", "parent": null, "src": "sase/main/parser_stats.py:register_stats_parser"}
+{"area": "cli.stats", "id": "cli:stats.usage#format", "kind": "option", "label": "Option --format of cli:stats.usage", "ns": "cli", "parent": "cli:stats.usage", "src": "sase/main/parser_stats.py:register_stats_parser"}
+{"area": "cli.stats", "id": "cli:stats.usage#group_by", "kind": "option", "label": "Option --group_by of cli:stats.usage", "ns": "cli", "parent": "cli:stats.usage", "src": "sase/main/parser_stats.py:register_stats_parser"}
+{"area": "cli.stats", "id": "cli:stats.usage#include_disabled", "kind": "option", "label": "Option --include_disabled of cli:stats.usage", "ns": "cli", "parent": "cli:stats.usage", "src": "sase/main/parser_stats.py:register_stats_parser"}
+{"area": "cli.stats", "id": "cli:stats.usage#json", "kind": "option", "label": "Option --json of cli:stats.usage", "ns": "cli", "parent": "cli:stats.usage", "src": "sase/main/parser_stats.py:register_stats_parser"}
+{"area": "cli.stats", "id": "cli:stats.usage#provider", "kind": "option", "label": "Option --provider of cli:stats.usage", "ns": "cli", "parent": "cli:stats.usage", "src": "sase/main/parser_stats.py:register_stats_parser"}
+{"area": "cli.stats", "id": "cli:stats.usage#range", "kind": "option", "label": "Option --range of cli:stats.usage", "ns": "cli", "parent": "cli:stats.usage", "src": "sase/main/parser_stats.py:register_stats_parser"}
+{"area": "cli.stats", "id": "cli:stats.usage#window", "kind": "option", "label": "Option --window of cli:stats.usage", "ns": "cli", "parent": "cli:stats.usage", "src": "sase/main/parser_stats.py:register_stats_parser"}
 {"area": "cli.stitch", "id": "cli:stitch", "kind": "command", "label": "Dispatch a commit, or show the cross-repository timeline", "ns": "cli", "parent": null, "src": "sase/main/parser_stitch.py:register_stitch_parser"}
 {"area": "cli.stitch", "id": "cli:stitch.create", "kind": "command", "label": "Dispatch a commit, proposal, or pull request", "ns": "cli", "parent": null, "src": "sase/main/parser_stitch.py:register_stitch_parser"}
 {"area": "cli.stitch", "id": "cli:stitch.create#bead_action", "kind": "option", "label": "Option --bead_action of cli:stitch.create", "ns": "cli", "parent": "cli:stitch.create", "src": "sase/main/parser_stitch.py:register_stitch_parser"}

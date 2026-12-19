@@ -622,9 +622,6 @@ _lint-patch-stitch-terminology: _setup
 # Never put a comment
 # line inside the continued command below: just joins the lines, so the comment
 # would swallow every later argument.
-# sase-203.3 (usage-config-loader) exports the usage stats envelope consumed
-# by sase-203.4 (usage-renderers-and-cli). Drop the row once that phase lands
-# its production consumer.
 # sase-20d.1 exports the turn-binding API consumed by the linked sase-bob
 # adapters in sase-20d.2. Drop these rows once that phase lands its consumer.
 _lint-symvision *args: _setup
@@ -632,7 +629,6 @@ _lint-symvision *args: _setup
     SASE_SYMVISION_BEAD_STATUS_ONLY=1 BD_COMMAND=tools/sase_bead {{ venv_bin }}/symvision src/sase \
         --exclude-decorator gate_command_entrypoint \
         --exclude-decorator builtin_chop \
-        --epic-symbol "sase-203.4(usage_stats_envelope)" \
         --epic-symbol "sase-20d.2(BeadBindingConflictError)" \
         --epic-symbol "sase-20d.2(BeadBindingError)" \
         --epic-symbol "sase-20d.2(BindTurnBeadResult)" \

@@ -19,8 +19,12 @@ def handle_stats_command(args: argparse.Namespace) -> int:
         from sase.main.stats_handler_project import handle_stats_project
 
         return handle_stats_project(args)
+    if subcommand == "usage":
+        from sase.main.stats_handler_usage import handle_stats_usage
+
+        return handle_stats_usage(args)
     print(
-        f"sase stats: unknown view {subcommand!r}. Implemented views: project.",
+        f"sase stats: unknown view {subcommand!r}. Implemented views: project, usage.",
         file=sys.stderr,
     )
     return 2

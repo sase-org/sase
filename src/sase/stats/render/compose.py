@@ -19,6 +19,9 @@ from sase.stats.render.tables import (
     render_patch_tree,
     render_project_table,
 )
+from sase.stats.render.usage_drilldown import render_usage_drilldown
+from sase.stats.render.usage_markdown import render_usage_stats_markdown
+from sase.stats.render.usage_overview import render_usage_overview
 
 _GROUP_RENDERERS: dict[
     str, Callable[[ProjectStatsView, RenderContext], RenderableType]
@@ -47,3 +50,16 @@ def render_project_stats(
         render_coverage_footer(view, ctx),
         render_legend(view, ctx),
     )
+
+
+def render_usage_stats(view: object, ctx: RenderContext) -> RenderableType:
+    """Compose the shared Usage Overview or provider Drilldown."""
+    from sase.stats.usage.models import UsageStatsView
+
+    assert isinstance(view, UsageStatsView)
+    if view.drilldown_provider:
+        return render_usage_drilldown(view, ctx)
+    return render_usage_overview(view, ctx)
+
+
+__all__ = ["render_project_stats", "render_usage_stats", "render_usage_stats_markdown"]

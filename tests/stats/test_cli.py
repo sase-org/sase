@@ -11,12 +11,15 @@ import pytest
 
 from sase.main.stats_handler import handle_stats_command
 from sase.main.stats_handler_project import handle_stats_project
+from sase.main.stats_handler_usage import handle_stats_usage
 from sase.stats.project import (
     ProjectStatsUnavailableError,
     ProjectStatsUsageError,
 )
 from tests.main.parser_cli_helpers import parse_sase_args
 from tests.stats._project_render_fixtures import one_project_view
+from tests.stats._usage_render_fixtures import usage_view
+from sase.stats.usage.models import UsageStatsUsageError
 
 
 def test_bare_stats_prints_group_help_and_exits_zero(
@@ -28,7 +31,7 @@ def test_bare_stats_prints_group_help_and_exits_zero(
     out = capsys.readouterr().out
     assert "usage: sase stats" in out
     assert "project" in out
-    assert "{project}" in out
+    assert "{project,usage}" in out
     assert "overview" not in out
     assert "runner" not in out
 
@@ -287,3 +290,76 @@ def test_fetch_success_adds_no_issue(
     rendered = capsys.readouterr().out
     assert "Fetch failed" not in rendered
     assert "permission denied" not in rendered
+
+
+def test_usage_json_envelope_and_cold_start_exit_zero(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    view = usage_view()
+    view.coverage["store_exists"] = False
+    monkeypatch.setattr(
+        "sase.main.stats_handler_usage.load_usage_stats", lambda query: view
+    )
+    argv = ["stats", "usage", "-j"]
+    assert handle_stats_usage(parse_sase_args(argv), argv=argv) == 0
+    envelope = json.loads(capsys.readouterr().out)
+    assert envelope["schema"] == "sase.stats.usage"
+    assert envelope["data"] == view.data
+    assert envelope["query"]["project_filter_applied"] is False
+
+
+def test_usage_single_provider_selects_drilldown(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from sase.stats.usage.models import UsageStatsView
+
+    view = usage_view(drilldown=True)
+    seen: list[object] = []
+
+    def load(query: object) -> UsageStatsView:
+        seen.append(query)
+        return view
+
+    monkeypatch.setattr("sase.main.stats_handler_usage.load_usage_stats", load)
+    argv = ["stats", "usage", "-p", "claude", "-j"]
+    assert handle_stats_usage(parse_sase_args(argv), argv=argv) == 0
+    capsys.readouterr()
+    assert seen[0].drilldown_provider == "claude"  # type: ignore[attr-defined]
+
+
+def test_usage_unknown_provider_exits_two(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(
+        "sase.main.stats_handler_usage.load_usage_stats",
+        lambda _query: (_ for _ in ()).throw(
+            UsageStatsUsageError("unknown provider(s): sase; valid providers: claude")
+        ),
+    )
+    assert handle_stats_usage(parse_sase_args(["stats", "usage", "-p", "sase"])) == 2
+    assert "valid providers: claude" in capsys.readouterr().err
+
+
+def test_usage_format_conflict_and_bad_range_exit_two(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert (
+        handle_stats_usage(parse_sase_args(["stats", "usage", "-j", "-f", "rich"])) == 2
+    )
+    assert "cannot be combined" in capsys.readouterr().err
+    assert handle_stats_usage(parse_sase_args(["stats", "usage", "-r", "nope"])) == 2
+    assert "Invalid statistics range" in capsys.readouterr().err
+
+
+def test_usage_markdown_renders_with_requested_provider(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    view = usage_view(drilldown=True)
+    monkeypatch.setattr(
+        "sase.main.stats_handler_usage.load_usage_stats", lambda query: view
+    )
+    argv = ["stats", "usage", "-p", "claude", "-f", "markdown"]
+    assert handle_stats_usage(parse_sase_args(argv), argv=argv) == 0
+    output = capsys.readouterr().out
+    assert "# Usage · claude" in output
+    assert "Local activity (correlation, not billing)" in output
