@@ -457,10 +457,8 @@ def prepare_task_image_import(
     )
 
 
-def upload_prepared_task_image(
-    prepared: PreparedTaskImageImport,
-) -> UploadedTaskImageImport:
-    """Synchronously upload *prepared* outside any bead lock and verify remote arrival."""
+def _target_store_for_prepared(prepared: PreparedTaskImageImport) -> Any:
+    """The destination store for *prepared*, after public/private tier checks."""
     if prepared.visibility == "public":
         if prepared.tier_name != "public" or list(prepared.stores.keys()) != ["public"]:
             raise TaskImageStoreError(
@@ -474,6 +472,26 @@ def upload_prepared_task_image(
         raise TaskImageStoreError(
             f"missing target store for tier {prepared.tier_name!r}"
         )
+    return target_store
+
+
+def confirm_prepared_task_image(prepared: PreparedTaskImageImport) -> None:
+    """Confirm *prepared* landed in its intended destination store and tier."""
+    target_store = _target_store_for_prepared(prepared)
+    confirm_digest_in_store(
+        target_store,
+        sha256=prepared.sha256,
+        mime_type=prepared.mime_type,
+        layout=prepared.visibility,
+        tier_name=prepared.tier_name,
+    )
+
+
+def upload_prepared_task_image(
+    prepared: PreparedTaskImageImport,
+) -> UploadedTaskImageImport:
+    """Synchronously upload *prepared* outside any bead lock and verify remote arrival."""
+    target_store = _target_store_for_prepared(prepared)
 
     local_store = LocalAttachmentStore()
     if not local_store.verify(prepared.sha256):
@@ -545,6 +563,7 @@ __all__ = [
     "TaskImageUploadError",
     "TaskImageValidationError",
     "UploadedTaskImageImport",
+    "confirm_prepared_task_image",
     "import_task_image",
     "prepare_task_image_import",
     "resolve_destination_project",

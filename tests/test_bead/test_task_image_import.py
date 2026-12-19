@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,7 @@ from sase.bead.attachments import (
     TaskImageStoreError,
     TaskImageUploadError,
     TaskImageValidationError,
+    confirm_prepared_task_image,
     import_task_image,
     prepare_task_image_import,
     resolve_destination_project,
@@ -641,6 +643,24 @@ def test_wrong_extension_is_normalized_to_magic_mime(tmp_path: Path) -> None:
     assert (
         f"files/objects/sha256/{uploaded.sha256[:2]}/{uploaded.sha256}.jpg" in pub_files
     )
+    confirm_prepared_task_image(uploaded.prepared)
+
+
+def test_confirm_prepared_task_image_checks_store_and_tier(tmp_path: Path) -> None:
+    setup = _setup_destination_project(tmp_path)
+    prepared = prepare_task_image_import(
+        setup["origin"],
+        _provenance(destination="public", candidate_name="shot.png"),
+        io.BytesIO(_png_bytes(8, 6)),
+    )
+    with pytest.raises(TaskImageUploadError):
+        confirm_prepared_task_image(prepared)
+    uploaded = upload_prepared_task_image(prepared)
+    confirm_prepared_task_image(uploaded.prepared)
+
+    mismatched = replace(uploaded.prepared, tier_name="git")
+    with pytest.raises(TaskImageStoreError, match="fallback to non-public"):
+        confirm_prepared_task_image(mismatched)
 
 
 def test_collisions_and_repeated_uploads(tmp_path: Path) -> None:
