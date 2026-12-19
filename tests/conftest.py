@@ -18,6 +18,7 @@ from tests._conftest_environment import (
     _clear_agent_env_vars,
     _clear_console_color_override_env_vars,
     _forbid_bare_git_sdd_init_in_repo_checkout,
+    _forbid_init_git_sync_in_repo_checkout,
     _isolate_sase_home,
     _isolate_service_host_registry,
     _pin_terminal_environment,

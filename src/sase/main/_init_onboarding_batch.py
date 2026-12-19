@@ -23,6 +23,7 @@ class InitOnboardingBatchContext:
 
     handled_scopes: set[str] = field(default_factory=set)
     machine_assessment_cache: dict[tuple[Any, ...], Any] = field(default_factory=dict)
+    synced_git_roots: set[Path] = field(default_factory=set)
 
     @property
     def machine_offer_handled(self) -> bool:

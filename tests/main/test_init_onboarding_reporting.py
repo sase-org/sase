@@ -20,8 +20,11 @@ from tests.main.init_onboarding_helpers import (
 
 
 def test_noop_plans_print_initialized_message(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     calls: list[str] = []
     specs = (
         _spec("memory", _plan("memory"), calls),
@@ -131,8 +134,11 @@ def test_bare_init_check_includes_repo_inside_project(
 
 
 def test_non_tty_drift_without_yes_prints_summary_and_exits_1(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     calls: list[str] = []
     specs = (
         _spec(
@@ -214,8 +220,11 @@ def test_check_mode_does_not_apply_later_changed_plans() -> None:
 
 
 def test_blocker_prints_and_exits_1_without_running(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     calls: list[str] = []
     specs = (
         _spec(
@@ -324,8 +333,11 @@ def test_check_diff_renders_full_diff_and_reports_drift(
 
 
 def test_warning_without_changes_is_visible_and_successful(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     calls: list[str] = []
     specs = (
         _spec(

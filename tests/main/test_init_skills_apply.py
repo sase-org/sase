@@ -218,6 +218,7 @@ def test_onboarding_confirmed_skills_apply_uses_force(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     target = stub_claude_skill_target(tmp_path, monkeypatch)
     target.parent.mkdir(parents=True)
     target.write_text("stale skill\n", encoding="utf-8")

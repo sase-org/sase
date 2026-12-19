@@ -15,6 +15,7 @@ from sase.service.host_registry import SERVICE_HOST_REGISTRY_DIR_ENV
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _REAL_HOST_SASE_CONFIG_DIR = Path.home() / ".config" / "sase"
+_REAL_HOST_CHEZMOI_DIR = Path.home() / ".local" / "share" / "chezmoi"
 _DIRECTORY_MAP_PLACEHOLDER = (
     _REPO_ROOT / "tests" / "fixtures" / "directory-map-placeholder.bin"
 )
@@ -415,6 +416,57 @@ def _forbid_bare_git_sdd_init_in_repo_checkout(
         pytest.fail(
             "SDD init attempted on the suite checkout workspace: "
             f"{names}. Isolate the bead-store resolution for this test.",
+            pytrace=False,
+        )
+
+
+def _is_real_host_chezmoi_dir(repo_path: object) -> Path | None:
+    """Return the resolved path when it targets the real host chezmoi directory."""
+    try:
+        candidate = Path(str(repo_path)).expanduser().resolve(strict=False)
+        host_chezmoi = _REAL_HOST_CHEZMOI_DIR.resolve(strict=False)
+        candidate.relative_to(host_chezmoi)
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return candidate
+
+
+@pytest.fixture(autouse=True)
+def _forbid_init_git_sync_in_repo_checkout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[None]:
+    """Refuse ``sase init`` git pull --rebase against the live suite checkout."""
+    try:
+        from sase.main import _init_git_sync as _init_git_sync_module
+    except ImportError:
+        yield
+        return
+    real = _init_git_sync_module._rebase_pull_repo
+    hits: list[Path] = []
+
+    def _guarded(
+        repo_path: Path, *, command_label: str
+    ) -> _init_git_sync_module._GitSyncResult:
+        matched = _is_repo_checkout_workspace(repo_path) or _is_real_host_chezmoi_dir(
+            repo_path
+        )
+        if matched is not None:
+            hits.append(matched)
+            return _init_git_sync_module._GitSyncResult(
+                "skipped",
+                git_root=matched,
+                summary="blocked by suite checkout guard",
+            )
+        return real(repo_path, command_label=command_label)
+
+    monkeypatch.setattr(_init_git_sync_module, "_rebase_pull_repo", _guarded)
+    yield
+    if hits:
+        names = ", ".join(str(path) for path in hits)
+        pytest.fail(
+            "sase init git sync attempted on the suite checkout or host chezmoi "
+            f"checkout: {names}. Call monkeypatch.chdir(tmp_path) or isolate "
+            "CHEZMOI_HOME for this test.",
             pytrace=False,
         )
 

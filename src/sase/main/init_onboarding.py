@@ -16,6 +16,7 @@ from ._init_chezmoi_deploy import (
     deploy_deferred_chezmoi,
     print_chezmoi_deploy_lock_timeout,
 )
+from ._init_git_sync import sync_init_repos
 from ._init_onboarding_apply import run_changed_plans
 from ._init_onboarding_batch import (
     InitOnboardingBatchContext,
@@ -78,12 +79,6 @@ def _run_init_onboarding_result(
     """Run one project's onboarding and return a structured result."""
     json_mode = bool(getattr(args, "json", False)) if emit_json is None else emit_json
     should_render = render and not json_mode
-    if getattr(args, "enable_project_memory", False):
-        from .init_memory_handler import prepare_project_memory_opt_in
-
-        if not prepare_project_memory_opt_in(args):
-            return InitRunResult(1, "failed")
-
     active_specs = _active_onboarding_specs(specs)
     out_console = console or preview_console(sys.stdout)
     is_tty = (stdin or sys.stdin).isatty()
@@ -100,6 +95,36 @@ def _run_init_onboarding_result(
         if should_render:
             render_no_specs(out_console)
         return result
+
+    if not getattr(args, "check", False):
+        sync_results = sync_init_repos(
+            args,
+            command_label="init",
+            include_project=any(spec.scope == "project" for spec in active_specs),
+            include_chezmoi=manage_chezmoi_deploy,
+        )
+        errors = [
+            sync_result.error
+            for sync_result in sync_results
+            if sync_result.status == "failed" and sync_result.error
+        ]
+        if errors:
+            if should_render:
+                for error in errors:
+                    out_console.print(error, style="red")
+            elif not json_mode:
+                for error in errors:
+                    print(error, file=sys.stderr)
+            result = InitRunResult(1, "failed", error="; ".join(errors))
+            if json_mode:
+                emit_cwd_check_json((), result, console=out_console)
+            return result
+
+    if getattr(args, "enable_project_memory", False):
+        from .init_memory_handler import prepare_project_memory_opt_in
+
+        if not prepare_project_memory_opt_in(args):
+            return InitRunResult(1, "failed")
 
     plans = plan_specs(args, active_specs)
     if should_render:
@@ -229,6 +254,37 @@ def run_init_onboarding_all(
 
     try:
         with defer_chezmoi_deploy() as deferred_chezmoi:
+            if not getattr(args, "check", False):
+                sync_results = sync_init_repos(
+                    project_args(args, batch_context),
+                    command_label=scope,
+                    include_project=False,
+                    include_chezmoi=True,
+                )
+                errors = [
+                    sync_result.error
+                    for sync_result in sync_results
+                    if sync_result.status == "failed" and sync_result.error
+                ]
+                if errors:
+                    error_summary = "; ".join(errors)
+                    if json_mode:
+                        emit_init_check_json(
+                            [
+                                target_check_row(
+                                    target,
+                                    status="failed",
+                                    error=error_summary,
+                                )
+                                for target in selected
+                            ],
+                            console=out_console,
+                        )
+                    else:
+                        for error in errors:
+                            out_console.print(error, style="red")
+                    return 1
+
             for target in selected:
                 if not json_mode:
                     render_project_heading(out_console, target)
@@ -289,7 +345,10 @@ def run_init_onboarding_all(
                 if json_mode:
                     project_rows.append(
                         target_check_row(
-                            target, status=result.status, plans=result.plans
+                            target,
+                            status=result.status,
+                            plans=result.plans,
+                            error=result.error,
                         )
                     )
                 (

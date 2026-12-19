@@ -25,7 +25,11 @@ from tests.main.init_onboarding_helpers import (
 from tests.main.init_skills_handler_helpers import git_cmd_handler
 
 
-def test_yes_runs_all_changed_specs_in_order() -> None:
+def test_yes_runs_all_changed_specs_in_order(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
     calls: list[str] = []
     args_seen: list[argparse.Namespace] = []
     specs = (
@@ -117,8 +121,10 @@ def test_enable_project_memory_writes_management_marker_before_all_planning(
 
 
 def test_yes_runs_one_deferred_chezmoi_deploy_after_selected_runs(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     calls: list[str] = []
 
     def _deferred_run(
@@ -194,8 +200,11 @@ def test_yes_runs_one_deferred_chezmoi_deploy_after_selected_runs(
 
 
 def test_yes_stops_after_apply_failure_and_reports(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     calls: list[str] = []
     specs = (
         _spec(

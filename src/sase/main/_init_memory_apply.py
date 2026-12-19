@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable, Iterable, Mapping, Sequence
-import os
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 import sys
 from typing import TextIO
@@ -19,6 +18,12 @@ from ._init_chezmoi_deploy import (
     ChezmoiDeployBehavior,
     defer_chezmoi_paths,
     deploy_to_chezmoi as deploy_to_chezmoi_impl,
+)
+from ._init_git_sync import (
+    HOME_MEMORY_DEPLOY_BYPASS_ENV,
+    emitted_home_bypass_reasons as _emitted_home_bypass_reasons,
+    home_memory_deploy_allowed,
+    sync_init_repos,
 )
 from ._init_memory_plan import plan_init_memory
 from ._init_memory_support import (
@@ -38,10 +43,6 @@ from .init_memory.project_deploy import (
 )
 from .init_memory.roots import initialize_memory_root
 from .init_project_scope import is_project_directory
-
-HOME_MEMORY_DEPLOY_BYPASS_ENV = "SASE_HOME_MEMORY_DEPLOY_BYPASS"
-_GATE_COMMAND_VALUE = "1"
-_emitted_home_bypass_reasons: set[str] = set()
 
 
 def _sase_memory_path(root: Path) -> Path:
@@ -210,41 +211,12 @@ def _memory_root_plan_blockers(
     return tuple(blocker for root_plan in root_plans for blocker in root_plan.blockers)
 
 
-def _home_memory_deploy_allowed(
-    env: Mapping[str, str] | None = None,
-    *,
-    stderr: TextIO | None = None,
-) -> bool:
-    """Return whether this process may write or apply the shared home memory root."""
-    current = env if env is not None else os.environ
-    if not agent_marker_present(current):
-        return True
-    gate = current.get("SASE_GATE_COMMAND")
-    if isinstance(gate, str) and gate.strip() == _GATE_COMMAND_VALUE:
-        return True
-    bypass = current.get(HOME_MEMORY_DEPLOY_BYPASS_ENV)
-    reason = bypass.strip() if isinstance(bypass, str) else ""
-    if reason:
-        _emit_home_memory_bypass_reason(
-            reason, sys.stderr if stderr is None else stderr
-        )
-        return True
-    return False
-
-
-def _emit_home_memory_bypass_reason(reason: str, stream: TextIO) -> None:
-    if reason in _emitted_home_bypass_reasons:
-        return
-    _emitted_home_bypass_reasons.add(reason)
-    print(f"{HOME_MEMORY_DEPLOY_BYPASS_ENV}: {reason}", file=stream)
-
-
 def run_init_memory(args: argparse.Namespace) -> int:
     """Apply ``sase memory init`` and return a process exit code."""
-    if not prepare_project_memory_opt_in(args):
-        return 1
-
     if getattr(args, "check", False):
+        if not prepare_project_memory_opt_in(args):
+            return 1
+
         from .init_onboarding import run_init_check
         from .init_registry import InitCommandSpec
 
@@ -259,6 +231,27 @@ def run_init_memory(args: argparse.Namespace) -> int:
                 ),
             ),
         )
+
+    sync_results = sync_init_repos(
+        args,
+        command_label=COMMAND_LABEL,
+        include_project=True,
+        include_chezmoi=True,
+        chezmoi_home=memory_support.CHEZMOI_HOME,
+        use_chezmoi=memory_support.get_use_chezmoi(),
+    )
+    sync_errors = [
+        result.error
+        for result in sync_results
+        if result.status == "failed" and result.error
+    ]
+    if sync_errors:
+        for error in sync_errors:
+            print(error, file=sys.stderr)
+        return 1
+
+    if not prepare_project_memory_opt_in(args):
+        return 1
 
     inputs = load_memory_inputs(args)
     for warning in memory_plan_warnings(inputs):
@@ -291,7 +284,7 @@ def run_init_memory(args: argparse.Namespace) -> int:
                 other_dirty=(*git_state.other_dirty, *git_state.memory_dirty),
             )
 
-    skip_home = not _home_memory_deploy_allowed()
+    skip_home = not home_memory_deploy_allowed()
     home_plan = root_plans[-1]
     project_result: MemoryRootResult | None = None
     if inputs.is_project_dir:

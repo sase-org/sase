@@ -75,6 +75,9 @@ def test_init_memory_default_commits_and_pushes_project_changes(
         return True
 
     monkeypatch.setattr(_init_memory_apply, "run_before_commit_hook", fake_before_hook)
+    monkeypatch.setattr(
+        _init_memory_apply, "sync_init_repos", lambda *_args, **_kwargs: ()
+    )
     monkeypatch.setattr(project_deploy.subprocess, "run", fake_run)
 
     assert run_handler(no_commit=False) == 0
@@ -226,6 +229,9 @@ def test_init_memory_no_commit_skips_project_deploy(
     before_hook = MagicMock(return_value=True)
     git_run = MagicMock(return_value=MagicMock(returncode=0, stdout="", stderr=""))
     monkeypatch.setattr(_init_memory_apply, "run_before_commit_hook", before_hook)
+    monkeypatch.setattr(
+        _init_memory_apply, "sync_init_repos", lambda *_args, **_kwargs: ()
+    )
     monkeypatch.setattr(project_deploy.subprocess, "run", git_run)
 
     assert run_handler(no_commit=True) == 0
@@ -267,6 +273,9 @@ def test_init_memory_failing_before_hook_aborts_project_deploy(
         return MagicMock(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(_init_memory_apply, "run_before_commit_hook", lambda cwd: False)
+    monkeypatch.setattr(
+        _init_memory_apply, "sync_init_repos", lambda *_args, **_kwargs: ()
+    )
     monkeypatch.setattr(project_deploy.subprocess, "run", fake_run)
 
     assert run_handler(no_commit=False) == 1

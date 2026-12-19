@@ -22,8 +22,11 @@ from tests.main.init_onboarding_helpers import (
 
 
 def test_interactive_prompt_runs_only_confirmed_plan(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     calls: list[str] = []
     responses = iter(["yes", "n"])
     specs = (
@@ -63,8 +66,11 @@ def test_interactive_prompt_runs_only_confirmed_plan(
 
 
 def test_interactive_prompt_eof_answers_no_without_running(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     calls: list[str] = []
     specs = (
         _spec(
@@ -90,8 +96,11 @@ def test_interactive_prompt_eof_answers_no_without_running(
 
 
 def test_interactive_prompt_keyboard_interrupt_aborts_cleanly(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     calls: list[str] = []
     specs = (
         _spec(
@@ -118,7 +127,11 @@ def test_interactive_prompt_keyboard_interrupt_aborts_cleanly(
     assert "Traceback" not in out
 
 
-def test_full_drift_prompt_order_all_three_plans() -> None:
+def test_full_drift_prompt_order_all_three_plans(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
     calls: list[str] = []
     prompts: list[str] = []
     specs = (
@@ -167,7 +180,11 @@ def test_full_drift_prompt_order_all_three_plans() -> None:
     ]
 
 
-def test_repo_prompt_mentions_sidecar_repo_creation() -> None:
+def test_repo_prompt_mentions_sidecar_repo_creation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
     calls: list[str] = []
     prompts: list[str] = []
     specs = (
@@ -306,8 +323,10 @@ def test_bare_onboarding_requires_resource_confirmation_even_with_yes(
 
 def test_interactive_prompt_diff_then_no_renders_diff_and_reprompts(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     target = tmp_path / "AGENTS.md"
     target.write_text("old line\n", encoding="utf-8")
     calls: list[str] = []
@@ -355,8 +374,11 @@ def test_interactive_prompt_diff_then_no_renders_diff_and_reprompts(
 
 
 def test_interactive_prompt_invalid_answer_prints_hint_and_reprompts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     calls: list[str] = []
     responses = iter(["maybe", "n"])
     prompt_count = 0

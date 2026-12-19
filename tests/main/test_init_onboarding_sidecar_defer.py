@@ -72,6 +72,7 @@ def test_bare_yes_missing_drift_sidecars_needs_attention(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     mark_managed_project(tmp_path)
     _patch_missing_sidecars(monkeypatch, _DRIFT_ROLES)
     args = argparse.Namespace(
@@ -100,6 +101,7 @@ def test_bare_yes_missing_attachments_private_stays_initialized(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     mark_managed_project(tmp_path)
     _patch_missing_sidecars(monkeypatch, ("attachments-private",))
     args = argparse.Namespace(

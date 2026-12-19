@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 import sys
 
 import pytest
@@ -14,10 +15,14 @@ from tests.main.init_onboarding_helpers import (
 
 
 def test_cli_main_dispatches_bare_init(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     from sase.main import entry, init_onboarding
+
+    (tmp_path / ".git").mkdir()
+    monkeypatch.chdir(tmp_path)
 
     calls: list[str] = []
     specs = (_spec("memory", _plan("memory"), calls),)

@@ -23,6 +23,16 @@ sase init -p sase -p notes --check --json  # structured plan for named projects
 sase init -p sase --yes                    # initialize named projects as one process
 ```
 
+Outside `--check`, bare `sase init` synchronizes upstream git changes first: outside
+agent runs, it runs `git pull --rebase --autostash` on the target project repository
+(and on the chezmoi repository when `use_chezmoi: true` and home deployment is allowed)
+before running planners or `-M` writes. Repositories without an upstream are skipped,
+pull failures fail closed before planning or modifying files, and in `--all` / `-p`
+batches the shared chezmoi repository is pulled once upfront while per-project pull
+failures are isolated under that project's heading. `--check` (including
+`--all --check`, `-p --check`, and `--check --json`) stays strictly read-only and
+offline.
+
 The coordinator first builds all six read-only plans in registry order—config, machine,
 memory, repositories, service, then skills—before it writes anything. It then applies
 the changed initializers in that same order. Config initialization establishes the
@@ -416,8 +426,13 @@ and bundled skill list.
 
 ## `sase init`
 
-Bare `sase init` is the onboarding coordinator for SASE-managed resources. It runs
-read-only planners for config (owner identity), machine enrollment, memory,
+Bare `sase init` is the onboarding coordinator for SASE-managed resources. Outside
+`--check` (and outside agent runs), it first runs `git pull --rebase --autostash` on the
+target project repository (and on the chezmoi repository when `use_chezmoi: true` and
+home deployment is allowed) before planning; `--check` remains strictly read-only and
+offline, repositories without an upstream are skipped, pull failures fail closed, and
+per-project pull failures in `--all` / `-p` batches stay isolated to that project. It
+runs read-only planners for config (owner identity), machine enrollment, memory,
 repositories, service, and skills, in that order, prints a grouped summary, and prompts
 once per initializer that needs work when stdin is interactive. Non-interactive runs
 never prompt; they print the drift summary and ask the caller to rerun with `--yes`.

@@ -24,9 +24,15 @@ class InitRunResult:
     exit_code: int
     status: InitRunStatus
     plans: tuple[InitPlan, ...] = ()
+    error: str | None = None
 
 
 def result_with_plans(
     result: InitRunResult, plans: Sequence[InitPlan]
 ) -> InitRunResult:
-    return InitRunResult(result.exit_code, result.status, tuple(plans))
+    return InitRunResult(
+        result.exit_code,
+        result.status,
+        tuple(plans),
+        error=result.error,
+    )

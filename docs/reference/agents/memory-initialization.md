@@ -134,6 +134,13 @@ Every configured `linked_repos` entry (or its deprecated `sibling_repos` alias) 
 have a non-empty `description`. Initialization fails instead of generating ambiguous
 memory when a description is missing.
 
+In apply mode (without `--check`), `sase memory init` and `sase init memory` first run
+`git pull --rebase --autostash` before checking drift, applying `-M`, or regenerating
+memory files: on the project repository outside agent runs, and on the chezmoi
+repository when `use_chezmoi: true` and home deployment is allowed. Repositories without
+an upstream are skipped, pull failures fail closed before writing, and `--check`
+(including `sase validate`) remains strictly read-only and offline.
+
 By default, project memory initialization runs `commit_hooks.before`, stages generated
 project files, commits them with the standard memory-init commit message, pulls with
 rebase, and pushes. This path does not run `commit_hooks.after`. Use
@@ -283,6 +290,9 @@ inlining is stale. Instruction projections use that same on-disk roster for
 always-loaded webs and a generated pointer for on-demand webs. Unlike the generated
 notes above, `sase/memory/glossary.md` and every other web descriptor are user-owned
 content: memory init rewrites only the roster it renders, never the rest of the
-descriptor body.
+descriptor body. In apply mode it first pulls upstream changes via
+`git pull --rebase --autostash` (outside agent runs, skipping repos without an upstream
+and failing closed on pull failure) before checking or regenerating files, while
+`--check` stays strictly read-only and offline.
 
 <a id="cli-options-23"></a> Moved to [sase memory](../cli/memory.md).

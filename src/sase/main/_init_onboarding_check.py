@@ -86,7 +86,7 @@ def emit_cwd_check_json(
     console: Console,
 ) -> None:
     emit_init_check_json(
-        [cwd_check_row(plans, status=result.status)],
+        [cwd_check_row(plans, status=result.status, error=result.error)],
         console=console,
     )
 

@@ -64,6 +64,7 @@ def cwd_check_row(
     plans: Sequence[InitPlan],
     *,
     status: str,
+    error: str | None = None,
 ) -> dict[str, Any]:
     """Serialize the current working directory as one JSON project entry."""
     name, display_name = resolve_cwd_init_project_identity()
@@ -72,6 +73,7 @@ def cwd_check_row(
         display_name=display_name,
         status=status,
         plans=plans,
+        error=error,
     )
 
 

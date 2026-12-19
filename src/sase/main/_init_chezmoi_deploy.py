@@ -12,6 +12,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+from sase.config import core as config_core
 from sase.config.core import CHEZMOI_HOME
 from sase.core.paths import get_sase_managed_tmpdir
 from sase.git_lock_retry import run_with_git_lock_retry
@@ -402,16 +403,23 @@ def chezmoi_deploy_lock(git_root: Path, command_label: str) -> Iterator[None]:
         yield
 
 
+def format_chezmoi_deploy_lock_timeout(
+    command_label: str,
+    exc: LockTimeoutError,
+) -> str:
+    """Format the standard bounded-lock timeout message."""
+    return (
+        f"{command_label}: timed out waiting for exclusive chezmoi deploy lock "
+        f"after {exc.timeout:g}s ({exc.lock_path})"
+    )
+
+
 def print_chezmoi_deploy_lock_timeout(
     command_label: str,
     exc: LockTimeoutError,
 ) -> None:
     """Print the standard bounded-lock timeout message."""
-    print(
-        f"{command_label}: timed out waiting for exclusive chezmoi deploy lock "
-        f"after {exc.timeout:g}s ({exc.lock_path})",
-        file=sys.stderr,
-    )
+    print(format_chezmoi_deploy_lock_timeout(command_label, exc), file=sys.stderr)
 
 
 def _chezmoi_deploy_lock_path(git_root: Path) -> Path:
@@ -425,12 +433,15 @@ def _chezmoi_deploy_lock_path(git_root: Path) -> Path:
 @contextmanager
 def defer_chezmoi_deploy(
     *,
-    chezmoi_home: Path = CHEZMOI_HOME,
+    chezmoi_home: Path | None = None,
     command_label: str = "init",
 ) -> Iterator[_DeferredChezmoiDeploy]:
     """Collect handler chezmoi deploy requests for one later deploy."""
-    with _chezmoi_deploy_lock(chezmoi_home.parent, command_label):
-        deferred = _DeferredChezmoiDeploy(chezmoi_home=chezmoi_home)
+    effective_chezmoi_home = (
+        config_core.CHEZMOI_HOME if chezmoi_home is None else chezmoi_home
+    )
+    with _chezmoi_deploy_lock(effective_chezmoi_home.parent, command_label):
+        deferred = _DeferredChezmoiDeploy(chezmoi_home=effective_chezmoi_home)
         token = _DEFERRED_DEPLOY.set(deferred)
         try:
             yield deferred
@@ -441,7 +452,7 @@ def defer_chezmoi_deploy(
 def defer_chezmoi_paths(
     written_paths: Iterable[Path],
     *,
-    chezmoi_home: Path = CHEZMOI_HOME,
+    chezmoi_home: Path | None = None,
     commit_tags: dict[str, object] | None = None,
     include_runtime_commit_tags: bool = True,
     delete_targets: Iterable[Path] = (),
@@ -454,9 +465,12 @@ def defer_chezmoi_paths(
     deferred = _DEFERRED_DEPLOY.get()
     if deferred is None:
         return False
+    effective_chezmoi_home = (
+        config_core.CHEZMOI_HOME if chezmoi_home is None else chezmoi_home
+    )
     deferred.add(
         written_paths,
-        chezmoi_home=chezmoi_home,
+        chezmoi_home=effective_chezmoi_home,
         commit_tags=commit_tags,
         include_runtime_commit_tags=include_runtime_commit_tags,
         delete_targets=delete_targets,
@@ -491,6 +505,7 @@ __all__ = [
     "defer_chezmoi_paths",
     "deploy_deferred_chezmoi",
     "deploy_to_chezmoi",
+    "format_chezmoi_deploy_lock_timeout",
     "print_chezmoi_deploy_lock_timeout",
     "skip_pull_push_without_upstream",
 ]

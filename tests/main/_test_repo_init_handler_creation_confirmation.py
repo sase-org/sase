@@ -407,6 +407,7 @@ def test_noninteractive_bare_init_defers_missing_sidecar_creation(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     mark_managed_project(tmp_path)
     specs = (
         SidecarInitSpec(role="plans"),
