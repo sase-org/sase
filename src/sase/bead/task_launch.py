@@ -184,6 +184,22 @@ def _is_task_launch_row(task: Proc) -> bool:
     )
 
 
+def is_task_launch_proc(
+    task: Proc,
+    *,
+    project: str | None = None,
+    bead_id: str | None = None,
+) -> bool:
+    """Return whether *task* is a task-bead launch matching optional identity."""
+    if not _is_task_launch_row(task):
+        return False
+    if project is not None and task.project != project:
+        return False
+    if bead_id is not None and task.command[3] != bead_id:
+        return False
+    return True
+
+
 def active_task_launch_bead_ids() -> frozenset[str]:
     """Return bead IDs with an active task-bead launch."""
     from sase.procs import (
@@ -216,7 +232,7 @@ def _active_task_launch(task_id: str) -> Proc | None:
         status=ACTIVE_PROC_STATUSES,
         kind={COMMAND_PROC_KIND, DETACHED_PROC_KIND},
     ):
-        if _is_task_launch_row(task) and task.command[3] == task_id:
+        if is_task_launch_proc(task, bead_id=task_id):
             return task
     return None
 
@@ -225,6 +241,7 @@ __all__ = [
     "TaskLaunchBlocked",
     "TaskLaunchOrigin",
     "active_task_launch_bead_ids",
+    "is_task_launch_proc",
     "resolve_task_launch_cwd_for_project",
     "submit_task_launch_for_project",
     "submit_task_launch_task",

@@ -36,20 +36,29 @@ evaluates active grants oldest first. The first matching row determines the resu
 **hold** lasts until the condition clears. A **deferral** means this pass has reached
 its limit. **Retirement** ends consideration of that grant.
 
-| Condition                                                           | Result                                        |
-| ------------------------------------------------------------------- | --------------------------------------------- |
-| Admission is paused                                                 | Hold with `admission paused`                  |
-| The bead cannot be found                                            | Hold with `bead unavailable`                  |
-| The bead has left `open`, including a move to `ready`               | Retire                                        |
-| A dependency is active                                              | Hold with `waiting on <bead>`                 |
-| The report is missing, future-dated, or older than `report_max_age` | Hold with `source unknown`                    |
-| The source reports `off` or `tripped`                               | Hold with `source paused` or `source tripped` |
-| Unreviewed returns reach `unreviewed_hold`                          | Hold with `review backlog`                    |
-| The daily limit is reached                                          | Hold with `daily cap reached`                 |
-| The limit for this pass is reached                                  | Defer with `tick cap reached`                 |
-| A launch is proven or its reservation was released                  | Retire                                        |
-| A reservation exists without proof of launch                        | Hold with `launch unproven`                   |
-| All checks pass                                                     | Reserve and submit the task                   |
+| Condition                                                           | Result                                                                            |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Admission is paused                                                 | Hold with `admission paused`                                                      |
+| The bead cannot be found                                            | Hold with `bead unavailable`                                                      |
+| The bead has left `open`                                            | Retire (proves `in_progress` or live-worker reservations; releases unproven ones) |
+| A dependency is active                                              | Hold with `waiting on <bead>`                                                     |
+| The report is missing, future-dated, or older than `report_max_age` | Hold with `source unknown`                                                        |
+| The source reports `off` or `tripped`                               | Hold with `source paused` or `source tripped`                                     |
+| Unreviewed returns reach `unreviewed_hold`                          | Hold with `review backlog`                                                        |
+| The daily limit is reached                                          | Hold with `daily cap reached`                                                     |
+| The limit for this pass is reached                                  | Defer with `tick cap reached`                                                     |
+| A launch is proven or its reservation was released                  | Retire                                                                            |
+| A reservation exists without proof of launch                        | Hold with `launch unproven`                                                       |
+| All checks pass                                                     | Reserve and submit the task                                                       |
+
+When a matching `reserved` or `submitted` reservation exists, moving the bead to
+`in_progress` or observing a live agent working on it confirms the launch and marks the
+reservation `launched` before retiring the grant (even if the live scan lags behind the
+`in_progress` transition). Moving to `closed` or `ready` alone is not proof: without
+prior `launched` state or a live worker on retirement, an outstanding reservation is
+released when the grant retires, while historical `released` reservations stay
+`released`. For an `open` bead, a live agent working on it or a genuine completion
+marker confirms the launch.
 
 ## Latency
 
@@ -90,10 +99,6 @@ Admission matches the full bead ID and project key. Without `--project`, SASE in
 project from the bead ID or falls back to the current project. `revoke` requires
 `--project` when the request ID matches grants in multiple projects.
 
-If the bead has left `open`, the scheduler retires the grant before checking for proof
-of launch. For an `open` bead, a live agent working on it or a completion marker can
-confirm the launch.
-
 `resolve` accepts a full ID or suffix matching exactly one `reserved` or `submitted`
 entry. With `--launched`, it records your confirmation that the launch happened. Without
 it, the reservation is released. A retry then needs a new grant with a new request ID.
@@ -108,11 +113,18 @@ The `sase.bead.approved_launch` module exposes the same journal to integrations.
 - `grant(project, bead_id, *, request_id, generation, via, by=None)` and
   `revoke(project, request_id)` manage grants.
 - `report_source(via, *, intake, unreviewed)` updates the source's report.
-- `reservation(project, request_id)`, `status()`, and `dry_run(...)` read state.
+- `reservation(project, request_id)` and `status()` read journal state, and
+  `build_evaluation_input(...)`, `issue_to_evaluator_dict(issue)`, and
+  `evaluate(evaluation_input, *, now_unix=None)` run read-only admission evaluation
+  without mutating the journal.
+- `launch_proc_status(project, bead_id, proc_id)` inspects the exact task-launch proc
+  and returns `"active"`, `"finished"`, `"missing"`, or `"unavailable"` without exposing
+  command text, task data, or paths.
 - `pause(reason)`, `resume()`, and `resolve(bead_id, launched=...)` control admission.
 
-These write operations refuse callers inside an agent run or with unreadable agent
-identity.
+Write operations (`grant`, `revoke`, `report_source`, `pause`, `resume`, and `resolve`)
+refuse callers inside an agent run or with unreadable agent identity; read operations
+never refuse.
 
 ## Related
 

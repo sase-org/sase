@@ -193,3 +193,121 @@ def test_grant_refuses_unreadable_human_caller(
     )
     with pytest.raises(api.ApprovedLaunchRefusal, match="caller identity"):
         api.grant("sase", "sase-t2", request_id="req-2", generation=1, via="bob-tag")
+
+
+def _make_launch_proc(
+    *,
+    proc_id: str = "proc-1",
+    status: str = "running",
+    project: str | None = "sase",
+    command: list[str] | None = None,
+    tags: list[str] | None = None,
+) -> object:
+    from sase.procs.models import Proc
+
+    return Proc(
+        proc_id=proc_id,
+        label="Task launch · sase-t1",
+        kind="command",
+        status=status,
+        command=command
+        if command is not None
+        else ["sase", "bead", "work", "sase-t1", "--yes-to-all"],
+        cwd="/tmp/leased",
+        origin="api",
+        created_at="2026-12-19T13:24:41Z",
+        log_path="/tmp/procs/proc-1.log",
+        project=project,
+        tags=tags if tags is not None else ["task", "launch"],
+    )
+
+
+@pytest.mark.parametrize("status", ["pending", "running", "settling"])
+def test_launch_proc_status_returns_active_for_matching_active_proc(
+    monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    proc = _make_launch_proc(status=status)
+    monkeypatch.setattr(
+        "sase.procs.get_proc", lambda proc_id: proc if proc_id == "proc-1" else None
+    )
+
+    assert api.launch_proc_status("sase", "sase-t1", "proc-1") == "active"
+
+
+@pytest.mark.parametrize("status", ["success", "error", "killed"])
+def test_launch_proc_status_returns_finished_for_matching_terminal_proc(
+    monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    proc = _make_launch_proc(status=status)
+    monkeypatch.setattr("sase.procs.get_proc", lambda _proc_id: proc)
+
+    assert api.launch_proc_status("sase", "sase-t1", "proc-1") == "finished"
+
+
+def test_launch_proc_status_rejects_cross_project_and_bead_collisions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    proc = _make_launch_proc(project="other-proj")
+    monkeypatch.setattr("sase.procs.get_proc", lambda _proc_id: proc)
+
+    assert api.launch_proc_status("sase", "sase-t1", "proc-1") == "missing"
+
+    wrong_bead = _make_launch_proc(
+        command=["sase", "bead", "work", "sase-t10", "--yes-to-all"]
+    )
+    monkeypatch.setattr("sase.procs.get_proc", lambda _proc_id: wrong_bead)
+
+    assert api.launch_proc_status("sase", "sase-t1", "proc-1") == "missing"
+
+
+def test_launch_proc_status_rejects_unrelated_commands_missing_tags_and_stale_ids(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("sase.procs.get_proc", lambda _proc_id: None)
+    assert api.launch_proc_status("sase", "sase-t1", "stale-proc") == "missing"
+    assert api.launch_proc_status("sase", "sase-t1", "") == "missing"
+
+    unrelated = _make_launch_proc(command=["sase", "agent", "run", "sase-t1"])
+    monkeypatch.setattr("sase.procs.get_proc", lambda _proc_id: unrelated)
+    assert api.launch_proc_status("sase", "sase-t1", "proc-1") == "missing"
+
+    untagged = _make_launch_proc(tags=["launch"])
+    monkeypatch.setattr("sase.procs.get_proc", lambda _proc_id: untagged)
+    assert api.launch_proc_status("sase", "sase-t1", "proc-1") == "missing"
+
+    mismatched_id = _make_launch_proc(proc_id="proc-other")
+    monkeypatch.setattr("sase.procs.get_proc", lambda _proc_id: mismatched_id)
+    assert api.launch_proc_status("sase", "sase-t1", "proc-1") == "missing"
+
+
+def test_launch_proc_status_returns_unavailable_on_store_failure_or_bad_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _boom(_proc_id: str) -> object:
+        raise RuntimeError("/secret/path/procs.json: lock timed out")
+
+    monkeypatch.setattr("sase.procs.get_proc", _boom)
+    assert api.launch_proc_status("sase", "sase-t1", "proc-1") == "unavailable"
+
+    weird = _make_launch_proc(status="corrupt")
+    monkeypatch.setattr("sase.procs.get_proc", lambda _proc_id: weird)
+    assert api.launch_proc_status("sase", "sase-t1", "proc-1") == "unavailable"
+
+
+def test_launch_proc_status_reads_real_proc_store(_home: Path) -> None:
+    from sase.procs import append_proc, update_proc
+
+    append_proc(
+        _make_launch_proc(proc_id="proc-live", status="running", project="sase")
+    )
+    append_proc(
+        _make_launch_proc(proc_id="proc-other", status="running", project="other")
+    )
+
+    assert api.launch_proc_status("sase", "sase-t1", "proc-live") == "active"
+    assert api.launch_proc_status("other", "sase-t1", "proc-live") == "missing"
+    assert api.launch_proc_status("sase", "sase-t1", "proc-other") == "missing"
+    assert api.launch_proc_status("sase", "sase-t1", "proc-absent") == "missing"
+
+    update_proc("proc-live", status="error", exit_code=1)
+    assert api.launch_proc_status("sase", "sase-t1", "proc-live") == "finished"

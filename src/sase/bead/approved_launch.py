@@ -17,7 +17,7 @@ from __future__ import annotations
 import time
 from datetime import datetime, timezone, UTC
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from sase.agent.identity import agent_marker_present
@@ -267,6 +267,48 @@ def status(
     return payload
 
 
+def launch_proc_status(
+    project: str,
+    bead_id: str,
+    proc_id: str,
+) -> Literal["active", "finished", "missing", "unavailable"]:
+    """Return the status of a reservation's exact task-launch proc.
+
+    Distinguishes ``active``, ``finished``, ``missing`` (absent, stale ID, or
+    matching another project, bead, or command), and ``unavailable`` (unreadable
+    proc store or unknown status), without exposing command text, task data,
+    or paths.
+    """
+    if (
+        not isinstance(project, str)
+        or not project.strip()
+        or not isinstance(bead_id, str)
+        or not bead_id.strip()
+        or not isinstance(proc_id, str)
+        or not proc_id.strip()
+    ):
+        return "missing"
+
+    from sase.bead.task_launch import is_task_launch_proc
+    from sase.procs import ACTIVE_PROC_STATUSES, TERMINAL_PROC_STATUSES, get_proc
+
+    try:
+        proc = get_proc(proc_id)
+        if proc is None or proc.proc_id != proc_id:
+            return "missing"
+        if not is_task_launch_proc(proc, project=project, bead_id=bead_id):
+            return "missing"
+        proc_status = proc.status
+    except Exception:  # noqa: BLE001 - unreadable proc evidence stays safe.
+        return "unavailable"
+
+    if proc_status in ACTIVE_PROC_STATUSES:
+        return "active"
+    if proc_status in TERMINAL_PROC_STATUSES:
+        return "finished"
+    return "unavailable"
+
+
 def new_york_day(when_unix: int | None = None) -> str:
     """Return the ``YYYY-MM-DD`` New York day for *when_unix* (now by default)."""
     moment = datetime.fromtimestamp(
@@ -447,6 +489,7 @@ __all__ = [
     "current_time_unix",
     "grant",
     "issue_to_evaluator_dict",
+    "launch_proc_status",
     "new_york_day",
     "pause",
     "report_source",

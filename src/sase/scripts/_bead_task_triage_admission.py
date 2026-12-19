@@ -18,7 +18,10 @@ retires the grant instead of wedging on an unproven hold.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from sase.bead.model import Issue
 
 from sase.bead.approved_launch import (
     approved_launch_journal_path,
@@ -29,11 +32,9 @@ from sase.bead.approved_launch import (
     retire_grant,
     status,
 )
-from sase.bead.model import Issue, Status
 from sase.core.rust import require_rust_binding
 
 _ACTIVE_GRANT_STATES = ("granted", "admitted")
-_PROOF_STATUSES = (Status.IN_PROGRESS, Status.CLOSED)
 
 
 def _flag_enabled() -> bool:
@@ -156,7 +157,7 @@ def run_approved_launch_admission(
     if not grants and not reservations:
         return {}
     try:
-        project_beads, statuses = _read_project_beads(log, inventory_stores)
+        project_beads = _read_project_beads(log, inventory_stores)
         live = _safe_live_agents(log)
         done = _safe_done_markers(log)
     except RuntimeError as exc:
@@ -176,7 +177,7 @@ def run_approved_launch_admission(
                 break
             snapshot = refreshed
             try:
-                project_beads, statuses = _read_project_beads(log, inventory_stores)
+                project_beads = _read_project_beads(log, inventory_stores)
                 live = _safe_live_agents(log)
                 done = _safe_done_markers(log)
             except RuntimeError as exc:
@@ -192,7 +193,7 @@ def run_approved_launch_admission(
         if not grants:
             return _counters(admitted, 0, 0, retired)
         observed_at = current_time_unix()
-        proofs = _launch_proofs(grants, statuses, live, done)
+        proofs = _launch_proofs(grants, live, done)
         try:
             evaluation_input = build_evaluation_input(
                 project_beads=project_beads,
@@ -253,7 +254,7 @@ def collect_dry_run_input(
     affected grants, exactly like the tick.
     """
     diagnostic_log = log or _quiet_log()
-    project_beads, statuses = _read_project_beads(diagnostic_log, inventory_stores)
+    project_beads = _read_project_beads(diagnostic_log, inventory_stores)
     live = _safe_live_agents(diagnostic_log)
     done = _safe_done_markers(diagnostic_log)
     snapshot = status()
@@ -264,7 +265,7 @@ def collect_dry_run_input(
     ]
     return build_evaluation_input(
         project_beads=project_beads,
-        launch_proofs=_launch_proofs(grants, statuses, live, done),
+        launch_proofs=_launch_proofs(grants, live, done),
         snapshot=snapshot,
         now_unix=now_unix,
     )
@@ -286,10 +287,9 @@ def _quiet_log() -> _QuietLog:
 
 def _read_project_beads(
     log: Any, inventory_stores: list[tuple[str, Path | str]]
-) -> tuple[list[dict[str, Any]], dict[tuple[str, str], Issue]]:
+) -> list[dict[str, Any]]:
     """Read every project store into evaluator wire dicts."""
     project_beads: list[dict[str, Any]] = []
-    statuses: dict[tuple[str, str], Issue] = {}
     for project_name, beads_dir in inventory_stores:
         try:
             issues = _list_project_issues(beads_dir)
@@ -305,9 +305,7 @@ def _read_project_beads(
                 "issues": [issue_to_evaluator_dict(issue) for issue in issues],
             }
         )
-        for issue in issues:
-            statuses[(project_name, issue.id)] = issue
-    return project_beads, statuses
+    return project_beads
 
 
 def _safe_live_agents(log: Any) -> dict[tuple[str, str], str]:
@@ -330,7 +328,6 @@ def _safe_done_markers(log: Any) -> set[tuple[str, str]]:
 
 def _launch_proofs(
     grants: list[dict[str, Any]],
-    statuses: dict[tuple[str, str], Issue],
     live: dict[tuple[str, str], str],
     done: set[tuple[str, str]],
 ) -> list[dict[str, Any]]:
@@ -340,14 +337,12 @@ def _launch_proofs(
         project = str(grant.get("project"))
         bead_id = str(grant.get("bead_id"))
         key = (project, bead_id)
-        issue = statuses.get(key)
         proofs.append(
             {
                 "project": project,
                 "bead_id": bead_id,
                 "live_agent_named_bead": key in live,
-                "done_marker_exists": key in done
-                or (issue is not None and issue.status in _PROOF_STATUSES),
+                "done_marker_exists": key in done,
             }
         )
     return proofs

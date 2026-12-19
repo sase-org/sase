@@ -16,6 +16,7 @@ from sase.bead.task_launch import (
     _task_launch_blocked_message,
     _task_launch_blockers,
     active_task_launch_bead_ids,
+    is_task_launch_proc,
     submit_task_launch_for_project,
     submit_task_launch_task,
     task_launch_origin_from_gate_source,
@@ -292,6 +293,7 @@ def _task_row(
     *,
     status: str = "running",
     kind: str = "command",
+    project: str | None = "sase",
     command: list[str] | None = None,
     tags: list[str] | None = None,
 ) -> SimpleNamespace:
@@ -299,6 +301,7 @@ def _task_row(
         task_id=task_id,
         status=status,
         kind=kind,
+        project=project,
         command=command or ["sase", "bead", "work", "sase-42", "--yes-to-all"],
         tags=tags or ["task", "launch"],
     )
@@ -335,6 +338,13 @@ def test_active_task_launch_returns_newest_matching_active_row() -> None:
 
     with patch("sase.procs.read_procs", return_value=[other, newest, older]):
         assert _active_task_launch("sase-42") is newest
+
+
+def test_is_task_launch_proc_checks_project_tags_and_exact_bead() -> None:
+    row = _task_row("p1", project="sase", command=["sase", "bead", "work", "sase-42"])
+    assert is_task_launch_proc(row, project="sase", bead_id="sase-42") is True
+    assert is_task_launch_proc(row, project="other", bead_id="sase-42") is False
+    assert is_task_launch_proc(row, project="sase", bead_id="sase-420") is False
 
 
 def test_submit_task_launch_for_project_passes_project_through() -> None:

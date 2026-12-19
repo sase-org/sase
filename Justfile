@@ -619,6 +619,8 @@ _lint-patch-stitch-terminology: _setup
 # sase-1yx.6.1.6 (sase-admission) exports the bridge-facing approved-launch
 # setters; sase-bob consumes report_source (the per-tick intake/backlog report)
 # and reservation (harvest launch proofs), tracked by URI pragmas on the APIs.
+# sase-20w.2 (host) exports launch_proc_status for sase-bob; sase-20w.3 (bridge)
+# consumes it in bob_sase and replaces this row with a URI pragma.
 # Check the turn-binding pragmas against this workspace's sase-bob when open.
 # Symvision otherwise looks for siblings and misses nested linked checkouts.
 # Never put a comment
@@ -629,6 +631,7 @@ _lint-symvision *args: _setup
     SASE_SYMVISION_BEAD_STATUS_ONLY=1 BD_COMMAND=tools/sase_bead {{ venv_bin }}/symvision src/sase \
         --exclude-decorator gate_command_entrypoint \
         --exclude-decorator builtin_chop \
+        --epic-symbol "sase-20w.3(launch_proc_status)" \
         --external-repo-path sase/repos/linked/sase-bob \
         {{ args }}
 

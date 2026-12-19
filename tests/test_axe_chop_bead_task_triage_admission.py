@@ -590,7 +590,104 @@ def test_proven_launch_marks_launched_and_retires_grant(
     assert grant["state"] == "retired"
 
 
+@pytest.mark.parametrize("with_live_hit", [False, True])
 def test_in_progress_bead_proves_without_live_agent(
+    gate_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _admission_stubs,
+    with_live_hit: bool,
+) -> None:
+    task = _open_task()
+    patch_project(monkeypatch, gate_home, [])
+    _grant()
+    _fresh_report()
+    _admission_stubs.issues.append(task)
+
+    with override_flags(approved_launch=True):
+        first = _run(gate_home)
+
+    assert first.counters.get("admitted") == 1
+    assert len(_admission_stubs.submitted) == 1
+    reservation = api.reservation(_PROJECT, "req-1")
+    assert reservation is not None
+    assert reservation["state"] == "submitted"
+    assert reservation["proc_id"] == "proc-1"
+    assert sum(row["count"] for row in api.status()["daily_counts"]) == 1
+
+    task.status = Status.IN_PROGRESS
+    if with_live_hit:
+        _admission_stubs.live[(_PROJECT, _BEAD)] = "agent-1"
+    with override_flags(approved_launch=True):
+        result = _run(gate_home)
+
+    assert len(_admission_stubs.submitted) == 1
+    assert result.counters.get("admission_retired") == 1
+    reservation = api.reservation(_PROJECT, "req-1")
+    assert reservation is not None
+    assert reservation["state"] == "launched"
+    assert reservation["proc_id"] == "proc-1"
+    (grant,) = api.status()["grants"]
+    assert grant["state"] == "retired"
+    assert sum(row["count"] for row in api.status()["daily_counts"]) == 1
+
+    with override_flags(approved_launch=True):
+        rerun = _run(gate_home)
+
+    assert len(_admission_stubs.submitted) == 1
+    assert "admitted" not in rerun.counters
+    assert "admission_retired" not in rerun.counters
+    assert api.reservation(_PROJECT, "req-1")["state"] == "launched"
+    assert api.status()["grants"][0]["state"] == "retired"
+    assert sum(row["count"] for row in api.status()["daily_counts"]) == 1
+
+
+def test_closed_bead_without_proof_releases_reservation_and_retires_grant(
+    gate_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _admission_stubs,
+) -> None:
+    task = _open_task()
+    patch_project(monkeypatch, gate_home, [])
+    _grant()
+    _fresh_report()
+    _admission_stubs.issues.append(task)
+
+    with override_flags(approved_launch=True):
+        first = _run(gate_home)
+
+    assert first.counters.get("admitted") == 1
+    assert api.reservation(_PROJECT, "req-1")["state"] == "submitted"
+
+    task.status = Status.CLOSED
+    dry_run_input = admission.collect_dry_run_input([(_PROJECT, Path("/unused"))])
+    assert dry_run_input["launch_proofs"] == [
+        {
+            "project": _PROJECT,
+            "bead_id": _BEAD,
+            "live_agent_named_bead": False,
+            "done_marker_exists": False,
+        }
+    ]
+
+    with override_flags(approved_launch=True):
+        result = _run(gate_home)
+
+    assert len(_admission_stubs.submitted) == 1
+    assert result.counters.get("admission_retired") == 1
+    assert api.reservation(_PROJECT, "req-1")["state"] == "released"
+    (grant,) = api.status()["grants"]
+    assert grant["state"] == "retired"
+    assert sum(row["count"] for row in api.status()["daily_counts"]) == 1
+
+    with override_flags(approved_launch=True):
+        rerun = _run(gate_home)
+
+    assert "admission_retired" not in rerun.counters
+    assert api.reservation(_PROJECT, "req-1")["state"] == "released"
+    assert api.status()["grants"][0]["state"] == "retired"
+
+
+def test_closed_bead_with_live_worker_marks_launched(
     gate_home: Path,
     monkeypatch: pytest.MonkeyPatch,
     _admission_stubs,
@@ -604,12 +701,64 @@ def test_in_progress_bead_proves_without_live_agent(
     with override_flags(approved_launch=True):
         _run(gate_home)
 
-    task.status = Status.IN_PROGRESS
+    task.status = Status.CLOSED
+    _admission_stubs.live[(_PROJECT, _BEAD)] = "agent-1"
     with override_flags(approved_launch=True):
         result = _run(gate_home)
 
     assert len(_admission_stubs.submitted) == 1
     assert result.counters.get("admission_retired") == 1
+    assert api.reservation(_PROJECT, "req-1")["state"] == "launched"
+    assert api.status()["grants"][0]["state"] == "retired"
+
+
+@pytest.mark.parametrize(
+    ("final_status", "expected_reservation"),
+    [
+        (Status.IN_PROGRESS, "launched"),
+        (Status.CLOSED, "released"),
+    ],
+)
+def test_lost_ack_reservation_stays_sticky_then_settles_on_status_change(
+    gate_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _admission_stubs,
+    final_status: Status,
+    expected_reservation: str,
+) -> None:
+    task = _open_task()
+    patch_project(monkeypatch, gate_home, [])
+    _grant()
+    _fresh_report()
+    _admission_stubs.issues.append(task)
+
+    def _lost_ack(_project: str, _request_id: str, _proc: str, _now: int) -> None:
+        raise RuntimeError("ack lost")
+
+    monkeypatch.setattr(admission, "_mark_submitted", _lost_ack)
+    with override_flags(approved_launch=True):
+        _run(gate_home)
+
+    assert len(_admission_stubs.submitted) == 1
+    assert api.reservation(_PROJECT, "req-1")["state"] == "reserved"
+    assert sum(row["count"] for row in api.status()["daily_counts"]) == 1
+
+    with override_flags(approved_launch=True):
+        held = _run(gate_home)
+
+    assert len(_admission_stubs.submitted) == 1
+    assert held.counters.get("admission_held") == 1
+    assert api.reservation(_PROJECT, "req-1")["state"] == "reserved"
+
+    task.status = final_status
+    with override_flags(approved_launch=True):
+        settled = _run(gate_home)
+
+    assert len(_admission_stubs.submitted) == 1
+    assert settled.counters.get("admission_retired") == 1
+    assert api.reservation(_PROJECT, "req-1")["state"] == expected_reservation
+    assert api.status()["grants"][0]["state"] == "retired"
+    assert sum(row["count"] for row in api.status()["daily_counts"]) == 1
 
 
 def test_blocked_submit_releases_instead_of_wedging(
