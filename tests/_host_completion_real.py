@@ -150,10 +150,6 @@ def gated_done(meta: dict[str, Any], *, outcome: str = "gated") -> dict[str, Any
         "gate_followup_outcome",
         "gate_followup_error",
         "gate_selected_option_ids",
-        "gate_stop_status",
-        "turn_kind",
-        "agent_session_role",
-        "agent_session",
     ):
         if key in meta:
             marker[key] = meta[key]
@@ -208,14 +204,9 @@ def monitored_done(
         "workspace_num",
         "monitor_id",
         "monitor_state",
-        "monitor_stop_status",
         "monitor_followup_agent",
         "monitor_followup_outcome",
         "monitor_followup_error",
-        "monitor_completion_ref",
-        "turn_kind",
-        "agent_session_role",
-        "agent_session",
     ):
         if key in meta:
             marker[key] = meta[key]
