@@ -559,6 +559,8 @@ def launch_monitor(context: MonitorLaunchContext, timer: StartTimer) -> MonitorR
                 },
                 followup={
                     "kind": MONITOR_FOLLOWUP_KIND,
+                    "monitor_starter_artifacts_dir": starter_artifacts_dir,
+                    "workspace_dir": lane_start.member_meta.get("workspace_dir"),
                     "next_action": request.next_action,
                     "next_model": request.next_model,
                     "next_output": request.next_output,

@@ -27,11 +27,13 @@ def monitor_log_max_bytes() -> int:
     return max_bytes_from_env(ENV_MAX_BYTES, DEFAULT_MONITOR_LOG_MAX_BYTES)
 
 
-def append_monitor_log_bytes(path: Path, chunk: bytes) -> None:
+def append_monitor_log_bytes(
+    path: Path, chunk: bytes, *, create_parents: bool = True
+) -> None:
     """Append *chunk* through the monitor bounded-log contract."""
     if not chunk:
         return
-    with log_file_lock(path):
+    with log_file_lock(path, create_parents=create_parents):
         append_bytes_locked(
             path,
             chunk,

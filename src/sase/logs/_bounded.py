@@ -6,6 +6,7 @@ import fcntl
 import json
 import os
 import threading
+import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
@@ -74,7 +75,9 @@ def _lock_hold_counts() -> dict[str, int]:
 
 
 @contextmanager
-def log_file_lock(path: Path) -> Iterator[None]:
+def log_file_lock(
+    path: Path, *, timeout: float | None = None, create_parents: bool = True
+) -> Iterator[None]:
     """Hold the dedicated sibling lock that coordinates appends and rotation.
 
     Nested acquires of the same sibling path in one thread reuse the outer
@@ -83,7 +86,8 @@ def log_file_lock(path: Path) -> Iterator[None]:
     holds this lock while failed-start teardown settles follow-up on the
     same lane.
     """
-    path.parent.mkdir(parents=True, exist_ok=True)
+    if create_parents:
+        path.parent.mkdir(parents=True, exist_ok=True)
     lock_path = path.with_name(f".{path.name}.lock")
     key = os.path.realpath(lock_path)
     holds = _lock_hold_counts()
@@ -101,7 +105,18 @@ def log_file_lock(path: Path) -> Iterator[None]:
         return
     fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        if timeout is None:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        else:
+            deadline = time.monotonic() + timeout
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(f"timed out locking {path}") from None
+                    time.sleep(0.05)
         holds[key] = 1
         try:
             yield

@@ -59,6 +59,8 @@ def publish_phase_env(artifacts_dir: str, *, agent_name: str | None = None) -> N
 def write_done_marker_and_update_index(
     artifacts_dir: str,
     done_marker: dict[str, Any],
+    *,
+    create_parents: bool = True,
 ) -> str:
     """Write ``done.json`` and refresh the artifact index for that directory."""
     from sase.agent.handoff_inflight import merge_handoff_aborted_into_done_marker
@@ -66,7 +68,7 @@ def write_done_marker_and_update_index(
     merge_handoff_aborted_into_done_marker(artifacts_dir, done_marker)
     canonicalize_patch_metadata(done_marker)
     done_path = Path(artifacts_dir) / "done.json"
-    write_json_marker_atomic(done_path, done_marker)
+    write_json_marker_atomic(done_path, done_marker, mkdir_parents=create_parents)
     update_agent_artifact_index_for_marker_mutation(artifacts_dir)
     try:
         from sase.core.agent_hold_facade import reconcile_agent_holds_for_artifact

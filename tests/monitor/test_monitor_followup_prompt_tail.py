@@ -12,6 +12,7 @@ from ._followup_prompt_fixtures import _COMMON, _assert_inside_any_region
 
 def test_frozen_output_text_reads_the_tail_within_the_byte_budget(tmp_path) -> None:
     artifacts_dir = tmp_path / "artifacts"
+    artifacts_dir.mkdir()
     output_path = tmp_path / "live_reply.md"
     output_path.write_bytes(
         b"START_SENTINEL\n"

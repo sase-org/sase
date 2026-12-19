@@ -39,6 +39,11 @@ uses of `foo`. Before launching the replacement, cleanup rebuilds the name regis
 any record still reserves the name, launch fails with an error identifying that record.
 Reusing a session inside a clan preserves the enclosing clan.
 
+Before deleting any records, forced reuse verifies that each monitor has finished
+settling and its supervisor has exited. If ownership changes, a monitor is still
+settling, or a successor starts outside the selected session, cleanup preserves the
+records. Check the current session members before retrying.
+
 An individual turn name, such as `foo--reviewer`, targets that turn's records. A clan
 container with members cannot be replaced as though it were one agent. See the
 [directive syntax](../macros/directive-syntax.md#syntax) for forced-reuse syntax, and

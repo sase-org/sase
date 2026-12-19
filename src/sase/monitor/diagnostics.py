@@ -74,7 +74,8 @@ def assemble_diagnostic_manifest(
         "stages": stages,
     }
     _validate_manifest_or_add_error(manifest)
-    write_json_marker_atomic(manifest_path, manifest)
+    manifest_path.parent.mkdir(exist_ok=True)
+    write_json_marker_atomic(manifest_path, manifest, mkdir_parents=False)
     return manifest
 
 
@@ -87,7 +88,8 @@ def freeze_retained_log_metadata(
 ) -> dict[str, Any]:
     """Snapshot retained log files and persist continuation metadata."""
     target_dir = _retained_logs_dir(artifacts_dir)
-    target_dir.mkdir(parents=True, exist_ok=True)
+    target_dir.parent.mkdir(exist_ok=True)
+    target_dir.mkdir(exist_ok=True)
     segments: list[dict[str, Any]] = []
     ranges = list(retention.retained_ranges if retention is not None else ())
     fallback_cursor = 0
@@ -136,7 +138,9 @@ def freeze_retained_log_metadata(
         ),
         "segments": segments,
     }
-    write_json_marker_atomic(retained_log_metadata_path(artifacts_dir), metadata)
+    write_json_marker_atomic(
+        retained_log_metadata_path(artifacts_dir), metadata, mkdir_parents=False
+    )
     return metadata
 
 

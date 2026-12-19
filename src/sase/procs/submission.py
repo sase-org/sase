@@ -172,10 +172,26 @@ def submit_proc_request(
     )
 
 
+def _current_stop_owner(proc: Proc) -> Proc:
+    current = get_proc(proc.proc_id)
+    if (
+        current is None
+        or current.created_at != proc.created_at
+        or current.request_fingerprint != proc.request_fingerprint
+        or (proc.pid is not None and proc.pid != current.pid)
+        or (proc.supervisor_id and proc.supervisor_id != current.supervisor_id)
+    ):
+        raise ProcControlError(f"proc {proc.proc_id} changed before stop")
+    return current
+
+
 def stop_named_proc(proc: Proc, *, requested_by: str | None = None) -> Proc:
     """Record stop intent, signal the supervisor, and wait for settlement."""
-    if proc.status in TERMINAL_PROC_STATUSES:
-        return proc
+    current = _current_stop_owner(proc)
+    if current.status in TERMINAL_PROC_STATUSES:
+        return current
+    if current.status == "settling" or observed_command_has_exited(current):
+        return _wait_or_resume_settlement(current)
     request_proc_stop(
         ProcStopRequest(
             proc_id=proc.proc_id,
@@ -184,7 +200,11 @@ def stop_named_proc(proc: Proc, *, requested_by: str | None = None) -> Proc:
             reason="stop",
         )
     )
-    current = get_proc(proc.proc_id) or proc
+    current = _current_stop_owner(proc)
+    if current.status in TERMINAL_PROC_STATUSES:
+        return current
+    if current.status == "settling" or observed_command_has_exited(current):
+        return _wait_or_resume_settlement(current)
     if supervisor_from_previous_boot(current.supervisor_id):
         return _reconcile_named_proc(current)
     if not supervisor_is_alive(current.pid, current.supervisor_id):
@@ -201,11 +221,36 @@ def stop_named_proc(proc: Proc, *, requested_by: str | None = None) -> Proc:
     finished = _wait_for_terminal(current.proc_id, timeout=_STOP_WAIT_SECONDS)
     if finished is not None:
         return finished
+
+    def still_executing() -> bool:
+        latest = get_proc(current.proc_id)
+        return bool(
+            latest
+            and latest.status == "running"
+            and (latest.pid, latest.supervisor_id)
+            == (current.pid, current.supervisor_id)
+            and not observed_command_has_exited(latest)
+            and supervisor_is_alive(latest.pid, latest.supervisor_id)
+        )
+
     terminate_supervisor(
-        DetachedSupervisor(pid=current.pid, identity=current.supervisor_id)
+        DetachedSupervisor(pid=current.pid, identity=current.supervisor_id),
+        can_signal=still_executing,
     )
     finished = _wait_for_terminal(current.proc_id, timeout=2.0)
-    return finished or _reconcile_named_proc(get_proc(current.proc_id) or current)
+    return finished or _wait_or_resume_settlement(get_proc(current.proc_id) or current)
+
+
+def _wait_or_resume_settlement(current: Proc) -> Proc:
+    """A late stop must leave a live writer and its frozen result alone."""
+    if supervisor_is_alive(current.pid, current.supervisor_id):
+        finished = _wait_for_terminal(current.proc_id, timeout=_STOP_WAIT_SECONDS)
+        if finished is not None:
+            return finished
+        current = get_proc(current.proc_id) or current
+        if supervisor_is_alive(current.pid, current.supervisor_id):
+            return current
+    return _reconcile_named_proc(current)
 
 
 def reconcile_named_procs(
@@ -247,7 +292,11 @@ def _reconcile_named_proc(proc: Proc) -> Proc:
     if reboot:
         reason = "reboot"
         message = REBOOT_LOSS_MESSAGE
-    elif current.stop_requested_at:
+    elif (
+        current.stop_requested_at
+        and current.status != "settling"
+        and not observed_command_has_exited(current)
+    ):
         reason = "stop"
         message = "proc killed"
     elif current.status == "pending" and current.supervisor_id is None:

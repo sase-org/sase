@@ -218,9 +218,11 @@ def test_concurrent_readers_settle_once(
     done_writes: list[str] = []
     real_write = recovery_module.write_done_marker_and_update_index
 
-    def count_write(artifacts_dir: str, marker: dict[str, Any]) -> None:
+    def count_write(
+        artifacts_dir: str, marker: dict[str, Any], *, create_parents: bool = True
+    ) -> None:
         done_writes.append(artifacts_dir)
-        real_write(artifacts_dir, marker)
+        real_write(artifacts_dir, marker, create_parents=create_parents)
 
     monkeypatch.setattr(
         recovery_module, "write_done_marker_and_update_index", count_write

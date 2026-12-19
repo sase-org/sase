@@ -61,6 +61,42 @@ def finish_monitor(
     retention: BoundedLogRetention | None,
 ) -> None:
     """Write the terminal marker, save chat history, and settle the claim."""
+    from ._proc_adapter_helpers import member_publication, require_member
+    from ._settlement_retention import settle_missing_member_claim
+
+    monitor_id = meta.get("monitor_id")
+    if monitor_id:
+        with member_publication(artifacts_dir, monitor_id):
+            require_member(artifacts_dir, monitor_id)
+            _finish_member(
+                artifacts_dir,
+                meta,
+                monitor_state=monitor_state,
+                exit_code=exit_code,
+                elapsed_seconds=elapsed_seconds,
+                capture=capture,
+                error=error,
+                timeout_kind=timeout_kind,
+                retention=retention,
+            )
+            return
+        settle_missing_member_claim(artifacts_dir, meta)
+
+
+def _finish_member(
+    artifacts_dir: str,
+    meta: dict[str, Any],
+    *,
+    monitor_state: MonitorState,
+    exit_code: int | None,
+    elapsed_seconds: float,
+    capture: OutputCapture,
+    error: str | None,
+    timeout_kind: TimeoutKind | None,
+    retention: BoundedLogRetention | None,
+) -> None:
+    from ._proc_adapter_helpers import require_member
+
     raw_stop = meta.get("monitor_stop_status")
     stop_status = clamp_monitor_status_or_default(
         raw_stop if isinstance(raw_stop, str) else None,
@@ -89,6 +125,7 @@ def finish_monitor(
         monitor_id=monitor_id,
         complete=monitor_state == "completed",
     )
+    require_member(artifacts_dir, monitor_id)
     retained_log = freeze_retained_log_metadata(
         artifacts_dir,
         output_path=monitor_log_path(artifacts_dir),
@@ -104,6 +141,7 @@ def finish_monitor(
     )
     meta["monitor_retained_log_ref"] = retained_log.get("log_ref")
     project_name = project_name_from_artifacts_dir(artifacts_dir)
+    require_member(artifacts_dir, monitor_id)
     persist_monitor_result_best_effort(
         artifacts_dir=artifacts_dir,
         meta=meta,
@@ -119,9 +157,11 @@ def finish_monitor(
     )
     persisted_meta = dict(meta)
     persisted_meta.pop("stopped_at", None)
+    require_member(artifacts_dir, monitor_id)
     write_agent_meta_atomic(
         artifacts_dir,
         persisted_meta,
+        create_parents=False,
         index_updater=update_agent_artifact_index_for_marker_mutation,
     )
     meta["stopped_at"] = stopped_at
@@ -141,6 +181,7 @@ def finish_monitor(
         metadata_llm_provider=meta.get("llm_provider"),
     )
 
+    require_member(artifacts_dir, monitor_id)
     followup_settlement = settle_claim_and_followup_under_lane_lock(
         artifacts_dir,
         meta,
@@ -176,9 +217,11 @@ def finish_monitor(
         wait_for_followup_started(followup_launch.artifacts_dir, followup_launch.pid)
 
     meta["monitor_settled"] = True
+    require_member(artifacts_dir, monitor_id)
     write_agent_meta_atomic(
         artifacts_dir,
         meta,
+        create_parents=False,
         index_updater=update_agent_artifact_index_for_marker_mutation,
     )
 
@@ -239,8 +282,10 @@ def finish_monitor(
     ):
         if meta.get(key):
             done_marker[key] = meta[key]
+    require_member(artifacts_dir, monitor_id)
     stamp_turn_finished_at(done_marker)
-    write_done_marker_and_update_index(artifacts_dir, done_marker)
+    write_done_marker_and_update_index(artifacts_dir, done_marker, create_parents=False)
+    require_member(artifacts_dir, monitor_id)
     finalize_monitor_workflow_state(artifacts_dir)
     settle_monitor_commit_expectation(artifacts_dir)
 

@@ -39,16 +39,44 @@ def proc_timeout_seconds(value: float) -> int | None:
 
 def teardown_failed_member(artifacts_dir: str, error: str) -> None:
     """Mark a half-created monitor member failed rather than phantom-running."""
-    meta = read_start_meta(artifacts_dir)
+    from ._proc_adapter_helpers import member_publication
+
+    try:
+        meta = read_start_meta(artifacts_dir)
+    except (FileNotFoundError, NotADirectoryError):
+        return
+    if meta.get("monitor_id"):
+        with member_publication(artifacts_dir, meta["monitor_id"]):
+            _publish_failed_member(artifacts_dir, error, meta)
+
+
+def _publish_failed_member(
+    artifacts_dir: str, error: str, meta: dict[str, Any]
+) -> None:
+    from ._proc_adapter_helpers import require_member
+
+    require_member(artifacts_dir, meta["monitor_id"])
     meta["monitor_state"] = "failed"
     meta["monitor_settled"] = True
     write_agent_meta_atomic(
         artifacts_dir,
         meta,
+        create_parents=False,
         index_updater=update_agent_artifact_index_for_marker_mutation,
     )
     done_marker: dict[str, Any] = {
         "outcome": "monitored",
+        **{
+            key: meta[key]
+            for key in (
+                "name",
+                "cl_name",
+                "workspace_dir",
+                "workspace_num",
+                "monitor_id",
+            )
+            if key in meta
+        },
         "monitor_state": "failed",
         "error": error,
         "status_label": meta.get("monitor_stop_status") or DEFAULT_STOP_STATUS,
@@ -57,8 +85,9 @@ def teardown_failed_member(artifacts_dir: str, error: str) -> None:
     project_name = project_name_from_artifacts_dir(artifacts_dir)
     if project_name:
         done_marker["project_file"] = get_project_file_path(project_name)
+    require_member(artifacts_dir, meta["monitor_id"])
     stamp_turn_finished_at(done_marker)
-    write_done_marker_and_update_index(artifacts_dir, done_marker)
+    write_done_marker_and_update_index(artifacts_dir, done_marker, create_parents=False)
     finalize_monitor_workflow_state(artifacts_dir)
 
 

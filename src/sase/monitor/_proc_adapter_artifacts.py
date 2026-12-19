@@ -25,26 +25,15 @@ from ._proc_adapter_helpers import (
     capture_from_log,
     command_ended_at,
     elapsed_seconds,
+    monitor_state_from_reason,
     read_meta,
+    require_member,
 )
 from .logs import monitor_log_path
-from .models import MonitorState
 from .settlement import project_name_from_artifacts_dir
 
 _SAVE_CHAT_HISTORY_FAIL_ENV = "SASE_PROC_SETTLEMENT_FAIL_SAVE_CHAT_HISTORY"
 _INCIDENT_IMPORT_NAME = "legacy_" + "x" + "prompt_syntax_enabled"
-
-
-def _monitor_state_from_reason(reason: str, *, status: str) -> MonitorState:
-    if reason == "stop" or status == "killed":
-        return "stopped"
-    if reason in {"total-timeout", "idle-timeout"}:
-        return "timeout"
-    if reason in {"reboot", "supervisor-loss"}:
-        return "lost"
-    if status == "success" or reason == "success":
-        return "completed"
-    return "failed"
 
 
 def _timeout_kind(reason: str) -> str | None:
@@ -91,12 +80,14 @@ def settle_monitor_artifacts(state: dict[str, Any]) -> None:
     artifacts_dir = state.get("artifacts_dir")
     if not isinstance(artifacts_dir, str) or not artifacts_dir:
         return
-    meta = read_meta(artifacts_dir)
-    if not meta.get("monitor_id"):
+    meta = read_meta(artifacts_dir, state.get("proc_id"))
+    if not meta:
         return
+    # Retain cleanup facts even if a later write or chat checkpoint fails.
+    state["monitor_meta"] = meta
     proc = get_proc(str(state.get("proc_id") or meta.get("monitor_id") or ""))
     termination_reason = str(state.get("termination_reason") or "")
-    monitor_state = _monitor_state_from_reason(
+    monitor_state = monitor_state_from_reason(
         termination_reason, status=str(state.get("status") or "")
     )
     exit_code = state.get("exit_code")
@@ -172,6 +163,7 @@ def settle_monitor_artifacts(state: dict[str, Any]) -> None:
         monitor_id=monitor_id,
         complete=monitor_state == "completed",
     )
+    require_member(artifacts_dir, monitor_id)
     retained_log = freeze_retained_log_metadata(
         artifacts_dir,
         output_path=Path(log_path) if log_path else monitor_log_path(artifacts_dir),
@@ -187,6 +179,7 @@ def settle_monitor_artifacts(state: dict[str, Any]) -> None:
     )
     meta["monitor_retained_log_ref"] = retained_log.get("log_ref")
     project_name = project_name_from_artifacts_dir(artifacts_dir)
+    require_member(artifacts_dir, monitor_id)
     persist_monitor_result_best_effort(
         artifacts_dir=artifacts_dir,
         meta=meta,
@@ -200,11 +193,13 @@ def settle_monitor_artifacts(state: dict[str, Any]) -> None:
         project_name=project_name,
         update_meta=False,
     )
+    require_member(artifacts_dir, monitor_id)
     persisted_meta = dict(meta)
     persisted_meta.pop("stopped_at", None)
     write_agent_meta_atomic(
         artifacts_dir,
         persisted_meta,
+        create_parents=False,
         index_updater=update_agent_artifact_index_for_marker_mutation,
     )
     meta["stopped_at"] = stopped_at
@@ -231,7 +226,6 @@ def settle_monitor_artifacts(state: dict[str, Any]) -> None:
     state["monitor_timeout_message"] = monitor_timeout_message
     state["monitor_error"] = error
     state["response_path"] = response_path
-    state["monitor_meta"] = meta
 
 
 def _maybe_fail_save_chat_history() -> None:

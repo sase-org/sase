@@ -87,7 +87,10 @@ def settle_claim_and_followup_under_lane_lock(
     ):
         from sase.agent.hijack.locks import acquire_monitor_lane_lock
 
+        from ._proc_adapter_helpers import require_member
+
         with acquire_monitor_lane_lock(project_name, lane):
+            require_member(artifacts_dir, meta.get("monitor_id"))
             return settle_claim_and_followup(
                 artifacts_dir,
                 meta,
@@ -151,6 +154,10 @@ def settle_claim_and_followup(
 
     def launch_and_capture(*args: Any, **kwargs: Any) -> FollowupLaunchResult:
         nonlocal captured_launch_result
+        from ._proc_adapter_helpers import require_member
+
+        if meta.get("monitor_id"):
+            require_member(artifacts_dir, meta["monitor_id"])
         raw = launcher(*args, **kwargs)
         captured_launch_result = _coerce_monitor_followup_result(raw, meta)
         return captured_launch_result
@@ -490,6 +497,10 @@ def _make_retention_release_claim(artifacts_dir: str) -> Any:
         meta: dict[str, Any],
         project_name: str | None,
     ) -> str | None:
+        from ._proc_adapter_helpers import require_member
+
+        if meta.get("monitor_id"):
+            require_member(artifacts_dir, meta["monitor_id"])
         return release_monitor_claim(
             meta, project_name=project_name, artifacts_dir=artifacts_dir
         )

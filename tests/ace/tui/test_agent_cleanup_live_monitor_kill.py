@@ -155,3 +155,137 @@ def test_generic_signal_helper_is_not_used_for_monitor_kind() -> None:
         app._do_kill_agent(monitor, plan)
     kill_pg.assert_not_called()
     assert app.signaled == []
+
+
+def _nested_relaunch(pid: int | None = None) -> tuple[_App, Agent, Agent]:
+    from dataclasses import replace
+
+    owner = _owner()
+    owner.pid = pid
+    middle = replace(
+        owner,
+        raw_suffix="mid-ts",
+        agent_name="sase-ru.6--1",
+        parent_timestamp="owner-ts",
+        pid=None,
+    )
+    monitor = replace(_monitor(), parent_timestamp="mid-ts")
+    app = _App([owner, middle, monitor])
+    app._agents = [owner]
+    return app, owner, monitor
+
+
+def _edit(app: Any, owner: Agent, *, reject: bool = False) -> None:
+    from sase.ace.tui.actions.agent_workflow._entry_relaunch import EntryRelaunchMixin
+    from unittest.mock import Mock
+
+    def submit(**kwargs: Any) -> bool:
+        app.cleanup_payloads.append(kwargs["payload"])
+        app.settle = kwargs["on_settled"]
+        return not reject
+
+    app._submit_cleanup_proc = submit
+    app.push_screen = Mock()
+    app._edit_and_relaunch_agent = Mock()
+    app.started = []
+    EntryRelaunchMixin._finish_kill_and_edit_agent(
+        app, owner, owner.identity, "do work", on_initiated=app.started.append
+    )
+
+
+def test_kill_edit_confirms_hidden_descendant_and_parks_launch() -> None:
+    from sase.ace.tui.actions.agent_workflow._relaunch_barrier import (
+        hold_launch_for_relaunch_cleanup,
+    )
+    from sase.ace.tui.actions.agents._kill_transactions import single_kill_targets
+
+    for pid in (None, 123):
+        app: Any
+        app, owner, monitor = _nested_relaunch(pid)
+        plan = app._plan_focused_agent_cleanup(owner)
+        assert single_kill_targets(
+            owner, "running", plan, app._agents_with_children
+        ) == [(monitor, "monitor")]
+        _edit(app, owner)
+        dialog, confirm = app.push_screen.call_args.args
+        assert "PID: None" not in dialog.agent_description
+        assert "sase-ru.6--mon-1" in dialog.agent_description
+        assert not app.cleanup_payloads
+        confirm(True)
+        assert app.signaled == []
+        assert app.started == [True]
+        app._edit_and_relaunch_agent.assert_called_once()
+        (payload,) = app.cleanup_payloads
+        assert payload["transaction"] == "single_kill"
+        (intent,) = payload["cleanup_plan"]["side_effects"]["monitor_stop_requests"]
+        assert intent["monitor_id"] == monitor.monitor_id
+        assert any(
+            row["identity"]["raw_suffix"] == "owner-ts"
+            for row in payload["cleanup_plan"]["dismiss_items"]
+        )
+        launches: list[str] = []
+        assert hold_launch_for_relaunch_cleanup(
+            app, lambda launches=launches: launches.append("launched")
+        )
+        assert not launches
+        app.settle()
+        assert launches == ["launched"]
+
+
+def test_kill_edit_cancel_and_changed_monitor_do_not_open_barrier() -> None:
+    for action in ("cancel", "changed", "error"):
+        app: Any
+        app, owner, monitor = _nested_relaunch()
+        _edit(app, owner)
+        if action == "changed":
+            monitor.monitor_id = "new-monitor"
+        elif action == "error":
+            from unittest.mock import Mock
+
+            app._plan_focused_agent_cleanup = Mock(
+                side_effect=ValueError("planner failed")
+            )
+        app.push_screen.call_args.args[1](action != "cancel")
+        assert app.started == [False]
+        assert not app.signaled and not app.cleanup_payloads
+        assert not getattr(app, "_relaunch_cleanup_barriers", None)
+        app._edit_and_relaunch_agent.assert_not_called()
+
+
+def test_rejected_monitor_cleanup_releases_barrier_without_signalling_root() -> None:
+    app: Any
+    app, owner, _ = _nested_relaunch(123)
+    _edit(app, owner, reject=True)
+    with patch.object(
+        app,
+        "_escalate_kills_without_cleanup_proc",
+        side_effect=lambda targets: list(targets),
+    ) as escalate:
+        app.push_screen.call_args.args[1](True)
+    assert escalate.called
+    assert not app.signaled and not app._relaunch_cleanup_barriers
+
+
+def test_partial_signal_failure_keeps_monitor_intent_only() -> None:
+    owner = _owner()
+    owner.pid = 123
+    owner.status = "RUNNING"
+    owner.stop_time = None
+    monitor = _monitor()
+    app = _App([owner, monitor])
+    plan = app._plan_focused_agent_cleanup(owner)
+    with patch.object(app, "_kill_agent_process_group", return_value=False) as signal:
+        assert app._do_kill_agent(owner, plan)
+    signal.assert_called_once_with(owner)
+    (payload,) = app.cleanup_payloads
+    assert payload["transaction"] == "bulk_kill"
+    effects = payload["cleanup_plan"]["side_effects"]
+    assert effects["monitor_stop_requests"][0]["monitor_id"] == monitor.monitor_id
+    for key in (
+        "artifact_delete_paths",
+        "workspace_release_requests",
+        "bundle_save_candidates",
+        "notification_dismiss_candidates",
+    ):
+        assert all(row["identity"]["raw_suffix"] != "owner-ts" for row in effects[key])
+    assert owner.identity not in app._dismissed_agents

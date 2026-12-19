@@ -73,7 +73,7 @@ _REVIEWED_DIR_OPERATION_CONTEXTS: dict[str, DirOpReview] = {
     "src/sase/agent/names/_wipe_execute.py:_remove_artifact_dirs": DirOpReview(
         batched_by=(
             BatchedCoverage(
-                caller_context="src/sase/agent/names/_wipe_execute.py:execute_wipe_plan",
+                caller_context="src/sase/agent/names/_wipe_execute.py:_remove_verified_batch",
                 helper_call="_remove_artifact_dirs",
                 lifecycle_call=_DELETE_INDEX,
             ),

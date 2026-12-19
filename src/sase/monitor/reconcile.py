@@ -294,7 +294,7 @@ def _reconcile_dead_supervisor(
     # sees either one halfway through.
     with log_file_lock(monitor_lane_lock_path(record.project_name, record.lane)):
         markers = read_monitor_marker_files(record.project_name, record.artifacts_dir)
-        if markers is not None:
+        if markers is not None and markers.monitor_id == record.monitor_id:
             candidate = _with_liveness_fallback(markers, record)
             if _is_fully_settled(candidate):
                 finished = True
@@ -308,9 +308,19 @@ def _reconcile_dead_supervisor(
 
 def _settle_dead_supervisor_locked(record: MonitorRecord) -> bool:
     """Settle *record* under its lane lock; return whether that finished."""
-    meta = _read_meta(record.artifacts_dir)
-    if meta is None:
+    from ._proc_adapter_helpers import member_publication, read_meta
+    from ._settlement_retention import settle_missing_member_claim
+
+    meta = read_meta(record.artifacts_dir, record.monitor_id)
+    if not meta:
         return False
+    with member_publication(record.artifacts_dir, record.monitor_id):
+        return _settle_owned_member(record, meta)
+    settle_missing_member_claim(record.artifacts_dir, meta)
+    return False
+
+
+def _settle_owned_member(record: MonitorRecord, meta: dict[str, Any]) -> bool:
     if record.monitor_state == "running":
         # A member whose markers never named a state only reads as running.
         if meta.get("monitor_state") != "running":
@@ -397,6 +407,9 @@ def _settle_running_monitor_locked(record: MonitorRecord, meta: dict[str, Any]) 
                 meta["monitor_termination_reason"] = "reboot"
                 meta["monitor_rearmed_after_reboot"] = True
 
+    from ._proc_adapter_helpers import require_member
+
+    require_member(record.artifacts_dir, record.monitor_id)
     capture = _capture_existing_output(record.artifacts_dir)
     _append_reconcile_log_line(record.artifacts_dir, capture, error)
 
@@ -411,11 +424,13 @@ def _settle_running_monitor_locked(record: MonitorRecord, meta: dict[str, Any]) 
     meta["monitor_output_truncated"] = capture.truncated
     meta["stopped_at"] = stopped_at
     monitor_id = str(meta.get("monitor_id") or record.monitor_id or "monitor")
+    require_member(record.artifacts_dir, monitor_id)
     diagnostic_manifest = assemble_diagnostic_manifest(
         record.artifacts_dir,
         monitor_id=monitor_id,
         complete=(monitor_state == "completed"),
     )
+    require_member(record.artifacts_dir, monitor_id)
     retained_log = freeze_retained_log_metadata(
         record.artifacts_dir,
         output_path=monitor_log_path(record.artifacts_dir),
@@ -430,6 +445,7 @@ def _settle_running_monitor_locked(record: MonitorRecord, meta: dict[str, Any]) 
         retained_log_metadata_path(record.artifacts_dir)
     )
     meta["monitor_retained_log_ref"] = retained_log.get("log_ref")
+    require_member(record.artifacts_dir, monitor_id)
     persist_monitor_result_best_effort(
         artifacts_dir=record.artifacts_dir,
         meta=meta,
@@ -443,14 +459,17 @@ def _settle_running_monitor_locked(record: MonitorRecord, meta: dict[str, Any]) 
         project_name=record.project_name,
         update_meta=False,
     )
+    require_member(record.artifacts_dir, record.monitor_id)
     write_agent_meta_atomic(
         record.artifacts_dir,
         meta,
+        create_parents=False,
         index_updater=update_agent_artifact_index_for_marker_mutation,
     )
 
     response_path = save_monitor_chat(record, meta, capture)
 
+    require_member(record.artifacts_dir, record.monitor_id)
     followup_settlement = settle_claim_and_followup(
         record.artifacts_dir,
         meta,
@@ -633,7 +652,9 @@ def _append_reconcile_log_line(
     encoded = f"{message.rstrip()}\n".encode("utf-8", errors="replace")
     capture.append_bytes(encoded)
     try:
-        append_monitor_log_bytes(monitor_log_path(artifacts_dir), encoded)
+        append_monitor_log_bytes(
+            monitor_log_path(artifacts_dir), encoded, create_parents=False
+        )
     except OSError:
         pass
 
@@ -652,17 +673,6 @@ def _elapsed_seconds(meta: Mapping[str, object], stopped_at: str) -> float:
             stop = stop.replace(tzinfo=UTC)
         return max(0.0, (stop - start).total_seconds())
     return 0.0
-
-
-def _read_meta(artifacts_dir: str) -> dict[str, Any] | None:
-    try:
-        with open(
-            os.path.join(artifacts_dir, "agent_meta.json"), encoding="utf-8"
-        ) as f:
-            meta = json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
-        return None
-    return meta if isinstance(meta, dict) else None
 
 
 def _utc_now() -> datetime:

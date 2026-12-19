@@ -269,8 +269,9 @@ async def test_in_tag_precedence_over_placeholder_and_at() -> None:
         assert ta.text == before
         assert ta._file_completion_active is False
 
-        # A comparison ``<`` inside a tag is not a placeholder either.
-        before = "{{ a < b"
+        # With no matching Jinja variable, the comparison must not fall
+        # through to the prompt's lone matching placeholder.
+        before = "Use <upper_bound> then {{ a <upper_b"
         ta.load_text(before)
         ta.cursor_location = (0, len(before))
         await pilot.press("ctrl+t")

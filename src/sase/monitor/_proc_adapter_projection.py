@@ -14,7 +14,7 @@ from sase.procs.models import (
 from sase.procs.settlement import is_named_proc_row
 from sase.procs.store import get_proc
 
-from ._proc_adapter_helpers import elapsed_seconds
+from ._proc_adapter_helpers import elapsed_seconds, monitor_state_from_reason
 from .models import MonitorRecord, MonitorState
 
 
@@ -64,15 +64,7 @@ def _monitor_state_from_proc(
     reason = termination_reason or _termination_reason(proc)
     if proc.status in ACTIVE_PROC_STATUSES:
         return "running"
-    if reason == "stop" or proc.status == "killed":
-        return "stopped"
-    if reason in {"total-timeout", "idle-timeout"}:
-        return "timeout"
-    if reason in {"reboot", "supervisor-loss"}:
-        return "lost"
-    if proc.status == "success" or reason == "success":
-        return "completed"
-    return "failed"
+    return monitor_state_from_reason(reason or "", status=proc.status)
 
 
 def overlay_proc_on_monitor(record: MonitorRecord, proc: Proc) -> MonitorRecord:

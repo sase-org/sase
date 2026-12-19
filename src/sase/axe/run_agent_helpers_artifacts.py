@@ -146,6 +146,7 @@ def append_meta_list_field(artifacts_dir: str, key: str, value: Any) -> None:
         write_agent_meta_atomic(
             artifacts_dir,
             meta,
+            create_parents=False,
             index_updater=update_agent_artifact_index_for_marker_mutation,
         )
     except (FileNotFoundError, json.JSONDecodeError, OSError):
@@ -162,6 +163,7 @@ def update_meta_field(artifacts_dir: str, key: str, value: Any) -> None:
         write_agent_meta_atomic(
             artifacts_dir,
             meta,
+            create_parents=False,
             index_updater=update_agent_artifact_index_for_marker_mutation,
         )
     except (FileNotFoundError, json.JSONDecodeError, OSError):
@@ -187,6 +189,7 @@ def update_meta_fields(
         write_agent_meta_atomic(
             artifacts_dir,
             meta,
+            create_parents=False,
             index_updater=update_agent_artifact_index_for_marker_mutation,
         )
     except (FileNotFoundError, json.JSONDecodeError, OSError):
@@ -204,6 +207,7 @@ def update_meta_suffix(artifacts_dir: str, suffix: str) -> None:
         write_agent_meta_atomic(
             artifacts_dir,
             meta,
+            create_parents=False,
             index_updater=update_agent_artifact_index_for_marker_mutation,
         )
     except (FileNotFoundError, json.JSONDecodeError, OSError):

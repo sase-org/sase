@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
@@ -85,13 +86,19 @@ def wait_for_start_acknowledgement(
         time.sleep(_SUPERVISOR_ACK_POLL_SECONDS)
 
 
-def terminate_supervisor(supervisor: DetachedSupervisor) -> None:
+def terminate_supervisor(
+    supervisor: DetachedSupervisor, *, can_signal: Callable[[], bool] | None = None
+) -> None:
     """Stop a supervisor a failed start must not leave running."""
+    if can_signal and not can_signal():
+        return
     try:
         os.kill(supervisor.pid, signal.SIGTERM)
     except (ProcessLookupError, PermissionError):
         pass
     if not _wait_for_supervisor_exit(supervisor, timeout=5.0):
+        if can_signal and not can_signal():
+            return
         try:
             os.kill(supervisor.pid, signal.SIGKILL)
         except (ProcessLookupError, PermissionError):

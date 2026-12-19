@@ -353,7 +353,10 @@ def _close_output_checkpoint(state: dict[str, Any]) -> None:
         return
     path = Path(log_path)
     try:
-        with path.open("ab") as handle:
+        if not path.is_file():
+            return
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_NONBLOCK)
+        with os.fdopen(fd, "ab") as handle:
             handle.flush()
             os.fsync(handle.fileno())
     except OSError:
@@ -535,20 +538,27 @@ def _settle_artifacts(state: dict[str, Any]) -> None:
     artifacts_dir = state.get("artifacts_dir")
     if not isinstance(artifacts_dir, str) or not artifacts_dir:
         return
+    path = Path(artifacts_dir) / ".proc_settled.json"
+    payload = {
+        "log_path": state.get("log_path"),
+        "proc_id": state.get("proc_id"),
+        "status": state.get("status"),
+        "termination_reason": state.get("termination_reason"),
+    }
     if _looks_like_monitor_settlement(state):
+        from sase.core.atomic_json import write_json_marker_atomic
+        from sase.monitor._proc_adapter_helpers import (
+            require_member,
+            member_publication,
+        )
         from sase.monitor.proc_adapter import settle_monitor_artifacts
 
-        settle_monitor_artifacts(state)
-    path = Path(artifacts_dir) / ".proc_settled.json"
-    write_json_atomic(
-        path,
-        {
-            "log_path": state.get("log_path"),
-            "proc_id": state.get("proc_id"),
-            "status": state.get("status"),
-            "termination_reason": state.get("termination_reason"),
-        },
-    )
+        with member_publication(artifacts_dir, state.get("proc_id")):
+            settle_monitor_artifacts(state)
+            require_member(artifacts_dir, state.get("proc_id"))
+            write_json_marker_atomic(path, payload, mkdir_parents=False)
+        return
+    write_json_atomic(path, payload)
 
 
 def _settle_followup(state: dict[str, Any]) -> None:

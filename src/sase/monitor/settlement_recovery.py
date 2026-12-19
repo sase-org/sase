@@ -42,7 +42,7 @@ from sase.turns.settlement import stamp_turn_finished_at
 from sase.workflows.utils import get_project_file_path
 
 from ._host_completion_shared import DEFAULT_RECOVERY_ACTION, NEEDS_ATTENTION_STATUS
-from ._proc_adapter_helpers import capture_from_log
+from ._proc_adapter_helpers import capture_from_log, require_member
 from ._settlement_retention import release_monitor_claim
 from .delivery import load_host_completion_receipt, persist_host_completion_receipt
 from .followup import load_frozen_monitor_result
@@ -181,6 +181,7 @@ def recover_unfinished_settlement(
     # In memory only until the follow-up is decided: a persisted ``stopped_at``
     # tells readers that the member has finished.
     meta["stopped_at"] = facts.stopped_at
+    require_member(artifacts_dir, record.monitor_id)
     followup = _settle_followup(
         record, meta, facts, from_earlier_boot=from_earlier_boot
     )
@@ -254,10 +255,12 @@ def write_settled_markers(
     followup_error: str | None,
 ) -> None:
     """Mark the member settled, then write its ``done.json``."""
+    require_member(artifacts_dir, meta.get("monitor_id"))
     meta["monitor_settled"] = True
     write_agent_meta_atomic(
         artifacts_dir,
         meta,
+        create_parents=False,
         index_updater=update_agent_artifact_index_for_marker_mutation,
     )
     _write_done_marker(
@@ -330,7 +333,8 @@ def _write_done_marker(
         if meta.get(key):
             done_marker[key] = meta[key]
     stamp_turn_finished_at(done_marker)
-    write_done_marker_and_update_index(artifacts_dir, done_marker)
+    require_member(artifacts_dir, meta.get("monitor_id"))
+    write_done_marker_and_update_index(artifacts_dir, done_marker, create_parents=False)
 
 
 def _settlement_facts(record: MonitorRecord, meta: dict[str, Any]) -> _SettlementFacts:

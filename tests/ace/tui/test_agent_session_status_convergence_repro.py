@@ -263,6 +263,8 @@ def _build_incident_tree(sase_home: Path) -> _IncidentTree:
 def _write_done_marker_without_index(
     artifacts_dir: str,
     marker: dict[str, Any],
+    *,
+    create_parents: bool = True,
 ) -> None:
     _write_json(Path(artifacts_dir) / "done.json", marker)
 

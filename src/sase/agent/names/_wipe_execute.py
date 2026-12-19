@@ -4,8 +4,13 @@ from __future__ import annotations
 
 import shutil
 import time
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ._wipe_monitors import MonitorTarget
 
 from sase.agent.names._common import is_process_alive
 from sase.agent.names._registry import delete_registered_name, rebuild_name_registry
@@ -44,21 +49,31 @@ class _LiveArtifactTarget:
 
 
 def execute_wipe_plan(plan: WipePlan) -> _WipeExecution:
-    errors: list[str] = []
-    killed, stop_errors = _terminate_live_artifacts(plan)
-    errors.extend(stop_errors)
-    if errors:
-        return _WipeExecution(
-            artifact_dirs_removed=set(),
-            bundle_paths_removed=set(),
-            registry_names_removed=set(),
-            dismissed_index_entries_removed=0,
-            notifications_dismissed=0,
-            killed_processes=killed,
-            errors=tuple(errors),
-        )
+    from ._wipe_monitors import discover_monitors, lock_monitor_lanes, verify_monitors
 
-    for path in sorted(plan.artifact_dirs):
+    killed = 0
+    with ExitStack() as locks:
+        try:
+            monitors = discover_monitors(plan)
+            killed, errors = _terminate_live_artifacts(plan, monitors)
+            if errors:
+                return _blocked(killed, errors)
+            locks.enter_context(lock_monitor_lanes(monitors))
+            verify_monitors(monitors, plan)
+        except Exception as exc:  # noqa: BLE001 - ownership must be proven before reuse
+            return _blocked(killed, (f"forced reuse cleanup failed: {exc}",))
+        return _remove_verified_batch(plan, killed, monitors)
+
+
+def _blocked(killed: int, errors: tuple[str, ...]) -> _WipeExecution:
+    return _WipeExecution(set(), set(), set(), 0, 0, killed, errors)
+
+
+def _remove_verified_batch(
+    plan: WipePlan, killed: int, monitors: dict[Path, MonitorTarget]
+) -> _WipeExecution:
+    errors: list[str] = []
+    for path in sorted(plan.artifact_dirs - monitors.keys()):
         _release_artifact_workspace(path)
     removed_artifacts = _remove_artifact_dirs(plan.artifact_dirs, errors)
     delete_agent_artifact_index_artifacts(removed_artifacts)
@@ -104,16 +119,23 @@ def execute_wipe_plan(plan: WipePlan) -> _WipeExecution:
     )
 
 
-def _terminate_live_artifacts(plan: WipePlan) -> tuple[int, tuple[str, ...]]:
-    targets = tuple(
-        target
-        for path in sorted(plan.artifact_dirs)
-        if (target := _live_artifact_target(path)) is not None
-    )
-    if not targets:
-        return 0, ()
+def _terminate_live_artifacts(
+    plan: WipePlan, monitors: dict[Path, MonitorTarget]
+) -> tuple[int, tuple[str, ...]]:
+    from ._wipe_monitors import stop_monitors
 
-    observations = _stop_live_artifact_targets(targets)
+    observations = stop_monitors(monitors, plan)
+    if not any(row["stop_status"] == "error" for row in observations):
+        targets = tuple(
+            target
+            for path in sorted(plan.artifact_dirs)
+            if path not in monitors
+            if (target := _live_artifact_target(path)) is not None
+        )
+        if targets:
+            observations.extend(_stop_live_artifact_targets(targets))
+    if not observations:
+        return 0, ()
     killed = sum(
         1
         for observation in observations
@@ -127,7 +149,9 @@ def _terminate_live_artifacts(plan: WipePlan) -> tuple[int, tuple[str, ...]]:
             "forced reuse cleanup could not verify process stops through "
             f"sase_core_rs: {exc}",
         )
-    if decision.get("proceed") is True:
+    if decision.get("proceed") is True and not any(
+        row["stop_status"] == "error" for row in observations
+    ):
         return killed, ()
     raw_errors = decision.get("errors")
     if isinstance(raw_errors, list):
@@ -258,13 +282,20 @@ def _release_artifact_workspace(path: Path) -> None:
         return
 
     try:
+        from sase.monitor.claims import MONITOR_WORKSPACE_CLAIM_WORKFLOW
         from sase.running_field import get_claimed_workspaces, release_workspace
 
         for claim in get_claimed_workspaces(str(project_file)):
             if claim.artifacts_timestamp != path.name:
                 continue
+            if claim.workflow == MONITOR_WORKSPACE_CLAIM_WORKFLOW:
+                # Only the monitor barrier can dispose of these claims.
+                continue
             release_workspace(
-                str(project_file), claim.workspace_num, claim.workflow, claim.cl_name
+                str(project_file),
+                claim.workspace_num,
+                claim.workflow,
+                claim.cl_name,
             )
     except Exception:
         pass

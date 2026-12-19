@@ -4,13 +4,28 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from sase.procs.models import Proc, ProcObservedSettlementOutcome
 
+from .models import MonitorState
 from .output import OutputCapture
+
+
+def monitor_state_from_reason(reason: str, *, status: str) -> MonitorState:
+    if reason == "stop" or status == "killed":
+        return "stopped"
+    if reason in {"total-timeout", "idle-timeout"}:
+        return "timeout"
+    if reason in {"reboot", "supervisor-loss"}:
+        return "lost"
+    if status == "success" or reason == "success":
+        return "completed"
+    return "failed"
 
 
 def capture_from_log(path: str | Path) -> OutputCapture:
@@ -77,14 +92,54 @@ def _parse_timestamp(raw: str | None) -> datetime | None:
     return parsed
 
 
-def read_meta(artifacts_dir: str) -> dict[str, Any]:
+def read_meta(artifacts_dir: str, monitor_id: object = None) -> dict[str, Any]:
+    """Read a current member. Never let cached metadata authorize publication."""
     path = os.path.join(artifacts_dir, "agent_meta.json")
     try:
         with open(path, encoding="utf-8") as handle:
             data = json.load(handle)
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
+    except (FileNotFoundError, NotADirectoryError, json.JSONDecodeError, UnicodeError):
         return {}
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        return {}
+    current = data.get("monitor_id")
+    if not isinstance(current, str) or not current.strip():
+        return {}
+    if monitor_id is not None and current != monitor_id:
+        return {}
+    if data.get("proc_id") not in (None, current):
+        return {}
+    try:
+        with open(os.path.join(artifacts_dir, "done.json"), encoding="utf-8") as handle:
+            done = json.load(handle)
+    except (FileNotFoundError, NotADirectoryError, json.JSONDecodeError, UnicodeError):
+        done = None
+    if isinstance(done, dict) and any(
+        done.get(key) not in (None, current) for key in ("monitor_id", "proc_id")
+    ):
+        return {}
+    return data
+
+
+class _MemberGone(FileNotFoundError):
+    """The artifact path no longer belongs to this monitor."""
+
+
+def require_member(artifacts_dir: str, monitor_id: object) -> dict[str, Any]:
+    meta = read_meta(artifacts_dir, monitor_id)
+    if not meta:
+        raise _MemberGone(artifacts_dir)
+    return meta
+
+
+@contextmanager
+def member_publication(artifacts_dir: str, monitor_id: object) -> Iterator[None]:
+    """Translate concurrent removal only. Errors on an intact member must retry."""
+    try:
+        yield
+    except (FileNotFoundError, NotADirectoryError):
+        if read_meta(artifacts_dir, monitor_id):
+            raise
 
 
 def utc_now_iso() -> str:

@@ -40,7 +40,7 @@ def single_kill_targets(
 ) -> list[tuple[Agent, KillKind]]:
     """Return every row one focused kill signals, with each row's kill kind.
 
-    The focused row comes first, then the plan's other kill items, or the
+    A killable focused row comes first, then the plan's other kill items, or the
     live members of a clan container when there is no plan. The optimistic
     TUI stage and the durable persist-cleanup stage both resolve targets
     here so they always agree on which processes a kill covers.
@@ -49,6 +49,11 @@ def single_kill_targets(
     kinds: dict[AgentIdentity, KillKind] = {}
     targets = [agent]
     if cleanup_plan is not None:
+        if any(
+            agent_identity_from_wire(item.identity) == agent.identity
+            for item in cleanup_plan.dismiss_items
+        ):
+            targets.clear()
         for item in cleanup_plan.kill_items:
             identity = agent_identity_from_wire(item.identity)
             kinds[identity] = cast(KillKind, item.kind)
@@ -100,7 +105,11 @@ def persist_single_kill_transaction(
         [
             *kill_agents,
             *live_dismissed_agents(
-                related_agents,
+                [
+                    row
+                    for row in related_agents
+                    if not row.is_monitor and row.identity != agent.identity
+                ],
                 handled_pids={target.pid for target in kill_agents if target.pid},
             ),
         ]

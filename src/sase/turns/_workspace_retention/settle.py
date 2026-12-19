@@ -28,7 +28,7 @@ from sase.llm_provider.commit_finalizer_git_status import (
     split_pre_existing_changed_files,
 )
 from sase.monitor.worktree_recovery import snapshot_owner_worktree_diffs
-from sase.running_field import hold_workspace_claim, release_workspace
+from sase.running_field import ClaimResult, hold_workspace_claim, release_workspace
 from sase.workspace_provider.occupant import clear_owned_occupant_record
 
 from .records import persist_record, settle_existing_record
@@ -61,6 +61,7 @@ def settle_stranded_workspace(
     successor: WorkspaceRetentionSuccessor | None = None,
     creator_restored: bool = False,
     gate_released_workspace: bool = False,
+    publish_local: bool = True,
 ) -> _WorkspaceRetentionResult:
     """Collect evidence, classify through Rust, and apply the selected effect."""
     if not _owner_identity_complete(owner):
@@ -71,7 +72,9 @@ def settle_stranded_workspace(
         )
     successor = successor or WorkspaceRetentionSuccessor()
     observed = _observed_claim(owner)
-    dirt, probe_errors, affected_repo_ids, dirty_paths = _collect_dirt(owner)
+    dirt, probe_errors, affected_repo_ids, dirty_paths = _collect_dirt(
+        owner, include_member=publish_local
+    )
     decision = decide_workspace_retention(
         {
             "schema_version": WORKSPACE_RETENTION_WIRE_SCHEMA_VERSION,
@@ -91,6 +94,20 @@ def settle_stranded_workspace(
     disposition = str(decision.get("disposition") or "")
     reason = str(decision.get("reason") or "")
 
+    if not publish_local and disposition != DISPOSITION_RELEASE:
+        # A vanished member has no valid destination for a snapshot, pending
+        # record, or notification. Custody still follows the same Rust decision.
+        if disposition == DISPOSITION_RETAIN:
+            held = _hold_owner(owner)
+            return _WorkspaceRetentionResult(
+                disposition=disposition,
+                reason=held.error or reason,
+                claim_changed=held.success,
+                probe_errors=probe_errors,
+            )
+        return _WorkspaceRetentionResult(
+            disposition=disposition, reason=reason, stale_attempt=True
+        )
     if disposition == DISPOSITION_RETAIN:
         from .evidence import (
             compute_evidence_fingerprint,
@@ -119,7 +136,9 @@ def settle_stranded_workspace(
             probed_at=probed_at,
         )
     if disposition == DISPOSITION_RELEASE:
-        return _apply_release(owner, reason=reason, probe_errors=probe_errors)
+        return _apply_release(
+            owner, reason=reason, probe_errors=probe_errors, publish_local=publish_local
+        )
     return _apply_ownership_moved(
         owner,
         reason=reason,
@@ -178,6 +197,8 @@ def _owner_identity_complete(owner: WorkspaceRetentionOwner) -> bool:
 
 def _collect_dirt(
     owner: WorkspaceRetentionOwner,
+    *,
+    include_member: bool = True,
 ) -> tuple[
     dict[str, bool],
     tuple[str, ...],
@@ -195,7 +216,9 @@ def _collect_dirt(
     probe_errors: list[str] = list(owner.discovery_errors)
     affected: list[str] = []
     dirty_by_repo: dict[str, tuple[str, ...]] = {}
-    baselines = _baseline_by_path(owner.artifacts_dir, owner.evidence_artifacts_dir)
+    baselines = _baseline_by_path(
+        owner.artifacts_dir if include_member else None, owner.evidence_artifacts_dir
+    )
 
     if not repos:
         if probe_errors:
@@ -366,6 +389,18 @@ def _probe_dirty_paths(repo_path: str) -> tuple[list[str] | None, str | None]:
     return changed_files_from_git_status(result.stdout), None
 
 
+def _hold_owner(owner: WorkspaceRetentionOwner) -> ClaimResult:
+    return hold_workspace_claim(
+        owner.project_file,
+        owner.workspace_num,
+        owner.workflow,
+        owner.cl_name,
+        owner.artifacts_timestamp,
+        caller_tag="workspace-retention",
+        expected_pid=owner.pid,
+    )
+
+
 def _apply_retain(
     owner: WorkspaceRetentionOwner,
     *,
@@ -419,15 +454,7 @@ def _apply_retain(
         )
     except Exception:  # noqa: BLE001 - snapshots are best effort
         snapshot_paths = ()
-    hold = hold_workspace_claim(
-        owner.project_file,
-        owner.workspace_num,
-        owner.workflow,
-        owner.cl_name,
-        owner.artifacts_timestamp,
-        caller_tag="workspace-retention",
-        expected_pid=owner.pid,
-    )
+    hold = _hold_owner(owner)
     if not hold.success:
         record_path = persist_record(
             owner,
@@ -476,6 +503,7 @@ def _apply_retain(
 def _apply_release(
     owner: WorkspaceRetentionOwner,
     *,
+    publish_local: bool,
     reason: str,
     probe_errors: Sequence[str],
 ) -> _WorkspaceRetentionResult:
@@ -504,7 +532,9 @@ def _apply_release(
             cl_name=owner.cl_name or None,
             workspace_num=owner.workspace_num,
         )
-    record_path = settle_existing_record(owner, reason=reason)
+    record_path = (
+        settle_existing_record(owner, reason=reason) if publish_local else None
+    )
     return _WorkspaceRetentionResult(
         disposition=DISPOSITION_RELEASE,
         reason=reason,

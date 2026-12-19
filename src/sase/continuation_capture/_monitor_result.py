@@ -83,7 +83,14 @@ def persist_monitor_result_best_effort(
             allow_missing_validation=True,
         )
     except Exception as exc:
-        record_capture_error(artifacts_dir, "monitor_result", exc)
+        record_capture_error(artifacts_dir, "monitor_result", exc, create_parents=False)
+        if not update_meta:
+            if isinstance(meta, dict):
+                meta["continuation_capture_disposition"] = (
+                    CAPTURE_DISPOSITION_NEEDS_RECOVERY
+                )
+                meta["continuation_capture_error"] = str(exc)[:2000]
+            return None
         if isinstance(meta, dict):
             record_capture_disposition(
                 artifacts_dir,
@@ -158,7 +165,7 @@ def persist_monitor_result(
         allow_missing_validation=allow_missing_validation,
     )
 
-    txn = PublicationTransaction(root)
+    txn = PublicationTransaction(root, create_parents=False)
     result_filename = f"{result['result_id']}.json"
     result_ref, result_sha = txn.write_record(
         "records",
@@ -267,6 +274,7 @@ def persist_monitor_result(
             Path(result_path),
             label="monitor-result",
             required=True,
+            create_parents=False,
         )
         node_portable = attach_portable_locator(
             artifacts_dir,
@@ -274,6 +282,7 @@ def persist_monitor_result(
             node_path,
             label="monitor-result-node",
             required=True,
+            create_parents=False,
         )
         if result_portable:
             fields["continuation_monitor_result_portable_ref"] = result_portable

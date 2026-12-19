@@ -40,6 +40,8 @@ def record_capture_error(
     artifacts_dir: str | os.PathLike[str] | None,
     stage: str,
     exc: BaseException,
+    *,
+    create_parents: bool = True,
 ) -> None:
     """Append a continuation capture error without affecting caller behavior."""
 
@@ -47,7 +49,7 @@ def record_capture_error(
         return
     try:
         root = continuation_root(artifacts_dir)
-        root.mkdir(parents=True, exist_ok=True)
+        root.mkdir(parents=create_parents, exist_ok=True)
         with (root / CAPTURE_ERRORS_FILENAME).open("a", encoding="utf-8") as stream:
             json.dump(
                 {
@@ -69,12 +71,14 @@ def write_text_blob(root: Path, text: str) -> tuple[str, Path, str, int]:
     data = text.encode("utf-8")
     digest = _sha_bytes(data)
     path = root / "text" / f"{digest}.txt"
+    path.parent.mkdir(parents=True, exist_ok=True)
     _write_immutable_bytes(path, data)
     return local_ref("text", f"{digest}.txt"), path, digest, len(data)
 
 
 def write_json_atomic(path: Path, payload: Mapping[str, Any]) -> str:
     data = _json_bytes(payload)
+    path.parent.mkdir(parents=True, exist_ok=True)
     _write_pointer_bytes(path, data)
     return _sha_bytes(data)
 
@@ -104,7 +108,6 @@ def _write_pointer_bytes(path: Path, data: bytes) -> str:
 
 
 def _write_bytes_atomic(path: Path, data: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(
         prefix=f".{path.name}.",
         suffix=".tmp",
@@ -192,6 +195,7 @@ class PublicationTransaction:
 
     root: Path
     publication_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    create_parents: bool = field(default=True, kw_only=True)
     _blobs: list[tuple[Path, bytes]] = field(default_factory=list)
     _records: list[tuple[Path, bytes]] = field(default_factory=list)
     _pointers: list[tuple[Path, bytes]] = field(default_factory=list)
@@ -225,7 +229,14 @@ class PublicationTransaction:
 
     def commit(self) -> None:
         recover_publication_journal(self.root)
-        self.root.mkdir(parents=True, exist_ok=True)
+        self.root.mkdir(parents=self.create_parents, exist_ok=True)
+        # A monitor may disappear between any two writes. Only create
+        # directories below the publication root, never its ancestors.
+        for path, _ in (*self._blobs, *self._records, *self._pointers):
+            directory = self.root
+            for part in path.parent.relative_to(self.root).parts:
+                directory /= part
+                directory.mkdir(exist_ok=True)
         journal_path = self.root / JOURNAL_FILENAME
         listed: dict[str, Any] = {
             "schema_version": CONTINUATION_WIRE_SCHEMA_VERSION,
@@ -315,6 +326,7 @@ def attach_portable_locator(
     *,
     label: str,
     required: bool = False,
+    create_parents: bool = True,
 ) -> str | None:
     """Register *path* and record the portable locator for *local_ref*."""
 
@@ -325,7 +337,9 @@ def attach_portable_locator(
         required=required,
     )
     if portable:
-        _record_portable_locator(artifacts_dir, local_ref, portable)
+        _record_portable_locator(
+            artifacts_dir, local_ref, portable, create_parents=create_parents
+        )
     return portable
 
 
@@ -333,6 +347,8 @@ def _record_portable_locator(
     artifacts_dir: str | os.PathLike[str],
     local_ref: str,
     portable_ref: str,
+    *,
+    create_parents: bool,
 ) -> None:
     """Persist the canonical portable locator for one local continuation ref."""
 
@@ -345,13 +361,17 @@ def _record_portable_locator(
     if not isinstance(locators, dict):
         locators = {}
     locators[local_ref] = portable_ref
-    write_json_atomic(
+    if create_parents:
+        root.mkdir(parents=True, exist_ok=True)
+    _write_pointer_bytes(
         path,
-        {
-            "schema_version": CONTINUATION_WIRE_SCHEMA_VERSION,
-            "locators": locators,
-            "recorded_at_epoch": time.time(),
-        },
+        _json_bytes(
+            {
+                "schema_version": CONTINUATION_WIRE_SCHEMA_VERSION,
+                "locators": locators,
+                "recorded_at_epoch": time.time(),
+            }
+        ),
     )
 
 

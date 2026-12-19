@@ -377,13 +377,9 @@ class EntryRelaunchMixin:
     ) -> None:
         """Apply a resolved relaunch prompt to a still-current row.
 
-        The prompt is captured up front and the kill/dismiss is applied
-        optimistically in memory; the prompt bar mounts immediately after
-        rather than waiting for that cleanup's durable persistence proc to
-        settle. A relaunch cleanup barrier opened here instead holds the
-        eventual pending launch (at ``_continue_pending_launch``) until the proc
-        settles, so a late bundle write from the old cleanup still cannot
-        resurrect the name a replacement agent is about to reuse.
+        Mount the editor immediately after optimistic cleanup. Hold the
+        pending launch until persistence settles so a late bundle write
+        cannot resurrect the name a replacement agent is about to reuse.
         """
         from ._relaunch_barrier import (
             open_relaunch_cleanup_barrier,
@@ -402,47 +398,81 @@ class EntryRelaunchMixin:
             relaunch_hold_target_for_agent,
         )
 
-        # Capture agent info before killing (agent is removed from _agents on kill)
-        agent_project_file = agent.project_file
-        agent_cl_name = agent.cl_name
-        agent_is_project_agent = agent.is_project_agent
-
-        def mount_prompt_bar() -> None:
-            self._edit_and_relaunch_agent(
-                raw_prompt,
-                agent_project_file,
-                agent_cl_name,
-                agent_is_project_agent,
-                relaunch_operation=relaunch_operation,
-                prompt_origin=prompt_origin,
-            )
-
         from ..agents._core import DISMISSABLE_STATUSES
 
-        if agent.status in DISMISSABLE_STATUSES or agent.pid is None:
-            # No confirmation needed - dismiss optimistically, mount the
-            # prompt bar right away, and let the barrier hold the eventual
-            # launch until the dismiss persistence proc settles.
+        from sase.core.agent_cleanup_wire import AgentCleanupPlanWire
+
+        def focused_plan(row: Agent) -> AgentCleanupPlanWire | None:
+            planner = getattr(self, "_plan_focused_agent_cleanup", None)
+            if planner is None:
+                return None
+            result: AgentCleanupPlanWire | None = planner(row)
+            if result is None:
+                raise ValueError("missing cleanup plan")
+            return result
+
+        def abort(message: str) -> None:
+            self.notify(message, severity="warning")  # type: ignore[attr-defined]
+            if on_initiated is not None:
+                on_initiated(False)
+
+        def initiate(current: Agent, plan: AgentCleanupPlanWire | None) -> None:
+            dismiss = (
+                current.status in DISMISSABLE_STATUSES or current.pid is None
+            ) and not (plan and plan.kill_items)
+            if (
+                plan is not None
+                and not plan.kill_items
+                and not (dismiss and plan.dismiss_items)
+            ):
+                abort("Cleanup targets changed. Select the agent again.")
+                return
             barrier = open_relaunch_cleanup_barrier(
                 self,
-                f"kill-and-edit {agent.display_name}",
+                f"kill-and-edit {current.display_name}",
                 operation=relaunch_operation,
             )
             settle = lambda: settle_relaunch_cleanup_barrier(self, barrier)  # noqa: E731
-            target = relaunch_hold_target_for_agent(agent, raw_prompt)
+            target = relaunch_hold_target_for_agent(current, raw_prompt)
             acquire_relaunch_bead_holds(
                 relaunch_operation.operation_id,
                 (target,) if target is not None else (),
             )
-            if not self._dismiss_done_agent(agent, on_settled=settle):  # type: ignore[attr-defined]
+            try:
+                if dismiss:
+                    started = self._dismiss_done_agent(current, on_settled=settle)  # type: ignore[attr-defined]
+                elif plan is None:
+                    started = self._do_kill_agent(current, on_settled=settle)  # type: ignore[attr-defined]
+                else:
+                    started = self._do_kill_agent(current, plan, on_settled=settle)  # type: ignore[attr-defined]
+            except Exception:
                 release_relaunch_holds(relaunch_operation.operation_id)
                 settle()
-                if on_initiated is not None:
-                    on_initiated(False)
-                return
+                raise
+            if not started:
+                release_relaunch_holds(relaunch_operation.operation_id)
+                settle()
             if on_initiated is not None:
-                on_initiated(True)
-            mount_prompt_bar()
+                on_initiated(bool(started))
+            if started:
+                self._edit_and_relaunch_agent(
+                    raw_prompt,
+                    current.project_file,
+                    current.cl_name,
+                    current.is_project_agent,
+                    relaunch_operation=relaunch_operation,
+                    prompt_origin=prompt_origin,
+                )
+
+        try:
+            plan = focused_plan(agent)
+        except Exception as exc:
+            abort(f"Could not plan agent cleanup: {exc}")
+            return
+        if not (plan and plan.kill_items) and (
+            agent.status in DISMISSABLE_STATUSES or agent.pid is None
+        ):
+            initiate(agent, plan)
             return
 
         # Build description for confirmation dialog.
@@ -456,11 +486,22 @@ class EntryRelaunchMixin:
             or getattr(self, "_agents", None)
             or (agent,)
         )
+        from ..agents._dismiss_cleanup import agent_identity_from_wire
+
+        kills = (
+            {agent_identity_from_wire(item.identity) for item in plan.kill_items}
+            if plan
+            else set()
+        )
+        targets = [
+            agent,
+            *(row for row in loaded_agents if kills and row.identity in kills),
+        ]
         desc_parts = ["Sase agent:"]
         desc_parts.extend(
             format_confirmation_entries(
                 confirmation_sase_agent_entries(
-                    [agent],
+                    targets,
                     loaded_agents,
                     include_running_agent_session_members=True,
                 )
@@ -469,7 +510,8 @@ class EntryRelaunchMixin:
         desc_parts.append(f"Type: {agent.agent_type.value}")
         if agent.workspace_num is not None:
             desc_parts.append(f"Workspace: #{agent.workspace_num}")
-        desc_parts.append(f"PID: {agent.pid}")
+        if agent.pid is not None:
+            desc_parts.append(f"PID: {agent.pid}")
         agent_description = "\n".join(desc_parts)
 
         from ...modals import ConfirmKillModal
@@ -482,40 +524,28 @@ class EntryRelaunchMixin:
                 return
             current = resolve_agent_identity(self, identity)
             if current is None:
-                self.notify(  # type: ignore[attr-defined]
-                    "Selected agent is no longer available; nothing killed",
-                    severity="warning",
-                )
-                if on_initiated is not None:
-                    on_initiated(False)
+                abort("Selected agent is no longer available. Nothing killed.")
                 return
             if gate_decision_is_live(current):
-                self.notify(  # type: ignore[attr-defined]
-                    "Gate is waiting for a decision", severity="warning"
+                abort("Gate is waiting for a decision")
+                return
+            try:
+                latest = focused_plan(current)
+            except Exception as exc:
+                abort(f"Could not plan agent cleanup: {exc}")
+                return
+            if plan is not None and (
+                latest is None
+                or not set(latest.kill_items).issubset(plan.kill_items)
+                or not set(latest.side_effects.monitor_stop_requests).issubset(
+                    plan.side_effects.monitor_stop_requests
                 )
-                if on_initiated is not None:
-                    on_initiated(False)
+            ):
+                abort(
+                    "Cleanup targets changed. Confirm the new selection before killing."
+                )
                 return
-            barrier = open_relaunch_cleanup_barrier(
-                self,
-                f"kill-and-edit {current.display_name}",
-                operation=relaunch_operation,
-            )
-            settle = lambda: settle_relaunch_cleanup_barrier(self, barrier)  # noqa: E731
-            target = relaunch_hold_target_for_agent(current, raw_prompt)
-            acquire_relaunch_bead_holds(
-                relaunch_operation.operation_id,
-                (target,) if target is not None else (),
-            )
-            if not self._do_kill_agent(current, on_settled=settle):  # type: ignore[attr-defined]
-                release_relaunch_holds(relaunch_operation.operation_id)
-                settle()
-                if on_initiated is not None:
-                    on_initiated(False)
-                return
-            if on_initiated is not None:
-                on_initiated(True)
-            mount_prompt_bar()
+            initiate(current, latest)
 
         self.push_screen(ConfirmKillModal(agent_description), on_dismiss)  # type: ignore[attr-defined]
 

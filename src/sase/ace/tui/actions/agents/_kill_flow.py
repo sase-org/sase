@@ -154,7 +154,9 @@ class AgentKillFlowMixin:
         added = set(immediate_identities)
         self._apply_killed_agents_in_memory(immediate_identities)  # type: ignore[attr-defined]
 
-        if failed_targets:
+        if failed_targets or skipped_targets:
+            from ._kill_cleanup_planning import plan_bulk_kill_cleanup_side_effects
+
             items = [
                 BulkKillItem(
                     agent=target,
@@ -168,7 +170,12 @@ class AgentKillFlowMixin:
                 [],
                 added,
                 agents_with_children_snapshot,
-                cleanup_plan=None,
+                # Limit both selection and expansion to the confirmed removals.
+                # Reusing the focused plan could also dismiss failed rows.
+                cleanup_plan=plan_bulk_kill_cleanup_side_effects(
+                    successful_targets,
+                    [a for a in agents_with_children_snapshot if a.identity in added],
+                ),
                 on_settled=on_settled,
             )
         else:

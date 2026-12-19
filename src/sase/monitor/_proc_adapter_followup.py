@@ -22,12 +22,15 @@ from sase.workflows.utils import get_project_file_path
 from ._proc_adapter_helpers import (
     capture_from_log,
     command_ended_at,
+    member_publication,
+    monitor_state_from_reason,
     read_meta,
+    require_member,
     utc_now_iso,
 )
 from .followup import launch_followup_agent
 from .launch_evidence import FollowupLaunchEvidence, await_followup_launch_evidence
-from .models import MonitorState
+from .models import TERMINAL_MONITOR_STATES, MonitorState
 from .output import OutputCapture
 from .request import DEFAULT_STOP_STATUS
 from .settlement import (
@@ -68,6 +71,12 @@ def _settle_followup_serialized(
     from .hijack_settlement import monitor_hijack_pending
 
     with lane_lock:
+        live = require_member(artifacts_dir, meta["monitor_id"])
+        if live.get("monitor_followup_outcome") and not monitor_hijack_pending(
+            artifacts_dir, live
+        ):
+            meta.update(live)
+            return None
         if evidence is not None and not monitor_hijack_pending(artifacts_dir, meta):
             interrupted = settle_interrupted_launch(
                 artifacts_dir, meta, evidence, project_name=project_name
@@ -94,16 +103,97 @@ def settle_monitor_followup(state: dict[str, Any]) -> None:
     if not isinstance(artifacts_dir, str) or not artifacts_dir:
         state["followup_outcome"] = None
         return
-    meta = read_meta(artifacts_dir)
-    if state.get("monitor_meta"):
-        meta.update(state["monitor_meta"])
-    _cleanup_starter_cargo_target(meta)
-    monitor_state = str(
-        state.get("monitor_state") or meta.get("monitor_state") or "failed"
+    monitor_id = state.get("proc_id")
+    live = read_meta(artifacts_dir, monitor_id)
+    monitor_id = monitor_id or live.get("monitor_id")
+    cached = state.get("monitor_meta")
+    if (
+        not isinstance(cached, dict)
+        or not monitor_id
+        or cached.get("monitor_id") != monitor_id
+        or cached.get("proc_id") not in (None, monitor_id)
+    ):
+        cached = {}
+    # The checkpoint fills gaps only. A newer launch or hijack on disk wins.
+    meta = {**cached, **live}
+    if cached.get("monitor_tool_run_joined") is True:
+        meta["monitor_tool_run_joined"] = True
+    if meta:
+        state["monitor_meta"] = meta
+    _cleanup_command(state, meta)
+    if live:
+        with member_publication(artifacts_dir, monitor_id):
+            _publish_followup(state, artifacts_dir, meta)
+            return
+
+    from ._settlement_retention import settle_missing_member_claim
+
+    state["followup_outcome"] = (
+        state.get("followup_outcome")
+        or meta.get("monitor_followup_outcome")
+        or ("launched" if meta.get("monitor_followup_agent") else "suppressed")
     )
+    if state["followup_outcome"] not in {
+        "launched",
+        "launched-degraded",
+        "hijacked",
+        "host-completed",
+    }:
+        state["followup_outcome"] = "suppressed"
+    if state["followup_outcome"] != "hijacked":
+        error = settle_missing_member_claim(
+            artifacts_dir,
+            meta,
+            claim=state.get("workspace_claim"),
+            supervisor_pid=_transfer_pid(state),
+        )
+        if error:
+            state["monitor_cleanup_error"] = error
+
+
+def _cleanup_command(state: dict[str, Any], meta: dict[str, Any]) -> None:
+    """Reclaim starter scratch and monitor-owned runs even after member loss."""
+    policy = state.get("followup")
+    if isinstance(policy, dict):
+        for key in ("monitor_starter_artifacts_dir", "workspace_dir"):
+            if policy.get(key):
+                meta.setdefault(key, policy[key])
+    monitor_id = str(state.get("proc_id") or meta.get("monitor_id") or "")
+    proc = get_proc(monitor_id) if monitor_id else None
+    tags = proc.tags if proc else ()
+    if any(tag.startswith("tool-run-join:") for tag in tags):
+        meta["monitor_tool_run_joined"] = True
+    _cleanup_starter_cargo_target(meta)
+    if meta.get("monitor_tool_run_joined") is True or not monitor_id:
+        return
+    owned = {
+        tag.removeprefix("tool-run:") for tag in tags if tag.startswith("tool-run:")
+    }
+    run_id = meta.get("monitor_tool_run_id")
+    if isinstance(run_id, str) and run_id:
+        owned.add(run_id)
+    if len(owned) == 1 and (run_id := owned.pop()):
+        from sase.tool.settlement import settle_monitor_tool_run
+
+        settle_monitor_tool_run(run_id, monitor_id, state)
+
+
+def _publish_followup(
+    state: dict[str, Any], artifacts_dir: str, meta: dict[str, Any]
+) -> None:
+    monitor_state = state.get("monitor_state")
+    if monitor_state not in TERMINAL_MONITOR_STATES:
+        monitor_state = meta.get("monitor_state")
+    if monitor_state not in TERMINAL_MONITOR_STATES:
+        monitor_state = monitor_state_from_reason(
+            str(state.get("termination_reason") or ""),
+            status=str(state.get("status") or ""),
+        )
+    monitor_state = str(monitor_state)
+    meta["monitor_state"] = monitor_state
     exit_code = state.get("monitor_exit_code")
     if not isinstance(exit_code, int):
-        exit_code = meta.get("monitor_exit_code")
+        exit_code = meta.get("monitor_exit_code", state.get("exit_code"))
         exit_code = exit_code if isinstance(exit_code, int) else None
     elapsed = float(state.get("monitor_elapsed_seconds") or 0.0)
     timeout_kind = state.get("monitor_timeout_kind")
@@ -115,29 +205,13 @@ def settle_monitor_followup(state: dict[str, Any]) -> None:
     project_name = project_name_from_artifacts_dir(artifacts_dir)
     transfer_from_pid = _transfer_pid(state)
 
-    tool_run_id = meta.get("monitor_tool_run_id")
-    # A joined run is owned by its executing detached proc, never by this
-    # monitor: settling it as monitor-owned would steal the owner's
-    # reconcile. The join worker and the starter watchdog converge on its
-    # settlement instead.
-    joined = meta.get("monitor_tool_run_joined") is True
-    if isinstance(tool_run_id, str) and tool_run_id and not joined:
-        # Reconcile before the follow-up decision so a resumed settlement
-        # also settles a hand-off run whose worker died. Never notifies and
-        # never touches the continuation.
-        from sase.tool.settlement import settle_monitor_tool_run
-
-        settle_monitor_tool_run(
-            tool_run_id,
-            str(meta.get("monitor_id") or state.get("proc_id") or ""),
-            state,
-        )
-
     from .hijack_settlement import monitor_hijack_pending
 
     hijack_pending = monitor_hijack_pending(artifacts_dir, meta)
-    if meta.get("monitor_followup_outcome") and not hijack_pending:
-        state["followup_outcome"] = meta.get("monitor_followup_outcome")
+    recorded = meta.get("monitor_followup_outcome") or state.get("followup_outcome")
+    if recorded and not hijack_pending:
+        state["followup_outcome"] = recorded
+        meta["monitor_followup_outcome"] = recorded
     else:
         # A resumed settlement may find a follow-up that its dead predecessor
         # had already dispatched. This caller cannot defer to a later pass, so
@@ -149,6 +223,9 @@ def settle_monitor_followup(state: dict[str, Any]) -> None:
                 artifacts_dir, meta, project_name=project_name
             )
         )
+        if evidence is not None and evidence.verdict == "launched":
+            state["followup_outcome"] = "launched"
+        require_member(artifacts_dir, meta["monitor_id"])
         followup_settlement = _settle_followup_serialized(
             artifacts_dir,
             meta,
@@ -161,8 +238,12 @@ def settle_monitor_followup(state: dict[str, Any]) -> None:
             project_name=project_name,
             transfer_from_pid=transfer_from_pid,
         )
-        followup_error = followup_settlement.error
-        followup_launch = followup_settlement.launch_result
+        followup_error = followup_settlement.error if followup_settlement else None
+        followup_launch = (
+            followup_settlement.launch_result if followup_settlement else None
+        )
+        if followup_launch is not None and followup_launch.launched:
+            state["followup_outcome"] = "launched"
         if (
             followup_launch is not None
             and followup_launch.launched
@@ -173,11 +254,14 @@ def settle_monitor_followup(state: dict[str, Any]) -> None:
                 followup_launch.pid,
             )
         state["followup_error"] = followup_error
-        state["followup_outcome"] = meta.get("monitor_followup_outcome")
+        state["followup_outcome"] = meta.get("monitor_followup_outcome") or state.get(
+            "followup_outcome"
+        )
 
         if getattr(followup_settlement, "hijack_handled", False):
             if getattr(followup_settlement, "hijack_settled", False):
                 state["followup_outcome"] = "hijacked"
+                require_member(artifacts_dir, meta["monitor_id"])
                 finalize_monitor_workflow_state(artifacts_dir)
                 touch_monitor_refresh_pulse(project_name)
                 publish_deferred_monitor_completion(
@@ -196,10 +280,12 @@ def settle_monitor_followup(state: dict[str, Any]) -> None:
             meta=meta,
             proc=get_proc(str(state.get("proc_id") or meta.get("monitor_id") or "")),
         )
+    require_member(artifacts_dir, meta["monitor_id"])
     meta["monitor_settled"] = True
     write_agent_meta_atomic(
         artifacts_dir,
         meta,
+        create_parents=False,
         index_updater=update_agent_artifact_index_for_marker_mutation,
     )
 
@@ -275,8 +361,10 @@ def settle_monitor_followup(state: dict[str, Any]) -> None:
     ):
         if meta.get(key):
             done_marker[key] = meta[key]
+    require_member(artifacts_dir, meta["monitor_id"])
     stamp_turn_finished_at(done_marker)
-    write_done_marker_and_update_index(artifacts_dir, done_marker)
+    write_done_marker_and_update_index(artifacts_dir, done_marker, create_parents=False)
+    require_member(artifacts_dir, meta["monitor_id"])
     finalize_monitor_workflow_state(artifacts_dir)
     settle_monitor_commit_expectation(artifacts_dir)
     touch_monitor_refresh_pulse(project_name)
@@ -401,10 +489,13 @@ def _cleanup_starter_cargo_target(meta: dict[str, Any]) -> None:
 
 
 def _transfer_pid(state: dict[str, Any]) -> int | None:
+    proc_id = state.get("proc_id")
+    proc = get_proc(proc_id) if proc_id else None
+    if proc is not None:
+        return proc.pid
     claim = state.get("workspace_claim")
     if isinstance(claim, dict):
         raw = claim.get("supervisor_pid")
         if isinstance(raw, int):
             return raw
-    proc = get_proc(str(state.get("proc_id") or ""))
-    return proc.pid if proc is not None else None
+    return None

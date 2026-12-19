@@ -26,6 +26,7 @@ def test_freeze_without_retention_assigns_ranges_to_rotated_and_active_logs(
     tmp_path: Path,
 ) -> None:
     artifacts_dir = tmp_path / "artifacts"
+    artifacts_dir.mkdir()
     output_path = tmp_path / "live_reply.md"
     output_path.with_name("live_reply.md.1").write_bytes(b"older\n")
     output_path.write_bytes(b"newer\n")
@@ -53,6 +54,7 @@ def test_freeze_without_retention_assigns_range_to_active_only_log(
     tmp_path: Path,
 ) -> None:
     artifacts_dir = tmp_path / "artifacts"
+    artifacts_dir.mkdir()
     output_path = tmp_path / "live_reply.md"
     output_path.write_bytes(b"active only\n")
 

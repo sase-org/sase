@@ -56,6 +56,7 @@ def stop_monitor(
     *,
     expected_supervisor_identity: str | None = None,
     wait_for_supervisor_exit: bool = False,
+    requested_by: str | None = None,
 ) -> MonitorRecord:
     """Terminate a running monitor's supervisor and wait for it to settle.
 
@@ -69,12 +70,27 @@ def stop_monitor(
         return record
     if expected_supervisor_identity is not None:
         _validate_stop_identity(record, expected_supervisor_identity)
-    from sase.procs.submission import stop_named_proc
+    from sase.procs.settlement import is_named_proc_row
     from sase.procs.store import get_proc
+    from sase.procs.submission import stop_named_proc
 
     proc = get_proc(record.monitor_id)
-    if proc is not None and named_proc_owns(record.monitor_id):
-        stop_named_proc(proc)
+
+    if requested_by is not None and (
+        proc is None
+        or not is_named_proc_row(proc)
+        or (
+            record.supervisor_identity
+            and proc.supervisor_id != record.supervisor_identity
+        )
+        or (record.pid is not None and proc.pid != record.pid)
+    ):
+        raise MonitorStopIdentityError("monitor proc owner changed before stop")
+    if proc is not None and is_named_proc_row(proc):
+        if requested_by is None:
+            stop_named_proc(proc)
+        else:
+            stop_named_proc(proc, requested_by=requested_by)
         return _wait_for_monitor_stop(
             record, expected_supervisor_identity, wait_for_supervisor_exit
         )

@@ -180,6 +180,11 @@ automatic restart per lineage (the original run and its retries); see the refere
 assuming that an eligible failure will relaunch. Inspect recovery with
 `sase agent auto-restart list -a` and `sase agent auto-restart show NAME`.
 
+On a focused session, `,x` asks you to confirm any running descendants, including
+monitors hidden under a collapsed `DONE` row. If a new target appears while the dialog
+is open, select the row again to review it. After confirmation you can edit the prompt
+immediately. The replacement waits for cleanup before launching.
+
 If any agents are marked, `,x` acts on that marked set instead of the focused row. Stale
 marks are ignored; if any remaining marked agent has no recoverable prompt, sase's TUI
 warns and leaves the set untouched. After confirmation, sase's TUI kills or dismisses

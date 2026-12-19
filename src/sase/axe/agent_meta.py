@@ -150,6 +150,7 @@ def write_agent_meta_atomic(
     agent_meta: Mapping[str, Any],
     *,
     update_index: bool = True,
+    create_parents: bool = True,
     index_updater: Callable[[str], object] | None = None,
 ) -> None:
     """Publish ``agent_meta.json`` as a complete sibling-file replacement."""
@@ -161,7 +162,8 @@ def write_agent_meta_atomic(
         agent_meta.update(payload)
     artifacts_path = Path(artifacts_dir)
     meta_path = artifacts_path / "agent_meta.json"
-    meta_path.parent.mkdir(parents=True, exist_ok=True)
+    if create_parents:
+        meta_path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(
         prefix=f".{meta_path.name}.",
         suffix=".tmp",

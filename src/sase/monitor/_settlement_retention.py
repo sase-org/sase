@@ -7,6 +7,95 @@ from typing import Any
 from .models import MONITOR_FOLLOWUP_DEGRADED_OUTCOME
 
 
+def settle_missing_member_claim(
+    artifacts_dir: str,
+    meta: dict[str, Any],
+    *,
+    claim: object = None,
+    supervisor_pid: int | None = None,
+) -> str | None:
+    """Apply only guarded workspace effects, never write to a lost member."""
+    from .settlement import project_name_from_artifacts_dir
+    from .hijack_settlement import monitor_hijack_pending
+
+    facts = dict(meta)
+    project = project_name_from_artifacts_dir(artifacts_dir)
+    project_file = None
+    if isinstance(claim, dict) and claim:
+        if claim.get("workflow") != _monitor_claim_workflow():
+            return None
+        project_file = claim.get("project_file")
+        for key in ("workspace_num", "cl_name"):
+            if key in claim:
+                if key in facts and facts[key] != claim[key]:
+                    return "conflicting monitor workspace identity"
+                facts[key] = claim[key]
+    num = facts.get("workspace_num")
+    if num is None:
+        return None
+    pid = supervisor_pid if supervisor_pid is not None else facts.get("pid")
+    if (
+        not isinstance(num, int)
+        or isinstance(num, bool)
+        or not isinstance(pid, int)
+        or isinstance(pid, bool)
+        or pid <= 0
+        or "cl_name" not in facts
+        or not artifacts_dir
+    ):
+        return "unresolved monitor workspace identity"
+    try:
+        from sase.running_field import get_claimed_workspaces
+        from sase.turns.workspace_retention import settle_stranded_workspace
+        from sase.workflows.utils import get_project_file_path
+        from .settlement_fresh_owner import monitor_owner_timestamp
+
+        if not project_file and project:
+            project_file = get_project_file_path(project)
+        if not isinstance(project_file, str) or not project_file:
+            return "unresolved monitor project file"
+        exact = next(
+            (
+                row
+                for row in get_claimed_workspaces(project_file)
+                if row.workspace_num == num
+                and row.workflow == _monitor_claim_workflow()
+                and row.pid == pid
+                and (row.cl_name or "") == (facts["cl_name"] or "")
+                and row.artifacts_timestamp == monitor_owner_timestamp(artifacts_dir)
+            ),
+            None,
+        )
+        if exact is None:
+            return None
+        if exact.pinned or monitor_hijack_pending(artifacts_dir, facts):
+            return "monitor claim already protected"
+        if not (facts.get("workspace_dir") or facts.get("monitor_cwd")):
+            _pin_exact_claim_on_failure(project_file, num, facts, pid, artifacts_dir)
+            return "unknown monitor workspace directory"
+        owner = _build_retention_owner(
+            artifacts_dir,
+            facts,
+            project or "",
+            project_file,
+            num,
+            pid,
+            member_missing=True,
+        )
+        if owner is None:
+            raise ValueError("unresolved monitor owner")
+        result = settle_stranded_workspace(owner, publish_local=False)
+        if result.disposition == "retain":
+            return result.reason or "monitor workspace retained"
+        if result.disposition == "release" and not result.claim_changed:
+            return result.reason or "monitor workspace release failed"
+    except Exception as exc:  # noqa: BLE001 - never release on uncertain custody
+        if isinstance(project_file, str) and project_file:
+            _pin_exact_claim_on_failure(project_file, num, facts, pid, artifacts_dir)
+        return f"monitor workspace cleanup failed: {exc}"
+    return None
+
+
 def release_monitor_claim(
     meta: dict[str, Any],
     *,
@@ -291,6 +380,8 @@ def _build_retention_owner(
     project_file: str,
     workspace_num: int,
     pid: int,
+    *,
+    member_missing: bool = False,
 ) -> Any | None:
     """Build a concrete retention owner from monitor metadata.
 
@@ -324,7 +415,9 @@ def _build_retention_owner(
         return None
     checkout_dir = observe_checkout_dir(meta)
     repo_dicts, origin_ids, evidence_dir, discovery_errors = (
-        collect_monitor_repo_observations(artifacts_dir, meta, checkout_dir)
+        collect_monitor_repo_observations(
+            "" if member_missing else artifacts_dir, meta, checkout_dir
+        )
     )
     repos = tuple(
         WorkspaceRetentionRepo(
