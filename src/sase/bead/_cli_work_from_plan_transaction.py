@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from rich.console import Console
 
@@ -65,7 +65,7 @@ def work_from_plan_file_locked(
 ) -> PlanFileWorkResult:
     """Run one mutation transaction while its store launch lock is held."""
     from sase.bead.cli_work_handler import preload_launch_imports
-    from sase.sdd.plan_archive import archive_plan_file
+    from sase.sdd.plan_archive import PlanTier, archive_plan_file
 
     preload_launch_imports(timer)
 
@@ -85,7 +85,7 @@ def work_from_plan_file_locked(
             archive_result = archive_plan_file(
                 source_path,
                 store,
-                tier=tier,
+                tier=cast(PlanTier, tier),
                 destination_name=destination_name,
                 preserve_existing=True,
                 primary_root=workspace_dir,

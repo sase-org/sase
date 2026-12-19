@@ -453,8 +453,10 @@ def _tier_for_source(
     tier = read_plan_tier_from_content(content)
     if tier == "tale":
         return "tale"
-    if tier in {"epic", "legend"}:
-        return tier
+    if tier == "epic":
+        return "epic"
+    if tier == "legend":
+        return "legend"
     return fallback_tier or "tale"
 
 

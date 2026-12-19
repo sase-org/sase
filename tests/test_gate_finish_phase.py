@@ -79,7 +79,7 @@ def test_bead_reuse_partial_stamp_raises(tmp_path: Path) -> None:
     assert validation.ok
     frontmatter = {"decisions": {"zeta": {"answer": "b"}}, "decided_by": "reviewer"}
     with pytest.raises(PlanFileWorkError, match="missing accepted answers"):
-        _reuse_stamped_bead_work_answers(plan, frontmatter, validation)
+        _reuse_stamped_bead_work_answers(plan, frontmatter, validation, tier="epic")
 
 
 def test_bead_reuse_invalid_attribution_raises(tmp_path: Path) -> None:
@@ -95,7 +95,7 @@ def test_bead_reuse_invalid_attribution_raises(tmp_path: Path) -> None:
         "decided_by": "nobody",
     }
     with pytest.raises(PlanFileWorkError, match="invalid acceptance attribution"):
-        _reuse_stamped_bead_work_answers(plan, frontmatter, validation)
+        _reuse_stamped_bead_work_answers(plan, frontmatter, validation, tier="epic")
 
 
 def test_bead_reuse_does_not_resolve(tmp_path: Path, monkeypatch) -> None:
@@ -120,8 +120,8 @@ def test_bead_reuse_does_not_resolve(tmp_path: Path, monkeypatch) -> None:
     )
     monkeypatch.setattr("sase.sdd.plan_decisions.build_definitions", _fail)
     validation = validate_plan_file(plan, "epic", mode="launch")
-    bead_module._stamp_bead_work_decisions(plan, validation, dry_run=False)
-    bead_module._stamp_bead_work_decisions(plan, validation, dry_run=True)
+    bead_module._stamp_bead_work_decisions(plan, validation, tier="epic", dry_run=False)
+    bead_module._stamp_bead_work_decisions(plan, validation, tier="epic", dry_run=True)
 
 
 def test_strip_private_keys_decision_free() -> None:

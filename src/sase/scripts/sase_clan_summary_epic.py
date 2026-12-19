@@ -341,7 +341,7 @@ def _load_epic(epic_id: str) -> _EpicSnapshot:
             if child.issue_type is IssueType.PLAN and child.tier is BeadTier.EPIC
         )
         plan = _plan_display_for_issue(epic)
-        phase_child_epics = ()
+        phase_child_epics: tuple[tuple[str, tuple[Issue, ...]], ...] = ()
         if plan is not None and plan.authored_tier == "legend":
             phase_child_epics = tuple(
                 (

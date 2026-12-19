@@ -366,7 +366,7 @@ def test_authored_order_bead_work(tmp_path: Path, monkeypatch) -> None:
     validation = validate_plan_file(plan, "epic", mode="launch")
     assert validation.ok
 
-    bead_module._stamp_bead_work_decisions(plan, validation, dry_run=False)
+    bead_module._stamp_bead_work_decisions(plan, validation, tier="epic", dry_run=False)
 
     frontmatter = _stamped_frontmatter(plan)
     assert list(frontmatter["decisions"].keys()) == ["zeta", "alpha"]

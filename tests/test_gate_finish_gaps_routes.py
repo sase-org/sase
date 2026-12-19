@@ -199,7 +199,7 @@ def test_bead_work_caller_classification(
     validation = validate_plan_file(plan, "epic", mode="launch")
     assert validation.ok
 
-    bead_module._stamp_bead_work_decisions(plan, validation, dry_run=False)
+    bead_module._stamp_bead_work_decisions(plan, validation, tier="epic", dry_run=False)
 
     from sase.sdd.frontmatter import parse_frontmatter
 
@@ -233,7 +233,7 @@ def test_bead_reuse_agent_caller_on_reviewer_memory_yes(
     )
     monkeypatch.setattr("sase.sdd.plan_decisions.build_definitions", _fail)
     # An agent caller reuses the reviewer-accepted memory-yes answers.
-    bead_module._stamp_bead_work_decisions(plan, validation, dry_run=False)
+    bead_module._stamp_bead_work_decisions(plan, validation, tier="epic", dry_run=False)
 
 
 def test_bead_fresh_stamp_surfaces_resolver_errors(
@@ -252,7 +252,9 @@ def test_bead_fresh_stamp_surfaces_resolver_errors(
         lambda *args, **kwargs: {"errors": [{"code": "boom", "message": "nope"}]},
     )
     with pytest.raises(PlanFileWorkError, match="failed to resolve"):
-        bead_module._stamp_bead_work_decisions(plan, validation, dry_run=False)
+        bead_module._stamp_bead_work_decisions(
+            plan, validation, tier="epic", dry_run=False
+        )
 
 
 def test_bead_reuse_writes_no_sibling_from_reader_env(
@@ -273,7 +275,9 @@ def test_bead_reuse_writes_no_sibling_from_reader_env(
     assert validation.ok
 
     monkeypatch.chdir("/tmp")
-    bead_module._reuse_stamped_bead_work_answers(plan, frontmatter, validation)
+    bead_module._reuse_stamped_bead_work_answers(
+        plan, frontmatter, validation, tier="epic"
+    )
 
     assert not sibling_path_for_plan(plan).exists()
 

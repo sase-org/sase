@@ -18,6 +18,7 @@ from tests.ace.tui.visual._ace_plan_decisions_png_fixtures import (
     TALE_MEMORY_PLAN,
     decision_gate_bundle,
 )
+from tests.plan_validation_helpers import SASE_1YX_LEGEND_PLAN
 from tests.ace.tui.visual._ace_png_snapshot_helpers import (
     patches,
     patch_startup_loaders,
@@ -51,6 +52,7 @@ async def _snapshot_plan_gate(
     review_revision: int | None = None,
     request_id: str | None = None,
     keys: tuple[str, ...] = (),
+    svg_contains: str | None = None,
 ) -> None:
     patch_startup_loaders(monkeypatch, agents=[])
     async with AcePage(
@@ -75,6 +77,8 @@ async def _snapshot_plan_gate(
         await page.expect_modal("PlanApprovalModal")
         if keys:
             await page.press(*keys)
+        if svg_contains:
+            await wait_for_svg_contains(page, svg_contains)
         if decision_definitions:
             first = decision_definitions[0]
             ask = str(first.get("ask") or "").strip()
@@ -572,4 +576,23 @@ async def test_syncthing_extra_wide_sheet_plan_gate_decisions_png_snapshot(
         review_revision=3,
         request_id="visual-syncthing-sheet-extra-wide",
         keys=("z",),
+    )
+
+
+async def test_legend_plan_gate_review_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Legend Review modal for a sase-1yx-shaped plan."""
+    plan = _plan_file(tmp_path, "legend-plan.md", SASE_1YX_LEGEND_PLAN)
+    await _snapshot_plan_gate(
+        ace_png_visual,
+        monkeypatch,
+        plan=plan,
+        default_choice="legend",
+        snapshot_name="plan_gate_legend_review_120x40",
+        title="ACE legend plan gate review",
+        plan_content=SASE_1YX_LEGEND_PLAN,
+        svg_contains="Legend Review",
     )

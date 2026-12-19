@@ -28,6 +28,7 @@ def derive_plan_research(
         return ()
 
     raw_research = frontmatter.get("research")
+    research: tuple[str, ...]
     if isinstance(raw_research, str):
         research = (raw_research,)
     elif isinstance(raw_research, list):

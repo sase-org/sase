@@ -178,12 +178,29 @@ def validate_plan_edited_resource(*, kind: str, path: Path) -> None:
     """
     if kind not in {"plan", "epic_plan"}:
         return
-    from sase.plan_approval_actions import require_plan_approval_validation
-
-    validation = require_plan_approval_validation(
-        path,
-        _authored_tier_for_bundle(kind, path.parent),
+    from sase.plan_approval_actions import (
+        PlanApprovalValidationError,
+        require_plan_approval_validation,
     )
+
+    authored_tier = _authored_tier_for_bundle(kind, path.parent)
+    if authored_tier == "legend":
+        from sase.sdd.plan_validate import plan_frontmatter_schema, validate_plan_file
+
+        # Launch mode treats too-few-xlarge as a warning so a draft can park
+        # for human review. An ``e`` edit of an already-gated legend is the
+        # archive floor: dropping ``research:`` or falling below two ``xlarge``
+        # phases must fail the revision.
+        validation = validate_plan_file(path, "legend", mode="archived")
+        if not validation.ok:
+            raise PlanApprovalValidationError(
+                plan_path=path,
+                tier="legend",
+                validation=validation,
+                schema=plan_frontmatter_schema("legend"),
+            )
+    else:
+        validation = require_plan_approval_validation(path, authored_tier)
     try:
         from sase.notification_gates.durability import read_json_object
 
