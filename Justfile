@@ -620,8 +620,6 @@ _lint-patch-stitch-terminology: _setup
 # setters; sase-bob consumes report_source (the per-tick intake/backlog report),
 # reservation (harvest launch proofs), and launch_proc_status (bridge startup
 # proc evidence), tracked by URI pragmas on the APIs.
-# sase-20w.3 consumed launch_proc_status in bob_sase; this row is re-keyed to
-# the still-open parent epic until land, when the URI pragma stands alone.
 # Check the turn-binding pragmas against this workspace's sase-bob when open.
 # Symvision otherwise looks for siblings and misses nested linked checkouts.
 # Never put a comment
@@ -632,7 +630,6 @@ _lint-symvision *args: _setup
     SASE_SYMVISION_BEAD_STATUS_ONLY=1 BD_COMMAND=tools/sase_bead {{ venv_bin }}/symvision src/sase \
         --exclude-decorator gate_command_entrypoint \
         --exclude-decorator builtin_chop \
-        --epic-symbol "sase-20w(launch_proc_status)" \
         --external-repo-path sase/repos/linked/sase-bob \
         {{ args }}
 
