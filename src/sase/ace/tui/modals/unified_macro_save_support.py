@@ -197,10 +197,10 @@ def ensure_unified_snippet_target_location(
 ) -> list[UnifiedSaveLocation]:
     """Return rows with the resolved snippet target selectable.
 
-    ``ace.snippet_config_path`` may point at a valid YAML file that is not one
-    of the standard discovered config files. The snippet pane can still write
-    there directly, so the unified save panel's snippet mode must offer the
-    same destination instead of falling back to the first discovered row.
+    The resolved Snipstop write target may point at a valid YAML file that is
+    not one of the standard discovered config files. The snippet pane can still
+    write there directly, so the unified save panel's snippet mode must offer
+    the same destination instead of falling back to the first discovered row.
     """
     path = str(target.write_path)
     if any(row.location.path == path for row in rows):

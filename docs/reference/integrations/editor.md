@@ -94,15 +94,17 @@ edits only; the argument menu comes from the client's next completion request. T
 preserve authored spacing and suffix text, and the syntax/literal-region exclusions
 match the TUI prompt composer.
 
-Snippet completions come from the same registry sase's TUI uses: macros with `snippet`
-front matter plus user-defined `ace.snippets`, with `ace.snippets` winning on trigger
-collisions. The server asks the host helper bridge for that authoritative registry and
-falls back to native Rust loading only for simple macro snippets and configured
-`ace.snippets` when the helper is unavailable. In sase's TUI, that shared registry
-expands into nested snippet sessions: expanding a trigger while another snippet's
-tabstops are live visits the inner tabstops first, then returns to the remaining outer
-tabstops. LSP clients receive ordinary editor snippets from the same catalog, so
-placeholder navigation in external editors is handled by the editor.
+Snippet completions come from the same Snipstop registry sase's TUI uses: read-only
+macros with `snippet` front matter plus user Snipstop `snippets` and `scopes.sase`
+definitions, with Snipstop winning on trigger collisions. The server asks the host
+helper bridge for that authoritative registry and falls back to native Rust Snipstop
+loading when the helper is unavailable. In sase's TUI, that shared registry expands into
+nested snippet sessions: expanding a trigger while another snippet's tabstops are live
+visits the inner tabstops first, then returns to the remaining outer tabstops. LSP
+clients receive ordinary editor snippets from the same catalog, so placeholder
+navigation in external editors is handled by the editor. Braced `${1:default}`
+placeholders arrive unescaped and suffix triggers such as `--` → `—` complete after word
+characters.
 
 Directive completion uses UTF-16 LSP ranges, so accepting a row replaces the correct
 token even after non-BMP characters earlier on the line. `%wait:` remains positional and
@@ -299,15 +301,18 @@ printf '{"schema_version":1,"workflow":"gh","namespace":"sase-org"}\n' \
 including insertion text, reference prefix, kind, tags, typed inputs, display/source
 fields, and `definition_path` when SASE can resolve a real file.
 
-`snippet-catalog` returns the composed snippet registry:
+`snippet-catalog` returns the composed Snipstop snippet registry:
 
-- Macro-derived snippets from markdown files with `snippet` front matter.
-- User snippets from `ace.snippets` in merged SASE config.
-- Valid trigger words only; user snippets override macro snippets on collision.
-- `#[trigger]` snippet references resolved after the macro/user merge.
-- Generated initial-capital aliases (`foo` → `Foo`, uppercasing only the first character
-  of the trigger and template) composed after that merge, so the registry matches sase's
-  TUI. Explicit `Foo` definitions are never overwritten.
+- Macro-derived snippets from markdown files with `snippet` front matter (read-only).
+- User snippets from `~/.config/snipstop/snippets.yml` (`snippets` plus `scopes.sase`)
+  and the opt-in project `.snipstop.yml` overlay.
+- Valid word triggers plus `--` suffix triggers only; Snipstop wins on collision.
+- `#[trigger]` snippet references resolved after the macro/Snipstop merge.
+- Generated initial-capital aliases (`demo` → `Demo`, uppercasing only the first
+  character of the trigger and template) composed after that merge, so the registry
+  matches sase's TUI. Explicit `Demo` definitions are never overwritten.
+- Each entry carries `scope`, `match_mode`, `capture_eligible`, `capture_field_count`,
+  and `capture_omission_reason` for badges.
 
 `agent-catalog` requires only `{"schema_version":1}` and reads across projects. It
 returns active and recent ordinary agent rows, de-duplicated by name, with `status` and
@@ -366,14 +371,21 @@ bridge.
 
 ## Authoring Snippets
 
-Use `ace.snippets` for local trigger-word templates:
+Use Snipstop (`~/.config/snipstop/snippets.yml`) for local trigger-word templates:
 
 ```yaml
-ace:
-  snippets:
-    fix: "Please fix the following issue:\n$0"
-    review: "Review this code for correctness, performance, and style.\n$0"
+version: 1
+snippets:
+  demo: "Please fix the following issue:\n$0"
+  greet: "Review this code for correctness, performance, and style.\n$0"
+scopes:
+  sase:
+    todo: "TODO($1)$0"
 ```
+
+`global` snippets expand everywhere; `sase` snippets expand only in sase. `ace.snippets`
+is retired — migrate with `sase snippet add` and remove the old keys
+(`sase doctor -C config.retired_ace_snippets -v`).
 
 Use macro front matter when a reusable prompt should also appear as a snippet:
 
@@ -415,7 +427,7 @@ remaining outer stops.
 | Completion catalog looks stale | Restart the LSP session after changing installed plugin resources; for rewritten artifact catalogs, retry completion or diagnostics. |
 | `%proc` rows are missing       | Restart the LSP session so the server reloads the directive contract and catalogs.                                                   |
 | Jump-to-definition is missing  | Check whether the catalog entry has a real `definition_path`; plugin or built-in virtual entries may only have display paths.        |
-| A user snippet is ignored      | Trigger names must contain only ASCII letters, digits, or `_`.                                                                       |
+| A user snippet is ignored      | Trigger names must contain only ASCII letters, digits, `_`, or a `--` suffix trigger. Check `scope` (`global` vs `sase`).            |
 
 ## Related Pages
 
@@ -460,10 +472,10 @@ structured macro catalog includes insertion metadata (`insertion`, `reference_pr
 `kind`), typed argument metadata, display/source fields, and `definition_path` when SASE
 can resolve a real file to jump to.
 
-The snippet catalog uses the same source ordering as sase's TUI: macros marked with
-`snippet` front matter plus user-defined `ace.snippets`, with `ace.snippets` winning on
-trigger collisions. It also includes the generated initial-capital aliases (`foo` →
-`Foo`), so editor completion and the native fallback expose exactly the same
+The snippet catalog uses the same source ordering as sase's TUI: read-only macros marked
+with `snippet` front matter plus user Snipstop definitions, with Snipstop winning on
+trigger collisions. It also includes the generated initial-capital aliases (`demo` →
+`Demo`), so editor completion and the native fallback expose exactly the same
 trigger/template pairs as the TUI.
 
 ## `sase lsp`

@@ -409,9 +409,8 @@ def snippet_location_choices(
     """Build picker choices for snippet config destinations.
 
     Returns the choices in display order plus the default choice id (``None``
-    when nothing is selectable). The configured ``ace.snippet_config_path``
-    gets its own top section with key ``c`` when it points outside the
-    discovered files.
+    when nothing is selectable). The resolved Snipstop write target gets its
+    own top section with key ``c`` when it points outside the discovered files.
     """
     locations = tuple(locations)
     project_section = project_section_label(project)

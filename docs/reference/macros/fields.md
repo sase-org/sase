@@ -43,18 +43,17 @@ Review this {{ language }} code for correctness and style.
 - Placeholder mode for `{N}` templates is described in
   [Macro migration notes](../upgrading/macros.md#legacy-placeholders)
 - Macros with complex Jinja2 control flow (`{% %}` or `{# #}`) are skipped
-- User-defined snippets in `ace.snippets` take precedence over macro-derived snippets on
-  name collision
+- Snipstop user snippets take precedence over macro-derived snippets on name collision
 
-Snippet templates can reuse other snippets with `#[trigger]` after the macro snippets
-and `ace.snippets` entries are merged. The referenced snippet's `$1`, `$2`, ... tabstops
+Snippet templates can reuse other snippets with `#[trigger]` after macro projections
+and Snipstop entries are merged. The referenced snippet's `$1`, `$2`, ... tabstops
 are spliced into the caller and renumbered in document order:
 
 ```yaml
-ace:
-  snippets:
-    greet: "Hello $1!$0"
-    welcome: "#[greet] Welcome to $1.$0"
+version: 1
+snippets:
+  greet: "Hello $1!$0"
+  welcome: "#[greet] Welcome to $1.$0"
 ```
 
 `welcome` expands as `Hello $1! Welcome to $2.$0`. Positional arguments fill the
@@ -108,22 +107,25 @@ Each effective explicit trigger appears once. Generated initial-capital aliases 
 `Foo`) are metadata on that source entry, not extra rows; lookup still maps an alias or
 unique prefix back to the explicit trigger. Macro-derived entries are viewable and
 linkable, but they are source-edited: converting the generated template back into
-macro/Jinja source would be lossy. Add and delete write only `ace.snippets`
-contributions; deleting a read-only, plugin, or macro-derived entry is refused and the
-command points at its source. When a config overlay is removed, the command reports the
-definition that becomes effective next.
+macro/Jinja source would be lossy. Add and delete write only Snipstop definitions in
+`~/.config/snipstop/snippets.yml` (or `-t/--target`, plus an opt-in project
+`.snipstop.yml` overlay); deleting a read-only, plugin, or macro-derived entry is refused
+and the command points at its source. When a scope overlay is removed, the command
+reports the definition that becomes effective next.
 
 `sase snippet add TRIGGER TEMPLATE` validates a nonblank alphanumeric/underscore trigger
-and a nonblank template, writes the resolved `ace.snippet_config_path` by default, and
+(or `--` suffix triggers) and a nonblank template, infers `-s/--scope` (`sase` for SASE
+directives, `#{project}`, or multi-line bodies; `global` otherwise) unless pinned, and
 supports `-t/--target`, `-n/--dry-run`, and `-f/--format rich|json`. It refuses an
 accidental overwrite or shadow unless `-F/--force` is given and names the source that
 currently wins. Dry runs run the same validation and planning as a real write without
-touching the destination, config caches, chezmoi, or git.
+touching the destination, config caches, chezmoi, or git. Stale digests are conflicts
+carrying `path`, `expected`, and `actual` — never silent overwrites.
 
-`sase snippet delete TRIGGER` removes the winning writable `ace.snippets` contribution.
-`-a/--all` removes every writable config-layer contribution. The output includes a
-shell-quotable `sase snippet add …` restore command (with `-F` when restoring would
-shadow again) and any newly revealed lower-priority definition.
+`sase snippet delete TRIGGER` removes the winning writable Snipstop contribution.
+`-s/--scope` pins the scope, `-a/--all` removes every writable scope contribution. The
+output includes a shell-quotable `sase snippet add …` restore command (with `-F` when
+restoring would shadow again) and any newly revealed lower-priority definition.
 
 `sase snippet list [PATTERN]` supports `-d/--definitions` matching and
 `-f/--format table|names|json`. The table shows trigger, origin, calls, backlinks, and a

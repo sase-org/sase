@@ -87,20 +87,31 @@ Press `Ctrl+O` to start the guided creation flow:
 
 ## Snippets {#snippets-1}
 
-The prompt composer supports expandable text snippets triggered by pressing `Tab`. Snippets
-are configured in the `ace.snippets` section of `sase.yml` as a mapping of trigger words
-to template strings. Inspect or edit the same catalog from the shell with
-[`sase snippet`](../macros/fields.md#snippet-cli) (`list`, `show`, `add`,
-`delete`), or from sase's TUI with the [Snippets panel](prompt-completion-panels.md#snippets-panel) (`gT` /
-`Ctrl+G T`).
+The prompt composer supports expandable text snippets triggered by pressing `Tab`.
+Snippets live in the Snipstop catalog at `~/.config/snipstop/snippets.yml` (YAML 1.2
+`version: 1`, top-level `snippets:` plus `scopes: { sase: ... }`) with an opt-in
+project `.snipstop.yml` overlay, overlaid on read-only `macros:` `snippet:`
+projections. `ace.snippets` and `ace.snippet_config_path` are retired — see
+`sase doctor -C config.retired_ace_snippets -v`. Inspect or edit the same catalog
+from the shell with [`sase snippet`](../macros/fields.md#snippet-cli) (`list`,
+`show`, `add`, `delete`), or from sase's TUI with the
+[Snippets panel](prompt-completion-panels.md#snippets-panel) (`gT` / `Ctrl+G T`).
 
 ```yaml
-ace:
-  snippets:
-    fix: "Please fix the following issue:\n$0"
-    review: "Review this code for correctness, performance, and style."
+version: 1
+snippets:
+  fix: "Please fix the following issue:\n$0"
+  review: "Review this code for correctness, performance, and style."
+scopes:
+  sase:
     bug: "Bug in $1:\n\nExpected: $2\nActual: $3\n\nPlease fix.$0"
 ```
+
+`global` snippets expand everywhere; `sase` snippets expand only in sase. `sase snippet
+add` infers the scope (`sase` for SASE directives, `#{project}`, or multi-line bodies;
+`global` otherwise) unless `-s/--scope` pins it. Braced `${1:default}` placeholders
+select their default text on expand, and suffix triggers such as `--` → `—` complete
+after word characters.
 
 ### Usage
 
@@ -124,19 +135,23 @@ the tabstop session.
 continuation lines automatically inherit the leading whitespace of the trigger line.
 Tabstop positions are adjusted accordingly.
 
-Trigger words are matched against the alphanumeric/underscore word immediately before
-the cursor. If no snippet matches, `Tab` advances to the next tabstop (if any are
+Word triggers match the alphanumeric/underscore word immediately before the cursor;
+suffix triggers such as `--` match only their trailing punctuation so `word--` completes
+to `word—`. If no snippet matches, `Tab` advances to the next tabstop (if any are
 remaining from a previous expansion), and `Shift+Tab` retreats to a previously visited
 tabstop. If neither snippet action succeeds, the key falls back to INSERT-mode list
 shifting when the cursor is on a supported marker line. Advancing from the final tabstop
-clears the session before that same fallback check runs.
+clears the session before that same fallback check runs. Braced `${1:default}` stops
+select `[offset, offset + length]` so the default text is selected on expand and on
+`Tab`/`Shift-Tab` revisits.
 
 Macro-derived snippets compose normal macro references before they enter the snippet
-registry. After macro-derived snippets and `ace.snippets` are merged, any snippet can
-splice another snippet by trigger with `#[trigger]`. `#[trigger(value)]` and
-`#[trigger:value]` fill the referenced snippet's `$1`, `$2`, ... tabstops before
-splicing. The final template is renumbered so tabstops from the caller and referenced
-snippets do not collide.
+registry. After read-only macro projections and Snipstop `snippets` + `scopes.sase`
+entries are merged, any snippet can splice another snippet by trigger with
+`#[trigger]`. `#[trigger(value)]` and `#[trigger:value]` fill the referenced snippet's
+`$1`, `$2`, ... tabstops before splicing. The final template is renumbered so tabstops
+from the caller and referenced snippets do not collide. Snipstop definitions win on
+trigger collisions.
 
 ### Snippet variables
 
@@ -144,8 +159,9 @@ Snippet templates can reference the prompt's target project with the `#{project}
 variable, which is substituted when the snippet expands on `Tab`:
 
 ```yaml
-ace:
-  snippets:
+version: 1
+scopes:
+  sase:
     epic: "the #{project}-$1 epic bead"
 ```
 
@@ -176,9 +192,9 @@ byte-for-byte — to form a companion trigger, and uppercases only the first cha
 the resolved template to form the companion expansion. So authoring only
 
 ```yaml
-ace:
-  snippets:
-    foo: "foo bar baz"
+version: 1
+snippets:
+  foo: "foo bar baz"
 ```
 
 exposes both `foo` → `foo bar baz` and `Foo` → `Foo bar baz`.
@@ -190,30 +206,31 @@ exposes both `foo` → `foo bar baz` and `Foo` → `Foo bar baz`.
 - An explicitly authored capitalized trigger always wins. If both `foo` and `Foo` are
   defined, each keeps its own template, and no alias is generated over the authored
   `Foo`.
-- Aliases are runtime-only. They are never written back to `sase.yml`, macro front
+- Aliases are runtime-only. They are never written back to Snipstop YAML, macro front
   matter, or chezmoi source files, and they never prevent you from later defining the
   capitalized name yourself.
 - Both spellings participate in `#[trigger]` composition, so `#[foo]` and `#[Foo]` both
   resolve, and generated templates preserve tabstop and escape behavior.
 
-The rule applies uniformly to macro-derived snippets, merged `ace.snippets`, and
-snippets saved into the current sase's TUI session — including a second save that
-updates an already-pending trigger. The same pairs appear through sase's TUI,
-`sase editor helper-bridge snippet-catalog`, normal LSP completion, and the native Rust
-fallback.
+The rule applies uniformly to macro-derived snippets, Snipstop `snippets` +
+`scopes.sase`, and snippets saved into the current sase's TUI session — including a
+second save that updates an already-pending trigger. The same pairs appear through
+sase's TUI, `sase editor helper-bridge snippet-catalog`, normal LSP completion, and the
+native Rust fallback.
+
+Capability badges name the entry kind in plain words: `Macro · read only` for
+macro-derived projections, `SASE only` for `sase`-scoped entries,
+`Global · Capture skips multiple lines` for global multiline entries, and
+`Capture ✓ · N fields` (or `Capture ✓ · 1 field`, `Capture ✓`) for Capture-eligible
+single-line globals.
 
 You can also create a snippet on the fly from the prompt save panel, opened with `gX` or
-`Ctrl+G X`. Press `Ctrl+X` in that panel to switch to snippet mode and choose which
-config file should store the new `ace.snippets` entry. In snippet mode, rows are grouped
+`Ctrl+G X`. Press `Ctrl+X` in that panel to switch to snippet mode and pick a Snipstop
+scope (`global` or `sase`, with an inferred default). In snippet mode, rows are grouped
 by source and sorted alphabetically by trigger; snippet completions elsewhere are listed
 in trigger order, too, for stable display. As soon as sase's TUI reports the snippet as
 created or saved, it is available to every prompt composer already open in the current TUI;
-no prompt remount or restart is needed. When
-[`ace.snippet_config_path`](../config/ace-prompts.md#acesnippetconfigpath) is
-configured, this panel's row list always offers it, pre-selected, as a synthetic
-destination row — even when it points outside the standard discovered locations — and
-shows why if it falls back to a discovered location instead (for example
-`configured path unusable: read-only`).
+no prompt remount or restart is needed.
 
 When `use_chezmoi` is enabled, the save panel writes the chezmoi source file first.
 sase's TUI keeps that successfully written snippet live as session state even before
@@ -225,9 +242,12 @@ optional commit-and-push action.
 Editors using `sase lsp` can receive the same registry as LSP snippet completions after
 bare trigger words when the client advertises `completionItem.snippetSupport`. The
 server uses the editor helper operation `sase editor helper-bridge snippet-catalog` as
-the authoritative source and falls back to native Rust loading only for simple snippets
-if the helper is unavailable. Clients without snippet support do not receive these
-entries, because raw `$1` / `$0` markers would not behave like sase's TUI tabstops.
+the authoritative source and falls back to native Rust Snipstop loading only when the
+helper is unavailable. Braced `${1:default}` placeholders arrive unescaped in
+`textEdit.newText`, and suffix triggers such as `--` → `—` complete after word
+characters. Clients without snippet support do not receive these entries, because raw
+`$1` / `$0` markers would not behave like sase's TUI tabstops. A stale Snipstop digest
+is a conflict, never a silent overwrite — reload and retry with the fresh digest.
 
 ### Save location picker
 
@@ -269,23 +289,25 @@ that pane is still there.
 | macro   | `h`   | Home `~/sase/macros/` directory                        |
 | macro   | `H`   | User `sase.yml`                                        |
 | macro   | `1–9` | Other Project/Home rows in display order               |
-| snippet | `p`   | Project `sase/sase.yml`                                |
-| snippet | `h`   | User `sase.yml`                                        |
-| snippet | `c`   | Configured `ace.snippet_config_path` (own top section) |
-| snippet | `1–9` | User `sase_*.yml` overlays in display order            |
+| snippet | `s`   | Snipstop scope toggle (`global` / `sase`)              |
+
+Snippet saves no longer pick a config file: the `gt`, `gT`, and `gX` snippet surfaces
+show a focusable Scope toggle with a smart default (explicit overrides preserved).
+Writes go to `~/.config/snipstop/snippets.yml` (or the project `.snipstop.yml`
+overlay) in the chosen scope.
 
 The default (↵) precedence is:
 
 - **Mini-macro:** `★ current` (the open pane's location when retargeting) →
   `★ last used` → `★ default` on the Project directory (the Home directory in home mode)
   → the first writable row.
-- **Snippet:** `★ current` (the open pane's location when renaming) → `★ configured` (an
-  explicit `ace.snippet_config_path`, which outranks last-used) → `★ last used` →
-  `★ default` on the resolved default file → the first writable row.
+- **Snippet:** `★ current` (the open pane's scope when renaming) → smart inferred scope
+  (`sase` for SASE directives, `#{project}`, or multi-line bodies; `global` otherwise,
+  explicit toggle choices preserved) → `★ last used`.
 
 The footer previews each destination
 (`→ <dir>/<name>.md · called as #<ns>/<name> · N macros here` for directories,
-`→ <file> · ace.snippets.<trigger> · N snippets here` for snippets). The Existing row
+`→ Snipstop <scope> · ⇥ <trigger> · N snippets here` for snippets). The Existing row
 previews
 `→ fuzzy-find N macros across M files · edit in place or override read-only ones`. Rows
 that already define the typed name show `has #name` / `has ⇥ trigger`. Choosing a
@@ -381,7 +403,7 @@ files) and inserts the selected reference at the cursor position. Inline-capable
 and workflows insert as `#name`; standalone workflows insert as `#!name`. The picker
 uses the same argument-aware skeletons as macro completion, so typed inputs can be
 filled immediately after selection. Markdown macro swarms are inline-capable and insert
-as `#name`. This is separate from the `ace.snippets` mechanism — it provides quick
+as `#name`. This is separate from the Snipstop snippet mechanism — it provides quick
 access to macro references rather than expanding static templates.
 
 ## Related

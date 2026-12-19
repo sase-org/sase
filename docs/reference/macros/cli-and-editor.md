@@ -56,19 +56,20 @@ discover.
 
 When the editor advertises LSP `completionItem.snippetSupport`, the server also returns
 SASE snippets as ordinary `CompletionItemKind.Snippet` entries after bare trigger words
-such as `fix` or `review`. Snippet entries are loaded from the same registry as sase's
-TUI: macros with `snippet` front matter plus user-defined `ace.snippets`, with
-`ace.snippets` winning on trigger collisions. The registry also includes the generated
-initial-capital aliases (`foo` → `Foo`), so a completion for `Foo` appears wherever
-`foo` does. The editor does not need to shell out or parse SASE config to discover
-snippets.
+such as `demo` or `greet`, plus braced `${1:default}` placeholders unescaped in
+`textEdit.newText` and suffix triggers such as `--` → `—`. Snippet entries are loaded
+from the same Snipstop registry as sase's TUI: read-only macros with `snippet` front
+matter plus user Snipstop `snippets` and `scopes.sase` definitions, with Snipstop
+winning on trigger collisions. The registry also includes the generated initial-capital
+aliases (`demo` → `Demo`), so a completion for `Demo` appears wherever `demo` does. The
+editor does not need to shell out or parse SASE config to discover snippets.
 
 The Python helper operation `sase editor helper-bridge snippet-catalog` is the
 authoritative snippet registry because it matches sase's TUI macro composition behavior.
-The Rust server also has a native fallback for simple macro snippets and `ace.snippets`
-so completion can degrade gracefully if the helper is unavailable. That fallback
-intentionally skips macros that require complex Jinja or composition it cannot mirror
-exactly; when the helper is available, its response is preferred.
+The Rust server also has a native Snipstop fallback so completion can degrade gracefully
+if the helper is unavailable. That fallback intentionally skips macros that require
+complex Jinja or composition it cannot mirror exactly; when the helper is available, its
+response is preferred.
 
 The LSP also consumes the project's `glossary` memory web, authored as strand files
 under `sase/memory/glossary/`; see [Memory Webs](../memory/memory.md#memory-webs). A leading VCS

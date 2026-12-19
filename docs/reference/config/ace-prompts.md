@@ -7,80 +7,37 @@ description: "Prompt completion, snippets, prompt history, and agent deck settin
 
 Prompt completion, snippets, prompt history, and agent deck settings.
 
-<a id="acesnippetconfigpath"></a>
+<a id="acesnippetconfigpath"></a> <a id="acesnippet_config_path"></a>
 
-## `ace.snippet_config_path`
+## `ace.snippet_config_path` (retired)
 
-Names the config file that receives new `ace.snippets` entries written from the prompt
-bar — the `gt` / `Ctrl+G t` snippet target pane, the `gX` / `Ctrl+G X` save panel's
-snippet mode, and the
-[Snippets panel](../tui/prompt-completion-panels.md#snippets-panel) add form all default
-to it.
+Retired: sase no longer reads or writes `ace.snippet_config_path`. Snippet writes go to
+the Snipstop catalog at `~/.config/snipstop/snippets.yml` (plus an opt-in project
+`.snipstop.yml` overlay) via `sase snippet add`. If this key is still present, run
+`sase doctor -C config.retired_ace_snippets -v` and remove `ace.snippet_config_path`
+from your sase config. The `gX` / `Ctrl+G X` save panel and the
+[Snippets panel](../tui/prompt-completion-panels.md#snippets-panel) now target Snipstop
+scopes instead — see [Snippets](../tui/snippets.md#snippets-1).
 
-An empty string (the default) resolves to the user's `sase.yml` — the chezmoi source
-file under `dot_config/sase/` when [`use_chezmoi`](core-behavior.md#usechezmoi) is
-enabled, otherwise `~/.config/sase/sase.yml`. A relative configured value resolves
-against `~/.config/sase/`, so `sase_snippets.yml` means
-`~/.config/sase/sase_snippets.yml`. The path's suffix must be `.yml` or `.yaml`; the
-file itself need not exist yet, but its parent directory must be writable.
+Source: `src/sase/doctor/checks_config_retired.py`
 
-A configured value that is unusable — wrong suffix, unwritable parent, invalid YAML, or
-a project `sase/sase.yml` that needs migration — falls back to the default and reports
-why: both the `gt` location picker (as a footer warning) and trigger-name panel and the
-`gX` save panel's snippet mode append the reason to the destination line (e.g.
-`configured path unusable: read-only`) rather than silently writing somewhere else. When
-set to a usable file, it is the `★ configured` default of the snippet location picker
-and outranks last-used. The `gX` save panel additionally always offers the resolved
-`ace.snippet_config_path` destination as a selectable, pre-highlighted row — even when
-it is a custom filename or path that falls outside the standard discovered locations
-(`sase.yml` / `sase_*.yml` under `~/.config/sase/` or the chezmoi equivalent, and the
-project's `sase/sase.yml`) — so a configured preference is never silently dropped from
-the picker.
+<a id="acesnippets"></a>
 
-```yaml
-ace:
-  snippet_config_path: "sase_snippets.yml"
-```
+## `ace.snippets` (retired)
 
-See
-[Authoring a snippet from the prompt composer](../tui/snippets.md#authoring-a-snippet-from-the-prompt-composer).
-
-Source: `src/sase/macro/snippet_targets.py`
-
-## `ace.snippets`
-
-Defines expandable text snippets for the prompt input widget. Each entry maps a trigger
-word to a template string. Press `Tab` in the prompt input to expand the trigger word
-before the cursor.
-
-```yaml
-ace:
-  snippets:
-    fix: "Please fix the following issue:\n$0"
-    review: "Review this code for correctness, performance, and style."
-    plan: "#plan\n$0"
-```
-
-Templates can contain `$1`, `$2`, ... tabstops plus `$0` for the final cursor position.
-In sase's TUI prompt input, `Tab` advances through those stops and `Shift+Tab` retreats
-through stops already visited. Expanding a trigger inside an active snippet nests the
-new snippet's tabstops before the remaining outer stops. Templates can also splice
-another merged snippet with `#[trigger]`; use `#[trigger(value)]` or `#[trigger:value]`
-to fill referenced `$1`, `$2`, ... tabstops before splicing.
-
-Every effective snippet also gains a generated initial-capital alias: only the first
-character of the trigger and of the resolved template is uppercased, so
-`foo: "foo bar baz"` also exposes `Foo` → `Foo bar baz`. Already-capitalized,
-digit-leading, and underscore-leading triggers produce no extra entry, and an explicitly
-authored `Foo` is never replaced. These aliases are runtime-only and are never written
-back into config. See [Capitalized aliases](../tui/snippets.md#capitalized-aliases) for
-the full rule.
+Retired: sase no longer reads `ace.snippets` from `sase.yml`. Snippets live in the
+Snipstop catalog at `~/.config/snipstop/snippets.yml` (YAML 1.2 `version: 1`,
+`snippets:` plus `scopes: { sase: ... }`) with an opt-in project `.snipstop.yml`
+overlay, overlaid on read-only `macros:` `snippet:` projections. If `ace.snippets` is
+still present, migrate each entry with `sase snippet add TRIGGER TEMPLATE`
+(`-s/--scope global|sase`), then remove `ace.snippets` and run
+`sase doctor -C config.retired_ace_snippets -v`.
 
 See [Snippets](../tui/snippets.md#snippets-1) for usage details and
 [Macro fields — Snippet CLI](../macros/fields.md#snippet-cli) for `sase snippet list`,
 `show`, `add`, and `delete`.
 
-Source: `src/sase/ace/tui/widgets/prompt_text_area.py` <a id="acepromptcompletion"></a>
+Source: `src/sase/doctor/checks_config_retired.py` <a id="acepromptcompletion"></a>
 
 ## `ace.prompt_completion`
 

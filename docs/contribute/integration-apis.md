@@ -450,18 +450,18 @@ printf '{"schema_version":1,"workflow":"gh","namespace":"sase-org"}\n' \
 The `macro-catalog` operation returns the structured macro catalog, including insertion
 metadata, typed inputs, source display fields, and `definition_path` for entries backed
 by a resolvable file. The `snippet-catalog` operation returns the composed sase's TUI
-snippet registry from macro snippets plus user snippets configured under `ace.snippets`,
-including the generated initial-capital aliases (`foo` → `Foo`) so the registry matches
-sase's TUI, editor completion, and the native LSP fallback. The `agent-catalog`
-operation returns cross-project active/recent agent rows, de-duplicated by name, and
-additive `session`, `clan`, and `tribe` rows derived from the same artifact snapshot.
-Ordinary rows carry `kind: agent`, except monitors, which use `kind: monitor`. Group
-rows include member counts, while clan rows also include `status`, which follows the
-Agents-tab clan rule (a lone running member's status, otherwise the aggregate). The 20
-most recently active session rows are enriched, when resolvable, with associated plan or
-bead kind, structure, and title in `detail`, plus Markdown `documentation` for goal,
-phase, or task context. Older and unresolved sessions retain their member-count detail,
-and enrichment failures degrade safely; see
+Snipstop registry from read-only macro snippets plus user Snipstop `snippets` and
+`scopes.sase` definitions, including the generated initial-capital aliases (`demo` →
+`Demo`) so the registry matches sase's TUI, editor completion, and the native LSP
+fallback. The `agent-catalog` operation returns cross-project active/recent agent rows,
+de-duplicated by name, and additive `session`, `clan`, and `tribe` rows derived from the
+same artifact snapshot. Ordinary rows carry `kind: agent`, except monitors, which use
+`kind: monitor`. Group rows include member counts, while clan rows also include
+`status`, which follows the Agents-tab clan rule (a lone running member's status,
+otherwise the aggregate). The 20 most recently active session rows are enriched, when
+resolvable, with associated plan or bead kind, structure, and title in `detail`, plus
+Markdown `documentation` for goal, phase, or task context. Older and unresolved sessions
+retain their member-count detail, and enrichment failures degrade safely; see
 [Editor Integration: Helper Bridge](../reference/integrations/editor.md#helper-bridge)
 for the full fallback ladder. The `finalizer-catalog` operation returns configured
 `%final` completion rows from effective finalizer configuration, fail-closed on
