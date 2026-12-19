@@ -167,8 +167,13 @@ REQUIRED_BINDINGS = (
     "publication_protection_record_enforced",
     "publication_protection_retry_allowed",
     "publication_protection_resolve_verified_clean",
+    "attachment_canonical_extension",
+    "attachment_public_object_relpath",
     "attachment_scanner_rules_version",
+    "bead_create_supports_initial_attachments",
+    "bead_create_wire_schema_version",
     "prompt_capture_audience_decision",
+    "task_image_import_audience_decision",
     "publication_parked_recheck_due",
     "claim_gate_decision_execution",
     "decide_gate_decision_acceptance",
@@ -1028,6 +1033,90 @@ def _validate_bead_link_projection_batch(module: ModuleType) -> bool:
             f"{replay!r}"
         )
         return False
+    return True
+
+
+def _validate_task_image_import_and_bead_create_contract(module: ModuleType) -> bool:
+    try:
+        supports = module.bead_create_supports_initial_attachments()
+    except Exception as exc:
+        _error(f"bead_create_supports_initial_attachments() probe failed: {exc}")
+        return False
+    if supports is not True:
+        _error(
+            "bead_create_supports_initial_attachments() must return True; "
+            f"got {supports!r}"
+        )
+        return False
+
+    try:
+        wire_version = int(module.bead_create_wire_schema_version())
+    except Exception as exc:
+        _error(f"bead_create_wire_schema_version() probe failed: {exc}")
+        return False
+    if wire_version != 1:
+        _error(
+            "bead_create_wire_schema_version() returned unexpected version: "
+            f"got {wire_version}, expected 1"
+        )
+        return False
+
+    base_facts = {
+        "caller": "host",
+        "destination": "public",
+        "owner_authorized": True,
+        "writer": "bob-dispatch",
+        "path": None,
+        "home": "/home/user",
+        "sase_home": "/home/user/.sase",
+        "extra_sensitive_patterns": [],
+        "size_bytes": 512,
+        "public_max_bytes": 1024,
+        "class": "image",
+        "image_probed": True,
+        "descriptor_valid": True,
+        "scan": {"outcome": "skipped", "bytes_scanned": 512, "rules_version": 2},
+        "unreadable": False,
+    }
+    probes = (
+        ("approved_public", base_facts, "public", "approved_public_import"),
+        (
+            "agent_refused",
+            {**base_facts, "caller": "agent"},
+            "refuse",
+            "agent_caller",
+        ),
+        (
+            "over_cap_refused",
+            {**base_facts, "size_bytes": 2048},
+            "refuse",
+            "over_cap",
+        ),
+        (
+            "private_dest",
+            {**base_facts, "destination": "private"},
+            "private",
+            "private_destination",
+        ),
+    )
+    for label, facts, expected_outcome, expected_rule in probes:
+        try:
+            decision = module.task_image_import_audience_decision(facts)
+        except Exception as exc:
+            _error(
+                f"task_image_import_audience_decision() {label} probe failed: {exc}"
+            )
+            return False
+        if (
+            not isinstance(decision, dict)
+            or decision.get("outcome") != expected_outcome
+            or decision.get("rule") != expected_rule
+        ):
+            _error(
+                f"task_image_import_audience_decision() {label} probe returned "
+                f"unexpected result: {decision!r}"
+            )
+            return False
     return True
 
 
@@ -4152,6 +4241,8 @@ def main(argv: list[str] | None = None) -> int:
     if not _validate_tool_run_triage_contract(module):
         return 1
     if not _validate_tool_run_handoff_contract(module):
+        return 1
+    if not _validate_task_image_import_and_bead_create_contract(module):
         return 1
     return 0
 

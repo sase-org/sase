@@ -44,25 +44,20 @@ def get_big_epic_phase_threshold() -> int:
     return value
 
 
-def get_attachment_sensitive_patterns() -> list[str]:
+def get_attachment_sensitive_patterns(
+    *, primary_workspace: Path | None = None
+) -> list[str]:
     """Return extra sensitive-path globs for bead note attachments.
 
     Reads ``bead.attachments.sensitive_patterns`` from the merged config.
     Missing or malformed values fail open to ``[]``: the core sensitive-path
     policy still applies, only the user extras are dropped.
     """
-    try:
-        merged: object = load_merged_config()
-    except Exception:
-        return []
-    if not isinstance(merged, dict):
-        return []
-    bead_config = merged.get("bead", {})
-    if not isinstance(bead_config, dict):
-        return []
-    attachments = bead_config.get("attachments", {})
-    if not isinstance(attachments, dict):
-        return []
+    attachments = (
+        _attachment_config()
+        if primary_workspace is None
+        else _attachment_config_for_workspace(primary_workspace)
+    )
     patterns = attachments.get("sensitive_patterns", [])
     if not isinstance(patterns, list):
         return []
@@ -77,12 +72,7 @@ DEFAULT_ATTACHMENT_PUBLIC_MAX_BYTES = 26214400
 MAX_ATTACHMENT_PUBLIC_MAX_BYTES = 99614720
 
 
-def _attachment_config() -> dict[str, object]:
-    """Return the merged ``bead.attachments`` config section, or ``{}``."""
-    try:
-        merged: object = load_merged_config()
-    except Exception:
-        return {}
+def _attachment_config_from_merged(merged: object) -> dict[str, object]:
     if not isinstance(merged, dict):
         return {}
     bead_config = merged.get("bead", {})
@@ -94,14 +84,43 @@ def _attachment_config() -> dict[str, object]:
     return attachments
 
 
-def get_attachment_git_max_bytes() -> int:
+def _attachment_config() -> dict[str, object]:
+    """Return the merged ``bead.attachments`` config section, or ``{}``."""
+    try:
+        merged: object = load_merged_config()
+    except Exception:
+        return {}
+    return _attachment_config_from_merged(merged)
+
+
+def _attachment_config_for_workspace(
+    primary_workspace: Path,
+) -> dict[str, object]:
+    """Return ``bead.attachments`` resolved against *primary_workspace*."""
+    try:
+        from sase.config.core import load_merged_config_for_local_path
+        from sase.content_layout import resolve_project_config_read_path
+
+        local_path = resolve_project_config_read_path(str(primary_workspace))
+        merged: object = load_merged_config_for_local_path(local_path)
+    except Exception:
+        return {}
+    return _attachment_config_from_merged(merged)
+
+
+def get_attachment_git_max_bytes(*, primary_workspace: Path | None = None) -> int:
     """Return the configured git-tier ceiling, failing open to the default.
 
     Missing, malformed, or above 95 MiB fails open to 50 MiB, matching the
     other bead accessors. Booleans are rejected explicitly because ``bool``
     is a subclass of ``int``.
     """
-    value = _attachment_config().get("git_max_bytes", DEFAULT_ATTACHMENT_GIT_MAX_BYTES)
+    attachments = (
+        _attachment_config()
+        if primary_workspace is None
+        else _attachment_config_for_workspace(primary_workspace)
+    )
+    value = attachments.get("git_max_bytes", DEFAULT_ATTACHMENT_GIT_MAX_BYTES)
     if (
         isinstance(value, bool)
         or not isinstance(value, int)
@@ -112,15 +131,18 @@ def get_attachment_git_max_bytes() -> int:
     return value
 
 
-def get_attachment_public_max_bytes() -> int:
+def get_attachment_public_max_bytes(*, primary_workspace: Path | None = None) -> int:
     """Return the configured public-tier ceiling, failing open to the default.
 
     Missing, malformed, or above 95 MiB fails open to 25 MiB. Booleans are
     rejected explicitly because ``bool`` is a subclass of ``int``.
     """
-    value = _attachment_config().get(
-        "public_max_bytes", DEFAULT_ATTACHMENT_PUBLIC_MAX_BYTES
+    attachments = (
+        _attachment_config()
+        if primary_workspace is None
+        else _attachment_config_for_workspace(primary_workspace)
     )
+    value = attachments.get("public_max_bytes", DEFAULT_ATTACHMENT_PUBLIC_MAX_BYTES)
     if (
         isinstance(value, bool)
         or not isinstance(value, int)
@@ -195,14 +217,21 @@ def get_attachment_local_cache_max_bytes() -> int:
     return value
 
 
-def get_attachment_large_store() -> dict[str, object] | None:
+def get_attachment_large_store(
+    *, primary_workspace: Path | None = None
+) -> dict[str, object] | None:
     """Return the configured rclone large-object store, or None.
 
     The value is ``{"remote": "<rclone remote:path>", "max_bytes": 2 GiB}``.
     Missing, malformed, or remote-less values fail open to None: the git
     tier alone serves placement and oversized objects stay local-only.
     """
-    value = _attachment_config().get("large_store", None)
+    attachments = (
+        _attachment_config()
+        if primary_workspace is None
+        else _attachment_config_for_workspace(primary_workspace)
+    )
+    value = attachments.get("large_store", None)
     if value is None:
         return None
     if not isinstance(value, dict):

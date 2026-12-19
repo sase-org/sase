@@ -130,6 +130,21 @@ the exact `sase bead attachment publish` command to offer through `/sase_gate`),
 human to confirm on a TTY (`-y` skips the prompt), and always refuses sensitive paths,
 known-secret values, over-cap sizes, and private bead stores.
 
+#### Trusted-host task-image imports
+
+Noninteractive machine imports driven by a trusted host dispatch path use a separate
+scoped policy (`sase.bead.attachments.task_import`) rather than generic stdin or agent
+authoring. The adapter resolves the canonical destination project and verifies target
+store identity and role (`attachments` for public, `attachments-private` or `large` for
+private) independently of the current working directory. Core policy requires a host
+caller (never an agent), a configured writer and owner authorization, clean
+sensitive-path and secret-scan checks, verified decoded image bytes and descriptor
+fields, and compliance with `bead.attachments.public_max_bytes`. Verified public imports
+route strictly to the `attachments` tier, upload synchronously outside any bead lock,
+and confirm remote digest availability before bead creation attaches
+`initial_attachments`; they never fall back to private tiers, queued uploads, or local
+cache hits, and refused requests fail without synthetic human actors or TTY prompts.
+
 ### From the Beads pane
 
 Select a bead in the Beads pane and press `N` to open the add-note editor. Earlier notes

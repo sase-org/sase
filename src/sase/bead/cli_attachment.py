@@ -78,7 +78,10 @@ def _handle_bead_attachment_list(args: argparse.Namespace) -> None:
             except KeyError:
                 print(f"Error: issue not found: {issue_id}", file=sys.stderr)
                 sys.exit(1)
-        _print_single_list(issue, as_json=as_json)
+        from sase.bead.attachments.fetch import fetch_context
+
+        with fetch_context(mode="never", bead_context=bead_context):
+            _print_single_list(issue, as_json=as_json)
         return
     with get_read_view() as view:
         issues = view.list_issues(
@@ -228,7 +231,7 @@ def _handle_bead_attachment_path(args: argparse.Namespace) -> None:
             file=sys.stderr,
         )
         sys.exit(1)
-    with fetch_context(mode="force"):
+    with fetch_context(mode="force", bead_context=bead_context):
         state = attachment_availability(
             attachment.sha256,
             size_bytes=attachment.size_bytes,
@@ -310,18 +313,19 @@ def _handle_bead_attachment_open(args: argparse.Namespace) -> None:
         print(f"Error: {resolved_id}: no attachments.", file=sys.stderr)
         sys.exit(1)
     if name is None:
-        candidates = sorted(
-            attachment_name
-            for attachment_name, record in roster.items()
-            if attachment_availability(
-                record.sha256,
-                size_bytes=record.size_bytes,
-                origin=getattr(record, "origin", None),
-                name=record.name,
-                visibility=getattr(record, "visibility", None),
+        with fetch_context(mode="never", bead_context=bead_context):
+            candidates = sorted(
+                attachment_name
+                for attachment_name, record in roster.items()
+                if attachment_availability(
+                    record.sha256,
+                    size_bytes=record.size_bytes,
+                    origin=getattr(record, "origin", None),
+                    name=record.name,
+                    visibility=getattr(record, "visibility", None),
+                )
+                != "purged"
             )
-            != "purged"
-        )
         if not candidates:
             print(
                 f"Error: {resolved_id} has no attachments available.",
@@ -366,7 +370,7 @@ def _handle_bead_attachment_open(args: argparse.Namespace) -> None:
             file=sys.stderr,
         )
         sys.exit(1)
-    with fetch_context(mode="force"):
+    with fetch_context(mode="force", bead_context=bead_context):
         state = attachment_availability(
             attachment.sha256,
             size_bytes=attachment.size_bytes,
@@ -408,31 +412,31 @@ def _handle_bead_attachment_open(args: argparse.Namespace) -> None:
             if key_error is not None:
                 print(f"Error: {key_error}.", file=sys.stderr)
             sys.exit(1)
-    try:
-        from sase.bead.attachment_resolve import viewable_media_specs
-    except Exception:
-        viewable_media_specs = None  # type: ignore[assignment]
-    specs: tuple[object, ...] = ()
-    if viewable_media_specs is not None:
         try:
-            specs = viewable_media_specs(issue, attachment.name)  # type: ignore[assignment]
+            from sase.bead.attachment_resolve import viewable_media_specs
         except Exception:
-            specs = ()
-    if not specs:
-        view_path = attachment_view_path(attachment.sha256, attachment.name)
-        if view_path is None:
-            print(
-                f"Error: attachment {strip_display_name(name)} is "
-                "✕ unavailable offline on this machine.",
-                file=sys.stderr,
-            )
-            sys.exit(1)
-        try:
-            from sase.ace.tui.graphics import ArtifactFileViewSpec
-        except Exception as exc:
-            print(f"Error: viewer unavailable: {exc}", file=sys.stderr)
-            sys.exit(1)
-        specs = (ArtifactFileViewSpec(view_path, kind=None),)
+            viewable_media_specs = None  # type: ignore[assignment]
+        specs: tuple[object, ...] = ()
+        if viewable_media_specs is not None:
+            try:
+                specs = viewable_media_specs(issue, attachment.name)  # type: ignore[assignment]
+            except Exception:
+                specs = ()
+        if not specs:
+            view_path = attachment_view_path(attachment.sha256, attachment.name)
+            if view_path is None:
+                print(
+                    f"Error: attachment {strip_display_name(name)} is "
+                    "✕ unavailable offline on this machine.",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+            try:
+                from sase.ace.tui.graphics import ArtifactFileViewSpec
+            except Exception as exc:
+                print(f"Error: viewer unavailable: {exc}", file=sys.stderr)
+                sys.exit(1)
+            specs = (ArtifactFileViewSpec(view_path, kind=None),)
     try:
         from sase.ace.tui.graphics import view_artifact_files
     except Exception as exc:

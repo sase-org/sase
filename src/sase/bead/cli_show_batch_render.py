@@ -9,6 +9,7 @@ from typing import cast
 from rich.cells import cell_len
 
 from sase.artifact_ref_models import ArtifactRefContext
+from sase.bead.attachments.fetch import scoped_fetch_context
 from sase.bead._cli_show_batch_shared import (
     ShowBatch,
     ShowEntry,
@@ -147,20 +148,21 @@ def _render_json_batch(
     envelopes = []
     for entry in batch.entries:
         context = render_context_for(entry.origin)
-        envelopes.append(
-            issue_detail_wire_dict(
-                _require_detail(entry),
-                created_by_url=(
-                    context.creator_url_for(entry.issue.created_by)
-                    if entry.issue.created_by
-                    else None
-                ),
-                page_url=context.page_url_for(entry.issue.id),
-                include_links=include_links,
-                plan_roots=context.plan_roots,
-                design_cwd=context.design_cwd,
+        with scoped_fetch_context(entry.origin):
+            envelopes.append(
+                issue_detail_wire_dict(
+                    _require_detail(entry),
+                    created_by_url=(
+                        context.creator_url_for(entry.issue.created_by)
+                        if entry.issue.created_by
+                        else None
+                    ),
+                    page_url=context.page_url_for(entry.issue.id),
+                    include_links=include_links,
+                    plan_roots=context.plan_roots,
+                    design_cwd=context.design_cwd,
+                )
             )
-        )
     payload: object = envelopes if batch.multi_requested else envelopes[0]
     return json.dumps(payload, indent=2) + "\n"
 
@@ -224,23 +226,26 @@ def _show_batch_sections(
                 bead_ids.extend(ref.issue_id for ref in group)
         id_prefixes = pager_bead_id_prefixes(bead_ids, include_enabled_projects=False)
         bead_id_prefixes = normalize_bead_id_prefixes((*id_prefixes, *enabled_prefixes))
-        body = render_issue_detail(
-            _require_detail(entry),
-            relativize_design=context.relativize_design,
-            plan_roots=context.plan_roots,
-            design_cwd=context.design_cwd,
-            reference_context=reference_context,
-            creator_url=(
-                context.creator_url_for(issue.created_by) if issue.created_by else None
-            ),
-            page_url=context.page_url_for(issue.id),
-            project_label=(
-                entry.origin.project_label if entry.origin is not None else None
-            ),
-            style=style,
-            wrap=wrap,
-            images_mode=images_mode,
-        )
+        with scoped_fetch_context(entry.origin):
+            body = render_issue_detail(
+                _require_detail(entry),
+                relativize_design=context.relativize_design,
+                plan_roots=context.plan_roots,
+                design_cwd=context.design_cwd,
+                reference_context=reference_context,
+                creator_url=(
+                    context.creator_url_for(issue.created_by)
+                    if issue.created_by
+                    else None
+                ),
+                page_url=context.page_url_for(issue.id),
+                project_label=(
+                    entry.origin.project_label if entry.origin is not None else None
+                ),
+                style=style,
+                wrap=wrap,
+                images_mode=images_mode,
+            )
         section = PagerSection(
             identity=subject_ref,
             title=f"{issue.id} · {issue.title}",

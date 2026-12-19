@@ -53,6 +53,112 @@ def hidden_clone_path(project_key: str, role: str | None = None) -> Path | None:
         return None
 
 
+def _primary_workspace_for_context(
+    bead_context: Any | None,
+    project_key: str | None = None,
+) -> Path | None:
+    """Resolve the destination project's primary workspace without using cwd."""
+    if bead_context is not None:
+        nested = getattr(bead_context, "context", None)
+        ownership = getattr(bead_context, "ownership_context", None)
+        for source in (bead_context, ownership, nested):
+            if source is None:
+                continue
+            for attr in ("primary_workspace", "primary_checkout_dir"):
+                value = getattr(source, attr, None)
+                if isinstance(value, (str, Path)) and str(value).strip():
+                    candidate = Path(value).expanduser()
+                    if candidate.is_dir():
+                        return candidate
+        for source in (bead_context, ownership, nested):
+            if source is None:
+                continue
+            checkout = getattr(source, "checkout_dir", None)
+            if isinstance(checkout, (str, Path)) and str(checkout).strip():
+                candidate = Path(checkout).expanduser()
+                if candidate.is_dir():
+                    return candidate
+    if project_key:
+        try:
+            from sase.bead.workspace import resolve_primary_workspace_for_project
+
+            primary = resolve_primary_workspace_for_project(project_key)
+            if primary is not None and primary.is_dir():
+                return primary
+        except Exception:
+            pass
+    return None
+
+
+def _cwd_matches_project(
+    bead_context: Any | None, project_key: str | None
+) -> tuple[bool, str | None]:
+    from sase.bead.attachments import upload
+
+    try:
+        cwd_project = upload.resolve_project_key(None)
+    except Exception:
+        cwd_project = None
+    if bead_context is None:
+        return True, cwd_project
+    return (project_key is not None and cwd_project == project_key), cwd_project
+
+
+def _sidecar_entry_for_project_role(
+    bead_context: Any | None,
+    project_key: str | None,
+    role: str,
+) -> dict[str, Any] | None:
+    """Return the sidecar entry for *role* from *bead_context*'s destination."""
+    primary = _primary_workspace_for_context(bead_context, project_key)
+    cwd_matches, cwd_project = _cwd_matches_project(bead_context, project_key)
+    if primary is not None:
+        try:
+            from sase._linked_repo_config import (
+                merged_sidecar_entries_from_config,
+                resolution_config,
+            )
+            from sase._linked_repo_config_keys import (
+                SIDECAR_REMOTE_URL_KEY,
+                SIDECAR_ROLE_KEY,
+            )
+            from sase.sdd._store_records import read_sdd_store_record
+
+            workspace = str(primary)
+            config = resolution_config(workspace, None)
+            found: dict[str, Any] | None = None
+            for entry in merged_sidecar_entries_from_config(
+                config, primary_workspace_dir=workspace
+            ):
+                entry_role = entry.get(SIDECAR_ROLE_KEY) or entry.get("role")
+                if entry_role == role or entry.get("name") == role:
+                    found = dict(entry)
+                    break
+            record = read_sdd_store_record(primary)
+            record_sidecar = record.sidecars.get(role) if record is not None else None
+            if found is None and record_sidecar is not None:
+                found = {
+                    "role": role,
+                    "name": role,
+                    "repo": record_sidecar.repo,
+                    "remote_url": record_sidecar.remote_url,
+                    SIDECAR_REMOTE_URL_KEY: record_sidecar.remote_url,
+                }
+            elif found is not None and record_sidecar is not None:
+                if not found.get(SIDECAR_REMOTE_URL_KEY) and not found.get(
+                    "remote_url"
+                ):
+                    found["remote_url"] = record_sidecar.remote_url
+                    found[SIDECAR_REMOTE_URL_KEY] = record_sidecar.remote_url
+            if found is not None:
+                return found
+        except Exception:
+            pass
+    if cwd_matches or (primary is None and cwd_project is None):
+        return _sidecar_entry_for_role(role)
+    return None
+
+
 def _sidecar_entry_for_role(role: str) -> dict[str, Any] | None:
     """Return the merged sidecar entry for *role*, if configured."""
     try:
@@ -79,17 +185,31 @@ def _sidecar_entry_for_role(role: str) -> dict[str, Any] | None:
     return None
 
 
-def role_disabled(role: str) -> bool:
-    entry = _sidecar_entry_for_role(role)
+def role_disabled(
+    role: str,
+    *,
+    bead_context: Any | None = None,
+    project_key: str | None = None,
+) -> bool:
+    entry = _sidecar_entry_for_project_role(bead_context, project_key, role)
     return bool(entry is not None and entry.get("disabled") is True)
 
 
-def _role_disabled(role: str) -> bool:
-    return role_disabled(role)
+def _role_disabled(
+    role: str,
+    *,
+    bead_context: Any | None = None,
+    project_key: str | None = None,
+) -> bool:
+    return role_disabled(role, bead_context=bead_context, project_key=project_key)
 
 
 def _configured_remote_for_role(role: str) -> str | None:
     entry = _sidecar_entry_for_role(role)
+    return _remote_from_sidecar_entry(entry)
+
+
+def _remote_from_sidecar_entry(entry: dict[str, Any] | None) -> str | None:
     if entry is None:
         return None
     try:
@@ -103,6 +223,22 @@ def _configured_remote_for_role(role: str) -> str | None:
             continue
         if isinstance(value, str) and value.strip():
             return value.strip()
+    return None
+
+
+def _configured_remote_for_context(
+    bead_context: Any | None,
+    project_key: str | None,
+    role: str,
+) -> str | None:
+    entry = _sidecar_entry_for_project_role(bead_context, project_key, role)
+    remote = _remote_from_sidecar_entry(entry)
+    if remote:
+        return remote
+    cwd_matches, cwd_project = _cwd_matches_project(bead_context, project_key)
+    primary = _primary_workspace_for_context(bead_context, project_key)
+    if cwd_matches or (primary is None and cwd_project is None):
+        return _configured_remote_for_role(role)
     return None
 
 
@@ -190,7 +326,9 @@ def discover_shared_store(bead_context: Any | None = None) -> Any | None:
     project_key = upload.resolve_project_key(bead_context)
     if not project_key:
         return None
-    if _role_disabled(_default_role()):
+    if _role_disabled(
+        _default_role(), bead_context=bead_context, project_key=project_key
+    ):
         return None
     clone = upload.hidden_clone_path(project_key)
     if clone is None or not clone.is_dir():
@@ -222,7 +360,9 @@ def discover_shared_store_with_meta(
     project_key = upload.resolve_project_key(bead_context)
     if not project_key:
         return (None, None, None)
-    if _role_disabled(_default_role()):
+    if _role_disabled(
+        _default_role(), bead_context=bead_context, project_key=project_key
+    ):
         return (None, None, project_key)
     clone = upload.hidden_clone_path(project_key)
     if clone is None or not clone.is_dir():
@@ -242,7 +382,7 @@ def discover_shared_store_with_meta(
         return (None, None, project_key)
 
 
-def _ensure_public_clone(project_key: str) -> None:
+def _ensure_public_clone(project_key: str, *, bead_context: Any | None = None) -> None:
     """Create the public bare clone once per process when it is wanted."""
     try:
         from sase.bead.attachments import upload as _upload
@@ -263,11 +403,9 @@ def _ensure_public_clone(project_key: str) -> None:
             return
         if clone.is_dir() and (clone / "HEAD").is_file():
             return
-        # The remote comes from the current checkout's config, so it may only
-        # fill that checkout's own project slot.
-        if upload.resolve_project_key(None) != project_key:
-            return
-        remote = _configured_remote_for_role(_public_role())
+        remote = _configured_remote_for_context(
+            bead_context, project_key, _public_role()
+        )
         if not remote:
             return
         try:
@@ -302,9 +440,11 @@ def discover_public_store(bead_context: Any | None = None) -> Any | None:
     project_key = upload.resolve_project_key(bead_context)
     if not project_key:
         return None
-    if _role_disabled(_public_role()):
+    if _role_disabled(
+        _public_role(), bead_context=bead_context, project_key=project_key
+    ):
         return None
-    _ensure_public_clone(project_key)
+    _ensure_public_clone(project_key, bead_context=bead_context)
     clone = upload.hidden_clone_path(project_key, _public_role())
     if clone is None or not clone.is_dir():
         return None
@@ -333,13 +473,25 @@ def discover_large_store(bead_context: Any | None = None) -> Any | None:
     tier; a missing ``rclone`` binary only fails at use time with a clear
     error (and a doctor finding).
     """
-    del bead_context  # The large tier is config-addressed, not clone-addressed.
+    primary: Path | None = None
+    if bead_context is not None:
+        try:
+            from sase.bead.attachments import upload
+
+            project_key = upload.resolve_project_key(bead_context)
+        except Exception:
+            project_key = None
+        primary = _primary_workspace_for_context(bead_context, project_key)
     try:
         from sase.bead.config import get_attachment_large_store
     except Exception:
         return None
     try:
-        configured = get_attachment_large_store()
+        configured = (
+            get_attachment_large_store()
+            if primary is None
+            else get_attachment_large_store(primary_workspace=primary)
+        )
     except Exception:
         return None
     if not configured:

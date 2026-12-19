@@ -53,8 +53,15 @@ def materialize_attachment_view(bead_id: str, name: str) -> Path:
     when no local or shared copy exists.
     """
     from sase.bead.attachments.fetch import fetch_context
+    from sase.bead.cli_common import resolve_bead_operation_context
 
     _issue, roster = roster_for_bead_id(bead_id)
+    try:
+        bead_context: object | None = resolve_bead_operation_context(
+            [bead_id], exit_on_error=False
+        )
+    except Exception:
+        bead_context = None
     attachment = roster.get(name)
     if attachment is None:
         raise KeyError(f"attachment not found: {name} on {bead_id}")
@@ -69,7 +76,7 @@ def materialize_attachment_view(bead_id: str, name: str) -> Path:
         )
     except Exception as exc:
         raise FileNotFoundError(f"attachment unavailable: {name}") from exc
-    with fetch_context(mode="force"):
+    with fetch_context(mode="force", bead_context=bead_context):
         state = attachment_availability(
             sha256,
             size_bytes=size_bytes if isinstance(size_bytes, int) else None,

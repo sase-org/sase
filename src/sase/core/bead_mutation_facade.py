@@ -22,7 +22,7 @@ from sase.core.bead_wire import (
     phase_size_value,
     tier_value,
 )
-from sase.core.rust import require_rust_binding
+from sase.core.rust import optional_rust_binding, require_rust_binding
 from sase.core.state_write_guard import assert_bead_store_write_sandboxed
 
 
@@ -39,6 +39,34 @@ def init_store(
 
 
 BEAD_CLOSE_REQUIRES_RETURN_CODE = "close_requires_return"
+BEAD_CREATE_WIRE_SCHEMA_VERSION = 1
+
+
+class IncompatibleBeadCreateBindingError(RuntimeError):
+    """Raised when ``bead_create`` cannot preserve ``initial_attachments``.
+
+    Older ``sase_core_rs`` bindings silently ignore unknown request keys and
+    would drop the initial attachment manifest without failing the write.
+    """
+
+
+def bead_create_supports_initial_attachments() -> bool:
+    """Return whether ``sase_core_rs`` accepts ``initial_attachments`` on create."""
+    probe = optional_rust_binding("bead_create_supports_initial_attachments")
+    if not callable(probe):
+        return False
+    try:
+        if not bool(probe()):
+            return False
+    except Exception:
+        return False
+    version_probe = optional_rust_binding("bead_create_wire_schema_version")
+    if callable(version_probe):
+        try:
+            return int(version_probe()) >= BEAD_CREATE_WIRE_SCHEMA_VERSION
+        except Exception:
+            return False
+    return True
 
 
 class CloseRequiresReturnError(ValueError):
@@ -63,6 +91,7 @@ def create(
     parent_id: str | None = None,
     description: str = "",
     notes: str = "",
+    initial_attachments: Sequence[Mapping[str, Any]] | None = None,
     design: str = "",
     refs: list[str] | tuple[str, ...] = (),
     assignee: str = "",
@@ -82,6 +111,18 @@ def create(
     close_on_delegated_child: bool | None = None,
     now: str | None = None,
 ) -> tuple[Issue, dict[str, Any]]:
+    manifest: list[dict[str, Any]] | None = (
+        None
+        if initial_attachments is None
+        else [dict(item) for item in initial_attachments]
+    )
+    # Probe capability only when attachments are supplied so plain bead creates
+    # stay a single Rust binding call without extra probe overhead.
+    if manifest and not bead_create_supports_initial_attachments():
+        raise IncompatibleBeadCreateBindingError(
+            "sase_core_rs bead_create does not support initial_attachments; "
+            "upgrade sase-core-rs or rebuild with `just install-venv`."
+        )
     _guard_bead_store_write(beads_dir, "create")
     binding = require_rust_binding("bead_create")
     changespec_name = _resolve_patch_alias(
@@ -106,6 +147,7 @@ def create(
             "parent_id": parent_id,
             "description": description,
             "notes": notes,
+            **({"initial_attachments": manifest} if manifest else {}),
             "design": design,
             "refs": list(refs),
             "assignee": assignee,
@@ -735,10 +777,13 @@ def _normalize_patch_field_aliases(
 
 __all__ = [
     "BEAD_CLOSE_REQUIRES_RETURN_CODE",
+    "BEAD_CREATE_WIRE_SCHEMA_VERSION",
     "CloseRequiresReturnError",
+    "IncompatibleBeadCreateBindingError",
     "add_dependency",
     "add_link",
     "append_note",
+    "bead_create_supports_initial_attachments",
     "cancel_snooze",
     "claim_for_agent_launch",
     "claim_for_agent_wait",

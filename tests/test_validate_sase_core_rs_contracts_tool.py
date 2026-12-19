@@ -390,3 +390,81 @@ def test_validate_macro_choice_contracts_fails_on_stale_order() -> None:
         macro_input_type_label=lambda _request: "staging | prod",
     )
     assert not validator._validate_macro_choice_contracts(module)
+
+
+def _healthy_task_import_decision(facts: dict) -> dict:
+    if facts.get("caller") != "host":
+        return {
+            "outcome": "refuse",
+            "rule": "agent_caller",
+            "reason": "agent caller cannot import a task image",
+        }
+    if facts.get("destination") == "public" and (
+        facts.get("size_bytes", 0) > facts.get("public_max_bytes", 0)
+    ):
+        return {
+            "outcome": "refuse",
+            "rule": "over_cap",
+            "reason": "exceeds public size cap",
+        }
+    if facts.get("destination") == "private":
+        return {
+            "outcome": "private",
+            "rule": "private_destination",
+            "reason": "destination is private",
+        }
+    return {
+        "outcome": "public",
+        "rule": "approved_public_import",
+        "reason": "verified task image with owner authorization",
+    }
+
+
+def test_validate_task_image_import_and_bead_create_contract_passes() -> None:
+    validator = load_validate_sase_core_rs()
+    module = SimpleNamespace(
+        bead_create_supports_initial_attachments=lambda: True,
+        bead_create_wire_schema_version=lambda: 1,
+        task_image_import_audience_decision=_healthy_task_import_decision,
+    )
+    assert validator._validate_task_image_import_and_bead_create_contract(module)
+
+
+def test_validate_task_image_import_and_bead_create_contract_rejects_stale_core() -> (
+    None
+):
+    validator = load_validate_sase_core_rs()
+    unsupported = SimpleNamespace(
+        bead_create_supports_initial_attachments=lambda: False,
+        bead_create_wire_schema_version=lambda: 1,
+        task_image_import_audience_decision=_healthy_task_import_decision,
+    )
+    assert not validator._validate_task_image_import_and_bead_create_contract(
+        unsupported
+    )
+
+    stale_schema = SimpleNamespace(
+        bead_create_supports_initial_attachments=lambda: True,
+        bead_create_wire_schema_version=lambda: 0,
+        task_image_import_audience_decision=_healthy_task_import_decision,
+    )
+    assert not validator._validate_task_image_import_and_bead_create_contract(
+        stale_schema
+    )
+
+    bad_policy = SimpleNamespace(
+        bead_create_supports_initial_attachments=lambda: True,
+        bead_create_wire_schema_version=lambda: 1,
+        task_image_import_audience_decision=lambda facts: (
+            {
+                "outcome": "private",
+                "rule": "private_destination",
+                "reason": "fallback",
+            }
+            if facts.get("size_bytes", 0) > facts.get("public_max_bytes", 0)
+            else _healthy_task_import_decision(facts)
+        ),
+    )
+    assert not validator._validate_task_image_import_and_bead_create_contract(
+        bad_policy
+    )

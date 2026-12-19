@@ -81,6 +81,7 @@ class _FetchContext:
     corrupt: set[str] = field(default_factory=set)
     no_access: dict[str, str] = field(default_factory=dict)
     discover: bool = False
+    bead_context: Any | None = None
 
 
 _current: ContextVar[_FetchContext | None] = ContextVar(
@@ -115,7 +116,11 @@ def _should_auto_fetch(size_bytes: int, cap_bytes: int) -> bool:
         return True
 
 
-def _build_fetch_context(*, mode: FetchMode = "never") -> _FetchContext:
+def _build_fetch_context(
+    *,
+    mode: FetchMode = "never",
+    bead_context: Any | None = None,
+) -> _FetchContext:
     """Discover the shared stores and outbox once for one command.
 
     Never raises: a missing store or unreadable outbox degrades to local
@@ -135,7 +140,7 @@ def _build_fetch_context(*, mode: FetchMode = "never") -> _FetchContext:
             resolve_project_key,
         )
 
-        project_key = resolve_project_key(None)
+        project_key = resolve_project_key(bead_context)
     except AttachmentProjectKeyError as exc:
         project_key_error = str(exc)
     except Exception as exc:
@@ -145,7 +150,7 @@ def _build_fetch_context(*, mode: FetchMode = "never") -> _FetchContext:
         # The large tier is config-addressed, so it stays reachable even when
         # the key cannot name the git stores.
         try:
-            stores = list(discover_stores(None).values())
+            stores = list(discover_stores(bead_context).values())
             store = stores[0] if stores else None
         except Exception as exc:
             log.debug("attachment shared-store discovery skipped: %s", exc)
@@ -211,19 +216,47 @@ def _ordered_stores(
 
 
 @contextlib.contextmanager
-def fetch_context(*, mode: FetchMode = "never") -> Iterator[_FetchContext]:
+def fetch_context(
+    *,
+    mode: FetchMode = "never",
+    bead_context: Any | None = None,
+) -> Iterator[_FetchContext]:
     """Set the ambient fetch context for one command's render.
 
     Discovery stays lazy: no store, outbox, or ``upload`` import happens
     here. The first :func:`attachment_state` or :func:`resolve_badge_origin`
     call inside the context discovers them via :func:`_ensure_discovered`.
     """
-    context = _FetchContext(mode=mode, cap_bytes=_get_auto_fetch_cap(), discover=True)
+    context = _FetchContext(
+        mode=mode,
+        cap_bytes=_get_auto_fetch_cap(),
+        discover=True,
+        bead_context=bead_context,
+    )
     token = _current.set(context)
     try:
         yield context
     finally:
         _current.reset(token)
+
+
+@contextlib.contextmanager
+def scoped_fetch_context(bead_context: Any | None) -> Iterator[None]:
+    """Scope attachment discovery to *bead_context* unless a test store is injected."""
+    if bead_context is None:
+        yield
+        return
+    ambient = _current_fetch_context()
+    if (
+        ambient is not None
+        and not ambient.discover
+        and (ambient.store is not None or ambient.stores)
+    ):
+        yield
+        return
+    mode = ambient.mode if ambient is not None else "never"
+    with fetch_context(mode=mode, bead_context=bead_context):
+        yield
 
 
 def _ensure_discovered(context: _FetchContext | None) -> None:
@@ -241,7 +274,10 @@ def _ensure_discovered(context: _FetchContext | None) -> None:
         return
     context.discover = False
     try:
-        discovered = _build_fetch_context(mode=context.mode)
+        discovered = _build_fetch_context(
+            mode=context.mode,
+            bead_context=context.bead_context,
+        )
     except Exception as exc:
         log.debug("attachment shared-store lazy discovery skipped: %s", exc)
         return
@@ -650,5 +686,6 @@ __all__ = [
     "local_object_verified",
     "resolve_badge_origin",
     "resolve_badge_repo",
+    "scoped_fetch_context",
     "_should_auto_fetch",
 ]

@@ -11,7 +11,7 @@ from sase.bead._project_mutations_shared import combine_mutation_outcomes
 from sase.bead.model import BeadTier, Issue, IssueType, PhaseSize
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping, Sequence
 
 
 _NOTE_HEADER_RE = re.compile(r"^\[[^\]\n]+ · [^\]\n]+\] ")
@@ -40,6 +40,7 @@ class BeadProjectMutationCrudMixin:
         *,
         description: str = "",
         notes: str = "",
+        initial_attachments: Sequence[Mapping[str, Any]] | None = None,
         design: str = "",
         refs: list[str] | tuple[str, ...] = (),
         assignee: str = "",
@@ -64,10 +65,20 @@ class BeadProjectMutationCrudMixin:
         Otherwise the global counter-based ID generator is used.
         """
         from sase.core import bead_mutation_facade as rust_beads
+        from sase.core.bead_mutation_facade import (
+            IncompatibleBeadCreateBindingError,
+            bead_create_supports_initial_attachments,
+        )
         from sase.task_types.fields import (
             close_on_delegated_child_for_slug,
             close_requires_return_for_slug,
         )
+
+        if initial_attachments and not bead_create_supports_initial_attachments():
+            raise IncompatibleBeadCreateBindingError(
+                "sase_core_rs bead_create does not support initial_attachments; "
+                "upgrade sase-core-rs or rebuild with `just install-venv`."
+            )
 
         self._last_prefix_repair = None
         # The create binding resolves a raw parent ID inside its locked
@@ -94,6 +105,7 @@ class BeadProjectMutationCrudMixin:
             parent_id=parent_id,
             description=description,
             notes=notes,
+            initial_attachments=initial_attachments,
             design=design,
             refs=refs,
             assignee=assignee,

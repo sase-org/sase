@@ -24,15 +24,53 @@ def resolve_project_key(
 ) -> str | None:
     """Return the canonical project key for outbox and store paths.
 
-    An explicit ``bead_context.project_key`` wins over the checkout that owns
-    *cwd* (the process directory by default). Returns ``None`` when nothing
-    names a project, and raises :class:`AttachmentProjectKeyError` when
-    something does but no registered project matches it.
+    An explicit project key on *bead_context* (``project_key``, ``project``,
+    or ``context.project``) wins over the checkout that owns *cwd* (derived
+    from *bead_context* first, then the process directory). Returns ``None``
+    when nothing names a project, and raises :class:`AttachmentProjectKeyError`
+    when something does but no registered project matches it.
     """
-    key = getattr(bead_context, "project_key", None)
-    if isinstance(key, str) and key:
-        return _project_for_explicit_key(key, cwd)
-    return _project_for_checkout(cwd)
+    effective_cwd = _context_cwd(bead_context, cwd)
+    key = _context_project_key(bead_context)
+    if key:
+        return _project_for_explicit_key(key, effective_cwd)
+    return _project_for_checkout(effective_cwd)
+
+
+def _context_project_key(bead_context: Any | None) -> str | None:
+    if bead_context is None:
+        return None
+    nested = getattr(bead_context, "context", None)
+    for candidate in (
+        getattr(bead_context, "project_key", None),
+        getattr(bead_context, "project", None),
+        getattr(nested, "project", None) if nested is not None else None,
+    ):
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate.strip()
+    return None
+
+
+def _context_cwd(bead_context: Any | None, cwd: str | Path | None) -> str | Path | None:
+    if cwd is not None:
+        return cwd
+    if bead_context is None:
+        return None
+    nested = getattr(bead_context, "context", None)
+    ownership = getattr(bead_context, "ownership_context", None)
+    for source in (bead_context, ownership, nested):
+        if source is None:
+            continue
+        for attr in (
+            "primary_workspace",
+            "primary_checkout_dir",
+            "checkout_dir",
+            "invocation_cwd",
+        ):
+            value = getattr(source, attr, None)
+            if isinstance(value, (str, Path)) and str(value).strip():
+                return value
+    return None
 
 
 def _project_for_explicit_key(key: str, cwd: str | Path | None) -> str:
