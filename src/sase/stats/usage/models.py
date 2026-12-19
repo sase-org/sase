@@ -49,6 +49,8 @@ class UsageStatsView:
     disables: dict[str, dict[str, Any]]
     eligible_providers: tuple[str, ...]
     history_only_providers: tuple[str, ...]
+    warn_percent: float = 75.0
+    critical_percent: float = 90.0
     display_snapshot: ProjectDisplaySnapshot = field(
         default_factory=ProjectDisplaySnapshot
     )

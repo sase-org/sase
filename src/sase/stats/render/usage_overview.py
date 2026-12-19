@@ -188,6 +188,8 @@ def _provider_table(
         disable = view.disables.get(provider_id)
         if disable:
             name.append(" [disabled]", style="dim")
+        if provider_id in view.history_only_providers:
+            name.append(" [history only]", style="dim")
         if is_selected:
             name.stylize("on #253044")
         name.stylize(row_meta)
@@ -199,7 +201,9 @@ def _provider_table(
         low_used = _numeric(stats.get("peak_used_percent"))
         low = usage_left_text(low_used) if low_used is not None else "—"
         pace = _mapping(window.get("pace"))
-        pace_label = str(pace.get("classification") or pace.get("kind") or "")
+        pace_label = str(
+            pace.get("state") or pace.get("classification") or pace.get("kind") or ""
+        )
         if pace.get("pp_per_day") is not None:
             pace_label += f" · {float(pace['pp_per_day']):.1f} pp/d"
         if not pace_label:
@@ -213,7 +217,15 @@ def _provider_table(
             style=usage_left_style(remaining) if remaining is not None else "dim",
         )
         left_cell.stylize(row_meta)
-        chart_cell = usage_band_chart(window, ctx, provider=provider_id, rows=3)
+        chart_cell = usage_band_chart(
+            window,
+            ctx,
+            provider=provider_id,
+            rows=3,
+            max_width=_overview_trend_budget(ctx.width),
+            warn_percent=getattr(view, "warn_percent", None),
+            critical_percent=getattr(view, "critical_percent", None),
+        )
         chart_cell.stylize(row_meta)
         low_cell = Text(
             low,
@@ -273,6 +285,15 @@ def _window_group(window: Mapping[str, Any]) -> str:
     return "all"
 
 
+def _overview_trend_budget(width: int) -> int:
+    """Return the Trend cell chart budget for an Overview width tier."""
+    if width >= 100:
+        return 45
+    if width >= 76:
+        return 30
+    return 15
+
+
 def _secondary_chips(
     provider: Mapping[str, Any], primary: Mapping[str, Any], group: str
 ) -> str:
@@ -287,9 +308,17 @@ def _secondary_chips(
         current = _mapping(window.get("current"))
         remaining = _numeric(current.get("remaining_percent"))
         if (low is not None and low < 20) or (remaining is not None and remaining < 20):
-            chips.append(
-                f"{window.get('label') or window.get('key')}: {usage_left_text(100 - remaining) if remaining is not None else '—'}"
+            current_left = (
+                usage_left_text(100 - remaining) if remaining is not None else "—"
             )
+            label = str(window.get("label") or window.get("key") or "—")
+            # When a secondary window triggered on a past low but has since
+            # recovered above 20% left, name the low explicitly.
+            if low is not None and low < 20 and (remaining is None or remaining >= 20):
+                low_left = usage_left_text(100 - low)
+                chips.append(f"{label}: {current_left} (low {low_left})")
+            else:
+                chips.append(f"{label}: {current_left}")
     return " · ".join(chips)
 
 

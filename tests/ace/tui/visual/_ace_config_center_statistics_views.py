@@ -110,6 +110,15 @@ def _populated_project_stats(
     return view
 
 
+def _variant_payload(bins: list[dict[str, object]]) -> dict[str, object]:
+    return {
+        "step_seconds": 1000.0,
+        "sampled_bins": sum(1 for b in bins if b.get("peak_used_percent") is not None),
+        "total_bins": len(bins),
+        "bins": [dict(b) for b in bins],
+    }
+
+
 def _usage_window(
     key: str,
     label: str,
@@ -125,12 +134,15 @@ def _usage_window(
     pp_per_day: float | None = 14.2,
     cycles: list[dict[str, object]] | None = None,
     low_neighbours: list[dict[str, object]] | None = None,
+    cold_start: bool = False,
 ) -> dict[str, object]:
     step = max(
         1, (_STATISTICS_RANGE.end_ts - _STATISTICS_RANGE.start_ts) // len(series)
     )
 
     def make_bins(stride: int) -> list[dict[str, object]]:
+        if cold_start:
+            return []
         out: list[dict[str, object]] = []
         for idx in range(0, len(series), stride):
             chunk = series[idx : idx + stride]
@@ -151,9 +163,23 @@ def _usage_window(
         return out
 
     bins_120 = make_bins(1)
-    remaining = round(max(0.0, 100.0 - used_now), 1)
-    low_remaining = round(max(0.0, 100.0 - peak_used), 1)
-    pace: dict[str, object] = {"classification": pace_kind}
+    if cold_start:
+        remaining = round(max(0.0, 100.0 - used_now), 1)
+        low_remaining = remaining
+        effective_burned = 0.0
+        effective_peak = used_now
+        reset_count = 0
+        cap_hits = 0
+        sampled = 0
+    else:
+        remaining = round(max(0.0, 100.0 - used_now), 1)
+        low_remaining = round(max(0.0, 100.0 - peak_used), 1)
+        effective_burned = burned_pp
+        effective_peak = peak_used
+        reset_count = sum(1 for b in bins_120 if b.get("reset_count"))
+        cap_hits = sum(1 for b in bins_120 if b.get("exhausted"))
+        sampled = sum(1 for b in bins_120 if b.get("peak_used_percent") is not None)
+    pace: dict[str, object] = {"state": pace_kind, "classification": pace_kind}
     if pp_per_day is not None:
         pace["pp_per_day"] = pp_per_day
     return {
@@ -162,35 +188,31 @@ def _usage_window(
         "period_kind": period_kind,
         "weekly_all": weekly_all,
         "headline": headline,
-        "warn_percent": 75.0,
-        "critical_percent": 90.0,
         "current": {
             "used_percent": used_now,
             "remaining_percent": remaining,
-            "observed_at": "2024-07-08 18:18 EDT",
+            "observed_at": float(_STATISTICS_NOW - 120.0),
         },
         "range_stats": {
             "low_remaining_percent": low_remaining,
-            "low_observed_at": int(_STATISTICS_NOW - 86_400),
-            "peak_used_percent": peak_used,
-            "burned_pp": burned_pp,
-            "window_equivalents": round(burned_pp / 100.0, 2),
-            "reset_count": sum(1 for b in bins_120 if b.get("reset_count")),
-            "cap_hit_count": sum(1 for b in bins_120 if b.get("exhausted")),
+            "low_observed_at": float(_STATISTICS_NOW - 86_400),
+            "peak_used_percent": effective_peak,
+            "burned_pp": effective_burned,
+            "window_equivalents": round(effective_burned / 100.0, 2),
+            "reset_count": reset_count,
+            "cap_hit_count": cap_hits,
             "anomaly_count": 0,
-            "sampled_bins": sum(
-                1 for b in bins_120 if b.get("peak_used_percent") is not None
-            ),
+            "sampled_bins": sampled,
         },
         "bins": bins_120,
         "bin_variants": {
-            "120": bins_120,
-            "60": make_bins(1),
-            "30": make_bins(2),
-            "15": make_bins(2),
+            "120": _variant_payload(bins_120),
+            "60": _variant_payload(make_bins(1)),
+            "30": _variant_payload(make_bins(2)),
+            "15": _variant_payload(make_bins(2)),
         },
-        "cycles": cycles or [],
-        "low_neighbours": low_neighbours or [],
+        "cycles": [] if cold_start else (cycles or []),
+        "low_neighbours": [] if cold_start else (low_neighbours or []),
         "pace": pace,
     }
 
@@ -237,6 +259,7 @@ def _populated_usage_stats(
                 weekly_all=True,
                 headline=True,
                 pp_per_day=6.4,
+                cold_start=cold_start,
             ),
             _usage_window(
                 "gemini-5h",
@@ -264,6 +287,7 @@ def _populated_usage_stats(
                 ),
                 period_kind="session",
                 pp_per_day=18.4,
+                cold_start=cold_start,
             ),
             _usage_window(
                 "3p-weekly",
@@ -291,6 +315,7 @@ def _populated_usage_stats(
                 ),
                 period_kind="weekly",
                 pp_per_day=7.1,
+                cold_start=cold_start,
             ),
             _usage_window(
                 "3p-5h",
@@ -318,6 +343,7 @@ def _populated_usage_stats(
                 ),
                 period_kind="session",
                 pp_per_day=9.2,
+                cold_start=cold_start,
             ),
         ],
         "events": [],
@@ -357,40 +383,48 @@ def _populated_usage_stats(
                 weekly_all=True,
                 headline=True,
                 pp_per_day=19.3,
+                cold_start=cold_start,
                 cycles=[
                     {
                         "active": True,
-                        "cycle_start_ts": "2024-07-04 09:00",
+                        "cycle_start_ts": float(_STATISTICS_NOW - 4 * 86_400 + 3600.0),
                         "peak_used_percent": 99.5,
                         "burned_pp": 77.5,
+                        "reset_kind": "scheduled",
                     },
                     {
                         "active": False,
                         "reset_kind": "scheduled",
-                        "cycle_start_ts": "2024-07-01 18:20",
+                        "cycle_start_ts": float(_STATISTICS_NOW - 7 * 86_400),
                         "peak_used_percent": 100.0,
                         "burned_pp": 57.5,
-                        "first_exhausted_ts": 1_720_000_000,
+                        "first_exhausted_ts": float(_STATISTICS_NOW - 5 * 86_400),
                     },
                 ],
                 low_neighbours=[
                     {
-                        "kind": "preceding",
-                        "observed_at": "2024-07-03 14:05",
+                        "observed_at": float(_STATISTICS_NOW - 5 * 86_400 + 3600.0),
                         "used_percent": 94.0,
-                        "note": "approaching cap",
+                        "remaining_percent": 6.0,
+                        "source": "probe",
+                        "role": "preceding",
+                        "roles": ["preceding"],
                     },
                     {
-                        "kind": "low",
-                        "observed_at": "2024-07-03 15:10",
+                        "observed_at": float(_STATISTICS_NOW - 5 * 86_400 + 7200.0),
                         "used_percent": 100.0,
-                        "note": "0% left cap hit",
+                        "remaining_percent": 0.0,
+                        "source": "probe",
+                        "role": "low",
+                        "roles": ["low"],
                     },
                     {
-                        "kind": "recovered",
-                        "observed_at": "2024-07-04 09:05",
+                        "observed_at": float(_STATISTICS_NOW - 4 * 86_400 + 3600.0),
                         "used_percent": 22.0,
-                        "note": "scheduled reset",
+                        "remaining_percent": 78.0,
+                        "source": "probe",
+                        "role": "recovered",
+                        "roles": ["recovered"],
                     },
                 ],
             ),
@@ -420,6 +454,7 @@ def _populated_usage_stats(
                 ),
                 period_kind="session",
                 pp_per_day=15.7,
+                cold_start=cold_start,
             ),
         ],
         "events": [],
@@ -459,6 +494,7 @@ def _populated_usage_stats(
                 weekly_all=True,
                 headline=True,
                 pp_per_day=7.7,
+                cold_start=cold_start,
             ),
         ],
         "events": [],
@@ -498,6 +534,7 @@ def _populated_usage_stats(
                 weekly_all=True,
                 headline=True,
                 pp_per_day=2.6,
+                cold_start=cold_start,
             ),
             _usage_window(
                 "session",
@@ -525,6 +562,7 @@ def _populated_usage_stats(
                 ),
                 period_kind="session",
                 pp_per_day=3.5,
+                cold_start=cold_start,
             ),
         ],
         "events": [],
@@ -585,19 +623,21 @@ def _populated_usage_stats(
             "lowest_in_range": {
                 "provider": "claude",
                 "window_key": "weekly",
-                "low_remaining_percent": 0.0,
+                "low_remaining_percent": 0.0 if not cold_start else 0.5,
             },
             "fastest_burn": {
                 "provider": "claude",
                 "window_key": "weekly",
-                "burned_pp": 135.0,
-                "window_equivalents": 1.35,
+                "burned_pp": 0.0 if cold_start else 135.0,
+                "window_equivalents": 0.0 if cold_start else 1.35,
             },
-            "event_counts": {"cap_hits": 1, "anomalies": 0, "resets": 2},
+            "event_counts": {"cap_hits": 0, "anomalies": 0, "resets": 0}
+            if cold_start
+            else {"cap_hits": 1, "anomalies": 0, "resets": 2},
             "coverage_and_events": {
                 "history_days": 90,
                 "cold_start": cold_start,
-                "event_count": 3,
+                "event_count": 0 if cold_start else 3,
             },
         },
         machine=MACHINE,
@@ -610,7 +650,7 @@ def _populated_usage_stats(
             "claude": {
                 "provider": "claude",
                 "mode": "hard",
-                "expires_at": "2024-07-08 20:00 EDT",
+                "expires_at": float(_STATISTICS_NOW + 3600.0),
             }
         },
         eligible_providers=("agy", "claude", "codex", "muse"),

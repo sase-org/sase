@@ -184,18 +184,21 @@ and `R` refreshes the off-thread cached inventory.
 ### Statistics tab
 
 The Statistics tab aggregates durable agent run and activity records over a selectable
-time range. Its nine picker shortcuts are **1 Overview**, **2 Runners**, **3 Projects**,
-**4 Providers**, **5 Activity**, **6 Macros**, **7 Plans & Questions**, **8 Perf**, and
-**9 Footprint**. The Runners view uses today's effective global limit—including a
+time range. Its ten views are **1 Overview**, **2 Runners**, **3 Projects**,
+**4 Providers**, **5 Activity**, **6 Macros**, **7 Plans & Questions**, **8 Perf**,
+**9 Footprint**, and **10 Usage** (reached via picker search or `[` / `]`, keeping
+`1`–`9` shortcuts unchanged). The Runners view uses today's effective global limit—including a
 temporary override—as present-day context, never as historical configuration. The
 Projects view reports default-branch output, committed plans, lifetime code, and this
 machine's runs. Press `g` to group by project, repo, language, model, or Project →
 Patch; several projects default to project grouping, while a one-project scope defaults
 to model and skips project while cycling. Macros can group by usage, model, project, or co-usage.
 Perf combines TUI startup and responsiveness logs with telemetry latency and
-reliability; its grouping cycles through subsystem, provider, and workflow. A pane-wide
-project filter lets you apply the same scope to the run-backed views, but Perf is global
-and marks the project chip **not applied**. Footprint is the local usage census of
+reliability; its grouping cycles through subsystem, provider, and workflow. Usage shows
+subscription allowance history and current windows; its grouping cycles through weekly,
+session, and all windows. A pane-wide
+project filter lets you apply the same scope to the run-backed views, but Perf and Usage are global
+and mark the project chip **not applied**. Footprint is the local usage census of
 which sase surfaces you actually use; see the
 [Footprint reference](../footprint.md) for its lenses, evidence states, and review flow.
 
@@ -208,7 +211,9 @@ combines long ranges into ISO weeks, months, quarters, years, or `N-year average
 the display. Each cell averages the days it represents. **Peak** is the busiest
 individual day in that window; ties use the most recent day. Ranges of 25 hours or less
 omit these pace surfaces. The same report
-is available through [`sase stats project`](../cli/stats.md#sase-stats-project).
+is available through [`sase stats project`](../cli/stats.md#sase-stats-project), and
+Usage is available through [`sase stats usage`](../cli/stats.md#sase-stats-usage)
+alongside `sase stats project`.
 
 The pane loads only while visible, refreshes every 30 seconds, and performs its queries
 off the UI thread. The header shows the selected view, its position, and clickable
@@ -221,8 +226,8 @@ configured picker openers first. The empty picker starts on **Last** when anothe
 was previously active; browsing and canceling do not change the view or start a load.
 Navigation history survives closing and reopening Admin Center in the same ACE process;
 the range, filters, group, results, and review state reset when it reopens. Use `t`/`T`
-or `c` to choose a preset or custom range, `g` to change the Projects, Macros, Perf, or
-Footprint lens grouping, `a`
+or `c` to choose a preset or custom range, `g` to change the Projects, Macros, Perf,
+Usage, or Footprint lens grouping, `a`
 to cycle the Footprint actor scope, `p`/`P` to cycle the
 project filter forward or backward, and `r` to refresh immediately. On the Footprint
 view, `enter` drills into an area, `backspace` returns, `/` finds a feature, `y` copies

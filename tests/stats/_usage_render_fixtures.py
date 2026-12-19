@@ -10,30 +10,41 @@ from sase.stats.ranges import StatsRange
 from sase.stats.usage.models import UsageStatsQuery, UsageStatsView
 
 
+def _variant_bins(bins: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "step_seconds": 1000.0,
+        "sampled_bins": len(
+            [b for b in bins if b.get("peak_used_percent") is not None]
+        ),
+        "total_bins": len(bins),
+        "bins": [dict(b) for b in bins],
+    }
+
+
 def usage_window(key: str = "weekly") -> dict[str, Any]:
     bins = [
         {
-            "start_ts": 1_700_000_000,
-            "end_ts": 1_700_001_000,
+            "start_ts": 1_700_000_000.0,
+            "end_ts": 1_700_001_000.0,
             "peak_used_percent": 20.0,
             "reset_count": 0,
         },
         {
-            "start_ts": 1_700_001_000,
-            "end_ts": 1_700_002_000,
+            "start_ts": 1_700_001_000.0,
+            "end_ts": 1_700_002_000.0,
             "peak_used_percent": None,
             "reset_count": 0,
         },
         {
-            "start_ts": 1_700_002_000,
-            "end_ts": 1_700_003_000,
+            "start_ts": 1_700_002_000.0,
+            "end_ts": 1_700_003_000.0,
             "peak_used_percent": 100.0,
             "reset_count": 1,
             "exhausted": True,
         },
         {
-            "start_ts": 1_700_003_000,
-            "end_ts": 1_700_004_000,
+            "start_ts": 1_700_003_000.0,
+            "end_ts": 1_700_004_000.0,
             "peak_used_percent": 40.0,
             "reset_count": 0,
         },
@@ -46,11 +57,11 @@ def usage_window(key: str = "weekly") -> dict[str, Any]:
         "current": {
             "used_percent": 99.5,
             "remaining_percent": 0.5,
-            "observed_at": 1_700_004_000,
+            "observed_at": 1_700_004_000.0,
         },
         "range_stats": {
             "low_remaining_percent": 0.0,
-            "low_observed_at": 1_700_002_000,
+            "low_observed_at": 1_700_002_000.0,
             "peak_used_percent": 100.0,
             "burned_pp": 50.0,
             "window_equivalents": 0.5,
@@ -60,19 +71,37 @@ def usage_window(key: str = "weekly") -> dict[str, Any]:
             "sampled_bins": 4,
         },
         "bins": bins,
-        "bin_variants": {"120": bins, "60": bins, "30": bins, "15": bins},
+        "bin_variants": {
+            "120": _variant_bins(bins),
+            "60": _variant_bins(bins),
+            "30": _variant_bins(bins),
+            "15": _variant_bins(bins),
+        },
         "cycles": [
             {
                 "active": True,
-                "cycle_start_ts": 1_700_000_000,
+                "cycle_start_ts": 1_700_000_000.0,
                 "peak_used_percent": 100.0,
                 "burned_pp": 50.0,
+                "reset_kind": "scheduled",
             }
         ],
         "low_neighbours": [
-            {"kind": "low", "observed_at": 1_700_002_000, "used_percent": 100.0}
+            {
+                "observed_at": 1_700_002_000.0,
+                "used_percent": 100.0,
+                "remaining_percent": 0.0,
+                "source": "probe",
+                "role": "low",
+                "roles": ["low"],
+            }
         ],
-        "pace": {"classification": "depleting", "pp_per_day": 12.0},
+        "pace": {
+            "state": "depleting",
+            "classification": "depleting",
+            "pp_per_day": 12.0,
+            "projected_exhaustion_ts": 1_700_050_000.0,
+        },
     }
 
 
@@ -82,6 +111,7 @@ def usage_view(*, drilldown: bool = False) -> UsageStatsView:
         "provider": "claude",
         "has_live_snapshot": True,
         "has_history": True,
+        "headline_window_key": "weekly",
         "windows": [window],
         "events": [],
     }
@@ -124,7 +154,11 @@ def usage_view(*, drilldown: bool = False) -> UsageStatsView:
             "projects": [
                 {"key": "sase", "label": "SASE", "runs": 4, "completed": 3, "failed": 1}
             ],
-            "tokens": {"sase_llm_input_tokens_total": 1200},
+            "tokens": {
+                "sase_llm_input_tokens_total": 1200,
+                "sase_llm_output_tokens_total": 800,
+                "sase_llm_cache_read_tokens_total": 400,
+            },
         }
         if drilldown
         else None

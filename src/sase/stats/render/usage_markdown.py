@@ -71,7 +71,12 @@ def _overview(view: UsageStatsView, ctx: RenderContext) -> list[str]:
             remaining = _number(current.get("remaining_percent"))
             peak = _number(stats.get("peak_used_percent"))
             pace = _mapping(window.get("pace"))
-            pace_text = str(pace.get("classification") or pace.get("kind") or "—")
+            pace_text = str(
+                pace.get("state")
+                or pace.get("classification")
+                or pace.get("kind")
+                or "—"
+            )
             if pace.get("pp_per_day") is not None:
                 pace_text += f" · {float(pace['pp_per_day']):.1f} pp/day"
             disabled = " · disabled" if provider_id in view.disables else ""
@@ -123,7 +128,12 @@ def _drilldown(view: UsageStatsView, ctx: RenderContext) -> list[str]:
     windows = [
         item for item in provider.get("windows", []) if isinstance(item, Mapping)
     ]
-    focused = _focus(windows, view.query.windows)
+    headline_key = (
+        str(provider.get("headline_window_key"))
+        if provider.get("headline_window_key")
+        else None
+    )
+    focused = _focus(windows, view.query.windows, headline_window_key=headline_key)
     lines = [
         f"# Usage · {provider_id} · {view.query.range.display_label}",
         "",
@@ -170,7 +180,7 @@ def _drilldown(view: UsageStatsView, ctx: RenderContext) -> list[str]:
             usage_sparkline(focused, ctx, variant="120", provider=provider_id).plain
         )
         lines.extend(["```", ""])
-        lines.extend(_cycle_lines(focused))
+        lines.extend(_cycle_lines(focused, ctx))
     else:
         lines.extend(
             ["", "No allowance history or live values for this provider in range."]
@@ -207,12 +217,71 @@ def _drilldown(view: UsageStatsView, ctx: RenderContext) -> list[str]:
         if tokens:
             lines.append(
                 "Token telemetry: "
-                + ", ".join(f"{key} {value:,.0f}" for key, value in tokens.items())
+                + ", ".join(
+                    f"{_token_label(str(key))} {float(value):,.0f}"
+                    for key, value in tokens.items()
+                    if _number(value) is not None
+                )
             )
     return lines
 
 
-def _cycle_lines(window: Mapping[str, Any]) -> list[str]:
+_TOKEN_LABELS: dict[str, str] = {
+    "sase_llm_input_tokens_total": "input",
+    "sase_llm_output_tokens_total": "output",
+    "sase_llm_cache_read_tokens_total": "cache read",
+}
+
+
+def _token_label(key: str) -> str:
+    return _TOKEN_LABELS.get(key, key)
+
+
+def _observation_detail(point: Mapping[str, Any]) -> str:
+    note = point.get("note")
+    if isinstance(note, str) and note:
+        return note
+    parts: list[str] = []
+    roles = point.get("roles")
+    if isinstance(roles, list) and any(isinstance(r, str) and r for r in roles):
+        parts.append(", ".join(str(r) for r in roles if isinstance(r, str) and r))
+    elif isinstance(point.get("role"), str) and point.get("role"):
+        parts.append(str(point.get("role")))
+    source = point.get("source")
+    if isinstance(source, str) and source:
+        parts.append(source)
+    remaining = _number(point.get("remaining_percent"))
+    if remaining is not None:
+        from sase.stats.render.usage_charts import usage_left_text
+
+        parts.append(usage_left_text(100.0 - remaining))
+    return " · ".join(parts)
+
+
+def _format_used_1dp(value: float | None) -> str:
+    if value is None:
+        return "—"
+    return f"{float(value):.1f}%"
+
+
+def _format_ts_markdown(value: object, ctx: RenderContext) -> str:
+    if isinstance(value, bool):
+        return str(value)
+    if isinstance(value, (int, float)):
+        try:
+            from datetime import datetime
+
+            tzinfo = getattr(ctx, "timezone", None)
+            stamp = datetime.fromtimestamp(float(value), tzinfo)
+            suffix = stamp.tzname() or ""
+            rendered = stamp.strftime("%Y-%m-%d %H:%M")
+            return f"{rendered} {suffix}".strip() if suffix else rendered
+        except Exception:
+            return f"{float(value):.1f}"
+    return str(value or "—")
+
+
+def _cycle_lines(window: Mapping[str, Any], ctx: RenderContext) -> list[str]:
     lines = ["## Reset cycles and low incidents", ""]
     cycles = [item for item in window.get("cycles", []) if isinstance(item, Mapping)]
     neighbours = [
@@ -223,9 +292,9 @@ def _cycle_lines(window: Mapping[str, Any]) -> list[str]:
         rows.append(
             [
                 str(point.get("kind") or point.get("role") or "observation"),
-                str(point.get("observed_at") or "—"),
-                _format_percent(_number(point.get("used_percent"))),
-                str(point.get("note") or ""),
+                _format_ts_markdown(point.get("observed_at"), ctx),
+                _format_used_1dp(_number(point.get("used_percent"))),
+                _observation_detail(point),
             ]
         )
     for cycle in cycles:
@@ -234,8 +303,10 @@ def _cycle_lines(window: Mapping[str, Any]) -> list[str]:
                 "active cycle"
                 if cycle.get("active")
                 else str(cycle.get("reset_kind") or "completed cycle"),
-                str(cycle.get("cycle_start_ts") or cycle.get("start_ts") or "—"),
-                _format_percent(_number(cycle.get("peak_used_percent"))),
+                _format_ts_markdown(
+                    cycle.get("cycle_start_ts") or cycle.get("start_ts"), ctx
+                ),
+                _format_used_1dp(_number(cycle.get("peak_used_percent"))),
                 f"{float(cycle.get('burned_pp') or 0):.1f} pp burned",
             ]
         )
@@ -276,11 +347,36 @@ def _window_group(window: Mapping[str, Any]) -> str:
 
 
 def _focus(
-    windows: Sequence[Mapping[str, Any]], requested: Sequence[str]
+    windows: Sequence[Mapping[str, Any]],
+    requested: Sequence[str],
+    *,
+    headline_window_key: str | None = None,
 ) -> Mapping[str, Any] | None:
     for item in windows:
         if item.get("key") in requested:
             return item
+    headline_candidate: Mapping[str, Any] | None = None
+    if headline_window_key:
+        for item in windows:
+            if str(item.get("key")) == headline_window_key:
+                headline_candidate = item
+                break
+    best: Mapping[str, Any] | None = None
+    best_low: float | None = None
+    for item in windows:
+        stats = _mapping(item.get("range_stats"))
+        low = _number(stats.get("low_remaining_percent"))
+        if low is None:
+            continue
+        if best is None or (best_low is not None and low < best_low):
+            best = item
+            best_low = low
+        elif best_low is not None and low == best_low and headline_candidate is item:
+            best = item
+    if best is not None:
+        return best
+    if headline_candidate is not None:
+        return headline_candidate
     return next(
         (item for item in windows if item.get("headline") or item.get("is_headline")),
         None,

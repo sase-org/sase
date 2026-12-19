@@ -20,6 +20,7 @@ from sase.stats.render.usage_charts import (
     usage_left_text,
 )
 from sase.stats.usage.models import UsageStatsView
+from datetime import UTC
 
 
 def render_usage_drilldown(
@@ -37,13 +38,32 @@ def render_usage_drilldown(
     windows = [
         item for item in provider.get("windows", []) if isinstance(item, Mapping)
     ]
-    focused = _focus_window(windows, view.query.windows, focused_window=focused_window)
+    headline_key = (
+        str(provider.get("headline_window_key"))
+        if provider.get("headline_window_key")
+        else None
+    )
+    focused = _focus_window(
+        windows,
+        view.query.windows,
+        focused_window=focused_window,
+        headline_window_key=headline_key,
+    )
     parts: list[RenderableType] = [
         _header(view, provider, provider_id, focused, ctx=ctx),
         _windows_table(windows, focused, ctx=ctx, highlight=focused_window is not None),
     ]
     if focused:
-        chart = usage_band_chart(focused, ctx, provider=provider_id, rows=8)
+        hero_width = max(15, ctx.width - 6)
+        chart = usage_band_chart(
+            focused,
+            ctx,
+            provider=provider_id,
+            rows=8,
+            max_width=hero_width,
+            warn_percent=getattr(view, "warn_percent", None),
+            critical_percent=getattr(view, "critical_percent", None),
+        )
         parts.append(
             Panel(
                 chart,
@@ -58,7 +78,7 @@ def render_usage_drilldown(
                 style="dim",
             )
         )
-    ledger = _cycle_ledger(focused)
+    ledger = _cycle_ledger(focused, ctx=ctx, timezone_name=view.timezone)
     activity = _local_activity(view)
     if activity is not None and ctx.width >= 108:
         columns = Table.grid(expand=True, padding=(0, 1))
@@ -95,7 +115,10 @@ def _header(
             f" · disabled ({disable.get('mode') or 'active'})", style="yellow"
         )
         if disable.get("expires_at"):
-            details.append(f" until {disable['expires_at']}", style="dim")
+            details.append(
+                f" until {_format_ts(disable.get('expires_at'), ctx, view.timezone)}",
+                style="dim",
+            )
     details.append(f" · machine {view.machine} · {view.timezone}", style="dim")
     if focused:
         current = _mapping(focused.get("current"))
@@ -110,21 +133,28 @@ def _header(
             )
             observed = current.get("observed_at")
             if observed is not None:
-                details.append(f" · observed {observed}", style="dim")
+                details.append(
+                    f" · observed {_format_ts(observed, ctx, view.timezone)}",
+                    style="dim",
+                )
         low = _number(stats.get("low_remaining_percent"))
         if low is not None:
             details.append(
-                f" · Low in range: {low:.0f}% left", style=usage_left_style(low)
+                f" · Low in range: {usage_left_text(100.0 - low)}",
+                style=usage_left_style(low),
             )
         pace = _mapping(focused.get("pace"))
-        classification = pace.get("classification") or pace.get("kind")
+        classification = (
+            pace.get("state") or pace.get("classification") or pace.get("kind")
+        )
         if classification:
             details.append(f"\nPace: {classification}")
             if pace.get("pp_per_day") is not None:
                 details.append(f" · {float(pace['pp_per_day']):.1f} pp/day")
             if pace.get("projected_exhaustion_ts"):
                 details.append(
-                    f" · projected exhaustion {pace['projected_exhaustion_ts']}"
+                    " · projected exhaustion "
+                    f"{_format_ts(pace.get('projected_exhaustion_ts'), ctx, view.timezone)}"
                 )
     coverage = view.coverage
     if not coverage.get("store_exists"):
@@ -176,7 +206,7 @@ def _windows_table(
         )
         now_cell.stylize(row_meta)
         low_cell = Text(
-            f"{low:.0f}%" if low is not None else "—",
+            usage_left_text(100.0 - low) if low is not None else "—",
             style=usage_left_style(low) if low is not None else "dim",
         )
         low_cell.stylize(row_meta)
@@ -202,6 +232,7 @@ def _focus_window(
     requested: tuple[str, ...],
     *,
     focused_window: str | None = None,
+    headline_window_key: str | None = None,
 ) -> Mapping[str, Any] | None:
     if focused_window is not None:
         for window in windows:
@@ -211,13 +242,74 @@ def _focus_window(
         for window in windows:
             if str(window.get("key")) in requested:
                 return window
+    if headline_window_key:
+        for window in windows:
+            if str(window.get("key")) == headline_window_key:
+                headline_candidate = window
+                break
+        else:
+            headline_candidate = None
+    else:
+        headline_candidate = None
+    # Pick the lowest in-range Low window, breaking ties via headline key.
+    best: Mapping[str, Any] | None = None
+    best_low: float | None = None
+    for window in windows:
+        stats = _mapping(window.get("range_stats"))
+        low = _number(stats.get("low_remaining_percent"))
+        if low is None:
+            continue
+        if best is None or (best_low is not None and low < best_low):
+            best = window
+            best_low = low
+        elif best_low is not None and low == best_low and headline_candidate is window:
+            best = window
+    if best is not None:
+        return best
+    if headline_candidate is not None:
+        return headline_candidate
     for window in windows:
         if window.get("headline") or window.get("is_headline"):
             return window
     return next(iter(windows), None)
 
 
-def _cycle_ledger(window: Mapping[str, Any] | None) -> Table | Text:
+_TOKEN_LABELS: dict[str, str] = {
+    "sase_llm_input_tokens_total": "input",
+    "sase_llm_output_tokens_total": "output",
+    "sase_llm_cache_read_tokens_total": "cache read",
+}
+
+
+def _token_label(key: str) -> str:
+    return _TOKEN_LABELS.get(key, key)
+
+
+def _observation_detail(point: Mapping[str, Any]) -> str:
+    note = point.get("note")
+    if isinstance(note, str) and note:
+        return note
+    parts: list[str] = []
+    roles = point.get("roles")
+    if isinstance(roles, list) and any(isinstance(r, str) and r for r in roles):
+        parts.append(", ".join(str(r) for r in roles if isinstance(r, str) and r))
+    elif isinstance(point.get("role"), str) and point.get("role"):
+        parts.append(str(point.get("role")))
+    source = point.get("source")
+    if isinstance(source, str) and source:
+        parts.append(source)
+    remaining = _number(point.get("remaining_percent"))
+    if remaining is not None:
+        parts.append(usage_left_text(100.0 - remaining))
+    return " · ".join(parts)
+
+
+def _cycle_ledger(
+    window: Mapping[str, Any] | None,
+    *,
+    ctx: RenderContext | None = None,
+    timezone_name: str | None = None,
+) -> Table | Text:
     if window is None:
         return Text("No reset-cycle evidence.", style="dim")
     cycles = [item for item in window.get("cycles", []) if isinstance(item, Mapping)]
@@ -234,9 +326,9 @@ def _cycle_ledger(window: Mapping[str, Any] | None) -> Table | Text:
         used = _number(point.get("used_percent"))
         table.add_row(
             label,
-            _time(point.get("observed_at")),
+            _format_ts(point.get("observed_at"), ctx, timezone_name),
             f"{used:.1f}%" if used is not None else "—",
-            str(point.get("note") or ""),
+            _observation_detail(point),
         )
     for cycle in cycles:
         start = cycle.get("cycle_start_ts") or cycle.get("start_ts")
@@ -252,7 +344,10 @@ def _cycle_ledger(window: Mapping[str, Any] | None) -> Table | Text:
         elif cycle.get("actual_reset_ts"):
             detail += " · reset"
         table.add_row(
-            status, _time(start), f"{peak:.1f}%" if peak is not None else "—", detail
+            status,
+            _format_ts(start, ctx, timezone_name),
+            f"{peak:.1f}%" if peak is not None else "—",
+            detail,
         )
     if not cycles and not neighbours:
         return Text("No reset or low-incident evidence in range.", style="dim")
@@ -288,16 +383,43 @@ def _local_activity(view: UsageStatsView) -> Panel | None:
         lines.append(
             "Tokens: "
             + ", ".join(
-                f"{key.rsplit('_', 2)[-2]} {value:,.0f}"
+                f"{_token_label(str(key))} {float(value):,.0f}"
                 for key, value in tokens.items()
+                if _number(value) is not None
             )
         )
     return Panel("\n".join(lines), title="Local Activity", border_style="dim")
 
 
-def _time(value: object) -> str:
+def _format_ts(
+    value: object,
+    ctx: RenderContext | None,
+    timezone_name: str | None,
+) -> str:
+    """Format numeric Unix timestamps in the render timezone."""
+    if isinstance(value, bool):
+        return str(value)
     if isinstance(value, (int, float)):
-        return f"{float(value):.0f}"
+        try:
+            from datetime import datetime, timezone
+            from zoneinfo import ZoneInfo
+
+            tzinfo = None
+            if ctx is not None and getattr(ctx, "timezone", None) is not None:
+                tzinfo = ctx.timezone
+            elif timezone_name:
+                try:
+                    tzinfo = ZoneInfo(str(timezone_name))
+                except Exception:
+                    tzinfo = UTC
+            else:
+                tzinfo = UTC
+            stamp = datetime.fromtimestamp(float(value), tzinfo)
+            suffix = stamp.tzname() or ""
+            rendered = stamp.strftime("%Y-%m-%d %H:%M")
+            return f"{rendered} {suffix}".strip() if suffix else rendered
+        except Exception:
+            return f"{float(value):.0f}"
     return str(value or "—")
 
 

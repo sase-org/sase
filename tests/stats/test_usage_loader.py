@@ -337,3 +337,231 @@ def test_loader_drilldown_labels_projects(monkeypatch: pytest.MonkeyPatch) -> No
     assert view.local_activity is not None
     assert view.local_activity["projects"][0]["label"] == "Pretty Name"
     assert view.local_activity["projects"][0]["key"] == "gh_key"
+
+
+def test_load_token_totals_sums_series_points(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sase.stats.usage import loader as usage_loader
+
+    monkeypatch.setattr(
+        "sase.telemetry._config.get_telemetry_config",
+        lambda: type("Cfg", (), {"enabled": True})(),
+    )
+
+    def _fake_query_range(
+        metric: str, *, start_ts: int, end_ts: int, **kwargs: Any
+    ) -> dict[str, Any]:
+        assert kwargs.get("kind") == "counter"
+        assert kwargs.get("aggregation") == "sum"
+        assert kwargs.get("step_seconds") == max(1, end_ts - start_ts)
+        return {
+            "schema_version": 1,
+            "metric": metric,
+            "kind": "counter",
+            "aggregation": "sum",
+            "start_ts": start_ts,
+            "end_ts": end_ts,
+            "step_seconds": max(1, end_ts - start_ts),
+            "resolution": "raw",
+            "series": [
+                {"labels": {}, "points": [{"ts": start_ts + 1, "value": 10.0}]},
+                {"labels": {}, "points": [{"ts": start_ts + 2, "value": 5.5}]},
+            ],
+        }
+
+    monkeypatch.setattr("sase.telemetry.query.query_range", _fake_query_range)
+    totals = usage_loader._load_token_totals(
+        "claude", start_ts=1_700_000_000, end_ts=1_700_060_000
+    )
+    assert totals is not None
+    assert totals["sase_llm_input_tokens_total"] == 15.5
+    assert totals["sase_llm_output_tokens_total"] == 15.5
+
+
+def test_loader_drilldown_all_time_uses_effective_bounds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase.stats.usage.loader import load_usage_stats
+
+    payload = _payload(_provider("claude", _window("weekly")))
+    payload["range"] = {
+        "requested_start_ts": 0.0,
+        "effective_start_ts": 1_700_000_000.0,
+        "effective_end_ts": 1_700_060_000.0,
+    }
+    _patch_loader(monkeypatch, payload)
+    seen_run: dict[str, Any] = {}
+
+    def _fake_run_stats(**kwargs: Any) -> dict[str, Any]:
+        seen_run.update(kwargs)
+        return {"totals": {}, "work": {"projects": []}}
+
+    seen_tokens: dict[str, Any] = {}
+    monkeypatch.setattr("sase.stats.query.query_run_stats", _fake_run_stats)
+    monkeypatch.setattr(
+        "sase.telemetry._config.get_telemetry_config",
+        lambda: type("Cfg", (), {"enabled": True})(),
+    )
+
+    def _fake_query_range(metric: str, **kwargs: Any) -> dict[str, Any]:
+        seen_tokens.update(kwargs)
+        return {
+            "schema_version": 1,
+            "metric": metric,
+            "kind": "counter",
+            "aggregation": "sum",
+            "start_ts": kwargs.get("start_ts", 0),
+            "end_ts": kwargs.get("end_ts", 0),
+            "step_seconds": 1,
+            "resolution": "raw",
+            "series": [],
+        }
+
+    monkeypatch.setattr("sase.telemetry.query.query_range", _fake_query_range)
+    all_range = StatsRange(
+        start_ts=0, end_ts=1_700_060_000, label="all", display_label="All time"
+    )
+    view = load_usage_stats(
+        UsageStatsQuery(range=all_range, drilldown_provider="claude")
+    )
+    assert view.local_activity is not None
+    assert seen_run["start_ts"] == 1_700_000_000
+    assert seen_run["end_ts"] == 1_700_060_000
+    assert seen_tokens["start_ts"] == 1_700_000_000
+    assert seen_tokens["end_ts"] == 1_700_060_000
+    # Resolved machine is used instead of a raw hostname call.
+    assert view.local_activity["machine"] == view.machine
+
+
+def _e2e_observation(
+    *, at: float, used_percent: float, reset_at: float
+) -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "provider": "claude",
+        "context_id": "default",
+        "account_generation": 1,
+        "ordering_token": at,
+        "received_at": at,
+        "source": "probe",
+        "outcome": "ok",
+        "reason_code": None,
+        "diagnostic": None,
+        "completeness": "complete",
+        "authoritative_empty": False,
+        "account_mode": "subscription",
+        "plan": "test",
+        "windows": [
+            {
+                "key": "weekly",
+                "label": "Weekly",
+                "used_percent": used_percent,
+                "resets_at": reset_at,
+                "duration_seconds": 604800.0,
+                "period_start": None,
+                "applicability": {"kind": "account"},
+                "observed_at": at,
+                "source": "probe",
+                "vendor_state": "allowed",
+            }
+        ],
+    }
+
+
+def test_usage_end_to_end_rust_to_renderer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """Record via Rust, load, and render Overview + Drilldown."""
+    from io import StringIO
+
+    from rich.console import Console
+
+    from sase.llm_provider.usage import refresh as refresh_module
+    from sase.llm_provider.usage._facade import record_provider_usage_observation
+    from sase.stats.envelope import usage_stats_envelope
+    from sase.stats.render import render_usage_stats, render_usage_stats_markdown
+    from sase.stats.usage.loader import load_usage_stats
+    from tests.stats._usage_render_fixtures import render_context
+
+    monkeypatch.setenv("SASE_HOME", str(tmp_path))
+    monkeypatch.setattr(
+        refresh_module, "eligible_usage_providers", lambda **_: ("claude",)
+    )
+    monkeypatch.setattr(
+        "sase.llm_provider.registry.registered_provider_names",
+        lambda: ("claude",),
+    )
+
+    base = 1_700_000_000.0
+    reset_at = base + 604800.0
+    record_provider_usage_observation(
+        _e2e_observation(at=base, used_percent=20.0, reset_at=reset_at),
+        now=base,
+    )
+    record_provider_usage_observation(
+        _e2e_observation(at=base + 3600.0, used_percent=99.6, reset_at=reset_at),
+        now=base + 3600.0,
+    )
+
+    query_range = StatsRange(
+        start_ts=int(base - 86400.0),
+        end_ts=int(base + 7200.0),
+        label="test",
+        display_label="Last 7 days",
+    )
+    overview = load_usage_stats(UsageStatsQuery(range=query_range))
+    assert overview.providers
+    provider = next(
+        item for item in overview.providers if item.get("provider") == "claude"
+    )
+    assert provider.get("headline_window_key") == "weekly"
+    window = next(
+        item for item in provider.get("windows", []) if isinstance(item, dict)
+    )
+    # Real Rust wire shape: dict variants with bins, pace.state present.
+    variants = window.get("bin_variants")
+    assert isinstance(variants, dict)
+    assert isinstance(variants.get("120"), dict)
+    assert isinstance(variants["120"].get("bins"), list)
+    pace = window.get("pace", {})
+    assert isinstance(pace.get("state"), str) and pace["state"]
+    assert overview.warn_percent == 75.0
+    assert overview.critical_percent == 90.0
+
+    drilldown = load_usage_stats(
+        UsageStatsQuery(range=query_range, drilldown_provider="claude")
+    )
+    assert drilldown.drilldown_provider == "claude"
+
+    ctx = render_context(120)
+    for view in (overview, drilldown):
+        output = StringIO()
+        console = Console(
+            file=output, width=120, force_terminal=False, color_system=None
+        )
+        console.print(render_usage_stats(view, ctx))
+        rendered = output.getvalue()
+        assert pace["state"] in rendered
+        assert "1700000000.0" not in rendered
+        assert "↻" not in rendered
+        assert all(not 0x2800 <= ord(ch) < 0x2900 for ch in rendered)
+
+    # <1% fidelity: 0.4% remaining renders as <1%, never raw 0%.
+    drill_output = StringIO()
+    drill_console = Console(
+        file=drill_output, width=120, force_terminal=False, color_system=None
+    )
+    drill_console.print(render_usage_stats(drilldown, ctx))
+    assert "<1% left" in drill_output.getvalue()
+
+    markdown = render_usage_stats_markdown(
+        drilldown,
+        command_line="sase stats usage -p claude",
+        versions={"sase": "0.19.0", "sase_core": "0.44.2"},
+        ctx=ctx,
+    )
+    assert "99.6%" in markdown
+    assert "1700000000" not in markdown
+
+    envelope = usage_stats_envelope(drilldown)
+    assert envelope["schema"] == USAGE_STATS_SCHEMA
+    assert envelope["data"] is drilldown.data

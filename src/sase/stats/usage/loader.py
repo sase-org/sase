@@ -170,6 +170,7 @@ def load_usage_stats(
         display_snapshot = ProjectDisplaySnapshot()
 
     drilldown = query.drilldown_provider
+    resolved_machine = machine or _local_machine_name(get_local_machine_name)
     local_activity: dict[str, Any] | None = None
     if drilldown:
         local_activity = _load_drilldown_local_activity(
@@ -177,9 +178,9 @@ def load_usage_stats(
             query,
             current=current,
             display_snapshot=display_snapshot,
+            machine=resolved_machine,
+            range_info=range_info,
         )
-
-    resolved_machine = machine or _local_machine_name(get_local_machine_name)
     try:
         timezone_name = str(get_timezone())
     except Exception:
@@ -200,6 +201,8 @@ def load_usage_stats(
         disables=disables,
         eligible_providers=tuple(eligible),
         history_only_providers=tuple(history_only),
+        warn_percent=float(settings.warn_percent),
+        critical_percent=float(settings.critical_percent),
         display_snapshot=display_snapshot,
         data={
             "providers": [dict(item) for item in scoped],
@@ -234,14 +237,29 @@ def _load_drilldown_local_activity(
     *,
     current: float,
     display_snapshot: Any,
+    machine: str | None = None,
+    range_info: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Load single-provider run correlation plus optional token totals."""
     from sase.stats.query import query_run_stats
 
+    start_ts = int(query.range.start_ts)
+    end_ts = int(query.range.end_ts)
+    if start_ts <= 0 and isinstance(range_info, dict):
+        try:
+            effective_start = range_info.get("effective_start_ts")
+            effective_end = range_info.get("effective_end_ts")
+            if isinstance(effective_start, (int, float)) and isinstance(
+                effective_end, (int, float)
+            ):
+                start_ts = int(effective_start)
+                end_ts = int(effective_end)
+        except Exception:
+            pass
     try:
         run_payload = query_run_stats(
-            start_ts=int(query.range.start_ts),
-            end_ts=int(query.range.end_ts),
+            start_ts=start_ts,
+            end_ts=end_ts,
             runtime_group_by="agent",
             provider=provider_id,
         )
@@ -267,8 +285,8 @@ def _load_drilldown_local_activity(
         projects = []
     tokens: dict[str, float] | None = _load_token_totals(
         provider_id,
-        start_ts=int(query.range.start_ts),
-        end_ts=int(query.range.end_ts),
+        start_ts=start_ts,
+        end_ts=end_ts,
     )
     totals: dict[str, Any] = {}
     try:
@@ -279,10 +297,15 @@ def _load_drilldown_local_activity(
             totals = dict(raw_totals)
     except Exception:
         totals = {}
-    try:
-        machine_name = socket.gethostname()
-    except Exception:
-        machine_name = "unknown"
+    if isinstance(machine, str) and machine:
+        machine_name = machine
+    else:
+        try:
+            from sase.config import get_local_machine_name as _get_machine
+
+            machine_name = _local_machine_name(_get_machine)
+        except Exception:
+            machine_name = "unknown"
     return {
         "provider": provider_id,
         "machine": machine_name,
@@ -312,7 +335,7 @@ def _load_token_totals(
         return None
     if end_ts <= start_ts:
         return None
-    step_seconds = max(60, (end_ts - start_ts) // 120 or 60)
+    step_seconds = max(1, end_ts - start_ts)
     totals: dict[str, float] = {}
     try:
         for metric in _TOKEN_METRICS:
@@ -322,26 +345,34 @@ def _load_token_totals(
                     start_ts=start_ts,
                     end_ts=end_ts,
                     step_seconds=step_seconds,
+                    kind="counter",
+                    aggregation="sum",
                     filters={"provider": provider_id},
                 )
             except Exception:
                 continue
-            values = payload.get("values") if isinstance(payload, dict) else None
-            if not isinstance(values, list):
+            if not isinstance(payload, dict):
+                continue
+            series = payload.get("series")
+            if not isinstance(series, list):
                 continue
             total = 0.0
             seen = False
-            for point in values:
-                if not isinstance(point, dict):
+            for entry in series:
+                if not isinstance(entry, dict):
                     continue
-                for key in ("value", "total", "sum"):
-                    number = point.get(key)
+                points = entry.get("points")
+                if not isinstance(points, list):
+                    continue
+                for point in points:
+                    if not isinstance(point, dict):
+                        continue
+                    number = point.get("value")
                     if isinstance(number, bool):
                         continue
                     if isinstance(number, (int, float)):
                         total += float(number)
                         seen = True
-                        break
             if seen:
                 totals[metric] = total
     except Exception:
