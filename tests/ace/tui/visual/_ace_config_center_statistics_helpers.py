@@ -16,11 +16,13 @@ from tests.ace.tui.visual._ace_config_center_statistics_fixtures import (
     _STATISTICS_NOW,
     _STATISTICS_RANGE,
 )
+from tests.ace.tui.visual._ace_config_center_statistics_usage import (
+    populated_usage_stats,
+)
 from tests.ace.tui.visual._ace_config_center_statistics_views import (
-    _degraded_perf_statistics_view,
-    _populated_project_stats,
-    _populated_statistics_view,
-    _populated_usage_stats,
+    degraded_perf_statistics_view,
+    populated_project_stats,
+    populated_statistics_view,
 )
 from tests.ace.tui._statistics_pane_helpers import (
     result as _result,
@@ -33,7 +35,7 @@ def _patch_statistics_perf_degraded(monkeypatch: pytest.MonkeyPatch) -> None:
         sp,
         "load_statistics_view",
         lambda view, selected_range, project_filter=None, macro_focus=None, perf_group_by="subsystem", **_kw: (
-            _degraded_perf_statistics_view(
+            degraded_perf_statistics_view(
                 view,
                 selected_range,
                 project_filter,
@@ -50,7 +52,7 @@ def _patch_statistics_populated(monkeypatch: pytest.MonkeyPatch) -> None:
         sp,
         "load_statistics_view",
         lambda view, selected_range, project_filter=None, macro_focus=None, perf_group_by="subsystem", **_kw: (
-            _populated_statistics_view(
+            populated_statistics_view(
                 view,
                 selected_range,
                 project_filter,
@@ -67,7 +69,7 @@ def _patch_statistics_populated(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         sp,
         "_load_project_code_stats",
-        lambda selected_range, project_filter=None, **_kw: _populated_project_stats(
+        lambda selected_range, project_filter=None, **_kw: populated_project_stats(
             facets={"code"}, project_filter=project_filter
         ),
     )
@@ -101,9 +103,9 @@ def _patch_statistics_projects_measuring_code(
                 views=None,
                 project_filter=project_filter,
                 macro_focus=macro_focus,
-                project_stats=_populated_project_stats(facets={"output", "runs"}),
+                project_stats=populated_project_stats(facets={"output", "runs"}),
             )
-        return _populated_statistics_view(
+        return populated_statistics_view(
             view,
             selected_range,  # type: ignore[arg-type]
             project_filter,
@@ -236,7 +238,7 @@ def _patch_statistics_footprint(
         **_kw: object,
     ) -> StatisticsViewData:
         if view != "footprint":
-            return _populated_statistics_view(
+            return populated_statistics_view(
                 view,
                 selected_range,  # type: ignore[arg-type]
                 project_filter,
@@ -319,7 +321,7 @@ def _patch_statistics_usage(
         **_kw: object,
     ) -> StatisticsViewData:
         if view != "usage":
-            return _populated_statistics_view(
+            return populated_statistics_view(
                 view,
                 selected_range,  # type: ignore[arg-type]
                 project_filter,
@@ -335,7 +337,7 @@ def _patch_statistics_usage(
             project_filter=None,
             macro_focus=None,
             project_display_snapshot=_PROJECT_DISPLAY_SNAPSHOT,
-            usage_stats=_populated_usage_stats(
+            usage_stats=populated_usage_stats(
                 selected_range,  # type: ignore[arg-type]
                 drilldown_provider=drilldown if isinstance(drilldown, str) else None,
                 cold_start=cold_start,
