@@ -625,11 +625,6 @@ _lint-patch-stitch-terminology: _setup
 # sase-203.3 (usage-config-loader) exports the usage stats envelope consumed
 # by sase-203.4 (usage-renderers-and-cli). Drop the row once that phase lands
 # its production consumer.
-# sase-209.2 (relaunch-hold-store-and-collectors) exports the durable
-# per-operation relaunch hold store; sase-209 (tui-relaunch-hold-lifecycle)
-# consumes the acquire/transition/attach/rename/restore/settle/release
-# lifecycle plus the prompt/agent target derivation in the TUI ,x/,X/w
-# flows. Drop each row once that phase lands its production consumer.
 # sase-20d.1 exports the turn-binding API consumed by the linked sase-bob
 # adapters in sase-20d.2. Drop these rows once that phase lands its consumer.
 # dev-q.3.1.3 (sase-catalog-cli-doctor) exports move_snippet for dev-q.3.1.4
@@ -641,8 +636,6 @@ _lint-symvision *args: _setup
         --exclude-decorator gate_command_entrypoint \
         --exclude-decorator builtin_chop \
         --epic-symbol "sase-203.4(usage_stats_envelope)" \
-        --epic-symbol "sase-209(RelaunchHoldRecord)" \
-        --epic-symbol "sase-209(RelaunchHoldTarget)" \
         --epic-symbol "sase-20d.2(BeadBindingConflictError)" \
         --epic-symbol "sase-20d.2(BeadBindingError)" \
         --epic-symbol "sase-20d.2(BindTurnBeadResult)" \

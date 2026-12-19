@@ -216,6 +216,15 @@ class KillAndEditLastLaunchMixin:
                 f"kill-and-edit pending launch {record.display_name}"
             )
         record.relaunch_operation = operation
+        prior_session = current_prompt_session(self)
+        if prior_session is not None and prior_session.relaunch_operation is operation:
+            # Retire any prior bar sharing this operation *before* restoring
+            # the record's holds to ``editing``; otherwise mounting the new
+            # bar later would unmount the old one and release the restored
+            # holds too.
+            unmount = getattr(self, "_unmount_prompt_bar", None)
+            if callable(unmount):
+                unmount()
         record.state = LaunchRecordState.KILL_PREPARING
         cancel_event = threading.Event()
         cancel_events = getattr(self, "_relaunch_hold_prepare_cancel_events", None)
@@ -268,7 +277,10 @@ class KillAndEditLastLaunchMixin:
                 )
 
         run_worker = getattr(self, "run_worker", None)
-        if callable(run_worker):
+        if not callable(run_worker):
+            # Narrow mixin unit tests do not have Textual worker infrastructure.
+            prepare_holds()
+        else:
             try:
                 run_worker(
                     prepare_holds,
@@ -278,9 +290,7 @@ class KillAndEditLastLaunchMixin:
                     group=f"inflight-relaunch-hold:{operation.operation_id}",
                 )
             except Exception:
-                threading.Thread(target=prepare_holds, daemon=True).start()
-        else:
-            threading.Thread(target=prepare_holds, daemon=True).start()
+                prepare_holds()
         self.notify(  # type: ignore[attr-defined]
             f'Will kill "{record.display_name}" when its launch finishes'
         )
