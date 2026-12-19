@@ -222,6 +222,13 @@ def test_json_dev_steps_include_prepare_and_reapply(tmp_path: Path) -> None:
     assert doc["mode"] == "dev"
     assert "prepare" in doc["steps"]
     assert "re-apply" in doc["steps"]
+    reapply = next(
+        command for command in doc["commands"] if command.get("purpose") == "re-apply"
+    )
+    assert reapply["env"] == {
+        "SASE_RUST_DEV_PROFILE": "dev-update",
+        "SASE_RUSTC_PRIORITY": "high",
+    }
 
 
 def test_summary_and_noop_lines(tmp_path: Path) -> None:

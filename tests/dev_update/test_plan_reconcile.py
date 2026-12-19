@@ -149,7 +149,10 @@ def test_plan_dev_update_core_only_uses_rust_rebuild(
     assert plan.reconcile_steps[0].env == {"SASE_RUST_DEV_PROFILE": "dev-update"}
     assert plan.reconcile_steps[1].command == ("just", "rust-dev-install-uv-tool")
     assert plan.reconcile_steps[1].cwd == str(host_root)
-    assert plan.reconcile_steps[1].env == {"SASE_RUST_DEV_PROFILE": "dev-update"}
+    assert plan.reconcile_steps[1].env == {
+        "SASE_RUST_DEV_PROFILE": "dev-update",
+        "SASE_RUSTC_PRIORITY": "high",
+    }
     # A prebuild miss makes this step a full cargo build, which routinely
     # outruns the generic dev-update command timeout.
     assert plan.reconcile_steps[1].timeout_seconds == 3600.0
@@ -197,7 +200,10 @@ def test_plan_dev_update_threads_rust_dev_profile_override(
     plan = plan_dev_update([core], host_record=host, tool_python="/tool/bin/python")
 
     assert plan.reconcile_steps[0].env == {"SASE_RUST_DEV_PROFILE": "release"}
-    assert plan.reconcile_steps[1].env == {"SASE_RUST_DEV_PROFILE": "release"}
+    assert plan.reconcile_steps[1].env == {
+        "SASE_RUST_DEV_PROFILE": "release",
+        "SASE_RUSTC_PRIORITY": "high",
+    }
 
 
 def test_plan_dev_update_rebuilds_current_dev_core_after_uv_tool_install(

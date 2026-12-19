@@ -519,7 +519,10 @@ def plan_document(
                     f"{plan.checkout_root}/Justfile",
                     "rust-dev-install-uv-tool",
                 ],
-                "env": {"SASE_RUST_DEV_PROFILE": "dev-update"},
+                "env": {
+                    "SASE_RUST_DEV_PROFILE": "dev-update",
+                    "SASE_RUSTC_PRIORITY": "high",
+                },
             }
         )
     return {

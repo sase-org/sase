@@ -77,6 +77,7 @@ if "rust-dev-install-uv-tool" in _a:
                     {
                         "argv": _a,
                         "profile": _o.environ.get("SASE_RUST_DEV_PROFILE"),
+                        "priority": _o.environ.get("SASE_RUSTC_PRIORITY"),
                     }
                 )
                 + "\\n"

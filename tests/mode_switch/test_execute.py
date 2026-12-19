@@ -101,7 +101,7 @@ def test_execute_mode_switch_forwards_rust_env_and_timeout(
         label="Rebuild Rust dev artifacts into the uv-tool venv",
         command=("just", "rust-dev-install-uv-tool"),
         cwd=str(tmp_path / "dev"),
-        env={"SASE_RUST_DEV_PROFILE": "dev-update"},
+        env={"SASE_RUST_DEV_PROFILE": "dev-update", "SASE_RUSTC_PRIORITY": "high"},
         timeout_seconds=3600.0,
     )
     plan = SwitchPlan(
@@ -139,7 +139,7 @@ def test_execute_mode_switch_forwards_rust_env_and_timeout(
     )
 
     assert seen == {
-        "env": {"SASE_RUST_DEV_PROFILE": "dev-update"},
+        "env": {"SASE_RUST_DEV_PROFILE": "dev-update", "SASE_RUSTC_PRIORITY": "high"},
         "timeout": 3600.0,
     }
 

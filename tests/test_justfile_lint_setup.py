@@ -442,3 +442,105 @@ def test_rust_recipes_are_grouped_and_documented() -> None:
     for recipe, doc in documented.items():
         assert recipe in output
         assert doc in output
+
+
+_UV_TOOL_RECIPES = (
+    "rust-install-uv-tool",
+    "rust-dev-install-uv-tool",
+    "rust-lsp-install-uv-tool",
+)
+
+
+def _prepare_uv_tool_spy(tmp_path: Path) -> tuple[dict[str, str], Path]:
+    copy_justfile(tmp_path)
+    tool_dir = tmp_path / "uv-tools"
+    python = tool_dir / "sase" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    python.chmod(0o755)
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    (bindir / "uv").write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "tool" ] && [ "$2" = "dir" ]; then\n'
+        f'  printf "%s\\n" "{tool_dir}"\n'
+        "  exit 0\n"
+        "fi\n"
+        "exit 1\n",
+        encoding="utf-8",
+    )
+    (bindir / "uv").chmod(0o755)
+    spy_file = tmp_path / "just-spy.txt"
+    (bindir / "just").write_text(
+        "#!/bin/sh\n"
+        f'printf "SASE_RUSTC_PRIORITY=%s\\n" "${{SASE_RUSTC_PRIORITY-unset}}" '
+        f'> "{spy_file}"\n'
+        f'printf "args=%s\\n" "$*" >> "{spy_file}"\n'
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    (bindir / "just").chmod(0o755)
+    env = clean_sase_core_env()
+    env["PATH"] = f"{bindir}{os.pathsep}{env.get('PATH', '')}"
+    for name in (
+        "SASE_AGENT",
+        "SASE_AGENT_NAME",
+        "SASE_MONITOR_ID",
+        "SASE_RUSTC_PRIORITY",
+    ):
+        env.pop(name, None)
+    return env, spy_file
+
+
+def _run_uv_tool_recipe(tmp_path: Path, recipe: str, env: dict[str, str]) -> None:
+    just = shutil.which("just")
+    assert just is not None
+    subprocess.run(
+        [just, "--justfile", str(tmp_path / "Justfile"), recipe],
+        cwd=tmp_path,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
+@pytest.mark.parametrize("recipe", _UV_TOOL_RECIPES)
+def test_uv_tool_recipes_default_high_priority_when_unmarked(
+    tmp_path: Path, recipe: str
+) -> None:
+    env, spy_file = _prepare_uv_tool_spy(tmp_path)
+    _run_uv_tool_recipe(tmp_path, recipe, env)
+    text = spy_file.read_text(encoding="utf-8")
+    assert "SASE_RUSTC_PRIORITY=high" in text
+
+
+@pytest.mark.parametrize("recipe", _UV_TOOL_RECIPES)
+def test_uv_tool_recipes_preserve_explicit_priority(
+    tmp_path: Path, recipe: str
+) -> None:
+    env, spy_file = _prepare_uv_tool_spy(tmp_path)
+    env["SASE_RUSTC_PRIORITY"] = "low"
+    _run_uv_tool_recipe(tmp_path, recipe, env)
+    text = spy_file.read_text(encoding="utf-8")
+    assert "SASE_RUSTC_PRIORITY=low" in text
+
+
+@pytest.mark.parametrize("marker", ["SASE_AGENT", "SASE_AGENT_NAME", "SASE_MONITOR_ID"])
+@pytest.mark.parametrize("recipe", _UV_TOOL_RECIPES)
+def test_uv_tool_recipes_skip_default_high_when_agent_marked(
+    tmp_path: Path, recipe: str, marker: str
+) -> None:
+    env, spy_file = _prepare_uv_tool_spy(tmp_path)
+    env[marker] = "1"
+    _run_uv_tool_recipe(tmp_path, recipe, env)
+    text = spy_file.read_text(encoding="utf-8")
+    assert "SASE_RUSTC_PRIORITY=unset" in text
+
+
+@pytest.mark.parametrize(
+    "recipe", ["rust-install", "rust-dev-install", "rust-lsp-install"]
+)
+def test_workspace_rust_recipes_do_not_set_rustc_priority(recipe: str) -> None:
+    output = dry_run(recipe, "/tmp/fake-venv")
+    assert "SASE_RUSTC_PRIORITY" not in output

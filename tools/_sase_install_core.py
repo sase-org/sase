@@ -814,6 +814,7 @@ def _cargo_env(
     merged["PYO3_USE_ABI3_FORWARD_COMPATIBILITY"] = "1"
     if tool_venv is not None:
         merged["VIRTUAL_ENV"] = str(tool_venv)
+    merged["SASE_RUSTC_PRIORITY"] = "high"
     return merged
 
 

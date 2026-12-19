@@ -119,6 +119,7 @@ def produce_prebuild(
                     target_python=target_python,
                     run=run,
                     which=which,
+                    code_swap_writer_active=code_swap_writer_active,
                 )
                 os.replace(tmp_dir, set_dir)
             except Exception:
@@ -231,6 +232,7 @@ def _build_set(
     target_python: str,
     run: DevCommandRunner,
     which: Callable[[str], str | None],
+    code_swap_writer_active: Callable[[], bool],
 ) -> None:
     artifacts_dir = set_dir / "artifacts"
     dist_dir = set_dir / "dist"
@@ -247,6 +249,8 @@ def _build_set(
             "CARGO_BUILD_BUILD_DIR": str(py_target / "build"),
         }
     )
+    if code_swap_writer_active():
+        raise RuntimeError("code swap writer active")
     maturin_result = run(
         _low_priority_argv(
             (
@@ -276,6 +280,8 @@ def _build_set(
             "CARGO_BUILD_BUILD_DIR": str(lsp_target / "build"),
         }
     )
+    if code_swap_writer_active():
+        raise RuntimeError("code swap writer active")
     lsp_package = lsp_package_name(mirror)
     cargo = run(
         _low_priority_argv(
@@ -329,6 +335,7 @@ def _build_env(extra: Mapping[str, str]) -> dict[str, str]:
     env.setdefault("CARGO_NET_RETRY", "10")
     env.setdefault("CARGO_HTTP_MULTIPLEXING", "false")
     env.update(extra)
+    env["SASE_RUSTC_PRIORITY"] = "low"
     return env
 
 

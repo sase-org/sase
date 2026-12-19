@@ -1397,6 +1397,9 @@ rust-install-uv-tool:
          printf "[rust-install-uv-tool] no uv-tool venv for sase at %s; run 'uv tool install sase' first.\n" "$TOOL_VENV"; \
          exit 1; \
      fi; \
+     if [ -z "${SASE_AGENT:-}" ] && [ -z "${SASE_AGENT_NAME:-}" ] && [ -z "${SASE_MONITOR_ID:-}" ]; then \
+         export SASE_RUSTC_PRIORITY="${SASE_RUSTC_PRIORITY:-high}"; \
+     fi; \
      just rust-install "$TOOL_VENV"
 
 # `rust-dev-install` builds the local `sase_core_rs` extension and
@@ -1511,6 +1514,9 @@ rust-dev-install-uv-tool:
          printf "[rust-dev-install-uv-tool] no uv-tool venv for sase at %s; run 'uv tool install sase' first.\n" "$TOOL_VENV"; \
          exit 1; \
      fi; \
+     if [ -z "${SASE_AGENT:-}" ] && [ -z "${SASE_AGENT_NAME:-}" ] && [ -z "${SASE_MONITOR_ID:-}" ]; then \
+         export SASE_RUSTC_PRIORITY="${SASE_RUSTC_PRIORITY:-high}"; \
+     fi; \
      just rust-dev-install "$TOOL_VENV"
 
 # `rust-lsp-install` builds the macro LSP server into a venv (defaults
@@ -1579,6 +1585,9 @@ rust-lsp-install-uv-tool:
      if [ ! -x "$TOOL_VENV/bin/python" ]; then \
          printf "[rust-lsp-install-uv-tool] no uv-tool venv for sase at %s; run 'uv tool install sase' first.\n" "$TOOL_VENV"; \
          exit 1; \
+     fi; \
+     if [ -z "${SASE_AGENT:-}" ] && [ -z "${SASE_AGENT_NAME:-}" ] && [ -z "${SASE_MONITOR_ID:-}" ]; then \
+         export SASE_RUSTC_PRIORITY="${SASE_RUSTC_PRIORITY:-high}"; \
      fi; \
      just rust-lsp-install "$TOOL_VENV"
 

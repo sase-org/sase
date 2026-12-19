@@ -1754,6 +1754,7 @@ def _reapply_dev_core(
     ]
     re_env = dict(env)
     re_env["SASE_RUST_DEV_PROFILE"] = REAPPLY_RUST_PROFILE
+    re_env["SASE_RUSTC_PRIORITY"] = "high"
     result = run(argv, timeout=REAPPLY_TIMEOUT_SECONDS, cwd=None, env=re_env)
     log_command(argv, result)
     if verbose:

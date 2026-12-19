@@ -25,6 +25,7 @@ _CORE_HEALTH_CHECK_SNIPPET = (
     f"print(m.version({CORE_DISTRIBUTION_NAME!r}))"
 )
 _RUST_DEV_PROFILE_ENV = "SASE_RUST_DEV_PROFILE"
+_RUSTC_PRIORITY_ENV = "SASE_RUSTC_PRIORITY"
 _DEFAULT_RUST_DEV_PROFILE = "dev-update"
 
 
@@ -144,7 +145,10 @@ def reconcile_steps(
 
 def _rust_dev_install_env() -> dict[str, str]:
     profile = _rust_dev_profile()
-    return {_RUST_DEV_PROFILE_ENV: profile}
+    return {
+        _RUST_DEV_PROFILE_ENV: profile,
+        _RUSTC_PRIORITY_ENV: "high",
+    }
 
 
 def _rust_dev_profile() -> str:

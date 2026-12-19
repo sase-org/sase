@@ -41,6 +41,7 @@ def test_dev_run_success_end_to_end(tmp_path: Path, monkeypatch: Any) -> None:
     assert call["argv"][1] == str(harness.checkout / "Justfile")
     assert call["argv"][-1] == "rust-dev-install-uv-tool"
     assert call["profile"] == "dev-update"
+    assert call["priority"] == "high"
 
     overrides = (
         Path(harness.env["SASE_HOME"]) / "uv" / "editable-overrides.txt"

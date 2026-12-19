@@ -129,6 +129,46 @@ def test_maturin_build_pins_interpreter_when_tool_env_exists(
     assert f"VIRTUAL_ENV={tool_python.parent.parent}" in argv
 
 
+def test_maturin_build_sets_high_rustc_priority(tmp_path: Path) -> None:
+    core = _core_with_crate(tmp_path)
+    capture = tmp_path / "uv-env.txt"
+    bindir = _fake_bin(
+        tmp_path,
+        "uv",
+        'echo "SASE_RUSTC_PRIORITY=${SASE_RUSTC_PRIORITY-unset}" > "$UV_ENV_CAPTURE"\n'
+        "exit 0",
+    )
+    env = kit.make_env(tmp_path)
+    env["PATH"] = f"{bindir}{os.pathsep}{env['PATH']}"
+    env["UV_ENV_CAPTURE"] = str(capture)
+    result = install_core.pre_swap_build_check(
+        core, tool_python="/fake/tool/bin/python", env=env
+    )
+    assert result.ok
+    assert result.method == "maturin-build"
+    assert capture.read_text(encoding="utf-8").strip() == "SASE_RUSTC_PRIORITY=high"
+
+
+def test_cargo_check_sets_high_rustc_priority(tmp_path: Path) -> None:
+    core = _core_with_crate(tmp_path)
+    capture = tmp_path / "cargo-env.txt"
+    bindir = _fake_bin(
+        tmp_path,
+        "cargo",
+        'echo "SASE_RUSTC_PRIORITY=${SASE_RUSTC_PRIORITY-unset}" > "$CARGO_ENV_CAPTURE"\n'
+        "exit 0",
+    )
+    env = kit.make_env(tmp_path)
+    env["PATH"] = str(bindir)
+    env["CARGO_ENV_CAPTURE"] = str(capture)
+    result = install_core.pre_swap_build_check(
+        core, tool_python="/fake/tool/bin/python", env=env
+    )
+    assert result.ok
+    assert result.method == "cargo-check"
+    assert capture.read_text(encoding="utf-8").strip() == "SASE_RUSTC_PRIORITY=high"
+
+
 def test_maturin_build_unpinned_without_tool_env(tmp_path: Path) -> None:
     core = _core_with_crate(tmp_path)
     bindir, capture = _uv_argv_capture(tmp_path)

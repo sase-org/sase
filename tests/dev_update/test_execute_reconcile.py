@@ -205,7 +205,7 @@ def test_execute_dev_update_runs_unified_rust_install_before_core_health_check(
         label="Rebuild Rust dev artifacts into the uv-tool venv",
         command=("just", "rust-dev-install-uv-tool"),
         cwd="/host",
-        env={"SASE_RUST_DEV_PROFILE": "release"},
+        env={"SASE_RUST_DEV_PROFILE": "release", "SASE_RUSTC_PRIORITY": "high"},
     )
     health_step = DevReconcileStep(
         kind="rust_health_check",
@@ -240,6 +240,7 @@ def test_execute_dev_update_runs_unified_rust_install_before_core_health_check(
     just_env = just_env_calls[0][2]
     assert just_env is not None
     assert just_env["SASE_RUST_DEV_PROFILE"] == "release"
+    assert just_env["SASE_RUSTC_PRIORITY"] == "high"
     assert just_env["PATH"] == "/sentinel/bin"
 
 

@@ -249,7 +249,10 @@ def test_plan_to_dev_rebuilds_core_with_dev_install_recipe(
     rust_command = rust_commands[0]
     assert rust_command.command == ("just", "rust-dev-install-uv-tool")
     assert rust_command.cwd == str(tmp_path / "dev" / "sase-org" / "sase")
-    assert rust_command.env == {"SASE_RUST_DEV_PROFILE": "dev-update"}
+    assert rust_command.env == {
+        "SASE_RUST_DEV_PROFILE": "dev-update",
+        "SASE_RUSTC_PRIORITY": "high",
+    }
     # A cold target-isolated cache makes this step a full cargo build, which
     # routinely outruns the generic dev-update command timeout.
     assert rust_command.timeout_seconds == 3600.0
@@ -270,7 +273,10 @@ def test_plan_to_dev_rust_step_honors_configured_dev_profile(
     rust_command = next(
         command for command in plan.commands if command.kind == "rust_dev_install"
     )
-    assert rust_command.env == {"SASE_RUST_DEV_PROFILE": "hand-tuned"}
+    assert rust_command.env == {
+        "SASE_RUST_DEV_PROFILE": "hand-tuned",
+        "SASE_RUSTC_PRIORITY": "high",
+    }
 
 
 def test_plan_to_dev_fast_forwards_clean_existing_checkout(
