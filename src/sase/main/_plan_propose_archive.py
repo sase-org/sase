@@ -64,11 +64,14 @@ def archive_plan_draft(
 
     if project := plan_project_for_artifacts_dir(artifacts_dir):
         stamps["project"] = project
+    from sase.sdd.plan_tiers import is_multi_phase_tier
+
     if target_tier == "tale" and active_bead:
         stamps["bead"] = active_bead
-    elif target_tier == "epic" and active_bead:
+    elif is_multi_phase_tier(target_tier) and active_bead:
         # Preserve an explicit parent selected by the author. Automatic
-        # parenting is only a convenience for an otherwise unparented epic.
+        # parenting is only a convenience for an otherwise unparented epic
+        # or task-parented legend.
         if not getattr(authored_validation.plan, "parent_bead", None):
             try:
                 from sase.workflows.commit.bead_hooks import bead_status_fact
@@ -79,7 +82,7 @@ def archive_plan_draft(
             if active_bead_status == "closed":
                 print(
                     f"Active bead `{active_bead}` is already closed; proposing a "
-                    "top-level epic (the PARENT plan section still links the earlier plan)."
+                    f"top-level {target_tier} (the PARENT plan section still links the earlier plan)."
                 )
             else:
                 stamps["parent_bead"] = active_bead

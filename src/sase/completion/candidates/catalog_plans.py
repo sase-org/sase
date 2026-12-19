@@ -305,8 +305,8 @@ def _describe_row(row: dict[str, Any], archive: str | None) -> str:
     data: dict[str, Any] = action_data if isinstance(action_data, dict) else {}
     title, file_tier = _scan_plan_frontmatter(archive)
     tier = str(data.get("plan_tier") or "").strip().lower()
-    if tier not in {"tale", "epic"}:
-        tier = file_tier if file_tier in {"tale", "epic"} else ""
+    if tier not in {"tale", "epic", "legend"}:
+        tier = file_tier if file_tier in {"tale", "epic", "legend"} else ""
     if not tier:
         tier = "epic" if row.get("action") == "EpicApproval" else "tale"
     agent = (

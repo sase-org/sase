@@ -364,7 +364,8 @@ def _stamped_epic_from_design(
     if plan_file is None:
         return None
     try:
-        stamped = load_stamped_decisions(plan_file, "epic")
+        tier = "legend" if _frontmatter_tier(plan_file) == "legend" else "epic"
+        stamped = load_stamped_decisions(plan_file, tier)
     except Exception:
         return None
     if stamped is None or stamped.decided_by is None:
@@ -385,7 +386,8 @@ def _epic_context_from_meta(meta: dict[str, Any]) -> EpicDecisionContext | None:
         direct = Path(snapshot.strip().lstrip("@")).expanduser()
         if direct.is_file():
             try:
-                stamped = load_stamped_decisions(direct, "epic")
+                tier = "legend" if _frontmatter_tier(direct) == "legend" else "epic"
+                stamped = load_stamped_decisions(direct, tier)
             except Exception:
                 stamped = None
             if stamped is not None and stamped.decided_by is not None:

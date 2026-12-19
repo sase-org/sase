@@ -12,6 +12,7 @@ from sase.association_agents import (
     merge_agent_associations,
 )
 from sase.sdd.frontmatter import parse_frontmatter
+from sase.sdd.plan_tiers import PLAN_TIERS, is_multi_phase_tier
 
 from ._history import HistoricalCommit
 from ._normalization import PlanReferenceNormalizer
@@ -42,7 +43,7 @@ def scan_plan_tree(normalizer: PlanReferenceNormalizer) -> dict[str, _PlanNode]:
             continue
         frontmatter, body, had_frontmatter = parse_frontmatter(content)
         tier = str(frontmatter.get("tier") or "").casefold()
-        if not had_frontmatter or tier not in {"tale", "epic"}:
+        if not had_frontmatter or tier not in PLAN_TIERS:
             continue
         reference = normalizer.normalize(path)
         if reference is None:
@@ -71,7 +72,7 @@ def roll_up_epics(
         if node.parent is not None:
             children[node.parent].add(node.reference)
     for reference, node in nodes.items():
-        if node.tier != "epic":
+        if not is_multi_phase_tier(node.tier):
             continue
         for descendant in _descendants(reference, children):
             target_agents = agents.setdefault(reference, {})

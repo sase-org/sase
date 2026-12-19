@@ -8,6 +8,8 @@ from sase.agent.status_buckets import (
     ACTIVE_AGENT_STATUSES,
     EPIC_APPROVED_STATUS,
     EPIC_FAILED_STATUS,
+    LEGEND_APPROVED_STATUS,
+    LEGEND_FAILED_STATUS,
     PLAN_APPROVED_STATUS,
     PLAN_COMMITTED_STATUS,
     PLAN_FAILED_STATUS,
@@ -155,13 +157,25 @@ def _plan_status(meta: AgentMetaWire) -> str | None:
     action = (meta.plan_action or "").strip().lower()
     if action == "failed":
         return PLAN_FAILED_STATUS
+    if action == "legend_failed":
+        return LEGEND_FAILED_STATUS
     if action == "epic_failed":
-        return EPIC_FAILED_STATUS
+        return (
+            LEGEND_FAILED_STATUS
+            if cached_plan_tier(meta.plan_path) == "legend"
+            else EPIC_FAILED_STATUS
+        )
     if meta.plan_approved:
         if action == "tale":
             return TALE_APPROVED_STATUS
+        if action == "legend":
+            return LEGEND_APPROVED_STATUS
         if action == "epic":
-            return EPIC_APPROVED_STATUS
+            return (
+                LEGEND_APPROVED_STATUS
+                if cached_plan_tier(meta.plan_path) == "legend"
+                else EPIC_APPROVED_STATUS
+            )
         if action == "commit":
             if meta.plan_committed is False:
                 return None

@@ -407,9 +407,15 @@ def enrich_agent_from_meta_wire(
                 auto_approved=meta_auto_approved,
                 plan_tier=(
                     cached_plan_tier(meta.plan_path)
-                    if plan_submitted
-                    and not meta.plan_approved
-                    and not meta_auto_approved
+                    if (
+                        (
+                            plan_submitted
+                            and not meta.plan_approved
+                            and not meta_auto_approved
+                        )
+                        or (meta.plan_approved and meta.plan_action == "epic")
+                        or meta.plan_action == "epic_failed"
+                    )
                     else None
                 ),
                 plan_committed=meta.plan_committed,

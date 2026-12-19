@@ -10,19 +10,19 @@ This page describes the structure and validation rules for SASE plan files.
 ## Plan Frontmatter Schema and Validation
 
 Run `sase plan validate PLAN_FILE` while authoring a plan. The command selects the
-schema from the plan's required top-level `tier: tale` or `tier: epic` property; the
-former `-t/--tier` option has been removed. Ordinary schema validation accepts any
-readable UTF-8 path and does not require `SASE_AGENT`, `SASE_ARTIFACTS_DIR`, or a
-registered project context. Memory decisions also use host context for selector and
+schema from the plan's required top-level `tier: tale`, `tier: epic`, or `tier: legend`
+property; the former `-t/--tier` option has been removed. Ordinary schema validation
+accepts any readable UTF-8 path and does not require `SASE_AGENT`, `SASE_ARTIFACTS_DIR`,
+or a registered project context. Memory decisions also use host context for selector and
 human-quote checks inside an agent; outside an agent, quote verification is deferred to
 proposal. Validation reports problems in one pass with stable diagnostic codes, field
 paths, and best-effort line numbers.
 
-Every tale and epic requires these authored fields:
+Every tale, epic, and legend requires these authored fields:
 
 | Field   | Required | Rule                                                               |
 | ------- | -------- | ------------------------------------------------------------------ |
-| `tier`  | yes      | `tale` or `epic`; selects the validation schema                    |
+| `tier`  | yes      | `tale`, `epic`, or `legend`; selects the validation schema         |
 | `title` | yes      | Non-empty human-readable plan title                                |
 | `goal`  | yes      | Non-empty description of the outcome the plan is intended to reach |
 | `model` | no       | Single `@alias[@effort]` or `[provider/]model[@effort]` token      |
@@ -37,8 +37,8 @@ prompt `%model` / `%m`, then approval `-m` / picker, then tale `model:`, then `@
 (`@medium` when launch size is missing). `model:` is one `@alias[@effort]` or
 `[provider/]model[@effort]` token; authoring and approval preflight reject whitespace
 and inline `|` / `||` selectors against the live catalog. Archived committed-plan
-validation skips that live-catalog check. Approving or archiving an epic as a tale
-strips the epic land `model` so it does not become the tale coder.
+validation skips that live-catalog check. Approving or archiving an epic or legend as a
+tale strips the top-level land `model` so it does not become the tale coder.
 
 SASE-managed `create_time`, `status`, `bead`, `bead_id`, `proposed_by`, `proposed_with`,
 and `project` fields are accepted but never required. `proposed_by` records the
@@ -60,14 +60,31 @@ body.
 
 Epics additionally require an ordered, non-empty `phases` list. Optional `patch`
 (`changespec` is also accepted) and integer `bug_id` metadata may be supplied; `bug_id`
-requires the Patch association. The epic-only `parent_bead` associates an approved plan
-with the bead under which SASE creates its child epic. Each phase requires a unique slug
-`id`, a non-empty `title`, a `depends_on` list, and
+requires the Patch association. The multi-phase `parent_bead` associates an approved
+plan with the bead under which SASE creates its child epic. Each phase requires a unique
+slug `id`, a non-empty `title`, a `depends_on` list, and
 `size: xsmall | small | medium | large | xlarge`. Dependencies may only name earlier
 phases, cannot repeat, and cannot refer to the phase itself. Optional phase fields are
 `description` and `model`. Only set a phase model when the user's prompt requested one;
 for a phase that only exercises or observes a SASE agent feature and does no
 consequential work, use `size: xsmall` instead of a cheap model override.
+
+Legends (`tier: legend`) coordinate multi-epic programs backed by pre-existing research
+and execute on the same `IssueType.PLAN` + `BeadTier.EPIC` bead engine and
+`EpicApproval` gate transport. In addition to epic fields, a legend requires:
+
+- `research`: a non-empty string scalar or a list of 1–5 unique non-empty strings naming
+  pre-existing, non-plan artifact refs (such as `research:202612/report.md`) or clean
+  repo-relative file paths (URLs, `plan:` refs, placeholders, and `..` / absolute paths
+  are rejected). `sase plan propose` enforces that each locator resolves, was not
+  created or modified during the planning turn, and (for artifact refs in agent turns)
+  was read via `sase artifact read`.
+- At least 2 phases declaring `size: xlarge` (each commissions a child epic; smaller
+  phases handle supporting prep, pilot, or integration work), and a non-empty
+  `description` on every phase.
+- Top-level `size` and `expect_commit` are forbidden; legends cannot be proposed from a
+  `phase` or `plan` bead (top-level or `task` bead parents only), escalate below
+  `@xlarge` to `@xlarge`, and always require human review (never auto-approved).
 
 Every tale coder and `xsmall`, `small`, and `medium` epic phase agent is expected to
 land a commit. `large` and `xlarge` phases launch with `#plan` to propose a tale or
@@ -112,15 +129,15 @@ always include the authoritative expected-schema table and a minimal valid examp
 the same guidance is included as an `explanation` field. `-q/--quiet` suppresses a
 successful human summary, but an explicitly requested explanation is still printed.
 
-If `tier` is missing or is not `tale` or `epic`, validation fails with an actionable
-hint and omits the explanation because no authored schema can be selected. To keep
-reporting the other problems in the file, the implementation uses the tale schema as a
-diagnostic fallback. Consequently, JSON reports `"tier": "tale"` and the expected tale
-schema in this error case; that value does **not** mean SASE inferred a tale. The tier
-diagnostic still fails the command. JSON stays on stdout while the tier hint is written
-to stderr. Otherwise `-j/--json` returns `schema_version`, `ok`, the authored `tier`,
-`path`, the complete diagnostics list, and the expected schema. Exit status is 0 for
-valid plans, 1 for validation failures, and 2 for command-usage errors.
+If `tier` is missing or is not `tale`, `epic`, or `legend`, validation fails with an
+actionable hint and omits the explanation because no authored schema can be selected. To
+keep reporting the other problems in the file, the implementation uses the tale schema
+as a diagnostic fallback. Consequently, JSON reports `"tier": "tale"` and the expected
+tale schema in this error case; that value does **not** mean SASE inferred a tale. The
+tier diagnostic still fails the command. JSON stays on stdout while the tier hint is
+written to stderr. Otherwise `-j/--json` returns `schema_version`, `ok`, the authored
+`tier`, `path`, the complete diagnostics list, and the expected schema. Exit status is 0
+for valid plans, 1 for validation failures, and 2 for command-usage errors.
 
 Plan Decisions add human text to `sase plan validate` output when the plan has
 decisions. Outside an agent, the command prints `quote verification runs at propose`
@@ -141,9 +158,9 @@ without decisions keep the JSON-only contract.
 ## Plan Decisions
 
 Plan decisions let a reviewer choose between explicit alternatives while approving a
-tale or epic. Every surface shows the decisions next to the plan with their current
-values filled in, and the primary action always approves exactly the values on display.
-Plans without decisions keep their ordinary approval flow.
+tale, epic, or legend. Every surface shows the decisions next to the plan with their
+current values filled in, and the primary action always approves exactly the values on
+display. Plans without decisions keep their ordinary approval flow.
 
 A decision's lifecycle runs from authoring to the coder. `sase plan validate` renders
 the Decision Sheet the reviewer will see. `sase plan propose` echoes

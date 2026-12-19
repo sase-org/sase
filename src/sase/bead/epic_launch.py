@@ -205,7 +205,9 @@ def start_epic_launch_monitor(
     )
     _write_epic_launch_argv(artifacts_dir, logical_argv)
     command = shlex.join(logical_argv)
-    label = f"Epic launch · {Path(plan_file).stem}"
+    stop_status = _created_status_for_plan(plan_file)
+    is_legend = stop_status == "LEGEND CREATED"
+    label = f"{'Legend' if is_legend else 'Epic'} launch · {Path(plan_file).stem}"
     with log_file_lock(procs_dir() / _EPIC_LAUNCH_SUBMIT_LOCK):
         if existing := _active_epic_launch_for_plan(resolved_plan):
             return existing
@@ -228,7 +230,8 @@ def start_epic_launch_monitor(
                             command=command,
                             execution_argv=execution_argv,
                             reason=(
-                                f"Launch the approved epic from {Path(plan_file).name}"
+                                f"Launch the approved {'legend' if is_legend else 'epic'} "
+                                f"from {Path(plan_file).name}"
                             ),
                             timeout_seconds=_EPIC_LAUNCH_TIMEOUT_SECONDS,
                             cwd=str(lease.checkout_dir),
@@ -236,8 +239,10 @@ def start_epic_launch_monitor(
                             lane=lane,
                             label=label,
                             next_action=None,
-                            start_status="EPIC APPROVED",
-                            stop_status=_created_status_for_plan(plan_file),
+                            start_status=(
+                                "LEGEND APPROVED" if is_legend else "EPIC APPROVED"
+                            ),
+                            stop_status=stop_status,
                             inherit_lane_workspace_claim=False,
                             transfer_claim_from_pid=lease.claim_pid,
                             queue_weight_override=0.0,

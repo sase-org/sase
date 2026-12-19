@@ -18,6 +18,7 @@ from sase.phase_size_presentation import (
 )
 from sase.sdd.plan_header_block import PlanHeaderSectionKind
 from sase.sdd.plan_refs import PLAN_REFERENCE_PREFIX
+from sase.sdd.plan_tiers import is_multi_phase_tier
 from sase.sdd.plan_waves import plan_phase_waves
 
 from ._plan_display_models import (
@@ -132,7 +133,7 @@ def plan_field_rows(
         rows.append(("Research: ", _research_value(summary)))
     if summary.authored_tier == "tale":
         rows.append((PLAN_SIZE_ROW_LABEL, _size_value(summary)))
-    if summary.authored_tier == "epic" and summary.model:
+    if is_multi_phase_tier(summary.authored_tier) and summary.model:
         rows.append(
             (PLAN_MODEL_ROW_LABEL, Text(summary.model, style=PLAN_PHASE_MODEL_STYLE))
         )

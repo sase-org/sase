@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from sase.notification_gates.adapters import GateAdapter
 from sase.notification_gates.kind_validation.resources import read_gate_resource
 from sase.notification_gates.models import GateError, GateSpec
+from sase.sdd.plan_tiers import is_multi_phase_tier
 
 if TYPE_CHECKING:
     from sase.plan_gate import PlanGateTier
@@ -359,7 +360,7 @@ def _validate_plan_decisions(spec: GateSpec, tier: PlanGateTier) -> None:
         result_opt = by_id.get(option_id)
         if result_opt is None:
             continue
-        if tier == "epic" and option_id == PLAN_COMMIT_OPTION_ID:
+        if is_multi_phase_tier(tier) and option_id == PLAN_COMMIT_OPTION_ID:
             continue
         result_props = dict(result_opt.result_schema.get("properties") or {})
         decisions_schema = result_props.get("decisions")

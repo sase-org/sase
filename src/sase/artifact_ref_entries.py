@@ -149,7 +149,7 @@ def _reference_for_plan_row(
             role = (
                 plan_kind
                 if isinstance(plan_kind, str)
-                and plan_kind not in {"tale", "epic", "prompt", "local"}
+                and plan_kind not in {"tale", "epic", "legend", "prompt", "local"}
                 else PLAN_REFERENCE_KIND
             )
         if not isinstance(relpath, str) or not relpath:

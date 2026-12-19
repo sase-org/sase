@@ -33,6 +33,43 @@ def test_legend_launch_uses_legend_created_stop_status(tmp_path: Path) -> None:
     assert _created_status_for_plan(plan) == "LEGEND CREATED"
 
 
+def test_start_epic_launch_monitor_uses_legend_statuses_for_legend_plan(
+    tmp_path: Path,
+) -> None:
+    plan = tmp_path / "platform_program.md"
+    plan.write_text(VALID_LEGEND_PLAN, encoding="utf-8")
+    monitor = SimpleNamespace(monitor_id="m7k2leg")
+    lease = fake_lease(tmp_path)
+    with (
+        patch("sase.procs.procs_dir", return_value=tmp_path / "tasks"),
+        patch("sase.procs.read_procs", return_value=[]),
+        patch(
+            "sase.workspace_provider.lease.acquire_operational_lease",
+            return_value=lease,
+        ),
+        patch("sase.workspace_provider.lease.release_operational_lease"),
+        patch(
+            "sase.monitor.start.start_monitor",
+            return_value=monitor,
+        ) as start_monitor,
+    ):
+        submitted = start_epic_launch_monitor(
+            plan,
+            project="sase",
+            host_action_data={"agent_name": "planner"},
+            artifacts_dir=tmp_path / "artifacts",
+            cl_name="demo",
+            origin="ace",
+        )
+
+    assert submitted is monitor
+    request = start_monitor.call_args.args[0]
+    assert request.label == "Legend launch · platform_program"
+    assert request.reason == "Launch the approved legend from platform_program.md"
+    assert request.start_status == "LEGEND APPROVED"
+    assert request.stop_status == "LEGEND CREATED"
+
+
 def test_start_epic_launch_monitor_starts_literal_monitor_command(
     tmp_path: Path,
 ) -> None:

@@ -313,7 +313,7 @@ def _effective_tier(
     if agent.plan_action in {"commit", "tale"}:
         return "tale"
     if agent.plan_action == "epic":
-        return "epic"
+        return "legend" if authored_tier == "legend" else "epic"
     if agent.plan_action == "legend":
         return "legend"
     if agent.plan_action is not None:

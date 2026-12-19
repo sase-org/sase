@@ -141,7 +141,9 @@ def plan_enrichment_status(
     if plan_action in {"failed", "epic_failed", "legend_failed"}:
         if plan_action == "legend_failed":
             return "LEGEND FAILED"
-        return "EPIC FAILED" if plan_action == "epic_failed" else "PLAN FAILED"
+        if plan_action == "epic_failed":
+            return "LEGEND FAILED" if plan_tier == "legend" else "EPIC FAILED"
+        return "PLAN FAILED"
     if plan_approved:
         if plan_action == "commit":
             if plan_committed is False:
@@ -150,7 +152,7 @@ def plan_enrichment_status(
         if plan_action == "tale":
             return "TALE APPROVED"
         if plan_action == "epic":
-            return "EPIC APPROVED"
+            return "LEGEND APPROVED" if plan_tier == "legend" else "EPIC APPROVED"
         if plan_action == "legend":
             return "LEGEND APPROVED"
         return "PLAN APPROVED"

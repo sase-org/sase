@@ -120,7 +120,7 @@ def _bead_association(artifacts_dir: str) -> dict[str, str]:
 
 def _plan_draft_payload(plan_file: str, artifacts_dir: str) -> dict[str, Any]:
     """Read a plan file and build the carried voluntary draft payload."""
-    from sase.sdd.plan_tiers import read_plan_tier
+    from sase.sdd.plan_tiers import PLAN_TIERS, read_plan_tier
 
     plan_path = Path(plan_file).expanduser()
     if not plan_path.is_absolute():
@@ -137,7 +137,7 @@ def _plan_draft_payload(plan_file: str, artifacts_dir: str) -> dict[str, Any]:
         authored_tier = read_plan_tier(plan_path)
     except Exception:
         authored_tier = None
-    tier = authored_tier if authored_tier in ("tale", "epic") else "tale"
+    tier = authored_tier if authored_tier in PLAN_TIERS else "tale"
     return {
         "draft_path": str(plan_path),
         "tier": tier,

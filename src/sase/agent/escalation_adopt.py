@@ -193,7 +193,7 @@ def _plan_draft_from_escalation_payload(
     if (
         not isinstance(draft_path, str)
         or not draft_path
-        or tier not in ("tale", "epic")
+        or tier not in ("tale", "epic", "legend")
     ):
         return None
     association = draft.get("bead_association")

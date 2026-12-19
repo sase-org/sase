@@ -95,8 +95,11 @@ def decisions_wire_for_detail(
     )
     if plan_file is None:
         return None
+    from sase.sdd.plan_tiers import read_plan_tier
+
     try:
-        stamped = load_stamped_decisions(plan_file, "epic")
+        tier = "legend" if read_plan_tier(plan_file) == "legend" else "epic"
+        stamped = load_stamped_decisions(plan_file, tier)
     except Exception:
         return None
     if stamped is None:
