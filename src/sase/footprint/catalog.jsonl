@@ -1,4 +1,4 @@
-{"count": 3820, "rev": "3c3bc8b63e5e", "schema": "sase.footprint.catalog/1"}
+{"count": 3821, "rev": "48588395fbd4", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -3812,6 +3812,7 @@
 {"area": "views", "id": "view:stats.projects", "kind": "view", "label": "Projects", "ns": "view", "parent": null, "src": "sase/stats/registry.py:STATISTICS_VIEW_SPECS"}
 {"area": "views", "id": "view:stats.providers", "kind": "view", "label": "Providers", "ns": "view", "parent": null, "src": "sase/stats/registry.py:STATISTICS_VIEW_SPECS"}
 {"area": "views", "id": "view:stats.runners", "kind": "view", "label": "Runners", "ns": "view", "parent": null, "src": "sase/stats/registry.py:STATISTICS_VIEW_SPECS"}
+{"area": "views", "id": "view:stats.usage", "kind": "view", "label": "Usage", "ns": "view", "parent": null, "src": "sase/stats/registry.py:STATISTICS_VIEW_SPECS"}
 {"area": "views", "id": "view:tab.agents", "kind": "view", "label": "Agents tab", "ns": "view", "parent": null, "src": null}
 {"area": "views", "id": "view:tab.artifacts", "kind": "view", "label": "Artifacts tab", "ns": "view", "parent": null, "src": null}
 {"area": "views", "id": "view:tab.beads", "kind": "view", "label": "Beads tab", "ns": "view", "parent": null, "src": null}

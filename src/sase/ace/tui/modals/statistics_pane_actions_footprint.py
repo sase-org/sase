@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
+from textual.containers import VerticalScroll
 from textual.worker import Worker, WorkerState
 
 from sase.core.time import get_timezone
@@ -14,15 +15,43 @@ from .statistics_pane_actions_views import StatisticsPaneActionsViewsMixin
 
 
 class StatisticsPaneActionsFootprintMixin(StatisticsPaneActionsViewsMixin):
-    """Drive Footprint navigation, evidence cards, and review decisions."""
+    """Drive Footprint and Usage row navigation, cards, and review decisions."""
+
+    _usage_overview_identity: tuple[object, ...] | None
 
     def action_next_row(self) -> None:
-        """Move the selected Footprint row down without reloading data."""
+        """Move the selected row down without reloading data."""
+        if self._view == "usage":
+            self._move_usage_row(1)
+            return
         self._move_footprint_row(1)
 
     def action_prev_row(self) -> None:
-        """Move the selected Footprint row up without reloading data."""
+        """Move the selected row up without reloading data."""
+        if self._view == "usage":
+            self._move_usage_row(-1)
+            return
         self._move_footprint_row(-1)
+
+    def _move_usage_row(self, delta: int) -> None:
+        if self._view != "usage":
+            return
+        if self._usage_drilldown_provider is not None:
+            windows = self._usage_drilldown_windows()
+            if not windows:
+                return
+            current = self._effective_usage_focused_window()
+            index = windows.index(current) if current in windows else 0
+            self._usage_focused_window = windows[(index + delta) % len(windows)]
+            self._paint_current_view()
+            return
+        providers = self._usage_overview_providers()
+        if not providers:
+            return
+        current = self._effective_usage_selected_provider()
+        index = providers.index(current) if current in providers else 0
+        self._usage_selected_provider = providers[(index + delta) % len(providers)]
+        self._paint_current_view()
 
     def _move_footprint_row(self, delta: int) -> None:
         if self._view != "footprint":
@@ -336,7 +365,10 @@ class StatisticsPaneActionsFootprintMixin(StatisticsPaneActionsViewsMixin):
         self._footprint_selected_index = 0
 
     def action_open_row(self) -> None:
-        """Drill from the map into the selected area's feature rows."""
+        """Drill into the selected Footprint area or Usage provider."""
+        if self._view == "usage":
+            self._open_usage_provider()
+            return
         if self._view != "footprint" or self._footprint_lens != "map":
             return
         if self._footprint_area is not None:
@@ -353,11 +385,66 @@ class StatisticsPaneActionsFootprintMixin(StatisticsPaneActionsViewsMixin):
         self._selection_changed(reload=True)
 
     def action_drill_up(self) -> None:
-        """Return from area details to the complete Footprint map."""
+        """Return from Footprint area or Usage provider details to Overview."""
+        if self._view == "usage":
+            self._drill_up_usage_overview()
+            return
         if self._view != "footprint" or self._footprint_area is None:
             return
         self._footprint_area = None
         self._footprint_selected_index = 0
+        self._selection_changed(reload=True)
+
+    def _open_usage_provider(self) -> None:
+        if self._usage_drilldown_provider is not None:
+            return
+        provider_id = self._effective_usage_selected_provider()
+        if not provider_id:
+            return
+        try:
+            self._usage_overview_scroll_y = float(
+                self.query_one("#statistics-body-scroll", VerticalScroll).scroll_y
+            )
+        except Exception:
+            self._usage_overview_scroll_y = 0.0
+        if (
+            self._last_result is not None
+            and self._last_result.view == "usage"
+            and self._last_result.usage_stats is not None
+            and self._last_result.usage_stats.drilldown_provider is None
+        ):
+            self._usage_overview_result = self._last_result
+            self._usage_overview_identity = self._selection_identity()
+        self._usage_selected_provider = provider_id
+        self._usage_drilldown_provider = provider_id
+        self._usage_focused_window = self._default_usage_drilldown_window(provider_id)
+        self._selection_changed(reload=True)
+
+    def _drill_up_usage_overview(self) -> None:
+        if self._usage_drilldown_provider is None:
+            return
+        self._usage_selected_provider = self._usage_drilldown_provider
+        self._usage_drilldown_provider = None
+        self._usage_focused_window = None
+        cached = self._usage_overview_result
+        target_identity = self._selection_identity()
+        if (
+            cached is not None
+            and cached.view == "usage"
+            and cached.usage_stats is not None
+            and cached.usage_stats.drilldown_provider is None
+            and (
+                cached.selected_range == self._range
+                or self._usage_overview_identity == target_identity
+            )
+        ):
+            self._last_result = cached
+            self._range = cached.selected_range
+            self._painted_identity = target_identity
+            self._selection_changed(reload=False)
+            self._schedule_restore_usage_overview_scroll()
+            return
+        self._usage_pending_scroll_restore = True
         self._selection_changed(reload=True)
 
     def action_find_feature(self) -> None:

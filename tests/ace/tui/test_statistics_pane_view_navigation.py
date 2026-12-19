@@ -66,7 +66,7 @@ async def test_view_cycle_reuses_composite_result_and_updates_strip(
         _assert_statistics_chrome(pane)
 
 
-async def test_nine_view_keyboard_and_mouse_navigation_share_order(
+async def test_ten_view_keyboard_and_mouse_navigation_share_order(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[tuple[StatisticsView, StatsRange, str | None, str | None]] = []
@@ -82,28 +82,28 @@ async def test_nine_view_keyboard_and_mouse_navigation_share_order(
         assert tuple(visited) == VIEW_ORDER
         await page.wait_for(
             lambda _state: (
-                pane._view == "footprint"
+                pane._view == "usage"
                 and pane._last_result is not None
-                and pane._last_result.footprint is not None
+                and pane._last_result.usage_stats is not None
                 and not pane._loading
                 and (
                     pane._load_debouncer is None or not pane._load_debouncer.is_pending
                 )
             )
         )
-        assert calls[-1][0] == "footprint"
+        assert calls[-1][0] == "usage"
         await page.click("#statistics-view-prev")
-        await page.wait_for(lambda _state: pane._view == "perf")
+        await page.wait_for(lambda _state: pane._view == "footprint")
         await _wait_statistics_settled(page, pane)
         await page.click("#statistics-view-next")
-        await page.wait_for(lambda _state: pane._view == "footprint")
+        await page.wait_for(lambda _state: pane._view == "usage")
         await _wait_statistics_settled(page, pane)
         pane._set_view("runners")
         await _wait_statistics_settled(page, pane)
 
         assert VIEW_ORDER[1] == "runners"
-        assert VIEW_ORDER[-1] == "footprint"
-        assert calls[-1][0] in {"footprint", "runners", "perf"}
+        assert VIEW_ORDER[-1] == "usage"
+        assert calls[-1][0] in {"usage", "runners", "footprint"}
 
 
 async def test_every_view_selection_path_keeps_heading_tab_rail_and_view_aligned(

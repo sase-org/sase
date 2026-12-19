@@ -168,7 +168,7 @@ async def test_burst_edits_backspace_repeats_navigation_and_isolation(
             ("v\x1b[B\r", "runners"),
             ("v\t\r", "runners"),
             ("v\t\t\r", "projects"),
-            ("v\x1b[Z\r", "footprint"),
+            ("v\x1b[Z\r", "usage"),
         ):
             pane._set_view("overview")
             pane._session_state.previous_view = None

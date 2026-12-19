@@ -29,15 +29,20 @@ def _modal(current_view: StatisticsView = "overview") -> StatisticsHelpModal:
 
 
 def test_help_documents_every_statistics_view_and_legend() -> None:
+    from sase.ace.tui.modals.statistics_view_picker_model import (
+        STATISTICS_VIEW_DIGIT_MAP,
+    )
     from sase.stats.registry import STATISTICS_VIEW_BY_ID
 
     modal = _modal()
     views = modal._views_text().plain
     glossary = modal._glossary_text().plain
 
-    for number, view in enumerate(VIEW_ORDER, start=1):
+    for view in VIEW_ORDER:
+        digit = STATISTICS_VIEW_DIGIT_MAP.get(view)
+        prefix = f"{digit} " if digit else "  "
         assert (
-            f"{number} {STATISTICS_VIEW_BY_ID[view].glyph} {VIEW_LABELS[view]}" in views
+            f"{prefix}{STATISTICS_VIEW_BY_ID[view].glyph} {VIEW_LABELS[view]}" in views
         )
         assert VIEW_LABELS[view] in views
         assert VIEW_DESCRIPTIONS[view] in views
@@ -108,6 +113,18 @@ def test_help_group_control_is_visible_only_for_grouping_views() -> None:
             assert "Next Footprint Row" in controls
             assert "Find Feature — find any catalog feature" in controls
             assert "Copy Feature ID — copy the selected feature ID" in controls
+        elif view == "usage":
+            assert "Group By — Usage · Weekly Windows" in controls
+            assert "Next Row — move down in the Usage provider or window list" in (
+                controls
+            )
+            assert "Previous Row — move up in the Usage provider or window list" in (
+                controls
+            )
+            assert "Open Provider — drill into the selected provider" in controls
+            usage_methodology = _modal("usage")._usage_methodology_text().plain
+            assert "~/.sase/provider_usage_history.sqlite" in usage_methodology
+            assert "never summed or averaged" in usage_methodology
         else:
             assert "Group By" not in controls
 

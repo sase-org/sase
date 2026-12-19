@@ -20,6 +20,7 @@ from .statistics_pane_perf import StatisticsPerfRenderingMixin
 from .statistics_pane_projects import StatisticsProjectsRenderingMixin
 from .statistics_pane_runners import StatisticsRunnersRenderingMixin
 from .statistics_pane_macros import StatisticsMacrosRenderingMixin
+from .statistics_pane_usage import StatisticsUsageRenderingMixin
 
 _ACCENT = "#FF87D7"
 _CYAN = "#87D7FF"
@@ -41,6 +42,7 @@ class StatisticsViewsRenderingMixin(
     StatisticsMacrosRenderingMixin,
     StatisticsProjectsRenderingMixin,
     StatisticsRunnersRenderingMixin,
+    StatisticsUsageRenderingMixin,
 ):
     """Build view-specific Rich renderables without performing any I/O."""
 
@@ -55,6 +57,8 @@ class StatisticsViewsRenderingMixin(
             return footprint_renderable(self, result)
         if self._view == "projects":
             return self._projects_renderable(result)
+        if self._view == "usage":
+            return self._usage_renderable(result)
         views = result.views
         if views is None:
             return Text("Loading statistics", style="dim italic")

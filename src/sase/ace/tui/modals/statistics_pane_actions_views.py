@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from textual import on
-from textual.events import Click
+from textual.events import Click, Key
 from textual.widgets import Input, Static
 from textual.worker import Worker, WorkerState
 
@@ -19,6 +19,7 @@ from sase.stats.registry import (
     FOOTPRINT_LENS_ORDER,
     MACROS_GROUP_ORDER,
     PERF_GROUP_ORDER,
+    USAGE_GROUP_ORDER,
     VIEW_LABELS,
     VIEW_ORDER,
     StatisticsView,
@@ -50,6 +51,11 @@ class StatisticsPaneActionsViewsMixin(StatisticsPaneLayoutMixin):
     _footprint_decision_worker: Worker[Any] | None
     _footprint_finish_review_worker: Worker[Any] | None
     _load_debouncer: DetailPanelDebouncer | None
+
+    if TYPE_CHECKING:
+
+        def action_prev_row(self) -> None: ...
+        def action_open_row(self) -> None: ...
 
     @property
     def _picker_open(self) -> bool:
@@ -94,11 +100,23 @@ class StatisticsPaneActionsViewsMixin(StatisticsPaneLayoutMixin):
             if action == "find_feature":
                 return True
             return bool(self._footprint_items())
+        if action == "cycle_group" and self._view == "usage":
+            return self._usage_drilldown_provider is None
         if action in {"cycle_actor", "next_row", "prev_row", "open_row", "drill_up"}:
+            if action == "cycle_actor":
+                return self._view == "footprint"
+            if self._view == "usage":
+                if action == "drill_up":
+                    return self._usage_drilldown_provider is not None
+                if action == "open_row":
+                    return self._usage_drilldown_provider is None and bool(
+                        self._usage_overview_providers()
+                    )
+                if self._usage_drilldown_provider is not None:
+                    return bool(self._usage_drilldown_windows())
+                return bool(self._usage_overview_providers())
             if self._view != "footprint":
                 return False
-            if action == "cycle_actor":
-                return True
             if action == "open_row":
                 return (
                     self._footprint_lens == "map"
@@ -365,6 +383,47 @@ class StatisticsPaneActionsViewsMixin(StatisticsPaneLayoutMixin):
             ]
             self._footprint_selected_index = 0
             self._selection_changed(reload=True)
+        elif self._view == "usage":
+            if self._usage_drilldown_provider is not None:
+                return
+            index = USAGE_GROUP_ORDER.index(self._usage_group_by)
+            self._usage_group_by = USAGE_GROUP_ORDER[
+                (index + 1) % len(USAGE_GROUP_ORDER)
+            ]
+            self._selection_changed(reload=False)
+
+    def on_key(self, event: Key) -> None:
+        """Route ``k`` to previous row on Usage without breaking custom rebinds."""
+        if self._view != "usage" or event.key != "k" or self._picker_open:
+            return
+        try:
+            if not self._is_active_tab():
+                return
+        except Exception:
+            return
+        try:
+            if self.query_one("#statistics-custom-range", Input).has_focus:
+                return
+        except Exception:
+            pass
+        if self._key_bound_to_active_usage_action("k"):
+            return
+        event.prevent_default()
+        event.stop()
+        self.action_prev_row()
+
+    def _key_bound_to_active_usage_action(self, key: str) -> bool:
+        bindings = getattr(self, "_bindings", None)
+        key_map = getattr(bindings, "key_to_bindings", None)
+        if not isinstance(key_map, Mapping):
+            return False
+        for binding in key_map.get(key, ()):
+            action = getattr(binding, "action", "")
+            if not action or action == "keep_feature":
+                continue
+            if self.check_action(action, ()) is not False:
+                return True
+        return False
 
     def action_cycle_actor(self) -> None:
         """Cycle Footprint actor scope from you through the full census."""
@@ -393,6 +452,27 @@ class StatisticsPaneActionsViewsMixin(StatisticsPaneLayoutMixin):
                 event.stop()
                 self.action_next_view()
                 return
+        if self._view == "usage":
+            meta = getattr(getattr(event, "style", None), "meta", None)
+            if isinstance(meta, Mapping):
+                if "usage_provider" in meta and self._usage_drilldown_provider is None:
+                    provider_id = str(meta["usage_provider"] or "")
+                    if provider_id in self._usage_overview_providers():
+                        event.stop()
+                        self._usage_selected_provider = provider_id
+                        self.action_open_row()
+                        return
+                if (
+                    "usage_window" in meta
+                    and self._usage_drilldown_provider is not None
+                ):
+                    window_key = str(meta["usage_window"] or "")
+                    if window_key in self._usage_drilldown_windows():
+                        event.stop()
+                        self._usage_focused_window = window_key
+                        self._paint_current_view()
+                        return
+            return
         if self._view != "overview":
             return
         if not isinstance(widget_id, str) or not widget_id.startswith(

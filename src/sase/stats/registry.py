@@ -25,6 +25,7 @@ StatisticsView = Literal[
     "plans_questions",
     "perf",
     "footprint",
+    "usage",
 ]
 ProjectsGroupBy = Literal["project", "repo", "language", "model", "patch"]
 MacrosGroupBy = Literal["usage", "model", "project", "pairing"]
@@ -189,6 +190,48 @@ FOOTPRINT_ACTOR_ORDER: tuple[str, ...] = ACTOR_SCOPES
 _FOOTPRINT_GROUPINGS: tuple[StatisticsGrouping, ...] = tuple(
     StatisticsGrouping(lens, _FOOTPRINT_LENS_LABELS[lens])
     for lens in FOOTPRINT_LENS_ORDER
+)
+DEFAULT_USAGE_GROUP_BY: UsageGroupBy = "weekly"
+USAGE_REPORT_GROUPINGS: tuple[UsageGroupBy, ...] = (
+    "weekly",
+    "session",
+    "all",
+)
+USAGE_GROUP_ORDER: tuple[UsageGroupBy, ...] = USAGE_REPORT_GROUPINGS
+_USAGE_GROUP_LABELS: dict[str, str] = {
+    "weekly": "Weekly Windows",
+    "session": "Session Windows",
+    "all": "All Windows",
+}
+_USAGE_GROUPINGS: tuple[StatisticsGrouping, ...] = tuple(
+    StatisticsGrouping(group_id, _USAGE_GROUP_LABELS[group_id])
+    for group_id in USAGE_REPORT_GROUPINGS
+)
+USAGE_REPORT_LEGENDS: tuple[MetricLegend, ...] = (
+    MetricLegend(
+        "Peak used",
+        "peak % used per bin on a 0% floor to 100% cap axis; idle plans stay quiet and cap hits spike red",
+    ),
+    MetricLegend(
+        "Left",
+        "Tightest Now and Low show % left using usage_percent_color, with <1% below one percent and 0% at the cap",
+    ),
+    MetricLegend(
+        "Burn",
+        "burned percentage points plus window equivalents per window; overlapping windows never merge percentages",
+    ),
+    MetricLegend(
+        "Pace",
+        "single active-cycle linear burn rate, classified idle, flat, depleting, exhausted, or insufficient",
+    ),
+    MetricLegend(
+        "Resets",
+        "jitter-tolerant resets with 300s tolerance and early resets on drops of 15 points or more",
+    ),
+    MetricLegend(
+        "Coverage",
+        "cold start renders live Now values with history start and pre-history markers when samples are missing",
+    ),
 )
 
 
@@ -439,6 +482,28 @@ STATISTICS_VIEW_SPECS: tuple[StatisticsViewSpec, ...] = (
             ),
         ),
     ),
+    StatisticsViewSpec(
+        "usage",
+        "Usage",
+        ("Track subscription allowance windows, burn pace, low incidents, and resets."),
+        "Track allowance windows, burn pace, and resets.",
+        glyph="▣",
+        keywords=(
+            "allowance",
+            "quota",
+            "limits",
+            "windows",
+            "capacity",
+            "subscription",
+            "burn",
+            "depletion",
+            "resets",
+            "remaining",
+        ),
+        cli_name="usage",
+        groupings=_USAGE_GROUPINGS,
+        legends=USAGE_REPORT_LEGENDS,
+    ),
 )
 STATISTICS_VIEW_BY_ID: dict[StatisticsView, StatisticsViewSpec] = {
     spec.id: spec for spec in STATISTICS_VIEW_SPECS
@@ -467,39 +532,6 @@ MACROS_GROUP_ORDER: tuple[MacrosGroupBy, ...] = (
     "model",
     "project",
     "pairing",
-)
-DEFAULT_USAGE_GROUP_BY: UsageGroupBy = "weekly"
-USAGE_REPORT_GROUPINGS: tuple[UsageGroupBy, ...] = (
-    "weekly",
-    "session",
-    "all",
-)
-USAGE_GROUP_ORDER: tuple[UsageGroupBy, ...] = USAGE_REPORT_GROUPINGS
-USAGE_REPORT_LEGENDS: tuple[MetricLegend, ...] = (
-    MetricLegend(
-        "Peak used",
-        "peak % used per bin on a 0% floor to 100% cap axis; idle plans stay quiet and cap hits spike red",
-    ),
-    MetricLegend(
-        "Left",
-        "Tightest Now and Low show % left using usage_percent_color, with <1% below one percent and 0% at the cap",
-    ),
-    MetricLegend(
-        "Burn",
-        "burned percentage points plus window equivalents per window; overlapping windows never merge percentages",
-    ),
-    MetricLegend(
-        "Pace",
-        "single active-cycle linear burn rate, classified idle, flat, depleting, exhausted, or insufficient",
-    ),
-    MetricLegend(
-        "Resets",
-        "jitter-tolerant resets with 300s tolerance and early resets on drops of 15 points or more",
-    ),
-    MetricLegend(
-        "Coverage",
-        "cold start renders live Now values with history start and pre-history markers when samples are missing",
-    ),
 )
 
 

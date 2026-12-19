@@ -93,19 +93,20 @@ credentialed enrollment and recovery procedures.
 ## Statistics Tab
 
 Open the SASE Admin Center with `#`, then press `6` or switch to **Statistics**. Its
-nine views summarize overview, runners, projects, providers, agent activity, macro
-usage, plan/question activity, performance, and the local feature census for the
-selected time range. The header names the current view and shows its position. Press
-`v` or `0` to open the view picker, type a name or metric such as `latency`, and press
-Enter to open Perf. With an empty filter, `1`–`9` jump directly to the matching view;
-digits after typing are search text. The Admin Center-wide `'` opener also opens the
-picker. Top-level digits continue to select Admin Center tabs outside the picker. The
-empty picker starts on the previous view when available. Navigation history survives
-closing and reopening Admin Center in the same ACE process, while range and filter state
-reset. Use `[` / `]` or the header arrows to move between views, `t` / `T` to cycle time
-ranges, `c` to enter a custom range, `p` / `P` to cycle project scope,
-`Ctrl+D` / `Ctrl+U` to scroll, `r` to refresh, and `?` for the pane's key help. First
-open seeds the project filter from the
+ten views summarize overview, runners, projects, providers, agent activity, macro
+usage, plan/question activity, performance, the local feature census, and subscription
+usage for the selected time range. The header names the current view and shows its
+position. Press `v` or `0` to open the view picker, type a name or metric such as
+`latency` or `usage`, and press Enter to open that view. With an empty filter, `1`–`9`
+jump directly to the first nine views; digits after typing are search text. Use `[` /
+`]` or type `usage` (or `allowance` / `quota`) in the picker to open **Usage** (`▣`).
+The Admin Center-wide `'` opener also opens the picker. Top-level digits continue to
+select Admin Center tabs outside the picker. The empty picker starts on the previous
+view when available. Navigation history survives closing and reopening Admin Center in
+the same ACE process, while range and filter state reset. Use `[` / `]` or the header
+arrows to move between views, `t` / `T` to cycle time ranges, `c` to enter a custom
+range, `p` / `P` to cycle project scope, `Ctrl+D` / `Ctrl+U` to scroll, `r` to refresh,
+and `?` for the pane's key help. First open seeds the project filter from the
 [current project](projects-tab.md#current-project) when `ace.current_project.seed_filters` is on; `p` /
 `P` can always cycle away from that seed, including back to **All projects**. On Overview, Agents Run, Success Rate, and **Run commits (this machine)** open
 Projects; Plans Proposed and Questions open Plans & Questions. The Projects sub-tab
@@ -188,6 +189,21 @@ before this feature shipped are not backfilled.
 This Statistics sub-tab is distinct from Config's **Macros** child described in
 [Macro Browser](snippets.md#macro-browser): that child browses and edits
 macro definitions, while the Statistics sub-tab measures how launch prompts used them.
+
+The **Usage** sub-tab tracks subscription allowance windows over time without probing
+providers (matching [`sase stats usage`](../cli/stats.md#sase-stats-usage); see
+[Provider usage](../providers/usage.md#allowance-history-statistics)). Overview shows
+four KPI cards (`Tightest Now`, `Low in Range`, `Fastest Burn`, `Coverage & Events`),
+aligned peak `% used` (`0%` floor to `100%` cap) trend charts, `Left` and `Low` `% left`
+badges, and `[disabled]` markers for routing-disabled providers; overlapping windows
+stay independent. Press `g` on Overview to cycle `Weekly Windows` (with low
+secondary-window chips), `Session Windows`, and `All Windows` in-memory, `j` / `k` (or
+arrows) to move across providers, and `Enter` or click a row to open provider Drilldown
+(defaulting to the lowest in-range window, or the headline window on ties). Drilldown
+adds an 8-row hero chart, a clickable Windows table (`j` / `k` switches windows), a
+Reset Cycles & Low Incidents ledger, and a Local activity correlation panel; press
+`Backspace` to return to Overview. Usage is subscription-level, so the `Project` chip
+stays visible as **not applied** while preserving the project filter for other views.
 
 ## Tools Tab
 

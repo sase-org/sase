@@ -89,6 +89,11 @@ _REVIEWED_COPY: dict[str, tuple[str, str, str]] = {
         "Review feature usage by surface, lens, actor, and coverage.",
         "Review feature usage and coverage.",
     ),
+    "usage": (
+        "Usage",
+        ("Track subscription allowance windows, burn pace, low incidents, and resets."),
+        "Track allowance windows, burn pace, and resets.",
+    ),
 }
 
 
@@ -103,8 +108,9 @@ def test_statistics_view_catalog_is_the_authoritative_ordered_source() -> None:
         "plans_questions",
         "perf",
         "footprint",
+        "usage",
     )
-    assert len(STATISTICS_VIEW_SPECS) == 9
+    assert len(STATISTICS_VIEW_SPECS) == 10
     assert VIEW_ORDER == tuple(spec.id for spec in STATISTICS_VIEW_SPECS)
     assert VIEW_LABELS == {spec.id: spec.label for spec in STATISTICS_VIEW_SPECS}
     assert VIEW_DESCRIPTIONS == {
@@ -116,6 +122,7 @@ def test_statistics_view_catalog_is_the_authoritative_ordered_source() -> None:
         "macros",
         "perf",
         "footprint",
+        "usage",
     }
     for spec in STATISTICS_VIEW_SPECS:
         label, full, compact = _REVIEWED_COPY[spec.id]
@@ -219,6 +226,11 @@ def test_scope_renderables_cover_range_group_project_and_status(
     assert pane._group_scope_text().plain == " g  Group Macros · By Usage"
     pane._view = "perf"
     assert pane._group_scope_text().plain == " g  Group Perf · By Subsystem"
+    pane._view = "usage"
+    assert pane._group_scope_text().plain == " g  Group Usage · Weekly Windows"
+    pane._usage_drilldown_provider = "claude"
+    assert pane._group_scope_text().plain == " backspace  Provider 🎭 claude"
+    pane._usage_drilldown_provider = None
     pane._view = "macros"
     assert pane._macro_scope_text().plain == " m/X  Macro All macros"
     pane._macro_focus = "split_file"
@@ -251,6 +263,10 @@ def test_scope_renderables_cover_range_group_project_and_status(
     perf_project = pane._project_scope_text()
     assert perf_project.plain == " p/P  Project widgets · not applied"
     assert "■" not in perf_project.plain
+    pane._view = "usage"
+    usage_project = pane._project_scope_text()
+    assert usage_project.plain == " p/P  Project widgets · not applied"
+    assert "■" not in usage_project.plain
     pane._view = "overview"
 
     pane._loading = True

@@ -36,9 +36,10 @@ def test_catalog_glyphs_order_and_explicit_digit_assignments() -> None:
         "?",
         "◔",
         "◎",
+        "▣",
     )
     assert all(Text(spec.glyph).cell_len == 1 for spec in STATISTICS_VIEW_SPECS)
-    assert len(set(STATISTICS_VIEW_DIGIT_MAP.values())) == len(STATISTICS_VIEW_SPECS)
+    assert len(set(STATISTICS_VIEW_DIGIT_MAP.values())) == 9
     assert STATISTICS_VIEW_DIGIT_MAP == {
         "overview": "1",
         "runners": "2",
@@ -50,6 +51,7 @@ def test_catalog_glyphs_order_and_explicit_digit_assignments() -> None:
         "perf": "8",
         "footprint": "9",
     }
+    assert "usage" not in STATISTICS_VIEW_DIGIT_MAP
 
 
 def test_empty_query_orders_catalog_and_keeps_last_as_a_distinct_row() -> None:
@@ -61,7 +63,7 @@ def test_empty_query_orders_catalog_and_keeps_last_as_a_distinct_row() -> None:
     )
 
     assert _ids(result) == tuple(VIEW_ORDER)
-    assert result.matched_count == result.total_count == 9
+    assert result.matched_count == result.total_count == 10
     assert result.initial_option_id == "last:perf"
     assert result.entries[0].option_id == "last:perf"
     assert result.entries[0].target_id == "perf"
@@ -188,7 +190,10 @@ def test_mixed_query_unmatched_tokens_pl_label_preference_and_pro_tie() -> None:
     assert _ids(pl_default)[0] == "plans_questions"
     assert pl_default.matches[0].field_group == 0
     assert pl_default.matches[0].matched_term is None
-    assert all(match.field_group == 2 for match in pl_default.matches[1:])
+    assert all(
+        match.field_group == (1 if match.spec.id == "usage" else 2)
+        for match in pl_default.matches[1:]
+    )
 
     pl_current = search_statistics_views("pl", current_view="plans_questions")
     assert _ids(pl_current)[0] == "plans_questions"

@@ -7,12 +7,13 @@ from typing import Any
 
 from rich.console import Group, RenderableType
 from rich.panel import Panel
+from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
+from sase.integrations.provider_badges import provider_emoji_badge
 from sase.integrations.provider_palette import provider_name_style
 from sase.stats.render.context import RenderContext
-from sase.stats.render.primitives import format_duration
 from sase.stats.render.usage_charts import (
     usage_band_chart,
     usage_left_style,
@@ -21,7 +22,12 @@ from sase.stats.render.usage_charts import (
 from sase.stats.usage.models import UsageStatsView
 
 
-def render_usage_drilldown(view: UsageStatsView, ctx: RenderContext) -> RenderableType:
+def render_usage_drilldown(
+    view: UsageStatsView,
+    ctx: RenderContext,
+    *,
+    focused_window: str | None = None,
+) -> RenderableType:
     """Render the provider header, hero chart, windows, cycles, and correlation."""
     provider_id = view.drilldown_provider or "unknown"
     provider = next(
@@ -31,10 +37,10 @@ def render_usage_drilldown(view: UsageStatsView, ctx: RenderContext) -> Renderab
     windows = [
         item for item in provider.get("windows", []) if isinstance(item, Mapping)
     ]
-    focused = _focus_window(windows, view.query.windows)
+    focused = _focus_window(windows, view.query.windows, focused_window=focused_window)
     parts: list[RenderableType] = [
-        _header(view, provider, provider_id, focused),
-        _windows_table(windows, focused),
+        _header(view, provider, provider_id, focused, ctx=ctx),
+        _windows_table(windows, focused, ctx=ctx, highlight=focused_window is not None),
     ]
     if focused:
         chart = usage_band_chart(focused, ctx, provider=provider_id, rows=8)
@@ -72,8 +78,13 @@ def _header(
     provider: Mapping[str, Any],
     provider_id: str,
     focused: Mapping[str, Any] | None,
+    *,
+    ctx: RenderContext | None = None,
 ) -> Panel:
     details = Text()
+    badge = provider_emoji_badge(provider_id) if (ctx is None or ctx.unicode) else None
+    if badge:
+        details.append(f"{badge} ")
     details.append(provider_id, style=provider_name_style(provider_id))
     details.append(f" · {view.query.range.display_label}")
     if provider.get("plan"):
@@ -99,7 +110,7 @@ def _header(
             )
             observed = current.get("observed_at")
             if observed is not None:
-                details.append(f" left · observed {observed}", style="dim")
+                details.append(f" · observed {observed}", style="dim")
         low = _number(stats.get("low_remaining_percent"))
         if low is not None:
             details.append(
@@ -124,10 +135,15 @@ def _header(
 
 
 def _windows_table(
-    windows: list[Mapping[str, Any]], focused: Mapping[str, Any] | None
+    windows: list[Mapping[str, Any]],
+    focused: Mapping[str, Any] | None,
+    *,
+    ctx: RenderContext | None = None,
+    highlight: bool = False,
 ) -> Table | Text:
     if not windows:
         return Text("No windows available.", style="dim")
+    use_unicode = True if ctx is None else ctx.unicode
     table = Table(title="Windows · independent allowances", expand=True)
     table.add_column("Window")
     table.add_column("Now left", justify="right", no_wrap=True)
@@ -140,32 +156,57 @@ def _windows_table(
         stats = _mapping(window.get("range_stats"))
         remaining = _number(current.get("remaining_percent"))
         low = _number(stats.get("low_remaining_percent"))
+        window_key = str(window.get("key") or "")
+        row_meta = (
+            Style.from_meta({"usage_window": window_key})
+            if window_key
+            else Style.null()
+        )
+        is_focused = window is focused
         label = Text()
-        if window is focused:
-            label.append(
-                "▸ " if window.get("key") == focused.get("key") else "  ", style="bold"
-            )
+        marker = ("▸ " if use_unicode else "> ") if is_focused else "  "
+        label.append(marker, style="bold" if is_focused else "")
         label.append(str(window.get("label") or window.get("key") or "—"))
+        if is_focused and highlight:
+            label.stylize("on #253044")
+        label.stylize(row_meta)
+        now_cell = Text(
+            usage_left_text(100 - remaining) if remaining is not None else "—",
+            style=usage_left_style(remaining) if remaining is not None else "dim",
+        )
+        now_cell.stylize(row_meta)
+        low_cell = Text(
+            f"{low:.0f}%" if low is not None else "—",
+            style=usage_left_style(low) if low is not None else "dim",
+        )
+        low_cell.stylize(row_meta)
+        burn_cell = Text(f"{float(stats.get('burned_pp') or 0):.1f} pp", style=row_meta)
+        resets_cell = Text(str(stats.get("reset_count", 0)), style=row_meta)
+        samples_cell = Text(
+            str(stats.get("sampled_bins", stats.get("sample_count", "—"))),
+            style=row_meta,
+        )
         table.add_row(
             label,
-            Text(
-                usage_left_text(100 - remaining) if remaining is not None else "—",
-                style=usage_left_style(remaining) if remaining is not None else "dim",
-            ),
-            Text(
-                f"{low:.0f}%" if low is not None else "—",
-                style=usage_left_style(low) if low is not None else "dim",
-            ),
-            f"{float(stats.get('burned_pp') or 0):.1f} pp",
-            str(stats.get("reset_count", 0)),
-            str(stats.get("sampled_bins", stats.get("sample_count", "—"))),
+            now_cell,
+            low_cell,
+            burn_cell,
+            resets_cell,
+            samples_cell,
         )
     return table
 
 
 def _focus_window(
-    windows: list[Mapping[str, Any]], requested: tuple[str, ...]
+    windows: list[Mapping[str, Any]],
+    requested: tuple[str, ...],
+    *,
+    focused_window: str | None = None,
 ) -> Mapping[str, Any] | None:
+    if focused_window is not None:
+        for window in windows:
+            if str(window.get("key")) == focused_window:
+                return window
     if requested:
         for window in windows:
             if str(window.get("key")) in requested:

@@ -21,6 +21,7 @@ from tests.ace.tui.visual._ace_config_center_png_snapshot_helpers import (
     _patch_statistics_perf_degraded as patch_statistics_perf_degraded,
     _patch_statistics_populated as patch_statistics_populated,
     _patch_statistics_projects_measuring_code as patch_statistics_projects_measuring_code,
+    _patch_statistics_usage as patch_statistics_usage,
 )
 from tests.ace.tui.visual._ace_png_snapshot_helpers import patch_startup_loaders
 
@@ -41,4 +42,5 @@ __all__ = [
     "patch_statistics_perf_degraded",
     "patch_statistics_populated",
     "patch_statistics_projects_measuring_code",
+    "patch_statistics_usage",
 ]

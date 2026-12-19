@@ -32,6 +32,7 @@ _CLI_NAMES = {
     "plans_questions": "plan",
     "perf": "perf",
     "footprint": "footprint",
+    "usage": "usage",
 }
 
 
@@ -112,12 +113,17 @@ def test_groupings_stay_on_the_pre_tui_ids() -> None:
     assert tuple(group.id for group in by_id["footprint"].groupings) == (
         FOOTPRINT_LENS_ORDER
     )
+    assert tuple(group.id for group in by_id["usage"].groupings) == (
+        "weekly",
+        "session",
+        "all",
+    )
     assert FOOTPRINT_ACTOR_ORDER == ("you", "agents", "automation", "everyone")
     assert PROJECTS_GROUP_ORDER == ("project", "repo", "language", "model", "patch")
     assert MACROS_GROUP_ORDER == ("usage", "model", "project", "pairing")
     assert PERF_GROUP_ORDER == ("subsystem", "provider", "workflow")
     for spec in STATISTICS_VIEW_SPECS:
-        if spec.id in {"projects", "macros", "perf", "footprint"}:
+        if spec.id in {"projects", "macros", "perf", "footprint", "usage"}:
             assert statistics_view_supports_grouping(spec.id)
             continue
         assert spec.groupings == ()

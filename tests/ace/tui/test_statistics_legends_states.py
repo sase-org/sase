@@ -73,11 +73,14 @@ def test_view_renderables_include_verified_metric_definitions() -> None:
             "its sources have no project labels"
         ),
         "footprint": "█ ≤7d  ▓ ≤30d  ▒ ≤window  · no recorded use  ? not measured",
+        "usage": "% used (0% floor → 100% cap)",
     }
     for view in VIEW_ORDER:
         pane._view = view
         painted = (
-            _result(view, pane._range) if view in {"projects", "footprint"} else result
+            _result(view, pane._range)
+            if view in {"projects", "footprint", "usage"}
+            else result
         )
         assert expected[view] in _render_plain(pane._view_renderable(painted))
 

@@ -86,7 +86,12 @@ class StatisticsPaneActionsFiltersMixin(StatisticsPaneActionsFootprintMixin):
         except ValueError:
             index = 0
         self._project_filter = cycle[(index + delta) % len(cycle)]
-        self._selection_changed(reload=True)
+        reload = (
+            self._view != "usage"
+            or self._last_result is None
+            or not self._painted_matches_current()
+        )
+        self._selection_changed(reload=reload)
 
     def action_scroll_down(self) -> None:
         """Move the Statistics body down by half of its visible height."""
@@ -133,6 +138,8 @@ class StatisticsPaneActionsFiltersMixin(StatisticsPaneActionsFootprintMixin):
                 footprint_lens=self._footprint_lens,
                 footprint_actor=self._footprint_actor,
                 footprint_area=self._footprint_area,
+                usage_group_by=self._usage_group_by,
+                usage_drilldown_provider=self._usage_drilldown_provider,
                 project_label=project_label,
                 macro_focus_label=(
                     "All macros"

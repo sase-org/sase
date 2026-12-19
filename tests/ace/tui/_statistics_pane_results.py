@@ -231,6 +231,51 @@ def perf_view(
     )
 
 
+def _pane_usage_stats(
+    selected_range: StatsRange,
+    *,
+    drilldown_provider: str | None = None,
+    empty: bool = False,
+) -> Any:
+    """Build a deterministic UsageStatsView for Statistics pane tests."""
+    from dataclasses import replace as dc_replace
+
+    from tests.stats._usage_render_fixtures import usage_view
+
+    base = usage_view(drilldown=bool(drilldown_provider))
+    if empty:
+        return dc_replace(
+            base,
+            providers=(),
+            coverage={"store_exists": False, "history_days": 90},
+            summary={
+                "tightest_now": None,
+                "lowest_in_range": None,
+                "fastest_burn": None,
+                "event_counts": {"cap_hits": 0, "anomalies": 0, "resets": 0},
+                "coverage_and_events": {"history_days": 90, "cold_start": True},
+            },
+            drilldown_provider=drilldown_provider,
+            local_activity=None,
+            data={
+                "providers": [],
+                "range": {},
+                "coverage": {"store_exists": False},
+                "summary": {},
+                "project_filter_applied": False,
+            },
+        )
+    return dc_replace(
+        base,
+        query=dc_replace(
+            base.query,
+            range=selected_range,
+            drilldown_provider=drilldown_provider,
+        ),
+        drilldown_provider=drilldown_provider,
+    )
+
+
 def result(
     view: StatisticsView,
     selected_range: StatsRange,
@@ -248,7 +293,31 @@ def result(
     footprint_lens: str = "map",
     footprint_actor: str = "you",
     footprint_area: str | None = None,
+    usage_drilldown_provider: str | None = None,
 ) -> StatisticsViewData:
+    if view == "usage":
+        return StatisticsViewData(
+            view=view,
+            selected_range=selected_range,
+            generated_at=NOW,
+            views=None,
+            project_filter=None,
+            macro_focus=None,
+            project_display_snapshot=(
+                project_display_snapshot
+                if project_display_snapshot is not None
+                else (
+                    project_display_case.snapshot
+                    if project_display_case is not None
+                    else ProjectDisplaySnapshot()
+                )
+            ),
+            usage_stats=_pane_usage_stats(
+                selected_range,
+                drilldown_provider=usage_drilldown_provider,
+                empty=empty,
+            ),
+        )
     if view == "footprint":
         return StatisticsViewData(
             view=view,

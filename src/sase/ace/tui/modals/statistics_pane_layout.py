@@ -87,6 +87,17 @@ class _CustomRangeInput(Input):
         return None
 
 
+class _StatisticsBody(Static):
+    """Static body that re-syncs width-sensitive views when scrollbars resize it."""
+
+    def on_resize(self, _event: Resize) -> None:
+        for ancestor in self.ancestors:
+            repaint = getattr(ancestor, "_repaint_usage_after_layout", None)
+            if callable(repaint):
+                repaint()
+                break
+
+
 class StatisticsPaneLayoutMixin(StatisticsPanePresentationBase):
     """Compose the Statistics widget tree and own its inline range editor."""
 
@@ -169,7 +180,7 @@ class StatisticsPaneLayoutMixin(StatisticsPanePresentationBase):
                     classes="statistics-tile",
                 )
         with VerticalScroll(id="statistics-body-scroll"):
-            yield Static(
+            yield _StatisticsBody(
                 self._loading_panel("Loading statistics", height=8),
                 id="statistics-body",
             )

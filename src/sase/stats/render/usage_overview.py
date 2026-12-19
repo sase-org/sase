@@ -7,9 +7,11 @@ from typing import Any
 
 from rich.console import Group, RenderableType
 from rich.panel import Panel
+from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
+from sase.integrations.provider_badges import provider_emoji_badge
 from sase.integrations.provider_palette import provider_name_style
 from sase.stats.render.context import RenderContext
 from sase.stats.render.primitives import format_duration
@@ -21,13 +23,18 @@ from sase.stats.render.usage_charts import (
 from sase.stats.usage.models import UsageStatsView
 
 
-def render_usage_overview(view: UsageStatsView, ctx: RenderContext) -> RenderableType:
+def render_usage_overview(
+    view: UsageStatsView,
+    ctx: RenderContext,
+    *,
+    selected_provider: str | None = None,
+) -> RenderableType:
     """Render KPIs, provider trends, coverage, and the unit legend."""
     parts: list[RenderableType] = [
         _title(view),
         _coverage_banner(view, ctx),
         _kpi_cards(view, ctx),
-        _provider_table(view, ctx),
+        _provider_table(view, ctx, selected_provider=selected_provider),
         _legend(ctx),
     ]
     return Group(*parts)
@@ -115,13 +122,14 @@ def _left_kpi(item: Mapping[str, Any], key: str) -> str:
     value = _numeric(item.get(key))
     if value is None:
         return "—"
-    return usage_left_text(100.0 - float(value))
+    return usage_left_text(100.0 - value)
 
 
 def _left_color(item: Mapping[str, Any], key: str) -> str:
-    if not item or not _numeric(item.get(key)):
+    value = _numeric(item.get(key))
+    if value is None:
         return "dim"
-    return usage_left_style(float(item[key]))
+    return usage_left_style(value)
 
 
 def _burn_kpi(item: Mapping[str, Any]) -> str:
@@ -136,7 +144,12 @@ def _scope(item: Mapping[str, Any]) -> str:
     return f"{item.get('provider', '—')} · {item.get('window_key', '—')}"
 
 
-def _provider_table(view: UsageStatsView, ctx: RenderContext) -> Table | Text:
+def _provider_table(
+    view: UsageStatsView,
+    ctx: RenderContext,
+    *,
+    selected_provider: str | None = None,
+) -> Table | Text:
     rows: list[tuple[str, Mapping[str, Any], Mapping[str, Any]]] = []
     group = view.group_by
     for provider_data in view.providers:
@@ -162,10 +175,22 @@ def _provider_table(view: UsageStatsView, ctx: RenderContext) -> Table | Text:
     table.add_column("Low", justify="right", no_wrap=True)
     table.add_column("Pace / status", overflow="fold")
     for provider_id, provider, window in rows:
-        name = Text(provider_id, style=provider_name_style(provider_id))
+        is_selected = selected_provider is not None and provider_id == selected_provider
+        row_meta = Style.from_meta({"usage_provider": provider_id})
+        name = Text()
+        if selected_provider is not None:
+            marker = ("▸ " if ctx.unicode else "> ") if is_selected else "  "
+            name.append(marker, style="bold" if is_selected else "")
+        badge = provider_emoji_badge(provider_id) if ctx.unicode else None
+        if badge:
+            name.append(f"{badge} ")
+        name.append(provider_id, style=provider_name_style(provider_id))
         disable = view.disables.get(provider_id)
         if disable:
             name.append(" [disabled]", style="dim")
+        if is_selected:
+            name.stylize("on #253044")
+        name.stylize(row_meta)
         current = _mapping(window.get("current"))
         stats = _mapping(window.get("range_stats"))
         used = _numeric(current.get("used_percent"))
@@ -179,31 +204,40 @@ def _provider_table(view: UsageStatsView, ctx: RenderContext) -> Table | Text:
             pace_label += f" · {float(pace['pp_per_day']):.1f} pp/d"
         if not pace_label:
             pace_label = "history only" if provider.get("has_history") else "live only"
+        window_cell = Text(
+            str(window.get("label") or window.get("key") or "—"),
+            style=row_meta,
+        )
+        left_cell = Text(
+            left,
+            style=usage_left_style(remaining) if remaining is not None else "dim",
+        )
+        left_cell.stylize(row_meta)
+        chart_cell = usage_band_chart(window, ctx, provider=provider_id, rows=3)
+        chart_cell.stylize(row_meta)
+        low_cell = Text(
+            low,
+            style=usage_left_style(100.0 - low_used) if low_used is not None else "dim",
+        )
+        low_cell.stylize(row_meta)
+        pace_cell = Text(pace_label, style=row_meta)
         table.add_row(
             name,
-            str(window.get("label") or window.get("key") or "—"),
-            Text(
-                left,
-                style=usage_left_style(remaining) if remaining is not None else "dim",
-            ),
-            usage_band_chart(window, ctx, provider=provider_id, rows=3),
-            Text(
-                low,
-                style=usage_left_style(100.0 - low_used)
-                if low_used is not None
-                else "dim",
-            ),
-            pace_label,
+            window_cell,
+            left_cell,
+            chart_cell,
+            low_cell,
+            pace_cell,
         )
         secondary = _secondary_chips(provider, window, group)
         if secondary:
             table.add_row(
-                "",
-                Text("low secondary", style="dim"),
-                "",
-                Text(secondary, style="yellow"),
-                "",
-                "",
+                Text("", style=row_meta),
+                Text("low secondary", style=Style(dim=True) + row_meta),
+                Text("", style=row_meta),
+                Text(secondary, style=Style(color="yellow") + row_meta),
+                Text("", style=row_meta),
+                Text("", style=row_meta),
             )
     return table
 
@@ -273,8 +307,10 @@ def _mapping(value: object) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
 
-def _numeric(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+def _numeric(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
 
 
 __all__ = ["render_usage_overview"]

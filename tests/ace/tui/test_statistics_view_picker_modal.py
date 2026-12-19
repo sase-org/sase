@@ -68,7 +68,7 @@ async def test_empty_picker_pins_last_and_starts_with_input_focus() -> None:
         option_list = modal.query_one("#statistics-view-picker-list", OptionList)
         assert picker_input.has_focus
         assert _plain(modal, "#statistics-view-picker-title") == "✦ Statistics Views ✦"
-        assert _plain(modal, "#statistics-view-picker-count") == "9 / 9"
+        assert _plain(modal, "#statistics-view-picker-count") == "10 / 10"
         assert option_list.get_option_at_index(0).id == "last:perf"
         assert option_list.get_option_at_index(1).disabled
         assert option_list.highlighted == 0
@@ -475,13 +475,13 @@ async def test_picker_selection_marker_filtering_contrast_and_layout_in_ace() ->
             assert "1–9 jump" in legend_text
 
             if height <= 24:
-                await page._pilot.press(*("down",) * 9)
+                await page._pilot.press(*("down",) * 10)
                 await page._pilot.pause()
                 assert option_list.scroll_y > 0
                 assert (
                     modal._selected_option_id == f"view:{STATISTICS_VIEW_SPECS[-1].id}"
                 )
-                await page._pilot.press(*("up",) * 9)
+                await page._pilot.press(*("up",) * 10)
                 await page._pilot.pause()
 
         # Check the 72-cell container width breakpoint (max-width: 92%).

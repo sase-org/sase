@@ -135,10 +135,30 @@ sase usage list -p grok --json
 
 Configuration controls the idle and hot refresh cadences (each at least 60 seconds, with
 the hot cadence capped at the idle one; automatic refreshes never run faster than a
-provider's polling floor) and warning/critical thresholds as percentages used; UI copy
-converts those to percentage left. See
+provider's polling floor), warning/critical thresholds as percentages used (UI copy
+converts those to percentage left), and raw allowance-history retention. See
 [`llm_provider.usage_metrics`](../config/llm-provider-behavior.md#llmproviderusagemetrics)
 and the [`sase usage` flags](../cli/usage.md#sase-usage).
+
+### Allowance History & Statistics
+
+SASE persists winning per-window observations forward-only in a dedicated WAL-mode
+SQLite database at `~/.sase/provider_usage_history.sqlite` (`0600` mode under `0700`
+`~/.sase/`). History writes run fail-open after `llm_provider_usage.lock` is released,
+keeping snapshot writes and routing-disable checks isolated from SQLite failures.
+
+- **Retention:** `llm_provider.usage_metrics.history_days` controls raw sample retention
+  (default `90` days; `0` disables history writes). Older samples fold into hourly
+  rollups (`730` days), alongside reset cycles (`730` days) and sparse transition events
+  (`365` days), capped at `128 MiB` with oldest-first truncation.
+- **Offline queries:** [`sase stats usage`](../cli/stats.md#sase-stats-usage) and Admin
+  Center [Statistics → Usage](../tui/machines-and-tools.md#statistics-tab) open the
+  database read-only (`SQLITE_OPEN_READ_ONLY`), merge retained history with the live
+  snapshot, and render live `Now` values on cold start without creating a database or
+  probing providers.
+- **Independent windows:** Overlapping allowance windows remain independent percentages
+  and are never summed or averaged; trend charts plot peak `% used` while `Left` and
+  `Low` indicators report `% left`.
 
 ## Usage-Limit Auto-Disable
 

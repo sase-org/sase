@@ -64,6 +64,11 @@ def patch_center(
                 if isinstance(kwargs.get("footprint_area"), str)
                 else None
             ),
+            usage_drilldown_provider=(
+                kwargs.get("usage_drilldown_provider")
+                if isinstance(kwargs.get("usage_drilldown_provider"), str)
+                else None
+            ),
         )
 
     def load_code(
@@ -100,7 +105,10 @@ async def wait_statistics_settled(
             and (pane._load_debouncer is None or not pane._load_debouncer.is_pending)
             and pane._last_result is not None
             and pane._last_result.selected_range == pane._range
-            and pane._last_result.project_filter == pane._project_filter
+            and (
+                pane._view == "usage"
+                or pane._last_result.project_filter == pane._project_filter
+            )
             and pane._last_result.macro_focus == pane._macro_focus
             and pane._result_matches_selection(pane._last_result)
             and pane._result_paints_view(pane._last_result, pane._view)

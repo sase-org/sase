@@ -26,10 +26,12 @@ from sase.stats.ranges import (
     resolve_preset,
 )
 from sase.stats.registry import (
+    DEFAULT_USAGE_GROUP_BY,
     MacrosGroupBy,
     PerfGroupBy,
     ProjectsGroupBy,
     StatisticsView,
+    UsageGroupBy,
     validated_statistics_view,
 )
 
@@ -64,7 +66,7 @@ def _load_project_code_stats(
 
 
 class StatisticsPane(StatisticsPaneWorkersMixin):
-    """Nine Statistics views backed by durable local activity reports."""
+    """Ten Statistics views backed by durable local activity reports."""
 
     FOOTPRINT_SCOPE = "statistics"
     can_focus = True
@@ -102,6 +104,15 @@ class StatisticsPane(StatisticsPaneWorkersMixin):
         self._projects_group_by: ProjectsGroupBy = "project"
         self._macros_group_by: MacrosGroupBy = "usage"
         self._perf_group_by: PerfGroupBy = "subsystem"
+        self._usage_group_by: UsageGroupBy = DEFAULT_USAGE_GROUP_BY
+        self._usage_selected_provider: str | None = None
+        self._usage_drilldown_provider: str | None = None
+        self._usage_focused_window: str | None = None
+        self._usage_overview_scroll_y: float = 0.0
+        self._usage_overview_result: StatisticsViewData | None = None
+        self._usage_overview_identity: tuple[object, ...] | None = None
+        self._usage_pending_scroll_restore = False
+        self._usage_last_painted_width: int | None = None
         self._footprint_lens = "map"
         self._footprint_actor = "you"
         self._footprint_area: str | None = None
@@ -206,8 +217,12 @@ class StatisticsPane(StatisticsPaneWorkersMixin):
             self._paint_current_view()
         elif perf_changed and self._view == "perf":
             self._paint_current_view()
-        elif self._view in {"projects", "footprint"} and self._last_result is not None:
+        elif self._view in {"projects", "footprint", "usage"} and (
+            self._last_result is not None
+        ):
             self._paint_current_view()
+            if self._view == "usage" and self.is_mounted:
+                self.call_after_refresh(self._repaint_usage_after_layout)
 
     def focus_default(self) -> None:
         """Focus this key-driven pane and lazily perform its first load."""
@@ -278,6 +293,12 @@ class StatisticsPane(StatisticsPaneWorkersMixin):
         return self._range
 
     def _current_selection(self) -> tuple[object, ...]:
+        if self._view == "usage":
+            return (
+                self._view,
+                self._range,
+                self._usage_drilldown_provider,
+            )
         selection: tuple[object, ...] = (
             self._view,
             self._range,
@@ -296,6 +317,13 @@ class StatisticsPane(StatisticsPaneWorkersMixin):
 
     def _selection_identity(self) -> tuple[object, ...]:
         """User selection without resolved bounds for revalidation checks."""
+        if self._view == "usage":
+            return (
+                self._view,
+                self._preset_key,
+                self._custom_range_value if self._preset_key is None else None,
+                self._usage_drilldown_provider,
+            )
         identity: tuple[object, ...] = (
             self._view,
             self._preset_key,
@@ -332,6 +360,14 @@ class StatisticsPane(StatisticsPaneWorkersMixin):
         )
 
     def _result_matches_selection(self, result: StatisticsViewData) -> bool:
+        if self._view == "usage":
+            return (
+                result.selected_range == self._range
+                and result.view == "usage"
+                and result.usage_stats is not None
+                and result.usage_stats.drilldown_provider
+                == self._usage_drilldown_provider
+            )
         return (
             result.selected_range == self._range
             and result.project_filter == self._project_filter
@@ -339,9 +375,8 @@ class StatisticsPane(StatisticsPaneWorkersMixin):
             and (
                 result.view == self._view
                 or (
-                    self._view != "projects"
-                    and self._view != "footprint"
-                    and result.view != "projects"
+                    self._view not in {"projects", "footprint", "usage"}
+                    and result.view not in {"projects", "footprint", "usage"}
                     and result.views is not None
                 )
             )
@@ -383,6 +418,7 @@ class StatisticsPane(StatisticsPaneWorkersMixin):
         footprint_lens = self._footprint_lens
         footprint_actor = self._footprint_actor
         footprint_area = self._footprint_area
+        usage_drilldown_provider = self._usage_drilldown_provider
         preset = self._preset_key
         self._load_generation += 1
         generation = self._load_generation
@@ -417,6 +453,15 @@ class StatisticsPane(StatisticsPaneWorkersMixin):
                     footprint_lens=footprint_lens,
                     footprint_actor=footprint_actor,
                     footprint_area=footprint_area,
+                )
+            elif view == "usage":
+                loaded = load_statistics_view(
+                    view,
+                    selected_range,
+                    project_filter,
+                    macro_focus,
+                    preset=preset,
+                    usage_drilldown_provider=usage_drilldown_provider,
                 )
             else:
                 loaded = load_statistics_view(

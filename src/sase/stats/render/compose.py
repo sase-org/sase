@@ -52,14 +52,20 @@ def render_project_stats(
     )
 
 
-def render_usage_stats(view: object, ctx: RenderContext) -> RenderableType:
+def render_usage_stats(
+    view: object,
+    ctx: RenderContext,
+    *,
+    selected_provider: str | None = None,
+    focused_window: str | None = None,
+) -> RenderableType:
     """Compose the shared Usage Overview or provider Drilldown."""
     from sase.stats.usage.models import UsageStatsView
 
     assert isinstance(view, UsageStatsView)
     if view.drilldown_provider:
-        return render_usage_drilldown(view, ctx)
-    return render_usage_overview(view, ctx)
+        return render_usage_drilldown(view, ctx, focused_window=focused_window)
+    return render_usage_overview(view, ctx, selected_provider=selected_provider)
 
 
 __all__ = ["render_project_stats", "render_usage_stats", "render_usage_stats_markdown"]

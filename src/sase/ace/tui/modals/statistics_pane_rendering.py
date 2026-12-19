@@ -13,6 +13,7 @@ from textual.containers import Horizontal, Vertical
 from textual.widgets import Static
 
 from sase.ace.tui.keymaps import StatisticsPaneKeymaps, key_display_name
+from sase.ace.tui.provider_styles import provider_emoji_badge, provider_name_style
 from sase.core.time import format_local
 from sase.project_accents import project_accent
 from sase.stats.loader import StatisticsViewData
@@ -25,6 +26,7 @@ from sase.stats.registry import (
     PerfGroupBy,
     ProjectsGroupBy,
     StatisticsView,
+    UsageGroupBy,
     statistics_group_label,
     statistics_view_supports_grouping,
 )
@@ -51,6 +53,8 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
     _projects_group_by: ProjectsGroupBy
     _macros_group_by: MacrosGroupBy
     _perf_group_by: PerfGroupBy
+    _usage_group_by: UsageGroupBy
+    _usage_drilldown_provider: str | None
     _footprint_lens: str
     _footprint_actor: str
     _footprint_area: str | None
@@ -148,6 +152,8 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
             return result.footprint is not None
         if view == "projects":
             return result.project_stats is not None
+        if view == "usage":
+            return result.usage_stats is not None
         if view == "perf":
             return result.views is not None and result.perf is not None
         return result.views is not None
@@ -162,8 +168,10 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
         timestamped by when their skill/memory/plan/question events happened,
         not by when the producing agent launched, so a window with zero
         launches can still hold data for those two. ``runners``, ``macros``,
-        and ``perf`` render their own empty states.
+        ``perf``, and ``usage`` render their own empty states.
         """
+        if self._view == "usage":
+            return False
         if self._view == "projects":
             return result.project_stats is None or not result.project_stats.projects
         if result.views is None:
@@ -564,6 +572,22 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
                 f"{statistics_group_label('footprint', self._footprint_lens)}",
                 style=f"bold {_GREEN}",
             )
+        elif self._view == "usage":
+            if self._usage_drilldown_provider is not None:
+                drill_key = self._effective_key("drill_up")
+                drill_scope = self._scope_text(drill_key, "Provider", accent=_GREEN)
+                badge = provider_emoji_badge(self._usage_drilldown_provider)
+                if badge:
+                    drill_scope.append(f"{badge} ")
+                drill_scope.append(
+                    self._usage_drilldown_provider,
+                    style=provider_name_style(self._usage_drilldown_provider),
+                )
+                return drill_scope
+            scope.append(
+                f"Usage · {statistics_group_label('usage', self._usage_group_by)}",
+                style=f"bold {_GREEN}",
+            )
         else:
             scope.append("—", style="dim")
         return scope
@@ -578,9 +602,10 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
     def _project_scope_text(self) -> Text:
         key = self._effective_project_keys()
         scope = self._scope_text(key, "Project", accent=_GOLD)
+        not_applied = self._view in {"perf", "usage"}
         if self._project_filter is None:
             project_label = "All projects"
-            label_style = "dim" if self._view == "perf" else f"bold {_GOLD}"
+            label_style = "dim" if not_applied else f"bold {_GOLD}"
             scope.append(project_label, style=label_style)
         else:
             project_label = self._project_filter
@@ -588,7 +613,7 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
                 project_label = self._last_result.project_display_snapshot.label_for(
                     self._project_filter
                 )
-            if self._view == "perf":
+            if not_applied:
                 scope.append(project_label, style="dim")
             else:
                 scope.append(
@@ -599,7 +624,7 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
                     ),
                 )
                 scope.append(project_label, style=f"bold {_GOLD}")
-        if self._view == "perf":
+        if not_applied:
             scope.append(" · not applied", style="dim")
         return scope
 
@@ -694,6 +719,54 @@ class StatisticsPanePresentationBase(StatisticsViewsRenderingMixin, Vertical):
                 self._effective_key("copy_feature_id"),
                 "copy id",
             )
+            self._append_hint(hints, self._effective_key("refresh"), "refresh")
+            self._append_hint(hints, self._effective_key("help"), "help")
+            return hints
+        if self._view == "usage":
+            self._append_hint(
+                hints,
+                view_keys,
+                "view",
+                key_style=accent_bold,
+                desc_style=accent_bold,
+            )
+            self._append_hint(
+                hints,
+                cycle_keys,
+                "cycle",
+                key_style=accent_bold,
+                desc_style=accent_bold,
+            )
+            self._append_hint(
+                hints,
+                self._effective_key("cycle_range"),
+                "range",
+                key_style=accent_bold,
+                desc_style=accent_bold,
+            )
+            if self._usage_drilldown_provider is None:
+                self._append_hint(
+                    hints,
+                    self._effective_key("cycle_group"),
+                    "lens",
+                    key_style=accent_bold,
+                    desc_style=accent_bold,
+                )
+                self._append_hint(hints, "j/k", "rows", key_style=accent_bold)
+                self._append_hint(
+                    hints,
+                    self._effective_key("open_row"),
+                    "drilldown",
+                    key_style=accent_bold,
+                )
+            else:
+                self._append_hint(hints, "j/k", "windows", key_style=accent_bold)
+                self._append_hint(
+                    hints,
+                    self._effective_key("drill_up"),
+                    "overview",
+                    key_style=accent_bold,
+                )
             self._append_hint(hints, self._effective_key("refresh"), "refresh")
             self._append_hint(hints, self._effective_key("help"), "help")
             return hints

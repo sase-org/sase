@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from zoneinfo import ZoneInfo
+
 import pytest
 
 from sase.ace.tui.modals import statistics_pane as sp
@@ -10,6 +12,7 @@ from sase.ace.tui.modals.statistics_pane import StatisticsPane
 from sase.ace.tui.modals.statistics_pane_data import StatisticsViewData
 from sase.stats.views import build_statistics_views
 from tests.ace.tui.visual._ace_config_center_statistics_fixtures import (
+    _PROJECT_DISPLAY_SNAPSHOT,
     _STATISTICS_NOW,
     _STATISTICS_RANGE,
 )
@@ -17,6 +20,7 @@ from tests.ace.tui.visual._ace_config_center_statistics_views import (
     _degraded_perf_statistics_view,
     _populated_project_stats,
     _populated_statistics_view,
+    _populated_usage_stats,
 )
 from tests.ace.tui._statistics_pane_helpers import (
     result as _result,
@@ -52,6 +56,11 @@ def _patch_statistics_populated(monkeypatch: pytest.MonkeyPatch) -> None:
                 project_filter,
                 macro_focus,
                 perf_group_by=perf_group_by,
+                usage_drilldown_provider=(
+                    _kw.get("usage_drilldown_provider")
+                    if isinstance(_kw.get("usage_drilldown_provider"), str)
+                    else None
+                ),
             )
         ),
     )
@@ -290,6 +299,52 @@ def _patch_statistics_empty(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+def _patch_statistics_usage(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    cold_start: bool = False,
+) -> None:
+    """Return deterministic Usage Overview/Drilldown reports for PNG snapshots."""
+    from sase.core import time as core_time
+
+    monkeypatch.setattr(core_time, "_cached_timezone", ZoneInfo("America/New_York"))
+    monkeypatch.setattr(sp, "resolve_preset", lambda _key: _STATISTICS_RANGE)
+
+    def load(
+        view: str,
+        selected_range: object,
+        project_filter: str | None = None,
+        macro_focus: str | None = None,
+        perf_group_by: str = "subsystem",
+        **_kw: object,
+    ) -> StatisticsViewData:
+        if view != "usage":
+            return _populated_statistics_view(
+                view,
+                selected_range,  # type: ignore[arg-type]
+                project_filter,
+                macro_focus,
+                perf_group_by=perf_group_by,  # type: ignore[arg-type]
+            )
+        drilldown = _kw.get("usage_drilldown_provider")
+        return StatisticsViewData(
+            view="usage",
+            selected_range=selected_range,  # type: ignore[arg-type]
+            generated_at=_STATISTICS_NOW,
+            views=None,
+            project_filter=None,
+            macro_focus=None,
+            project_display_snapshot=_PROJECT_DISPLAY_SNAPSHOT,
+            usage_stats=_populated_usage_stats(
+                selected_range,  # type: ignore[arg-type]
+                drilldown_provider=drilldown if isinstance(drilldown, str) else None,
+                cold_start=cold_start,
+            ),
+        )
+
+    monkeypatch.setattr(sp, "load_statistics_view", load)
+
+
 def _patch_statistics_loading(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sp, "resolve_preset", lambda _key: _STATISTICS_RANGE)
 
@@ -308,4 +363,5 @@ __all__ = [
     "_patch_statistics_perf_degraded",
     "_patch_statistics_populated",
     "_patch_statistics_projects_measuring_code",
+    "_patch_statistics_usage",
 ]

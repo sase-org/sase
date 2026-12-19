@@ -48,6 +48,11 @@ from tests.ace.tui.visual.test_ace_png_snapshots_config_center_statistics_projec
     test_config_center_statistics_projects_repo_png_snapshot,
     test_config_center_statistics_projects_single_png_snapshot,
 )
+from tests.ace.tui.visual.test_ace_png_snapshots_config_center_statistics_usage import (
+    test_config_center_statistics_usage_cold_start_narrow_png_snapshot,
+    test_config_center_statistics_usage_drilldown_png_snapshot,
+    test_config_center_statistics_usage_overview_png_snapshot,
+)
 
 pytestmark = pytest.mark.visual
 
@@ -84,4 +89,7 @@ __all__ = [
     "test_config_center_statistics_providers_png_snapshot",
     "test_config_center_statistics_runners_narrow_png_snapshot",
     "test_config_center_statistics_runners_png_snapshot",
+    "test_config_center_statistics_usage_cold_start_narrow_png_snapshot",
+    "test_config_center_statistics_usage_drilldown_png_snapshot",
+    "test_config_center_statistics_usage_overview_png_snapshot",
 ]

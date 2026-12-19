@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from sase.stats.loader import StatisticsViewData, load_statistics_view
 from sase.stats.registry import (
+    DEFAULT_USAGE_GROUP_BY,
     FOOTPRINT_ACTOR_ORDER,
     FOOTPRINT_LENS_ORDER,
     MACROS_GROUP_ORDER,
@@ -11,6 +12,8 @@ from sase.stats.registry import (
     PROJECTS_GROUP_ORDER,
     STATISTICS_VIEW_BY_ID,
     STATISTICS_VIEW_SPECS,
+    USAGE_GROUP_ORDER,
+    USAGE_REPORT_GROUPINGS,
     VIEW_DESCRIPTIONS,
     VIEW_LABELS,
     VIEW_ORDER,
@@ -21,12 +24,14 @@ from sase.stats.registry import (
     StatisticsGrouping,
     StatisticsView,
     StatisticsViewSpec,
+    UsageGroupBy,
     statistics_view_description_text,
     statistics_view_supports_grouping,
     validated_statistics_view,
 )
 
 __all__ = [
+    "DEFAULT_USAGE_GROUP_BY",
     "FOOTPRINT_ACTOR_ORDER",
     "FOOTPRINT_LENS_ORDER",
     "MACROS_GROUP_ORDER",
@@ -34,6 +39,8 @@ __all__ = [
     "PROJECTS_GROUP_ORDER",
     "STATISTICS_VIEW_BY_ID",
     "STATISTICS_VIEW_SPECS",
+    "USAGE_GROUP_ORDER",
+    "USAGE_REPORT_GROUPINGS",
     "VIEW_DESCRIPTIONS",
     "VIEW_LABELS",
     "VIEW_ORDER",
@@ -45,6 +52,7 @@ __all__ = [
     "StatisticsView",
     "StatisticsViewData",
     "StatisticsViewSpec",
+    "UsageGroupBy",
     "load_statistics_view",
     "statistics_view_description_text",
     "statistics_view_supports_grouping",

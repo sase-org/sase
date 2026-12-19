@@ -194,6 +194,14 @@ class StatisticsPaneWorkersMixin(StatisticsPaneActionsMixin):
         self._last_result = result
         self._primary_fingerprint = fingerprint
         self._painted_identity = current_identity
+        if result.view == "usage" and result.usage_stats is not None:
+            if result.usage_stats.drilldown_provider is None:
+                self._usage_overview_result = result
+                self._usage_overview_identity = current_identity
+                if self._usage_selected_provider is None:
+                    self._usage_selected_provider = (
+                        self._effective_usage_selected_provider(result)
+                    )
         if result.project_stats is not None and "code" in result.project_stats.facets:
             self._code_complete = True
             self._code_fingerprint = result.project_stats.fingerprint
@@ -203,6 +211,13 @@ class StatisticsPaneWorkersMixin(StatisticsPaneActionsMixin):
         self._apply_pending_footprint_highlight()
         self._cache_filter_options(result)
         self._paint_current_view()
+        if (
+            result.view == "usage"
+            and self._usage_pending_scroll_restore
+            and self._usage_drilldown_provider is None
+        ):
+            self._usage_pending_scroll_restore = False
+            self._schedule_restore_usage_overview_scroll()
         if self._view == "footprint":
             self._schedule_footprint_card()
         if (
@@ -335,12 +350,17 @@ class StatisticsPaneWorkersMixin(StatisticsPaneActionsMixin):
                 self._project_filter_options = tuple(
                     project.key for project in result.project_stats.projects
                 )
+                self._project_filter_options_ready = True
+                self._maybe_seed_project_filter()
             elif result.views is not None:
                 self._project_filter_options = tuple(
                     row.project_key for row in result.views.projects.projects
                 )
-            self._project_filter_options_ready = True
-            self._maybe_seed_project_filter()
+                self._project_filter_options_ready = True
+                self._maybe_seed_project_filter()
+            elif result.view == "footprint":
+                self._project_filter_options_ready = True
+                self._maybe_seed_project_filter()
         if result.macro_focus is None and result.views is not None:
             self._macro_focus_options = tuple(
                 row.name for row in result.views.macros.rows

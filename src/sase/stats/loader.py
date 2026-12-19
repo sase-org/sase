@@ -29,6 +29,7 @@ from sase.stats.project import (
 from sase.stats.query import RuntimeGroupBy, query_activity_stats, query_run_stats
 from sase.stats.ranges import StatsRange
 from sase.stats.registry import StatisticsView
+from sase.stats.usage.models import UsageStatsView
 from sase.stats.views import StatisticsViews, build_statistics_views
 from sase.telemetry._config import HealthThresholds
 
@@ -51,7 +52,7 @@ class StatisticsViewData:
     )
     perf: PerfView | None = None
     project_stats: ProjectStatsView | None = None
-    usage_stats: Any | None = None
+    usage_stats: UsageStatsView | None = None
     footprint: dict[str, Any] | None = None
     footprint_lens: str = "map"
     footprint_actor: str = "you"
@@ -70,6 +71,7 @@ def load_statistics_view(
     footprint_lens: str = "map",
     footprint_actor: str = "you",
     footprint_area: str | None = None,
+    usage_drilldown_provider: str | None = None,
 ) -> StatisticsViewData:
     """Query composite bindings or the Projects report off-thread."""
     if view == "footprint":
@@ -106,6 +108,7 @@ def load_statistics_view(
         return _load_usage_statistics_view(
             selected_range,
             preset=preset,
+            drilldown_provider=usage_drilldown_provider,
         )
 
     from sase.config.core import get_max_running_agents
@@ -213,6 +216,7 @@ def _load_usage_statistics_view(
     selected_range: StatsRange,
     *,
     preset: str | None = None,
+    drilldown_provider: str | None = None,
 ) -> StatisticsViewData:
     """Load the Usage view offline, ignoring any project filter.
 
@@ -229,10 +233,11 @@ def _load_usage_statistics_view(
             range=selected_range,
             preset=preset,
             group_by=DEFAULT_USAGE_GROUP_BY,
+            drilldown_provider=drilldown_provider,
         ),
     )
     return StatisticsViewData(
-        view="usage",  # type: ignore[arg-type]
+        view="usage",
         selected_range=selected_range,
         generated_at=time.time(),
         views=None,

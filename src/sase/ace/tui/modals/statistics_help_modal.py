@@ -22,6 +22,7 @@ from sase.core.time import format_local
 from sase.stats.ranges import StatsRange
 
 from sase.stats.registry import (
+    DEFAULT_USAGE_GROUP_BY,
     STATISTICS_VIEW_BY_ID,
     VIEW_DESCRIPTIONS,
     VIEW_LABELS,
@@ -31,6 +32,7 @@ from sase.stats.registry import (
     PerfGroupBy,
     ProjectsGroupBy,
     StatisticsView,
+    UsageGroupBy,
     statistics_group_label,
     statistics_view_supports_grouping,
 )
@@ -70,6 +72,8 @@ class StatisticsHelpModal(ModalScreen[None]):
         footprint_lens: str = "map",
         footprint_actor: str = "you",
         footprint_area: str | None = None,
+        usage_group_by: UsageGroupBy = DEFAULT_USAGE_GROUP_BY,
+        usage_drilldown_provider: str | None = None,
         project_label: str,
         macro_focus_label: str = "All macros",
         generated_at: float | None,
@@ -84,6 +88,8 @@ class StatisticsHelpModal(ModalScreen[None]):
         self._footprint_lens = footprint_lens
         self._footprint_actor = footprint_actor
         self._footprint_area = footprint_area
+        self._usage_group_by = usage_group_by
+        self._usage_drilldown_provider = usage_drilldown_provider
         self._project_label = project_label
         self._macro_focus_label = macro_focus_label
         self._generated_at = generated_at
@@ -136,6 +142,8 @@ class StatisticsHelpModal(ModalScreen[None]):
             Text(""),
             self._section("Perf methodology", self._perf_methodology_text()),
             Text(""),
+            self._section("Usage methodology", self._usage_methodology_text()),
+            Text(""),
             self._section("Data & freshness", self._freshness_text()),
         ]
         if self._current_view == "footprint":
@@ -177,8 +185,6 @@ class StatisticsHelpModal(ModalScreen[None]):
                 continue
             if action in {
                 "cycle_actor",
-                "next_row",
-                "prev_row",
                 "find_feature",
                 "copy_feature_id",
                 "keep_feature",
@@ -188,18 +194,37 @@ class StatisticsHelpModal(ModalScreen[None]):
                 "finish_footprint_review",
             } and (self._current_view != "footprint"):
                 continue
+            if action in {"next_row", "prev_row"} and self._current_view not in {
+                "footprint",
+                "usage",
+            }:
+                continue
             if action == "open_row" and not (
-                self._current_view == "footprint"
-                and self._footprint_lens == "map"
-                and self._footprint_area is None
+                (
+                    self._current_view == "footprint"
+                    and self._footprint_lens == "map"
+                    and self._footprint_area is None
+                )
+                or (
+                    self._current_view == "usage"
+                    and self._usage_drilldown_provider is None
+                )
             ):
                 continue
             if action == "drill_up" and not (
-                self._current_view == "footprint" and self._footprint_area is not None
+                (self._current_view == "footprint" and self._footprint_area is not None)
+                or (
+                    self._current_view == "usage"
+                    and self._usage_drilldown_provider is not None
+                )
             ):
                 continue
-            if action == "cycle_group" and not statistics_view_supports_grouping(
-                self._current_view
+            if action == "cycle_group" and (
+                not statistics_view_supports_grouping(self._current_view)
+                or (
+                    self._current_view == "usage"
+                    and self._usage_drilldown_provider is not None
+                )
             ):
                 continue
             if (
@@ -214,8 +239,21 @@ class StatisticsHelpModal(ModalScreen[None]):
                 continue
             if visible_count:
                 text.append("\n")
-            text.append(f" {key} ", style=f"bold reverse {_ACCENT}")
-            text.append(f" {description}", style="bold")
+            display_key = key
+            display_desc = description
+            if self._current_view == "usage":
+                if action == "next_row":
+                    display_desc = "Next Row"
+                elif action == "prev_row":
+                    display_desc = "Previous Row"
+                    if "k" not in key.split(" / "):
+                        display_key = f"{key} / k"
+                elif action == "open_row":
+                    display_desc = "Open Provider"
+                elif action == "drill_up":
+                    display_desc = "Back to Overview"
+            text.append(f" {display_key} ", style=f"bold reverse {_ACCENT}")
+            text.append(f" {display_desc}", style="bold")
             text.append(f" — {self._control_value(action)}", style="dim")
             visible_count += 1
         return text
@@ -237,7 +275,8 @@ class StatisticsHelpModal(ModalScreen[None]):
             else:
                 digit_phrase = ""
             return (
-                f"press {key} to open picker; type to filter by name or metric; "
+                f"press {key} to open picker; type to filter by name or metric "
+                f"(e.g. usage for the 10th view); "
                 f"{digit_phrase}"
                 f"Enter selects, Esc cancels; current view: {VIEW_LABELS[self._current_view]}"
             )
@@ -275,16 +314,26 @@ class StatisticsHelpModal(ModalScreen[None]):
                     "Footprint · "
                     f"{statistics_group_label('footprint', self._footprint_lens)}"
                 )
+            if self._current_view == "usage":
+                return f"Usage · {self._usage_group_label()}"
             return f"Projects · {self._projects_group_label()}"
         if action == "cycle_actor":
             return f"current actor: {self._footprint_actor}"
         if action == "next_row":
+            if self._current_view == "usage":
+                return "move down in the Usage provider or window list"
             return "move down in the Footprint list"
         if action == "prev_row":
+            if self._current_view == "usage":
+                return "move up in the Usage provider or window list (k also moves up)"
             return "move up in the Footprint list"
         if action == "open_row":
+            if self._current_view == "usage":
+                return "drill into the selected provider"
             return "open the selected map area"
         if action == "drill_up":
+            if self._current_view == "usage":
+                return "return from provider drilldown to Usage overview"
             return "return from the selected area to the map"
         if action == "find_feature":
             return "find any catalog feature and drill to its area"
@@ -324,6 +373,9 @@ class StatisticsHelpModal(ModalScreen[None]):
 
     def _perf_group_label(self) -> str:
         return statistics_group_label("perf", self._perf_group_by)
+
+    def _usage_group_label(self) -> str:
+        return statistics_group_label("usage", self._usage_group_by)
 
     def _footprint_methodology_text(self) -> Text:
         text = Text()
@@ -389,7 +441,9 @@ class StatisticsHelpModal(ModalScreen[None]):
             "statistics bindings. Projects reports default-branch output, "
             "committed plans, lifetime code, and this machine's runs. Perf "
             "combines TUI logs with the telemetry metric store. Footprint reads "
-            "the separate local usage ledger.\n",
+            "the separate local usage ledger. Usage reads forward-only allowance "
+            "history in ~/.sase/provider_usage_history.sqlite merged with the live "
+            "provider usage snapshot without probing providers.\n",
             style="dim",
         )
         text.append("Range", style=f"bold {_GOLD}")
@@ -524,6 +578,48 @@ class StatisticsHelpModal(ModalScreen[None]):
                 "SASE_TUI_TRACE records hot-path spans. SASE_TUI_HEAP records "
                 "top tracemalloc allocation sites. The view reports those env "
                 "vars as on or off and does not parse the probe files.",
+            ),
+        )
+        text = Text()
+        for index, (term, meaning) in enumerate(rows):
+            if index:
+                text.append("\n")
+            text.append(f"{term} — ", style=f"bold {_CYAN}")
+            text.append(meaning, style="dim")
+        return text
+
+    def _usage_methodology_text(self) -> Text:
+        """Explain Usage allowance history, independent windows, and navigation."""
+        rows = (
+            (
+                "Source",
+                "Forward-only allowance samples in "
+                "~/.sase/provider_usage_history.sqlite merged with the live "
+                "usage snapshot; strictly offline and read-only.",
+            ),
+            (
+                "Y-axis & badges",
+                "Charts plot peak % used per bin from 0% floor to 100% cap "
+                "(critical bins highlight red); Tightest Now and Low badges "
+                "report % left.",
+            ),
+            (
+                "Independent windows",
+                "Overlapping windows (weekly, 5h session, model-family) remain "
+                "independent percentages and are never summed or averaged.",
+            ),
+            (
+                "Lenses & Drilldown",
+                "Press g on Overview to cycle Weekly Windows, Session Windows, "
+                "and All Windows; j/k move rows, Enter opens provider Drilldown "
+                "(with local machine activity correlation), and Backspace "
+                "returns to Overview.",
+            ),
+            (
+                "Global scope",
+                "Usage is subscription-level, not project-scoped. The Project "
+                "chip stays visible as not applied while preserving your "
+                "filter for other views.",
             ),
         )
         text = Text()

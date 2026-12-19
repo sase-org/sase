@@ -131,7 +131,7 @@ async def test_group_cycle_is_view_sensitive_and_projects_reuses_result(
     async with AcePage() as page:
         _, pane = await _open_statistics(page)
 
-        grouping_views = {"projects", "macros", "perf", "footprint"}
+        grouping_views = {"projects", "macros", "perf", "footprint", "usage"}
         for view in VIEW_ORDER:
             pane._set_view(view)
             await page.pause()
@@ -143,6 +143,7 @@ async def test_group_cycle_is_view_sensitive_and_projects_reuses_result(
             await page.pause()
             assert pane._projects_group_by == "project"
             assert pane._perf_group_by == "subsystem"
+            assert pane._usage_group_by == "weekly"
 
         pane._set_view("perf")
         await page.wait_for(
