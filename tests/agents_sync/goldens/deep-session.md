@@ -42,6 +42,4 @@ The diagram is an optional enhancement; the ordered table below contains the sam
 | [foo](../agents/alice.athena.foo/README.md) | ancestor | completed |
 | [foo.bar.baz.child](../agents/alice.athena.foo.bar.baz.child/README.md) | descendant | completed |
 | [foo.bar.kazam](../agents/alice.athena.foo.bar.kazam/README.md) | foo.bar hood | failed |
-| [foo.archive](../agents/alice.athena.foo.archive/README.md) | foo hood | dismissed |
-| [foo.boom](../agents/alice.athena.foo.boom/README.md) | foo hood | waiting |
-| [foo.rootless](alice.athena.foo.rootless.md) (session · 2) | foo hood | completed 2 |
+| [foo.](../users/alice/machines/athena/hoods/foo/README.md) | ancestor hood | — |

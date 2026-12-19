@@ -17,6 +17,7 @@ from sase.agents_sync.v2_models import (
     is_session_container,
 )
 from sase.sase_agent import agent_session_page_path
+from sase.agents_sync.publication_hoods import sharded_hood_root
 from sase.core.agent_identity_facade import (
     AgentIdentitySnapshot,
     agent_link_target,
@@ -53,6 +54,7 @@ class _NodeKinshipProjection:
 
     lane_name: str
     groups: tuple[_NodeKinshipGroup, ...]
+    parent_hoods: tuple[str, ...] = ()
 
     @property
     def rows(self) -> tuple[_NodeKinshipRow, ...]:
@@ -68,6 +70,8 @@ class HoodKinshipProjection:
     lanes: tuple[_NodeKinshipProjection, ...]
     source_lanes: tuple[tuple[str, str], ...]
     hood_page_path: str
+    local_hood: str
+    machine_page_path: str
 
     def for_lane(self, lane_name: str) -> _NodeKinshipProjection:
         """Return an agent-node projection, including an empty compatibility fallback."""
@@ -182,7 +186,14 @@ def build_hood_kinship(snapshot: V2HoodSnapshot) -> HoodKinshipProjection:
         f"users/{snapshot.owner.username}/machines/{snapshot.owner.machine_name}"
         f"/hoods/{snapshot.local_hood}/README.md"
     )
-    return HoodKinshipProjection(projections, source_lanes, hood_page_path)
+    machine_page_path = f"users/{snapshot.owner.username}/machines/{snapshot.owner.machine_name}/README.md"
+    return HoodKinshipProjection(
+        projections,
+        source_lanes,
+        hood_page_path,
+        snapshot.local_hood,
+        machine_page_path,
+    )
 
 
 def render_neighbors_section(
@@ -194,7 +205,7 @@ def render_neighbors_section(
     """Render the shared Neighbors section for an agent or session page."""
 
     projection = kinship.for_lane(lane_name)
-    if not projection.groups:
+    if not projection.groups and not projection.parent_hoods:
         return []
     lines = [
         "## Neighbors",
@@ -217,6 +228,19 @@ def render_neighbors_section(
                 f"| … and {group.overflow_count} more in the "
                 f"[hood roster]({roster_url}) | {md_cell(group.relation)} | — |"
             )
+    shard_root = sharded_hood_root(kinship.local_hood)
+    for hood in projection.parent_hoods:
+        if hood == kinship.local_hood:
+            target = kinship.hood_page_path
+            suffix = ""
+        elif shard_root is not None and hood == shard_root:
+            target = kinship.machine_page_path
+            suffix = " (machine hood index)"
+        else:
+            target = kinship.hood_page_path
+            suffix = f" (roster for {md_escape(kinship.local_hood)})"
+        label = f"[{md_escape(hood + '.')}]({relative_page_url(source_path, target)})"
+        lines.append(f"| {label}{suffix} | ancestor hood | — |")
     lines.append("")
     return lines
 
@@ -250,21 +274,22 @@ def _node_projection(
         groups.append(descendants)
         assigned.update(row.lane_name for row in descendants.rows)
 
-    for hood in reversed(node.chain):
-        current_index = members_by_ancestor.get(hood)
+    unique_chain = tuple(dict.fromkeys(node.chain))
+    if unique_chain and unique_chain[-1] == node.name:
+        unique_chain = unique_chain[:-1]
+    direct_hood = unique_chain[-1] if unique_chain else None
+    parent_hoods = tuple(reversed(unique_chain[:-1]))
+    if direct_hood is not None:
         neighbors = _indexed_group(
-            f"{hood} hood",
-            current_index,
+            f"{direct_hood} hood",
+            members_by_ancestor.get(direct_hood),
             assigned,
-            assigned_cover,
+            strict_descendants.get(node.name),
         )
         if neighbors is not None:
             groups.append(neighbors)
-            assigned.update(row.lane_name for row in neighbors.rows)
-        if current_index is not None:
-            assigned_cover = current_index
 
-    return _NodeKinshipProjection(node.name, tuple(groups))
+    return _NodeKinshipProjection(node.name, tuple(groups), parent_hoods)
 
 
 def _node_indexes(

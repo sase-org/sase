@@ -238,8 +238,9 @@ An agent page uses this anatomy:
 - Files: links to the published prompt and chat when each file exists.
 - Commits: the run's commit table, when any commits were attributed to the run.
 - Variables: sanitized output variables, when the run published any.
-- Neighbors: related sase agents in the same publication hood; research neighbors stay
-  within the same swarm.
+- Neighbors: individual agents and sessions in the direct hood, plus one row for each
+  higher hood. Research individuals stay within the same swarm; the `research.` parent
+  row links to the machine hood index because research is published in shards.
 
 A session page keeps the `Lineage` diagram and accessible member table first, then uses
 the same optional artifact order: `Commits`, `Variables`, and `Neighbors`. Session
@@ -284,11 +285,17 @@ string leaf, depth and node caps, and a 65,536-byte encoded-value cap. They are 
 to anyone who can read the agents sidecar, so do not use output variables for secrets,
 credentials, private tokens, or other sensitive values.
 
-Neighbor rosters are sase-agent-scoped and owner-scoped. A sequential session is one
-sase agent, and each session member page renders that session's roster. Rows mirror the
-Agents tab's NEIGHBORS grouping: ancestors, descendants, then nearest hood groups, with
-links to solo-agent pages, session pages, and the hood roster when a group is truncated.
-Cross-owner and cross-machine relationships are intentionally excluded.
+Neighbor rows are sase-agent-scoped and owner-scoped. A sequential session is one sase
+agent, and each session member page renders that session's rows. The rows show matching
+ancestors, matching descendants, then individual agents and sessions from the direct
+hood. Individual groups are capped at 50 rows and link to the hood roster when more rows
+remain. Higher hoods appear once each, nearest first, with state `—`; they do not expand
+into individual members. A higher hood inside the publication hood links to its
+enclosing roster and names that roster. For sharded research, the `research.` parent row
+links to the machine hood index, while individual research neighbors stay in their
+swarm. Session rows describe the session itself and never list its own members, which
+are already present in the member table. Cross-owner and cross-machine relationships are
+intentionally excluded.
 
 Compatibility note: snapshots published with `output_variables` metadata require readers
 from this version or newer. Readers that understand the metadata key but predate

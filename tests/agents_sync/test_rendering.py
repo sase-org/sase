@@ -5,8 +5,12 @@ from __future__ import annotations
 import posixpath
 import re
 
-from sase.agents_sync.rendering import render_browsing_payload
+from sase.agents_sync.rendering import (
+    render_browsing_payload,
+    render_targeted_browsing_payload,
+)
 from sase.agents_sync.rendering_markdown import relative_page_url
+from sase.agents_sync.publication_roster import HoodRosterSummary
 from sase.agents_sync.v2_models import (
     V2ContainerRecord,
     V2HoodSnapshot,
@@ -253,6 +257,140 @@ def test_agent_and_session_neighbor_links_resolve_inside_payload() -> None:
                 posixpath.join(posixpath.dirname(source_path), target)
             )
             assert resolved in payload
+
+
+def test_sharded_research_parent_links_work_in_full_and_targeted_rendering() -> None:
+    owner = AgentOwnerIdentity("alice", "athena")
+    project = V2ProjectIdentity("proj", "Project")
+    member_runs = tuple(
+        V2RunRecord(
+            f"plan-{index}",
+            f"research.78.plan--member{index}",
+            f"alice.athena.research.78.plan--member{index}",
+            "active" if index == 0 else "completed",
+        )
+        for index in range(2)
+    )
+    direct_runs = tuple(
+        V2RunRecord(
+            name,
+            f"research.78.{name}",
+            f"alice.athena.research.78.{name}",
+            "completed",
+        )
+        for name in ("linker", "cdx", "final", "gem", "grk", "image")
+    )
+    nested_run = V2RunRecord(
+        "nested",
+        "research.78.plan.sub",
+        "alice.athena.research.78.plan.sub",
+        "completed",
+    )
+    selected = V2HoodSnapshot(
+        owner,
+        project,
+        "research.78",
+        "alice.athena.research.78",
+        runs=(*direct_runs, *member_runs, nested_run),
+        containers=(
+            V2ContainerRecord(
+                "session",
+                "alice.athena.research.78.plan",
+                tuple(run.source_run_id for run in member_runs),
+            ),
+        ),
+    )
+    other_swarm = V2HoodSnapshot(
+        owner,
+        project,
+        "research.0",
+        "alice.athena.research.0",
+        runs=tuple(
+            V2RunRecord(
+                f"other-{index}",
+                f"research.0.other{index}",
+                f"alice.athena.research.0.other{index}",
+                "completed",
+            )
+            for index in range(60)
+        ),
+    )
+    manifest = V2OwnerManifest(
+        owner,
+        project,
+        (
+            ("research.0", V2OwnerHoodEntry("0" * 64, (), 60, 0)),
+            ("research.78", V2OwnerHoodEntry("8" * 64, (), 9, 1)),
+        ),
+    )
+    snapshots = {
+        ("alice", "athena", snapshot.local_hood): snapshot
+        for snapshot in (selected, other_swarm)
+    }
+    selected_key = ("alice", "athena", "research.78")
+    full = render_browsing_payload((manifest,), snapshots)
+    summaries = {
+        key: HoodRosterSummary.from_snapshot(snapshot)
+        for key, snapshot in snapshots.items()
+    }
+    targeted = render_targeted_browsing_payload(
+        (manifest,), {selected_key: selected}, summaries, {selected_key}
+    )
+    state_only = render_targeted_browsing_payload(
+        (manifest,),
+        {selected_key: selected},
+        {},
+        {selected_key},
+        include_index_pages=False,
+    )
+    selected_paths = {
+        path
+        for path in full
+        if path.startswith(
+            (
+                "agents/alice.athena.research.78",
+                "sessions/alice.athena.research.78",
+                "families/alice.athena.research.78",
+            )
+        )
+        or path == "users/alice/machines/athena/hoods/research.78/README.md"
+    }
+    assert all(targeted[path] == full[path] for path in selected_paths)
+    assert all(state_only[path] == full[path] for path in selected_paths)
+    assert "README.md" not in state_only
+    assert "users/alice/machines/athena/README.md" not in state_only
+
+    linker_path = "agents/alice.athena.research.78.linker/README.md"
+    linker = full[linker_path].decode()
+    neighbors = linker.partition("## Neighbors")[2].partition("\n## ")[0]
+    for name in ("cdx", "final", "gem", "grk", "image", "plan"):
+        assert f"research.78.{name}" in neighbors
+    assert "active 1, completed 1" in neighbors
+    assert "other" not in neighbors
+    assert "and 1 more" not in neighbors
+    assert (
+        "[research.](../../users/alice/machines/athena/README.md) "
+        "(machine hood index) | ancestor hood | —"
+    ) in neighbors
+    nested_path = "agents/alice.athena.research.78.plan.sub/README.md"
+    nested_neighbors = full[nested_path].decode().partition("## Neighbors")[2]
+    assert "| [research.78.]" in nested_neighbors
+    assert "| [research.]" in nested_neighbors
+    assert nested_neighbors.index("| [research.78.]") < nested_neighbors.index(
+        "| [research.]"
+    )
+    for source_path in (
+        linker_path,
+        "agents/alice.athena.research.78.plan--member0/README.md",
+        "sessions/alice.athena.research.78.plan.md",
+        nested_path,
+    ):
+        section = full[source_path].decode().partition("## Neighbors")[2]
+        for target in re.findall(r"\[[^]]+\]\(([^)]+)\)", section):
+            resolved = posixpath.normpath(
+                posixpath.join(posixpath.dirname(source_path), target)
+            )
+            assert resolved in full, (source_path, target)
 
 
 def test_agent_and_session_pages_render_sorted_escaped_and_truncated_variables() -> (

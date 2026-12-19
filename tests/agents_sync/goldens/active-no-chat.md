@@ -38,6 +38,4 @@
 | [foo](../alice.athena.foo/README.md) | ancestor | completed |
 | [foo.bar.baz.child](../alice.athena.foo.bar.baz.child/README.md) | descendant | completed |
 | [foo.bar.kazam](../alice.athena.foo.bar.kazam/README.md) | foo.bar hood | failed |
-| [foo.archive](../alice.athena.foo.archive/README.md) | foo hood | dismissed |
-| [foo.boom](../alice.athena.foo.boom/README.md) | foo hood | waiting |
-| [foo.rootless](../../sessions/alice.athena.foo.rootless.md) (session · 2) | foo hood | completed 2 |
+| [foo.](../../users/alice/machines/athena/hoods/foo/README.md) | ancestor hood | — |
