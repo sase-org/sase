@@ -110,6 +110,17 @@ class GrokProvider(GrokInvocationMixin):
         # error_kind was "max_tokens_truncation". Both anchors are kept: the
         # machine error_kind key and the prose message, in case a future CLI
         # build drops one but keeps the other.
+        #
+        # '"retry_deadline"' / "headless retry deadline" were captured from
+        # sase-1yx.10.1.7.1.3 (2026-12-19): Grok exited 1 because the model
+        # missed the CLI's headless response deadline
+        # (`"The model did not answer within 300s, the headless retry
+        # deadline."`, `"error_kind": "retry_deadline"`). The quoted
+        # error_kind matches compact and pretty JSON without colliding with
+        # identifiers such as retry_deadline_seconds. The prose match is
+        # duration-independent. Do not broaden to timeout, deadline,
+        # Internal error, or exit code 1: find_retry_config_for_error also
+        # scans other providers' failures.
         return ProviderRetryConfig(
             max_retries=3,
             error_patterns=[
@@ -119,6 +130,8 @@ class GrokProvider(GrokInvocationMixin):
                 "xAI upstream request failed",
                 "max_tokens_truncation",
                 "response truncated by max_tokens",
+                '"retry_deadline"',
+                "headless retry deadline",
             ],
             wait_times=[60, 300, 1800],
             continuation_prompt=_RETRY_CONTINUATION_NUDGE,

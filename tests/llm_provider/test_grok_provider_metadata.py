@@ -29,6 +29,27 @@ _GROK_MAX_TOKENS_TRUNCATION_ERROR = (
     "}"
 )
 
+# Captured from sase-1yx.10.1.7.1.3 (2026-12-19): Grok 4.6 exited 1 during
+# repository inspection. The CLI printed this internal-error JSON on stderr
+# and repeated it under [result] before a short partial assistant reply.
+_GROK_RETRY_DEADLINE_JSON = (
+    "{\n"
+    '  "message": "The model did not answer within 300s, the headless retry '
+    'deadline.",\n'
+    '  "error_kind": "retry_deadline"\n'
+    "}"
+)
+_GROK_RETRY_DEADLINE_ERROR = (
+    "Error running LLM provider command (exit code 1)\n"
+    f"stderr: Error: Internal error: {_GROK_RETRY_DEADLINE_JSON}\n"
+    f"[result] Error: Internal error: {_GROK_RETRY_DEADLINE_JSON}\n"
+    "Inspecting the repository layout before editing files."
+)
+_GROK_RETRY_DEADLINE_COMPACT = '{"error_kind":"retry_deadline"}'
+_GROK_RETRY_DEADLINE_MESSAGE_ONLY = (
+    "The model did not answer within 120s, the headless retry deadline."
+)
+
 
 @pytest.fixture(autouse=True)
 def _clear_grok_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -125,6 +146,56 @@ def test_grok_max_tokens_truncation_error_found_via_cross_provider_lookup() -> N
     config = find_retry_config_for_error(_GROK_MAX_TOKENS_TRUNCATION_ERROR)
     assert config is not None
     assert is_retryable_error(_GROK_MAX_TOKENS_TRUNCATION_ERROR, config) is True
+
+
+def test_grok_retry_config_retries_headless_retry_deadline() -> None:
+    config = GrokProvider().llm_default_retry_config()
+    assert '"retry_deadline"' in config.error_patterns
+    assert "headless retry deadline" in config.error_patterns
+    assert is_retryable_error(_GROK_RETRY_DEADLINE_ERROR, config) is True
+    assert is_retryable_error(_GROK_RETRY_DEADLINE_COMPACT, config) is True
+    assert is_retryable_error(_GROK_RETRY_DEADLINE_MESSAGE_ONLY, config) is True
+
+
+def test_grok_retry_deadline_error_found_via_cross_provider_lookup() -> None:
+    """Guards the lookup path `handle_workflow_error` actually uses."""
+    config = find_retry_config_for_error(_GROK_RETRY_DEADLINE_ERROR)
+    assert config is not None
+    assert '"retry_deadline"' in config.error_patterns
+    assert "headless retry deadline" in config.error_patterns
+    assert config.wait_times == [60, 300, 1800]
+    assert config.preserve_workspace is True
+    assert is_retryable_error(_GROK_RETRY_DEADLINE_ERROR, config) is True
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        (
+            "Error running LLM provider command (exit code 1)\n"
+            "stderr: Error: Internal error: {\n"
+            '  "message": "boom",\n'
+            '  "error_kind": "unknown"\n'
+            "}"
+        ),
+        (
+            "Error running LLM provider command (exit code 1)\n"
+            "stderr: request timed out after 30s"
+        ),
+        "The request exceeded its deadline.",
+        '{"retry_deadline_seconds": 300}',
+        "Error running LLM provider command (exit code 1)",
+    ],
+)
+def test_grok_retry_config_ignores_unrelated_internal_and_timeout_failures(
+    error: str,
+) -> None:
+    config = GrokProvider().llm_default_retry_config()
+    assert is_retryable_error(error, config) is False
+    found = find_retry_config_for_error(error)
+    if found is not None:
+        assert '"retry_deadline"' not in found.error_patterns
+        assert "headless retry deadline" not in found.error_patterns
 
 
 def test_grok_provider_resolve_model_name_maps_tiers_to_their_models() -> None:
