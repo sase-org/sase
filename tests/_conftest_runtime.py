@@ -256,12 +256,21 @@ def _clear_associated_plan_sheet_caches_if_loaded() -> None:
     import sys
 
     module = sys.modules.get("sase.ace.tui.models._agent_associated_plan_summary")
-    if module is None:
-        return
-    for name in ("_ASSOCIATED_PLAN_SHEET_CACHE", "_ASSOCIATED_PLAN_SHEET_SIGNATURES"):
-        cache = getattr(module, name, None)
-        if isinstance(cache, dict):
-            cache.clear()
+    if module is not None:
+        for name in (
+            "_ASSOCIATED_PLAN_SHEET_CACHE",
+            "_ASSOCIATED_PLAN_SHEET_SIGNATURES",
+        ):
+            cache = getattr(module, name, None)
+            if isinstance(cache, dict):
+                cache.clear()
+    peek_module = sys.modules.get("sase.ace.tui.models._agent_associated_plan_cache")
+    if peek_module is not None:
+        clear_peek = getattr(
+            peek_module, "clear_agent_plan_enrichment_peek_cache", None
+        )
+        if callable(clear_peek):
+            clear_peek()
 
 
 def _clear_lazy_syntax_caches_if_loaded() -> None:

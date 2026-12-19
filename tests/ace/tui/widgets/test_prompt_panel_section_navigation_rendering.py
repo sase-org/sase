@@ -65,7 +65,12 @@ def test_regular_agent_and_workflow_render_paths_mark_real_sections(
     panel = AgentPromptPanel.__new__(AgentPromptPanel)
     with patch.object(panel, "update") as update:
         panel._update_display_impl(regular)  # noqa: SLF001
+    # The full render path paints the immediate zero-I/O summary, so SASE
+    # CONTEXT (with `resolving…` rows for pending lanes) is a navigation
+    # target from the first paint instead of appearing only after the
+    # background enrichment lands (bead sase-21n.1).
     assert rendered_section_ids(update.call_args.args[0]) == [
+        "sase-context",
         "agent-raw-prompt",
         "agent-prompt",
         "agent-chat",

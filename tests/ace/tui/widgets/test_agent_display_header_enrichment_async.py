@@ -100,7 +100,10 @@ def test_successful_phase_enrichment_replaces_cold_header_with_bead_lane(
 
     panel.update_display(agent)
     assert "Bead:" not in plain_of(panel.captured[-1])
-    assert "▸ BEAD" not in plain_of(panel.captured[-1])
+    # The immediate zero-I/O paint leaves `plan-bead` pending on a cold
+    # miss, so SASE CONTEXT renders a dim `resolving…` row for the lane
+    # instead of skipping it (bead sase-21n.1).
+    assert "▸ BEAD · resolving…" in plain_of(panel.captured[-1])
     assert "Notes:" not in plain_of(panel.captured[-1])
 
     assert panel.worker_fn is not None

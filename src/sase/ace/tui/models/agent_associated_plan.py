@@ -44,6 +44,7 @@ from ._agent_associated_plan_summary import (
     build_associated_plan_summary as _build_associated_plan_summary,
     direct_plan_reference as _direct_plan_reference,
     effective_commit_state as _effective_commit_state,
+    plan_decision_sheet_snapshot as _plan_decision_sheet_snapshot,
     resolve_authored_plan as _resolve_authored_plan,
 )
 from ._agent_associated_plan_types import (
@@ -57,31 +58,98 @@ from ._agent_associated_plan_types import (
     AgentPlanEnrichment as _AgentPlanEnrichment,
     _InitialAgentPlanRole,
     PhaseBeadSummary as PhaseBeadSummary,
+    PlanDecisionSheetSnapshot as PlanDecisionSheetSnapshot,
+    PlanDecisionSheetSnapshot as _PlanDecisionSheetSnapshot,
     PlanFileMetadata as _PlanFileMetadata,
     ResolvedPlanAssociation as _ResolvedPlanAssociation,
     normalize_bead_notes as _normalize_bead_notes,
 )
+from ._agent_status_agent_session_core import (
+    is_plan_chain_agent_session_member as _is_plan_chain_member,
+)
 from .agent import Agent
+from .agent_session_members import (
+    concrete_agent_session_member_rows as _concrete_member_rows,
+)
+
+
+def select_session_plan_target(agent: Agent) -> Agent:
+    """Return the member whose plan fields a session container displays.
+
+    Pure in-memory scan: walks ``concrete_agent_session_member_rows`` newest
+    first for a plan-chain member with a direct plan reference, so
+    question-first (``2 --plan``) continuations and ``--2`` feedback
+    revisions resolve against the member that authored the plan. A reference
+    matching the container's own ``epic_plan_ref`` is skipped so a phase
+    worker never borrows its parent epic as an authored plan. Returns
+    ``agent`` unchanged for non-containers and when no member qualifies.
+    Never mutates ``agent`` or any member.
+    """
+    if not agent.is_agent_session_container_row:
+        return agent
+    container_epic_ref = (
+        agent.epic_plan_ref
+        if (agent.phase_bead_id or agent.agent_session_role == "phase")
+        else None
+    )
+    try:
+        members = _concrete_member_rows(agent)
+    except Exception:
+        return agent
+    for member in reversed(members):
+        try:
+            if member.identity == agent.identity:
+                continue
+            if not _is_plan_chain_member(member):
+                continue
+            reference = _direct_plan_reference(member)
+        except Exception:
+            continue
+        if not reference:
+            continue
+        if container_epic_ref is not None and reference == container_epic_ref:
+            continue
+        return member
+    return agent
+
+
+def _decision_sheet_for_path(path: Path | None) -> _PlanDecisionSheetSnapshot | None:
+    """Return the cached decision-sheet snapshot for an enriched plan path."""
+    if path is None:
+        return None
+    try:
+        return _plan_decision_sheet_snapshot(path)
+    except Exception:
+        return None
 
 
 def associated_plan_cache_key(agent: Agent) -> tuple[object, ...]:
     """Return the memory-only inputs that can change plan enrichment."""
-    return (
-        agent.plan_path,
-        agent.archived_plan_path,
-        agent.sdd_plan_path,
-        agent.epic_plan_ref,
-        agent.plan_committed,
-        agent.plan_action,
-        agent.epic_bead_id,
-        agent.created_epic_ids,
-        agent.phase_bead_id,
-        agent.agent_session_role,
-        agent.agent_name,
-        agent.project_file,
-        agent.workspace_dir,
-        agent.effective_workspace_num,
+    target = select_session_plan_target(agent)
+    key: tuple[object, ...] = (
+        target.plan_path,
+        target.archived_plan_path,
+        target.sdd_plan_path,
+        target.epic_plan_ref,
+        target.plan_committed,
+        target.plan_action,
+        target.epic_bead_id,
+        target.created_epic_ids,
+        target.phase_bead_id,
+        target.agent_session_role,
+        target.agent_name,
+        target.project_file,
+        target.workspace_dir,
+        target.effective_workspace_num,
     )
+    if target is not agent and (
+        agent.phase_bead_id or agent.agent_session_role == "phase"
+    ):
+        # A phase-worker container with a distinct plan-bearing child keeps
+        # both container bead fields and child plan fields in the key so
+        # neither BEAD nor PLAN goes stale.
+        key += (agent.phase_bead_id, agent.epic_bead_id)
+    return key
 
 
 def resolve_agent_plan_enrichment(
@@ -90,6 +158,77 @@ def resolve_agent_plan_enrichment(
     lookup_session: BeadIssueLookupSession | None = None,
 ) -> _AgentPlanEnrichment:
     """Resolve role-specific plan metadata for the selected agent once.
+
+    Sequential session containers resolve against their selected
+    plan-bearing member (see :func:`select_session_plan_target`); a
+    phase-worker container with a distinct child-authored plan keeps its own
+    parent-anchored BEAD alongside the child's PLAN. The result warms the
+    zero-I/O peek cache under this agent's cache key before returning. This
+    function may touch plan, workspace, and bead storage. Callers must keep
+    it inside the existing deferred detail-header enrichment worker.
+    """
+    from ._agent_associated_plan_cache import (
+        store_agent_plan_enrichment_peek as _store_peek,
+    )
+
+    target = select_session_plan_target(agent)
+    if target is not agent:
+        enrichment = _resolve_container_plan_enrichment(
+            agent,
+            target,
+            lookup_session=lookup_session,
+        )
+    else:
+        enrichment = _resolve_direct_agent_plan_enrichment(
+            agent,
+            lookup_session=lookup_session,
+        )
+    try:
+        _store_peek(agent, enrichment)
+    except Exception:
+        pass
+    return enrichment
+
+
+def _resolve_container_plan_enrichment(
+    agent: Agent,
+    target: Agent,
+    *,
+    lookup_session: BeadIssueLookupSession | None,
+) -> _AgentPlanEnrichment:
+    """Resolve a session container against its plan-bearing member."""
+    child = _resolve_direct_agent_plan_enrichment(
+        target,
+        lookup_session=lookup_session,
+    )
+    if not (agent.phase_bead_id or agent.agent_session_role == "phase"):
+        return child
+    if child.associated_plan is None:
+        return child
+    container = _resolve_direct_agent_plan_enrichment(
+        agent,
+        lookup_session=lookup_session,
+    )
+    if container.phase_bead is None:
+        return child
+    combined_paths = tuple(
+        dict.fromkeys((*container.resolved_plan_paths, *child.resolved_plan_paths))
+    )
+    return _AgentPlanEnrichment(
+        role="phase",
+        phase_bead=container.phase_bead,
+        associated_plan=child.associated_plan,
+        resolved_plan_paths=combined_paths,
+        plan_decision_sheet=child.plan_decision_sheet,
+    )
+
+
+def _resolve_direct_agent_plan_enrichment(
+    agent: Agent,
+    *,
+    lookup_session: BeadIssueLookupSession | None = None,
+) -> _AgentPlanEnrichment:
+    """Resolve role-specific plan metadata for one agent row.
 
     This function may touch plan, workspace, and bead storage. Callers must
     keep it inside the existing deferred detail-header enrichment worker.
@@ -238,6 +377,7 @@ def resolve_agent_plan_enrichment(
         phase_bead=None,
         associated_plan=summary,
         resolved_plan_paths=(str(plan_path),),
+        plan_decision_sheet=_decision_sheet_for_path(plan_path),
     )
 
 
@@ -263,6 +403,7 @@ def _task_plan_enrichment(
         association.bead_summary,
         summary,
         () if path is None else (str(path),),
+        plan_decision_sheet=_decision_sheet_for_path(path),
     )
 
 

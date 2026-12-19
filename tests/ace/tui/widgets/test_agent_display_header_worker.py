@@ -226,7 +226,13 @@ def test_panel_teardown_suppresses_late_worker_updates() -> None:
         assert panel.started.wait(5), "blocked resolver did not start"
         service.cancel(panel, keep_identity=None)
         panel.release.set()
-        app.drain_until(lambda: len(panel.calls) == 1 and service._active is None)
+        app.drain_until(
+            lambda: (
+                len(panel.calls) == 1
+                and service._fast.active is None
+                and service._slow.active is None
+            )
+        )
         assert panel.cached == []
         assert panel.painted == []
         assert panel.finished == []
@@ -426,7 +432,7 @@ def test_closed_service_with_inflight_work_stays_drainable() -> None:
         assert panel.started.wait(5), "blocked resolver did not start"
         service.shutdown()
         assert not service.is_running
-        assert service._future is not None
+        assert service._slow.future is not None
         panel.release.set()
         service.drain()
         app.drain_queued()
@@ -446,11 +452,11 @@ def test_drain_timeout_retains_live_future() -> None:
     try:
         service.submit(panel, _request(agent, 1, current))
         assert panel.started.wait(5), "blocked resolver did not start"
-        future = service._future
+        future = service._slow.future
         assert future is not None
         with pytest.raises(RuntimeError, match="leaving the live future registered"):
             service.drain(timeout=0.05)
-        assert service._future is future
+        assert service._slow.future is future
         assert not future.done()
         panel.release.set()
         service.drain()

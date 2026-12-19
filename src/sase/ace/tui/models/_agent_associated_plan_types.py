@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from sase.bead.model import TaskPlusOneEvidence
 from sase.bead_type_presentation import BeadTypeValue
@@ -69,6 +69,23 @@ PhaseBeadSummary = BeadSummary
 
 
 @dataclass(frozen=True, slots=True)
+class PlanDecisionSheetSnapshot:
+    """Frozen decision sheet carried alongside a resolved PLAN.
+
+    The sheet, decider identity, and file signatures are snapshotted when
+    the plan is enriched off-thread so the render path can read the exact
+    reviewed state with zero I/O. ``plan_sig`` covers the plan file itself
+    and ``sibling_sig`` covers its frozen ``.plan-decisions.json`` sibling.
+    """
+
+    sheet: dict[str, Any] | None = None
+    decided_by: str | None = None
+    decided_via: str | None = None
+    plan_sig: PlanFileSignature | None = None
+    sibling_sig: PlanFileSignature | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class AgentPlanEnrichment:
     """Independent BEAD and PLAN relationships for deferred enrichment.
 
@@ -82,6 +99,7 @@ class AgentPlanEnrichment:
     phase_bead: BeadSummary | None
     associated_plan: AssociatedPlanSummary | None
     resolved_plan_paths: tuple[str, ...]
+    plan_decision_sheet: PlanDecisionSheetSnapshot | None = None
 
     @property
     def resolved_plan_path(self) -> str | None:

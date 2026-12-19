@@ -33,6 +33,7 @@ from sase.sdd.plan_display import (
 from ...models.agent_associated_plan import (
     AssociatedPlanPhaseSummary,
     AssociatedPlanSummary,
+    PlanDecisionSheetSnapshot,
 )
 from ._agent_context_common import (
     COLOR_PLAN_PRIMARY,
@@ -67,11 +68,22 @@ class ResponsivePlanSection:
 
     summary: AssociatedPlanSummary
     hint_number: int | None = None
+    decision_sheet: PlanDecisionSheetSnapshot | None = None
+
+    def _decision_sheet_parts(self) -> tuple[dict | None, str | None, str | None]:
+        """Return the frozen sheet when carried, else the lookup fallback."""
+        if self.decision_sheet is not None:
+            return (
+                self.decision_sheet.sheet,
+                self.decision_sheet.decided_by,
+                self.decision_sheet.decided_via,
+            )
+        return _load_plan_sheet(self.summary)
 
     @property
     def logical_text(self) -> Text:
         """Return the unwrapped styled lane used by header inspection."""
-        sheet, decided_by, decided_via = _load_plan_sheet(self.summary)
+        sheet, decided_by, decided_via = self._decision_sheet_parts()
         return plan_logical_text(
             self.summary,
             hint_number=self.hint_number,
@@ -95,7 +107,7 @@ class ResponsivePlanSection:
             value.no_wrap = False
             table.add_row(Text(label, style=COLOR_SUMMARY), value)
         yield from console.render(table, options.update_width(width))
-        sheet, decided_by, decided_via = _load_plan_sheet(self.summary)
+        sheet, decided_by, decided_via = self._decision_sheet_parts()
         if sheet is not None:
             from sase.sdd._plan_display_decisions import (
                 accepted_decisions_text,

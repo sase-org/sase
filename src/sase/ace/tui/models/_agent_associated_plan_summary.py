@@ -13,6 +13,7 @@ from ._agent_associated_plan_types import (
     AssociatedPlanSummary,
     AssociatedPlanTier,
     AuthoredPlanTier,
+    PlanDecisionSheetSnapshot,
     PlanFileMetadata,
 )
 from .agent import Agent
@@ -50,7 +51,40 @@ def associated_plan_sheet_for(path: str) -> tuple[dict | None, str | None, str |
     return cached[0], cached[1], cached[2]
 
 
-def _cache_associated_plan_sheet(plan_path: Path, tier: str | None = None) -> None:
+def plan_decision_sheet_snapshot(
+    plan_path: Path,
+) -> PlanDecisionSheetSnapshot | None:
+    """Return the frozen decision sheet cached for *plan_path*, if any.
+
+    Pure lookup over the accepted-sheet caches: performs zero file I/O, so
+    it is safe to call while assembling an enrichment from already-loaded
+    state. Returns ``None`` when no sheet was cached for the path.
+    """
+    key = str(plan_path)
+    try:
+        cached = _ASSOCIATED_PLAN_SHEET_CACHE.get(key)
+    except Exception:
+        return None
+    if cached is None:
+        return None
+    try:
+        signatures = _ASSOCIATED_PLAN_SHEET_SIGNATURES.get(key)
+    except Exception:
+        signatures = None
+    plan_sig, sibling_sig = signatures if signatures is not None else (None, None)
+    sheet, decided_by, decided_via = cached
+    return PlanDecisionSheetSnapshot(
+        sheet=sheet,
+        decided_by=decided_by,
+        decided_via=decided_via,
+        plan_sig=plan_sig,
+        sibling_sig=sibling_sig,
+    )
+
+
+def _cache_associated_plan_sheet(
+    plan_path: Path, tier: str | None = None
+) -> PlanDecisionSheetSnapshot | None:
     try:
         from sase.sdd.plan_decision_freeze import sibling_path_for_plan
     except Exception:
@@ -73,31 +107,38 @@ def _cache_associated_plan_sheet(plan_path: Path, tier: str | None = None) -> No
     except Exception:
         last = None
     if last == (plan_sig, sibling_sig) and key in _ASSOCIATED_PLAN_SHEET_CACHE:
-        return
+        return plan_decision_sheet_snapshot(plan_path)
     # Sibling-only change with an unchanged plan still reloads: compare both,
     # but a first enrichment with no sibling keeps the single-read contract.
     if last is not None and last == (plan_sig, sibling_sig):
-        return
+        return plan_decision_sheet_snapshot(plan_path)
     resolved_tier = tier if tier in ("tale", "epic", "legend") else "tale"
     try:
         from sase.sdd.plan_decision_handoff import load_stamped_decisions
     except Exception:
-        return
+        return None
     try:
         stamped = load_stamped_decisions(str(plan_path), tier=resolved_tier)
     except Exception:
-        return
+        return None
     try:
         _ASSOCIATED_PLAN_SHEET_SIGNATURES[key] = (plan_sig, sibling_sig)
     except Exception:
         pass
     if stamped is None:
         _ASSOCIATED_PLAN_SHEET_CACHE.pop(key, None)
-        return
+        return None
     _ASSOCIATED_PLAN_SHEET_CACHE[key] = (
         stamped.sheet,
         stamped.decided_by,
         stamped.decided_via,
+    )
+    return PlanDecisionSheetSnapshot(
+        sheet=stamped.sheet,
+        decided_by=stamped.decided_by,
+        decided_via=stamped.decided_via,
+        plan_sig=plan_sig,
+        sibling_sig=sibling_sig,
     )
 
 

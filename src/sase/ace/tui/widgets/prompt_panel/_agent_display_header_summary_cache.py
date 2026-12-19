@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import time
 from collections import OrderedDict
-from dataclasses import dataclass, replace
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
 from hashlib import blake2b
 from typing import Any, cast
 
@@ -26,6 +27,9 @@ class DetailHeaderSummaryCacheEntry:
     associated_plan_key: tuple[object, ...]
     content_token: int
     questions_key: tuple[tuple[str, str | None], ...] | None = None
+    lane_cached_monotonic: Mapping[DetailContextLane, float] = field(
+        default_factory=dict
+    )
 
 
 DETAIL_HEADER_SUMMARY_CACHE_MAX_ENTRIES = 256
@@ -60,7 +64,7 @@ _LANE_REFRESH_INTERVAL_SECONDS: dict[DetailContextLane, float] = {
 # absent: it is not a lane (see the module docstring) and always takes the
 # incoming value.
 _LANE_FIELDS: dict[DetailContextLane, tuple[str, ...]] = {
-    "plan-bead": ("associated_plan", "phase_bead"),
+    "plan-bead": ("associated_plan", "phase_bead", "plan_decision_sheet"),
     "artifacts": (
         "artifact_file_paths",
         "delta_entries",
@@ -118,6 +122,14 @@ LANE_RESOLUTION_BATCHES: tuple[frozenset[DetailContextLane], ...] = (
     ),
     frozenset({"artifacts", "memory", "glossary", "skills"}),
     frozenset({"slow-tools"}),
+)
+
+# Fast-Lane (Batch 1, ~0 ms even cold) vs Slow-Lane (Batches 2+3) split for
+# the dual single-flight enrichment executors: PLAN and the other cheap
+# lanes never wait behind multi-MB append-only store parses.
+FAST_DETAIL_CONTEXT_LANES: frozenset[DetailContextLane] = LANE_RESOLUTION_BATCHES[0]
+SLOW_DETAIL_CONTEXT_LANES: frozenset[DetailContextLane] = (
+    LANE_RESOLUTION_BATCHES[1] | LANE_RESOLUTION_BATCHES[2]
 )
 
 
@@ -211,12 +223,13 @@ def should_refresh_detail_header_summary(
         return ALL_DETAIL_CONTEXT_LANES
     cache.move_to_end(agent.identity)
     hint_active = _hint_detail_header_refresh_active(widget)
-    elapsed = time.monotonic() - entry.cached_monotonic
+    now = time.monotonic()
     stale_lanes = {
         lane
         for lane in ALL_DETAIL_CONTEXT_LANES
         if lane not in entry.summary.ready_lanes
-        or elapsed >= _effective_lane_refresh_interval(lane, hint_active=hint_active)
+        or (now - entry.lane_cached_monotonic.get(lane, entry.cached_monotonic))
+        >= _effective_lane_refresh_interval(lane, hint_active=hint_active)
     }
     # A settling answer rewrites the gate row with a new `gate_state` while
     # the selection stays put. The key mismatch re-resolves only `questions`
@@ -300,21 +313,60 @@ def immediate_detail_header_summary(
     ``step_output`` metadata (0.0 ms per the bead sase-l6 trace baseline, no
     disk I/O), so showing it before the debounced worker has resolved the
     lane's delta/artifact-file data is legal under
-    ``sase/memory/tui_perf.md`` rule 11. The result is never written back to
-    the widget's summary cache: doing so would tell
-    ``should_refresh_detail_header_summary`` that ``artifacts`` is already
-    fresh and delay the real resolution of the delta and artifact-file data
-    this synthesized lane omits.
+    ``sase/memory/tui_perf.md`` rule 11. When ``plan-bead`` is not ready, a
+    bounded zero-I/O peek at the last resolved plan enrichment fills
+    ``associated_plan``, ``phase_bead``, and ``plan_decision_sheet`` on a
+    hit; on a cold miss ``plan-bead`` stays pending so SASE CONTEXT renders
+    ``PLAN · resolving…``. The result is never written back to the widget's
+    summary cache: doing so would tell
+    ``should_refresh_detail_header_summary`` that ``artifacts``/``plan-bead``
+    are already fresh and delay the real resolution of the data these
+    synthesized lanes omit.
     """
     cached = get_cached_detail_header_summary(widget, agent)
     base = (
         cached if cached is not None else DetailHeaderSummary(ready_lanes=frozenset())
     )
+    if "plan-bead" not in base.ready_lanes:
+        base = _merge_plan_bead_peek(base, agent)
     if "artifacts" in base.ready_lanes:
         return base
     return merge_detail_header_summary_lanes(
         base, DetailHeaderSummary(ready_lanes=frozenset({"artifacts"}))
     )
+
+
+def _merge_plan_bead_peek(
+    base: DetailHeaderSummary,
+    agent: Agent,
+) -> DetailHeaderSummary:
+    """Fold a zero-I/O plan-enrichment peek hit into an immediate summary."""
+    from ...models._agent_associated_plan_cache import (
+        peek_cached_agent_plan_enrichment,
+    )
+
+    try:
+        peeked = peek_cached_agent_plan_enrichment(agent)
+    except Exception:
+        return base
+    if peeked is None:
+        return base
+    if peeked.associated_plan is None and peeked.phase_bead is None:
+        # An enrichment that resolved to neither a plan nor a bead carries
+        # no first-paint content. Treat it like a miss so genuinely cold
+        # rows keep identical document digests (the Main sink dedupes them
+        # instead of delivering a transient that would consume a pending
+        # Context landing early); the background worker still marks the
+        # lane ready once it resolves.
+        return base
+    incoming = DetailHeaderSummary(
+        ready_lanes=frozenset({"plan-bead"}),
+        bead_display=base.bead_display,
+        phase_bead=peeked.phase_bead,
+        associated_plan=peeked.associated_plan,
+        plan_decision_sheet=peeked.plan_decision_sheet,
+    )
+    return merge_detail_header_summary_lanes(base, incoming)
 
 
 def detail_header_summary_is_complete(summary: DetailHeaderSummary | None) -> bool:
@@ -332,10 +384,16 @@ def cache_detail_header_summary(
     widget: object,
     agent: Agent,
     summary: DetailHeaderSummary,
-) -> None:
-    """Merge ``summary``'s resolved lanes into ``widget``'s bounded cache."""
+) -> bool:
+    """Merge ``summary``'s resolved lanes into ``widget``'s bounded cache.
+
+    Returns True iff the merge advanced the entry's ``content_token`` (i.e.
+    visible content actually changed); identical re-merges keep the token
+    so repaint coalescing can skip no-op arrivals.
+    """
     cache = _detail_header_summary_cache(widget)
     current_plan_key = associated_plan_cache_key(agent)
+    now = time.monotonic()
     previous_entry = cache.get(agent.identity)
     merged = with_detail_header_summary_lane_tokens(summary, summary.ready_lanes)
     content_token: int | None = None
@@ -356,21 +414,35 @@ def cache_detail_header_summary(
     # closure (see `test_tui_app_import_stays_under_startup_budget`).
     from ...models.agent_question_rounds import questions_cache_key
 
+    content_changed = content_token is None
     if content_token is None:
         content_token = (
             int(getattr(widget, "_agent_detail_header_content_token", 0)) + 1
         )
         cast(Any, widget)._agent_detail_header_content_token = content_token
+    # Only the lanes this call resolved get fresh timestamps: a 5 s
+    # `slow-tools` merge must never reset the 30 s `plan-bead` freshness
+    # clock, and vice versa.
+    lane_cached_monotonic: dict[DetailContextLane, float] = (
+        dict(previous_entry.lane_cached_monotonic)
+        if previous_entry is not None
+        and previous_entry.associated_plan_key == current_plan_key
+        else {}
+    )
+    for lane in summary.ready_lanes:
+        lane_cached_monotonic[lane] = now
     cache[agent.identity] = DetailHeaderSummaryCacheEntry(
         summary=merged,
-        cached_monotonic=time.monotonic(),
+        cached_monotonic=now,
         associated_plan_key=current_plan_key,
         content_token=content_token,
         questions_key=questions_cache_key(agent),
+        lane_cached_monotonic=lane_cached_monotonic,
     )
     cache.move_to_end(agent.identity)
     while len(cache) > DETAIL_HEADER_SUMMARY_CACHE_MAX_ENTRIES:
         cache.popitem(last=False)
+    return content_changed
 
 
 def clear_detail_header_summary_cache(widget: object) -> None:

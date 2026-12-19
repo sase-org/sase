@@ -24,6 +24,7 @@ from ...models.agent_associated_plan import (
     AssociatedPlanSummary,
     BeadSummary,
     PhaseBeadSummary,
+    PlanDecisionSheetSnapshot,
 )
 from ..file_panel._linked_deltas import LinkedDeltaGroup
 from ._artifact_files import ArtifactFilePath
@@ -136,6 +137,7 @@ class DetailHeaderSummary:
     wait_bead_statuses: tuple[tuple[str, str | None], ...] | None = None
     phase_bead: PhaseBeadSummary | None = None
     associated_plan: AssociatedPlanSummary | None = None
+    plan_decision_sheet: PlanDecisionSheetSnapshot | None = None
     delta_entries: list[DeltaEntry] | None = None
     linked_delta_groups: tuple[LinkedDeltaGroup, ...] = ()
     artifact_file_paths: list[ArtifactFilePath] | None = None

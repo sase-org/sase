@@ -519,7 +519,41 @@ class AgentDetailRenderMixin:
             debounce = getattr(self, "_refresh_agents_display_debounced", None)
             if callable(debounce):
                 debounce()
+        self._kick_fast_lane_for_projected_row(agent)
         schedule_owned_inbox_detail_update(self)
+
+    def _kick_fast_lane_for_projected_row(self, agent: Agent) -> None:
+        """Paint a hydrated projected row now and start Fast-Lane enrichment.
+
+        Hydration already paid the record load, so the row must not wait
+        another 150 ms for Fast-Lane: paint the immediate header, then kick
+        the panel's enrichment worker so Fast-Lane lanes resolve ahead of
+        the debounced full update (which still follows for the rest).
+        """
+        from textual.css.query import NoMatches
+
+        from ...widgets import AgentDetail
+
+        try:
+            agent_detail = self.query_one("#agent-detail-panel", AgentDetail)  # type: ignore[attr-defined]
+        except (NoMatches, KeyError, LookupError):
+            return
+        try:
+            agent_detail.update_display_immediate(agent)
+        except Exception:
+            return
+        try:
+            prompt_panel = agent_detail.query_one("#agent-prompt-panel")
+        except Exception:
+            return
+        kick = getattr(
+            prompt_panel, "_start_agent_detail_header_enrichment_from_context", None
+        )
+        if callable(kick):
+            try:
+                kick(agent)
+            except Exception:
+                pass
 
     def _sync_selected_named_proc_detail_proc(
         self, current_agent: Agent | None
@@ -634,9 +668,64 @@ class AgentDetailRenderMixin:
             hint_empty = hint_input is None or not hint_input.value
             if hint_empty or agent_detail.detail_header_summary_complete(current_agent):
                 self._render_agent_detail_with_hints(agent_detail, current_agent)
+        elif not message.content_changed:
+            message.stop()
+            return
+        elif message.fast_lane and not self._is_navigating_for_fast_lane():
+            self._schedule_fast_lane_detail_repaint()
         else:
             schedule_owned_inbox_detail_update(self)
         message.stop()
+
+    def _is_navigating_for_fast_lane(self) -> bool:
+        """Return whether a navigation burst should keep the debounced path."""
+        nav_gate = getattr(self, "_nav_gate", None)
+        is_navigating = getattr(nav_gate, "is_navigating", None)
+        if not callable(is_navigating):
+            return False
+        try:
+            return bool(is_navigating())
+        except Exception:
+            return False
+
+    def _schedule_fast_lane_detail_repaint(self) -> None:
+        """Repaint Fast-Lane arrivals on the next UI turn, coalesced.
+
+        A burst of Fast-Lane publishes collapses to one direct
+        ``_apply_agent_detail_update`` instead of paying a second 150 ms
+        ``DetailPanelDebouncer`` wait per arrival; Slow-Lane arrivals keep
+        the debounced coalescing path.
+        """
+        if getattr(self, "_fast_lane_repaint_scheduled", False):
+            return
+        self._fast_lane_repaint_scheduled = True  # type: ignore[attr-defined]
+        call_after_refresh = getattr(self, "call_after_refresh", None)
+        if not callable(call_after_refresh):
+            self._fast_lane_repaint_scheduled = False  # type: ignore[attr-defined]
+            schedule_owned_inbox_detail_update(self)
+            return
+        call_after_refresh(self._apply_fast_lane_detail_repaint)
+
+    def _apply_fast_lane_detail_repaint(self) -> None:
+        """Apply one coalesced Fast-Lane repaint directly."""
+        self._fast_lane_repaint_scheduled = False  # type: ignore[attr-defined]
+        if not agents_inbox_detail_allowed(self):
+            return
+        if self._focused_tribe_panel_context() is not None:
+            return
+        from textual.css.query import NoMatches
+
+        from ...widgets import AgentDetail, KeybindingFooter
+
+        current_agent = self._get_selected_agent()  # type: ignore[attr-defined]
+        if current_agent is None:
+            return
+        try:
+            agent_detail = self.query_one("#agent-detail-panel", AgentDetail)  # type: ignore[attr-defined]
+            footer_widget = self.query_one("#keybinding-footer", KeybindingFooter)  # type: ignore[attr-defined]
+        except (NoMatches, KeyError, LookupError):
+            return
+        self._apply_agent_detail_update(agent_detail, footer_widget)
 
     def on_clan_section_snapshot_loaded(
         self,

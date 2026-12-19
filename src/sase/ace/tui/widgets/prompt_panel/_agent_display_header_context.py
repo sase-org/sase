@@ -78,7 +78,10 @@ def append_header_context_sections(
                 ),
             )
         if summary.associated_plan is not None:
-            plan_section = ResponsivePlanSection(summary.associated_plan)
+            plan_section = ResponsivePlanSection(
+                summary.associated_plan,
+                decision_sheet=summary.plan_decision_sheet,
+            )
         bead_touches_captured: list[ResponsiveBeadTouchesSection] = []
         append_agent_context_section(
             text,

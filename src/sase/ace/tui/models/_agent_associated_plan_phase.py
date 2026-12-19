@@ -16,11 +16,13 @@ from ._agent_associated_plan_paths import display_plan_path
 from ._agent_associated_plan_summary import (
     build_associated_plan_summary,
     direct_plan_reference,
+    plan_decision_sheet_snapshot,
     resolve_authored_plan,
 )
 from ._agent_associated_plan_types import (
     AgentPlanEnrichment,
     PhaseBeadSummary,
+    PlanDecisionSheetSnapshot,
     PlanFileMetadata,
     ResolvedPlanAssociation,
 )
@@ -128,11 +130,18 @@ def resolve_phase_plan_enrichment(
         load_plan_metadata=load_plan_metadata,
         resolve_plan_reference=resolve_plan_reference,
     )
+    decision_sheet: PlanDecisionSheetSnapshot | None = None
+    if associated_plan is not None and authored_path is not None:
+        try:
+            decision_sheet = plan_decision_sheet_snapshot(authored_path)
+        except Exception:
+            decision_sheet = None
     return AgentPlanEnrichment(
         role="phase",
         phase_bead=phase_bead,
         associated_plan=associated_plan,
         resolved_plan_paths=_resolved_plan_paths(parent_path, authored_path),
+        plan_decision_sheet=decision_sheet,
     )
 
 

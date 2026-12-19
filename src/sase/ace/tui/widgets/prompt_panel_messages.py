@@ -8,9 +8,17 @@ from textual.message import Message
 class AgentDetailHeaderEnriched(Message):
     """Cached detail-header metadata refreshed for an agent."""
 
-    def __init__(self, agent_identity: tuple[object, ...]) -> None:
+    def __init__(
+        self,
+        agent_identity: tuple[object, ...],
+        *,
+        fast_lane: bool = False,
+        content_changed: bool = True,
+    ) -> None:
         super().__init__()
         self.agent_identity = agent_identity
+        self.fast_lane = fast_lane
+        self.content_changed = content_changed
 
 
 class ClanSectionSnapshotLoaded(Message):

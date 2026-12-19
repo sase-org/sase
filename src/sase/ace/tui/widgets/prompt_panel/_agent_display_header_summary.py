@@ -212,13 +212,31 @@ def _build_detail_header_summary_impl(
     # when `plan-bead` is actually a requested lane.
     plan_enrichment = None
     if "plan-bead" in lanes or "artifacts" in lanes:
-        with tui_trace(f"{DETAIL_HEADER_TRACE_SPAN_PREFIX}.plan_enrichment"):
-            plan_enrichment = resolve_agent_plan_enrichment(agent)
+        if "plan-bead" in lanes:
+            with tui_trace(f"{DETAIL_HEADER_TRACE_SPAN_PREFIX}.plan_enrichment"):
+                plan_enrichment = resolve_agent_plan_enrichment(agent)
+        else:
+            # Zero-I/O peek first: a warm enrichment already knows the
+            # resolved plan paths needed for artifact filtering. Fall back
+            # to a full resolve only when the peek has nothing to filter
+            # with.
+            from ...models._agent_associated_plan_cache import (
+                peek_cached_agent_plan_enrichment,
+            )
+
+            with tui_trace(f"{DETAIL_HEADER_TRACE_SPAN_PREFIX}.plan_enrichment"):
+                peeked = peek_cached_agent_plan_enrichment(agent)
+                if peeked is not None and peeked.resolved_plan_paths:
+                    plan_enrichment = peeked
+                else:
+                    plan_enrichment = resolve_agent_plan_enrichment(agent)
     associated_plan = None
     phase_bead = None
+    plan_decision_sheet = None
     if plan_enrichment is not None and "plan-bead" in lanes:
         associated_plan = plan_enrichment.associated_plan
         phase_bead = plan_enrichment.bead_summary
+        plan_decision_sheet = plan_enrichment.plan_decision_sheet
 
     slow_tool_sources = None
     if "slow-tools" in lanes and supports_slow_tool_sources(agent):
@@ -345,6 +363,7 @@ def _build_detail_header_summary_impl(
         wait_bead_statuses=wait_bead_statuses,
         phase_bead=phase_bead,
         associated_plan=associated_plan,
+        plan_decision_sheet=plan_decision_sheet,
         delta_entries=delta_entries,
         linked_delta_groups=linked_delta_groups,
         artifact_file_paths=resolved_artifact_file_paths,

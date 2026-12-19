@@ -1,4 +1,4 @@
-"""App-owned, single-flight worker for selected-agent header enrichment."""
+"""App-owned, dual single-flight worker for selected-agent header enrichment."""
 
 from __future__ import annotations
 
@@ -8,6 +8,11 @@ from threading import Event, RLock
 from time import monotonic
 from typing import TYPE_CHECKING, Any, cast
 import weakref
+
+from ._agent_display_header_summary_cache import (
+    FAST_DETAIL_CONTEXT_LANES as FAST_DETAIL_CONTEXT_LANES,
+    SLOW_DETAIL_CONTEXT_LANES as SLOW_DETAIL_CONTEXT_LANES,
+)
 
 if TYPE_CHECKING:
     from ._agent_display_async_types import DetailHeaderEnrichmentRequest
@@ -26,8 +31,23 @@ class _HeaderEnrichmentJob:
     panel: object
     request: DetailHeaderEnrichmentRequest
     lanes: frozenset[Any]
+    slot: str
+    plan_key: tuple[object, ...] | None = None
+    questions_key: tuple[tuple[str, str | None], ...] | None = None
     cancelled: Event = field(default_factory=Event)
     suppress_display: Event = field(default_factory=Event)
+
+
+@dataclass
+class _EnrichmentSlot:
+    """One independent single-flight lane for fast or slow enrichment."""
+
+    name: str
+    thread_name: str
+    executor: ThreadPoolExecutor | None = None
+    active: _HeaderEnrichmentJob | None = None
+    pending: _HeaderEnrichmentJob | None = None
+    future: Future[object] | None = None
 
 
 def _remember_live_service(service: _AgentDetailHeaderEnrichmentService) -> None:
@@ -66,25 +86,57 @@ def _live_services() -> list[_AgentDetailHeaderEnrichmentService]:
         return live
 
 
+def _semantic_keys(
+    agent: Any,
+) -> tuple[tuple[object, ...] | None, tuple[tuple[str, str | None], ...] | None]:
+    """Return invalidation keys identifying the enrichment's semantic subject.
+
+    Two requests match when they render the same panel for the same agent
+    identity with equal plan and question keys, the same attempt view, and
+    subset lane coverage -- never by Python object identity, so fresh
+    ``Agent`` instances for an unchanged row do not self-cancel.
+    """
+    try:
+        from ...models.agent_associated_plan import associated_plan_cache_key
+
+        plan_key: tuple[object, ...] | None = associated_plan_cache_key(agent)
+    except Exception:
+        plan_key = None
+    try:
+        from ...models.agent_question_rounds import questions_cache_key
+
+        questions_key: tuple[tuple[str, str | None], ...] | None = questions_cache_key(
+            agent
+        )
+    except Exception:
+        questions_key = None
+    return plan_key, questions_key
+
+
 class _AgentDetailHeaderEnrichmentService:
-    """Run at most one header compute and retain only the latest pending request.
+    """Run at most one fast and one slow header compute, each latest-wins.
 
-    The service is created lazily on the Textual app. A cancelled synchronous
-    lane is allowed to finish, but the worker checks its cancellation event
-    between lanes and never starts another compute until that lane exits.
+    The Fast-Lane slot (Batch 1 lanes, ~0 ms even cold) never waits behind
+    the Slow-Lane slot (Batch 2/3 lanes parsing multi-MB stores). Each slot
+    is an independent single-flight lane: at most one active compute plus
+    one retained pending request, with semantic deduplication so narrower or
+    equal re-requests for the same subject collapse instead of cancelling.
 
-    ``shutdown`` is nonblocking and keeps the in-flight future so a later
-    ``drain`` can wait for the resolver to exit. Production unmount uses
+    The service is created lazily on the Textual app. A cancelled
+    synchronous lane is allowed to finish, but the worker checks its
+    cancellation event between lanes and never starts another compute until
+    that lane exits.
+
+    ``shutdown`` is nonblocking and keeps the in-flight futures so a later
+    ``drain`` can wait for the resolvers to exit. Production unmount uses
     shutdown only; tests drain before invalidating config.
     """
 
     def __init__(self, app: object) -> None:
         self._app = app
         self._lock = RLock()
-        self._executor: ThreadPoolExecutor | None = None
-        self._active: _HeaderEnrichmentJob | None = None
-        self._pending: _HeaderEnrichmentJob | None = None
-        self._future: Future[object] | None = None
+        self._fast = _EnrichmentSlot("fast", "sase-detail-header-fast")
+        self._slow = _EnrichmentSlot("slow", "sase-detail-header-slow")
         self._closed = False
         self._draining = False
         _remember_live_service(self)
@@ -92,113 +144,164 @@ class _AgentDetailHeaderEnrichmentService:
     @property
     def is_running(self) -> bool:
         """Match Textual worker state for the app's finite-work observers."""
-        return self._active is not None or self._pending is not None
+        return any(
+            slot.active is not None or slot.pending is not None
+            for slot in (self._fast, self._slow)
+        )
+
+    def _slot_for(self, job: _HeaderEnrichmentJob) -> _EnrichmentSlot:
+        return self._fast if job.slot == "fast" else self._slow
 
     def submit(self, panel: object, request: DetailHeaderEnrichmentRequest) -> None:
         with self._lock:
             if self._closed or self._draining:
                 return
-            active = self._active
-            if (
-                active is not None
-                and not active.cancelled.is_set()
-                and active.panel is panel
-                and active.request.agent is request.agent
-                and active.lanes == request.lanes
-                and active.request.attempt_view_mode == request.attempt_view_mode
-                and active.request.attempt_pinned_number
-                == request.attempt_pinned_number
-            ):
-                active.request = request
-                return
+        requested = frozenset(request.lanes)
+        fast_lanes = frozenset(requested & set(FAST_DETAIL_CONTEXT_LANES))
+        slow_lanes = frozenset(requested - set(FAST_DETAIL_CONTEXT_LANES))
+        if fast_lanes:
+            self._submit_to_slot(self._fast, panel, request, fast_lanes)
+        if slow_lanes:
+            self._submit_to_slot(self._slow, panel, request, slow_lanes)
 
-            pending = self._pending
-            if (
-                pending is not None
-                and pending.panel is panel
-                and pending.request.agent is request.agent
-                and pending.lanes == request.lanes
-                and pending.request.attempt_view_mode == request.attempt_view_mode
-                and pending.request.attempt_pinned_number
-                == request.attempt_pinned_number
+    def _submit_to_slot(
+        self,
+        slot: _EnrichmentSlot,
+        panel: object,
+        request: DetailHeaderEnrichmentRequest,
+        slot_lanes: frozenset[Any],
+    ) -> None:
+        plan_key, questions_key = _semantic_keys(request.agent)
+        with self._lock:
+            if self._closed or self._draining:
+                return
+            active = slot.active
+            if active is not None and self._matches(
+                active, panel, request, plan_key, questions_key
             ):
+                if slot_lanes <= active.lanes:
+                    active.request = request
+                    return
+
+            pending = slot.pending
+            if pending is not None and self._matches(
+                pending, panel, request, plan_key, questions_key
+            ):
+                pending.lanes = frozenset(pending.lanes | slot_lanes)
                 pending.request = request
                 return
 
-            job = _HeaderEnrichmentJob(panel, request, request.lanes)
-            if active is None:
-                self._start(job)
+            job = _HeaderEnrichmentJob(
+                panel,
+                request,
+                slot_lanes,
+                slot.name,
+                plan_key=plan_key,
+                questions_key=questions_key,
+            )
+            if slot.active is None:
+                self._start(slot, job)
                 return
 
             # Textual cancellation cannot stop Python code already running in a
             # thread. Signal it cooperatively, then replace the sole waiting slot.
-            active.cancelled.set()
-            self._pending = job
+            slot.active.cancelled.set()
+            slot.pending = job
+
+    @staticmethod
+    def _matches(
+        job: _HeaderEnrichmentJob,
+        panel: object,
+        request: DetailHeaderEnrichmentRequest,
+        plan_key: tuple[object, ...] | None,
+        questions_key: tuple[tuple[str, str | None], ...] | None,
+    ) -> bool:
+        """Return whether *job* already covers *request*'s semantic subject."""
+        return (
+            not job.cancelled.is_set()
+            and job.panel is panel
+            and job.request.agent_identity == request.agent_identity
+            and job.plan_key == plan_key
+            and job.questions_key == questions_key
+            and job.request.attempt_view_mode == request.attempt_view_mode
+            and job.request.attempt_pinned_number == request.attempt_pinned_number
+        )
 
     def cancel(self, panel: object, *, keep_identity: tuple[Any, ...] | None) -> None:
         with self._lock:
-            active = self._active
-            if active is not None and active.panel is panel:
-                if (
-                    keep_identity is None
-                    or active.request.agent_identity != keep_identity
-                ):
-                    active.cancelled.set()
-                    if keep_identity is None:
-                        active.suppress_display.set()
-            pending = self._pending
-            if pending is not None and pending.panel is panel:
-                if (
-                    keep_identity is None
-                    or pending.request.agent_identity != keep_identity
-                ):
-                    self._pending = None
+            for slot in (self._fast, self._slow):
+                active = slot.active
+                if active is not None and active.panel is panel:
+                    if (
+                        keep_identity is None
+                        or active.request.agent_identity != keep_identity
+                    ):
+                        active.cancelled.set()
+                        if keep_identity is None:
+                            active.suppress_display.set()
+                pending = slot.pending
+                if pending is not None and pending.panel is panel:
+                    if (
+                        keep_identity is None
+                        or pending.request.agent_identity != keep_identity
+                    ):
+                        slot.pending = None
 
     def shutdown(self) -> None:
-        """Stop accepting work, discard pending selection, and detach the pool.
+        """Stop accepting work, discard pending selections, and detach the pools.
 
-        Already-running compute keeps its future so ``drain`` can wait. The
-        method is idempotent and never joins the resolver; the Textual event
-        loop must not block on worker completion.
+        Already-running computes keep their futures so ``drain`` can wait.
+        The method is idempotent and never joins the resolvers; the Textual
+        event loop must not block on worker completion.
         """
+        executors: list[ThreadPoolExecutor] = []
         with self._lock:
             if self._closed:
                 return
             self._closed = True
-            self._pending = None
-            active = self._active
-            if active is not None:
-                active.cancelled.set()
-                active.suppress_display.set()
-            self._active = None
-            executor = self._executor
-            self._executor = None
-        if executor is not None:
+            for slot in (self._fast, self._slow):
+                slot.pending = None
+                active = slot.active
+                if active is not None:
+                    active.cancelled.set()
+                    active.suppress_display.set()
+                slot.active = None
+                if slot.executor is not None:
+                    executors.append(slot.executor)
+                    slot.executor = None
+        # Shutdown outside the lock: pool shutdown joins nothing (wait=False)
+        # but must not serialize with in-flight `_finish_on_ui` callbacks.
+        for executor in executors:
             executor.shutdown(wait=False, cancel_futures=True)
 
     def drain(
         self, *, timeout: float = _HEADER_ENRICHMENT_DRAIN_TIMEOUT_SECONDS
     ) -> None:
-        """Wait for in-flight compute to exit without permanently closing.
+        """Wait for in-flight computes to exit without permanently closing.
 
         Drops pending work and suppresses late UI publication. A timeout
-        keeps the live future registered and raises rather than pretending
-        the resolver finished. Shared apps can submit again after a
+        keeps the live futures registered and raises rather than pretending
+        the resolvers finished. Shared apps can submit again after a
         successful drain; a closed service stays closed.
         """
         deadline = monotonic() + timeout
         with self._lock:
             self._draining = True
-            self._pending = None
-            active = self._active
-            if active is not None:
-                active.cancelled.set()
-                active.suppress_display.set()
-            future = self._future
+            actives: list[_HeaderEnrichmentJob] = []
+            futures: list[Future[object]] = []
+            for slot in (self._fast, self._slow):
+                slot.pending = None
+                active = slot.active
+                if active is not None:
+                    active.cancelled.set()
+                    active.suppress_display.set()
+                    actives.append(active)
+                if slot.future is not None:
+                    futures.append(slot.future)
         closed = False
-        in_flight = future is not None
+        in_flight = bool(futures)
         try:
-            if future is not None:
+            for future in futures:
                 remaining = max(0.0, deadline - monotonic())
                 try:
                     future.result(timeout=remaining)
@@ -210,33 +313,36 @@ class _AgentDetailHeaderEnrichmentService:
                 except Exception:
                     pass
             with self._lock:
-                if self._future is future:
-                    self._future = None
-                if not self._closed:
-                    self._active = None
+                for slot in (self._fast, self._slow):
+                    if slot.future in futures:
+                        slot.future = None
+                    if not self._closed:
+                        slot.active = None
                 closed = self._closed
-                in_flight = self._future is not None
+                in_flight = any(
+                    slot.future is not None for slot in (self._fast, self._slow)
+                )
         finally:
             with self._lock:
                 self._draining = False
         if closed and not in_flight:
             _forget_live_service(self)
 
-    def _start(self, job: _HeaderEnrichmentJob) -> None:
+    def _start(self, slot: _EnrichmentSlot, job: _HeaderEnrichmentJob) -> None:
         with self._lock:
             if self._closed or self._draining:
                 return
-            self._active = job
-            if self._executor is None:
-                self._executor = ThreadPoolExecutor(
+            slot.active = job
+            if slot.executor is None:
+                slot.executor = ThreadPoolExecutor(
                     max_workers=1,
-                    thread_name_prefix="sase-agent-detail-header",
+                    thread_name_prefix=slot.thread_name,
                 )
             try:
-                self._future = self._executor.submit(self._compute, job)
+                slot.future = slot.executor.submit(self._compute, job)
             except RuntimeError:
-                self._active = None
-                self._future = None
+                slot.active = None
+                slot.future = None
 
     def _compute(self, job: _HeaderEnrichmentJob) -> object:
         try:
@@ -282,8 +388,9 @@ class _AgentDetailHeaderEnrichmentService:
     def _publish_on_ui(
         self, job: _HeaderEnrichmentJob, summary: DetailHeaderSummary
     ) -> None:
+        slot = self._slot_for(job)
         with self._lock:
-            if self._closed or self._draining or self._active is not job:
+            if self._closed or self._draining or slot.active is not job:
                 return
             if job.suppress_display.is_set():
                 return
@@ -297,33 +404,46 @@ class _AgentDetailHeaderEnrichmentService:
         summary: object,
         error: BaseException | None,
     ) -> None:
+        slot = self._slot_for(job)
         with self._lock:
-            if self._active is not job:
+            if slot.active is not job:
                 return
             should_finish = (
                 not self._closed
                 and not self._draining
                 and not job.suppress_display.is_set()
             )
-            self._active = None
-            pending = None if (self._closed or self._draining) else self._pending
+            slot.active = None
+            pending = None if (self._closed or self._draining) else slot.pending
             if pending is not None:
-                self._pending = None
+                slot.pending = None
         if should_finish:
             finish = getattr(job.panel, "_finish_detail_header_summary", None)
             if callable(finish):
                 finish(job.request, summary, error)
         if pending is not None:
-            self._start(pending)
+            pending = self._refresh_pending(slot, pending)
+            if pending is not None:
+                self._start(slot, pending)
 
-    def _start_pending(self) -> None:
-        with self._lock:
-            if self._closed or self._draining or self._active is not None:
-                return
-            pending = self._pending
-            self._pending = None
-        if pending is not None:
-            self._start(pending)
+    def _refresh_pending(
+        self, slot: _EnrichmentSlot, pending: _HeaderEnrichmentJob
+    ) -> _HeaderEnrichmentJob | None:
+        """Drop a pending job whose lanes all turned fresh while queued."""
+        refresh = getattr(pending.panel, "_should_refresh_detail_header_summary", None)
+        if not callable(refresh):
+            return pending
+        try:
+            stale = refresh(pending.request.agent)
+        except Exception:
+            return pending
+        if stale is None:
+            return pending
+        keep = frozenset(lane for lane in pending.lanes if lane in set(stale))
+        if not keep:
+            return None
+        pending.lanes = keep
+        return pending
 
 
 def app_header_enrichment_service(
@@ -363,6 +483,8 @@ def shutdown_app_header_enrichment_service(app: object) -> None:
 
 
 __all__ = [
+    "FAST_DETAIL_CONTEXT_LANES",
+    "SLOW_DETAIL_CONTEXT_LANES",
     "app_header_enrichment_service",
     "shutdown_app_header_enrichment_service",
 ]

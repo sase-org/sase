@@ -16,6 +16,7 @@ from sase.sdd.plan_display import (
 from sase.sdd.plan_validate import PlanValidationResult
 
 from ._agent_associated_plan_types import (
+    AgentPlanEnrichment,
     PlanAssociationCacheKey,
     PlanFileSignature,
     PlanFileCacheEntry,
@@ -176,3 +177,56 @@ class PlanAssociationCache:
 
 _PLAN_FILE_CACHE = PlanFileCache()
 _PLAN_ASSOCIATION_CACHE = PlanAssociationCache()
+
+# Bounded in-memory peek of the last resolved enrichment per plan-cache key.
+# Warmed whenever `resolve_agent_plan_enrichment` returns so the immediate
+# (pre-debounce) paint can serve the PLAN lane with zero `Path.stat`/`open`
+# calls. Keyed by `associated_plan_cache_key`, which already folds the
+# session plan-target selection into the key.
+_PEEK_MAX_ENTRIES = 256
+_plan_enrichment_peek: OrderedDict[tuple[object, ...], AgentPlanEnrichment] = (
+    OrderedDict()
+)
+_plan_enrichment_peek_lock = RLock()
+
+
+def peek_cached_agent_plan_enrichment(agent: object) -> AgentPlanEnrichment | None:
+    """Return the last resolved enrichment for ``agent`` without any I/O.
+
+    The lookup itself performs zero ``Path.stat``/``open`` calls: it only
+    hashes the agent's in-memory plan fields into the peek key. Returns
+    ``None`` on a cold miss so the caller renders ``PLAN · resolving…``.
+    """
+    from .agent_associated_plan import associated_plan_cache_key
+
+    try:
+        key = associated_plan_cache_key(agent)  # type: ignore[arg-type]
+    except Exception:
+        return None
+    with _plan_enrichment_peek_lock:
+        enrichment = _plan_enrichment_peek.get(key)
+        if enrichment is None:
+            return None
+        _plan_enrichment_peek.move_to_end(key)
+        return enrichment
+
+
+def store_agent_plan_enrichment_peek(
+    agent: object,
+    enrichment: AgentPlanEnrichment,
+) -> None:
+    """Warm the zero-I/O peek cache with a freshly resolved enrichment."""
+    from .agent_associated_plan import associated_plan_cache_key
+
+    key = associated_plan_cache_key(agent)  # type: ignore[arg-type]
+    with _plan_enrichment_peek_lock:
+        _plan_enrichment_peek[key] = enrichment
+        _plan_enrichment_peek.move_to_end(key)
+        while len(_plan_enrichment_peek) > _PEEK_MAX_ENTRIES:
+            _plan_enrichment_peek.popitem(last=False)
+
+
+def clear_agent_plan_enrichment_peek_cache() -> None:
+    """Drop all zero-I/O peek entries (test isolation)."""
+    with _plan_enrichment_peek_lock:
+        _plan_enrichment_peek.clear()

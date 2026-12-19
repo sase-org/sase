@@ -88,9 +88,13 @@ def append_identity_fields(
             bead_display = None
         elif is_known_phase:
             bead_display = None
-        elif summary is not None:
+        elif summary is not None and summary.bead_display is not None:
             bead_display = summary.bead_display
         else:
+            # The immediate zero-I/O paint hands the header a transient
+            # summary whose `bead_display` was never resolved (it is not a
+            # lane). Fall back to the cheap confirmed-bead cache instead of
+            # letting the transient `None` shadow a confirmed display.
             cached_display = cached_bead_display(agent)
             bead_display = cached_display if isinstance(cached_display, str) else None
         if bead_display:

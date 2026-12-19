@@ -119,7 +119,10 @@ def test_modern_phase_bypasses_generic_bead_worker_until_bead_lane_enrichment() 
     assert agent_has_confirmed_bead(agent)
     assert not should_resolve_bead_display(agent)
     assert "Bead:" not in plain_of(panel.captured[-1])
-    assert "▸ BEAD" not in plain_of(panel.captured[-1])
+    # The immediate zero-I/O paint leaves `plan-bead` pending on a cold
+    # miss, so SASE CONTEXT renders a dim `resolving…` row for the lane
+    # instead of skipping it (bead sase-21n.1).
+    assert "▸ BEAD · resolving…" in plain_of(panel.captured[-1])
     assert getattr(panel, "_agent_bead_display_worker", None) is None
     assert getattr(panel, "_agent_detail_header_worker", None) is panel.worker
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import weakref
 from collections.abc import Callable
 from dataclasses import replace
@@ -21,6 +22,7 @@ from ._agent_display_header_summary import (
     cache_detail_header_summary,
     get_cached_detail_header_summary,
 )
+from ._agent_display_header_summary_cache import FAST_DETAIL_CONTEXT_LANES
 from ._agent_display_header_worker import app_header_enrichment_service
 from ._agent_display_state import (
     ALL_DETAIL_CONTEXT_LANES,
@@ -29,6 +31,13 @@ from ._agent_display_state import (
 )
 from ._messages import AgentDetailHeaderEnriched
 from ..file_panel._messages import LinkedDeltasRefreshed
+
+log = logging.getLogger(__name__)
+
+
+def _summary_is_fast_lane(summary: DetailHeaderSummary) -> bool:
+    """Return whether a resolved summary carries Fast-Lane content."""
+    return bool(summary.ready_lanes & frozenset(FAST_DETAIL_CONTEXT_LANES))
 
 
 def _weak_agent_worker[T](
@@ -211,7 +220,7 @@ class AgentDisplayAgentWorkerMixin:
         partial: DetailHeaderSummary,
     ) -> None:
         """Cache a completed lane batch and repaint only its still-current row."""
-        cache_detail_header_summary(self, request.agent, partial)
+        content_changed = cache_detail_header_summary(self, request.agent, partial)
         if not request.is_current(
             request.agent_identity,
             request.generation,
@@ -221,7 +230,13 @@ class AgentDisplayAgentWorkerMixin:
             return
         post_message = getattr(self, "post_message", None)
         if callable(post_message):
-            post_message(AgentDetailHeaderEnriched(request.agent_identity))
+            post_message(
+                AgentDetailHeaderEnriched(
+                    request.agent_identity,
+                    fast_lane=_summary_is_fast_lane(partial),
+                    content_changed=content_changed,
+                )
+            )
 
     def _finish_detail_header_summary(
         self,
@@ -230,9 +245,16 @@ class AgentDisplayAgentWorkerMixin:
         error: BaseException | None,
     ) -> None:
         """Cache completed work even after selection moves, then revalidate paint."""
-        if error is not None or not isinstance(summary, DetailHeaderSummary):
+        if error is not None:
+            log.warning(
+                "detail-header enrichment failed for %r",
+                request.agent_identity,
+                exc_info=error,
+            )
             return
-        cache_detail_header_summary(self, request.agent, summary)
+        if not isinstance(summary, DetailHeaderSummary):
+            return
+        content_changed = cache_detail_header_summary(self, request.agent, summary)
         if not request.is_current(
             request.agent_identity,
             request.generation,
@@ -242,7 +264,13 @@ class AgentDisplayAgentWorkerMixin:
             return
         post_message = getattr(self, "post_message", None)
         if callable(post_message):
-            post_message(AgentDetailHeaderEnriched(request.agent_identity))
+            post_message(
+                AgentDetailHeaderEnriched(
+                    request.agent_identity,
+                    fast_lane=_summary_is_fast_lane(summary),
+                    content_changed=content_changed,
+                )
+            )
         else:
             self._update_display_impl(request.agent)  # type: ignore[attr-defined]
         configure_slow_tick = getattr(self, "_configure_slow_tool_render_tick", None)
@@ -389,7 +417,7 @@ class AgentDisplayAgentWorkerMixin:
         selection change that replaces the request mid-run is honored on
         every batch rather than only the final one.
         """
-        cache_detail_header_summary(self, agent, partial)
+        content_changed = cache_detail_header_summary(self, agent, partial)
 
         request: DetailHeaderEnrichmentRequest | None = getattr(
             self, "_agent_detail_header_request", None
@@ -406,7 +434,13 @@ class AgentDisplayAgentWorkerMixin:
 
         post_message = getattr(self, "post_message", None)
         if callable(post_message):
-            post_message(AgentDetailHeaderEnriched(agent.identity))
+            post_message(
+                AgentDetailHeaderEnriched(
+                    agent.identity,
+                    fast_lane=_summary_is_fast_lane(partial),
+                    content_changed=content_changed,
+                )
+            )
 
     def _apply_agent_detail_header_enrichment_result(
         self, worker: Worker[Any], state: WorkerState
