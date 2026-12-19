@@ -264,7 +264,10 @@ def plan_logical_text(
         text.append_text(value)
         text.append("\n")
     if sheet is not None:
-        text.append_text(_plan_decisions_logical_text(sheet, decided_by, decided_via))
+        decisions = _plan_decisions_logical_text(sheet, decided_by, decided_via)
+        if decisions.plain and not decisions.plain.endswith("\n"):
+            decisions.append("\n")
+        text.append_text(decisions)
     if summary.phase_availability == "available":
         for ordinal, phase in enumerate(summary.phases, start=1):
             text.append_text(

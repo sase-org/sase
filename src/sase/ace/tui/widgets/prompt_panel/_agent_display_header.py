@@ -447,6 +447,27 @@ def build_header_text(
         if member_jump_map_publisher is not None:
             member_jump_map_publisher(jump_map)
 
+    # Use-site import: the compact PENDING GATE callout stays out of the
+    # TUI startup closure (see test_tui_app_import_stays_under_startup_budget).
+    from ._agent_pending_gate import (
+        append_pending_gate_callout,
+        pending_custom_gate_turns,
+    )
+
+    append_pending_gate_callout(
+        header_text,
+        pending_custom_gate_turns(agent, session_turn_rows=session_turn_rows),
+        fold_level=(
+            effective_agent_session_fold_level(
+                "pending-gate",
+                resolved_lane_fold_level,
+                lane_overrides,
+            )
+            if agent_session_fold_enabled
+            else None
+        ),
+    )
+
     context_sections = append_header_context_sections(
         header_text,
         agent=agent,

@@ -69,6 +69,7 @@ class ResponsivePlanSection:
     summary: AssociatedPlanSummary
     hint_number: int | None = None
     decision_sheet: PlanDecisionSheetSnapshot | None = None
+    include_header: bool = True
 
     def _decision_sheet_parts(self) -> tuple[dict | None, str | None, str | None]:
         """Return the frozen sheet when carried, else the lookup fallback."""
@@ -97,7 +98,8 @@ class ResponsivePlanSection:
         console: Console,
         options: ConsoleOptions,
     ) -> RenderResult:
-        yield self._lane_header()
+        if self.include_header:
+            yield self._lane_header()
         width = min(options.max_width, PLAN_SECTION_MAX_WIDTH)
         table = Table.grid(padding=0)
         table.add_column(width=PLAN_FIELD_LABEL_WIDTH, no_wrap=True)
@@ -119,7 +121,10 @@ class ResponsivePlanSection:
                 if decided_by
                 else pending_decisions_text(sheet)
             )
-            yield from console.render(decisions, options.update_width(width))
+            yield from console.render(
+                Padding(decisions, (0, 0, 0, 2), expand=False),
+                options.update_width(width),
+            )
         render_options = options.update_width(width)
         if self.summary.phase_availability != "available":
             return

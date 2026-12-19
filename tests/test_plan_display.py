@@ -842,3 +842,51 @@ def test_legend_xlarge_phases_use_star_glyph_and_support_uses_diamond() -> None:
     )
     assert str(star_span.style) == "bold #FF8700"
     assert str(diamond_span.style) == COLOR_PLAN_SUBHEADER
+
+
+def test_plan_logical_text_appends_trailing_newline_after_decisions() -> None:
+    summary = PlanDisplay(
+        title="Tale",
+        goal="Keep decisions on their own line.",
+        authored_tier="tale",
+        effective_tier="tale",
+        actual_path="/tmp/tale.md",
+        display_path="plan:202612/tale.md",
+        committed=True,
+        exists=True,
+        readable=True,
+        frontmatter_readable=True,
+        phase_availability="available",
+        phases=(
+            PlanDisplayPhase(
+                id="core",
+                title="Core architecture",
+                depends_on=(),
+                description="Foundational work.",
+                size="small",
+                model=None,
+            ),
+        ),
+        validation_ok=True,
+        size="medium",
+    )
+    sheet = {
+        "rows": [
+            {
+                "id": "size",
+                "kind": "choice",
+                "value": "medium",
+                "choices": [{"key": "small"}, {"key": "medium"}],
+            }
+        ]
+    }
+
+    logical = plan_logical_text(
+        summary, sheet=sheet, decided_by="reviewer", decided_via="tui"
+    )
+
+    assert "size = medium" in logical.plain
+    assert logical.plain.endswith("\n")
+    size_at = logical.plain.index("size = medium")
+    core_at = logical.plain.index("Core architecture")
+    assert "\n" in logical.plain[size_at:core_at]

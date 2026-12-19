@@ -92,6 +92,7 @@ class ResponsiveBeadSection:
     summary: BeadSummary
     hint_number: int | None = None
     detail: _BeadDetail = _BeadDetail.FULL
+    include_header: bool = True
 
     @property
     def logical_text(self) -> Text:
@@ -108,7 +109,8 @@ class ResponsiveBeadSection:
         console: Console,
         options: ConsoleOptions,
     ) -> RenderResult:
-        yield self._lane_header()
+        if self.include_header:
+            yield self._lane_header()
         width = min(options.max_width, BEAD_SECTION_MAX_WIDTH)
         table = Table.grid(padding=0)
         table.add_column(width=BEAD_FIELD_LABEL_WIDTH, no_wrap=True)

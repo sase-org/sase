@@ -272,9 +272,26 @@ def append_agent_context_section(
                 "SKILLS": "skill-uses",
                 "WORKSPACES": "opened-workspaces",
             }[label]
+            lane_start = len(text)
             append_fold_anchor(text, heading, section_id=section_id)
-            if lane_level != FoldLevel.COLLAPSED and line_end < len(lane):
-                text.append_text(lane[line_end + 1 :])
+            if lane_level == FoldLevel.COLLAPSED or line_end >= len(lane):
+                continue
+            body_start = len(text)
+            text.append_text(lane[line_end + 1 :])
+            if responsive_ranges is not None:
+                _register_session_lane_responsive_range(
+                    responsive_ranges,
+                    label=label,
+                    body_start=body_start,
+                    line_end=line_end,
+                    plan_section=plan_section,
+                    bead_section=bead_section,
+                    captured_beads_range=captured_beads_range,
+                    ready_lanes=ready_lanes,
+                    text=text,
+                )
+            if label == "PLAN":
+                plan_range = (lane_start, len(text))
             continue
         lane_start = len(text)
         text.append_text(lane)
@@ -293,3 +310,48 @@ def append_agent_context_section(
         if label == "PLAN":
             plan_range = (lane_start, len(text))
     return plan_range
+
+
+def _plan_bead_lane_ready(
+    ready_lanes: frozenset[DetailContextLane] | None,
+) -> bool:
+    """Return whether PLAN/BEAD have resolved, vs the ``resolving…`` placeholder."""
+    return ready_lanes is None or "plan-bead" in ready_lanes
+
+
+def _register_session_lane_responsive_range(
+    responsive_ranges: dict[str, tuple[int, int]],
+    *,
+    label: str,
+    body_start: int,
+    line_end: int,
+    plan_section: ResponsivePlanSection | None,
+    bead_section: ResponsiveBeadSection | None,
+    captured_beads_range: list[tuple[int, int]],
+    ready_lanes: frozenset[DetailContextLane] | None,
+    text: Text,
+) -> None:
+    """Record body-only responsive ranges under a session-container fold heading."""
+    if (
+        label == "PLAN"
+        and plan_section is not None
+        and _plan_bead_lane_ready(ready_lanes)
+    ):
+        plan_section.include_header = False
+        responsive_ranges["PLAN"] = (body_start, len(text))
+        return
+    if (
+        label == "BEAD"
+        and bead_section is not None
+        and _plan_bead_lane_ready(ready_lanes)
+    ):
+        bead_section.include_header = False
+        responsive_ranges["BEAD"] = (body_start, len(text))
+        return
+    if label == "ARTIFACTS" and captured_beads_range:
+        relative_start, relative_end = captured_beads_range[0]
+        offset = body_start - (line_end + 1)
+        responsive_ranges[BEAD_TOUCHES_SECTION_ID] = (
+            relative_start + offset,
+            relative_end + offset,
+        )
