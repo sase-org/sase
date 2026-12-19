@@ -328,10 +328,22 @@ jobs:
             echo "::error::${TAG} already has a sealed generation; pass rebuild: true for a new one"
             exit 1
           fi
+          # SC2012: count the dist set with nullglob arrays, not ls | wc -l.
+          # Array length under `set -u` breaks old bash: relax it for the glob.
+          set +u
+          shopt -s nullglob
+          wheels=(candidate/dist/*.whl)
+          sdists=(candidate/dist/*.tar.gz)
+          if [ "${#wheels[@]}" != "1" ] || [ "${#sdists[@]}" != "1" ]; then
+            echo "::error::candidate/dist must contain exactly one wheel plus one sdist"
+            ls candidate/dist/ || true
+            exit 1
+          fi
           gh release upload "${TAG}" \
-            candidate/dist/* \
             candidate/candidate-manifest.json \
             candidate/core-files.json \
+            candidate/dist/*.whl \
+            candidate/dist/*.tar.gz \
             --clobber
 
   exercise-legs:
@@ -1096,6 +1108,7 @@ jobs:
               print(f"{entry['action']}: {entry['filename']}")
           EOF
       - name: Copy only the planned uploads
+        id: copy
         if: ${{ inputs.mode == 'release' || inputs.mode == 'resume' }}
         run: |
           set -euo pipefail
@@ -1115,11 +1128,13 @@ jobs:
           EOF
           if [ -z "$(ls -A publish-work/upload-only)" ]; then
             echo "every sealed file is already present on PyPI; nothing to upload"
+            echo "has_uploads=false" >> "$GITHUB_OUTPUT"
           else
             ls publish-work/upload-only
+            echo "has_uploads=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Publish the missing files to PyPI
-        if: ${{ inputs.mode == 'release' || inputs.mode == 'resume' }}
+        if: ${{ (inputs.mode == 'release' || inputs.mode == 'resume') && steps.copy.outputs.has_uploads == 'true' }}
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: publish-work/upload-only/

@@ -1,4 +1,4 @@
-"""Generation-0 abandonment for train start."""
+"""Generation-0 abandonment for train start, plus sealed gen-1 decide()."""
 
 from __future__ import annotations
 
@@ -11,6 +11,9 @@ from typing import Any
 
 import pytest
 
+from tests._release_steward_fixtures import HEAD
+from tests._release_steward_fixtures import NOON
+from tests._release_steward_fixtures import releasable_request
 from tests._release_watch_train_start_helpers import (
     CANDIDATE,
     SHA,
@@ -238,3 +241,124 @@ def test_gen0_abandonment_recovers_after_upload_crash() -> None:
     assert len(github.release["assets"]) == 1
     assert github.release["name"] == f"{ABANDONED_TITLE_PREFIX}Release {VERSION}"
     assert result["train_action"]["disposition"] == "executed"
+
+
+def _sealed_gen1_train() -> dict[str, Any]:
+    return {
+        "candidate_id": "sase-0.19.0-gen1",
+        "version": "0.19.0",
+        "tag": "v0.19.0",
+        "sha": HEAD,
+        "generation": 1,
+        "confirmed": False,
+        "abandoned": False,
+        "pre_train_legacy": False,
+        "manifest_mismatch": False,
+        "evidence_mismatch": False,
+        "py_files_present": 0,
+        "py_files_expected": 2,
+        "py_digest_conflict": False,
+        "py_extra_files": False,
+        "confirmation_complete": False,
+    }
+
+
+def _missing_asset_eval(candidate_id: str) -> dict[str, Any]:
+    return {
+        "candidate_id": candidate_id,
+        "generation": 1,
+        "version": "0.19.0",
+        "publishable": False,
+        "rerun_eligible": False,
+        "rerun_reason": "",
+        "clauses": [
+            {
+                "name": "source_and_version_identity_match",
+                "ok": True,
+                "detail": "ok",
+            },
+            {
+                "name": "public_dependency_contract_satisfied",
+                "ok": True,
+                "detail": "core complete",
+            },
+        ],
+        "active_veto": False,
+        "qualify_red": None,
+        "exercise_red": None,
+        "retained_asset_missing": True,
+        "workflow_broken_at_tag": False,
+    }
+
+
+def _tag_release_run(*, status: str, conclusion: str | None) -> dict[str, Any]:
+    return {
+        "workflow": "release.yml",
+        "run_id": "release-1",
+        "attempt": 1,
+        "ref_name": "v0.19.0",
+        "sha": HEAD,
+        "status": status,
+        "conclusion": conclusion,
+        "jobs": [],
+        "started_at": NOON,
+        "updated_at": NOON,
+        "event": "workflow_dispatch",
+        "url": "https://example.test/release-1",
+    }
+
+
+def _sealed_missing_asset_request(
+    *, run_status: str, run_conclusion: str | None
+) -> dict[str, Any]:
+    request = copy.deepcopy(releasable_request())
+    train = _sealed_gen1_train()
+    request["snapshot"]["trains"] = {"status": "ready", "value": [train]}
+    request["snapshot"]["candidate"] = {
+        "status": "ready",
+        "value": _missing_asset_eval(train["candidate_id"]),
+    }
+    request["snapshot"]["workflows"] = {
+        "status": "ready",
+        "value": {
+            "release_yml": [
+                _tag_release_run(status=run_status, conclusion=run_conclusion)
+            ],
+            "publish_yml": [],
+        },
+    }
+    return request
+
+
+def _require_decide_tool() -> Any:
+    sase_core_rs = pytest.importorskip("sase_core_rs")
+    if not hasattr(sase_core_rs, "release_steward_decide"):
+        pytest.skip("installed sase_core_rs predates release_steward_decide")
+    import _release_watch_decide as decide_tool  # noqa: E402
+
+    return decide_tool
+
+
+def test_sealed_missing_assets_with_completed_run_abandons_candidate() -> None:
+    decide_tool = _require_decide_tool()
+    result = decide_tool.decide(
+        _sealed_missing_asset_request(run_status="completed", run_conclusion="success")
+    )
+    action = result["train_action"]
+    assert result["primary"]["kind"] == "waiting"
+    assert action["disposition"] == "proposed"
+    assert action["action"]["kind"] == "abandon_candidate"
+    assert action["action"]["candidate_id"] == "sase-0.19.0-gen1"
+    assert action["action"]["generation"] == 1
+    assert any("zero PyPI files" in item for item in action["preconditions"])
+    assert result["process_exit"] == 0
+
+
+def test_sealed_missing_assets_with_in_flight_run_waits_without_action() -> None:
+    decide_tool = _require_decide_tool()
+    result = decide_tool.decide(
+        _sealed_missing_asset_request(run_status="in_progress", run_conclusion=None)
+    )
+    assert result["primary"]["kind"] == "waiting"
+    assert result.get("train_action") is None
+    assert result["process_exit"] == 0

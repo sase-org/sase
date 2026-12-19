@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 import pytest
 
@@ -10,6 +11,13 @@ from tests._github_actions_ci_helpers import _workflow_triggers
 
 
 pytestmark = pytest.mark.contract
+
+
+def _named_step(job: dict[str, Any], name: str) -> dict[str, Any]:
+    for step in job["steps"]:
+        if step.get("name") == name:
+            return step
+    raise AssertionError(f"missing step {name!r}")
 
 
 def test_release_dispatch_modes_and_no_push_or_schedule() -> None:
@@ -187,10 +195,30 @@ def test_release_stash_refuses_without_draft_or_rebuild() -> None:
     assert "is missing or is not a draft" in run_text
     assert "already has a sealed generation" in run_text
     assert "rebuild: true" in run_text
-    assert "candidate/dist/*" in run_text
+    assert "exactly one wheel plus one sdist" in run_text
+    assert "candidate/dist/*.whl" in run_text
+    assert "candidate/dist/*.tar.gz" in run_text
     assert "candidate/candidate-manifest.json" in run_text
     assert "candidate/core-files.json" in run_text
     assert "candidate/* --clobber" not in run_text
+    assert run_text.index("exactly one wheel plus one sdist") < run_text.index(
+        "gh release upload"
+    )
+
+
+def test_release_publish_skips_empty_upload_dir() -> None:
+    workflow = _load_release_workflow()
+    publish = workflow["jobs"]["publish"]
+    copy = _named_step(publish, "Copy only the planned uploads")
+    upload = _named_step(publish, "Publish the missing files to PyPI")
+
+    assert copy["id"] == "copy"
+    assert 'echo "has_uploads=false" >> "$GITHUB_OUTPUT"' in copy["run"]
+    assert 'echo "has_uploads=true" >> "$GITHUB_OUTPUT"' in copy["run"]
+    assert upload["if"] == (
+        "${{ (inputs.mode == 'release' || inputs.mode == 'resume') "
+        "&& steps.copy.outputs.has_uploads == 'true' }}"
+    )
 
 
 def test_release_publish_runs_the_promotion_predicate() -> None:
