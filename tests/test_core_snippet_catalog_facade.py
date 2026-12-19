@@ -309,3 +309,97 @@ def test_validate_snippet_trigger_live_binding() -> None:
     )
     assert invalid.valid is False
     assert invalid.reason == "invalid_characters"
+
+
+def test_snipstop_facade_round_trips_through_real_binding(tmp_path) -> None:
+    assert (
+        snippet_catalog_facade.snipstop_wire_schema_version()
+        == snippet_catalog_facade.SNIPSTOP_WIRE_SCHEMA_VERSION
+    )
+    suffix_check = snippet_catalog_facade.validate_snippet_trigger_for_mode(
+        "--", "suffix"
+    )
+    assert suffix_check.valid is True
+
+    cfg = tmp_path / "snippets.yml"
+    plan = snippet_catalog_facade.plan_snipstop_upsert(
+        config_path=cfg,
+        scope="global",
+        trigger="demo",
+        body="hello ${1:world}",
+        description="demo greeting",
+    )
+    assert plan.unified_diff
+    assert len(plan.after_digest) == 64
+
+    applied = snippet_catalog_facade.apply_snipstop_upsert(
+        config_path=cfg,
+        scope="global",
+        trigger="demo",
+        body="hello ${1:world}",
+        description="demo greeting",
+    )
+    assert applied.source_saved is True
+    assert applied.written_digest == plan.after_digest
+
+    suffix_applied = snippet_catalog_facade.apply_snipstop_upsert(
+        config_path=cfg,
+        scope="global",
+        trigger="--",
+        body="—",
+        match_mode="suffix",
+        capitalize=False,
+    )
+    assert suffix_applied.source_saved is True
+
+    catalog = snippet_catalog_facade.load_snipstop_catalog(config_path=cfg)
+    assert catalog.schema_version == 1
+    assert catalog.config_exists is True
+    by_trigger = {entry.trigger: entry for entry in catalog.entries}
+    assert by_trigger["demo"].capture_eligible is True
+    assert by_trigger["demo"].capture_field_count == 1
+    assert by_trigger["--"].match_mode == "suffix"
+    assert catalog.composed_templates["--"] == "—"
+    assert "Demo" in catalog.alias_provenance
+
+    lookup = snippet_catalog_facade.snipstop_lookup_trigger("Demo", config_path=cfg)
+    assert lookup.kind == "alias"
+    assert lookup.trigger == "demo"
+
+    rendered = snippet_catalog_facade.render_snipstop_entry_yaml(
+        "greet",
+        "hi ${1:there}",
+        description="greeting",
+        entry_indent=2,
+    )
+    assert any("greet:" in line for line in rendered)
+
+    with pytest.raises(snippet_catalog_facade.SnippetConflictError) as exc_info:
+        snippet_catalog_facade.apply_snipstop_upsert(
+            config_path=cfg,
+            scope="global",
+            trigger="demo",
+            body="stale",
+            force=True,
+            expected_digest="0" * 64,
+        )
+    assert exc_info.value.expected == "0" * 64
+    assert exc_info.value.actual == catalog.config_digest
+
+
+def test_snipstop_config_path_and_digest_live_binding(tmp_path, monkeypatch) -> None:
+    cfg = tmp_path / "custom" / "snippets.yml"
+    monkeypatch.setenv("SNIPSTOP_CONFIG", str(cfg))
+    resolved = snippet_catalog_facade.resolve_snipstop_config_path(None)
+    assert resolved.path == str(cfg)
+    assert resolved.source == "env_var"
+    assert resolved.exists is False
+
+    write_target = snippet_catalog_facade.resolve_snipstop_write_target(
+        cfg, use_chezmoi=False
+    )
+    assert write_target.write_path == str(cfg)
+    assert write_target.via_chezmoi is False
+
+    digest = snippet_catalog_facade.snipstop_content_digest("snippets: {}\n")
+    assert len(digest) == 64

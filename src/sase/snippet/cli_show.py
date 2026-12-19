@@ -12,6 +12,7 @@ from sase.snippet.cli_common import (
     SnippetCliError,
     SnippetShowFormat,
     catalog_project_name,
+    entry_matches_scope,
     exit_snippet_error,
     load_snippet_cli_catalog,
     snippet_entry_json,
@@ -26,9 +27,15 @@ def handle_snippet_show_command(
 ) -> None:
     """Print one snippet's raw/composed definition, sources, and relations."""
     reference = args.trigger
+    scope_filter = getattr(args, "scope", None)
     try:
         catalog = load_snippet_cli_catalog(getattr(args, "project", None))
         entry = lookup_snippet(catalog, reference)
+        if scope_filter is not None and not entry_matches_scope(entry, scope_filter):
+            raise SnippetLookupError(
+                f"snippet {entry.trigger!r} has scope {entry.scope!r}, "
+                f"not {scope_filter!r}"
+            )
     except (SnippetCliError, SnippetLookupError) as exc:
         exit_snippet_error("show", exc)
 

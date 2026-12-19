@@ -160,6 +160,8 @@ def _sandbox_session_home(
     sase_home.mkdir(parents=True, exist_ok=True)
     scoped.setenv("HOME", str(worker_home))
     scoped.setenv("SASE_HOME", str(sase_home))
+    scoped.setenv("XDG_CONFIG_HOME", str(worker_home / ".config"))
+    scoped.delenv("SNIPSTOP_CONFIG", raising=False)
     try:
         yield
     finally:
@@ -292,6 +294,8 @@ def _isolate_sase_home(
         tempfile.mkdtemp(prefix="home-", dir=tmp_path_factory.getbasetemp())
     )
     redirect_sase_home(monkeypatch, fake_home / ".sase")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(fake_home / ".config"))
+    monkeypatch.delenv("SNIPSTOP_CONFIG", raising=False)
     fake_config_dir = fake_home / ".config" / "sase"
 
     from sase.config import core as config_core

@@ -189,3 +189,28 @@ class TestMultiLineIndentation:
             assert ta.cursor_location == (1, 6)
             assert ta._try_advance_tabstop() is True
             assert ta.cursor_location == (2, 5)
+
+
+class TestSuffixMatchMode:
+    async def test_suffix_trigger_expands_attached_punctuation(self) -> None:
+        """Suffix trigger like ``--`` expands even immediately after word characters."""
+        ta, expanded = await setup_snippet_expansion(
+            snippets={"--": "—"},
+            match_modes={"--": "suffix"},
+            text="word--",
+            cursor=(0, 6),
+        )
+        assert expanded is True
+        assert ta.text == "word—"
+        assert ta.cursor_location == (0, 5)
+
+    async def test_longest_suffix_trigger_wins(self) -> None:
+        """Longest matching active suffix trigger wins at cursor."""
+        ta, expanded = await setup_snippet_expansion(
+            snippets={"--": "—", "---": "⸻"},
+            match_modes={"--": "suffix", "---": "suffix"},
+            text="word---",
+            cursor=(0, 7),
+        )
+        assert expanded is True
+        assert ta.text == "word⸻"

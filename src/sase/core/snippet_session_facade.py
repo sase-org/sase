@@ -17,6 +17,7 @@ class _SnippetStop:
 
     offset: int
     session: int
+    length: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,7 +47,8 @@ class SnippetSessionState:
         return {
             "schema_version": self.schema_version,
             "stops": [
-                {"offset": stop.offset, "session": stop.session} for stop in self.stops
+                {"offset": stop.offset, "length": stop.length, "session": stop.session}
+                for stop in self.stops
             ],
             "index": self.index,
             "sessions": [
@@ -58,11 +60,27 @@ class SnippetSessionState:
 
 
 @dataclass(frozen=True, slots=True)
-class _SnippetExpansionPlan:
-    """Expansion text and tabstop offsets planned by the Rust engine."""
+class _PlannedStop:
+    """One tabstop planned by the Rust rich snippet engine."""
+
+    index: int
+    location: int
+    length: int = 0
+
+    def to_wire(self) -> dict[str, int]:
+        return {
+            "index": self.index,
+            "location": self.location,
+            "length": self.length,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class _RichSnippetExpansionPlan:
+    """Expansion text and rich tabstops (including default lengths) from Rust."""
 
     text: str
-    tabstop_offsets: tuple[int, ...]
+    stops: tuple[_PlannedStop, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,22 +91,25 @@ class _SnippetSessionTransition:
     cursor_offset: int | None = None
     text: str | None = None
     tabstop_offsets: tuple[int, ...] = ()
+    cursor_length: int | None = None
+    stops: tuple[_PlannedStop, ...] = ()
 
 
 def empty_snippet_session() -> SnippetSessionState:
     return SnippetSessionState()
 
 
-def plan_snippet_expansion(
+def plan_rich_snippet_expansion(
     template: str,
     line_indent: str,
     *,
     indent_continuation_lines: bool,
     state: SnippetSessionState | None = None,
     variables: Mapping[str, str] | None = None,
-) -> _SnippetExpansionPlan:
+) -> _RichSnippetExpansionPlan:
+    """Plan a rich snippet expansion preserving ``${N:default}`` stop lengths."""
     event: dict[str, object] = {
-        "kind": "plan",
+        "kind": "plan_rich",
         "template": template,
         "line_indent": line_indent,
         "indent_continuation_lines": indent_continuation_lines,
@@ -100,27 +121,28 @@ def plan_snippet_expansion(
         event,
     )
     if result.text is None:
-        raise ValueError("snippet session plan event returned no text")
-    return _SnippetExpansionPlan(
+        raise ValueError("snippet session plan_rich event returned no text")
+    return _RichSnippetExpansionPlan(
         text=result.text,
-        tabstop_offsets=result.tabstop_offsets,
+        stops=result.stops,
     )
 
 
-def expand_snippet_session(
+def expand_rich_snippet_session(
     state: SnippetSessionState,
     *,
     range_start: int,
     range_end: int,
-    tabstop_offsets: Sequence[int],
+    stops: Sequence[_PlannedStop],
 ) -> _SnippetSessionTransition:
+    """Begin or nest a snippet session with explicit stop default lengths."""
     return _apply_snippet_session_event(
         state,
         {
-            "kind": "expand",
+            "kind": "expand_rich",
             "range_start": range_start,
             "range_end": range_end,
-            "tabstop_offsets": list(tabstop_offsets),
+            "stops": [stop.to_wire() for stop in stops],
         },
     )
 
@@ -181,16 +203,26 @@ def _transition_from_wire(payload: Any) -> _SnippetSessionTransition:
         payload.get("cursor_offset"),
         "cursor_offset",
     )
+    cursor_length = _optional_nonnegative_int(
+        payload.get("cursor_length"),
+        "cursor_length",
+    )
     text = _optional_string(payload.get("text"), "text")
     tabstop_offsets = _nonnegative_int_tuple(
         payload.get("tabstop_offsets"),
         "tabstop_offsets",
+    )
+    raw_stops = payload.get("stops")
+    planned_stops = (
+        () if raw_stops is None else _planned_stops_from_wire(raw_stops, "stops")
     )
     return _SnippetSessionTransition(
         state=state,
         cursor_offset=cursor_offset,
         text=text,
         tabstop_offsets=tabstop_offsets,
+        cursor_length=cursor_length,
+        stops=planned_stops,
     )
 
 
@@ -251,10 +283,35 @@ def _stops_from_wire(value: Any) -> tuple[_SnippetStop, ...]:
     for item in items:
         if not isinstance(item, Mapping):
             raise TypeError("snippet session field 'stops' contains a non-mapping item")
+        raw_length = item.get("length")
+        length = (
+            0 if raw_length is None else _nonnegative_int(raw_length, "stops.length")
+        )
         stops.append(
             _SnippetStop(
                 offset=_nonnegative_int(item.get("offset"), "stops.offset"),
                 session=_nonnegative_int(item.get("session"), "stops.session"),
+                length=length,
+            )
+        )
+    return tuple(stops)
+
+
+def _planned_stops_from_wire(value: Any, field: str) -> tuple[_PlannedStop, ...]:
+    items = _sequence(value, field)
+    stops: list[_PlannedStop] = []
+    for item in items:
+        if not isinstance(item, Mapping):
+            raise TypeError(f"snippet session field {field!r} contains a non-mapping")
+        raw_length = item.get("length")
+        length = (
+            0 if raw_length is None else _nonnegative_int(raw_length, f"{field}.length")
+        )
+        stops.append(
+            _PlannedStop(
+                index=_nonnegative_int(item.get("index"), f"{field}.index"),
+                location=_nonnegative_int(item.get("location"), f"{field}.location"),
+                length=length,
             )
         )
     return tuple(stops)
@@ -328,7 +385,7 @@ __all__ = [
     "apply_snippet_session_edit",
     "clear_snippet_session",
     "empty_snippet_session",
-    "expand_snippet_session",
-    "plan_snippet_expansion",
+    "expand_rich_snippet_session",
+    "plan_rich_snippet_expansion",
     "retreat_snippet_session",
 ]

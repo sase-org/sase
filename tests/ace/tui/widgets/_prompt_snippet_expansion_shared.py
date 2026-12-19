@@ -8,6 +8,7 @@ the ``test_prompt_snippet_expansion_*`` modules import only these public names
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from unittest.mock import patch
 
 from textual.app import App, ComposeResult
@@ -23,12 +24,20 @@ __all__ = [
 class SnippetTestApp(App):
     """Minimal app that hosts a PromptTextArea for snippet testing."""
 
-    def __init__(self, snippets: dict[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        snippets: dict[str, str] | None = None,
+        match_modes: Mapping[str, str] | None = None,
+    ) -> None:
         super().__init__()
         self._snippets: dict[str, str] = snippets or {}
+        self._match_modes: dict[str, str] = dict(match_modes or {})
 
     def get_snippets(self) -> dict[str, str]:
         return self._snippets
+
+    def get_snippet_match_modes(self) -> dict[str, str]:
+        return self._match_modes
 
     def compose(self) -> ComposeResult:
         yield PromptTextArea()
@@ -38,13 +47,14 @@ async def setup_snippet_expansion(
     snippets: dict[str, str],
     text: str = "",
     cursor: tuple[int, int] = (0, 0),
+    match_modes: Mapping[str, str] | None = None,
 ) -> tuple[PromptTextArea, bool]:
     """Mount a PromptTextArea with text/cursor and try to expand a snippet.
 
     Returns (widget, expanded) so tests can assert on both the result
     and the resulting text/cursor state.
     """
-    app = SnippetTestApp(snippets)
+    app = SnippetTestApp(snippets, match_modes=match_modes)
     async with app.run_test():
         ta = app.query_one(PromptTextArea)
         if text:

@@ -11,10 +11,10 @@ import pytest
 from rich.console import Console
 import yaml
 
+from sase.core.snippet_catalog_facade import snipstop_content_digest
+from sase.macro.models import Macro
 from sase.main.parser import create_parser
 from sase.snippet import cli_add
-from sase.macro.models import Macro
-from sase.macro.snippet_config_yaml import snippet_config_digest
 
 from .snippet_cli_helpers import install_writable_snippet_project
 
@@ -37,7 +37,7 @@ def test_add_rich_format_states_created_action(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config_path = install_writable_snippet_project(
-        tmp_path, monkeypatch, body="timezone: UTC\n"
+        tmp_path, monkeypatch, body="version: 1\nsnippets: {}\n"
     )
     output = StringIO()
     args = create_parser().parse_args(
@@ -60,14 +60,14 @@ def test_add_rich_format_states_created_action(
     assert "todo" in text
     assert str(config_path) in text
     loaded = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    assert loaded["ace"]["snippets"]["todo"] == "TODO($1)$0"
+    assert loaded["snippets"]["todo"] == "TODO($1)$0"
 
 
 def test_add_json_format_is_deterministic(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     config_path = install_writable_snippet_project(
-        tmp_path, monkeypatch, body="timezone: UTC\n"
+        tmp_path, monkeypatch, body="version: 1\nsnippets: {}\n"
     )
     args = create_parser().parse_args(
         [
@@ -96,6 +96,7 @@ def test_add_json_format_is_deterministic(
     assert payload["trigger"] == "todo"
     assert payload["template"] == "TODO($1)$0"
     assert payload["write_path"] == str(config_path)
+    assert payload["scope"] == "global"
     assert payload["removed_paths"] == []
 
 
@@ -103,10 +104,10 @@ def test_add_dry_run_does_not_write(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config_path = install_writable_snippet_project(
-        tmp_path, monkeypatch, body="timezone: UTC\n"
+        tmp_path, monkeypatch, body="version: 1\nsnippets: {}\n"
     )
     original = config_path.read_text(encoding="utf-8")
-    digest_before = snippet_config_digest(config_path.read_bytes())
+    digest_before = snipstop_content_digest(config_path.read_bytes())
     args = create_parser().parse_args(
         [
             "snippet",
@@ -124,7 +125,7 @@ def test_add_dry_run_does_not_write(
     cli_add.handle_snippet_add_command(args, console=_console(StringIO()))
 
     assert config_path.read_text(encoding="utf-8") == original
-    assert snippet_config_digest(config_path.read_bytes()) == digest_before
+    assert snipstop_content_digest(config_path.read_bytes()) == digest_before
 
 
 def test_add_refuses_overwrite_without_force(
@@ -180,7 +181,7 @@ def test_add_force_replaces_and_reports_action(
     payload = json.loads(capsys.readouterr().out)
     assert payload["action"] == "replaced"
     loaded = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    assert loaded["ace"]["snippets"]["greet"] == "NEW$0"
+    assert loaded["snippets"]["greet"] == "NEW$0"
 
 
 def test_add_force_shadows_macro_and_reports_action(
@@ -189,7 +190,7 @@ def test_add_force_shadows_macro_and_reports_action(
     config_path = install_writable_snippet_project(
         tmp_path,
         monkeypatch,
-        body="timezone: UTC\n",
+        body="version: 1\nsnippets: {}\n",
         macros={"todo": Macro(name="todo", content="from xprompt", snippet=True)},
     )
     args = create_parser().parse_args(
@@ -219,7 +220,7 @@ def test_add_invalid_trigger_exits_nonzero(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     config_path = install_writable_snippet_project(
-        tmp_path, monkeypatch, body="timezone: UTC\n"
+        tmp_path, monkeypatch, body="version: 1\nsnippets: {}\n"
     )
     args = create_parser().parse_args(
         [
@@ -254,9 +255,14 @@ def test_add_restore_command_round_trips_multiline_and_spaced_path(
 
     from .snippet_cli_helpers import project_record
 
-    config_path = workspace / "sase" / "sase.yml"
-    config_path.parent.mkdir(parents=True)
-    config_path.write_text("timezone: UTC\n", encoding="utf-8")
+    snip_dir = tmp_path / "snipstop"
+    snip_dir.mkdir(parents=True, exist_ok=True)
+    user_cfg = snip_dir / "snippets.yml"
+    user_cfg.write_text("version: 1\nsnippets: {}\n", encoding="utf-8")
+    monkeypatch.setenv("SNIPSTOP_CONFIG", str(user_cfg))
+
+    config_path = workspace / ".snipstop.yml"
+    config_path.write_text("version: 1\nsnippets: {}\n", encoding="utf-8")
     monkeypatch.setattr(
         catalog_mod,
         "list_project_records",
@@ -271,6 +277,8 @@ def test_add_restore_command_round_trips_multiline_and_spaced_path(
             template,
             "-p",
             "demo",
+            "-s",
+            "sase",
             "-t",
             str(config_path),
             "-f",
@@ -281,6 +289,7 @@ def test_add_restore_command_round_trips_multiline_and_spaced_path(
     cli_add.handle_snippet_add_command(args)
 
     payload = json.loads(capsys.readouterr().out)
+    assert payload["scope"] == "sase"
     tokens = shlex.split(payload["restore_command"])
     restored = create_parser().parse_args(tokens[1:])
     assert tokens[0] == "sase"
@@ -288,5 +297,6 @@ def test_add_restore_command_round_trips_multiline_and_spaced_path(
     assert restored.snippet_subcommand == "add"
     assert restored.trigger == "todo"
     assert restored.template == template
+    assert restored.scope == "sase"
     assert restored.target == str(config_path)
     assert restored.project == "demo"

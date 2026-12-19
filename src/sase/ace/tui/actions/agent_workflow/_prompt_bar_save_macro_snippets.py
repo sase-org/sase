@@ -327,24 +327,9 @@ class PromptBarSaveSnippetMixin(
 
 def existing_snippet_names(config_path: str) -> set[str]:
     """Return the snippet triggers defined in *config_path* only."""
-    import yaml  # type: ignore[import-untyped]
+    from sase.macro.snippet_targets import existing_snippet_names as load_names
 
-    path = Path(config_path)
-    if not path.is_file():
-        return set()
-    try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except Exception:
-        return set()
-    if not isinstance(data, dict):
-        return set()
-    ace = data.get("ace")
-    if not isinstance(ace, dict):
-        return set()
-    snippets = ace.get("snippets")
-    if not isinstance(snippets, dict):
-        return set()
-    return {str(name) for name in snippets}
+    return load_names(config_path)
 
 
 def write_snippet_sync(config_path: str, name: str, body: str) -> None:

@@ -40512,7 +40512,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "77a33d5322a3e7c6",
+            "description_digest": "b98c0bd177e4d105",
             "hidden": false,
             "mutex_groups": [],
             "name": "add",
@@ -40601,6 +40601,25 @@
                 "value_hint": null
               },
               {
+                "choices": [
+                  "global",
+                  "sase"
+                ],
+                "default": null,
+                "dest": "scope",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-s",
+                  "--scope"
+                ],
+                "takes_value": true,
+                "value_hint": "text"
+              },
+              {
                 "choices": null,
                 "default": null,
                 "dest": "target",
@@ -40651,7 +40670,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "2418f5516daa598f",
+            "description_digest": "7efeea54cfd606e7",
             "hidden": false,
             "mutex_groups": [],
             "name": "delete",
@@ -40705,6 +40724,22 @@
                 "value_hint": null
               },
               {
+                "choices": null,
+                "default": "False",
+                "dest": "force",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-F",
+                  "--force"
+                ],
+                "takes_value": false,
+                "value_hint": null
+              },
+              {
                 "choices": [
                   "json",
                   "rich"
@@ -40738,6 +40773,25 @@
                 ],
                 "takes_value": true,
                 "value_hint": null
+              },
+              {
+                "choices": [
+                  "global",
+                  "sase"
+                ],
+                "default": null,
+                "dest": "scope",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-s",
+                  "--scope"
+                ],
+                "takes_value": true,
+                "value_hint": "text"
               }
             ],
             "path": [
@@ -40764,7 +40818,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "0fca0cdbc4746fd5",
+            "description_digest": "e1c21eb2070623f9",
             "hidden": false,
             "mutex_groups": [],
             "name": "list",
@@ -40836,6 +40890,26 @@
                 ],
                 "takes_value": true,
                 "value_hint": null
+              },
+              {
+                "choices": [
+                  "global",
+                  "macro",
+                  "sase"
+                ],
+                "default": null,
+                "dest": "scope",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-s",
+                  "--scope"
+                ],
+                "takes_value": true,
+                "value_hint": "text"
               }
             ],
             "path": [
@@ -40862,7 +40936,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "f5cb151f115d7c14",
+            "description_digest": "a74d3c157263f51b",
             "hidden": false,
             "mutex_groups": [],
             "name": "show",
@@ -40918,6 +40992,26 @@
                 ],
                 "takes_value": true,
                 "value_hint": null
+              },
+              {
+                "choices": [
+                  "global",
+                  "macro",
+                  "sase"
+                ],
+                "default": null,
+                "dest": "scope",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-s",
+                  "--scope"
+                ],
+                "takes_value": true,
+                "value_hint": "text"
               }
             ],
             "path": [

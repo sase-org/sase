@@ -43,8 +43,7 @@ def _record(
 
 
 def _write_config(workspace: Path, body: str) -> Path:
-    config_path = workspace / "sase" / "sase.yml"
-    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path = workspace / ".snipstop.yml"
     config_path.write_text(body, encoding="utf-8")
     return config_path
 
@@ -88,18 +87,16 @@ def _clear_snapshot_cache_fixture() -> None:
     panel_catalog._snapshot_cache.clear()
 
 
-_ONE_SNIPPET = """ace:
-  snippets:
-    alpha: |-
-      first$0
+_ONE_SNIPPET = """snippets:
+  alpha: |-
+    first$0
 """
 
-_TWO_SNIPPETS = """ace:
-  snippets:
-    alpha: |-
-      first$0
-    beta: |-
-      second$0
+_TWO_SNIPPETS = """snippets:
+  alpha: |-
+    first$0
+  beta: |-
+    second$0
 """
 
 
@@ -172,7 +169,7 @@ def test_ring_keeps_project_with_malformed_ace_section(
 
     launch_ws = tmp_path / "launch"
     launch_ws.mkdir()
-    _write_config(launch_ws, "timezone: UTC\n")
+    _write_config(launch_ws, "snippets: {}\n")
 
     records = [
         _record("gh_broken__broken", broken_ws, display_name="Broken"),
@@ -208,7 +205,7 @@ def test_load_snapshot_for_malformed_ace_yields_diagnostics_not_raise(
     assert snapshot.catalog is not None
     assert snapshot.catalog.entries == ()
     assert snapshot.diagnostics
-    assert any("ace must be a YAML mapping" in item for item in snapshot.diagnostics)
+    assert any("unknown field" in item for item in snapshot.diagnostics)
 
 
 def test_load_snapshot_exception_becomes_diagnostics(

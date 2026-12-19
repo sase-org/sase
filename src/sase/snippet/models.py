@@ -10,8 +10,10 @@ from sase.core.snippet_catalog_facade import (
     ComposedSnippetCatalog,
     SnippetCall,
     SnippetDiagnostic as RustSnippetDiagnostic,
+    SnippetMatchMode,
     SnippetSourceSpan,
     SnippetTriggerValidation,
+    SnipstopSettings,
 )
 
 SnippetSourceKind = Literal[
@@ -58,6 +60,10 @@ class SnippetSourceContribution:
     description: str | None = None
     shadowed_by: str | None = None
     layer: str | None = None
+    scope: str = "global"
+    match_mode: SnippetMatchMode = "word"
+    capitalize: bool | None = None
+    direct_tab: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +97,15 @@ class SnippetEntry:
     contributions: tuple[SnippetSourceContribution, ...]
     relations: SnippetRelations
     diagnostics: tuple[RustSnippetDiagnostic, ...]
+    scope: str = "global"
+    match_mode: SnippetMatchMode = "word"
+    capitalize: bool | None = None
+    direct_tab: bool | None = None
+    required_vars: tuple[str, ...] = ()
+    capture_eligible: bool = True
+    capture_field_count: int = 0
+    capture_omission_reason: str | None = None
+    source_digest: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,6 +120,13 @@ class SnippetCatalog:
     effective_config_templates: dict[str, str]
     layer_paths: tuple[str | None, ...] = ()
     layer_names: tuple[str, ...] = ()
+    config_path: str | None = None
+    config_exists: bool = False
+    project_overlay_path: str | None = None
+    revision_digest: str = ""
+    config_digest: str = ""
+    project_overlay_digest: str | None = None
+    settings: SnipstopSettings | None = None
 
     @property
     def composed_templates(self) -> dict[str, str]:
@@ -141,6 +163,12 @@ class SnippetMutationOutcome:
     dry_run: bool
     content_digest: str
     created: bool
+    scope: str = "global"
+    match_mode: SnippetMatchMode = "word"
+    source_saved: bool = True
+    chezmoi_applied: bool = False
+    apply_error: str | None = None
+    unified_diff: str = ""
 
 
 __all__ = [

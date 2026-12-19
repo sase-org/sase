@@ -51,7 +51,6 @@ class PromptBarSaveMacroMixin(
     # writes so ``get_snippets()`` rebuilds with the new template.
     _user_snippets: dict[str, str]
     _snippets_cache: dict[str, str] | None
-    _snippet_config_path: str
 
     async def on_prompt_input_bar_save_as_macro_requested(self, event: object) -> None:
         """Schedule the save-target load without holding the app pump."""
@@ -125,7 +124,7 @@ class PromptBarSaveMacroMixin(
             ),
             asyncio.to_thread(load_unified_snippet_locations, project),
             asyncio.to_thread(load_last_used_locations),
-            asyncio.to_thread(resolve_snippet_save_target, self._snippet_config_path),
+            asyncio.to_thread(resolve_snippet_save_target, None),
         )
         snippet_locations = ensure_unified_snippet_target_location(
             snippet_locations,

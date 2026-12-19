@@ -45,17 +45,19 @@ def test_directory_index_never_reads_definition_bodies(tmp_path: Path) -> None:
 def test_config_index_loads_keys_without_reconstructing_definitions(
     tmp_path: Path,
 ) -> None:
-    config = tmp_path / "sase.yml"
-    config.write_text(
-        "xprompts:\n  alpha: one\n  beta: two\nace:\n  snippets:\n    trig: body\n",
+    macro_cfg = tmp_path / "sase.yml"
+    macro_cfg.write_text(
+        "xprompts:\n  alpha: one\n  beta: two\n",
         encoding="utf-8",
     )
+    snip_cfg = tmp_path / "snippets.yml"
+    snip_cfg.write_text("snippets:\n  trig: body\n", encoding="utf-8")
     with patch(
         "sase.macro.save_index.load_config_macro_markdown",
         side_effect=AssertionError("definition reconstruction must stay lazy"),
     ):
-        assert names_for_location("macro_config", str(config)) == {"alpha", "beta"}
-        assert names_for_location("snippet_config", str(config)) == {"trig"}
+        assert names_for_location("macro_config", str(macro_cfg)) == {"alpha", "beta"}
+        assert names_for_location("snippet_config", str(snip_cfg)) == {"trig"}
 
 
 def test_definition_text_is_loaded_lazily_and_invalidated(tmp_path: Path) -> None:
@@ -67,10 +69,10 @@ def test_definition_text_is_loaded_lazily_and_invalidated(tmp_path: Path) -> Non
 
 
 def test_invalidate_save_index_drops_cached_snippet_names(tmp_path: Path) -> None:
-    config = tmp_path / "sase.yml"
-    config.write_text("ace:\n  snippets:\n    trig: body\n", encoding="utf-8")
+    config = tmp_path / "snippets.yml"
+    config.write_text("snippets:\n  trig: body\n", encoding="utf-8")
     assert names_for_location("snippet_config", str(config)) == {"trig"}
-    config.write_text("ace:\n  snippets:\n    other: body\n", encoding="utf-8")
+    config.write_text("snippets:\n  other: body\n", encoding="utf-8")
     os.utime(config, ns=(0, 0))
     invalidate_save_index(config)
     assert names_for_location("snippet_config", str(config)) == {"other"}

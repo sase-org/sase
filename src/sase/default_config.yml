@@ -444,10 +444,6 @@ ace:
     fold_builtin_routines: true
   # Ctrl+J / Ctrl+K step and the default Artifacts limit: value.
   page_size: 100
-  snippets: {}
-  # Config file that receives new ace.snippets entries. Empty string uses the
-  # user's sase.yml (chezmoi source when chezmoi is enabled).
-  snippet_config_path: ""
   artifacts:
     # off | summary | full. Press D on the Artifacts tab to cycle this for the
     # current session.

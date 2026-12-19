@@ -153,7 +153,7 @@ def test_list_includes_macro_origin(
     install_writable_snippet_project(
         tmp_path,
         monkeypatch,
-        body="timezone: UTC\n",
+        body="version: 1\nsnippets: {}\n",
         macros={
             "review": Macro(
                 name="review",
@@ -170,3 +170,25 @@ def test_list_includes_macro_origin(
     payload = json.loads(capsys.readouterr().out)
     assert payload["snippets"][0]["origin"]["kind"] == "macro"
     assert payload["snippets"][0]["origin"]["writable"] is False
+    assert payload["snippets"][0]["capability_badge"] == "Macro · read only"
+
+
+def test_list_scope_filter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    install_writable_snippet_project(
+        tmp_path,
+        monkeypatch,
+        body="version: 1\nsnippets:\n  glob: hello\nscopes:\n  sase:\n    sas: '%m:codex hi'\n",
+        macros={"mac": Macro(name="mac", content="macro body", snippet=True)},
+    )
+    for scope, expected in (
+        ("global", ["glob"]),
+        ("sase", ["sas"]),
+        ("macro", ["mac"]),
+    ):
+        args = create_parser().parse_args(
+            ["snippet", "list", "-s", scope, "-f", "names", "-p", "demo"]
+        )
+        cli_list.handle_snippet_list_command(args)
+        assert capsys.readouterr().out.splitlines() == expected

@@ -10,7 +10,7 @@ description: Schema paths that do not yet have a description.
 This generated report lists schema paths without a non-empty `description`. Add lasting
 explanations to `sase.schema.json`; generated pages will pick them up.
 
-674 schema paths need descriptions.
+673 schema paths need descriptions.
 
 | Config key                                                                                                                                                                                  | Type             | Family                                                                                                               |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------- |
@@ -21,7 +21,6 @@ explanations to `sase.schema.json`; generated pages will pick them up.
 | <a id="ace-artifacts-panes-key"></a>`ace.artifacts.panes.<key>`                                                                                                                             | object           | [TUI](tui.md#ace-artifacts-panes-key)                                                                                |
 | <a id="ace-artifacts-panes-key-description"></a>`ace.artifacts.panes.<key>.description`                                                                                                     | string           | [TUI](tui.md#ace-artifacts-panes-key-description)                                                                    |
 | <a id="ace-artifacts-panes-key-description_body"></a>`ace.artifacts.panes.<key>.description_body`                                                                                           | string           | [TUI](tui.md#ace-artifacts-panes-key-description_body)                                                               |
-| <a id="ace-snippets-key"></a>`ace.snippets.<key>`                                                                                                                                           | string           | [TUI](tui.md#ace-snippets-key)                                                                                       |
 | <a id="ace-tribes-key"></a>`ace.tribes.<key>`                                                                                                                                               | object           | [TUI](tui.md#ace-tribes-key)                                                                                         |
 | <a id="ace-notification_tabs-key"></a>`ace.notification_tabs.<key>`                                                                                                                         | object           | [TUI](tui.md#ace-notification_tabs-key)                                                                              |
 | <a id="ace-notification_rules-item"></a>`ace.notification_rules[]`                                                                                                                          | object           | [TUI](tui.md#ace-notification_rules-item)                                                                            |

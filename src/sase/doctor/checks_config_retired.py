@@ -9,6 +9,7 @@ name. Do not rename it to a macro id.
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sase.diagnostics import CheckStatus, DiagnosticCheck
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
 
 #: This intentional legacy id is required by the parent design.
 RETIRED_XPROMPT_NAMES_CHECK_ID = "config.retired_xprompt_names"
+RETIRED_ACE_SNIPPETS_CHECK_ID = "config.retired_ace_snippets"
 
 #: TUI-owned keymap actions whose rename belongs to ``sase-1eq.5``. The
 #: check reports user-authored overrides of these actions; the shipped
@@ -337,8 +339,132 @@ def _scan_plugin_groups() -> list[dict[str, str]]:
     return findings
 
 
+def check_config_retired_ace_snippets(context: DoctorContext) -> DiagnosticCheck:
+    """Report retired ``ace.snippets`` and ``ace.snippet_config_path`` config keys."""
+    findings = _scan_retired_ace_snippet_layers()
+    snipstop_path, snipstop_exists = _snipstop_config_state(context)
+    details = tuple(
+        f"{finding['location']}: {finding['surface']} — {finding['replacement']}"
+        for finding in findings[:MAX_DETAIL_ROWS]
+    )
+
+    if not findings:
+        status: CheckStatus = "OK"
+        summary = "No retired ace.snippets config found"
+        next_steps: tuple[str, ...] = ()
+    elif not snipstop_exists:
+        status = "WARN"
+        summary = (
+            "Retired ace.snippets settings are no longer loaded. "
+            f"Snipstop config missing at {snipstop_path}"
+        )
+        next_steps = (
+            "Run `snipstop migrate --from-sase --add-em-dash` to migrate snippets "
+            "into `~/.config/snipstop/snippets.yml`, then remove `ace.snippets` and "
+            "`ace.snippet_config_path` and rerun "
+            f"`sase doctor -C {RETIRED_ACE_SNIPPETS_CHECK_ID}`.",
+        )
+    else:
+        status = "WARN"
+        summary = f"Retired snippet settings are ignored because {snipstop_path} is authoritative"
+        next_steps = (
+            f"Snipstop config `{snipstop_path}` is authoritative; remove the ignored "
+            "`ace.snippets` and `ace.snippet_config_path` keys from your sase config, "
+            f"then rerun `sase doctor -C {RETIRED_ACE_SNIPPETS_CHECK_ID}`.",
+        )
+
+    return DiagnosticCheck(
+        id=RETIRED_ACE_SNIPPETS_CHECK_ID,
+        group="config",
+        status=status,
+        title="Retired ace.snippets config",
+        summary=summary,
+        details=details,
+        next_steps=next_steps,
+        data={
+            "count": len(findings),
+            "findings": findings,
+            "snipstop_config_exists": snipstop_exists,
+            "snipstop_config_path": snipstop_path,
+        },
+    )
+
+
+def _scan_retired_ace_snippet_layers() -> list[dict[str, str]]:
+    findings: list[dict[str, str]] = []
+    try:
+        from sase.config.core import load_config_layers
+    except Exception:  # noqa: BLE001 - doctor checks must be best-effort.
+        return findings
+    try:
+        layers = load_config_layers()
+    except Exception:  # noqa: BLE001 - best-effort layer scan.
+        return findings
+    for layer in layers:
+        if getattr(layer, "name", "") == "default":
+            continue
+        data = getattr(layer, "data", None)
+        if not isinstance(data, dict):
+            continue
+        ace = data.get("ace")
+        if not isinstance(ace, dict):
+            continue
+        location = (
+            getattr(layer, "path", None)
+            or f"config layer {getattr(layer, 'name', '?')}"
+        )
+        raw_snippets = ace.get("snippets")
+        if raw_snippets:
+            count_note = (
+                f" ({len(raw_snippets)} entry/entries)"
+                if isinstance(raw_snippets, dict)
+                else ""
+            )
+            findings.append(
+                _finding(
+                    str(location),
+                    f"ace.snippets{count_note}",
+                    "move to ~/.config/snipstop/snippets.yml (use `snipstop migrate --from-sase`)",
+                )
+            )
+        if str(ace.get("snippet_config_path") or "").strip():
+            findings.append(
+                _finding(
+                    str(location),
+                    "ace.snippet_config_path",
+                    "remove (Snipstop manages ~/.config/snipstop/snippets.yml directly)",
+                )
+            )
+    return findings
+
+
+def _snipstop_config_state(context: DoctorContext) -> tuple[str, bool]:
+    explicit_env = context.env.get("SNIPSTOP_CONFIG")
+    if explicit_env:
+        candidate = Path(explicit_env).expanduser()
+        return str(candidate), candidate.is_file()
+    xdg_home = context.env.get("XDG_CONFIG_HOME")
+    if xdg_home:
+        candidate = Path(xdg_home).expanduser() / "snipstop" / "snippets.yml"
+        return str(candidate), candidate.is_file()
+    home = context.env.get("HOME")
+    if home:
+        candidate = Path(home).expanduser() / ".config" / "snipstop" / "snippets.yml"
+        return str(candidate), candidate.is_file()
+    try:
+        from sase.core.snippet_catalog_facade import resolve_snipstop_config_path
+
+        resolved = resolve_snipstop_config_path(None)
+        return resolved.path, resolved.exists
+    except Exception:  # noqa: BLE001 - best-effort check.
+        fallback = Path.home() / ".config" / "snipstop" / "snippets.yml"
+        return str(fallback), fallback.is_file()
+
+
 __all__ = [
+    "RETIRED_ACE_SNIPPETS_CHECK_ID",
     "RETIRED_KEYMAP_ACTIONS",
     "RETIRED_XPROMPT_NAMES_CHECK_ID",
+    "check_config_retired_ace_snippets",
     "check_config_retired_xprompt_names",
 ]

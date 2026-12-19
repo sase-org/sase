@@ -46,7 +46,7 @@ def _write_snippet_config(path: Path, snippets: dict[str, str]) -> None:
 
 def _user_location(path: Path) -> SnippetConfigLocation:
     return SnippetConfigLocation(
-        label="User sase.yml",
+        label="User snippets.yml",
         path=str(path),
         display_path=str(path),
     )
@@ -54,7 +54,7 @@ def _user_location(path: Path) -> SnippetConfigLocation:
 
 def _project_location(path: Path) -> SnippetConfigLocation:
     return SnippetConfigLocation(
-        label="Project sase/sase.yml",
+        label="Project .snipstop.yml",
         path=str(path),
         display_path=str(path),
     )

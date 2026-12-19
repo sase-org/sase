@@ -201,15 +201,11 @@ STRING_PAIRS: set[tuple[str, str]] = {
     ("tests/macro/test_macro_properties.py", '"xprompt"'),
     ("tests/macro/test_save.py", '"xprompts"'),
     ("tests/macro/test_save_index.py", '"xprompts"'),
-    (
-        "tests/macro/test_save_index.py",
-        '"xprompts:\\n  alpha: one\\n  beta: two\\nace:\\n  snippets:\\n    trig: body\\n"',
-    ),
+    ("tests/macro/test_save_index.py", '"xprompts:\\n  alpha: one\\n  beta: two\\n"'),
     ("tests/macro/test_save_state.py", '"/tmp/xprompts"'),
     ("tests/macro/test_save_state.py", '"xprompt"'),
     ("tests/macro/test_save_state.py", '"xprompt_save_state.json"'),
     ("tests/macro/test_skill_locations.py", '"xprompts"'),
-    ("tests/macro/test_snippet_config_yaml.py", '"xprompts:\\n"'),
     ("tests/macro/test_write_targets.py", '"xprompts"'),
     ("tests/main/test_agents_tribe_handler.py", '"raw_xprompt.md"'),
     ("tests/main/test_chat_handler_parser.py", '"xprompt"'),
@@ -295,6 +291,5 @@ STRING_PAIRS: set[tuple[str, str]] = {
     ("tests/main/test_snippet_cli_delete.py", '"xprompts/greet.md"'),
     ("tests/main/test_snippet_cli_delete.py", '"xprompts/todo.md"'),
     ("tests/main/test_snippet_cli_list.py", '"xprompts/review.md"'),
-    ("tests/main/test_snippet_cli_show.py", '"xprompt"'),
     ("tests/main/test_snippet_cli_show.py", '"xprompts/review.md"'),
 }

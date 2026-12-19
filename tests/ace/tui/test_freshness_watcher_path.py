@@ -172,6 +172,12 @@ def test_prompt_source_edit_rebuilds_after_debounce(
         lambda _projects: [home.prompt_dir],
     )
     app = FreshnessApp(sdd_beads_dir=home.beads_dir)
+
+    def run_worker(install, *, thread, **kwargs):
+        assert thread
+        install()
+
+    monkeypatch.setattr(app, "run_worker", run_worker, raising=False)
     app._start_prompt_source_watcher()
     assert app._prompt_source_watcher_active is True
     try:

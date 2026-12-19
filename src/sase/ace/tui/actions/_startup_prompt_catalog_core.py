@@ -23,6 +23,7 @@ class StartupPromptCatalogCoreMixin:
     """Mixin for the memory-only prompt catalog snapshot and snippets."""
 
     _snippets_cache: dict[str, str] | None
+    _snippet_match_modes_cache: dict[str, str]
     _pending_snippet_saves: dict[str, str]
     _prompt_catalog: PromptCatalogSnapshot | None
     _prompt_catalog_rebuild_in_flight: bool
@@ -38,13 +39,20 @@ class StartupPromptCatalogCoreMixin:
     ]
 
     def get_snippets(self: Any) -> dict[str, str]:
-        """Return the memory-only macro + user snippet registry."""
+        """Return the memory-only macro + Snipstop snippet registry."""
         cached = getattr(self, "_snippets_cache", None)
         if cached is not None:
             self._schedule_prompt_catalog_token_fallback_check()
             return cached
         self._schedule_prompt_catalog_rebuild(reason="snippet_cache_miss")
         return self._user_snippets
+
+    def get_snippet_match_modes(self: Any) -> dict[str, str]:
+        """Return ``word`` / ``suffix`` match modes for active snippet triggers."""
+        modes = getattr(self, "_snippet_match_modes_cache", None)
+        if isinstance(modes, dict):
+            return modes
+        return {}
 
     def get_prompt_completion_settings(self: Any) -> PromptCompletionSettings:
         """Return parsed prompt completion behavior settings."""
@@ -295,4 +303,5 @@ class StartupPromptCatalogCoreMixin:
         self._prompt_catalog_assist_entries_cache = {}
         self._user_snippets = dict(snapshot.user_snippets)
         self._snippets_cache = dict(snapshot.snippets)
+        self._snippet_match_modes_cache = dict(snapshot.snippet_match_modes)
         self._refresh_visible_prompt_catalog_surfaces()

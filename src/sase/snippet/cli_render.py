@@ -15,7 +15,9 @@ from sase.snippet.models import (
     SnippetLayerDiagnostic,
     SnippetMutationOutcome,
     SnippetSourceContribution,
+    is_macro_derived_kind,
 )
+from sase.snippet.scope import snippet_capability_badge
 
 _ColorSystem = Literal["auto", "standard", "256", "truecolor", "windows"]
 _SUMMARY_WIDTH = 48
@@ -79,6 +81,7 @@ def build_list_table(
     )
     table.add_column("Trigger")
     table.add_column("Origin", no_wrap=True)
+    table.add_column("Capability", no_wrap=True)
     table.add_column("Calls")
     table.add_column("Backlinks")
     table.add_column("Summary")
@@ -86,6 +89,7 @@ def build_list_table(
         table.add_row(
             entry.trigger,
             _origin_label(entry.origin),
+            snippet_capability_badge(entry),
             _join_names(entry.relations.outbound),
             _join_names(entry.relations.inbound),
             _compact_template(entry.raw_template),
@@ -110,10 +114,13 @@ def build_write_table(outcome: SnippetMutationOutcome) -> Table:
     table.add_column("Value")
     table.add_row("Trigger", outcome.trigger)
     table.add_row("Action", outcome.action)
+    table.add_row("Scope", outcome.scope)
     table.add_row("Template", _compact_template(outcome.template, width=72))
     table.add_row("Path", Text(outcome.write_path, style=PATH_COLOR))
     if outcome.apply_target:
         table.add_row("Apply", Text(outcome.apply_target, style=PATH_COLOR))
+    if outcome.apply_error:
+        table.add_row("Apply error", outcome.apply_error)
     if outcome.removed_paths:
         table.add_row("Removed", " · ".join(outcome.removed_paths))
     if outcome.affected_backlinks:
@@ -169,6 +176,12 @@ def show_markdown(entry: SnippetEntry, *, project_name: str) -> str:
         lines.append(f"Project: {project_name}")
     lines.append(f"Origin: {_markdown_origin(entry.origin)}")
     lines.append(
+        "Scope: "
+        + ("macro" if is_macro_derived_kind(entry.origin.kind) else entry.scope)
+    )
+    lines.append(f"Capability: {snippet_capability_badge(entry)}")
+    lines.append(f"Mode: {entry.match_mode}")
+    lines.append(
         "Aliases: " + (", ".join(entry.aliases) if entry.aliases else "(none)")
     )
     lines.append(
@@ -221,7 +234,11 @@ def _show_header(entry: SnippetEntry, *, project_name: str) -> RenderableType:
 def _field_rows(entry: SnippetEntry) -> list[RenderableType]:
     aliases = ", ".join(entry.aliases) if entry.aliases else "—"
     origin_path = entry.origin.display_path or entry.origin.path or entry.origin.kind
+    scope_label = "macro" if is_macro_derived_kind(entry.origin.kind) else entry.scope
     rows: list[RenderableType] = [
+        _kv("Scope", scope_label),
+        _kv("Capability", snippet_capability_badge(entry)),
+        _kv("Mode", entry.match_mode),
         _kv("Aliases", aliases),
         _kv("Origin", f"{entry.origin.kind}  {origin_path}"),
     ]

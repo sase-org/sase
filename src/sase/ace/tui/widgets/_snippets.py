@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from textual.document._edit import Edit
+from textual.widgets.text_area import Selection
 
 from sase.core.snippet_session_facade import (
     SnippetSessionState,
@@ -13,8 +14,8 @@ from sase.core.snippet_session_facade import (
     apply_snippet_session_edit,
     clear_snippet_session,
     empty_snippet_session,
-    expand_snippet_session,
-    plan_snippet_expansion,
+    expand_rich_snippet_session,
+    plan_rich_snippet_expansion,
     retreat_snippet_session,
 )
 
@@ -104,41 +105,75 @@ class SnippetExpansionMixin(_MixinBase):
         super().load_text(text)
         self._snippet_session = empty_snippet_session()
 
+    def _call_snippet_host_hook(self, attr: str) -> Any:
+        """Invoke a snippet accessor on ``self.app``, falling back to ``_ace_app``."""
+        hook = getattr(self.app, attr, None)
+        if callable(hook):
+            return hook()
+        try:
+            ace_app = self._ace_app
+        except AssertionError:
+            return None
+        ace_hook = getattr(ace_app, attr, None)
+        return ace_hook() if callable(ace_hook) else None
+
     def _get_snippets(self) -> dict[str, str]:
         """Get the snippet registry from the app config."""
-        get_snippets = getattr(self.app, "get_snippets", None)
-        if callable(get_snippets):
-            return cast("dict[str, str]", get_snippets())
-        return self._ace_app.get_snippets()
+        snippets = self._call_snippet_host_hook("get_snippets")
+        return cast("dict[str, str]", snippets) if isinstance(snippets, dict) else {}
+
+    def _get_snippet_match_modes(self) -> Mapping[str, str]:
+        """Get trigger match modes (``word`` or ``suffix``) from the app."""
+        modes = self._call_snippet_host_hook("get_snippet_match_modes")
+        return modes if isinstance(modes, Mapping) else {}
 
     def _try_expand_snippet(self) -> bool:
-        """Try to expand a snippet trigger word at the cursor.
+        """Try to expand a word or suffix snippet trigger at the cursor.
 
-        Extracts the word immediately before the cursor, looks it up in the
-        snippet registry, and replaces it with the expanded template.  Supports
-        tabstop markers ``$1``, ``$2``, ... for sequential cursor positions and
-        ``$0`` for the final cursor position.  If no ``$0`` is present, the
-        final position defaults to the end of the expansion.
+        Checks exact word triggers (``[A-Za-z0-9_]+``) first, then longest
+        active ``suffix`` trigger ending at the cursor (such as ``--`` ->
+        ``—``). Supports rich tabstops (``${1:default}``), sequential stops,
+        and ``$0`` final placement.
 
         Returns True if a snippet was expanded.
         """
+        snippets = self._get_snippets()
+        if not snippets:
+            return False
+
         row, col = self.cursor_location
         line = self.document.get_line(row)
+        match_modes = self._get_snippet_match_modes()
 
-        # Extract word before cursor (alphanumeric + underscore)
+        trigger: str | None = None
+        start_col = col
+
+        # 1. Word trigger immediately before cursor (alphanumeric + underscore)
         word_start = col
         while word_start > 0 and (
             line[word_start - 1].isalnum() or line[word_start - 1] == "_"
         ):
             word_start -= 1
 
-        if word_start == col:
-            return False  # No word before cursor
+        if word_start < col:
+            word = line[word_start:col]
+            if word in snippets and match_modes.get(word, "word") == "word":
+                trigger = word
+                start_col = word_start
 
-        trigger = line[word_start:col]
-        snippets = self._get_snippets()
+        # 2. Longest Suffix trigger ending at cursor (e.g., `--` -> `—`)
+        if trigger is None:
+            before_cursor = line[:col]
+            suffix_matches = [
+                cand
+                for cand in snippets
+                if match_modes.get(cand) == "suffix" and before_cursor.endswith(cand)
+            ]
+            if suffix_matches:
+                trigger = max(suffix_matches, key=len)
+                start_col = col - len(trigger)
 
-        if trigger not in snippets:
+        if trigger is None:
             return False
 
         template = snippets[trigger]
@@ -149,7 +184,7 @@ class SnippetExpansionMixin(_MixinBase):
                 variables = {"project": project}
         expanded = self._expand_snippet_template_at_range(
             template,
-            (row, word_start),
+            (row, start_col),
             (row, col),
             session_policy="nest",
             variables=variables,
@@ -209,7 +244,7 @@ class SnippetExpansionMixin(_MixinBase):
         indent_len = len(line) - len(line.lstrip())
         indent = line[:indent_len]
 
-        plan = plan_snippet_expansion(
+        plan = plan_rich_snippet_expansion(
             template,
             indent,
             indent_continuation_lines=bool(indent),
@@ -226,25 +261,19 @@ class SnippetExpansionMixin(_MixinBase):
 
         self._replace_via_keyboard(plan.text, start, end)
 
-        if plan.tabstop_offsets:
-            self.cursor_location = self._location_from_absolute(
-                range_start + plan.tabstop_offsets[0]
-            )
-        # No markers: cursor stays wherever _replace_via_keyboard left it
-        # (the end of the expansion), matching plain-text insertion.
-
         state = (
             empty_snippet_session()
             if session_policy == "reset"
             else self._snippet_session
         )
-        transition = expand_snippet_session(
+        transition = expand_rich_snippet_session(
             state,
             range_start=range_start,
             range_end=range_start + len(plan.text),
-            tabstop_offsets=plan.tabstop_offsets,
+            stops=plan.stops,
         )
         self._snippet_session = transition.state
+        self._apply_snippet_cursor(transition.cursor_offset, transition.cursor_length)
         try:
             clearer = getattr(self, "_clear_next_word_chain", None)
             if callable(clearer):
@@ -253,6 +282,21 @@ class SnippetExpansionMixin(_MixinBase):
             pass
 
         return True
+
+    def _apply_snippet_cursor(
+        self,
+        cursor_offset: int | None,
+        cursor_length: int | None,
+    ) -> None:
+        """Move cursor to *cursor_offset* and select default text when *cursor_length* > 0."""
+        if cursor_offset is None:
+            return
+        start_loc = self._location_from_absolute(cursor_offset)
+        if cursor_length is not None and cursor_length > 0:
+            end_loc = self._location_from_absolute(cursor_offset + cursor_length)
+            self.selection = Selection(start_loc, end_loc)
+        else:
+            self.selection = Selection.cursor(start_loc)
 
     def _try_advance_tabstop(self) -> bool:
         """Advance to the next snippet tabstop. Returns True if advanced."""
@@ -264,7 +308,7 @@ class SnippetExpansionMixin(_MixinBase):
         if transition.cursor_offset is None:
             return False
 
-        self.cursor_location = self._location_from_absolute(transition.cursor_offset)
+        self._apply_snippet_cursor(transition.cursor_offset, transition.cursor_length)
         self._try_auto_placeholder_completion()
         try:
             clearer = getattr(self, "_clear_next_word_chain", None)
@@ -297,7 +341,7 @@ class SnippetExpansionMixin(_MixinBase):
         if transition.cursor_offset is None:
             return False
 
-        self.cursor_location = self._location_from_absolute(transition.cursor_offset)
+        self._apply_snippet_cursor(transition.cursor_offset, transition.cursor_length)
         self._try_auto_placeholder_completion()
         try:
             clearer = getattr(self, "_clear_next_word_chain", None)

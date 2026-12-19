@@ -1,29 +1,38 @@
-"""Project-aware snippet catalog loader.
+"""Project-aware snippet catalog loader backed by Rust ``snipstop-core``.
 
-Resolves a project workspace without changing process CWD, replays the real
-config-layer order, overlays explicit ``ace.snippets`` on macro-derived
-entries, and delegates alias, composition, and graph semantics to Rust.
+Resolves a project workspace without changing process CWD, loads the Snipstop
+user catalog (plus opt-in project ``.snipstop.yml`` overlays), merges read-only
+``macro`` ``snippet:`` projections beneath Snipstop, and preserves exact Rust
+Snipstop semantics for suffix triggers, scope, capitalization, and Capture
+eligibility.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-import importlib.resources
 import os
 from pathlib import Path
 
-from sase.config import core as config_core
-from sase.config.layers import ConfigLayer, load_config_layers
-from sase.config.loading import load_default_config
-from sase.content_layout import (
-    discover_project_root,
-    resolve_project_config_read_path,
-    resolve_project_config_write_path,
-)
 from sase.core.snippet_catalog_facade import (
+    ComposedSnippetCatalog,
+    SnippetCall,
+    SnippetDiagnostic,
+    SnippetTriggerValidation,
+    SnipstopCatalogEntry,
+    SnipstopCatalogResult,
     compose_snippet_catalog,
-    validate_snippet_trigger,
+    load_snipstop_catalog,
+    resolve_snipstop_config_path,
+    snipstop_content_digest,
+    validate_snippet_trigger_for_mode,
+)
+from sase.macro import loader as macro_loader
+from sase.macro._glossary_catalog_projects import select_project
+from sase.macro.glossary_catalog import enabled_project_records
+from sase.macro.snippet_bridge import (
+    MacroSnippetEntry,
+    build_macro_snippet_entries_from_catalog,
 )
 from sase.snippet.models import (
     SnippetCatalog,
@@ -33,20 +42,17 @@ from sase.snippet.models import (
     SnippetRelations,
     SnippetSourceContribution,
     SnippetSourceKind,
-)
-from sase.macro._glossary_catalog_projects import select_project
-from sase.macro.glossary_catalog import enabled_project_records
-from sase.macro import loader as macro_loader
-from sase.macro.snippet_bridge import (
-    MacroSnippetEntry,
-    build_macro_snippet_entries_from_catalog,
+    is_macro_derived_kind,
 )
 
-_KIND_BY_LAYER = {
-    "default": "default",
-    "user": "user",
-    "local": "project",
-}
+
+def _short_display_path(path: str | None) -> str | None:
+    if not path:
+        return None
+    home = str(Path.home())
+    if path.startswith(home + "/"):
+        return "~" + path[len(home) :]
+    return path
 
 
 def empty_snippet_catalog() -> SnippetCatalog:
@@ -58,19 +64,29 @@ def empty_snippet_catalog() -> SnippetCatalog:
     )
 
 
+def resolve_snipstop_project_dir(context: SnippetCatalogContext) -> Path | None:
+    """Return opt-in *workspace_dir* when a SASE project declares ``.snipstop.yml``."""
+    workspace = context.workspace_dir
+    if workspace is None:
+        return None
+    if not (workspace / ".snipstop.yml").is_file():
+        return None
+    is_sase_project = (
+        context.key is not None
+        or (workspace / ".sase").is_dir()
+        or (workspace / "sase" / "sase.yml").is_file()
+    )
+    return workspace if is_sase_project else None
+
+
 def load_snippet_catalog(
     project_ref: str | None = None,
     *,
     launch_workspace: str | Path | None = None,
     pending_saves: Mapping[str, str] | None = None,
+    config_path: str | Path | None = None,
 ) -> SnippetCatalog:
-    """Load one project's provenance-aware snippet catalog.
-
-    Never changes process CWD. *project_ref* may be a display name, alias, or
-    project key. When omitted, the launch workspace (or CWD) selects the
-    project. Macro loading still receives the original ref so callers that
-    only know a namespace keep working when the lifecycle registry has no row.
-    """
+    """Load one project's provenance-aware snippet catalog via ``snipstop-core``."""
     context = resolve_snippet_catalog_context(
         project_ref, launch_workspace=launch_workspace
     )
@@ -79,8 +95,13 @@ def load_snippet_catalog(
         macro_loader.get_all_macros(project=macro_project),
         include_shadowed=True,
     )
-    config_contributions, layer_diagnostics, layer_stack = _config_layer_contributions(
-        context.workspace_dir
+    snipstop_project_dir = resolve_snipstop_project_dir(context)
+    snipstop_result, layer_diagnostics, layer_stack = _load_snipstop_layer(
+        config_path=config_path,
+        project_dir=snipstop_project_dir,
+    )
+    config_contributions = (
+        _snipstop_contributions(snipstop_result) if snipstop_result is not None else ()
     )
     return _build_snippet_catalog(
         context,
@@ -90,6 +111,7 @@ def load_snippet_catalog(
         layer_diagnostics=layer_diagnostics,
         layer_paths=tuple(path for _name, path in layer_stack),
         layer_names=tuple(name for name, _path in layer_stack),
+        snipstop=snipstop_result,
     )
 
 
@@ -111,18 +133,91 @@ def resolve_snippet_catalog_context(
             aliases=selected.aliases,
             workspace_dir=selected.workspace_dir,
         )
+    # An unknown directory cannot opt a parent project into the catalog.
+    # Registered workspaces were resolved above. Otherwise only inspect
+    # the supplied root (or the current directory) for SASE markers.
     fallback_root = None
     if launch_workspace is not None:
-        start = Path(launch_workspace).expanduser()
-        fallback_root = discover_project_root(start) or start
+        fallback_root = Path(launch_workspace).expanduser()
     elif project_ref is None:
-        fallback_root = discover_project_root()
+        try:
+            fallback_root = Path.cwd()
+        except OSError:
+            pass
     return SnippetCatalogContext(
         key=None,
         name=project_ref,
         aliases=(),
         workspace_dir=fallback_root,
     )
+
+
+def _load_snipstop_layer(
+    *,
+    config_path: str | Path | None,
+    project_dir: Path | None,
+) -> tuple[
+    SnipstopCatalogResult | None,
+    tuple[SnippetLayerDiagnostic, ...],
+    tuple[tuple[str, str | None], ...],
+]:
+    try:
+        result = load_snipstop_catalog(
+            config_path=config_path,
+            project_dir=project_dir,
+        )
+    except Exception as exc:
+        resolved_path = (
+            str(config_path)
+            if config_path is not None
+            else resolve_snipstop_config_path(None).path
+        )
+        return (
+            None,
+            (
+                SnippetLayerDiagnostic(
+                    message=str(exc),
+                    path=resolved_path,
+                    layer="snipstop",
+                ),
+            ),
+            (("snipstop", resolved_path),),
+        )
+
+    layers: list[tuple[str, str | None]] = [("snipstop", result.config_path)]
+    if result.project_overlay_path is not None:
+        layers.append(("project_snipstop", result.project_overlay_path))
+    return result, (), tuple(layers)
+
+
+def _snipstop_contributions(
+    snipstop: SnipstopCatalogResult,
+) -> tuple[SnippetSourceContribution, ...]:
+    contributions: list[SnippetSourceContribution] = []
+    for entry in snipstop.entries:
+        source_path = entry.source_path or snipstop.config_path
+        is_project = entry.origin == "project_global" or (
+            snipstop.project_overlay_path is not None
+            and source_path == snipstop.project_overlay_path
+        )
+        kind: SnippetSourceKind = "project" if is_project else "user"
+        contributions.append(
+            SnippetSourceContribution(
+                trigger=entry.trigger,
+                template=entry.raw_template,
+                kind=kind,
+                path=source_path,
+                display_path=_short_display_path(source_path),
+                writable=_is_writable(source_path),
+                description=entry.description,
+                layer=entry.origin,
+                scope=entry.scope,
+                match_mode=entry.match_mode,
+                capitalize=entry.capitalize,
+                direct_tab=entry.direct_tab,
+            )
+        )
+    return tuple(contributions)
 
 
 def _build_snippet_catalog(
@@ -134,6 +229,7 @@ def _build_snippet_catalog(
     layer_diagnostics: Sequence[SnippetLayerDiagnostic] = (),
     layer_paths: Sequence[str | None] = (),
     layer_names: Sequence[str] = (),
+    snipstop: SnipstopCatalogResult | None = None,
 ) -> SnippetCatalog:
     """Compose explicit templates from already-loaded source contributions."""
     by_trigger: dict[str, list[SnippetSourceContribution]] = {}
@@ -148,7 +244,7 @@ def _build_snippet_catalog(
     effective_config: dict[str, str] = {}
     for contribution in config_contributions:
         _record_contribution(by_trigger, explicit, contribution, overlay=True)
-        if contribution.trigger:
+        if contribution.trigger in explicit:
             effective_config[contribution.trigger] = contribution.template
     if pending_saves:
         for trigger, template in pending_saves.items():
@@ -166,29 +262,54 @@ def _build_snippet_catalog(
                 overlay=True,
             )
 
-    composed = compose_snippet_catalog(explicit)
+    snipstop_by_trigger: dict[str, SnipstopCatalogEntry] = (
+        {entry.trigger: entry for entry in snipstop.entries}
+        if snipstop is not None
+        else {}
+    )
+    if snipstop is not None and not macro_entries and not pending_saves:
+        return _catalog_from_pure_snipstop(
+            context=context,
+            by_trigger=by_trigger,
+            explicit=explicit,
+            effective_config=effective_config,
+            layer_diagnostics=layer_diagnostics,
+            layer_paths=layer_paths,
+            layer_names=layer_names,
+            snipstop=snipstop,
+            snipstop_by_trigger=snipstop_by_trigger,
+        )
+
+    composed = _compose_hybrid_catalog(
+        explicit=explicit,
+        by_trigger=by_trigger,
+        snipstop=snipstop,
+        snipstop_by_trigger=snipstop_by_trigger,
+    )
     aliases_for: dict[str, list[str]] = {trigger: [] for trigger in explicit}
     for alias, source in composed.alias_provenance.items():
         aliases_for.setdefault(source, []).append(alias)
 
-    rust_by_trigger: dict[str, list] = {trigger: [] for trigger in explicit}
+    rust_by_trigger: dict[str, list[SnippetDiagnostic]] = {
+        trigger: [] for trigger in explicit
+    }
     for diagnostic in composed.diagnostics:
         rust_by_trigger.setdefault(diagnostic.trigger, []).append(diagnostic)
 
     entries = tuple(
-        SnippetEntry(
+        _make_entry(
             trigger=trigger,
             raw_template=explicit[trigger],
             composed_template=composed.templates.get(trigger, explicit[trigger]),
             origin=_winning_contribution(by_trigger[trigger]),
             aliases=tuple(aliases_for.get(trigger, ())),
             contributions=tuple(by_trigger[trigger]),
-            relations=SnippetRelations(
-                outbound=composed.outbound.get(trigger, ()),
-                inbound=composed.inbound.get(trigger, ()),
-                calls=composed.calls.get(trigger, ()),
-            ),
+            outbound=composed.outbound.get(trigger, ()),
+            inbound=composed.inbound.get(trigger, ()),
+            calls=composed.calls.get(trigger, ()),
             diagnostics=tuple(rust_by_trigger.get(trigger, ())),
+            snipstop_entry=snipstop_by_trigger.get(trigger),
+            snipstop=snipstop,
         )
         for trigger in sorted(explicit)
     )
@@ -201,7 +322,264 @@ def _build_snippet_catalog(
         effective_config_templates=dict(effective_config),
         layer_paths=tuple(layer_paths),
         layer_names=tuple(layer_names),
+        config_path=None if snipstop is None else snipstop.config_path,
+        config_exists=False if snipstop is None else snipstop.config_exists,
+        project_overlay_path=(
+            None if snipstop is None else snipstop.project_overlay_path
+        ),
+        revision_digest="" if snipstop is None else snipstop.revision_digest,
+        config_digest="" if snipstop is None else snipstop.config_digest,
+        project_overlay_digest=(
+            None if snipstop is None else snipstop.project_overlay_digest
+        ),
+        settings=None if snipstop is None else snipstop.settings,
     )
+
+
+def _catalog_from_pure_snipstop(
+    *,
+    context: SnippetCatalogContext,
+    by_trigger: dict[str, list[SnippetSourceContribution]],
+    explicit: dict[str, str],
+    effective_config: dict[str, str],
+    layer_diagnostics: Sequence[SnippetLayerDiagnostic],
+    layer_paths: Sequence[str | None],
+    layer_names: Sequence[str],
+    snipstop: SnipstopCatalogResult,
+    snipstop_by_trigger: Mapping[str, SnipstopCatalogEntry],
+) -> SnippetCatalog:
+    triggers_map: dict[str, SnippetTriggerValidation] = {
+        trigger: validate_snippet_trigger_for_mode(
+            trigger, snipstop_by_trigger[trigger].match_mode
+        )
+        for trigger in explicit
+    }
+    calls_map: dict[str, tuple[SnippetCall, ...]] = {
+        trigger: snipstop_by_trigger[trigger].calls for trigger in explicit
+    }
+    outbound_map: dict[str, tuple[str, ...]] = {
+        trigger: snipstop_by_trigger[trigger].outbound for trigger in explicit
+    }
+    inbound_map: dict[str, tuple[str, ...]] = {
+        trigger: snipstop_by_trigger[trigger].inbound for trigger in explicit
+    }
+    # Rust reports invalid triggers as diagnostics but still includes them
+    # in the composed map. Never expose a spelling without a catalog entry.
+    aliases = {
+        alias: source
+        for alias, source in snipstop.alias_provenance.items()
+        if source in explicit
+    }
+    composed = ComposedSnippetCatalog(
+        templates={
+            name: body
+            for name, body in snipstop.composed_templates.items()
+            if name in explicit or name in aliases
+        },
+        alias_provenance=aliases,
+        triggers=triggers_map,
+        calls=calls_map,
+        outbound=outbound_map,
+        inbound=inbound_map,
+        diagnostics=snipstop.diagnostics,
+    )
+    diags_by_trigger: dict[str, list[SnippetDiagnostic]] = {
+        trigger: [] for trigger in explicit
+    }
+    for diag in snipstop.diagnostics:
+        diags_by_trigger.setdefault(diag.trigger, []).append(diag)
+
+    entries = tuple(
+        _make_entry(
+            trigger=trigger,
+            raw_template=snipstop_by_trigger[trigger].raw_template,
+            composed_template=snipstop_by_trigger[trigger].composed_template,
+            origin=_winning_contribution(by_trigger[trigger]),
+            aliases=snipstop_by_trigger[trigger].aliases,
+            contributions=tuple(by_trigger[trigger]),
+            outbound=snipstop_by_trigger[trigger].outbound,
+            inbound=snipstop_by_trigger[trigger].inbound,
+            calls=snipstop_by_trigger[trigger].calls,
+            diagnostics=tuple(diags_by_trigger.get(trigger, ())),
+            snipstop_entry=snipstop_by_trigger[trigger],
+            snipstop=snipstop,
+        )
+        for trigger in sorted(explicit)
+    )
+    return SnippetCatalog(
+        context=context,
+        entries=entries,
+        composed=composed,
+        layer_diagnostics=tuple(layer_diagnostics),
+        explicit_templates=dict(explicit),
+        effective_config_templates=dict(effective_config),
+        layer_paths=tuple(layer_paths),
+        layer_names=tuple(layer_names),
+        config_path=snipstop.config_path,
+        config_exists=snipstop.config_exists,
+        project_overlay_path=snipstop.project_overlay_path,
+        revision_digest=snipstop.revision_digest,
+        config_digest=snipstop.config_digest,
+        project_overlay_digest=snipstop.project_overlay_digest,
+        settings=snipstop.settings,
+    )
+
+
+def _compose_hybrid_catalog(
+    *,
+    explicit: Mapping[str, str],
+    by_trigger: Mapping[str, Sequence[SnippetSourceContribution]],
+    snipstop: SnipstopCatalogResult | None,
+    snipstop_by_trigger: Mapping[str, SnipstopCatalogEntry],
+) -> ComposedSnippetCatalog:
+    composed = compose_snippet_catalog(explicit)
+    templates = dict(composed.templates)
+    alias_provenance = dict(composed.alias_provenance)
+    triggers = dict(composed.triggers)
+    mode_by_trigger = {
+        trigger: _winning_contribution(contribs).match_mode
+        for trigger, contribs in by_trigger.items()
+    }
+    diagnostics: list[SnippetDiagnostic] = []
+    for diag in composed.diagnostics:
+        mode = mode_by_trigger.get(diag.trigger, "word")
+        if (
+            diag.code == "invalid_trigger"
+            and validate_snippet_trigger_for_mode(diag.trigger, mode).valid
+        ):
+            continue
+        diagnostics.append(diag)
+
+    # The compatibility composer accepts only a template map. Keep the
+    # scope checks and alias policy from the full Snipstop catalog.
+    if snipstop is not None:
+        diagnostics.extend(
+            diag
+            for diag in snipstop.diagnostics
+            if diag.code == "scope_violation" and diag not in diagnostics
+        )
+    for trigger, mode in mode_by_trigger.items():
+        triggers[trigger] = validate_snippet_trigger_for_mode(trigger, mode)
+    for alias, source in list(alias_provenance.items()):
+        meta = snipstop_by_trigger.get(source)
+        if meta is not None:
+            allowed = alias in meta.aliases
+        else:
+            allowed = snipstop is None or snipstop.settings.capitalize_aliases
+        if not allowed:
+            del alias_provenance[alias]
+            if alias not in explicit:
+                templates.pop(alias, None)
+
+    return ComposedSnippetCatalog(
+        templates=templates,
+        alias_provenance=alias_provenance,
+        triggers=triggers,
+        calls=composed.calls,
+        outbound=composed.outbound,
+        inbound=composed.inbound,
+        diagnostics=tuple(diagnostics),
+    )
+
+
+def _make_entry(
+    *,
+    trigger: str,
+    raw_template: str,
+    composed_template: str,
+    origin: SnippetSourceContribution,
+    aliases: tuple[str, ...],
+    contributions: tuple[SnippetSourceContribution, ...],
+    outbound: tuple[str, ...],
+    inbound: tuple[str, ...],
+    calls: tuple[SnippetCall, ...],
+    diagnostics: tuple[SnippetDiagnostic, ...],
+    snipstop_entry: SnipstopCatalogEntry | None,
+    snipstop: SnipstopCatalogResult | None,
+) -> SnippetEntry:
+    source_digest = _entry_source_digest(origin.path, snipstop)
+    if is_macro_derived_kind(origin.kind):
+        return SnippetEntry(
+            trigger=trigger,
+            raw_template=raw_template,
+            composed_template=composed_template,
+            origin=origin,
+            aliases=aliases,
+            contributions=contributions,
+            relations=SnippetRelations(outbound=outbound, inbound=inbound, calls=calls),
+            diagnostics=diagnostics,
+            scope="sase",
+            match_mode="word",
+            capture_eligible=False,
+            capture_field_count=0,
+            capture_omission_reason="scoped",
+            source_digest=source_digest,
+        )
+    if snipstop_entry is not None and origin.kind != "pending":
+        return SnippetEntry(
+            trigger=trigger,
+            raw_template=raw_template,
+            composed_template=composed_template,
+            origin=origin,
+            aliases=aliases,
+            contributions=contributions,
+            relations=SnippetRelations(outbound=outbound, inbound=inbound, calls=calls),
+            diagnostics=diagnostics,
+            scope=snipstop_entry.scope,
+            match_mode=snipstop_entry.match_mode,
+            capitalize=snipstop_entry.capitalize,
+            direct_tab=snipstop_entry.direct_tab,
+            required_vars=snipstop_entry.required_vars,
+            capture_eligible=snipstop_entry.capture_eligible,
+            capture_field_count=snipstop_entry.capture_field_count,
+            capture_omission_reason=snipstop_entry.capture_omission_reason,
+            source_digest=source_digest,
+        )
+    return SnippetEntry(
+        trigger=trigger,
+        raw_template=raw_template,
+        composed_template=composed_template,
+        origin=origin,
+        aliases=aliases,
+        contributions=contributions,
+        relations=SnippetRelations(outbound=outbound, inbound=inbound, calls=calls),
+        diagnostics=diagnostics,
+        scope=origin.scope,
+        match_mode=origin.match_mode,
+        capitalize=origin.capitalize,
+        direct_tab=origin.direct_tab,
+        capture_eligible=origin.scope == "global" and "\n" not in composed_template,
+        capture_field_count=0,
+        capture_omission_reason=(
+            "multiline"
+            if "\n" in composed_template
+            else ("scoped" if origin.scope != "global" else None)
+        ),
+        source_digest=source_digest,
+    )
+
+
+def _entry_source_digest(
+    source_path: str | None,
+    snipstop: SnipstopCatalogResult | None,
+) -> str:
+    if snipstop is not None:
+        if (
+            snipstop.project_overlay_path is not None
+            and source_path == snipstop.project_overlay_path
+            and snipstop.project_overlay_digest is not None
+        ):
+            return snipstop.project_overlay_digest
+        if source_path == snipstop.config_path:
+            return snipstop.config_digest
+    if source_path:
+        candidate = Path(source_path)
+        if candidate.is_file():
+            try:
+                return snipstop_content_digest(candidate.read_bytes())
+            except OSError:
+                return ""
+    return ""
 
 
 def prompt_catalog_projection(
@@ -227,6 +605,8 @@ def editor_helper_entries(catalog: SnippetCatalog) -> list[dict[str, str | None]
             "macro_name": origin.macro_name,
             "description": origin.description,
             "source_path_display": _helper_display_path(origin),
+            "match_mode": entry.match_mode,
+            "scope": None if is_macro_derived_kind(origin.kind) else entry.scope,
         }
     rows: list[dict[str, str | None]] = []
     for trigger, template in catalog.composed.templates.items():
@@ -236,121 +616,6 @@ def editor_helper_entries(catalog: SnippetCatalog) -> list[dict[str, str | None]
         row["template"] = template
         rows.append(row)
     return rows
-
-
-def _config_layer_contributions(
-    workspace: Path | None,
-) -> tuple[
-    tuple[SnippetSourceContribution, ...],
-    tuple[SnippetLayerDiagnostic, ...],
-    tuple[tuple[str, str | None], ...],
-]:
-    contributions: list[SnippetSourceContribution] = []
-    diagnostics: list[SnippetLayerDiagnostic] = []
-    layer_stack: list[tuple[str, str | None]] = []
-    for layer in _load_raw_layers(workspace):
-        layer_stack.append((layer.name, layer.path))
-        kind = _layer_kind(layer.name)
-        if layer.error:
-            diagnostics.append(
-                SnippetLayerDiagnostic(
-                    message=layer.error,
-                    path=layer.path,
-                    layer=layer.name,
-                )
-            )
-            continue
-        ace = layer.data.get("ace") if isinstance(layer.data, dict) else None
-        if ace is None:
-            continue
-        if not isinstance(ace, dict):
-            diagnostics.append(
-                SnippetLayerDiagnostic(
-                    message="ace must be a YAML mapping",
-                    path=layer.path,
-                    layer=layer.name,
-                )
-            )
-            continue
-        raw_snippets = ace.get("snippets")
-        if raw_snippets is None:
-            continue
-        if not isinstance(raw_snippets, dict):
-            diagnostics.append(
-                SnippetLayerDiagnostic(
-                    message="ace.snippets must be a YAML mapping",
-                    path=layer.path,
-                    layer=layer.name,
-                )
-            )
-            continue
-        writable = _is_writable(layer.path)
-        display = layer.path
-        for raw_key, raw_value in raw_snippets.items():
-            if not isinstance(raw_key, str) or not isinstance(raw_value, str):
-                diagnostics.append(
-                    SnippetLayerDiagnostic(
-                        message=(
-                            "ace.snippets entries must use string triggers "
-                            "and string templates"
-                        ),
-                        path=layer.path,
-                        layer=layer.name,
-                        trigger=raw_key if isinstance(raw_key, str) else None,
-                    )
-                )
-                continue
-            if not validate_snippet_trigger(raw_key).valid:
-                diagnostics.append(
-                    SnippetLayerDiagnostic(
-                        message=f"invalid snippet trigger {raw_key!r}",
-                        path=layer.path,
-                        layer=layer.name,
-                        trigger=raw_key,
-                    )
-                )
-                continue
-            contributions.append(
-                SnippetSourceContribution(
-                    trigger=raw_key,
-                    template=raw_value,
-                    kind=kind,
-                    path=layer.path,
-                    display_path=display,
-                    writable=writable,
-                    layer=layer.name,
-                )
-            )
-    return tuple(contributions), tuple(diagnostics), tuple(layer_stack)
-
-
-def _load_raw_layers(workspace: Path | None) -> list[ConfigLayer]:
-    local_path = None
-    fallback = Path("sase") / "sase.yml"
-    if workspace is not None:
-        try:
-            local_path = resolve_project_config_read_path(workspace)
-        except Exception:
-            local_path = None
-        fallback = resolve_project_config_write_path(workspace)
-    return load_config_layers(
-        config_dir=config_core.CONFIG_DIR,
-        default_loader=lambda: load_default_config(importlib.resources.files),
-        overlay_paths=config_core.selected_overlay_paths(),
-        local_path=local_path,
-        local_fallback_path=fallback,
-        resource_files=importlib.resources.files,
-    )
-
-
-def _layer_kind(name: str) -> SnippetSourceKind:
-    if name in _KIND_BY_LAYER:
-        return _KIND_BY_LAYER[name]  # type: ignore[return-value]
-    if name.startswith("plugin:"):
-        return "plugin"
-    if name.startswith("overlay:"):
-        return "overlay"
-    return "user"
 
 
 def _is_writable(path: str | None) -> bool:
@@ -375,6 +640,8 @@ def _macro_contribution(entry: MacroSnippetEntry) -> SnippetSourceContribution:
         writable=False,
         macro_name=entry.macro_name,
         description=entry.description,
+        scope="sase",
+        match_mode="word",
     )
 
 
@@ -385,7 +652,9 @@ def _record_contribution(
     *,
     overlay: bool,
 ) -> None:
-    if not validate_snippet_trigger(contribution.trigger).valid:
+    if not validate_snippet_trigger_for_mode(
+        contribution.trigger, contribution.match_mode
+    ).valid:
         return
     existing = store.setdefault(contribution.trigger, [])
     winner_id = contribution.path or contribution.kind
@@ -417,15 +686,15 @@ def _winning_contribution(
 
 
 def _helper_source(kind: SnippetSourceKind) -> str:
-    if kind in ("macro", "xprompt"):
+    if is_macro_derived_kind(kind):
         return "macro"
-    return "user_config"
+    return "snipstop"
 
 
 def _helper_display_path(origin: SnippetSourceContribution) -> str | None:
-    if origin.kind in ("macro", "xprompt"):
+    if is_macro_derived_kind(origin.kind):
         return origin.display_path
-    return origin.display_path or "ace.snippets"
+    return origin.display_path or _short_display_path(origin.path)
 
 
 __all__ = [
@@ -434,4 +703,5 @@ __all__ = [
     "load_snippet_catalog",
     "prompt_catalog_projection",
     "resolve_snippet_catalog_context",
+    "resolve_snipstop_project_dir",
 ]

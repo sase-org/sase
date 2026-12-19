@@ -61,7 +61,7 @@ def test_show_markdown_format_marks_authored_versus_derived(
     install_writable_snippet_project(
         tmp_path,
         monkeypatch,
-        body="timezone: UTC\n",
+        body="version: 1\nsnippets: {}\n",
         macros={
             "review": Macro(
                 name="review",
@@ -79,7 +79,8 @@ def test_show_markdown_format_marks_authored_versus_derived(
 
     text = capsys.readouterr().out
     assert "# review" in text
-    assert "xprompt" in text
+    assert "macro" in text
+    assert "Macro · read only" in text
     assert "read-only" in text
     assert "xprompts/review.md" in text
     assert "```" in text
@@ -102,12 +103,18 @@ def test_show_json_field_names_and_ordering_are_stable(
     snippet = payload["snippet"]
     assert list(snippet) == [
         "aliases",
+        "capability_badge",
+        "capture_eligible",
+        "capture_field_count",
+        "capture_omission_reason",
         "composed_template",
         "contributions",
         "diagnostics",
+        "match_mode",
         "origin",
         "raw_template",
         "relations",
+        "scope",
         "trigger",
     ]
     assert list(snippet["relations"]) == ["calls", "inbound", "outbound"]
@@ -139,7 +146,7 @@ def test_show_ambiguous_prefix_exits_with_candidates(
     install_writable_snippet_project(
         tmp_path,
         monkeypatch,
-        body=("ace:\n  snippets:\n    foo: |-\n      F$0\n    food: |-\n      D$0\n"),
+        body="version: 1\nsnippets:\n  foo: F$0\n  food: D$0\n",
     )
     args = create_parser().parse_args(["snippet", "show", "fo", "-p", "demo"])
 

@@ -33,7 +33,7 @@ async def test_snippet_save_confirm_diff_png_snapshot(
     modal = SnippetSaveConfirmModal(
         SnippetSaveConfirmState(
             trigger="todo",
-            display_path="~/.config/sase/sase.yml",
+            display_path="~/.config/snipstop/snippets.yml",
             body=DRAFT_BODY,
             exists=True,
             existing_body=EXISTING_BODY,

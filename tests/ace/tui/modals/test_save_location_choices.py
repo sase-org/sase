@@ -280,9 +280,9 @@ def _standard_slocs(tmp_path: Path) -> list[SnippetConfigLocation]:
     work = tmp_path / "sase_work.yml"
     work.write_text("{}")
     return [
-        _sloc(user, "User sase.yml"),
+        _sloc(user, "User snippets.yml"),
         _sloc(work, "User sase_work.yml"),
-        _sloc(tmp_path / "project.yml", "Project sase/sase.yml"),
+        _sloc(tmp_path / "project.yml", "Project .snipstop.yml"),
     ]
 
 

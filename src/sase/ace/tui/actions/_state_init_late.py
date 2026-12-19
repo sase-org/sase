@@ -247,9 +247,6 @@ def init_late_startup_state(
     self._agents_repro_output_dir = (
         str(ace_cfg.get("repro_output_dir", "")) if isinstance(ace_cfg, dict) else ""
     )
-    self._snippet_config_path = (
-        str(ace_cfg.get("snippet_config_path", "")) if isinstance(ace_cfg, dict) else ""
-    )
     from ..llm_calls.slow import slow_tool_call_threshold_ms_from_config
 
     self._slow_tool_call_threshold_ms = slow_tool_call_threshold_ms_from_config(
@@ -301,15 +298,13 @@ def init_late_startup_state(
     self._misspellings_generation = 0
     self._misspellings_rebuild_in_flight = False
     self._misspellings_rebuild_pending = False
-    user_snippets: dict[str, str] = (
-        ace_cfg.get("snippets", {}) if isinstance(ace_cfg, dict) else {}
-    )
-    # Defer the macro snippet scan (which walks disk-backed macro
+    # Defer the Snipstop & macro snippet scan (which reads disk-backed
     # definitions) until the prompt entry / help modal asks for it.
     # Cold startup's first paint never needs snippets, so skipping
     # this on the mount path keeps the stopwatch tight.
-    self._user_snippets = dict(user_snippets)
+    self._user_snippets = {}
     self._snippets_cache = None
+    self._snippet_match_modes_cache = {}
     self._pending_snippet_saves = {}
     self._prompt_catalog = None
     self._prompt_catalog_generation = 0

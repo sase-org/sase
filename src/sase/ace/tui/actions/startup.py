@@ -189,6 +189,7 @@ class StartupMixin(
     _link_index_generation: int
     _user_snippets: dict[str, str]
     _snippets_cache: dict[str, str] | None
+    _snippet_match_modes_cache: dict[str, str]
     _pending_snippet_saves: dict[str, str]
     _prompt_catalog: PromptCatalogSnapshot | None
     _prompt_catalog_generation: int

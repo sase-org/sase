@@ -28,7 +28,9 @@ def handle_snippet_delete_command(
         outcome = delete_snippet(
             project_ref,
             args.trigger,
+            scope=getattr(args, "scope", None),
             all_layers=bool(getattr(args, "all_layers", False)),
+            force=bool(getattr(args, "force", False)),
             dry_run=dry_run,
         )
     except write_error_types() as exc:

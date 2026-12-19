@@ -1,4 +1,4 @@
-{"count": 3806, "rev": "37527a2fc884", "schema": "sase.footprint.catalog/1"}
+{"count": 3810, "rev": "4dee2cf1ac21", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -1840,24 +1840,29 @@
 {"area": "cli.skill", "id": "cli:skill.use#reason", "kind": "option", "label": "Option --reason of cli:skill.use", "ns": "cli", "parent": "cli:skill.use", "src": "sase/main/parser_skills.py:register_skills_parser"}
 {"area": "cli.snippet", "id": "cli:snippet", "kind": "command", "label": "Add, delete, list, and show SASE snippets", "ns": "cli", "parent": null, "src": "sase/main/parser_snippet.py:register_snippet_parser"}
 {"area": "cli.snippet", "id": "cli:snippet#project", "kind": "option", "label": "Option --project of cli:snippet", "ns": "cli", "parent": "cli:snippet", "src": "sase/main/parser_snippet.py:register_snippet_parser"}
-{"area": "cli.snippet", "id": "cli:snippet.add", "kind": "command", "label": "Add a writable config snippet", "ns": "cli", "parent": null, "src": "sase/main/parser_snippet.py:register_snippet_parser"}
+{"area": "cli.snippet", "id": "cli:snippet.add", "kind": "command", "label": "Add a writable Snipstop snippet", "ns": "cli", "parent": null, "src": "sase/main/parser_snippet.py:register_snippet_parser"}
 {"area": "cli.snippet", "id": "cli:snippet.add#dry_run", "kind": "option", "label": "Option --dry_run of cli:snippet.add", "ns": "cli", "parent": "cli:snippet.add", "src": "sase/main/parser_snippet.py:register_snippet_parser"}
 {"area": "cli.snippet", "id": "cli:snippet.add#force", "kind": "option", "label": "Option --force of cli:snippet.add", "ns": "cli", "parent": "cli:snippet.add", "src": "sase/main/parser_snippet.py:register_snippet_parser"}
 {"area": "cli.snippet", "id": "cli:snippet.add#format", "kind": "option", "label": "Option --format of cli:snippet.add", "ns": "cli", "parent": "cli:snippet.add", "src": "sase/main/parser_snippet.py:register_snippet_parser"}
 {"area": "cli.snippet", "id": "cli:snippet.add#project", "kind": "option", "label": "Option --project of cli:snippet.add", "ns": "cli", "parent": "cli:snippet.add", "src": "sase/main/parser_snippet.py:register_snippet_parser"}
+{"area": "cli.snippet", "id": "cli:snippet.add#scope", "kind": "option", "label": "Option --scope of cli:snippet.add", "ns": "cli", "parent": "cli:snippet.add", "src": "sase/main/parser_snippet.py:register_snippet_parser"}
 {"area": "cli.snippet", "id": "cli:snippet.add#target", "kind": "option", "label": "Option --target of cli:snippet.add", "ns": "cli", "parent": "cli:snippet.add", "src": "sase/main/parser_snippet.py:register_snippet_parser"}
-{"area": "cli.snippet", "id": "cli:snippet.delete", "kind": "command", "label": "Delete a writable config snippet", "ns": "cli", "parent": null, "src": "sase/main/parser_snippet.py:register_snippet_parser"}
+{"area": "cli.snippet", "id": "cli:snippet.delete", "kind": "command", "label": "Delete a writable Snipstop snippet", "ns": "cli", "parent": null, "src": "sase/main/parser_snippet.py:register_snippet_parser"}
 {"area": "cli.snippet", "id": "cli:snippet.delete#all_layers", "kind": "option", "label": "Option --all_layers of cli:snippet.delete", "ns": "cli", "parent": "cli:snippet.delete", "src": "sase/main/parser_snippet.py:register_snippet_parser"}
 {"area": "cli.snippet", "id": "cli:snippet.delete#dry_run", "kind": "option", "label": "Option --dry_run of cli:snippet.delete", "ns": "cli", "parent": "cli:snippet.delete", "src": "sase/main/parser_snippet.py:register_snippet_parser"}
+{"area": "cli.snippet", "id": "cli:snippet.delete#force", "kind": "option", "label": "Option --force of cli:snippet.delete", "ns": "cli", "parent": "cli:snippet.delete", "src": "sase/main/parser_snippet.py:register_snippet_parser"}
 {"area": "cli.snippet", "id": "cli:snippet.delete#format", "kind": "option", "label": "Option --format of cli:snippet.delete", "ns": "cli", "parent": "cli:snippet.delete", "src": "sase/main/parser_snippet.py:register_snippet_parser"}
 {"area": "cli.snippet", "id": "cli:snippet.delete#project", "kind": "option", "label": "Option --project of cli:snippet.delete", "ns": "cli", "parent": "cli:snippet.delete", "src": "sase/main/parser_snippet.py:register_snippet_parser"}
+{"area": "cli.snippet", "id": "cli:snippet.delete#scope", "kind": "option", "label": "Option --scope of cli:snippet.delete", "ns": "cli", "parent": "cli:snippet.delete", "src": "sase/main/parser_snippet.py:register_snippet_parser"}
 {"area": "cli.snippet", "id": "cli:snippet.list", "kind": "command", "label": "List effective snippets for a project", "ns": "cli", "parent": null, "src": "sase/main/parser_snippet.py:register_snippet_parser"}
 {"area": "cli.snippet", "id": "cli:snippet.list#definitions", "kind": "option", "label": "Option --definitions of cli:snippet.list", "ns": "cli", "parent": "cli:snippet.list", "src": "sase/main/parser_snippet.py:register_snippet_parser"}
 {"area": "cli.snippet", "id": "cli:snippet.list#format", "kind": "option", "label": "Option --format of cli:snippet.list", "ns": "cli", "parent": "cli:snippet.list", "src": "sase/main/parser_snippet.py:register_snippet_parser"}
 {"area": "cli.snippet", "id": "cli:snippet.list#project", "kind": "option", "label": "Option --project of cli:snippet.list", "ns": "cli", "parent": "cli:snippet.list", "src": "sase/main/parser_snippet.py:register_snippet_parser"}
+{"area": "cli.snippet", "id": "cli:snippet.list#scope", "kind": "option", "label": "Option --scope of cli:snippet.list", "ns": "cli", "parent": "cli:snippet.list", "src": "sase/main/parser_snippet.py:register_snippet_parser"}
 {"area": "cli.snippet", "id": "cli:snippet.show", "kind": "command", "label": "Show one snippet's definition and relations", "ns": "cli", "parent": null, "src": "sase/main/parser_snippet.py:register_snippet_parser"}
 {"area": "cli.snippet", "id": "cli:snippet.show#format", "kind": "option", "label": "Option --format of cli:snippet.show", "ns": "cli", "parent": "cli:snippet.show", "src": "sase/main/parser_snippet.py:register_snippet_parser"}
 {"area": "cli.snippet", "id": "cli:snippet.show#project", "kind": "option", "label": "Option --project of cli:snippet.show", "ns": "cli", "parent": "cli:snippet.show", "src": "sase/main/parser_snippet.py:register_snippet_parser"}
+{"area": "cli.snippet", "id": "cli:snippet.show#scope", "kind": "option", "label": "Option --scope of cli:snippet.show", "ns": "cli", "parent": "cli:snippet.show", "src": "sase/main/parser_snippet.py:register_snippet_parser"}
 {"area": "cli.stats", "id": "cli:stats", "kind": "command", "label": "Show Admin Center Statistics views from the command line.", "ns": "cli", "parent": null, "src": "sase/main/parser_stats.py:register_stats_parser"}
 {"area": "cli.stats", "id": "cli:stats.project", "kind": "command", "label": "Show the Admin Center Statistics → Projects view: what each project produced, how big its code is, and this machine's agent runs", "ns": "cli", "parent": null, "src": "sase/main/parser_stats.py:register_stats_parser"}
 {"area": "cli.stats", "id": "cli:stats.project#fetch", "kind": "option", "label": "Option --fetch of cli:stats.project", "ns": "cli", "parent": "cli:stats.project", "src": "sase/main/parser_stats.py:register_stats_parser"}
@@ -2692,7 +2697,6 @@
 {"area": "config.ace", "id": "config:ace.prompt_submission.confirm_on_enter", "kind": "config", "label": "Confirm on enter", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.repro_output_dir", "kind": "config", "label": "Repro output dir", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.services.fold_builtin_routines", "kind": "config", "label": "Fold builtin routines", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
-{"area": "config.ace", "id": "config:ace.snippet_config_path", "kind": "config", "label": "Snippet config path", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.tool_calls.slow_threshold_seconds", "kind": "config", "label": "Slow threshold seconds", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.tribes.default.color", "kind": "config", "label": "Color", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.tribes.default.description", "kind": "config", "label": "Description", "ns": "config", "parent": null, "src": "sase/default_config.yml"}

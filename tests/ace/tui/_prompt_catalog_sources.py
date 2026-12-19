@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,26 +12,42 @@ from sase.snippet.models import SnippetSourceContribution
 from tests.ace.tui._prompt_catalog_test_helpers import entry
 
 
-def _config_contributions(
+def _install_mock_snipstop(
+    monkeypatch,
     snippets: dict[str, str],
-) -> tuple[
-    tuple[SnippetSourceContribution, ...],
-    tuple[object, ...],
-    tuple[tuple[str, str | None], ...],
-]:
+) -> None:
+    import sase.snippet.catalog as catalog_mod
+
     contributions = tuple(
         SnippetSourceContribution(
             trigger=trigger,
             template=template,
             kind="user",
-            path="ace.snippets",
-            display_path="ace.snippets",
+            path="/tmp/snipstop/snippets.yml",
+            display_path="~/.config/snipstop/snippets.yml",
             writable=True,
-            layer="user",
+            layer="global",
+            scope="global",
+            match_mode="suffix" if trigger == "--" else "word",
         )
         for trigger, template in snippets.items()
     )
-    return (contributions, (), (("user", "ace.snippets"),))
+    orig_build = catalog_mod._build_snippet_catalog
+    monkeypatch.setattr(
+        catalog_mod,
+        "_load_snipstop_layer",
+        lambda **_k: (None, (), (("snipstop", "/tmp/snipstop/snippets.yml"),)),
+    )
+    monkeypatch.setattr(
+        catalog_mod,
+        "_build_snippet_catalog",
+        lambda context, *, macro_entries, config_contributions, **kw: orig_build(
+            context,
+            macro_entries=macro_entries,
+            config_contributions=contributions,
+            **kw,
+        ),
+    )
 
 
 def test_prompt_source_token_changes_for_macro_file_create(
@@ -165,10 +182,7 @@ def test_build_prompt_catalog_snapshot_merges_macro_and_user_snippets(
         "build_macro_assist_entries",
         lambda project=None: [entry("review")],
     )
-    monkeypatch.setattr(
-        "sase.snippet.catalog._config_layer_contributions",
-        lambda *_a, **_k: _config_contributions({"user": "User body$0"}),
-    )
+    _install_mock_snipstop(monkeypatch, {"user": "User body$0"})
 
     snapshot = prompt_catalog.build_prompt_catalog_snapshot(
         generation=2,
@@ -223,16 +237,14 @@ def test_prompt_catalog_preserves_explicit_capitalized_collisions(
         "build_macro_assist_entries",
         lambda project=None: [],
     )
-    monkeypatch.setattr(
-        "sase.snippet.catalog._config_layer_contributions",
-        lambda *_a, **_k: _config_contributions(
-            {
-                "foo": "user lower",
-                "Bar": "user capital",
-                "User_only": "authored capital",
-                "user_only": "user lowercase",
-            }
-        ),
+    _install_mock_snipstop(
+        monkeypatch,
+        {
+            "foo": "user lower",
+            "Bar": "user capital",
+            "User_only": "authored capital",
+            "user_only": "user lowercase",
+        },
     )
 
     snapshot = prompt_catalog.build_prompt_catalog_snapshot(
@@ -284,10 +296,30 @@ def test_config_dirty_build_invalidates_warm_merged_config(monkeypatch) -> None:
         "clear_config_cache",
         lambda: state.__setitem__("fresh", True),
     )
+    _install_mock_snipstop(monkeypatch, {"saved": "new"})
+    # Ensure config_dirty test reads fresh vs stale dynamically via helper:
+    import sase.snippet.catalog as catalog_mod
+
+    orig_build = catalog_mod._build_snippet_catalog
     monkeypatch.setattr(
-        "sase.snippet.catalog._config_layer_contributions",
-        lambda *_a, **_k: _config_contributions(
-            {"saved": "new" if state["fresh"] else "old"}
+        catalog_mod,
+        "_build_snippet_catalog",
+        lambda context, *, macro_entries, config_contributions, **kw: orig_build(
+            context,
+            macro_entries=macro_entries,
+            config_contributions=(
+                SnippetSourceContribution(
+                    trigger="saved",
+                    template="new" if state["fresh"] else "old",
+                    kind="user",
+                    path="/tmp/snipstop/snippets.yml",
+                    display_path="~/.config/snipstop/snippets.yml",
+                    writable=True,
+                    layer="global",
+                    scope="global",
+                ),
+            ),
+            **kw,
         ),
     )
 
@@ -316,3 +348,47 @@ def test_compose_pending_snippet_saves_preserves_existing_and_resolves_refs() ->
     assert composed["User"] == "User"
     assert composed["saved"] == "Existing $1 then $2$0"
     assert composed["Saved"] == "Existing $1 then $2$0"
+
+
+def test_prompt_source_touches_config_and_watch_paths_include_snipstop(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    snip_dir = tmp_path / "snipstop"
+    snip_dir.mkdir()
+    snip_file = snip_dir / "snippets.yml"
+    snip_file.write_text("snippets:\n  a: b\n", encoding="utf-8")
+    monkeypatch.setenv("SNIPSTOP_CONFIG", str(snip_file))
+
+    assert prompt_catalog.prompt_source_change_touches_config([snip_file]) is True
+    assert (
+        prompt_catalog.prompt_source_change_touches_config([tmp_path / ".snipstop.yml"])
+        is True
+    )
+    watch_paths = prompt_catalog.prompt_source_watch_paths([None])
+    assert snip_dir in watch_paths
+
+    before = prompt_catalog._prompt_source_token([None])
+    replacement = snip_dir / "replacement"
+    replacement.write_text("snippets:\n  a: c\n", encoding="utf-8")
+    mtime = snip_file.stat().st_mtime_ns
+    os.utime(replacement, ns=(mtime, mtime))
+    replacement.replace(snip_file)
+    after = prompt_catalog._prompt_source_token([None])
+    assert before != after
+    snip_file.unlink()
+    assert prompt_catalog._prompt_source_token([None]) != after
+    custom = snip_dir / "demo.conf"
+    monkeypatch.setenv("SNIPSTOP_CONFIG", str(custom))
+    assert prompt_catalog.prompt_source_path_is_relevant(custom)
+
+    workspace = tmp_path / "project"
+    workspace.mkdir()
+    monkeypatch.setattr(
+        prompt_catalog, "known_project_namespaces", lambda: {"demo": workspace}
+    )
+    monkeypatch.setattr(prompt_catalog, "canonical_macro_project", lambda name: name)
+    assert workspace in prompt_catalog.prompt_source_watch_paths(["demo"])
+    before = prompt_catalog._prompt_source_token(["demo"])
+    (workspace / ".snipstop.yml").write_text("snippets: {}\n")
+    assert prompt_catalog._prompt_source_token(["demo"]) != before

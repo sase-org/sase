@@ -15,6 +15,7 @@ from sase.snippet.models import (
     SnippetLayerDiagnostic,
     SnippetMutationOutcome,
     SnippetSourceContribution,
+    is_macro_derived_kind,
 )
 from sase.snippet.mutation import (
     SnippetConflictError,
@@ -22,6 +23,7 @@ from sase.snippet.mutation import (
     SnippetReadOnlyError,
     SnippetValidationError,
 )
+from sase.snippet.scope import snippet_capability_badge
 
 SnippetWriteFormat = Literal["json", "rich"]
 SnippetListFormat = Literal["json", "names", "table"]
@@ -61,15 +63,29 @@ def write_json(payload: object) -> None:
     sys.stdout.write("\n")
 
 
+def entry_matches_scope(entry: SnippetEntry, scope: str) -> bool:
+    """Return True when *entry* matches the CLI scope filter (*global*, *sase*, *macro*)."""
+    if scope == "macro":
+        return is_macro_derived_kind(entry.origin.kind)
+    if is_macro_derived_kind(entry.origin.kind):
+        return False
+    return entry.scope == scope
+
+
 def snippet_entry_json(entry: SnippetEntry) -> dict[str, object]:
     """Return the stable JSON object for one catalog entry."""
     return {
         "aliases": list(entry.aliases),
+        "capability_badge": snippet_capability_badge(entry),
+        "capture_eligible": entry.capture_eligible,
+        "capture_field_count": entry.capture_field_count,
+        "capture_omission_reason": entry.capture_omission_reason,
         "composed_template": entry.composed_template,
         "contributions": [
             _snippet_contribution_json(item) for item in entry.contributions
         ],
         "diagnostics": [_snippet_diagnostic_json(item) for item in entry.diagnostics],
+        "match_mode": entry.match_mode,
         "origin": _snippet_contribution_json(entry.origin),
         "raw_template": entry.raw_template,
         "relations": {
@@ -77,6 +93,7 @@ def snippet_entry_json(entry: SnippetEntry) -> dict[str, object]:
             "inbound": list(entry.relations.inbound),
             "outbound": list(entry.relations.outbound),
         },
+        "scope": "macro" if is_macro_derived_kind(entry.origin.kind) else entry.scope,
         "trigger": entry.trigger,
     }
 
@@ -142,16 +159,21 @@ def snippet_write_json(outcome: SnippetMutationOutcome) -> dict[str, object]:
     return {
         "action": outcome.action,
         "affected_backlinks": list(outcome.affected_backlinks),
+        "apply_error": outcome.apply_error,
         "apply_target": outcome.apply_target,
+        "chezmoi_applied": outcome.chezmoi_applied,
         "content_digest": outcome.content_digest,
         "created": outcome.created,
         "dry_run": outcome.dry_run,
+        "match_mode": outcome.match_mode,
         "project": outcome.project_name,
         "read_path": outcome.read_path,
         "removed_paths": list(outcome.removed_paths),
         "restore_command": outcome.restore_command,
         "revealed": revealed,
+        "scope": outcome.scope,
         "source_kind": outcome.source_kind,
+        "source_saved": outcome.source_saved,
         "template": outcome.template,
         "trigger": outcome.trigger,
         "via_chezmoi": outcome.via_chezmoi,
@@ -199,6 +221,7 @@ __all__ = [
     "SnippetShowFormat",
     "SnippetWriteFormat",
     "catalog_project_name",
+    "entry_matches_scope",
     "exit_snippet_error",
     "load_snippet_cli_catalog",
     "snippet_entry_json",

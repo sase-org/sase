@@ -8,7 +8,8 @@ snapshot on the UI thread.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import os
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +24,10 @@ from sase.content_layout import (
     resolve_project_layout,
     resolve_macro_file_sources,
 )
-from sase.core.snippet_catalog_facade import compose_snippet_catalog
+from sase.core.snippet_catalog_facade import (
+    compose_snippet_catalog,
+    resolve_snipstop_config_path,
+)
 from sase.snippet.catalog import load_snippet_catalog, prompt_catalog_projection
 from sase.macro.loader import (
     detect_project,
@@ -64,6 +68,7 @@ class PromptCatalogSnapshot:
         str | None,
         tuple[MacroAssistEntry, ...],
     ]
+    snippet_match_modes: Mapping[str, str] = field(default_factory=dict)
 
 
 def build_prompt_catalog_snapshot(
@@ -93,6 +98,11 @@ def build_prompt_catalog_snapshot(
     explicit_snippets, composed_snippets, user_snippets = prompt_catalog_projection(
         catalog
     )
+    match_modes: dict[str, str] = {
+        entry.trigger: entry.match_mode for entry in catalog.entries
+    }
+    for alias, source in catalog.alias_provenance.items():
+        match_modes.setdefault(alias, match_modes.get(source, "word"))
 
     assist_entries_by_project: dict[str | None, tuple[MacroAssistEntry, ...]] = {}
     for project in project_tuple:
@@ -107,6 +117,7 @@ def build_prompt_catalog_snapshot(
         snippets=dict(composed_snippets),
         user_snippets=user_snippets,
         assist_entries_by_project=assist_entries_by_project,
+        snippet_match_modes=match_modes,
     )
 
 
@@ -145,26 +156,55 @@ def _prompt_source_token(projects: Iterable[str | None]) -> tuple[Any, ...]:
     return (
         ("projects", project_tuple),
         ("config", current_config_token()),
+        ("snipstop", _snipstop_source_tokens(project_tuple)),
         ("macro_files", _prompt_file_tokens(get_macro_search_paths())),
         ("project_files", _project_prompt_file_tokens(project_dirs)),
         ("memory_files", _prompt_file_tokens(memory_dirs)),
     )
 
 
+def _snipstop_watch_files(projects: Iterable[str | None]) -> tuple[Path, ...]:
+    paths = [Path(resolve_snipstop_config_path(None).path)]
+    root = discover_project_root()
+    if root is not None:
+        paths.append(root / ".snipstop.yml")
+    workspaces = known_project_namespaces()
+    for project in projects:
+        name = canonical_macro_project(project or detect_project())
+        if name and (workspace := workspaces.get(name)) is not None:
+            paths.append(Path(workspace) / ".snipstop.yml")
+    return tuple(dict.fromkeys(paths))
+
+
+def _snipstop_source_tokens(projects: Iterable[str | None]) -> tuple[Any, ...]:
+    # Atomic replacement can preserve size and mtime. Include the inode too.
+    tokens = []
+    for path in _snipstop_watch_files(projects):
+        try:
+            info = path.stat()
+            token = (info.st_ino, info.st_mtime_ns, info.st_size)
+        except OSError:
+            token = None
+        tokens.append((str(path), token))
+    return tuple(tokens)
+
+
 def prompt_source_watch_paths(projects: Iterable[str | None]) -> list[Path]:
     """Return directories to watch for editable prompt/snippet source changes."""
+    projects = _normalize_prompt_catalog_projects(projects)
     roots: list[Path] = [
         CONFIG_DIR,
+        *[path.parent for path in _snipstop_watch_files(projects)],
         *get_macro_search_paths(),
         *[
             directory
-            for project in _normalize_prompt_catalog_projects(projects)
+            for project in projects
             if project is not None
             for directory in _project_macro_dirs(project)
         ],
         *[
             directory
-            for project in _normalize_prompt_catalog_projects(projects)
+            for project in projects
             for directory in _memory_source_dirs(project)
         ],
         *[path.parent for path in _project_config_paths()],
@@ -190,11 +230,17 @@ def prompt_source_change_touches_config(changed_paths: Iterable[Path]) -> bool:
     conservatively classified macro named ``sase.yml`` merely causes one
     extra fresh config read in the catalog worker.
     """
+    override = os.environ.get("SNIPSTOP_CONFIG")
     for raw_path in changed_paths:
         path = raw_path.expanduser()
-        if path == CONFIG_DIR:
+        if path == CONFIG_DIR or (override and path.name == Path(override).name):
             return True
-        if path.name in {"sase.yml", "default_config.yml"}:
+        if path.name in {
+            "sase.yml",
+            "default_config.yml",
+            "snippets.yml",
+            ".snipstop.yml",
+        }:
             return True
         if path.name.startswith("sase_") and path.suffix.lower() in {
             ".yml",

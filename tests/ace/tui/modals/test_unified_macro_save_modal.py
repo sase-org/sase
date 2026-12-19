@@ -169,7 +169,7 @@ async def test_ctrl_x_toggles_in_screen_snippet_mode(tmp_path: Path) -> None:
     directory = tmp_path / "macros"
     directory.mkdir()
     config = tmp_path / "sase.yml"
-    config.write_text("ace:\n  snippets: {}\n", encoding="utf-8")
+    config.write_text("snippets: {}\n", encoding="utf-8")
     results: list[UnifiedMacroSaveResult | None] = []
     app = _ModalApp()
     async with app.run_test(size=(105, 36)) as pilot:
@@ -200,9 +200,9 @@ async def test_preferred_snippet_path_wins_over_other_selectable_locations(
     directory = tmp_path / "macros"
     directory.mkdir()
     first = tmp_path / "first.yml"
-    first.write_text("ace:\n  snippets: {}\n", encoding="utf-8")
+    first.write_text("snippets: {}\n", encoding="utf-8")
     preferred = tmp_path / "preferred.yml"
-    preferred.write_text("ace:\n  snippets: {}\n", encoding="utf-8")
+    preferred.write_text("snippets: {}\n", encoding="utf-8")
     app = _ModalApp()
 
     async with app.run_test(size=(105, 36)) as pilot:
@@ -226,9 +226,9 @@ async def test_preferred_snippet_path_wins_over_other_selectable_locations(
 
 async def test_preferred_snippet_path_wins_over_last_used(tmp_path: Path) -> None:
     last_used_path = tmp_path / "last_used.yml"
-    last_used_path.write_text("ace:\n  snippets: {}\n", encoding="utf-8")
+    last_used_path.write_text("snippets: {}\n", encoding="utf-8")
     preferred = tmp_path / "preferred.yml"
-    preferred.write_text("ace:\n  snippets: {}\n", encoding="utf-8")
+    preferred.write_text("snippets: {}\n", encoding="utf-8")
     directory = tmp_path / "macros"
     directory.mkdir()
     app = _ModalApp()
@@ -257,9 +257,9 @@ async def test_non_selectable_preferred_snippet_path_falls_back_to_last_used(
     tmp_path: Path,
 ) -> None:
     last_used_path = tmp_path / "last_used.yml"
-    last_used_path.write_text("ace:\n  snippets: {}\n", encoding="utf-8")
+    last_used_path.write_text("snippets: {}\n", encoding="utf-8")
     preferred = tmp_path / "preferred.yml"
-    preferred.write_text("ace:\n  snippets: {}\n", encoding="utf-8")
+    preferred.write_text("snippets: {}\n", encoding="utf-8")
     directory = tmp_path / "macros"
     directory.mkdir()
     app = _ModalApp()
@@ -295,7 +295,7 @@ async def test_snippet_mode_renders_configured_path_fallback_reason(
     directory = tmp_path / "macros"
     directory.mkdir()
     default = tmp_path / "sase.yml"
-    default.write_text("ace:\n  snippets: {}\n", encoding="utf-8")
+    default.write_text("snippets: {}\n", encoding="utf-8")
     app = _ModalApp()
 
     async with app.run_test(size=(105, 36)) as pilot:
@@ -326,7 +326,7 @@ async def test_ctrl_x_wins_over_input_cut_and_works_from_every_field(
     directory = tmp_path / "macros"
     directory.mkdir()
     config = tmp_path / "sase.yml"
-    config.write_text("ace:\n  snippets: {}\n", encoding="utf-8")
+    config.write_text("snippets: {}\n", encoding="utf-8")
     app = _ModalApp()
 
     async with app.run_test(size=(105, 36)) as pilot:

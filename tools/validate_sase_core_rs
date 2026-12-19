@@ -45,6 +45,10 @@ EXPECTED_UNSCANNED_WIRE_SCHEMA_VERSION = 1
 # sase.integrations._mobile_helper_common.EDITOR_SNIPPET_CATALOG_WIRE_SCHEMA_VERSION.
 EXPECTED_EDITOR_SNIPPET_CATALOG_WIRE_SCHEMA_VERSION = 2
 
+# Snipstop catalog and mutation wire version. Keep in lockstep with sase-core's
+# SNIPSTOP_WIRE_SCHEMA_VERSION and sase.core.snippet_catalog_facade.SNIPSTOP_WIRE_SCHEMA_VERSION.
+EXPECTED_SNIPSTOP_WIRE_SCHEMA_VERSION = 1
+
 # Footprint ledger wire version. Keep in lockstep with
 # sase_core::footprint::FOOTPRINT_WIRE_SCHEMA_VERSION and
 # sase.core.footprint_facade.FOOTPRINT_WIRE_SCHEMA_VERSION.
@@ -368,6 +372,21 @@ REQUIRED_BINDINGS = (
     "apply_snippet_session_event",
     "editor_snippet_catalog_wire_schema_version",
     "load_editor_snippet_catalog",
+    "snipstop_wire_schema_version",
+    "validate_snippet_trigger_for_mode",
+    "resolve_snipstop_config_path",
+    "resolve_snipstop_write_target",
+    "snipstop_content_digest",
+    "load_snipstop_catalog",
+    "plan_snipstop_upsert",
+    "plan_snipstop_delete",
+    "plan_snipstop_move",
+    "apply_snipstop_upsert",
+    "apply_snipstop_delete",
+    "apply_snipstop_move",
+    "retry_snipstop_chezmoi_apply",
+    "render_snipstop_entry_yaml",
+    "snipstop_lookup_trigger",
     "provider_disable_wire_schema_version",
     "provider_disable_get",
     "provider_disable_set_relative",
@@ -1044,6 +1063,93 @@ def _validate_editor_snippet_catalog_wire_schema(module: ModuleType) -> bool:
             f"{EXPECTED_EDITOR_SNIPPET_CATALOG_WIRE_SCHEMA_VERSION}"
         )
         return False
+    return True
+
+
+def _validate_snipstop_contract(module: ModuleType) -> bool:
+    try:
+        actual_version = int(module.snipstop_wire_schema_version())
+    except Exception as exc:
+        _error(f"snipstop_wire_schema_version() probe failed: {exc}")
+        return False
+    if actual_version != EXPECTED_SNIPSTOP_WIRE_SCHEMA_VERSION:
+        _error(
+            "snipstop_wire_schema_version() returned stale schema: "
+            f"got {actual_version}, expected {EXPECTED_SNIPSTOP_WIRE_SCHEMA_VERSION}"
+        )
+        return False
+
+    with tempfile.TemporaryDirectory(prefix="sase-core-rs-snipstop-probe-") as tmp:
+        config_path = Path(tmp) / "snippets.yml"
+        config_path.write_text("snippets:\n  demo: hello ${1:world}\n", encoding="utf-8")
+        empty_state = {
+            "schema_version": 1,
+            "stops": [],
+            "index": 0,
+            "sessions": [],
+            "next_session_id": 0,
+        }
+        try:
+            catalog = module.load_snipstop_catalog({"config_path": str(config_path)})
+            plan = module.plan_snipstop_upsert(
+                {
+                    "config_path": str(config_path),
+                    "scope": "global",
+                    "trigger": "greet",
+                    "body": "hi ${1:default}",
+                }
+            )
+            planned = module.apply_snippet_session_event(
+                empty_state,
+                {
+                    "kind": "plan_rich",
+                    "template": "hi ${1:default}$0",
+                    "line_indent": "",
+                    "indent_continuation_lines": False,
+                    "variables": {},
+                },
+            )
+        except Exception as exc:
+            _error(f"snipstop behavioral probe failed: {exc}")
+            return False
+
+        if (
+            not isinstance(catalog, dict)
+            or catalog.get("schema_version") != EXPECTED_SNIPSTOP_WIRE_SCHEMA_VERSION
+        ):
+            _error(
+                f"load_snipstop_catalog() returned unexpected schema payload: {catalog!r}"
+            )
+            return False
+        entries = catalog.get("entries")
+        if not isinstance(entries, list) or not any(
+            isinstance(e, dict) and e.get("trigger") == "demo" for e in entries
+        ):
+            _error("load_snipstop_catalog() probe did not decode synthetic 'demo' entry")
+            return False
+        if not isinstance(plan, dict) or "greet" not in str(plan.get("unified_diff", "")):
+            _error(f"plan_snipstop_upsert() probe returned unexpected plan: {plan!r}")
+            return False
+        stops = planned.get("stops") if isinstance(planned, dict) else None
+        if not isinstance(stops, list) or not stops or stops[0].get("length") != 7:
+            _error(f"plan_rich probe did not preserve default stop length: {planned!r}")
+            return False
+        try:
+            expanded = module.apply_snippet_session_event(
+                empty_state,
+                {
+                    "kind": "expand_rich",
+                    "range_start": 0,
+                    "range_end": 4,
+                    "stops": stops,
+                },
+            )
+        except Exception as exc:
+            _error(f"expand_rich behavioral probe failed: {exc}")
+            return False
+        if not isinstance(expanded, dict) or expanded.get("cursor_length") != 7:
+            _error(f"expand_rich probe returned unexpected cursor_length: {expanded!r}")
+            return False
     return True
 
 
@@ -3986,6 +4092,8 @@ def main(argv: list[str] | None = None) -> int:
     if not _validate_vcs_log_wire_schema(module):
         return 1
     if not _validate_editor_snippet_catalog_wire_schema(module):
+        return 1
+    if not _validate_snipstop_contract(module):
         return 1
     if not _validate_disk_inventory_wire_schema(module):
         return 1

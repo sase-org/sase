@@ -11,19 +11,24 @@ from sase.core import snippet_session_facade as facade
 
 
 def test_snippet_session_facade_round_trips_through_real_binding() -> None:
-    plan = facade.plan_snippet_expansion(
+    plan = facade.plan_rich_snippet_expansion(
         "foo $1 bar $2 baz $3 buz",
         "",
         indent_continuation_lines=True,
     )
     assert plan.text == "foo  bar  baz  buz"
-    assert plan.tabstop_offsets == (4, 9, 14, 18)
+    assert [(s.index, s.location, s.length) for s in plan.stops] == [
+        (1, 4, 0),
+        (2, 9, 0),
+        (3, 14, 0),
+        (0, 18, 0),
+    ]
 
-    result = facade.expand_snippet_session(
+    result = facade.expand_rich_snippet_session(
         facade.empty_snippet_session(),
         range_start=0,
         range_end=len(plan.text),
-        tabstop_offsets=plan.tabstop_offsets,
+        stops=plan.stops,
     )
     assert result.cursor_offset == 4
     assert result.state.is_active
@@ -36,18 +41,26 @@ def test_snippet_session_facade_round_trips_through_real_binding() -> None:
 
 
 def test_snippet_session_facade_drives_nested_resume_through_real_binding() -> None:
-    outer = facade.expand_snippet_session(
+    outer = facade.expand_rich_snippet_session(
         facade.empty_snippet_session(),
         range_start=0,
         range_end=20,
-        tabstop_offsets=(4, 9, 14, 18),
+        stops=facade.plan_rich_snippet_expansion(
+            "foo $1 bar $2 baz $3 buz",
+            "",
+            indent_continuation_lines=False,
+        ).stops,
     )
     at_second = facade.advance_snippet_session(outer.state)
-    inner = facade.expand_snippet_session(
+    inner = facade.expand_rich_snippet_session(
         at_second.state,
         range_start=9,
         range_end=9,
-        tabstop_offsets=(1, 3),
+        stops=facade.plan_rich_snippet_expansion(
+            " $1 x$0",
+            "",
+            indent_continuation_lines=False,
+        ).stops,
     )
 
     assert inner.cursor_offset == 10
@@ -225,7 +238,7 @@ def test_snippet_session_facade_rejects_malformed_payloads(
         facade.advance_snippet_session(facade.empty_snippet_session())
 
 
-def test_plan_snippet_expansion_includes_variables_only_when_non_empty(
+def test_plan_rich_snippet_expansion_includes_variables_only_when_non_empty(
     monkeypatch,
 ) -> None:
     events: list[dict[str, object]] = []
@@ -240,6 +253,7 @@ def test_plan_snippet_expansion_includes_variables_only_when_non_empty(
             "cursor_offset": None,
             "text": "x",
             "tabstop_offsets": [],
+            "stops": [],
         }
 
     monkeypatch.setattr(
@@ -248,7 +262,7 @@ def test_plan_snippet_expansion_includes_variables_only_when_non_empty(
         lambda _name: binding,
     )
 
-    facade.plan_snippet_expansion(
+    facade.plan_rich_snippet_expansion(
         "the #{project}-$1 bead",
         "",
         indent_continuation_lines=False,
@@ -256,14 +270,14 @@ def test_plan_snippet_expansion_includes_variables_only_when_non_empty(
     )
     assert events[-1]["variables"] == {"project": "sase"}
 
-    facade.plan_snippet_expansion(
+    facade.plan_rich_snippet_expansion(
         "the #{project}-$1 bead",
         "",
         indent_continuation_lines=False,
     )
     assert "variables" not in events[-1]
 
-    facade.plan_snippet_expansion(
+    facade.plan_rich_snippet_expansion(
         "the #{project}-$1 bead",
         "",
         indent_continuation_lines=False,
@@ -272,15 +286,20 @@ def test_plan_snippet_expansion_includes_variables_only_when_non_empty(
     assert "variables" not in events[-1]
 
 
-def test_plan_snippet_expansion_substitutes_variables_through_real_binding() -> None:
-    plan = facade.plan_snippet_expansion(
+def test_plan_rich_snippet_expansion_substitutes_variables_through_real_binding() -> (
+    None
+):
+    plan = facade.plan_rich_snippet_expansion(
         "the #{project}-$1 bead",
         "",
         indent_continuation_lines=False,
         variables={"project": "sase"},
     )
     assert plan.text == "the sase- bead"
-    assert plan.tabstop_offsets == (9, 14)
+    assert [(s.index, s.location, s.length) for s in plan.stops] == [
+        (1, 9, 0),
+        (0, 14, 0),
+    ]
 
 
 def test_plan_event_rejects_missing_text(monkeypatch) -> None:
@@ -289,6 +308,7 @@ def test_plan_event_rejects_missing_text(monkeypatch) -> None:
         "cursor_offset": None,
         "text": None,
         "tabstop_offsets": [],
+        "stops": [],
     }
 
     monkeypatch.setattr(
@@ -297,9 +317,44 @@ def test_plan_event_rejects_missing_text(monkeypatch) -> None:
         lambda _name: lambda _state, _event: payload,
     )
 
-    with pytest.raises(ValueError, match="plan event returned no text"):
-        facade.plan_snippet_expansion(
+    with pytest.raises(ValueError, match="plan_rich event returned no text"):
+        facade.plan_rich_snippet_expansion(
             "x",
             "",
             indent_continuation_lines=False,
         )
+
+
+def test_rich_snippet_session_facade_preserves_default_stop_lengths() -> None:
+    plan = facade.plan_rich_snippet_expansion(
+        "hello ${1:world} to ${2:friend}!$0",
+        "",
+        indent_continuation_lines=False,
+    )
+    assert plan.text == "hello world to friend!"
+    assert [(s.index, s.location, s.length) for s in plan.stops] == [
+        (1, 6, 5),
+        (2, 15, 6),
+        (0, 22, 0),
+    ]
+
+    expanded = facade.expand_rich_snippet_session(
+        facade.empty_snippet_session(),
+        range_start=0,
+        range_end=len("greet"),
+        stops=plan.stops,
+    )
+    assert expanded.cursor_offset == 6
+    assert expanded.cursor_length == 5
+
+    second = facade.advance_snippet_session(expanded.state)
+    assert second.cursor_offset == 15
+    assert second.cursor_length == 6
+
+    third = facade.advance_snippet_session(second.state)
+    assert third.cursor_offset == 22
+    assert third.cursor_length == 0
+
+    retreated = facade.retreat_snippet_session(third.state)
+    assert retreated.cursor_offset == 15
+    assert retreated.cursor_length == 6

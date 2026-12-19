@@ -12,6 +12,7 @@ from sase.snippet.cli_common import (
     SnippetCliError,
     SnippetListFormat,
     catalog_project_name,
+    entry_matches_scope,
     exit_snippet_error,
     load_snippet_cli_catalog,
     snippet_entry_json,
@@ -32,6 +33,7 @@ def handle_snippet_list_command(
         exit_snippet_error("list", exc)
 
     pattern = getattr(args, "pattern", None)
+    scope_filter = getattr(args, "scope", None)
     include_definitions = bool(getattr(args, "definitions", False))
     output_format = cast(SnippetListFormat, getattr(args, "format", "table"))
     entries = filter_snippet_entries(
@@ -39,6 +41,10 @@ def handle_snippet_list_command(
         pattern=pattern,
         include_definitions=include_definitions,
     )
+    if scope_filter is not None:
+        entries = tuple(
+            entry for entry in entries if entry_matches_scope(entry, scope_filter)
+        )
     project_name = catalog_project_name(catalog)
 
     if output_format == "json":

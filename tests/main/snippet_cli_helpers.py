@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from sase.content_layout import resolve_project_config_write_path
 from sase.core.project_lifecycle_wire import (
     PROJECT_LIFECYCLE_WIRE_SCHEMA_VERSION,
     ProjectRecordWire,
@@ -14,13 +13,12 @@ from sase.macro import glossary_catalog as catalog_mod
 from sase.macro.models import Macro
 
 _SORTED_SNIPPETS = """# keep this comment
-timezone: UTC
-ace:
-  snippets:
-    greet: |-
-      Hello $1!$0
-    wrap: |-
-      #[greet]$0
+version: 1
+snippets:
+  greet: |-
+    Hello $1!$0
+  wrap: |-
+    #[greet]$0
 """
 
 
@@ -56,10 +54,15 @@ def install_writable_snippet_project(
 ) -> Path:
     workspace = tmp_path / "workspace"
     workspace.mkdir(parents=True)
-    config_path = resolve_project_config_write_path(workspace)
+    snipstop_dir = tmp_path / "snipstop"
+    snipstop_dir.mkdir(parents=True, exist_ok=True)
+    user_config = snipstop_dir / "snippets.yml"
+    user_config.write_text("version: 1\nsnippets: {}\n", encoding="utf-8")
+    monkeypatch.setenv("SNIPSTOP_CONFIG", str(user_config))
+
+    project_overlay = workspace / ".snipstop.yml"
     if body is not None:
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-        config_path.write_text(body, encoding="utf-8")
+        project_overlay.write_text(body, encoding="utf-8")
     monkeypatch.setattr(
         catalog_mod,
         "list_project_records",
@@ -69,4 +72,4 @@ def install_writable_snippet_project(
         "sase.macro.loader.get_all_macros",
         lambda project=None: dict(macros or {}),
     )
-    return config_path
+    return project_overlay

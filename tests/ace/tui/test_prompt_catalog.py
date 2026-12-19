@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from tests.ace.tui._prompt_catalog_sources import (
+    test_prompt_source_touches_config_and_watch_paths_include_snipstop as test_prompt_source_touches_config_and_watch_paths_include_snipstop,
+)
+from tests.ace.tui._prompt_catalog_sources import (
     test_prompt_source_token_changes_for_macro_file_create as test_prompt_source_token_changes_for_macro_file_create,
 )
 from tests.ace.tui._prompt_catalog_sources import (

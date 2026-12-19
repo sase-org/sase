@@ -103,7 +103,7 @@ async def test_unified_snippet_result_writes_only_active_pane_and_refreshes(
 ) -> None:
     config = tmp_path / "sase" / "sase.yml"
     config.parent.mkdir()
-    config.write_text("ace:\n  snippets: {}\n", encoding="utf-8")
+    config.write_text("snippets: {}\n", encoding="utf-8")
     harness = _SaveHarness()
     target = UnifiedMacroSaveResult(
         mode="snippet",
@@ -121,7 +121,7 @@ async def test_unified_snippet_result_writes_only_active_pane_and_refreshes(
         await harness._write_snippet_target(target, "beta")
 
     payload = yaml.safe_load(config.read_text(encoding="utf-8"))
-    assert payload["ace"]["snippets"] == {"review": "beta"}
+    assert payload["snippets"] == {"review": "beta"}
     assert harness._user_snippets == {}
     assert harness._pending_snippet_saves == {"review": "beta"}
     assert harness._snippets_cache == {"Review": "Beta", "review": "beta"}
@@ -133,7 +133,7 @@ async def test_chezmoi_source_save_expands_in_same_mounted_prompt_before_apply(
 ) -> None:
     source_config = tmp_path / "chezmoi" / "dot_config" / "sase" / "sase.yml"
     source_config.parent.mkdir(parents=True)
-    source_config.write_text("ace:\n  snippets: {}\n", encoding="utf-8")
+    source_config.write_text("snippets: {}\n", encoding="utf-8")
     target = UnifiedMacroSaveResult(
         mode="snippet",
         name="welcome",
@@ -188,7 +188,7 @@ async def test_second_save_replaces_pending_trigger_deterministically(
     tmp_path: Path,
 ) -> None:
     config = tmp_path / "sase.yml"
-    config.write_text("ace:\n  snippets: {}\n", encoding="utf-8")
+    config.write_text("snippets: {}\n", encoding="utf-8")
     target = UnifiedMacroSaveResult(
         mode="snippet",
         name="review",
@@ -248,7 +248,7 @@ async def test_save_snippet_uses_resolved_chezmoi_target_for_post_write(
     source = tmp_path / "chezmoi" / "dot_config" / "sase" / "sase.yml"
     home_target = tmp_path / "home" / ".config" / "sase" / "sase.yml"
     source.parent.mkdir(parents=True)
-    source.write_text(yaml.safe_dump({"ace": {"snippets": {}}}), encoding="utf-8")
+    source.write_text(yaml.safe_dump({"snippets": {}}), encoding="utf-8")
     harness = _SaveHarness()
 
     with patch("sase.macro.save_state.save_last_used_location", return_value=True):

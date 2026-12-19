@@ -29,6 +29,7 @@ def handle_snippet_add_command(
             project_ref,
             args.trigger,
             args.template,
+            scope=getattr(args, "scope", None),
             target=getattr(args, "target", None),
             force=bool(getattr(args, "force", False)),
             dry_run=dry_run,

@@ -19,7 +19,6 @@ class PromptBarSnippetPaneMixin:
     """Open the snippet-name modal and apply its result to the prompt bar."""
 
     _prompt_context: PromptContext | None
-    _snippet_config_path: str
 
     async def on_prompt_input_bar_snippet_target_requested(
         self,
@@ -55,7 +54,7 @@ class PromptBarSnippetPaneMixin:
             initial_trigger=event.initial_trigger,
             current_location_path=getattr(event, "current_location_path", None),
             project=project,
-            configured=self._snippet_config_path,
+            configured="",
         ).start()
 
     async def _apply_snippet_name_result(

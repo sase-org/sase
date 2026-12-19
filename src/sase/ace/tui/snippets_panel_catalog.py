@@ -13,8 +13,7 @@ from pathlib import Path
 import time
 from typing import Any
 
-from sase.config.core import current_config_token
-from sase.content_layout import resolve_project_config_read_path
+from sase.config.core import current_config_token, stat_token
 from sase.core.project_lifecycle_wire import ProjectRecordWire, effective_project_name
 from sase.snippet.catalog import load_snippet_catalog
 from sase.snippet.models import SnippetCatalog, SnippetEntry
@@ -22,7 +21,10 @@ from sase.macro.glossary_catalog import (
     enabled_project_records,
     glossary_project_record_for_workspace,
 )
-from sase.macro.snippet_config_yaml import snippet_config_digest
+from sase.core.snippet_catalog_facade import (
+    resolve_snipstop_config_path,
+    snipstop_content_digest,
+)
 from sase.macro.snippet_targets import load_snippet_config_locations
 
 _MAX_SNAPSHOT_CACHE_PROJECTS = 8
@@ -80,7 +82,7 @@ def build_snippet_project_ring(
     """Return the ordered, de-duplicated project ring for ``p``/``P`` cycling.
 
     Every enabled project is included because macro-derived snippets exist
-    without an ``ace.snippets`` section. The launch workspace's project is
+    without a Snipstop config file. The launch workspace's project is
     always kept even when it is not already in the enabled set, so browsing
     can still seed from the panel's opening context. Order is by display
     name. One broken project must never shrink the ring for everyone else.
@@ -174,14 +176,9 @@ def _project_ref(record: ProjectRecordWire) -> SnippetProjectRef:
     )
 
 
-def _resolve_config_path(project_key: str, workspace_dir: str) -> Path | None:
-    try:
-        return resolve_project_config_read_path(
-            Path(workspace_dir),
-            label=f"project config for {project_key}",
-        )
-    except Exception:
-        return None
+def _resolve_config_path(_project_key: str, workspace_dir: str) -> Path | None:
+    candidate = Path(workspace_dir) / ".snipstop.yml"
+    return candidate if candidate.is_file() else None
 
 
 def _config_stat(ref: SnippetProjectRef) -> tuple[int, int]:
@@ -199,9 +196,15 @@ def _config_stat(ref: SnippetProjectRef) -> tuple[int, int]:
 
 def _config_token() -> tuple[Any, ...]:
     try:
-        return current_config_token()
+        cfg: Any = current_config_token()
     except Exception:
-        return ()
+        cfg = ()
+    try:
+        snip_path = Path(resolve_snipstop_config_path(None).path)
+        snip: tuple[Any, ...] = (str(snip_path), stat_token(snip_path))
+    except Exception:
+        snip = ()
+    return (cfg, snip)
 
 
 def _load_snippet_project_snapshot(ref: SnippetProjectRef) -> SnippetProjectSnapshot:
@@ -293,7 +296,7 @@ def _path_digest(path: str) -> str:
         data = file_path.read_bytes() if file_path.is_file() else b""
     except OSError:
         data = b""
-    return snippet_config_digest(data)
+    return snipstop_content_digest(data)
 
 
 def _format_layer_diagnostic(item: Any) -> str:

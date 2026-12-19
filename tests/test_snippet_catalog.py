@@ -1,4 +1,4 @@
-"""Tests for the project-aware snippet catalog loader."""
+"""Tests for the project-aware Snipstop snippet catalog loader."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from sase.content_layout import resolve_project_config_write_path
 from sase.core.project_lifecycle_wire import (
     PROJECT_LIFECYCLE_WIRE_SCHEMA_VERSION,
     ProjectRecordWire,
@@ -43,18 +42,19 @@ def _install_project(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
-    snippets: str,
+    snipstop_yaml: str = "snippets: {}\n",
+    project_overlay_yaml: str | None = None,
     key: str = "gh_demo__app",
     display_name: str = "demo",
-) -> Path:
+) -> tuple[Path, Path]:
     workspace = tmp_path / "workspace"
     workspace.mkdir(parents=True)
-    config_path = resolve_project_config_write_path(workspace)
-    config_path.parent.mkdir(parents=True, exist_ok=True)
-    config_path.write_text(
-        f"ace:\n  snippets:\n{snippets}",
-        encoding="utf-8",
-    )
+    snipstop_path = tmp_path / "snipstop" / "snippets.yml"
+    snipstop_path.parent.mkdir(parents=True, exist_ok=True)
+    snipstop_path.write_text(snipstop_yaml, encoding="utf-8")
+    monkeypatch.setenv("SNIPSTOP_CONFIG", str(snipstop_path))
+    if project_overlay_yaml is not None:
+        (workspace / ".snipstop.yml").write_text(project_overlay_yaml, encoding="utf-8")
     monkeypatch.setattr(
         catalog_mod,
         "list_project_records",
@@ -63,16 +63,17 @@ def _install_project(
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     monkeypatch.chdir(elsewhere)
-    return config_path
+    return snipstop_path, workspace
 
 
 def test_catalog_loads_named_project_without_changing_cwd(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config_path = _install_project(
+    snipstop_path, workspace = _install_project(
         tmp_path,
         monkeypatch,
-        snippets="    todo: |-\n      TODO($1)$0\n",
+        snipstop_yaml="snippets:\n  base: base$0\n",
+        project_overlay_yaml="snippets:\n  todo: |-\n    TODO($1)$0\n",
     )
     monkeypatch.setattr(
         "sase.macro.loader.get_all_macros",
@@ -83,14 +84,40 @@ def test_catalog_loads_named_project_without_changing_cwd(
 
     assert Path.cwd() == tmp_path / "elsewhere"
     assert catalog.context.name == "demo"
-    assert catalog.entries[0].trigger == "todo"
-    assert catalog.entries[0].origin.kind == "project"
-    assert catalog.entries[0].origin.layer == "local"
-    assert catalog.entries[0].origin.path == str(config_path)
-    assert "local" in catalog.layer_names
-    assert str(config_path) in catalog.layer_paths
+    assert catalog.config_path == str(snipstop_path)
+    assert catalog.project_overlay_path == str(workspace / ".snipstop.yml")
+    todo = catalog.entry_for("todo")
+    assert todo is not None
+    assert todo.origin.kind == "project"
+    assert todo.origin.path == str(workspace / ".snipstop.yml")
+    assert "project_snipstop" in catalog.layer_names
+    assert str(workspace / ".snipstop.yml") in catalog.layer_paths
     assert catalog.composed_templates["todo"].startswith("TODO")
     assert catalog.composed.alias_provenance["Todo"] == "todo"
+    assert todo.capture_eligible is True
+    assert todo.capture_field_count == 1
+
+
+def test_catalog_ignores_untracked_cwd_project_overlay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user_cfg = tmp_path / "snipstop" / "snippets.yml"
+    user_cfg.parent.mkdir(parents=True)
+    user_cfg.write_text("snippets:\n  user: hi\n", encoding="utf-8")
+    monkeypatch.setenv("SNIPSTOP_CONFIG", str(user_cfg))
+    untracked = tmp_path / "untracked"
+    untracked.mkdir()
+    (untracked / ".snipstop.yml").write_text(
+        "snippets:\n  secret: leaked\n", encoding="utf-8"
+    )
+    monkeypatch.chdir(untracked)
+    monkeypatch.setattr("sase.macro.loader.get_all_macros", lambda project=None: {})
+    monkeypatch.setattr(catalog_mod, "list_project_records", lambda *_a, **_k: [])
+
+    catalog = load_snippet_catalog()
+
+    assert catalog.entry_for("user") is not None
+    assert catalog.entry_for("secret") is None
 
 
 def test_config_overrides_macro_and_keeps_shadowed_contribution(
@@ -99,7 +126,7 @@ def test_config_overrides_macro_and_keeps_shadowed_contribution(
     _install_project(
         tmp_path,
         monkeypatch,
-        snippets="    shared: |-\n      from config$0\n",
+        project_overlay_yaml="snippets:\n  shared: |-\n    from config$0\n",
     )
     monkeypatch.setattr(
         "sase.macro.loader.get_all_macros",
@@ -124,31 +151,60 @@ def test_config_overrides_macro_and_keeps_shadowed_contribution(
     assert entry.contributions[-1].shadowed_by is None
 
 
-def test_invalid_layer_is_diagnostic_not_fatal(
+def test_invalid_snipstop_layer_is_diagnostic_not_fatal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    config_path = resolve_project_config_write_path(workspace)
-    config_path.parent.mkdir(parents=True, exist_ok=True)
-    config_path.write_text("ace: [not, a, mapping]\n", encoding="utf-8")
-    monkeypatch.setattr(
-        catalog_mod,
-        "list_project_records",
-        lambda *_a, **_k: [_record("gh_demo__app", workspace, display_name="demo")],
+    _install_project(
+        tmp_path,
+        monkeypatch,
+        snipstop_yaml="ace:\n  snippets:\n    bad: legacy\n",
     )
-    monkeypatch.setattr(
-        "sase.macro.loader.get_all_macros",
-        lambda project=None: {},
-    )
+    monkeypatch.setattr("sase.macro.loader.get_all_macros", lambda project=None: {})
 
     catalog = load_snippet_catalog("demo")
 
     assert catalog.entries == ()
-    assert any(
-        "ace must be a YAML mapping" in item.message
-        for item in catalog.layer_diagnostics
+    assert any("unknown field" in item.message for item in catalog.layer_diagnostics)
+
+
+def test_suffix_trigger_and_capitalize_false_are_preserved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _install_project(
+        tmp_path,
+        monkeypatch,
+        snipstop_yaml=(
+            "snippets:\n"
+            '  "--":\n'
+            '    body: "—"\n'
+            "    match: suffix\n"
+            "    capitalize: false\n"
+            "  quiet:\n"
+            "    body: hello\n"
+            "    capitalize: false\n"
+            "scopes:\n"
+            "  sase:\n"
+            "    sase_only: '%m:codex hi'\n"
+        ),
     )
+    monkeypatch.setattr("sase.macro.loader.get_all_macros", lambda project=None: {})
+
+    catalog = load_snippet_catalog("demo")
+
+    dash = catalog.entry_for("--")
+    quiet = catalog.entry_for("quiet")
+    sase_only = catalog.entry_for("sase_only")
+    assert dash is not None
+    assert dash.match_mode == "suffix"
+    assert dash.composed_template == "—"
+    assert dash.aliases == ()
+    assert quiet is not None
+    assert quiet.aliases == ()
+    assert "Quiet" not in catalog.composed_templates
+    assert sase_only is not None
+    assert sase_only.scope == "sase"
+    assert sase_only.capture_eligible is False
+    assert sase_only.capture_omission_reason == "scoped"
 
 
 def test_lookup_exact_alias_and_unique_prefix(
@@ -157,12 +213,11 @@ def test_lookup_exact_alias_and_unique_prefix(
     _install_project(
         tmp_path,
         monkeypatch,
-        snippets=("    helper: |\n      help$0\n    wrap: |\n      #[helper]$0\n"),
+        snipstop_yaml=(
+            "snippets:\n  helper: |\n    help$0\n  wrap: |\n    #[helper]$0\n"
+        ),
     )
-    monkeypatch.setattr(
-        "sase.macro.loader.get_all_macros",
-        lambda project=None: {},
-    )
+    monkeypatch.setattr("sase.macro.loader.get_all_macros", lambda project=None: {})
     catalog = load_snippet_catalog("demo")
 
     assert lookup_snippet(catalog, "helper").trigger == "helper"
@@ -178,12 +233,9 @@ def test_lookup_ambiguous_prefix(
     _install_project(
         tmp_path,
         monkeypatch,
-        snippets="    foo: |\n      F$0\n    food: |\n      D$0\n",
+        snipstop_yaml="snippets:\n  foo: |\n    F$0\n  food: |\n    D$0\n",
     )
-    monkeypatch.setattr(
-        "sase.macro.loader.get_all_macros",
-        lambda project=None: {},
-    )
+    monkeypatch.setattr("sase.macro.loader.get_all_macros", lambda project=None: {})
     catalog = load_snippet_catalog("demo")
 
     with pytest.raises(SnippetLookupError, match="did you mean"):
@@ -196,14 +248,11 @@ def test_relations_and_cycle_diagnostics(
     _install_project(
         tmp_path,
         monkeypatch,
-        snippets=(
-            "    outer: |\n      #[missing]$0\n    selfish: |\n      #[selfish]$0\n"
+        snipstop_yaml=(
+            "snippets:\n  outer: |\n    #[missing]$0\n  selfish: |\n    #[selfish]$0\n"
         ),
     )
-    monkeypatch.setattr(
-        "sase.macro.loader.get_all_macros",
-        lambda project=None: {},
-    )
+    monkeypatch.setattr("sase.macro.loader.get_all_macros", lambda project=None: {})
     catalog = load_snippet_catalog("demo")
     outer = catalog.entry_for("outer")
     selfish = catalog.entry_for("selfish")
@@ -215,3 +264,47 @@ def test_relations_and_cycle_diagnostics(
     codes = {item.code for item in catalog.composed.diagnostics}
     assert "missing_target" in codes
     assert "direct_cycle" in codes
+
+
+def test_macro_overlay_respects_snipstop_alias_policy_and_scope_diagnostics(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _install_project(
+        tmp_path,
+        monkeypatch,
+        snipstop_yaml=(
+            "settings: {capitalize_aliases: false}\n"
+            "snippets:\n  todo: '#[greet]'\n  '--': {match: suffix, body: '—'}\n"
+            "scopes:\n  sase:\n    greet: hello\n"
+        ),
+    )
+    monkeypatch.setattr(
+        "sase.macro.loader.get_all_macros",
+        lambda project=None: {"demo": Macro(name="demo", content="test", snippet=True)},
+    )
+    catalog = load_snippet_catalog("demo")
+    assert set(catalog.composed_templates) == {"--", "todo", "demo", "greet"}
+    assert [d.code for d in catalog.composed.diagnostics] == ["scope_violation"]
+
+
+def test_no_parent_overlay_or_invalid_spelling_in_editor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sase.snippet.catalog import editor_helper_entries
+
+    (tmp_path / ".sase").mkdir()
+    (tmp_path / ".snipstop.yml").write_text("snippets:\n  todo: parent\n")
+    child = tmp_path / "child"
+    child.mkdir()
+    config = tmp_path / "snippets.yml"
+    config.write_text("snippets:\n  bad-trigger: invalid\n  demo: valid\n")
+    monkeypatch.setenv("SNIPSTOP_CONFIG", str(config))
+    monkeypatch.setattr(catalog_mod, "list_project_records", lambda *_a, **_k: [])
+    monkeypatch.setattr("sase.macro.loader.get_all_macros", lambda project=None: {})
+    catalog = load_snippet_catalog(launch_workspace=child)
+    assert {row["trigger"] for row in editor_helper_entries(catalog)} == {
+        "demo",
+        "Demo",
+    }
+    assert catalog.project_overlay_path is None
+    assert load_snippet_catalog(launch_workspace=tmp_path).entry_for("todo") is not None

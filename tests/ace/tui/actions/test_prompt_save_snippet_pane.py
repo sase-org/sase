@@ -63,7 +63,7 @@ async def _wait_snippet_tasks(harness: object) -> None:
 def _write_snippet_config(path: Path, snippets: dict[str, str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        yaml.safe_dump({"ace": {"snippets": snippets}}),
+        yaml.safe_dump({"snippets": snippets}),
         encoding="utf-8",
     )
 
@@ -125,7 +125,7 @@ async def test_gt_new_snippet_loop_writes_publishes_expands_and_restores_cursor(
             "sase.ace.tui.actions.agent_workflow._prompt_bar_snippet_location._load_snippet_locations",
             return_value=[
                 SnippetConfigLocation(
-                    "User sase.yml",
+                    "User snippets.yml",
                     str(config),
                     str(config),
                 )
@@ -200,7 +200,7 @@ async def test_gt_new_snippet_loop_writes_publishes_expands_and_restores_cursor(
                 "code",
                 getattr(preview_renderable, "plain", str(preview_renderable)),
             )
-            assert "    todo: |-" in preview_text
+            assert 'todo: "TODO($1): $0"' in preview_text
 
             await pilot.press("enter")
             await _wait_save_tasks(app)
@@ -210,7 +210,7 @@ async def test_gt_new_snippet_loop_writes_publishes_expands_and_restores_cursor(
             assert bar.active_text_area().cursor_location == original_cursor
 
             payload = yaml.safe_load(config.read_text(encoding="utf-8"))
-            assert payload["ace"]["snippets"] == {"todo": "TODO($1): $0"}
+            assert payload["snippets"] == {"todo": "TODO($1): $0"}
             assert app._pending_snippet_saves == {"todo": "TODO($1): $0"}
             assert app._snippets_cache is not None
             assert app._snippets_cache["todo"] == "TODO($1): $0"
@@ -332,7 +332,7 @@ async def test_snippet_pane_confirmation_save_writes_publishes_and_closes(
             await pilot.pause()
 
             payload = yaml.safe_load(config.read_text(encoding="utf-8"))
-            assert payload["ace"]["snippets"] == {"todo": "TODO($1): $0"}
+            assert payload["snippets"] == {"todo": "TODO($1): $0"}
             assert app._pending_snippet_saves == {"todo": "TODO($1): $0"}
             assert app._snippets_cache is not None
             assert app._snippets_cache["todo"] == "TODO($1): $0"
@@ -451,8 +451,8 @@ def test_refresh_snippet_save_warning_recomputes_from_catalog(
 
     user = tmp_path / "user.yml"
     project = tmp_path / "project.yml"
-    user.write_text("ace: {}\n", encoding="utf-8")
-    project.write_text("ace: {}\n", encoding="utf-8")
+    user.write_text("snippets: {}\n", encoding="utf-8")
+    project.write_text("snippets: {}\n", encoding="utf-8")
     catalog = _build_snippet_catalog(
         SnippetCatalogContext(key=None, name="demo", aliases=(), workspace_dir=None),
         macro_entries=(),
@@ -477,8 +477,8 @@ def test_refresh_snippet_save_warning_recomputes_from_catalog(
     monkeypatch.setattr(
         "sase.macro.snippet_targets.load_snippet_config_locations",
         lambda *_a, **_k: [
-            SnippetConfigLocation("User sase.yml", str(user), str(user)),
-            SnippetConfigLocation("Project sase/sase.yml", str(project), str(project)),
+            SnippetConfigLocation("User snippets.yml", str(user), str(user)),
+            SnippetConfigLocation("Project .snipstop.yml", str(project), str(project)),
         ],
     )
     target = SnippetPaneTarget(

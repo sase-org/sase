@@ -100,10 +100,24 @@ def test_parser_snippet_options_are_alphabetical_and_aliased() -> None:
     list_help = parser_for(("sase", "snippet", "list")).format_help()
     show_help = parser_for(("sase", "snippet", "show")).format_help()
 
-    add_options = ["--dry-run", "--force", "--format", "--project", "--target"]
-    delete_options = ["--all", "--dry-run", "--format", "--project"]
-    list_options = ["--definitions", "--format", "--project"]
-    show_options = ["--format", "--project"]
+    add_options = [
+        "--dry-run",
+        "--force",
+        "--format",
+        "--project",
+        "--scope",
+        "--target",
+    ]
+    delete_options = [
+        "--all",
+        "--dry-run",
+        "--force",
+        "--format",
+        "--project",
+        "--scope",
+    ]
+    list_options = ["--definitions", "--format", "--project", "--scope"]
+    show_options = ["--format", "--project", "--scope"]
     _assert_long_option_order(add_help, add_options)
     _assert_long_option_order(delete_help, delete_options)
     _assert_long_option_order(list_help, list_options)

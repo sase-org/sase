@@ -47,7 +47,7 @@ async def test_create_opens_on_draft_and_saves() -> None:
     async with _open_modal(
         SnippetSaveConfirmState(
             trigger="todo",
-            display_path="~/.config/sase/sase.yml",
+            display_path="~/.config/snipstop/snippets.yml",
             body="TODO($1): $0",
             exists=False,
             existing_body=None,
@@ -58,10 +58,9 @@ async def test_create_opens_on_draft_and_saves() -> None:
         assert isinstance(modal, SnippetSaveConfirmModal)
         header = _static_text(modal.query_one("#snippet-save-confirm-header", Static))
         preview = _static_text(modal.query_one("#snippet-save-confirm-preview", Static))
-        assert "Insert into ~/.config/sase/sase.yml" in header
+        assert "Insert into ~/.config/snipstop/snippets.yml" in header
         assert "[Draft]" in header
-        assert "    todo: |-" in preview
-        assert "      TODO($1): $0" in preview
+        assert '  todo: "TODO($1): $0"' in preview
 
         await pilot.press("enter")
         await pilot.pause()
@@ -74,7 +73,7 @@ async def test_overwrite_opens_on_diff_and_saves() -> None:
     async with _open_modal(
         SnippetSaveConfirmState(
             trigger="todo",
-            display_path="sase.yml",
+            display_path="snippets.yml",
             body="new body",
             exists=True,
             existing_body="old body",
@@ -85,10 +84,10 @@ async def test_overwrite_opens_on_diff_and_saves() -> None:
         assert isinstance(modal, SnippetSaveConfirmModal)
         header = _static_text(modal.query_one("#snippet-save-confirm-header", Static))
         preview = _static_text(modal.query_one("#snippet-save-confirm-preview", Static))
-        assert "Overwrite sase.yml" in header
+        assert "Overwrite snippets.yml" in header
         assert "[Diff]" in header
-        assert "-      old body" in preview
-        assert "+      new body" in preview
+        assert '-  todo: "old body"' in preview
+        assert '+  todo: "new body"' in preview
 
         await pilot.press("enter")
         await pilot.pause()
@@ -101,7 +100,7 @@ async def test_empty_body_refuses_to_save() -> None:
     async with _open_modal(
         SnippetSaveConfirmState(
             trigger="todo",
-            display_path="sase.yml",
+            display_path="snippets.yml",
             body="  ",
             exists=False,
             existing_body=None,
@@ -124,7 +123,7 @@ async def test_no_change_closes_without_write() -> None:
     async with _open_modal(
         SnippetSaveConfirmState(
             trigger="todo",
-            display_path="sase.yml",
+            display_path="snippets.yml",
             body="same",
             exists=True,
             existing_body="same",
@@ -147,7 +146,7 @@ async def test_changed_on_disk_offers_reload_or_overwrite() -> None:
     async with _open_modal(
         SnippetSaveConfirmState(
             trigger="todo",
-            display_path="sase.yml",
+            display_path="snippets.yml",
             body="draft",
             exists=True,
             existing_body="disk",

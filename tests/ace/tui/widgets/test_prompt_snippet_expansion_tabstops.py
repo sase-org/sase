@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+from textual.widgets.text_area import Selection
+
 from sase.ace.tui.widgets.prompt_text_area import PromptTextArea
 
 from ._prompt_snippet_expansion_shared import (
@@ -307,3 +309,42 @@ class TestBackwardTabstopNavigation:
             ended_at = ta.cursor_location
             assert ta._try_retreat_tabstop() is False
             assert ta.cursor_location == ended_at
+
+
+class TestRichDefaultSelection:
+    async def test_default_tabstop_preselects_default_and_cycles_cleanly(self) -> None:
+        """``${1:default}`` selects ``default`` on expand, advance, and retreat."""
+        app = SnippetTestApp({"greet": "Hello ${1:world} from ${2:SASE}!$0"})
+        async with app.run_test() as pilot:
+            ta = app.query_one(PromptTextArea)
+            ta.load_text("greet")
+            ta.cursor_location = (0, 5)
+            with patch.object(
+                type(ta),
+                "_ace_app",
+                new_callable=lambda: property(lambda _self: app),
+            ):
+                assert ta._try_expand_snippet() is True
+                assert ta.text == "Hello world from SASE!"
+                assert ta.selected_text == "world"
+                assert ta.selection == Selection((0, 6), (0, 11))
+
+                # Typing replaces the selected default while remapping later stops.
+                await pilot.press("B", "o", "b")
+                assert ta.text == "Hello Bob from SASE!"
+
+                assert ta._try_advance_tabstop() is True
+                assert ta.selected_text == "SASE"
+                assert ta.selection == Selection((0, 15), (0, 19))
+
+                assert ta._try_retreat_tabstop() is True
+                assert ta.selected_text == "Bob"
+                assert ta.selection == Selection((0, 6), (0, 9))
+
+                assert ta._try_advance_tabstop() is True
+                assert ta.selected_text == "SASE"
+
+                # Advancing onto $0 leaves an empty cursor selection at `!`.
+                assert ta._try_advance_tabstop() is True
+                assert ta.selected_text == ""
+                assert ta.selection == Selection.cursor((0, 20))

@@ -132,12 +132,12 @@ async def test_snippet_location_flow_picker_png_snapshot(
     _write_snippets(user, {"todo": "- [ ] follow up", "later": "later body"})
     locations = [
         SnippetConfigLocation(
-            label="Project sase/sase.yml",
+            label="Project .snipstop.yml",
             path=str(project),
             display_path="./sase/sase.yml",
         ),
         SnippetConfigLocation(
-            label="User sase.yml",
+            label="User snippets.yml",
             path=str(user),
             display_path="~/.config/sase/sase.yml",
         ),
@@ -198,12 +198,12 @@ async def test_snippet_location_flow_finder_png_snapshot(
     _write_snippets(project, {"todo": "- [ ] follow up"})
     locations = [
         SnippetConfigLocation(
-            label="Project sase/sase.yml",
+            label="Project .snipstop.yml",
             path=str(project),
             display_path="./sase/sase.yml",
         ),
         SnippetConfigLocation(
-            label="User sase.yml",
+            label="User snippets.yml",
             path=str(user),
             display_path="~/.config/sase/sase.yml",
         ),

@@ -14,7 +14,7 @@ from textual.containers import Container, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Label, Static
 
-from sase.macro.snippet_config_yaml import generate_snippet_yaml
+from sase.core.snippet_catalog_facade import render_snipstop_entry_yaml
 
 SnippetSaveConfirmResult = Literal["save", "close", "reload"]
 SnippetSavePreviewTab = Literal["draft", "existing", "diff"]
@@ -223,7 +223,12 @@ class SnippetSaveConfirmModal(
         return ("draft", "existing", "diff")
 
     def _entry_yaml(self, body: str) -> str:
-        return "\n".join(generate_snippet_yaml(self._state.trigger, body)) + "\n"
+        lines = render_snipstop_entry_yaml(
+            self._state.trigger,
+            body,
+            entry_indent=2,
+        )
+        return "\n".join(lines) + "\n"
 
 
 __all__ = [

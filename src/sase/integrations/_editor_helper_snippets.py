@@ -14,7 +14,7 @@ from ._mobile_helper_common import (
 
 
 def snippet_catalog_response(request: dict[str, Any]) -> dict[str, Any]:
-    """Return the merged ACE snippet registry for editor clients."""
+    """Return the effective Snipstop and read-only macro entries for editor clients."""
     project = optional_string(request.get("project"), "project")
     catalog = load_snippet_catalog(project)
     entries = editor_helper_entries(catalog)

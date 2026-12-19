@@ -16,8 +16,8 @@ from sase.macro.config_yaml import generate_macro_yaml
 from sase.macro.naming import markdown_save_plan
 from sase.macro.prompt_frontmatter import PromptFrontmatter
 from sase.macro.save import build_markdown_macro
+from sase.core.snippet_catalog_facade import render_snipstop_entry_yaml
 from sase.macro.save_index import DefinitionKind
-from sase.macro.snippet_config_yaml import generate_snippet_yaml
 
 from .unified_macro_save_support import SaveMode, UnifiedSaveLocation
 
@@ -149,9 +149,12 @@ class UnifiedMacroSavePreviewMixin(_MixinBase):
             return (
                 "\n".join(
                     [
-                        "ace:",
-                        "  snippets:",
-                        *generate_snippet_yaml(name, self._snippet_body),
+                        "snippets:",
+                        *render_snipstop_entry_yaml(
+                            name,
+                            self._snippet_body,
+                            entry_indent=2,
+                        ),
                     ]
                 )
                 + "\n"

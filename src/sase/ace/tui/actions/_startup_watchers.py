@@ -86,31 +86,56 @@ class StartupWatchersMixin:
         except Exception:
             log.exception("Failed to stop artifact watcher cleanly")
 
-    def _start_prompt_source_watcher(self: Any) -> None:
-        """Spin up an inotify watcher on editable prompt/snippet sources."""
-        if self._prompt_source_watcher is not None:
-            return
-        from ..prompt_catalog import (
-            prompt_source_path_is_relevant,
-            prompt_source_watch_paths,
-        )
+    _prompt_source_start: object | None = None
 
-        watch_paths = prompt_source_watch_paths(self._prompt_catalog_projects)
-        if not watch_paths:
-            self._prompt_source_watcher_active = False
+    def _start_prompt_source_watcher(self: Any) -> None:
+        """Resolve paths and install watches without blocking Textual startup."""
+        if (
+            self._prompt_source_watcher is not None
+            or self._prompt_source_start is not None
+        ):
             return
-        watcher = ArtifactWatcher(
-            watch_paths,
-            on_change=self._on_prompt_source_change,
-            schedule_callback=self.call_from_thread,
-            is_relevant=prompt_source_path_is_relevant,
+        projects = frozenset(self._prompt_catalog_projects)
+        ticket = self._prompt_source_start = object()
+
+        def install() -> None:
+            from ..prompt_catalog import (
+                prompt_source_path_is_relevant,
+                prompt_source_watch_paths,
+            )
+
+            watcher = ArtifactWatcher(
+                prompt_source_watch_paths(projects),
+                on_change=self._on_prompt_source_change,
+                schedule_callback=self.call_from_thread,
+                is_relevant=prompt_source_path_is_relevant,
+            )
+            started = watcher.start()
+            adopted = False
+
+            def publish() -> None:
+                nonlocal adopted
+                if self._prompt_source_start is not ticket:
+                    return
+                self._prompt_source_start = None
+                if not started:
+                    return
+                self._prompt_source_watcher = watcher
+                self._prompt_source_watcher_active = True
+                self._prompt_source_watched_projects = set(projects)
+                adopted = True
+                if projects != set(self._prompt_catalog_projects):
+                    self._schedule_prompt_source_watch_growth()
+
+            try:
+                self.call_from_thread(publish)
+            finally:
+                if started and not adopted:
+                    watcher.stop()
+
+        self.run_worker(
+            install, thread=True, name="prompt-source-start", exit_on_error=False
         )
-        if watcher.start():
-            self._prompt_source_watcher = watcher
-            self._prompt_source_watcher_active = True
-            self._prompt_source_watched_projects = set(self._prompt_catalog_projects)
-        else:
-            self._prompt_source_watcher_active = False
 
     def _schedule_prompt_source_watch_growth(self: Any) -> None:
         """Grow prompt-source watches off the pump for new projects.
@@ -187,6 +212,7 @@ class StartupWatchersMixin:
             timer.stop()
             self._prompt_source_debounce_timer = None
         self._prompt_source_debounce_config_dirty = False
+        self._prompt_source_start = None
         watcher = self._prompt_source_watcher
         self._prompt_source_watcher = None
         self._prompt_source_watcher_active = False

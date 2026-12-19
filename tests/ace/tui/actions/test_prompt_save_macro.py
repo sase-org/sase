@@ -72,9 +72,9 @@ async def test_request_adds_configured_snippet_target_to_unified_picker(
     macro_directory = tmp_path / "macros"
     macro_directory.mkdir()
     discovered = tmp_path / "sase.yml"
-    discovered.write_text("ace:\n  snippets: {}\n", encoding="utf-8")
+    discovered.write_text("snippets: {}\n", encoding="utf-8")
     configured = tmp_path / "custom_snippets.yml"
-    configured.write_text("ace:\n  snippets: {}\n", encoding="utf-8")
+    configured.write_text("snippets: {}\n", encoding="utf-8")
     macro_location = UnifiedSaveLocation(
         location=MacroLocation("Macros", str(macro_directory), "directory"),
         group="CWD directories",
@@ -241,7 +241,7 @@ async def test_ctrl_g_x_then_panel_ctrl_x_switches_to_snippet_mode(
     macro_directory = tmp_path / "macros"
     macro_directory.mkdir()
     snippet_config = tmp_path / "sase.yml"
-    snippet_config.write_text("ace:\n  snippets: {}\n", encoding="utf-8")
+    snippet_config.write_text("snippets: {}\n", encoding="utf-8")
     macro_location = UnifiedSaveLocation(
         location=MacroLocation("Macros", str(macro_directory), "directory"),
         group="CWD directories",
@@ -288,7 +288,7 @@ async def test_ctrl_g_x_then_panel_ctrl_x_switches_to_snippet_mode(
 
     # Opening and toggling the deterministic panel never writes either target.
     assert list(macro_directory.iterdir()) == []
-    assert snippet_config.read_text(encoding="utf-8") == "ace:\n  snippets: {}\n"
+    assert snippet_config.read_text(encoding="utf-8") == "snippets: {}\n"
 
 
 async def test_save_request_returns_while_location_reads_are_stuck() -> None:

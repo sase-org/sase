@@ -1,4 +1,4 @@
-"""Snippet destination resolution and collision index."""
+"""Snipstop snippet destination resolution and template lookup tests."""
 
 from __future__ import annotations
 
@@ -8,55 +8,60 @@ from pathlib import Path
 import pytest
 import yaml
 
-from sase.macro import snippet_targets, write_targets
 from sase.core.project_lifecycle_wire import (
     PROJECT_LIFECYCLE_WIRE_SCHEMA_VERSION,
     ProjectRecordWire,
 )
 from sase.macro.snippet_targets import (
-    SnippetConfigLocation,
+    existing_snippet_names,
     load_snippet_config_locations,
     load_snippet_template,
     resolve_snippet_save_target,
+    snippet_save_target_for_location,
 )
 
 
 def _set_dirs(monkeypatch, home: Path, *, use_chezmoi: bool) -> tuple[Path, Path]:
-    config_dir = home / ".config" / "sase"
+    xdg_dir = home / ".config"
+    snipstop_dir = xdg_dir / "snipstop"
     chezmoi_home = home / ".local" / "share" / "chezmoi" / "home"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg_dir))
+    monkeypatch.delenv("SNIPSTOP_CONFIG", raising=False)
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
-    monkeypatch.setattr(snippet_targets, "CONFIG_DIR", config_dir)
-    monkeypatch.setattr(snippet_targets, "CHEZMOI_HOME", chezmoi_home)
-    monkeypatch.setattr(snippet_targets, "get_use_chezmoi", lambda: use_chezmoi)
-    monkeypatch.setattr(write_targets, "CHEZMOI_HOME", chezmoi_home)
-    monkeypatch.setattr(write_targets, "get_use_chezmoi", lambda: use_chezmoi)
-    return config_dir, chezmoi_home
+    if use_chezmoi:
+        snipstop_dir.mkdir(parents=True)
+        (snipstop_dir / "snippets.yml").write_text(
+            "settings:\n  chezmoi: true\nsnippets: {}\n"
+        )
+    return snipstop_dir, chezmoi_home
 
 
-# --- resolve_snippet_save_target ------------------------------------------
-
-
-def test_unset_configured_falls_back_to_default(tmp_path: Path, monkeypatch) -> None:
+def test_unset_configured_falls_back_to_snipstop_default(
+    tmp_path: Path, monkeypatch
+) -> None:
     home = tmp_path / "home"
-    config_dir, _ = _set_dirs(monkeypatch, home, use_chezmoi=False)
+    snipstop_dir, _ = _set_dirs(monkeypatch, home, use_chezmoi=False)
 
     target = resolve_snippet_save_target("")
 
     assert target.source == "default"
     assert target.fallback_reason is None
-    assert target.read_path == config_dir / "sase.yml"
-    assert target.write_path == config_dir / "sase.yml"
+    assert target.read_path == snipstop_dir / "snippets.yml"
+    assert target.write_path == snipstop_dir / "snippets.yml"
     assert target.via_chezmoi is False
 
 
-def test_none_configured_falls_back_to_default(tmp_path: Path, monkeypatch) -> None:
+def test_none_configured_falls_back_to_snipstop_default(
+    tmp_path: Path, monkeypatch
+) -> None:
     home = tmp_path / "home"
-    config_dir, _ = _set_dirs(monkeypatch, home, use_chezmoi=False)
+    snipstop_dir, _ = _set_dirs(monkeypatch, home, use_chezmoi=False)
 
     target = resolve_snippet_save_target(None)
 
     assert target.source == "default"
-    assert target.write_path == config_dir / "sase.yml"
+    assert target.write_path == snipstop_dir / "snippets.yml"
 
 
 def test_absolute_configured_path_is_used_when_writable(
@@ -74,28 +79,28 @@ def test_absolute_configured_path_is_used_when_writable(
     assert target.write_path == custom
 
 
-def test_relative_configured_path_resolves_against_config_dir(
+def test_relative_configured_path_resolves_against_snipstop_dir(
     tmp_path: Path, monkeypatch
 ) -> None:
     home = tmp_path / "home"
-    config_dir, _ = _set_dirs(monkeypatch, home, use_chezmoi=False)
-    config_dir.mkdir(parents=True)
+    snipstop_dir, _ = _set_dirs(monkeypatch, home, use_chezmoi=False)
+    snipstop_dir.mkdir(parents=True)
 
-    target = resolve_snippet_save_target("sase_snippets.yml")
+    target = resolve_snippet_save_target("extra_snippets.yml")
 
     assert target.source == "configured"
-    assert target.write_path == config_dir / "sase_snippets.yml"
+    assert target.write_path == snipstop_dir / "extra_snippets.yml"
 
 
 def test_wrong_suffix_falls_back_to_default(tmp_path: Path, monkeypatch) -> None:
     home = tmp_path / "home"
-    config_dir, _ = _set_dirs(monkeypatch, home, use_chezmoi=False)
+    snipstop_dir, _ = _set_dirs(monkeypatch, home, use_chezmoi=False)
 
     target = resolve_snippet_save_target(str(tmp_path / "snippets.txt"))
 
     assert target.source == "default"
     assert target.fallback_reason == "must be a .yml or .yaml file"
-    assert target.write_path == config_dir / "sase.yml"
+    assert target.write_path == snipstop_dir / "snippets.yml"
 
 
 def test_unwritable_parent_falls_back_to_default(tmp_path: Path, monkeypatch) -> None:
@@ -143,13 +148,13 @@ def test_configured_path_that_is_not_a_mapping_falls_back(
     assert target.fallback_reason == "not a YAML mapping"
 
 
-def test_chezmoi_off_uses_plain_config_dir_default(tmp_path: Path, monkeypatch) -> None:
+def test_chezmoi_off_uses_plain_snipstop_default(tmp_path: Path, monkeypatch) -> None:
     home = tmp_path / "home"
-    config_dir, _ = _set_dirs(monkeypatch, home, use_chezmoi=False)
+    snipstop_dir, _ = _set_dirs(monkeypatch, home, use_chezmoi=False)
 
     target = resolve_snippet_save_target("")
 
-    assert target.write_path == config_dir / "sase.yml"
+    assert target.write_path == snipstop_dir / "snippets.yml"
     assert target.via_chezmoi is False
     assert target.apply_target is None
 
@@ -158,27 +163,31 @@ def test_chezmoi_on_configured_home_path_remaps_when_source_present(
     tmp_path: Path, monkeypatch
 ) -> None:
     home = tmp_path / "home"
-    config_dir, chezmoi_home = _set_dirs(monkeypatch, home, use_chezmoi=True)
-    home_path = config_dir / "custom_snippets.yml"
-    source_path = chezmoi_home / "dot_config" / "sase" / "custom_snippets.yml"
+    snipstop_dir, chezmoi_home = _set_dirs(monkeypatch, home, use_chezmoi=True)
+    home_path = snipstop_dir / "snippets.yml"
+    source_path = chezmoi_home / "dot_config" / "snipstop" / "snippets.yml"
     source_path.parent.mkdir(parents=True)
-    source_path.write_text("ace:\n  snippets: {}\n", encoding="utf-8")
+    source_path.write_text("snippets: {}\n", encoding="utf-8")
 
-    target = resolve_snippet_save_target(str(home_path))
+    target = resolve_snippet_save_target("")
 
-    assert target.source == "configured"
+    assert target.source == "default"
     assert target.read_path == home_path
     assert target.write_path == source_path
     assert target.apply_target == home_path
     assert target.via_chezmoi is True
+    location = load_snippet_config_locations()[0]
+    picked = snippet_save_target_for_location(location)
+    assert picked.write_path == source_path
+    assert picked.apply_target == home_path
 
 
 def test_chezmoi_on_configured_home_path_stays_when_source_missing(
     tmp_path: Path, monkeypatch
 ) -> None:
     home = tmp_path / "home"
-    config_dir, _ = _set_dirs(monkeypatch, home, use_chezmoi=True)
-    home_path = config_dir / "custom_snippets.yml"
+    snipstop_dir, _ = _set_dirs(monkeypatch, home, use_chezmoi=True)
+    home_path = snipstop_dir / "snippets.yml"
 
     target = resolve_snippet_save_target(str(home_path))
 
@@ -193,7 +202,7 @@ def test_configured_path_already_inside_chezmoi_source_is_not_remapped(
 ) -> None:
     home = tmp_path / "home"
     _, chezmoi_home = _set_dirs(monkeypatch, home, use_chezmoi=True)
-    source_dir = chezmoi_home / "dot_config" / "sase"
+    source_dir = chezmoi_home / "dot_config" / "snipstop"
     source_dir.mkdir(parents=True)
     configured = source_dir / "custom.yml"
 
@@ -204,32 +213,18 @@ def test_configured_path_already_inside_chezmoi_source_is_not_remapped(
     assert target.apply_target is None
 
 
-def test_default_matches_chezmoi_home_when_chezmoi_enabled(
-    tmp_path: Path, monkeypatch
-) -> None:
-    home = tmp_path / "home"
-    _, chezmoi_home = _set_dirs(monkeypatch, home, use_chezmoi=True)
-
-    target = resolve_snippet_save_target("")
-
-    assert target.source == "default"
-    assert target.write_path == chezmoi_home / "dot_config" / "sase" / "sase.yml"
-
-
-def _write_snippet_config(path: Path, snippets: dict[str, str]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"ace": {"snippets": snippets}}
-    path.write_text(yaml.safe_dump(payload), encoding="utf-8")
-
-
-def test_load_snippet_template_returns_plain_template(tmp_path: Path) -> None:
-    config = tmp_path / "sase.yml"
-    _write_snippet_config(config, {"todo": "TODO($1): $0"})
+def test_load_snippet_template_and_existing_names(tmp_path: Path) -> None:
+    config = tmp_path / "snippets.yml"
+    config.write_text(
+        yaml.safe_dump({"snippets": {"todo": "TODO($1): $0"}}),
+        encoding="utf-8",
+    )
 
     assert load_snippet_template(config, "todo") == "TODO($1): $0"
+    assert existing_snippet_names(config) == {"todo"}
 
 
-def test_load_snippet_config_locations_uses_named_project_not_cwd(
+def test_load_snippet_config_locations_uses_named_project_snipstop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     home = tmp_path / "home"
@@ -265,6 +260,7 @@ def test_load_snippet_config_locations_uses_named_project_not_cwd(
 
     locations = load_snippet_config_locations("named")
 
+    assert locations[0].path.endswith("snipstop/snippets.yml")
     project_path = locations[-1].path
-    assert project_path.endswith("named_project/sase/sase.yml")
+    assert project_path.endswith("named_project/.snipstop.yml")
     assert "cwd_project" not in project_path

@@ -31,7 +31,10 @@ from sase.doctor.checks_config_macros import (
     check_config_macro_directives,
     check_config_macro_input_types,
 )
-from sase.doctor.checks_config_retired import check_config_retired_xprompt_names
+from sase.doctor.checks_config_retired import (
+    check_config_retired_ace_snippets,
+    check_config_retired_xprompt_names,
+)
 
 if TYPE_CHECKING:
     from sase.doctor.runner import DoctorContext
@@ -155,6 +158,12 @@ def config_check_specs(context: DoctorContext) -> tuple[CheckSpec, ...]:
             runner=lambda: check_config_macro_directives(context),
         ),
         CheckSpec(
+            id="config.retired_ace_snippets",
+            group="config",
+            title="Retired ace.snippets config",
+            runner=lambda: check_config_retired_ace_snippets(context),
+        ),
+        CheckSpec(
             id="config.retired_xprompt_names",
             group="config",
             title="Retired xprompt names",
@@ -189,6 +198,7 @@ _check_config_model_macros = check_config_model_macros
 _check_config_macro_definitions = check_config_macro_definitions
 _check_config_macro_input_types = check_config_macro_input_types
 _check_config_macro_directives = check_config_macro_directives
+_check_config_retired_ace_snippets = check_config_retired_ace_snippets
 _check_config_retired_xprompt_names = check_config_retired_xprompt_names
 _check_config_skills_applied = check_config_skills_applied
 

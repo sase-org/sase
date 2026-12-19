@@ -94,15 +94,15 @@ def _macro_rows() -> list[UnifiedSaveLocation]:
 def _snippet_rows() -> list[UnifiedSaveLocation]:
     return [
         _location(
-            "User sase.yml",
-            "~/.config/sase/sase.yml",
+            "User snippets.yml",
+            "~/.config/snipstop/snippets.yml",
             "Config files",
             names=frozenset({"sig", "todo"}),
             location_type="config",
         ),
         _location(
-            "Local sase/sase.yml",
-            "./sase/sase.yml",
+            "Project .snipstop.yml",
+            "./.snipstop.yml",
             "Config files",
             names=frozenset({"fix"}),
             location_type="config",

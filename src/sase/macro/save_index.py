@@ -8,10 +8,14 @@ from typing import Literal
 
 import yaml  # type: ignore[import-untyped]
 
+from sase.core.snippet_catalog_facade import (
+    load_snipstop_catalog,
+    render_snipstop_entry_yaml,
+)
+
 from .prompt_frontmatter import PromptFrontmatter
 from .save import load_config_macro_markdown
 from .config_yaml import generate_macro_yaml
-from .snippet_config_yaml import generate_snippet_yaml
 
 IndexKind = Literal["directory", "macro_config", "snippet_config"]
 DefinitionKind = Literal["markdown", "macro_config", "snippet_config"]
@@ -58,23 +62,24 @@ def names_for_location(kind: IndexKind, path: str) -> frozenset[str]:
 def _config_names(path: Path, *, snippet: bool) -> frozenset[str]:
     if not path.is_file():
         return frozenset()
+    if snippet:
+        try:
+            catalog = load_snipstop_catalog(config_path=path)
+        except Exception:
+            return frozenset()
+        return frozenset(entry.trigger for entry in catalog.entries)
     try:
         payload = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError):
         return frozenset()
     if not isinstance(payload, dict):
         return frozenset()
-    mapping: object
-    if snippet:
-        ace = payload.get("ace")
-        mapping = ace.get("snippets") if isinstance(ace, dict) else None
-    else:
-        from sase.legacy_xprompt_syntax import normalize_frontmatter_macros
+    from sase.legacy_xprompt_syntax import normalize_frontmatter_macros
 
-        try:
-            mapping = normalize_frontmatter_macros(payload, source=str(path))
-        except ValueError:
-            return frozenset()
+    try:
+        mapping = normalize_frontmatter_macros(payload, source=str(path))
+    except ValueError:
+        return frozenset()
     if not isinstance(mapping, dict):
         return frozenset()
     return frozenset(str(name) for name in mapping)
@@ -105,16 +110,24 @@ def load_definition(
         ]
         text = "\n".join(lines) + "\n"
     else:
-        payload = yaml.safe_load(source.read_text(encoding="utf-8"))
-        ace = payload.get("ace", {}) if isinstance(payload, dict) else {}
-        snippets = ace.get("snippets", {}) if isinstance(ace, dict) else {}
-        if not isinstance(snippets, dict) or name not in snippets:
+        catalog = load_snipstop_catalog(config_path=source)
+        entry = next((item for item in catalog.entries if item.trigger == name), None)
+        if entry is None:
             raise KeyError(name)
-        lines = [
-            "ace:",
-            "  snippets:",
-            *generate_snippet_yaml(name, str(snippets[name])),
-        ]
+        indent = 2 if entry.scope == "global" else 4
+        entry_lines = render_snipstop_entry_yaml(
+            entry.trigger,
+            entry.raw_template,
+            match_mode=entry.match_mode,
+            capitalize=entry.capitalize,
+            description=entry.description,
+            direct_tab=entry.direct_tab,
+            entry_indent=indent,
+        )
+        if entry.scope == "global":
+            lines = ["snippets:", *entry_lines]
+        else:
+            lines = ["scopes:", f"  {entry.scope}:", *entry_lines]
         text = "\n".join(lines) + "\n"
 
     with _CACHE_LOCK:
