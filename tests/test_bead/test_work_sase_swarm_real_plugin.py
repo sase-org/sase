@@ -137,6 +137,13 @@ def test_real_plugin_swarm_compiles_the_declared_clan_and_matches_launch(
         _, parsed = extract_prompt_directives(segment, strip_disabled_markers=False)
         names.append(parsed.name)
         assert parsed.clan == clan
+        if parsed.clan_declared:
+            assert parsed.clan_summary == (
+                f"[bold]RESEARCH TASK {task_id}[/bold]\nCompare options"
+            )
+            assert "```" not in parsed.clan_summary
+            assert "quoted as data" not in parsed.clan_summary
+            assert "Compare cold-start" not in parsed.clan_summary
     assert lead in names
     assert f"{clan}.linker" in names and f"{clan}.plan" in names
     assert call["expected_names"] == set(names)

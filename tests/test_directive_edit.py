@@ -13,6 +13,7 @@ from sase.macro.directive_edit import (
     prompt_declares_clan,
     rewrite_prompt_clan_member_name,
     set_prompt_auto_mode,
+    set_prompt_clan_summary,
     set_prompt_clan_tribe,
     set_prompt_model,
     set_prompt_name,
@@ -262,6 +263,53 @@ def test_set_prompt_clan_tribe_preserves_shorthand_summary(
     assert rewritten == expected
     _, directives = extract_prompt_directives(rewritten)
     assert directives.clan_summary == original_directives.clan_summary
+
+
+def test_set_prompt_clan_summary_replaces_text_block_value() -> None:
+    prompt = "%clan(review, tribe=research, summary=[[old]])\nDo work"
+    rewritten = set_prompt_clan_summary(prompt, "new")
+    assert rewritten == "%clan(review, tribe=research, summary=[[new]])\nDo work"
+    _, directives = extract_prompt_directives(rewritten)
+    assert directives.clan_summary == "new"
+    assert directives.clan_tribe == "research"
+
+
+def test_set_prompt_clan_summary_replaces_multiline_value() -> None:
+    prompt = "%clan(review, summary=[[one]])\nDo work"
+    rewritten = set_prompt_clan_summary(prompt, "one\ntwo")
+    assert rewritten == "%clan(review, summary=[[one\ntwo]])\nDo work"
+    _, directives = extract_prompt_directives(rewritten)
+    assert directives.clan_summary == "one\ntwo"
+
+
+def test_set_prompt_clan_summary_refuses_summary_script() -> None:
+    with pytest.raises(ValueError, match="summary_script="):
+        set_prompt_clan_summary(
+            "%clan(review, summary_script=sase_clan_summary_epic)\nDo work",
+            "new",
+        )
+
+
+def test_set_prompt_clan_summary_refuses_colon_form() -> None:
+    with pytest.raises(ValueError, match="colon-form"):
+        set_prompt_clan_summary("%clan:review\nDo work", "new")
+
+
+def test_set_prompt_clan_summary_preserves_prompt_and_ignored_regions() -> None:
+    prompt = (
+        "%clan(review, summary=[[old]])\n"
+        "```text\n%clan(example, summary=[[literal]])\n```\n"
+        "%xprompts_enabled:false\n%clan(disabled, summary=[[off]])\n"
+        "%xprompts_enabled:true\n"
+        "Do work"
+    )
+
+    rewritten = set_prompt_clan_summary(prompt, "new")
+
+    assert rewritten == prompt.replace("summary=[[old]]", "summary=[[new]]", 1)
+    assert "Do work" in rewritten
+    assert "summary=[[literal]]" in rewritten
+    assert "summary=[[off]]" in rewritten
 
 
 def test_set_prompt_clan_tribe_preserves_ignored_regions() -> None:

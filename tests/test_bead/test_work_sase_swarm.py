@@ -151,11 +151,12 @@ def _task(
     block: str,
     *,
     issue_id: str = "sase-7.2",
+    title: str = "Compare options",
     description: str = "Compare the available options.",
 ) -> Issue:
     return Issue(
         id=issue_id,
-        title="Compare options",
+        title=title,
         description=description,
         status=Status.OPEN,
         issue_type=IssueType.TASK,
@@ -200,6 +201,7 @@ def test_declared_swarm_compiles_owned_segments_with_one_prefix_each(
             bead_owners.append(name)
             assert parsed.bead_id == "sase-7.2"
             assert parsed.clan_declared is True
+            assert parsed.clan_summary == "[bold]STUDY sase-7.2[/bold]\nCompare options"
         else:
             assert parsed.clan_declared is False
     assert bead_owners == ["study.sase-7_2.final"]
@@ -207,6 +209,20 @@ def test_declared_swarm_compiles_owned_segments_with_one_prefix_each(
     for segment in (plan.segments[0], plan.segments[1], plan.segments[3]):
         assert "Compare options\n\nTask brief from bead sase-7.2" in segment
         assert "Compare the available options." in segment
+
+
+def test_declared_swarm_clan_summary_title_stays_one_parseable_line(
+    install_swarm: Callable[[Macro], None],
+) -> None:
+    plan = _compile(
+        "#deep_dive",
+        title="Line one\nweird ]]) title\nand [[note]]",
+    ).swarm_plan
+    lead = plan.segments[plan.segment_names.index(plan.lead_name)]
+    _, parsed = extract_prompt_directives(lead, strip_disabled_markers=False)
+    assert parsed.clan_summary == (
+        "[bold]STUDY sase-7.2[/bold]\nLine one weird ] ]) title and [ [note] ]"
+    )
 
 
 def test_bare_swarm_adds_no_publisher_planner_or_default_model(

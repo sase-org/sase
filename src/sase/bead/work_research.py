@@ -135,7 +135,7 @@ def build_research_task_prompt_plan(
         )
 
     vcs_prefix = vcs_launch_prefix(vcs_context.vcs_workflow, vcs_context.project_name)
-    summary_text = _safe_clan_summary_text(issue.title or f"Research task {issue.id}")
+    summary_text = safe_clan_summary_text(issue.title or f"Research task {issue.id}")
 
     processed_segments: list[str] = []
     segment_names: list[str] = []
@@ -250,7 +250,8 @@ def _build_quoted_research_brief(
     return "\n".join(parts) + "\n"
 
 
-def _safe_clan_summary_text(title: str) -> str:
+def safe_clan_summary_text(title: str) -> str:
+    """Collapse whitespace and neutralize ``[[`` / ``]]`` in clan summary text."""
     collapsed = " ".join(title.split())
     collapsed = collapsed.replace("[[", "[ [").replace("]]", "] ]")
     return collapsed or "Research task"
@@ -452,4 +453,5 @@ __all__ = [
     "build_research_task_prompt_plan",
     "is_research_task",
     "resolve_research_swarm_macro",
+    "safe_clan_summary_text",
 ]

@@ -241,6 +241,69 @@ def set_prompt_tribe(prompt: str, tribe: str | None) -> str:
     return restore(rewritten)
 
 
+def set_prompt_clan_summary(prompt: str, summary: str) -> str:
+    """Replace the ``summary=`` value on the prompt's clan directive."""
+    protected, restore = protect_ignored_regions(prompt)
+    alt_inner_regions = find_alt_inner_regions(protected)
+    for match in re.finditer(_DIRECTIVE_PATTERN, protected, re.MULTILINE):
+        if is_inside_regions(match.start(), alt_inner_regions):
+            continue
+        name = _DIRECTIVE_ALIASES.get(match.group(1), match.group(1))
+        if name != "clan":
+            continue
+
+        parenthesized = match.group(2) is not None
+        if not parenthesized:
+            raise ValueError(
+                "Cannot set clan summary: colon-form %clan: has no summary= argument."
+            )
+        paren_end = find_matching_paren_for_args(protected, match.end() - 1)
+        if paren_end is None:
+            raise ValueError("Cannot set clan summary: malformed %clan(...) directive.")
+        raw_args = protected[match.end() : paren_end]
+        positional, named = parse_args(
+            raw_args,
+            reject_duplicate_named_args=True,
+        )
+        if len(positional) != 1 or not positional[0]:
+            raise ValueError(
+                "Cannot set clan summary: %clan requires exactly one clan name."
+            )
+        if "summary_script" in named:
+            raise ValueError(
+                "Cannot set clan summary: %clan summary_script= cannot be overridden."
+            )
+        if "summary" not in named:
+            raise ValueError("Cannot set clan summary: %clan has no summary= argument.")
+        edited_args = _edit_clan_summary_arg(raw_args, summary)
+        replacement = f"%clan({edited_args})"
+        rewritten = (
+            protected[: match.start()] + replacement + protected[paren_end + 1 :]
+        )
+        return restore(rewritten)
+
+    raise ValueError(
+        "Cannot set a clan summary on this prompt; it has no %clan(...) declaration."
+    )
+
+
+def _edit_clan_summary_arg(raw_args: str, summary: str) -> str:
+    """Replace the raw ``summary=`` value inside ``%clan(...)`` with a text block."""
+    spans = parse_arg_spans(raw_args)
+    summary_span = next((span for span in spans if span.name == "summary"), None)
+    if (
+        summary_span is None
+        or summary_span.value_start is None
+        or summary_span.value_end is None
+    ):
+        raise ValueError("Cannot set clan summary: %clan has no summary= argument.")
+    return (
+        raw_args[: summary_span.value_start]
+        + f"[[{summary}]]"
+        + raw_args[summary_span.value_end :]
+    )
+
+
 def set_prompt_clan_tribe(prompt: str, tribe: str | None) -> str:
     """Add, replace, or remove ``tribe=`` on the prompt's clan directive."""
     protected, restore = protect_ignored_regions(prompt)

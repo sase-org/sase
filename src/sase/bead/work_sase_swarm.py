@@ -23,7 +23,7 @@ from sase.bead.work_prompt import (
     validate_vcs_context,
     vcs_launch_prefix,
 )
-from sase.bead.work_research import ResearchPromptPlan
+from sase.bead.work_research import ResearchPromptPlan, safe_clan_summary_text
 from sase.bead.work_sase_block import SaseBlockCompileError
 from sase.bead.work_types import VCSLaunchContext
 from sase.macro._exceptions import DirectiveError, MacroError
@@ -32,6 +32,7 @@ from sase.macro.cmdsub_source import (
     generated_provenance,
 )
 from sase.macro._directive_scan import scan_dispatch_directive
+from sase.macro.directive_edit import prompt_declares_clan, set_prompt_clan_summary
 from sase.macro.directives import (
     extract_prompt_directives,
     plan_prompt_fanout_variants,
@@ -129,9 +130,40 @@ def compile_sase_block_swarm(
         after=rendered_block[call.end :],
         task_id=issue.id,
     )
+    segments = _append_bead_title_to_clan_summary(segments, issue)
     prefix = vcs_launch_prefix(vcs_context.vcs_workflow, vcs_context.project_name)
     prefixed = [_prefix_segment(segment, prefix, issue.id) for segment in segments]
     return _validated_plan(prefixed, rendered_analysis, issue.id)
+
+
+def _append_bead_title_to_clan_summary(segments: list[str], issue: Issue) -> list[str]:
+    """Append the task title to the clan declarer's authored ``summary=`` text."""
+    if not issue.title.strip():
+        return segments
+    clan_indexes = [
+        index for index, segment in enumerate(segments) if prompt_declares_clan(segment)
+    ]
+    if len(clan_indexes) != 1:
+        return segments
+    index = clan_indexes[0]
+    try:
+        _, directives = extract_prompt_directives(
+            segments[index], strip_disabled_markers=False
+        )
+    except (DirectiveError, MacroError):
+        return segments
+    current = directives.clan_summary
+    if not current or directives.clan_summary_script is not None:
+        return segments
+    rewritten = list(segments)
+    try:
+        rewritten[index] = set_prompt_clan_summary(
+            rewritten[index],
+            f"{current}\n{safe_clan_summary_text(issue.title)}",
+        )
+    except ValueError:
+        return segments
+    return rewritten
 
 
 def _build_swarm_task_brief(issue: Issue, *, feedback: str | None = None) -> str:
