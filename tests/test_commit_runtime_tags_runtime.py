@@ -279,7 +279,7 @@ def test_runtime_producer_removes_inherited_legacy_machine(
     assert "MACHINE=" not in payload["message"]
 
 
-def test_apply_tracked_commit_tags_adds_type_stitch() -> None:
+def test_apply_tracked_commit_tags_adds_type_stitch_without_agent() -> None:
     payload = {"message": "fix: bug"}
 
     apply_tracked_commit_tags(payload)
@@ -287,9 +287,11 @@ def test_apply_tracked_commit_tags_adds_type_stitch() -> None:
     assert payload["message"] == "fix: bug\n\nSASE_TYPE=stitch"
 
 
-def test_apply_tracked_commit_tags_keeps_bead_and_plan_with_type_first(
+def test_apply_tracked_commit_tags_keeps_bead_and_plan_without_type_first(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from sase.core.rust import require_rust_binding
+
     monkeypatch.setenv("SASE_AGENT_NAME", "agent-a")
     payload = {
         "message": (
@@ -301,18 +303,44 @@ def test_apply_tracked_commit_tags_keeps_bead_and_plan_with_type_first(
     apply_tracked_commit_tags(payload)
 
     tags = parse_trailing_commit_tags(payload["message"])
-    assert tags["TYPE"] == "stitch"
+    assert "TYPE" not in tags
     assert tags["AGENT"] == "alice.machine_a.agent-a"
     assert tags["BEAD"] == "sase-ai.2"
     assert tags["PLAN"] == "202608/plan.md"
+    assert require_rust_binding("classify_commit_origin")(payload["message"]) == (
+        "stitch"
+    )
 
-    # TYPE (and AGENT) render first in the UI per _KEY_PRIORITY, independent
+    # AGENT renders first in the UI per _KEY_PRIORITY, independent
     # of raw footer append order.
     from sase.vcs_log._tag_style import _tag_chips
 
     ordered_keys = [chip.key for chip in _tag_chips(tuple(tags.items()))]
-    assert ordered_keys.index("TYPE") < ordered_keys.index("BEAD")
-    assert ordered_keys.index("TYPE") < ordered_keys.index("PLAN")
+    assert ordered_keys.index("AGENT") < ordered_keys.index("BEAD")
+    assert ordered_keys.index("AGENT") < ordered_keys.index("PLAN")
+
+
+def test_apply_tracked_commit_tags_strips_incoming_type_with_agent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase.core.rust import require_rust_binding
+
+    monkeypatch.setenv("SASE_AGENT_NAME", "agent-a")
+    for incoming in (
+        "fix: bug\n\nSASE_TYPE=sdd",
+        "fix: bug\n\nSASE_TYPE=stitch",
+    ):
+        payload = {"message": incoming}
+
+        apply_tracked_commit_tags(payload)
+
+        tags = parse_trailing_commit_tags(payload["message"])
+        assert "TYPE" not in tags
+        assert tags["AGENT"] == "alice.machine_a.agent-a"
+        assert (
+            require_rust_binding("classify_commit_origin")(payload["message"])
+            == "stitch"
+        )
 
 
 def test_apply_tracked_commit_tags_is_idempotent(

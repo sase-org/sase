@@ -103,6 +103,19 @@ def test_classify_origin_matches_python_golden(subject: str, body: str) -> None:
         ),
         (
             VcsCommitWire(
+                full_id="agent-only",
+                short_id="agent-only",
+                author_name="bryan",
+                author_email="bryan@example.com",
+                timestamp=3,
+                subject="fix: tracked",
+                body="Details\n\nSASE_AGENT=alice.machine_a.agent-a",
+                origin="stitch",
+            ),
+            ("stitch",),
+        ),
+        (
+            VcsCommitWire(
                 full_id="merge",
                 short_id="merge",
                 author_name="bryan",

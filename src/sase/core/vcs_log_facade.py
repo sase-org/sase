@@ -105,8 +105,9 @@ def _classify_commit_footer_origin_python(footer: object) -> CommitOrigin:
     )
     if type_tag is not None:
         return "stitch" if type_tag.label.strip().casefold() == "stitch" else "auto"
-    legacy_keys = {"AGENT", "BEAD", "PLAN"}
-    if any(tag.key in legacy_keys for tag in getattr(footer, "tags", ())):
+    # Rule 3 now classifies current agent stitch commits, not just history.
+    tracked_provenance_keys = {"AGENT", "BEAD", "PLAN"}
+    if any(tag.key in tracked_provenance_keys for tag in getattr(footer, "tags", ())):
         return "stitch"
     return "manual"
 

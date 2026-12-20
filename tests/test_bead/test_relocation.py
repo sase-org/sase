@@ -182,3 +182,129 @@ def test_rewrite_does_not_chain_relocations() -> None:
     assert _rewrite_text_for_bead_relocations("work sase-a", relocations) == (
         "work sase-b"
     )
+
+
+def _init_relocation_repo(repo) -> None:
+    import subprocess
+
+    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "user.name", "SASE Test"], check=True
+    )
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "user.email", "sase-test@example.invalid"],
+        check=True,
+    )
+    (repo / "f.txt").write_text("a\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "f.txt"], check=True)
+
+
+def _head_message(repo) -> str:
+    import subprocess
+
+    result = subprocess.run(
+        ["git", "-C", str(repo), "log", "-1", "--format=%B"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return result.stdout
+
+
+def test_rewrite_head_with_agent_only_keeps_stitch_without_type(tmp_path) -> None:
+    from pathlib import Path
+
+    from sase.bead.relocation import rewrite_head_subject_for_bead_relocations
+    from sase.core.rust import require_rust_binding
+
+    repo = tmp_path / "repo"
+    _init_relocation_repo(repo)
+    import subprocess
+
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "commit",
+            "-q",
+            "-m",
+            "fix: work on sase-1\n\nSASE_AGENT=alice.machine_a.agent-a",
+        ],
+        check=True,
+    )
+
+    assert (
+        rewrite_head_subject_for_bead_relocations(
+            Path(repo),
+            (BeadIdRelocation("sase-1", "sase-2", "top_level_duplicate"),),
+        )
+        is True
+    )
+
+    message = _head_message(repo)
+    assert "sase-2" in message.splitlines()[0]
+    assert "SASE_TYPE=" not in message
+    assert require_rust_binding("classify_commit_origin")(message.strip("\n")) == (
+        "stitch"
+    )
+
+
+def test_rewrite_head_without_footer_still_stamps_beads(tmp_path) -> None:
+    from pathlib import Path
+
+    repo = tmp_path / "repo"
+    _init_relocation_repo(repo)
+    import subprocess
+
+    subprocess.run(
+        ["git", "-C", str(repo), "commit", "-q", "-m", "fix: work on sase-1"],
+        check=True,
+    )
+
+    from sase.bead.relocation import rewrite_head_subject_for_bead_relocations
+
+    assert (
+        rewrite_head_subject_for_bead_relocations(
+            Path(repo),
+            (BeadIdRelocation("sase-1", "sase-2", "top_level_duplicate"),),
+        )
+        is True
+    )
+
+    assert "SASE_TYPE=beads" in _head_message(repo)
+
+
+def test_rewrite_head_preserves_automatic_type_with_agent(tmp_path) -> None:
+    from pathlib import Path
+
+    repo = tmp_path / "repo"
+    _init_relocation_repo(repo)
+    import subprocess
+
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "commit",
+            "-q",
+            "-m",
+            "fix: work on sase-1\n\nSASE_TYPE=sdd\nSASE_AGENT=alice.machine_a.agent-a",
+        ],
+        check=True,
+    )
+
+    from sase.bead.relocation import rewrite_head_subject_for_bead_relocations
+
+    assert (
+        rewrite_head_subject_for_bead_relocations(
+            Path(repo),
+            (BeadIdRelocation("sase-1", "sase-2", "top_level_duplicate"),),
+        )
+        is True
+    )
+
+    message = _head_message(repo)
+    assert "SASE_TYPE=sdd" in message
+    assert "SASE_AGENT=alice.machine_a.agent-a" in message

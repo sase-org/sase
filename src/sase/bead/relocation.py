@@ -207,12 +207,10 @@ def rewrite_head_subject_for_bead_relocations(
     if rewritten_subject == lines[0]:
         return False
     rewritten_message = "\n".join((rewritten_subject, *lines[1:])).rstrip() + "\n"
-    from sase.workflows.commit.runtime_tags import (
-        apply_auto_commit_type_tag,
-        parse_trailing_commit_tag_values,
-    )
+    from sase.core.rust import require_rust_binding
+    from sase.workflows.commit.runtime_tags import apply_auto_commit_type_tag
 
-    if "TYPE" not in parse_trailing_commit_tag_values(rewritten_message):
+    if require_rust_binding("classify_commit_origin")(rewritten_message) == "manual":
         rewritten_message = apply_auto_commit_type_tag(rewritten_message, "beads")
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False) as handle:
         handle.write(rewritten_message)

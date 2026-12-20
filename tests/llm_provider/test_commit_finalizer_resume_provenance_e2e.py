@@ -129,6 +129,47 @@ def test_resume_restamped_footer_is_attributable_to_the_real_guard(
     assert evidence == ()
 
 
+def test_resume_clears_stale_type_sdd_without_losing_body(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stale automatic TYPE is cleared via reword, keeping body and stitch origin."""
+    from sase.core.rust import require_rust_binding
+
+    repo = tmp_path / "sase_stale"
+    init_git_repo(repo)
+    monkeypatch.setenv("SASE_AGENT_NAME", "bbugyi200.athena.sase-ai.2")
+
+    tracked = repo / "tracked.txt"
+    tracked.write_text("dirty\n", encoding="utf-8")
+    _run_git(repo, "add", "-A")
+    _run_git(
+        repo,
+        "commit",
+        "-q",
+        "-m",
+        "fix: bug\n\nUpdated to match upstream reality.\n\n"
+        "SASE_AGENT=bbugyi200.athena.sase-ai.2\nSASE_TYPE=sdd",
+    )
+
+    checkpoint_message = "fix: bug\n\nSASE_AGENT=bbugyi200.athena.sase-ai.2"
+    cp = CommitCheckpoint(
+        method="create_commit",
+        payload={"message": checkpoint_message},
+        cwd=str(repo),
+    )
+    provider = _make_git_provider()
+
+    restamp_failure = _restamp_missing_footer_tags(provider, cp, "git")
+
+    assert restamp_failure is None
+    head_message = _run_git(repo, "log", "-1", "--format=%B").strip()
+    assert "SASE_AGENT=bbugyi200.athena.sase-ai.2" in head_message
+    assert "SASE_TYPE=" not in head_message
+    assert "Updated to match upstream reality." in head_message
+    assert require_rust_binding("classify_commit_origin")(head_message) == "stitch"
+
+
 def test_shared_clone_race_under_a_concurrent_agent_is_not_a_discard(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

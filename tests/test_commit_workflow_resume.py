@@ -493,3 +493,66 @@ def test_resume_fails_loudly_when_footer_restamp_amend_fails(
     provider.finalize_commit.assert_not_called()
     # Checkpoint preserved so the user can inspect / retry manually.
     assert (artifacts_dir / "commit_state.json").exists()
+
+
+@patch(PROVIDER_TARGET)
+def test_resume_restamps_agent_only_without_adding_type(
+    mock_get: MagicMock, artifacts_dir: Path, tmp_path: Path
+) -> None:
+    """A new-style agent checkpoint restores AGENT without a TYPE fallback."""
+    checkpoint_message = "fix: bug\n\nSASE_AGENT=bbugyi200.athena.sase-ai.2"
+    provider = make_resume_provider(
+        head_subject="fix: bug",
+        head_message="fix: bug\n\nUpdated to match upstream reality.",
+    )
+    mock_get.return_value = provider
+
+    events: list[str] = []
+    provider.amend.side_effect = lambda *_a, **_k: (
+        events.append("amend") or (True, None)
+    )
+    provider.finalize_commit.side_effect = lambda *_a, **_k: (
+        events.append("finalize") or (True, None)
+    )
+
+    save_resume_checkpoint(cwd=str(tmp_path), payload={"message": checkpoint_message})
+
+    with (
+        patch(
+            "sase.workflows.commit._workflow_tracking.append_commits_entry",
+            return_value=None,
+        ),
+        patch("sase.workflows.commit._workflow_tracking.write_result_marker"),
+    ):
+        assert CommitWorkflow.resume() == RunResult.OK
+
+    assert events == ["amend", "finalize"]
+    amended_message = provider.amend.call_args.args[0]
+    assert "SASE_AGENT=bbugyi200.athena.sase-ai.2" in amended_message
+    assert "SASE_TYPE=" not in amended_message
+    assert "Updated to match upstream reality." in amended_message
+    provider.reword.assert_not_called()
+    assert not (artifacts_dir / "commit_state.json").exists()
+
+
+@patch(PROVIDER_TARGET)
+def test_resume_aborts_when_stale_type_reword_unsupported(
+    mock_get: MagicMock, artifacts_dir: Path, tmp_path: Path
+) -> None:
+    """A stale automatic TYPE that cannot be cleared aborts before finalization."""
+    checkpoint_message = "fix: bug\n\nSASE_AGENT=bbugyi200.athena.sase-ai.2"
+    provider = make_resume_provider(
+        head_subject="fix: bug",
+        head_message=(
+            "fix: bug\n\nUpdated body.\n\nSASE_AGENT=bbugyi200.athena.sase-ai.2\n"
+            "SASE_TYPE=sdd"
+        ),
+    )
+    mock_get.return_value = provider
+    provider.reword.side_effect = NotImplementedError("no reword")
+
+    save_resume_checkpoint(cwd=str(tmp_path), payload={"message": checkpoint_message})
+
+    assert CommitWorkflow.resume() == RunResult.FAILED
+    provider.finalize_commit.assert_not_called()
+    assert (artifacts_dir / "commit_state.json").exists()

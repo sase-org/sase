@@ -23,6 +23,7 @@ from sase.workflows.commit.checkpoint import (
     bind_checkpoint_persistence,
 )
 from sase.workflows.commit.runtime_tags import (
+    parse_trailing_commit_tag_values,
     run_owned_commit_tags,
     update_trailing_commit_tags,
 )
@@ -336,6 +337,60 @@ def _format_unpushed_lines(
     return "\n".join(lines)
 
 
+def _tag_label(value: object) -> str:
+    label = getattr(value, "label", value)
+    return str(label or "").strip()
+
+
+def _is_new_style_tracked_checkpoint(cp: CommitCheckpoint) -> bool:
+    """Return True for `create_commit` checkpoints with `AGENT` and no `TYPE`.
+
+    Only these checkpoints get the stricter conflicting-provenance checks:
+    old checkpoints still carry `TYPE=stitch`, agent-less commits keep the
+    fallback marker, and PR checkpoints carry `PATCH` provenance of their own.
+    """
+    if cp.method != "create_commit":
+        return False
+    tags = parse_trailing_commit_tag_values(str(cp.payload.get("message") or ""))
+    return bool(_tag_label(tags.get("AGENT"))) and not _tag_label(tags.get("TYPE"))
+
+
+def _has_conflicting_type(message: str) -> bool:
+    """Return True when *message* carries an explicit non-`stitch` `TYPE`."""
+    tags = parse_trailing_commit_tag_values(message)
+    type_label = _tag_label(tags.get("TYPE"))
+    return bool(type_label) and type_label.casefold() != "stitch"
+
+
+def _has_unexpected_patch(message: str, checkpoint_message: str) -> bool:
+    """Return True for an untyped `PATCH` the checkpoint does not carry.
+
+    `append_pr_tags` sets `PATCH`, which `run_owned_commit_tags` omits, so
+    an older unpushed PR commit can otherwise pass the subset check. The
+    tag is read from the full footer without becoming a restamped key.
+    """
+    tags = parse_trailing_commit_tag_values(message)
+    if not _tag_label(tags.get("PATCH")) or _tag_label(tags.get("TYPE")):
+        return False
+    checkpoint_tags = parse_trailing_commit_tag_values(checkpoint_message)
+    return not _tag_label(checkpoint_tags.get("PATCH"))
+
+
+def _provenance_mismatch(
+    unpushed: tuple[tuple[str, str, str], ...],
+    example_sha: str,
+    example_subject: str,
+) -> None:
+    print_status(
+        "HEAD is ahead of its upstream with unpushed commits that do not "
+        f"carry this run's SASE provenance (for example {example_sha[:12]} {example_subject}). "
+        "Failing closed to avoid publishing foreign work. Unpushed commits:\n"
+        + _format_unpushed_lines(unpushed)
+        + "\nResolve manually and re-run sase stitch create --resume.",
+        "error",
+    )
+
+
 def _adopt_unpushed_head_if_owned(
     cp: CommitCheckpoint,
     provider: object,
@@ -378,10 +433,19 @@ def _adopt_unpushed_head_if_owned(
             "error",
         )
         return False
+    checkpoint_message = str(cp.payload.get("message") or "")
+    strict = _is_new_style_tracked_checkpoint(cp)
     # Unpushed records are oldest-first; HEAD is last. Every older commit must
     # already carry this run's provenance — only HEAD may be repaired by restamp.
     *older, head = unpushed
     for sha, _tree, message in older:
+        if strict and (
+            _has_conflicting_type(message)
+            or _has_unexpected_patch(message, checkpoint_message)
+        ):
+            subject = (message.strip().splitlines() or [""])[0].strip()
+            _provenance_mismatch(unpushed, sha, subject)
+            return False
         if not _tags_contain(run_owned_commit_tags(message), expected):
             subject = (message.strip().splitlines() or [""])[0].strip()
             print_status(
@@ -394,6 +458,10 @@ def _adopt_unpushed_head_if_owned(
             )
             return False
     _head_sha, _head_tree, head_message = head
+    if strict and _has_conflicting_type(head_message):
+        subject = (head_message.strip().splitlines() or [""])[0].strip()
+        _provenance_mismatch(unpushed, _head_sha, subject)
+        return False
     head_tags = run_owned_commit_tags(head_message)
     if _tags_contain(head_tags, expected):
         return True
@@ -436,6 +504,13 @@ def _adopt_unpushed_head_if_owned(
         )
         return False
     _new_sha, _new_tree, new_message = refreshed[-1]
+    if strict and _has_conflicting_type(new_message):
+        _provenance_mismatch(
+            refreshed,
+            _new_sha,
+            (new_message.strip().splitlines() or [""])[0].strip(),
+        )
+        return False
     if not _tags_contain(run_owned_commit_tags(new_message), expected):
         print_status(
             "HEAD is ahead of its upstream with unpushed commits that do not "
@@ -447,6 +522,16 @@ def _adopt_unpushed_head_if_owned(
         )
         return False
     for sha, _tree, message in refreshed[:-1]:
+        if strict and (
+            _has_conflicting_type(message)
+            or _has_unexpected_patch(message, checkpoint_message)
+        ):
+            _provenance_mismatch(
+                refreshed,
+                sha,
+                (message.strip().splitlines() or [""])[0].strip(),
+            )
+            return False
         if not _tags_contain(run_owned_commit_tags(message), expected):
             print_status(
                 "HEAD is ahead of its upstream with unpushed commits that do not "
@@ -539,7 +624,47 @@ def _restamp_missing_footer_tags(
     missing = {
         key: value for key, value in expected.items() if current.get(key) != value
     }
-    if not missing:
+    needs_stale_type_removal = _is_new_style_tracked_checkpoint(
+        cp
+    ) and _has_conflicting_type(head_message)
+    if not missing and not needs_stale_type_removal:
+        return None
+
+    if needs_stale_type_removal:
+        # A stale automatic TYPE (e.g. SASE_TYPE=sdd) must be cleared, not
+        # replaced with stitch. `amend` would copy the deleted key back via
+        # `_inherit_footer_on_amend`, so use the full-message `reword` path.
+        # Ordinary missing-tag repairs below stay on `amend`.
+        new_message = update_trailing_commit_tags(
+            head_message, missing, remove_keys={"TYPE"}
+        )
+        try:
+            reword_ok, reword_err = provider.reword(  # type: ignore[attr-defined]
+                new_message, cp.cwd
+            )
+        except (NotImplementedError, AttributeError):
+            reword_ok, reword_err = (
+                False,
+                "reword is not supported by this VCS provider",
+            )
+        if not reword_ok:
+            print_status(
+                "Could not re-stamp SASE provenance tags onto HEAD before "
+                f"resuming: {reword_err}. HEAD is left unpushed and recoverable — "
+                "resolve manually and re-run sase stitch create --resume.",
+                "error",
+            )
+            VCS_OPERATIONS.labels(
+                provider=provider_name,
+                operation="commit_resume",
+                status="failed",
+            ).inc()
+            return RunResult.FAILED
+        print_status(
+            "Re-stamped SASE provenance tags onto HEAD after conflict "
+            "resolution dropped them.",
+            "info",
+        )
         return None
 
     new_message = update_trailing_commit_tags(head_message, missing)

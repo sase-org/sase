@@ -1,12 +1,13 @@
-"""Structural guard for the tracked-commit ``SASE_TYPE=`` provenance invariant.
+"""Structural guard for the commit ``SASE_TYPE=``/``SASE_AGENT=`` provenance invariant.
 
-Every commit SASE creates must carry a ``SASE_TYPE=`` footer tag (see
-``sase/memory`` epic ``stitch_origin_badges`` and the classifier this invariant
-feeds). This test enumerates every source location that builds a real
-``git commit`` invocation with a message argument (``-m``/``-F``/``--amend``)
-and requires either evidence, in the same file, of a call to one of the known
-commit-tag helpers in ``sase.workflows.commit.runtime_tags``, or an explicit,
-commented allowlist entry explaining why the site is still safe.
+Auto commits carry ``SASE_TYPE=<kind>`` and tracked commits carry ``SASE_AGENT=``
+or the ``SASE_TYPE=stitch`` fallback (see ``sase/memory`` epic
+``stitch_origin_badges`` and the classifier this invariant feeds). This test
+enumerates every source location that builds a real ``git commit`` invocation
+with a message argument (``-m``/``-F``/``--amend``) and requires either
+evidence, in the same file, of a call to one of the known commit-tag helpers
+in ``sase.workflows.commit.runtime_tags``, or an explicit, commented allowlist
+entry explaining why the site is still safe.
 """
 
 from __future__ import annotations
@@ -62,12 +63,13 @@ _ALLOWED_UNTAGGED_COMMIT_SITES = {
     # `--no-edit`: HEAD's message (and footer) is left untouched.
     "vcs_provider/plugins/_git_commit_dispatch.py:_amend_bead_changes",
     # The tracked `sase stitch create` dispatch target: the payload message is
-    # stamped SASE_TYPE=stitch by CommitWorkflow.run() via
-    # apply_tracked_commit_tags before dispatch() is called.
+    # stamped with AGENT or the SASE_TYPE=stitch fallback by
+    # CommitWorkflow.run() via apply_tracked_commit_tags before dispatch()
+    # is called.
     "vcs_provider/plugins/_git_commit_dispatch.py:vcs_create_commit",
     # Deliberately excluded per the stitch-origin-badges plan: PR-branch tags
-    # describe the PR body, not a commit. classify_commit_origin's legacy
-    # rule 3 (AGENT/BEAD/PLAN present) covers agent-run PRs.
+    # describe the PR body, not a commit. classify_commit_origin's rule 3
+    # (AGENT/BEAD/PLAN present) covers agent-run PRs.
     "vcs_provider/plugins/_git_commit_dispatch.py:vcs_create_pull_request",
 }
 
@@ -76,8 +78,8 @@ def test_every_commit_creating_call_site_is_tagged_or_allowlisted() -> None:
     """Fix new hits by tagging the message, not by extending the allowlist."""
     violations, _discovered = _scan_commit_creating_call_sites()
     assert not violations, (
-        "commit-creating call site(s) with no SASE_TYPE tag helper in scope:\n"
-        + "\n".join(violations)
+        "commit-creating call site(s) with no SASE_TYPE/SASE_AGENT tag helper "
+        "in scope:\n" + "\n".join(violations)
     )
 
 

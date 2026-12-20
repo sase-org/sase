@@ -70,9 +70,7 @@ def test_create_commit_provider_receives_runtime_tags(
     assert _run_workflow(payload, "create_commit", provider) == RunResult.OK
 
     provider.create_commit.assert_called_once_with(payload, ANY)
-    assert payload["message"] == (
-        "fix: bug\n\nSASE_TYPE=stitch\nSASE_AGENT=alice.machine_a.agent-a"
-    )
+    assert payload["message"] == ("fix: bug\n\nSASE_AGENT=alice.machine_a.agent-a")
 
 
 def test_create_pull_request_tags_override_inherited_runtime_tags(

@@ -369,13 +369,13 @@ inheritance, Patch description stripping) still accept historical `MACHINE` tags
 unprefixed spelling, so commit history is not rewritten and old commits remain readable.
 External consumers should accept both historical and `SASE_`-prefixed spellings.
 
-**Commit origin invariant:** Every commit SASE creates carries a `SASE_TYPE=` footer
-tag. Commits created through the tracked workflow carry `SASE_TYPE=stitch`; automatic
-commits from other SASE commands carry another type such as `sdd`, `init`, or `macro`.
-The Stitches pane and `sase stitch list` classify those commits as `stitch` or `auto`. A
-commit with no SASE provenance footer is `manual`. For older history, a commit that has
-`SASE_AGENT=`, `SASE_BEAD=`, or `SASE_PLAN=` but no type is treated as `stitch` so
-pre-invariant tracked work still renders correctly.
+**Commit origin invariant:** Automatic commits carry `SASE_TYPE=<kind>` (for example
+`sdd`, `init`, or `macro`). Agent `create_commit` messages carry `SASE_AGENT=` and no
+type tag. They include `SASE_MODEL=` when available and `SASE_BEAD=`/`SASE_PLAN=` when
+relevant. `create_commit` messages with no agent identity carry `SASE_TYPE=stitch`. The
+classifier precedence is: `TYPE=stitch` → stitch; other `TYPE` → auto; no `TYPE` plus
+`AGENT`/`BEAD`/`PLAN` → stitch; otherwise manual. Historical commits that carry
+`SASE_TYPE=stitch` still classify as `stitch`.
 
 The origin names describe the mechanism, not the person who pressed the final button. A
 squash merge of a tracked SASE PR still classifies as `stitch` because the content came
@@ -521,14 +521,20 @@ SASE_ARTIFACTS_DIR/commit_state.json              # preferred, when running unde
 4. Verify the commit at `HEAD` matches the subject line from the checkpointed message.
    If it doesn't, abort with `FAILED`; the user is expected to re-run
    `sase stitch create` from scratch rather than resume into a foreign commit.
-5. If dispatch was not already completed, re-stamp `HEAD`'s `SASE_*` provenance footer
-   (`SASE_AGENT`, `SASE_MODEL`, `SASE_TYPE`, `SASE_BEAD`) when it is missing or stale
-   compared to the checkpointed payload, then call the provider's `vcs_finalize_commit`
-   hook to replay idempotent post-commit work (bead amend, push with retry), then
-   checkpoint dispatch completion. See [Discarded-Work Guard](#discarded-work-guard)
-   below for why this restamp matters: manual conflict resolution can rewrite the
-   message body and drop the footer even when the subject survives unchanged, and an
-   unattributed commit is what the discarded-work guard reads as a discard.
+5. If dispatch was not already completed, verify unpushed-commit ownership before
+   publishing: every unpushed commit must already carry this run's provenance, and for
+   agent `create_commit` checkpoints an explicit non-`stitch` `TYPE` or an untyped
+   `PATCH` the checkpoint does not carry fails closed. Then re-stamp `HEAD`'s `SASE_*`
+   provenance footer when it is missing or stale compared to the checkpointed payload,
+   then call the provider's `vcs_finalize_commit` hook to replay idempotent post-commit
+   work (bead amend, push with retry), then checkpoint dispatch completion. Restoring
+   drops a checkpointed `SASE_TYPE` (old checkpoints and agent-less commits) back onto
+   `HEAD`; clearing removes a stale automatic `SASE_TYPE` (for example `sdd`) from an
+   agent commit through the full-message `reword` path so amend inheritance cannot copy
+   it back. See [Discarded-Work Guard](#discarded-work-guard) below for why this restamp
+   matters: manual conflict resolution can rewrite the message body and drop the footer
+   even when the subject survives unchanged, and an unattributed commit is what the
+   discarded-work guard reads as a discard.
 6. Run `commit_hooks.after` for commit/PR workflows unless its completion is already
    checkpointed.
 7. Re-run the tracking steps (STITCHES entry append, Patch creation) and any

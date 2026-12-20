@@ -21,6 +21,8 @@ RUNTIME_COMMIT_TAG_KEYS = STALE_RUNTIME_COMMIT_TAG_KEYS
 #: (``AGENT``) and downstream bead/origin tooling (``TYPE``, ``BEAD``) to
 #: attribute the commit correctly. Re-stamped onto ``HEAD`` during
 #: ``sase stitch create --resume`` when conflict resolution dropped them.
+#: ``TYPE`` stays for agent-less tracked commits and for checkpoints written
+#: before the agent footer alone became sufficient for ``stitch``.
 RUN_OWNED_COMMIT_TAG_KEYS = frozenset({"AGENT", "MODEL", "TYPE", "BEAD"})
 WORKSPACE_ENV_NUM_KEYS = (
     "SASE_AGENT_WORKSPACE_NUM",
@@ -90,17 +92,27 @@ def apply_runtime_commit_tags(payload: dict) -> None:
 
 
 def apply_tracked_commit_tags(payload: dict) -> None:
-    """Stamp ``TYPE=stitch`` plus runtime provenance tags in one footer update.
+    """Stamp runtime provenance tags, with a ``TYPE`` fallback when agent-less.
 
     Used only by the ``create_commit`` dispatch branch of the tracked
-    ``sase stitch create`` workflow, so every commit that workflow produces
-    carries the ``stitch`` provenance the origin classifier depends on. Keeps
-    the tag block a single render, rather than two, so ``TYPE`` and ``AGENT``
-    are applied together.
+    ``sase stitch create`` workflow. Tracked commits carrying ``AGENT`` rely
+    on classifier rule 3 (``AGENT``/``BEAD``/``PLAN`` without ``TYPE``) for
+    their ``stitch`` provenance, so no type tag is stamped. Tracked commits
+    with no agent identity keep the ``TYPE=stitch`` fallback marker, which
+    remains the only provenance signal for human ``sase stitch create`` runs.
+    In both branches a stale or caller-supplied ``SASE_TYPE=`` never survives:
+    ``TYPE`` stays in ``remove_keys`` so, for example, ``SASE_TYPE=sdd``
+    cannot flip a tracked commit to ``auto``. Keeps the tag block a single
+    render and stays idempotent.
     """
     message = str(payload.get("message") or "")
-    updates: dict[str, CommitTagValue] = {"TYPE": "stitch"}
-    updates.update(_resolve_runtime_commit_tags())
+    runtime = _resolve_runtime_commit_tags()
+    updates: dict[str, CommitTagValue]
+    if runtime.get("AGENT"):
+        updates = dict(runtime)
+    else:
+        updates = {"TYPE": "stitch"}
+        updates.update(runtime)
     payload["message"] = update_trailing_commit_tags(
         message,
         updates,
