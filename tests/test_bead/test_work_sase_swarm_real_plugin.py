@@ -148,3 +148,36 @@ def test_real_plugin_swarm_compiles_the_declared_clan_and_matches_launch(
     joined = "\n".join(live_segments)
     assert "Frame text" in joined and "$(echo literal)" in joined
     assert joined.count(f"bead={task_id}") == 1
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "#research_swarm:: Compare, x ]] (y)\nmore lines\n\n",
+        "#research_swarm:: Compare, x ]] (y)\nmore lines   ",
+        "#research_swarm:: Compare, x ]] (y)\nmore lines\n\n  \n",
+    ],
+)
+def test_real_plugin_carries_multiline_framing_and_ignores_trailing_whitespace(
+    block: str,
+) -> None:
+    from sase.bead.model import Issue
+    from sase.bead.work_sase_block import compile_sase_block_task_prompt
+
+    issue = Issue(
+        id="sase-7.2",
+        title="Compare options",
+        description="Compare cold-start options.",
+        status=Status.OPEN,
+        issue_type=IssueType.TASK,
+        size=PhaseSize.MEDIUM,
+        task_type="bob",
+        task_type_fields={"sase_block": block},
+    )
+    compiled = compile_sase_block_task_prompt(
+        issue, vcs_context=VCSLaunchContext(vcs_workflow="git", project_name="sase")
+    )
+    plan = compiled.swarm_plan
+    assert plan is not None
+    framing = "Compare, x ]] (y)\nmore lines"
+    assert f"{framing}\n\nTask brief from bead sase-7.2" in "\n".join(plan.segments)

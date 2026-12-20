@@ -202,15 +202,22 @@ def _parse_call_arguments(
     rendered_block: str,
     call: SaseBlockResolvedMacro,
 ) -> tuple[list[str], dict[str, str]]:
-    """Parse the call's arguments with the shared macro reference grammar."""
+    """Parse the call's arguments with the shared macro reference grammar.
+
+    The analyzer's extent is authoritative, so only its slice is handed to the
+    macro grammar: text after the slice (trailing blank lines, a following
+    action line) stays a surrounding control. The call fails closed only when
+    the grammar does not consume exactly that slice as one inline reference.
+    """
     from sase.agent._macro_swarm_parsing import build_macro_call
     from sase.macro._parsing import MacroReferenceMarker, iter_macro_references
 
-    refs = iter_macro_references(rendered_block[call.start :])
+    call_text = rendered_block[call.start : call.end]
+    refs = iter_macro_references(call_text)
     if (
         not refs
         or refs[0].start != 0
-        or refs[0].end != call.end - call.start
+        or refs[0].end != len(call_text)
         or refs[0].marker is not MacroReferenceMarker.INLINE
     ):
         raise SaseBlockCompileError(

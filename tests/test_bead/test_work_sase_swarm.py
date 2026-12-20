@@ -240,6 +240,76 @@ def test_original_arguments_bind_structurally_into_the_prompt_slot(
     assert "Frame text\n\nTask brief from bead sase-7.2" in lead
 
 
+@pytest.mark.parametrize(
+    "framing",
+    [
+        "Compare, x ]] (y)\nmore lines",
+        "Compare it\n\nafter a blank line\nlast",
+        "日本語 first\né second\n😀 third",
+    ],
+)
+def test_multiline_prose_framing_reaches_the_prompt_slot_whole(
+    install_swarm: Callable[[Macro], None], framing: str
+) -> None:
+    plan = _compile(f"#deep_dive:: {framing}").swarm_plan
+    lead = plan.segments[plan.segment_names.index(plan.lead_name)]
+    assert f"{framing}\n\nTask brief from bead sase-7.2" in lead
+    assert f"{framing}\n\nTask brief from bead sase-7.2" in plan.segments[0]
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "#deep_dive:: Frame text\n\n",
+        "#deep_dive:: Frame text   \n",
+        "#deep_dive:: Frame text   ",
+        "#deep_dive:: Frame text\n\n   \n\t\n",
+        "#deep_dive: Frame text \n\n",
+        "#deep_dive(plan=true)  \n\n",
+        "#deep_dive(Frame text)\n   \n",
+    ],
+)
+def test_blocks_ending_in_blank_lines_or_spaces_compile(
+    install_swarm: Callable[[Macro], None], block: str
+) -> None:
+    plan = _compile(block).swarm_plan
+    lead = plan.segments[plan.segment_names.index(plan.lead_name)]
+    assert "Task brief from bead sase-7.2" in lead
+    if "Frame text" in block:
+        assert "Frame text\n\nTask brief from bead sase-7.2" in lead
+
+
+@pytest.mark.parametrize("line", ["%wait:other", "%effort:high", "%tab:review"])
+def test_action_line_after_a_payload_is_a_surrounding_control(
+    install_swarm: Callable[[Macro], None], line: str
+) -> None:
+    plan = _compile(f"#deep_dive:: Frame text\n{line}").swarm_plan
+    lead = plan.segments[plan.segment_names.index(plan.lead_name)]
+    # The line is a control on the first segment, never part of the payload.
+    assert "Frame text\n\nTask brief from bead sase-7.2" in lead
+    assert plan.segments[0].rstrip().endswith(line)
+    assert all(line not in segment for segment in plan.segments[1:])
+    for segment in plan.segments:
+        assert f"{line}\n\nTask brief" not in segment
+
+
+@pytest.mark.parametrize(
+    ("block", "message"),
+    [
+        ("#deep_dive:: Frame text\n#plan", "plan=true"),
+        ("#deep_dive: Frame text\n#plan", "plan=true"),
+        ("#deep_dive:: Frame text\n%dispatch:mac", "%dispatch cannot be combined"),
+        ("#deep_dive:: Frame text\n%q:1", "Duplicate %queue capacity"),
+        ("#deep_dive:: Frame text\n%id(!mine)", "reserved"),
+    ],
+)
+def test_action_line_after_a_payload_follows_the_existing_conflict_rules(
+    install_swarm: Callable[[Macro], None], block: str, message: str
+) -> None:
+    with pytest.raises(SaseBlockCompileError, match=message):
+        compile_sase_block_task_prompt(_task(block), vcs_context=_vcs())
+
+
 def test_bead_input_is_supplied_and_conflicts_are_rejected(
     install_swarm: Callable[[Macro], None],
 ) -> None:

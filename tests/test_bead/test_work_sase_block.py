@@ -37,6 +37,14 @@ def _catalog() -> ProjectTagCatalog:
                 workspace_dir="sase",
             ),
             ProjectTagTarget(
+                key="dev",
+                name="dev",
+                tag="+dev",
+                workflow_type="git",
+                state="enabled",
+                workspace_dir="dev",
+            ),
+            ProjectTagTarget(
                 key="owner",
                 name="owner",
                 aliases=("o",),
@@ -136,6 +144,18 @@ def _sample_prompts() -> dict[str, Workflow]:
             )
         ],
     )
+    note = macro_to_workflow(
+        Macro(
+            name="note",
+            content="Note: {{ text }}",
+            inputs=[InputArg(name="text", type=InputType.TEXT)],
+        )
+    )
+    rollover_step = Workflow(
+        name="rollover_step",
+        description="Rollover step",
+        tags=frozenset({MacroTag.rollover}),
+    )
     research_swarm = Workflow(
         name="research_swarm",
         description="Research dispatch",
@@ -168,6 +188,8 @@ def _sample_prompts() -> dict[str, Workflow]:
             pr,
             body_model,
             role_model,
+            note,
+            rollover_step,
             research_swarm,
         )
     }
@@ -557,6 +579,290 @@ def test_render_rejects_injected_controls_via_reanalysis_and_provenance(
         compile_sase_block_task_prompt(
             injected_sep, vcs_context=_vcs("sase"), dry_run=False
         )
+
+
+def test_worker_framing_binds_as_the_bead_argument() -> None:
+    for form in ("#bd/work_task: dev-7", "#bd/work_task:: dev-7"):
+        compiled = compile_sase_block_task_prompt(
+            _bob_task(issue_id="dev-7", sase_block=form),
+            vcs_context=_vcs("sase"),
+        )
+        assert compiled.query == (
+            f"#git:sase\n%id(!dev-7, bead=dev-7)\n%m:@small\n{form}"
+        )
+        assert compiled.query.count("#bd/work_task") == 1
+        assert [worker.name for worker in compiled.rendered_analysis.worker_macros] == [
+            "bd/work_task"
+        ]
+
+    for wrong in ("#bd/work_task: dev-8", "#bd/work_task:: dev-8 "):
+        with pytest.raises(SaseBlockCompileError, match="conflicts with task 'dev-7'"):
+            compile_sase_block_task_prompt(
+                _bob_task(issue_id="dev-7", sase_block=wrong),
+                vcs_context=_vcs("sase"),
+            )
+
+
+def test_worker_framing_keeps_named_bead_and_positional_precedence() -> None:
+    named = compile_sase_block_task_prompt(
+        _bob_task(issue_id="dev-7", sase_block="#bd/work_task(bead_id=dev-7)"),
+        vcs_context=_vcs("sase"),
+    )
+    assert named.query.count("#bd/work_task") == 1
+    with pytest.raises(SaseBlockCompileError, match="conflicts with task 'dev-7'"):
+        compile_sase_block_task_prompt(
+            _bob_task(issue_id="dev-7", sase_block="#bd/work_task(bead_id=dev-8)"),
+            vcs_context=_vcs("sase"),
+        )
+    with pytest.raises(SaseBlockCompileError, match="conflicts with task 'dev-7'"):
+        compile_sase_block_task_prompt(
+            _bob_task(issue_id="dev-7", sase_block="#bd/work_task:dev-8"),
+            vcs_context=_vcs("sase"),
+        )
+
+
+def test_plan_literal_example_has_one_of_each_control_in_order() -> None:
+    compiled = compile_sase_block_task_prompt(
+        _bob_task(issue_id="dev-7", sase_block="+dev %m:@xlarge #plan"),
+        vcs_context=_vcs("dev"),
+    )
+    assert compiled.query == (
+        "+dev\n%id(!dev-7, bead=dev-7)\n%m:@xlarge\n#bd/work_task:dev-7\n#plan"
+    )
+    assert compiled.model == "@xlarge"
+    assert compiled.is_planner is True
+
+
+def test_launch_controls_and_trailing_prose_survive_unchanged_and_in_order() -> None:
+    compiled = compile_sase_block_task_prompt(
+        _bob_task(
+            issue_id="sase-7",
+            sase_block=(
+                "+sase %effort:high %q(1, p=20)\n"
+                "%wait:builder\n"
+                "Fix {{ bead_id }} carefully. #rollover_step\n"
+                "Trailing prose one.\n"
+                "Trailing prose two."
+            ),
+        ),
+        vcs_context=_vcs("sase"),
+    )
+    assert compiled.query == (
+        "#git:sase\n"
+        "%id(!sase-7, bead=sase-7)\n"
+        "%m:@small\n"
+        "#bd/work_task:sase-7\n"
+        "%effort:high %q(1, p=20)\n"
+        "%wait:builder\n"
+        "Fix sase-7 carefully. #rollover_step\n"
+        "Trailing prose one.\n"
+        "Trailing prose two."
+    )
+    assert [d.canonical_name for d in compiled.rendered_analysis.directives] == [
+        "effort",
+        "queue",
+        "wait",
+    ]
+
+    dispatched = compile_sase_block_task_prompt(
+        _bob_task(
+            issue_id="sase-8",
+            sase_block="%dispatch:mac %effort:high\nWork on it\n#rollover_step",
+        ),
+        vcs_context=_vcs("sase"),
+    )
+    assert dispatched.query == (
+        "#git:sase\n"
+        "%id(!sase-8, bead=sase-8)\n"
+        "%m:@small\n"
+        "#bd/work_task:sase-8\n"
+        "%dispatch:mac %effort:high\n"
+        "Work on it\n"
+        "#rollover_step"
+    )
+
+
+def test_multiline_prose_framing_trailing_whitespace_and_multibyte_text() -> None:
+    cases = {
+        "#note:: Review this\n日本語 more\né and 😀 last": (
+            "#note:: Review this\n日本語 more\né and 😀 last"
+        ),
+        "#note:: Review this, x ]] (y)\nmore lines": (
+            "#note:: Review this, x ]] (y)\nmore lines"
+        ),
+        "#note: Review this\nsecond line": "#note: Review this\nsecond line",
+        "#note:: Review this\n\nafter a blank line": (
+            "#note:: Review this\n\nafter a blank line"
+        ),
+        "#note:: Review this\n\n   \n": "#note:: Review this",
+        "#note: Review this   \n\n": "#note: Review this   ",
+    }
+    for block, expected_body in cases.items():
+        compiled = compile_sase_block_task_prompt(
+            _bob_task(issue_id="sase-7", sase_block=block),
+            vcs_context=_vcs("sase"),
+        )
+        assert compiled.query == (
+            "#git:sase\n%id(!sase-7, bead=sase-7)\n%m:@small\n"
+            f"#bd/work_task:sase-7\n{expected_body}"
+        ), block
+
+
+@pytest.mark.parametrize(
+    ("block", "line"),
+    [
+        ("#note:: Review this\n%wait:other", "%wait:other"),
+        ("#note:: Review this\n#plan", "#plan"),
+        ("#note:: Review this\n\n%q:1\nafter", "%q:1"),
+        ("#note: Review this\n%effort:high", "%effort:high"),
+    ],
+)
+def test_action_line_after_a_payload_is_refused_instead_of_rebound(
+    block: str, line: str
+) -> None:
+    with pytest.raises(SaseBlockCompileError) as excinfo:
+        compile_sase_block_task_prompt(
+            _bob_task(issue_id="sase-7", sase_block=block),
+            vcs_context=_vcs("sase"),
+        )
+    message = str(excinfo.value)
+    assert repr(line) in message
+    assert "move it before the call" in message
+
+
+def test_action_line_before_the_payload_call_is_preserved() -> None:
+    compiled = compile_sase_block_task_prompt(
+        _bob_task(issue_id="sase-7", sase_block="%wait:other\n#plan\n#note:: Review"),
+        vcs_context=_vcs("sase"),
+    )
+    assert compiled.query.endswith(
+        "#bd/work_task:sase-7\n%wait:other\n#plan\n#note:: Review"
+    )
+
+
+_INJECTED_CONTROLS = [
+    ("{% set v = '%dispatch:mac' %}\n{{ v }}\nWork", "%dispatch"),
+    ("Work\n{{ '%wait:other' }}", "%wait"),
+    ("%q:1\n{{ '%wait:other' }}", "%wait"),
+    ("$(printf '%%dispatch:mac\\n')\nWork", "%dispatch"),
+    ("$(printf '%%wait:other\\n')\nWork", "%wait"),
+    ("Work $(printf '\\n%%effort:max\\n')", "%effort"),
+    ("%effort:high\n{% if bead_id != 'sase-7' %}\n%queue:1\n{% endif %}", "%queue"),
+    ("{% if bead_id != 'sase-7' %}\n%effort:high\n{% endif %}\nWork", "%effort"),
+]
+
+
+@pytest.mark.parametrize(("block", "name"), _INJECTED_CONTROLS)
+def test_rendering_cannot_add_or_remove_launch_controls(
+    monkeypatch: pytest.MonkeyPatch, block: str, name: str
+) -> None:
+    monkeypatch.setenv("SASE_PROMPT_AUTHORSHIP", "human")
+    with pytest.raises(
+        SaseBlockCompileError, match="added or removed directives"
+    ) as exc:
+        compile_sase_block_task_prompt(
+            _bob_task(issue_id="sase-7", sase_block=block),
+            vcs_context=_vcs("sase"),
+        )
+    assert name in str(exc.value)
+
+
+def test_rendering_may_fill_only_directives_that_author_wrote_jinja_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    compiled = compile_sase_block_task_prompt(
+        _bob_task(
+            issue_id="sase-7",
+            sase_block="%wait:{{ bead_id }}\n{% if bead_id == 'sase-7' %}\n%effort:high\n{% endif %}\nWork",
+        ),
+        vcs_context=_vcs("sase"),
+    )
+    assert "%wait:sase-7" in compiled.query
+    assert "%effort:high" in compiled.query
+
+    # A directive without Jinja cannot change, even if rendering is bypassed.
+    monkeypatch.setattr(
+        "sase.bead.work_sase_block._render_authored_block",
+        lambda template, **_kwargs: template.replace("%wait:builder", "%wait:other"),
+    )
+    with pytest.raises(SaseBlockCompileError, match="changed the authored directive"):
+        compile_sase_block_task_prompt(
+            _bob_task(issue_id="sase-7", sase_block="%wait:builder\nWork"),
+            vcs_context=_vcs("sase"),
+        )
+
+
+def test_dry_run_never_executes_substitutions_that_would_inject_controls(
+    tmp_path: Path,
+) -> None:
+    marker = tmp_path / "must_not_run.txt"
+    compiled = compile_sase_block_task_prompt(
+        _bob_task(
+            issue_id="sase-7",
+            sase_block=f"$(touch {marker}; printf '%%dispatch:mac\\n')\nWork",
+        ),
+        vcs_context=_vcs("sase"),
+        dry_run=True,
+    )
+    assert not marker.exists()
+    assert f"$(touch {marker}; printf '%%dispatch:mac\\n')" in compiled.query
+
+
+@pytest.mark.parametrize(
+    ("block", "message"),
+    [
+        ("#bd/work_task: other-99", "conflicts with task"),
+        ("#note:: Review this\n%wait:other", "move it before the call"),
+        ("{% set v = '%dispatch:mac' %}\n{{ v }}\nWork", "added or removed"),
+        ("Work\n{{ '%wait:other' }}", "added or removed"),
+        ("$(printf '%%dispatch:mac\\n')\nWork", "added or removed"),
+        ("$(printf '%%wait:other\\n')\nWork", "added or removed"),
+    ],
+)
+def test_cli_refuses_rejected_blocks_before_any_mutation(
+    project_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    block: str,
+    message: str,
+) -> None:
+    monkeypatch.setenv("SASE_PROMPT_AUTHORSHIP", "human")
+    monkeypatch.setattr(
+        "sase.bead.cli_work_task.resolve_task_vcs_launch_context",
+        lambda: _vcs("sase"),
+    )
+    called: list[str] = []
+    monkeypatch.setattr(
+        "sase.bead.cli_work_task.confirm_cleanup",
+        lambda *_a, **_k: called.append("cleanup") or True,
+    )
+    monkeypatch.setattr(
+        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        lambda *_a, **_k: called.append("checkpoint"),
+    )
+    monkeypatch.setattr(
+        "sase.bead.cli_work_task.launch_bead_work_agents",
+        lambda *_a, **_k: called.append("launch") or [FakeLaunchResult()],
+    )
+
+    with BeadProject(project_dir) as proj:
+        created = proj.create(
+            "Bob task",
+            IssueType.TASK,
+            task_type="bob",
+            size=PhaseSize.MEDIUM,
+            task_type_fields={"sase_block": block},
+        )
+        proj.update(created.id, status=Status.READY.value)
+        task_id = created.id
+    # Seed an orphan meta so any pre-compile cleanup would invoke confirm_cleanup.
+    write_orphan_meta(Path.home(), task_id)
+
+    with BeadProject(project_dir) as proj:
+        with pytest.raises(TaskBeadWorkError, match=message):
+            launch_task_bead_work(proj, task_id, dry_run=False, yes=True, no_push=True)
+        assert proj.show(task_id).status is Status.READY
+        assert proj.show(task_id).assignee == ""
+    assert called == []
 
 
 def test_cli_routes_sase_block_preserves_legacy_research_and_no_mutation_on_error(
