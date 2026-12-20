@@ -437,11 +437,12 @@ def test_shipped_large_and_xlarge_honor_priority_and_soft_disable(
     monkeypatch: pytest.MonkeyPatch,
     real_model_alias_defaults: None,
 ) -> None:
-    """Priority and soft-disable steer both shipped pools; the tail stays last.
+    """Priority and soft-disable steer the shipped pool; the fallback stays ordered.
 
-    Members derive from the shipped alias loader: `@large` and `@xlarge`
-    select their Antigravity Neon member under agy priority with Claude
-    soft-disabled. Codex-only availability still reaches Astra on both.
+    Members derive from the shipped alias loader: `@large` selects its
+    Antigravity Neon member under agy priority with Claude soft-disabled, while
+    the `@xlarge` `||` chain never diverts past a soft-disabled Opus, so it
+    stays on Claude. Codex-only availability still reaches Astra on both.
     """
     _pin_providers(monkeypatch)
     monkeypatch.setattr(
@@ -462,9 +463,9 @@ def test_shipped_large_and_xlarge_honor_priority_and_soft_disable(
     assert resolve_model_provider_with_effort("@large", routing_context=context) == (
         expected_agy
     )
-    expected_xlarge_agy = _shipped_member("xlarge", "agy")
+    expected_xlarge_opus = _shipped_member("xlarge", "claude")
     assert resolve_model_provider_with_effort("@xlarge", routing_context=context) == (
-        expected_xlarge_agy
+        expected_xlarge_opus
     )
     default = resolve_launch_selection(
         PromptDirectives(), consume=False, routing_context=context

@@ -38,9 +38,8 @@ and independent **per-setting** for the three scalar launch-model settings (name
 wherever that alias or setting is resolved. For example, an override on `@medium`
 affects only that size alias, and an override on the `epic lander` setting affects only
 below-threshold epic land agents. An active override on any size alias suspends the
-whole selector for a single concrete target for the override's duration: `@xlarge`
-rotates across equally eligible Opus and Neon, with Astra as last resort when neither
-primary can serve (see the generated
+whole selector for a single concrete target for the override's duration: `@xlarge` falls
+back from Opus through Astra to Carbon with no rotation (see the generated
 [shipped size-alias defaults](models.md#implicit-role-aliases)). The three launch-model
 settings do not reference a shared alias, so an override on the `default model` setting
 (`llm_provider.default_model`) does not move phase/task/tale routing — which resolves

@@ -148,7 +148,7 @@ def test_build_alias_candidates_uses_shipped_pools(
                 assert "@" in target
 
 
-def test_build_alias_candidates_exposes_xlarge_astra_tail(
+def test_build_alias_candidates_exposes_xlarge_carbon_tail(
     monkeypatch: pytest.MonkeyPatch,
     real_model_alias_defaults: None,
 ) -> None:
@@ -168,7 +168,14 @@ def test_build_alias_candidates_exposes_xlarge_astra_tail(
         target.startswith("codex/gpt-6.3-astra") for target in candidates["@large"]
     )
     assert any(
+        target.startswith("agy/gemini-4-carbon-high")
+        for target in candidates["@xlarge"]
+    )
+    assert not any(
         target.startswith("agy/gemini-4-neon") for target in candidates["@xlarge"]
+    )
+    assert any(
+        target.startswith("agy/gemini-4-neon-xhigh") for target in candidates["@large"]
     )
 
 

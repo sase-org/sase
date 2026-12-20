@@ -381,10 +381,11 @@ aliases:
       muse/muse-spark-1.3-contributor@xhigh"
     description: "Medium launch alias for ordinary implementation work."
   large:
-    target: "claude/opus@high | codex/gpt-6.3-astra@xhigh | agy/gemini-4-neon-high"
+    target: "claude/opus@high | codex/gpt-6.3-astra@xhigh | agy/gemini-4-neon-xhigh"
     description: "Large launch alias for planning-heavy work and default launches."
   xlarge:
+    # Carbon has no `-xhigh` slug, so it serves only as a non-primary fallback.
     target:
-      "(claude/opus@xhigh | agy/gemini-4-neon-xhigh) ||
-      codex/gpt-6.3-astra@xhigh"
+      "claude/opus@xhigh || codex/gpt-6.3-astra@xhigh ||
+      agy/gemini-4-carbon-high"
     description: "Extra-large launch alias for maximum-effort work."

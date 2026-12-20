@@ -203,8 +203,8 @@ fewer than two pool members or the live validation line reports an error.
   use that target directly, and `big epic lander` (left at its shipped `@xlarge`
   reference) inherits the same change.
 - Leave `@xlarge` implicit — xlarge phases, tasks, and threshold-selected epic landers
-  (which reference `@xlarge` by default) rotate across equally eligible Opus and Neon,
-  with Astra as last resort when neither primary can serve (see the generated
+  (which reference `@xlarge` by default) fall back from Opus through Astra to Carbon
+  with no rotation (see the generated
   [shipped size-alias defaults](../providers/models.md#implicit-role-aliases)).
 - Highlight `@xsmall`, `e`, choose `Custom...`, enter
   `claude/haiku@minimal | codex/gpt-4.1-mini@low`, and confirm — xsmall phases and tasks

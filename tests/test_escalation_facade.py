@@ -248,6 +248,52 @@ def test_large_astra_xhigh_avoids_spurious_provider_switch(
             assert result.get("provider_switched") in {False, None}
 
 
+def test_shipped_neon_xhigh_ranks_at_large_and_carbon_at_xlarge(
+    real_model_alias_defaults: None,
+) -> None:
+    """Shipped Carbon fallback moves the Neon xhigh run down to `@large`."""
+    candidates = _shipped_alias_candidates("large", "xlarge")
+    assert "agy/gemini-4-neon-xhigh" in candidates["@large"]
+    assert "agy/gemini-4-neon-xhigh" not in candidates["@xlarge"]
+    assert "agy/gemini-4-carbon-high" in candidates["@xlarge"]
+
+    neon_rank = capability_rank(
+        {
+            "schema_version": capability_rung_wire_schema_version(),
+            "ladder": list(_LADDER),
+            "model_facts": {
+                "provider": "agy",
+                "model": "gemini-4-neon-xhigh",
+                "effort": None,
+                "alias": "@xxl",
+                "alias_trail": ["@xxl"],
+            },
+            "alias_candidates": candidates,
+            "top_models": list(_TOP_MODELS),
+        }
+    )
+    assert neon_rank["rung"] == "@large"
+    assert neon_rank["index"] == 3
+
+    carbon_rank = capability_rank(
+        {
+            "schema_version": capability_rung_wire_schema_version(),
+            "ladder": list(_LADDER),
+            "model_facts": {
+                "provider": "agy",
+                "model": "gemini-4-carbon-high",
+                "effort": None,
+                "alias": "@xxl",
+                "alias_trail": ["@xxl"],
+            },
+            "alias_candidates": candidates,
+            "top_models": list(_TOP_MODELS),
+        }
+    )
+    assert carbon_rank["rung"] == "@xlarge"
+    assert carbon_rank["index"] == 4
+
+
 def test_grok46_medium_escalates_to_large_via_floor_alias_fallback(
     real_model_alias_defaults: None,
 ) -> None:

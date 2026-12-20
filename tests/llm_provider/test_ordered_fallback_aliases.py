@@ -238,11 +238,11 @@ def test_launch_and_temporary_overrides_suspend_ordered_fallback(
     assert resolve_model_alias("@fallback", consume=True) == "claude/opus"
 
 
-def test_shipped_xlarge_is_a_pool_with_last_resort_astra(
+def test_shipped_xlarge_is_a_fallback_chain_ending_in_carbon(
     real_model_alias_defaults: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The shipped `@xlarge` rotates its primaries and keeps Astra as the tail."""
+    """The shipped `@xlarge` falls back from Opus through Astra to Carbon."""
     from sase.llm_provider.load_balancing import concatenated_selector_members
     from sase.macro.effort import split_model_effort
 
@@ -250,14 +250,14 @@ def test_shipped_xlarge_is_a_pool_with_last_resort_astra(
         implicit_alias_targets()[XLARGE_MODEL_ALIAS_NAME]
     )
     assert selector is not None
-    assert selector.mode == "round_robin"
-    assert selector.fallback_members == ("codex/gpt-6.3-astra@xhigh",)
+    assert selector.mode == "fallback"
+    assert selector.fallback_members == ()
     expected = [
         split_model_effort(member) for member in concatenated_selector_members(selector)
     ]
     assert expected[0] == ("claude/opus", "xhigh")
-    assert expected[1] == ("agy/gemini-4-neon-xhigh", None)
-    assert expected[2] == ("codex/gpt-6.3-astra", "xhigh")
+    assert expected[1] == ("codex/gpt-6.3-astra", "xhigh")
+    assert expected[2] == ("agy/gemini-4-carbon-high", None)
 
     mock_provider_config(
         monkeypatch,
@@ -269,12 +269,12 @@ def test_shipped_xlarge_is_a_pool_with_last_resort_astra(
         lambda _target: True,
     )
     selected = [resolve_model_alias("@xlarge", consume=True) for _ in range(2)]
-    assert selected == [expected[0][0], expected[1][0]]
+    assert selected == [expected[0][0], expected[0][0]]
 
     monkeypatch.setattr(
         llm_config,
         "_resolved_target_is_available",
-        lambda target: target.startswith("codex/"),
+        lambda target: target.startswith("agy/"),
     )
     only_tail = resolve_model_alias_with_effort("@xlarge", consume=True)
     assert (only_tail.target, only_tail.effort) == expected[2]

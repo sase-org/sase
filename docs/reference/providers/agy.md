@@ -121,16 +121,17 @@ For that reason the agy tier defaults stay on Gemini 4 Hydrogen — `large` on
 `gemini-4-hydrogen-high` and `small` on `gemini-4-hydrogen-low` — while Gemini 3.8 Flash
 and Gemini 4 Argon are now Enterprise-only.
 
-The five shipped size aliases now route Gemini through Neon on `@xlarge` and `@large`
-and Hydrogen on `@medium`, `@small`, and `@xsmall`. Flash is no longer a shipped pool
-member. See the generated [shipped size-alias defaults](models.md#implicit-role-aliases)
-for the current selectors.
+The five shipped size aliases now route Gemini through Carbon as the `@xlarge` fallback,
+Neon xhigh on `@large`, and Hydrogen on `@medium`, `@small`, and `@xsmall`. Flash is no
+longer a shipped pool member. See the generated
+[shipped size-alias defaults](models.md#implicit-role-aliases) for the current
+selectors.
 
-A Neon (or Carbon) access error at invocation does **not** rotate to the next pool
-member or the Astra last-resort tail. Alias routing only checks whether the `agy`
-executable is present; it cannot establish plan entitlement, and `agy models` is a
-separate discovery step. If a paid member fails at invoke time, override that size with
-an explicit Hydrogen target such as:
+A Neon or Carbon access error at invocation does **not** fall through to the next
+fallback candidate. Alias routing only checks whether the `agy` Alias routing only
+checks whether the `agy` executable is present; it cannot establish plan entitlement,
+and `agy models` is a separate discovery step. If a paid member fails at invoke time,
+override that size with an explicit Hydrogen target such as:
 
 ```yaml
 llm_provider:

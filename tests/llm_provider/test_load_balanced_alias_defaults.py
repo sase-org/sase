@@ -205,13 +205,13 @@ def test_shipped_large_pool_round_robins_shipped_members(
 _SHIPPED_BALANCED_MEMBERS: dict[str, tuple[str, ...]] = {
     XLARGE_MODEL_ALIAS_NAME: (
         "claude/opus@xhigh",
-        "agy/gemini-4-neon-xhigh",
         "codex/gpt-6.3-astra@xhigh",
+        "agy/gemini-4-carbon-high",
     ),
     LARGE_MODEL_ALIAS_NAME: (
         "claude/opus@high",
         "codex/gpt-6.3-astra@xhigh",
-        "agy/gemini-4-neon-high",
+        "agy/gemini-4-neon-xhigh",
     ),
     MEDIUM_MODEL_ALIAS_NAME: (
         "claude/sonnet@xhigh",
@@ -249,7 +249,7 @@ def _gemini_family_rung(member: str) -> tuple[str, str] | None:
     return None
 
 
-def test_shipped_xlarge_rotates_opus_and_neon_then_falls_back_to_astra(
+def test_shipped_xlarge_falls_back_opus_then_astra_then_carbon(
     monkeypatch: pytest.MonkeyPatch,
     real_model_alias_defaults: None,
 ) -> None:
@@ -257,12 +257,13 @@ def test_shipped_xlarge_rotates_opus_and_neon_then_falls_back_to_astra(
         implicit_alias_targets()[XLARGE_MODEL_ALIAS_NAME]
     )
     assert selector is not None
-    assert selector.mode == "round_robin"
+    assert selector.mode == "fallback"
     assert selector.members == (
         "claude/opus@xhigh",
-        "agy/gemini-4-neon-xhigh",
+        "codex/gpt-6.3-astra@xhigh",
+        "agy/gemini-4-carbon-high",
     )
-    assert selector.fallback_members == ("codex/gpt-6.3-astra@xhigh",)
+    assert selector.fallback_members == ()
 
     mock_provider_config(monkeypatch, {"provider": "claude"})
     monkeypatch.setattr(
@@ -271,12 +272,12 @@ def test_shipped_xlarge_rotates_opus_and_neon_then_falls_back_to_astra(
         lambda _target: True,
     )
     selected = [resolve_model_alias("@xlarge", consume=True) for _ in range(2)]
-    assert selected == ["claude/opus", "agy/gemini-4-neon-xhigh"]
+    assert selected == ["claude/opus", "claude/opus"]
 
     for prefix, expected_target, expected_effort in (
         ("claude/", "claude/opus", "xhigh"),
-        ("agy/", "agy/gemini-4-neon-xhigh", None),
         ("codex/", "codex/gpt-6.3-astra", "xhigh"),
+        ("agy/", "agy/gemini-4-carbon-high", None),
     ):
         monkeypatch.setattr(
             llm_config,
@@ -493,9 +494,9 @@ def test_shipped_xlarge_peeks_stay_put_and_consumes_once(
     first = resolve_model_alias("@xlarge", consume=True)
     assert first == "claude/opus"
     after = resolve_model_alias("@xlarge")
-    assert after == "agy/gemini-4-neon-xhigh"
+    assert after == "claude/opus"
     second = resolve_model_alias("@xlarge", consume=True)
-    assert second == "agy/gemini-4-neon-xhigh"
+    assert second == "claude/opus"
     third = resolve_model_alias("@xlarge", consume=True)
     assert third == "claude/opus"
 
@@ -514,11 +515,11 @@ def test_shipped_xlarge_one_eligible_primary_wins_alone(
         resolve_model_alias_with_effort("@xlarge", consume=True) for _ in range(3)
     ]
     assert {(item.target, item.effort) for item in selected} == {
-        ("agy/gemini-4-neon-xhigh", None)
+        ("agy/gemini-4-carbon-high", None)
     }
 
 
-def test_shipped_xlarge_unavailable_primaries_select_astra_without_cursor(
+def test_shipped_xlarge_unavailable_primaries_select_carbon_without_cursor(
     monkeypatch: pytest.MonkeyPatch,
     real_model_alias_defaults: None,
 ) -> None:
@@ -526,7 +527,7 @@ def test_shipped_xlarge_unavailable_primaries_select_astra_without_cursor(
     monkeypatch.setattr(
         llm_config,
         "_resolved_target_is_available",
-        lambda target: target.startswith("codex/"),
+        lambda target: target.startswith("agy/"),
     )
     from sase.llm_provider import load_balancing
 
@@ -534,7 +535,7 @@ def test_shipped_xlarge_unavailable_primaries_select_astra_without_cursor(
     monkeypatch.setattr(load_balancing, "_locked_state", locked_state)
 
     selected = resolve_model_alias_with_effort("@xlarge", consume=True)
-    assert (selected.target, selected.effort) == ("codex/gpt-6.3-astra", "xhigh")
+    assert (selected.target, selected.effort) == ("agy/gemini-4-carbon-high", None)
     locked_state.assert_not_called()
     assert not (Path.home() / ".sase" / "llm_lb.json").exists()
 
