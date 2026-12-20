@@ -10,6 +10,7 @@ from sase.macro.models import InputArg, MemoryType, OutputSpec, Macro
 
 if TYPE_CHECKING:
     from sase.macro.tags import MacroTag
+    from sase.macro.task_dispatch import TaskDispatch
 
 
 class StepStatus(Enum):
@@ -170,7 +171,7 @@ class Workflow:
     discovery_rank: int | None = None
     is_anonymous_workflow: bool = False
     trust: dict[str, Any] | None = None
-    task_dispatch: Any | None = None
+    task_dispatch: TaskDispatch | None = None
 
     def has_tag(self, tag: MacroTag) -> bool:
         """Check if this workflow has the given tag."""

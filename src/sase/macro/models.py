@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
     from sase.macro.tags import MacroTag
+    from sase.macro.task_dispatch import TaskDispatch
     from sase.macro.workflow_models import Workflow
 
 
@@ -304,7 +305,7 @@ class Macro:
     memory_type: MemoryType | None = None
     discovery_rank: int | None = None
     trust: dict[str, Any] | None = None
-    task_dispatch: Any | None = None
+    task_dispatch: TaskDispatch | None = None
 
     def has_tag(self, tag: MacroTag) -> bool:
         """Check if this macro has the given tag."""

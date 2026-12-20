@@ -456,6 +456,10 @@ def macro_arg_assist_entries_to_wire(
 
 def _macro_arg_assist_entry_to_wire(entry: object) -> dict[str, object]:
     name = str(_field(entry, "name", ""))
+    dispatch = _field(entry, "task_dispatch", None)
+    dispatch_wire = (
+        dispatch.to_mapping() if hasattr(dispatch, "to_mapping") else dispatch
+    )
     return {
         "name": name,
         "display_label": _field(entry, "display_label", name),
@@ -465,6 +469,7 @@ def _macro_arg_assist_entry_to_wire(entry: object) -> dict[str, object]:
         "source_bucket": _field(entry, "source_bucket", ""),
         "project": _field(entry, "project", None),
         "tags": list(cast(Sequence[object], _field(entry, "tags", ()) or ())),
+        "task_dispatch": dispatch_wire,
         "input_signature": _field(entry, "input_signature", None),
         "inputs": [
             _macro_input_hint_to_wire(input_hint)

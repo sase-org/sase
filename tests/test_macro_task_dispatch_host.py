@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from sase.macro.models import InputArg, InputType, Macro, UNSET, macro_to_workflow
 from sase.macro.prompt_frontmatter import PromptFrontmatter
-from sase.macro.task_dispatch import parse_task_dispatch
+from sase.macro.task_dispatch import task_dispatch_from_mapping
 from sase.macro.workflow_models import Workflow
 
 
@@ -29,18 +29,19 @@ def _raw() -> dict:
 
 
 def test_parse_valid_dispatch() -> None:
-    dispatch = parse_task_dispatch(_raw(), _inputs())
+    dispatch = task_dispatch_from_mapping({"task_dispatch": _raw()}, _inputs())
     assert dispatch is not None
     assert dispatch.prompt_input == "prompt"
     assert dispatch.to_mapping() == _raw()
 
 
 def test_parse_absent_is_none() -> None:
-    assert parse_task_dispatch(None, _inputs()) is None
+    assert task_dispatch_from_mapping({"task_dispatch": None}, _inputs()) is None
+    assert task_dispatch_from_mapping(None, _inputs()) is None
 
 
 def test_macro_and_workflow_carry_dispatch() -> None:
-    dispatch = parse_task_dispatch(_raw(), _inputs())
+    dispatch = task_dispatch_from_mapping({"task_dispatch": _raw()}, _inputs())
     macro = Macro(
         name="research_swarm",
         content="hi",
@@ -119,7 +120,7 @@ def test_namespaced_copies_preserve_dispatch() -> None:
     from sase.macro._loader_sources_common import namespace_macro
     from sase.macro.workflow_loader_definition import namespace_workflow
 
-    dispatch = parse_task_dispatch(_raw(), _inputs())
+    dispatch = task_dispatch_from_mapping({"task_dispatch": _raw()}, _inputs())
     macro = Macro(
         name="swarm",
         content="hi",
@@ -141,12 +142,12 @@ def test_invalid_dispatch_is_rejected_not_downgraded() -> None:
     bad = dict(_raw())
     bad["delivery_kind"] = "agents"
     with pytest.raises(MacroValidationError):
-        parse_task_dispatch(bad, _inputs())
+        task_dispatch_from_mapping({"task_dispatch": bad}, _inputs())
 
     bad_stores = dict(_raw())
     bad_stores["output_stores"] = ["research", "research"]
     with pytest.raises(MacroValidationError):
-        parse_task_dispatch(bad_stores, _inputs())
+        task_dispatch_from_mapping({"task_dispatch": bad_stores}, _inputs())
 
 
 def test_rendered_prompt_with_and_without_bead() -> None:

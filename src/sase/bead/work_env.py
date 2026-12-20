@@ -86,21 +86,28 @@ def epic_work_segment_env(
 
 
 def task_work_segment_env(
-    bead_id: str, *, size: PhaseSize | str | None = None
+    bead_id: str,
+    *,
+    size: PhaseSize | str | None = None,
+    is_planner: bool | None = None,
 ) -> tuple[dict[str, str], ...]:
     """Return the task launch environment, stamping direct workers only.
 
     ``large`` and ``xlarge`` task beads launch ``#plan`` planners and stay
     unstamped until an approved tale launches a coder. Omitted or legacy
-    sizeless tasks retain the direct-worker stamp.
+    sizeless tasks retain the direct-worker stamp. When *is_planner* is
+    explicitly supplied (for compiled ``sase_block`` tasks), it controls
+    whether the launch is treated as an unstamped planner or a required
+    direct worker.
     """
+    planner = phase_requires_plan(size) if is_planner is None else is_planner
     return (
         {
             SASE_BEAD_ID_ENV: bead_id,
             INTERNAL_AGENT_NAME_BYPASS_ENV: "1",
             **(
                 commit_expectation_launch_env(SOURCE_WORK_TASK_BEAD)
-                if not phase_requires_plan(size)
+                if not planner
                 else {}
             ),
         },

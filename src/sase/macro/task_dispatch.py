@@ -75,7 +75,7 @@ class TaskDispatch:
         }
 
 
-def parse_task_dispatch(
+def _parse_task_dispatch(
     raw: Any,
     inputs: list[InputArg],
     *,
@@ -135,11 +135,11 @@ def parse_task_dispatch(
         plan_arg=plan_arg,
         linker_args=tuple(linker_args),
     )
-    validate_task_dispatch(dispatch, inputs)
+    _validate_task_dispatch(dispatch, inputs)
     return dispatch
 
 
-def validate_task_dispatch(dispatch: TaskDispatch, inputs: list[InputArg]) -> None:
+def _validate_task_dispatch(dispatch: TaskDispatch, inputs: list[InputArg]) -> None:
     """Validate a parsed declaration against the effective inputs."""
     if dispatch.delivery_kind != "research":
         raise MacroValidationError("task_dispatch.delivery_kind: expected `research`")
@@ -228,14 +228,12 @@ def task_dispatch_from_mapping(
     """Extract ``task_dispatch`` from a frontmatter/config mapping."""
     if not mapping:
         return None
-    return parse_task_dispatch(
+    return _parse_task_dispatch(
         mapping.get("task_dispatch"), inputs, source_path=source_path
     )
 
 
 __all__ = [
     "TaskDispatch",
-    "parse_task_dispatch",
     "task_dispatch_from_mapping",
-    "validate_task_dispatch",
 ]

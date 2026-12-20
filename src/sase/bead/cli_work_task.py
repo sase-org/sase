@@ -205,6 +205,11 @@ def launch_task_bead_work(
         BeadMacroNotFoundError,
         resolve_work_task_macro,
     )
+    from sase.bead.work_sase_block import (
+        CompiledSaseBlock,
+        compile_sase_block_task_prompt,
+        has_sase_block,
+    )
     from sase.macro._exceptions import MacroError
 
     macro_project = (
@@ -212,19 +217,21 @@ def launch_task_bead_work(
         if bead_context is not None and bead_context.project_key
         else None
     )
-    research_mode = is_research_task(issue)
+    sase_block_mode = has_sase_block(issue)
+    research_mode = False if sase_block_mode else is_research_task(issue)
     work_task_macro = None
     research_swarm_macro = None
-    with timer.stage("macro_lookup"):
-        try:
-            if research_mode:
-                research_swarm_macro = resolve_research_swarm_macro(
-                    project=macro_project
-                )
-            else:
-                work_task_macro = resolve_work_task_macro(project=macro_project)
-        except (BeadMacroNotFoundError, ValueError) as exc:
-            raise TaskBeadWorkError(str(exc)) from exc
+    if not sase_block_mode:
+        with timer.stage("macro_lookup"):
+            try:
+                if research_mode:
+                    research_swarm_macro = resolve_research_swarm_macro(
+                        project=macro_project
+                    )
+                else:
+                    work_task_macro = resolve_work_task_macro(project=macro_project)
+            except (BeadMacroNotFoundError, ValueError) as exc:
+                raise TaskBeadWorkError(str(exc)) from exc
     with timer.stage("vcs_context"):
         try:
             vcs_context = (
@@ -236,9 +243,19 @@ def launch_task_bead_work(
             raise TaskBeadWorkError(str(exc)) from exc
 
     research_plan: ResearchPromptPlan | None = None
+    compiled_block: CompiledSaseBlock | None = None
     with timer.stage("prompt_render"):
         try:
-            if research_mode:
+            if sase_block_mode:
+                compiled_block = compile_sase_block_task_prompt(
+                    issue,
+                    vcs_context=vcs_context,
+                    macro_project=macro_project,
+                    feedback=feedback,
+                    dry_run=dry_run,
+                )
+                query = compiled_block.query
+            elif research_mode:
                 assert research_swarm_macro is not None
                 research_plan = build_research_task_prompt_plan(
                     issue,
@@ -260,7 +277,11 @@ def launch_task_bead_work(
         except (MacroError, ValueError) as exc:
             raise TaskBeadWorkError(str(exc)) from exc
 
-    model = task_model_directive_value(issue.model, size=issue.size)
+    model = (
+        compiled_block.model
+        if compiled_block is not None
+        else task_model_directive_value(issue.model, size=issue.size)
+    )
     display_title = _task_output_title(issue)
     print_task_work_summary(task_id, display_title, model=model)
     if research_plan is not None:
@@ -497,7 +518,13 @@ def launch_task_bead_work(
             launch_names=selection.launch_names,
         )
         if research_plan is not None
-        else task_work_segment_env(task_id, size=issue.size)
+        else task_work_segment_env(
+            task_id,
+            size=issue.size,
+            is_planner=(
+                compiled_block.is_planner if compiled_block is not None else None
+            ),
+        )
     )
     expected_names = (
         set(selection.launch_names) if research_plan is not None else {task_id}

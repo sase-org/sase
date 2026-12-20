@@ -193,6 +193,7 @@ def structured_entry(
         content_preview=content_preview(entry.content),
         source_path_display=source_path_display(entry),
         definition_path=definition_path(entry),
+        task_dispatch=entry.workflow.task_dispatch,
     )
 
 

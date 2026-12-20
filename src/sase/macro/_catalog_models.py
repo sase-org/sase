@@ -5,9 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from sase.macro.models import InputChoice, MemoryType, Macro
 from sase.macro.workflow_models import Workflow
+
+if TYPE_CHECKING:
+    from sase.macro.task_dispatch import TaskDispatch
 
 
 class PdfEngineUnavailable(RuntimeError):
@@ -80,6 +84,7 @@ class StructuredCatalogEntry:
     skill_name: str | None = None
     """Provider-visible ``/`` name; ``name`` stays the ``#`` reference."""
     memory_type: MemoryType | None = None
+    task_dispatch: TaskDispatch | None = None
 
 
 @dataclass(frozen=True)
@@ -145,6 +150,7 @@ class StructuredCatalogSource:
     content: str = ""
     skill_name: str | None = None
     memory_type: MemoryType | None = None
+    task_dispatch: TaskDispatch | None = None
 
 
 @dataclass
