@@ -52,6 +52,7 @@ def parse_macro_entries(entries: dict[str, Any], source_path: str) -> dict[str, 
             )
             continue
 
+        task_dispatch = None
         if isinstance(value, str):
             # Simple string content (no arguments)
             content = value
@@ -95,6 +96,11 @@ def parse_macro_entries(entries: dict[str, Any], source_path: str) -> dict[str, 
                     if local_entries
                     else {}
                 )
+                from .task_dispatch import task_dispatch_from_mapping
+
+                task_dispatch = task_dispatch_from_mapping(
+                    value, inputs, source_path=source_path
+                )
             except MacroValidationError as exc:
                 from .load_issues import record_load_issue
 
@@ -121,6 +127,7 @@ def parse_macro_entries(entries: dict[str, Any], source_path: str) -> dict[str, 
             skill=skill,
             log_skill_use=log_skill_use,
             local_macros=local_macros,
+            task_dispatch=task_dispatch,
         )
         if _reject_reserved_memory_namespace(macro_def, source_path):
             continue

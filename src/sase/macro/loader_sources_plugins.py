@@ -69,6 +69,11 @@ def load_plugin_markdown_macros(
                     front_matter["input"],
                     source_path=source,
                 )
+            from .task_dispatch import task_dispatch_from_mapping
+
+            task_dispatch = task_dispatch_from_mapping(
+                front_matter, inputs, source_path=source
+            )
         except MacroValidationError as exc:
             record_load_issue(source, exc, kind="input_type")
             continue
@@ -89,6 +94,7 @@ def load_plugin_markdown_macros(
                     front_matter.get("log_skill_use", True) if front_matter else True
                 ),
                 local_macros=parse_markdown_local_macros(front_matter, source),
+                task_dispatch=task_dispatch,
             ),
         )
 

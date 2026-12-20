@@ -304,6 +304,7 @@ class Macro:
     memory_type: MemoryType | None = None
     discovery_rank: int | None = None
     trust: dict[str, Any] | None = None
+    task_dispatch: Any | None = None
 
     def has_tag(self, tag: MacroTag) -> bool:
         """Check if this macro has the given tag."""
@@ -368,6 +369,7 @@ def macro_to_workflow(macro_def: Macro) -> Workflow:
         memory_type=macro_def.memory_type,
         discovery_rank=macro_def.discovery_rank,
         trust=macro_def.trust,
+        task_dispatch=macro_def.task_dispatch,
     )
 
 

@@ -48,6 +48,7 @@ def namespace_macro(project: str, xp: Macro) -> Macro:
         memory_type=xp.memory_type,
         discovery_rank=xp.discovery_rank,
         trust=xp.trust,
+        task_dispatch=xp.task_dispatch,
     )
 
 
@@ -103,6 +104,11 @@ def load_macro_from_file(file_path: Path) -> Macro | None:
                 source_path=str(file_path),
             )
         local_macros = parse_markdown_local_macros(front_matter, str(file_path))
+        from .task_dispatch import task_dispatch_from_mapping
+
+        task_dispatch = task_dispatch_from_mapping(
+            front_matter, inputs, source_path=str(file_path)
+        )
     except MacroValidationError as exc:
         record_load_issue(file_path, exc, kind="input_type")
         return None
@@ -132,6 +138,7 @@ def load_macro_from_file(file_path: Path) -> Macro | None:
         skill=skill,
         log_skill_use=log_skill_use,
         local_macros=local_macros,
+        task_dispatch=task_dispatch,
     )
 
 

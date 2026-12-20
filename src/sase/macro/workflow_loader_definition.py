@@ -46,6 +46,7 @@ def namespace_workflow(project: str, workflow: Workflow) -> Workflow:
         memory_type=workflow.memory_type,
         discovery_rank=workflow.discovery_rank,
         trust=workflow.trust,
+        task_dispatch=workflow.task_dispatch,
     )
 
 
@@ -68,6 +69,11 @@ def load_workflow_from_mapping(
         inputs = parse_workflow_inputs(
             data.get("input"),
             source_path=source_path,
+        )
+        from sase.macro.task_dispatch import task_dispatch_from_mapping
+
+        task_dispatch = task_dispatch_from_mapping(
+            data, inputs, source_path=source_path
         )
     except MacroValidationError as exc:
         record_load_issue(source_path, exc, kind="workflow")
@@ -145,6 +151,7 @@ def load_workflow_from_mapping(
         tags=tags,
         environment=environment,
         description=description,
+        task_dispatch=task_dispatch,
     )
 
     try:

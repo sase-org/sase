@@ -54,7 +54,18 @@ LOCAL_MACRO_SOURCE = "user-prompt"
 # Canonical top-to-bottom field order, matching the core field schema
 # (``frontmatter_field_schema``) and the panel's row order.  Kept local so
 # serialization stays pure Python and does not require the Rust binding.
-_FIELD_ORDER = ("name", "description", "tags", "input", "macros", "skill", "snippet")
+# ``task_dispatch`` stays outside the ad-hoc panel field set in core but is
+# carried here for round-trip parity so prompts never drop the declaration.
+_FIELD_ORDER = (
+    "name",
+    "description",
+    "tags",
+    "input",
+    "task_dispatch",
+    "macros",
+    "skill",
+    "snippet",
+)
 _KNOWN_INPUT_KEYS = frozenset({"input", "inputs"})
 # Retired spellings are known fields, never extras: a legacy ``xprompts:``
 # input normalizes into :attr:`macros`, so it must not also round-trip as an
@@ -101,6 +112,7 @@ class PromptFrontmatter:
     description: str | None = None
     tags: list[str] = field(default_factory=list)
     inputs: list[InputArg] = field(default_factory=list)
+    task_dispatch: dict[str, Any] | None = None
     macros: dict[str, Macro] = field(default_factory=dict)
     skill: bool | list[str] | None = None
     snippet: str | bool | None = None
@@ -151,11 +163,18 @@ class PromptFrontmatter:
                 macro_entries, source_path=LOCAL_MACRO_SOURCE
             )
 
+        task_dispatch_raw = mapping.get("task_dispatch")
+        task_dispatch = (
+            dict(task_dispatch_raw)
+            if isinstance(task_dispatch_raw, dict)
+            else task_dispatch_raw
+        )
         return cls(
             name=_optional_str(mapping.get("name")),
             description=_optional_str(mapping.get("description")),
             tags=_parse_tags(mapping.get("tags")),
             inputs=parse_inputs_from_front_matter(input_data),
+            task_dispatch=task_dispatch,
             macros=macros,
             skill=mapping.get("skill"),
             snippet=mapping.get("snippet"),
@@ -203,6 +222,8 @@ class PromptFrontmatter:
             mapping["tags"] = list(self.tags)
         if self.inputs:
             mapping["input"] = {arg.name: _input_to_yaml(arg) for arg in self.inputs}
+        if self.task_dispatch is not None:
+            mapping["task_dispatch"] = self.task_dispatch
         if self.macros:
             mapping["macros"] = {
                 name: _macro_to_yaml(xp) for name, xp in self.macros.items()
@@ -233,6 +254,8 @@ class PromptFrontmatter:
             return self.inputs
         if name in ("macros", "xprompts"):
             return self.macros
+        if name == "task_dispatch":
+            return self.task_dispatch
         if name in self.extras:
             return self.extras[name]
         return getattr(self, name, None)
@@ -245,6 +268,8 @@ class PromptFrontmatter:
             self.macros.clear()
         elif name == "tags":
             self.tags.clear()
+        elif name == "task_dispatch":
+            self.task_dispatch = None
         elif name in self.extras:
             del self.extras[name]
         elif name in {"name", "description", "skill", "snippet"}:

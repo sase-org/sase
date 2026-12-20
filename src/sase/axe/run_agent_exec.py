@@ -99,6 +99,7 @@ def _publish_root_timestamp(ctx: AgentExecContext) -> None:
 
 
 def _build_named_args(ctx: AgentExecContext) -> dict[str, Any]:
+    from sase.bead.assigned_bead import resolve_assigned_bead_id
     from sase.macro._workflow_runner_args import WORKFLOW_INHERITED_VCS_TAG_ARG
 
     named_args: dict[str, Any] = {
@@ -106,6 +107,12 @@ def _build_named_args(ctx: AgentExecContext) -> dict[str, Any]:
         "cl_name": ctx.cl_name,
         "workspace_num": ctx.workspace_num,
     }
+    try:
+        bead_id = resolve_assigned_bead_id()
+    except Exception:
+        bead_id = None
+    if bead_id:
+        named_args["bead_id"] = bead_id
     repeat_iter_env = os.environ.get("SASE_REPEAT_ITERATION")
     repeat_total_env = os.environ.get("SASE_REPEAT_TOTAL")
     if repeat_iter_env is not None and repeat_total_env is not None:
@@ -285,9 +292,17 @@ def run_execution_loop(
 
     mark_detached_successor_started_from_environment()
     mark_lifecycle_phase(ctx.artifacts_dir, "provider_running")
+    from sase.bead.assigned_bead import resolve_assigned_bead_id
     from sase.macro.runtime_context import bind_runtime_template_vars
 
-    with bind_runtime_template_vars({"wait": _build_wait_namespace(ctx)}):
+    try:
+        runtime_bead_id = resolve_assigned_bead_id()
+    except Exception:
+        runtime_bead_id = None
+    runtime_vars: dict[str, Any] = {"wait": _build_wait_namespace(ctx)}
+    if runtime_bead_id:
+        runtime_vars["bead_id"] = runtime_bead_id
+    with bind_runtime_template_vars(runtime_vars):
         return _run_execution_loop_bound(ctx, prompt)
 
 
