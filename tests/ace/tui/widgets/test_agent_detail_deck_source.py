@@ -14,10 +14,13 @@ from sase.ace.tui.widgets.decks.main_document import EMPTY_MAIN_DOCUMENT
 
 
 class _StubArea:
-    """Deck area with no MAIN panels, so the sink only stores."""
+    """Deck area that exposes one optional MAIN panel."""
 
-    def panels_showing(self, _deck: object) -> tuple[()]:
-        return ()
+    def __init__(self, panel: _StubPanel | None = None) -> None:
+        self.panel = panel
+
+    def panels_showing(self, _deck: object) -> tuple[_StubPanel, ...]:
+        return () if self.panel is None else (self.panel,)
 
 
 class _StubPanel:
@@ -25,6 +28,8 @@ class _StubPanel:
 
     def __init__(self) -> None:
         self.updated_agents: list[object] = []
+        self.shown_documents: list[object] = []
+        self.panel_index = 0
         self._last_prompt_panel_content: Any = None
         self._last_prompt_panel_digest: Any = None
         self._main_document_partial = False
@@ -34,6 +39,15 @@ class _StubPanel:
         self.updated_agents.append(agent)
         if self.on_update_display is not None:
             self.on_update_display(agent)
+
+    def show_main_document(
+        self, document: object, *, preferred_card: str | None = None
+    ) -> None:
+        del preferred_card
+        self.shown_documents.append(document)
+
+    def refresh_chrome(self) -> None:
+        return
 
 
 class _StubDetail(AgentDetailDeckSourceMixin):
@@ -48,6 +62,7 @@ class _StubDetail(AgentDetailDeckSourceMixin):
         self._agent_detail_generation = 0
         self._identity: Any = ("agent", "stub", None)
         self._panel = _StubPanel()
+        self._area = _StubArea(self._panel)
 
     @property
     def metadata_identity(self) -> Any:
@@ -55,7 +70,7 @@ class _StubDetail(AgentDetailDeckSourceMixin):
 
     @property
     def deck_area(self) -> Any:
-        return _StubArea()
+        return self._area
 
     def _deck_refresh_availability(self) -> None:
         self.availability_refreshes += 1
@@ -78,6 +93,10 @@ def _context_part() -> CardPart:
     return CardPart("context", "Context", Text("No prompt file found."))
 
 
+def _reply_part(body: str) -> CardPart:
+    return CardPart("reply", "Reply", Text(body))
+
+
 def test_sink_refreshes_availability_when_cards_arrive() -> None:
     """A delivered Context card re-syncs availability (sase-1a3)."""
     detail = _StubDetail()
@@ -87,11 +106,67 @@ def test_sink_refreshes_availability_when_cards_arrive() -> None:
 
 
 def test_sink_skips_availability_refresh_when_cards_unchanged() -> None:
-    """Streaming block content without new cards does not re-sync."""
+    """Complete content changes with stable card ids do not re-sync."""
     detail = _StubDetail()
-    detail._on_main_document(_context_part(), False, None)
-    detail._on_main_document(_context_part(), True, None)
+    detail._on_main_document(
+        (_context_part(), _reply_part("first")), False, "complete-1"
+    )
+    first_document = detail._main_deck_document
+    detail._on_main_document(
+        (_context_part(), _reply_part("second")), False, "complete-2"
+    )
+    assert detail._main_deck_document is not first_document
+    assert detail._main_deck_document.digest == "complete-2"
     assert detail.availability_refreshes == 1
+
+
+def test_sink_drops_same_subject_partial_after_complete_document() -> None:
+    """A header-only delivery cannot replace the complete visible document."""
+    detail = _StubDetail()
+    detail._on_main_document(
+        (_context_part(), _reply_part("complete")), False, "complete"
+    )
+    complete_document = detail._main_deck_document
+    shown_count = len(detail._panel.shown_documents)
+    refresh_count = detail.availability_refreshes
+
+    detail._on_main_document(_context_part(), True, "header-only")
+
+    assert detail._main_deck_document is complete_document
+    assert detail.availability_refreshes == refresh_count
+    assert len(detail._panel.shown_documents) == shown_count
+
+
+def test_sink_stores_and_pushes_partial_for_new_subject() -> None:
+    """A partial document remains the immediate first paint for a new agent."""
+    detail = _StubDetail()
+    detail._on_main_document(
+        (_context_part(), _reply_part("old")), False, "old-complete"
+    )
+    detail._identity = ("agent", "new", None)
+    shown_count = len(detail._panel.shown_documents)
+
+    detail._on_main_document(_context_part(), True, "new-partial")
+
+    assert detail._main_deck_document.subject == ("agent", "new", None)
+    assert detail._main_deck_document.partial is True
+    assert len(detail._panel.shown_documents) == shown_count + 1
+
+
+def test_sink_keeps_partial_after_partial_for_same_subject() -> None:
+    """An incomplete new-subject first paint can be refreshed while partial."""
+    detail = _StubDetail()
+    detail._on_main_document(_context_part(), True, "partial-1")
+    first_document = detail._main_deck_document
+    shown_count = len(detail._panel.shown_documents)
+
+    detail._on_main_document(
+        CardPart("context", "Context", Text("new header")), True, "partial-2"
+    )
+
+    assert detail._main_deck_document is not first_document
+    assert detail._main_deck_document.digest == "partial-2"
+    assert len(detail._panel.shown_documents) == shown_count + 1
 
 
 def test_sink_refreshes_availability_when_cards_clear() -> None:

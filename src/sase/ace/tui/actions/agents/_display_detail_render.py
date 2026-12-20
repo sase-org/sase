@@ -523,12 +523,14 @@ class AgentDetailRenderMixin:
         schedule_owned_inbox_detail_update(self)
 
     def _kick_fast_lane_for_projected_row(self, agent: Agent) -> None:
-        """Paint a hydrated projected row now and start Fast-Lane enrichment.
+        """Refresh a hydrated projected row and start Fast-Lane enrichment.
 
         Hydration already paid the record load, so the row must not wait
-        another 150 ms for Fast-Lane: paint the immediate header, then kick
-        the panel's enrichment worker so Fast-Lane lanes resolve ahead of
-        the debounced full update (which still follows for the rest).
+        another 150 ms for Fast-Lane: update the immediate header when needed,
+        then kick the panel's enrichment worker so Fast-Lane lanes resolve
+        ahead of the debounced full update (which still follows for the rest).
+        If a complete document for this subject is already shown, only
+        enrichment is kicked and that document stays intact.
         """
         from textual.css.query import NoMatches
 

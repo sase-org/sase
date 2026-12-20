@@ -11,6 +11,13 @@ if TYPE_CHECKING:
     from ..models.agent import Agent
 
 
+def agent_document_subject(
+    agent: Agent, attempt_number: int | None
+) -> tuple[str, object, int | None]:
+    """Return the stable Main document subject for an agent detail view."""
+    return ("agent", agent.identity, attempt_number)
+
+
 class AgentDetailDeckSourceMixin:
     """Mixin providing the deck Main sink, source panel, and accessors."""
 
@@ -48,6 +55,9 @@ class AgentDetailDeckSourceMixin:
     ) -> None:
         """Store DOCUMENT and re-sync availability when its cards changed.
 
+        Partial (header-only) documents are new-subject first paints. They
+        never downgrade a complete document already shown for the same subject.
+
         With ``show_panels`` (the async sink path) the document is also
         pushed to the visible Main panels. The sync re-sync path passes
         ``show_panels=False``: the display path's own view refresh paints
@@ -55,6 +65,17 @@ class AgentDetailDeckSourceMixin:
         and pin state intact, while storing here keeps the subtitle
         counts in sync.
         """
+        try:
+            current_document = self._main_deck_document
+            if (
+                document.partial
+                and not current_document.partial
+                and current_document.subject is not None
+                and current_document.subject == document.subject
+            ):
+                return
+        except Exception:
+            pass
         try:
             prev_card_ids = tuple(self._main_deck_document.card_ids)
         except Exception:

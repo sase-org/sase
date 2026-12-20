@@ -14,6 +14,7 @@ from ._agent_detail_deck_layout import AgentDetailDeckLayoutMixin
 from ._agent_detail_deck_targets import AgentDetailDeckTargetsMixin
 from ._agent_detail_deck_view import AgentDetailDeckViewMixin
 from ._agent_detail_decks import AgentDetailDeckMixin
+from ._agent_detail_deck_source import agent_document_subject
 from ._agent_detail_display import AgentDetailDisplayMixin
 from ._agent_detail_helpers import agent_prompt_panel_type
 from ._agent_detail_jump import AgentDetailJumpMixin
@@ -55,9 +56,10 @@ class AgentDetail(
         self._attempt_view_mode: str = "merged"
         self._current_attempt_number: int | None = None
         # Two-phase update guard. ``update_display_immediate`` and
-        # ``update_display`` both bump this counter; debounced workers
-        # capture the value at start and discard their result if the
-        # generation has advanced before they complete.
+        # ``update_display`` bump this counter when they publish a new or
+        # refreshed document. A same-subject immediate refresh skips the
+        # header-only paint while a complete document is shown, preserving
+        # workers already rendering that subject.
         self._agent_detail_generation: int = 0
         from .decks.main_document import EMPTY_MAIN_DOCUMENT
 
@@ -100,9 +102,8 @@ class AgentDetail(
             return ("tribe", tribe_identity)
         current_agent = getattr(self, "_current_agent", None)
         if current_agent is not None:
-            return (
-                "agent",
-                current_agent.identity,
+            return agent_document_subject(
+                current_agent,
                 getattr(self, "_current_attempt_number", None),
             )
         return None

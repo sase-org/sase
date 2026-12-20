@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, overload
 
 from ..models.agent import AgentType
 from ..util.trace import tui_trace
+from ._agent_detail_deck_source import agent_document_subject
 from ._agent_detail_helpers import agent_prompt_panel_type
 
 if TYPE_CHECKING:
@@ -106,9 +107,28 @@ class AgentDetailDisplayMixin:
         the new agent's title/status and any cached prompt content with no
         latency, while the file/LLM Calls/diff workers wait for the detail
         debouncer to settle on a final selection.
+
+        When a complete Main document for the same agent and attempt is
+        already shown, keep that document and its in-flight render generation
+        intact. The scheduled full update will refresh any changed header facts.
         """
         self._clear_archive_placeholder()  # type: ignore[attr-defined]
         previous_identity = self.metadata_identity
+        incoming_identity = agent_document_subject(agent, attempt_number)
+        current_document = getattr(self, "_main_deck_document", None)
+        if (
+            previous_identity == incoming_identity
+            and current_document is not None
+            and not current_document.partial
+            and current_document.subject == incoming_identity
+        ):
+            self._current_agent = agent
+            with tui_trace(
+                "widget.agent_detail.update_display_immediate",
+                status=agent.status,
+                skipped="same_subject",
+            ):
+                return
         self._agent_detail_generation += 1
         self._current_tribe_identity = None
         self._tribe_document_complete = False

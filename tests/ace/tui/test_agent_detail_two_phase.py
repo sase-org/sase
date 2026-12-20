@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from sase.ace.tui.actions.agents._display import AgentDisplayMixin
+from sase.ace.tui.actions.agents._display_detail_render import AgentDetailRenderMixin
 from sase.ace.tui.actions.agents._display_helpers import panel_widget_id_for_key
 from sase.ace.tui.actions.agents._selection import AgentSelectionMixin
 from sase.ace.tui.models._agent_tree import project_clan_tree
@@ -20,6 +21,8 @@ from sase.ace.tui.models.agent import Agent, AgentType
 from sase.ace.tui.util.debounce import DetailPanelDebouncer
 from sase.ace.tui.util.nav_gate import NavigationGate
 from sase.ace.tui.widgets.agent_detail import AgentDetail
+from sase.ace.tui.widgets._agent_detail_deck_source import agent_document_subject
+from sase.ace.tui.widgets.decks.main_document import MainDeckDocument
 from sase.ace.tui.widgets.prompt_panel._agent_display_state import AgentHintRender
 
 
@@ -107,6 +110,8 @@ class _GenerationPromptPanel:
         self.attempt_pinned_number: int | None = None
         self.render_context: dict[str, Any] = {}
         self.hint_render_generations: list[int] = []
+        self.header_agents: list[Agent] = []
+        self.enriched_agents: list[Agent] = []
 
     def set_agent_detail_render_context(self, **context: Any) -> None:
         self.render_context = context
@@ -118,16 +123,35 @@ class _GenerationPromptPanel:
         self.hint_render_generations.append(self.detail._agent_detail_generation)
         return AgentHintRender(file_hints={}, tool_call_reports={})
 
+    def update_header_only(self, agent: Agent) -> None:
+        self.header_agents.append(agent)
+
+    def _start_agent_detail_header_enrichment_from_context(self, agent: Agent) -> None:
+        self.enriched_agents.append(agent)
+
 
 def _detail_with_generation_context() -> tuple[AgentDetail, _GenerationPromptPanel]:
     detail = AgentDetail.__new__(AgentDetail)
     detail._current_agent = None
+    detail._current_tribe_identity = None
+    detail._tribe_document_complete = False
     detail._current_attempt_number = None
     detail._attempt_view_mode = "merged"
     detail._agent_detail_generation = 7
+    detail._main_deck_document = MainDeckDocument()
+    detail._clear_archive_placeholder = lambda: None  # type: ignore[method-assign]
+    detail._sync_header_visibility = lambda: None  # type: ignore[method-assign]
+    detail.published_identities = []
+    detail._publish_metadata_identity_change = (  # type: ignore[method-assign]
+        lambda previous: (
+            detail.published_identities.append(detail.metadata_identity)
+            if previous != detail.metadata_identity
+            else None
+        )
+    )
     prompt_panel = _GenerationPromptPanel(detail)
 
-    def query_one(selector: str, _type: object) -> object:
+    def query_one(selector: str, _type: object | None = None) -> object:
         if selector == "#agent-prompt-panel":
             return prompt_panel
         raise AssertionError(f"unexpected selector: {selector}")
@@ -362,6 +386,119 @@ def test_generation_token_increments_per_phase() -> None:
     app._fire_debounced_detail_update()
     # Full update path also bumps the generation.
     assert app.detail_widget._agent_detail_generation == start + 3
+
+
+def test_same_subject_immediate_refresh_keeps_complete_render_current() -> None:
+    detail, prompt_panel = _detail_with_generation_context()
+    current = _make_agent("agent_0")
+    hydrated = _make_agent("agent_0")
+    detail._current_agent = current
+    detail._main_deck_document = MainDeckDocument(
+        subject=agent_document_subject(current, None), partial=False, digest="complete"
+    )
+    starting_generation = detail._agent_detail_generation
+    prior_render_is_current = detail._is_agent_detail_render_current
+
+    assert prior_render_is_current(
+        current.identity, starting_generation, "merged", None
+    )
+    detail.update_display_immediate(hydrated)
+
+    assert detail._agent_detail_generation == starting_generation
+    assert prompt_panel.header_agents == []
+    assert detail._current_agent is hydrated
+    assert prior_render_is_current(
+        hydrated.identity, starting_generation, "merged", None
+    )
+
+    detail._update_display_impl = lambda *_args, **_kwargs: None  # type: ignore[method-assign]
+    detail.update_display(hydrated)
+    assert detail._agent_detail_generation == starting_generation + 1
+    assert not prior_render_is_current(
+        hydrated.identity, starting_generation, "merged", None
+    )
+
+
+def test_immediate_refresh_paints_when_existing_document_cannot_be_reused() -> None:
+    cases = ("partial", "different-agent", "different-attempt", "tribe", "archive")
+    for case in cases:
+        detail, prompt_panel = _detail_with_generation_context()
+        current = _make_agent("agent_0")
+        incoming = _make_agent("agent_0")
+        attempt: int | None = None
+        detail._current_agent = current
+        if case == "partial":
+            detail._main_deck_document = MainDeckDocument(
+                subject=agent_document_subject(current, None),
+                partial=True,
+                digest="partial",
+            )
+        elif case == "different-agent":
+            incoming = _make_agent("agent_1")
+            detail._main_deck_document = MainDeckDocument(
+                subject=agent_document_subject(current, None),
+                partial=False,
+                digest="complete",
+            )
+        elif case == "different-attempt":
+            attempt = 2
+            detail._current_attempt_number = 1
+            detail._main_deck_document = MainDeckDocument(
+                subject=agent_document_subject(current, 1),
+                partial=False,
+                digest="attempt-1",
+            )
+        elif case == "tribe":
+            detail._current_tribe_identity = ("panel", "tribe")
+            detail._main_deck_document = MainDeckDocument(
+                subject=("tribe", ("panel", "tribe")),
+                partial=False,
+                digest="tribe",
+            )
+        else:
+            detail._current_agent = None
+            detail._main_deck_document = MainDeckDocument(
+                subject=agent_document_subject(incoming, None),
+                partial=False,
+                digest="archive-retained",
+            )
+
+        before = detail._agent_detail_generation
+        detail.update_display_immediate(incoming, attempt_number=attempt)
+
+        assert detail._agent_detail_generation == before + 1, case
+        assert prompt_panel.header_agents == [incoming], case
+        if case == "archive":
+            assert detail.published_identities == [
+                agent_document_subject(incoming, None)
+            ]
+
+
+def test_projected_kickoff_keeps_complete_document_and_starts_enrichment() -> None:
+    detail, prompt_panel = _detail_with_generation_context()
+    current = _make_agent("agent_0")
+    hydrated = _make_agent("agent_0")
+    detail._current_agent = current
+    detail._main_deck_document = MainDeckDocument(
+        subject=agent_document_subject(current, None), partial=False, digest="complete"
+    )
+    original_document = detail._main_deck_document
+    generation = detail._agent_detail_generation
+
+    class _KickoffOwner(AgentDetailRenderMixin):
+        def query_one(self, selector: str, *_args: object) -> object:
+            if selector == "#agent-detail-panel":
+                return detail
+            raise AssertionError(f"unexpected selector: {selector}")
+
+    owner = _KickoffOwner()
+    owner._kick_fast_lane_for_projected_row(hydrated)
+
+    assert detail._agent_detail_generation == generation
+    assert detail._main_deck_document is original_document
+    assert prompt_panel.header_agents == []
+    assert prompt_panel.render_context["generation"] == generation
+    assert prompt_panel.enriched_agents == [hydrated]
 
 
 def test_hint_render_advances_generation_and_rejects_prior_render_context() -> None:
