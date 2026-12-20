@@ -114,7 +114,7 @@ def test_unknown_malformed_kind_is_subdued_and_cold_candidates_are_neutral() -> 
 def test_non_artifact_at_tokens_do_not_create_candidate_spans() -> None:
     for text in (
         "@src/app.py:42",
-        "+dev #research_swarm(lead_model=@xxl,gemini=true,image=true,image_model=codex/gpt-6.3-astra)::",
+        "+dev #research_swarm(lead_model=@xxlarge,gemini=true,image=true,image_model=codex/gpt-6.3-astra)::",
     ):
         assert (
             build_artifact_ref_candidate_spans(

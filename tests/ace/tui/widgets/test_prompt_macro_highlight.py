@@ -157,7 +157,7 @@ async def test_macro_highlight_overlay_marks_core_argument_roles(
 
 
 async def test_model_aliases_preserve_macro_argument_roles_in_prompt() -> None:
-    text = "+dev #research_swarm(lead_model=@xxl,gemini=true,image=true,image_model=codex/gpt-6.3-astra)::"
+    text = "+dev #research_swarm(lead_model=@xxlarge,gemini=true,image=true,image_model=codex/gpt-6.3-astra)::"
     app = CompletionTestApp()
     async with app.run_test():
         ta = app.query_one(PromptTextArea)
@@ -167,7 +167,7 @@ async def test_model_aliases_preserve_macro_argument_roles_in_prompt() -> None:
         parts = _highlight_parts(ta, text)
         names = [name for _, name in parts]
         assert not any(name.startswith("artifact_ref.") for name in names)
-        assert ("@xxl", "macro.arg_value") in parts
+        assert ("@xxlarge", "macro.arg_value") in parts
         assert ("codex/gpt-6.3-astra", "macro.arg_value") in parts
         assert parts.count(("true", "macro.arg_value_bool")) == 2
         assert "macro.arg_key" in names
@@ -180,7 +180,7 @@ async def test_model_aliases_preserve_macro_argument_roles_in_prompt() -> None:
 
 
 async def test_compact_macro_args_keep_macro_and_artifact_highlights() -> None:
-    text = "#foo(lead_model=@xxl,doc=@plans:a.md,image=true)::"
+    text = "#foo(lead_model=@xxlarge,doc=@plans:a.md,image=true)::"
     app = CompletionTestApp()
     async with app.run_test():
         ta = app.query_one(PromptTextArea)
@@ -189,7 +189,7 @@ async def test_compact_macro_args_keep_macro_and_artifact_highlights() -> None:
         ta._build_highlight_map()
 
         parts = _highlight_parts(ta, text)
-        assert ("@xxl", "macro.arg_value") in parts
+        assert ("@xxlarge", "macro.arg_value") in parts
         assert ("true", "macro.arg_value_bool") in parts
         assert ("plans", "artifact_ref.kind") in parts
         assert ("a.md", "artifact_ref.payload") in parts

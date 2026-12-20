@@ -25,7 +25,7 @@ directly.
 
 Tale plans MUST declare `size: xsmall | small | medium`. A tale is single-agent direct implementation work, so `large`
 and `xlarge` are invalid tale sizes; work that large belongs in an epic. When a user asks for a `large`/`xlarge` tale, a
-flagship pool (`"@large"`, `"@xlarge"`, `"@xxl"`), or a concrete coder (`claude/opus@xhigh`), keep
+flagship pool (`"@large"`, `"@xlarge"`, `"@xxlarge"`), or a concrete coder (`claude/opus@xhigh`), keep
 `size: xsmall | small | medium` and set top-level `model:`. Never copy the planner's own model onto the tale unasked.
 
 Legend plans (`tier: legend`) coordinate multi-epic programs backed by pre-existing `research:` and require at least two
