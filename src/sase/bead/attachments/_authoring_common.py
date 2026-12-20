@@ -13,6 +13,32 @@ if TYPE_CHECKING:
 _EPS_SUFFIXES = frozenset({".eps", ".epsi", ".epsf"})
 
 
+def attachment_wire(
+    *,
+    name: str,
+    sha256: str,
+    size_bytes: int,
+    mime_type: str,
+    dims: tuple[int, int] | None,
+    origin: str | None,
+    visibility: str | None,
+) -> dict[str, Any]:
+    """Compose a descriptor from the same facts used for audience selection."""
+    wire: dict[str, Any] = {
+        "name": name,
+        "sha256": sha256,
+        "size_bytes": size_bytes,
+        "mime_type": mime_type,
+    }
+    if dims is not None:
+        wire["image"] = {"width": dims[0], "height": dims[1]}
+    if origin:
+        wire["origin"] = origin
+    if visibility in ("public", "private"):
+        wire["visibility"] = visibility
+    return wire
+
+
 def finish_wire(
     *,
     name: str,
@@ -31,19 +57,16 @@ def finish_wire(
 
     classify_binding = require_rust_binding("classify_attachment")
     classified: dict[str, Any] = dict(classify_binding(name, bytes(head)))
-    wire: dict[str, Any] = {
-        "name": name,
-        "sha256": sha256,
-        "size_bytes": size_bytes,
-        "mime_type": str(classified.get("mime_type") or ""),
-    }
     dims = _probe_image_dims(name, object_path)
-    if dims is not None:
-        wire["image"] = {"width": dims[0], "height": dims[1]}
-    if origin:
-        wire["origin"] = origin
-    if visibility in ("public", "private"):
-        wire["visibility"] = visibility
+    wire = attachment_wire(
+        name=name,
+        sha256=sha256,
+        size_bytes=size_bytes,
+        mime_type=str(classified.get("mime_type") or ""),
+        dims=dims,
+        origin=origin,
+        visibility=visibility,
+    )
     size = _format_size(size_bytes)
     descriptor = wire["mime_type"]
     if dims is not None:

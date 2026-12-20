@@ -130,6 +130,19 @@ the exact `sase bead attachment publish` command to offer through `/sase_gate`),
 human to confirm on a TTY (`-y` skips the prompt), and always refuses sensitive paths,
 known-secret values, over-cap sizes, and private bead stores.
 
+#### Task-mirror attachment imports
+
+For a task mirror, dispatch and redo use `prepare_task_attachment_import` and claims use
+`prepare_agent_task_attachment_import`. Both check the bytes against `expected_kind`
+(image, video, audio, PDF, or text) and pass the verified MIME type and `task_mirror`
+purpose to core. The attachment follows the destination bead store. On a public store,
+owner authorization allows both hosts and agents to publish without a prompt. Sensitive
+paths, scan hits, unverified content, and files above the public cap on a public store
+hold the request. Text and SVG require a clean secret scan.
+`upload_prepared_task_attachment` uploads synchronously and confirms the digest in the
+selected remote store before the caller attaches the descriptor. A failed public upload
+never falls back to a private store, a queue, or a local copy.
+
 #### Trusted-host task-image imports
 
 Noninteractive machine imports driven by a trusted host dispatch path use a separate
@@ -147,13 +160,14 @@ cache hits, and refused requests fail without synthetic human actors or TTY prom
 
 #### Agent task-image imports
 
-Agents that need to mirror a verified task image use `prepare_agent_task_image_import`
-instead of the trusted-host adapter. That entrypoint never consults the trusted-host
-table: it imports into the destination's private stores only (`attachments-private` or
-`large`), takes audience from the generic core `attachment_audience_decision` table (the
-same table stdin attachments use), and always yields a 🔒 private attachment. A human
-may later run `sase bead attachment publish` for an eligible image; that command still
-applies its existing store, size, metadata, and scan checks.
+For image-only imports outside task mirrors, agents use
+`prepare_agent_task_image_import` instead of the trusted-host adapter. That entrypoint
+never consults the trusted-host table: it imports into the destination's private stores
+only (`attachments-private` or `large`), takes audience from the generic core
+`attachment_audience_decision` table (the same table stdin attachments use), and always
+yields a 🔒 private attachment. A human may later run `sase bead attachment publish` for
+an eligible image; that command still applies its existing store, size, metadata, and
+scan checks.
 
 ### From the Beads pane
 
