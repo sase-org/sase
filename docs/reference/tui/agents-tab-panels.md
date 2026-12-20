@@ -140,13 +140,14 @@ For planner/author and lander rows, the lane body contains the complete normaliz
 chip plus a `(default)` marker when the tale's `size` was missing or an over-sized
 legacy `large`/`xlarge` normalized at launch (see
 [Plan Frontmatter Schema and Validation](../work-units/plan-format.md#plan-frontmatter-schema-and-validation));
-epics never show a `Size` row here. The lane header shows the effective user-facing tier
-(`plan`, `tale`, or `epic`) and, for epics, the phase count. The tier records how the
-user approved the plan: `approve` means a plan approved without an SDD commit, `tale`
-(and the legacy commit-only action) means a committed tale, and `epic` means a committed
-or launched epic. That displayed choice survives a later commit or launch failure. When
-action metadata is absent, sase's TUI falls back to a valid authored `tier: tale` or
-`tier: epic`; a legacy committed record without a readable authored tier falls back to
+epics and legends never show a `Size` row here. The lane header shows the effective
+user-facing tier (`plan`, `tale`, `epic`, or `legend`) and, for epics and legends, the
+phase count. The tier records how the user approved the plan: `approve` means a plan
+approved without an SDD commit, `tale` (and the legacy commit-only action) means a
+committed tale, `epic` means a committed or launched epic (or `legend` for an authored
+`tier: legend`), and `legend` means a committed or launched legend. That displayed choice
+survives a later commit or launch failure. When action metadata is absent, sase's TUI
+falls back to a valid authored `tier: tale`, `tier: epic`, or `tier: legend`; a legacy committed record without a readable authored tier falls back to
 `tale`, while a genuinely unresolved tier renders `tier unavailable`. Path selection is
 independent: committed paths are relative to the agent workspace (including SDD sidecars
 such as `sase/repos/plans/...`), while pending and explicitly uncommitted archives use

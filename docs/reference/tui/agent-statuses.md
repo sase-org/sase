@@ -34,12 +34,10 @@ Running bucket when it handed off to a successor.
 | **QUEUED**        | Cornflower blue               | Cleared dependency, bead, and time waits; parked for runner capacity                                             |
 | **WAITING**       | Amethyst/purple               | Paused on a dependency, bead, or time wait; `?N` marks unknown targets; matching bead tokens follow agent tokens |
 | **WAITING INPUT** | Gate accent; legacy dim       | Workflow is paused at a human-in-the-loop (HITL) step                                                            |
-| **TALE**          | Gate accent; legacy dim       | An authored tale is waiting for user review                                                                      |
-| **EPIC**          | Gate accent; legacy dim       | An authored epic is waiting for user review                                                                      |
-| **PLAN**          | Gate accent; legacy dim       | A legacy or unreadable-tier plan is waiting for user review                                                      |
-| **PLAN APPROVED** | Grey on the settled gate turn | Plan approval was durably accepted; follow-up execution is being attempted                                       |
-| **TALE APPROVED** | Grey on the settled gate turn | Tale approval and commit were durably accepted; follow-up execution is being attempted                           |
-| **EPIC APPROVED** | Grey on the settled gate turn | Epic approval was durably accepted; creation is being attempted and no epic ID has been back-filled yet          |
+| **TALE** / **EPIC** / **LEGEND** | Gate accent; legacy dim | Authored tale, epic, or legend waiting for review |
+| **PLAN** | Gate accent; legacy dim | Legacy or unreadable-tier plan waiting for review |
+| **PLAN APPROVED** / **TALE APPROVED** | Grey on settled gate turn | Plan or tale approval accepted; follow-up starting |
+| **EPIC APPROVED** / **LEGEND APPROVED** | Grey on settled gate turn | Epic or legend approval accepted; creation in flight without epic ID yet |
 | **QUESTION**      | Gate accent; legacy dim       | Agent is asking the user a question (via `/sase_questions`)                                                      |
 | **ANSWERED**      | Grey on the settled gate turn | The answer was accepted and a successor is being launched                                                        |
 | **SUDO**          | Gate accent                   | An agent's [sudo request](../automation/sudo.md) is waiting for review; it settles as `SUDOED` or `DENIED`                     |
@@ -56,8 +54,8 @@ unread notification.
 
 Approval labels are receipt-derived: they appear once the accepted gate decision is
 durable, even before the command or successor launch finishes. A failed execution then
-flips the label to `PLAN FAILED` or `EPIC FAILED`, so acceptance cannot hide a failed
-action. Commit-only plans differ: `PLAN COMMITTED` appears only after the archive
+flips the label to `PLAN FAILED`, `EPIC FAILED`, or `LEGEND FAILED`, so acceptance cannot
+hide a failed action. Commit-only plans differ: `PLAN COMMITTED` appears only after the archive
 succeeds.
 
 Older in-flight runs may still use a `pending_question.json` marker. Those runs yield
@@ -124,27 +122,26 @@ fall back to dim text unless a gate or monitor supplies lifecycle presentation.
 | **PLAN DONE**      | Dim                                   | Plan workflow fully completed (all steps)                        |
 | **TALE DONE**      | Dim                                   | Tale plan workflow fully completed (all follow-ups)              |
 | **PLAN COMMITTED** | Grey on a settled gate; otherwise dim | Commit-only plan was archived successfully                       |
-| **EPIC CREATED**   | Dim                                   | A created epic ID is known, or a legacy epic follow-up completed |
-| **FAILED**         | Red                                   | Agent exited with an error                                       |
-| **PLAN FAILED**    | Red                                   | Accepted plan action or archive failed                           |
-| **EPIC FAILED**    | Red                                   | Accepted epic-creation action failed                             |
+| **EPIC CREATED** / **LEGEND CREATED** | Dim | Created epic or legend epic ID is known (or legacy epic follow-up completed) |
+| **FAILED** | Red | Agent exited with an error |
+| **PLAN FAILED** | Red | Accepted plan action or archive failed |
+| **EPIC FAILED** / **LEGEND FAILED** | Red | Accepted epic- or legend-creation action failed |
 
 A Done-bucket owner row whose bead is stranded reads `STRANDED ⚐` in bold amber. Other
 buckets keep their louder word and append `⚐`. This overlay is presentation only:
 buckets, counts, filters, and dismissal are unchanged, like `FINALIZING`. See
 [Stranded beads](../work-units/bead-lifecycles.md#stranded-beads).
 
-Monitor turns are the exception to this status table's success-oriented labels: a
-gate-approved epic monitor uses `EPIC APPROVED` as its start label and `EPIC CREATED` as
-its stop label for every terminal state. A failed, timed-out, stopped, or lost monitor
-can therefore display `EPIC CREATED` in its state-dependent color. Inspect the monitor
-state, bucket, exit code, and output; on the planner row itself, `EPIC CREATED` means
-the created epic ID was successfully back-filled.
+Monitor turns are an exception: a gate-approved epic or legend monitor uses
+`EPIC APPROVED` / `LEGEND APPROVED` while running and `EPIC CREATED` / `LEGEND CREATED`
+on every terminal state (including failed, timed-out, stopped, or lost, in state color).
+Inspect the monitor's state, bucket, exit code, and output; on the planner row,
+`EPIC CREATED` / `LEGEND CREATED` means the created epic ID was back-filled.
 
-Completed agents can be dismissed with `x` on a single row, or through the `X` cleanup
-panel for focused-panel, global, tribe, clan, marked, group, and custom planner-backed
-selections. `DONE`, `PLAN DONE`, and `TALE DONE` rows with a saved response path are
-resumable from the Agents tab.
+Completed rows dismiss with `x` or via the `X` cleanup panel (focused-panel, global,
+tribe, clan, marked, group, and custom planner-backed selections). `DONE`,
+`PLAN COMMITTED`, `PLAN DONE`, `TALE DONE`, `EPIC CREATED`, and `LEGEND CREATED` rows
+with a saved response path are resumable from the Agents tab.
 
 A newly unread terminal agent gains the completed-agent indicator and joins the
 Agents header unread count. Selecting it, jumping to it with `,j`, or toggling it back

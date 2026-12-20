@@ -59,9 +59,10 @@ or `-m/--model` creates an immutable manual-recovery branch only when the origin
 delivery was not already acknowledged. Concurrent receiver adoption is revalidated under
 the delivery lock before any undelivered branch is fenced, so an acknowledged delivery
 is never overwritten. Settlement records each spawned receiver's pid and process
-identity as its launch receipt, so a receiver that is still booting or queued for a
-runner slot counts as live. Only a dispatching branch whose recorded receiver process is
-gone is recorded as `needs_attention`, with a reason naming that receiver, instead of
+identity as its launch receipt, so wait aggregates, stranded checks, escalation checks,
+and delivery reconciliation treat a receiver that is still booting or queued for a
+runner slot as live. Only a dispatching branch whose recorded receiver process is gone
+is recorded as `needs_attention`, with a reason naming that receiver, instead of
 spawning another successor. `sase monitor list` and `show`, and agent stop and dismiss,
 run this same terminal-delivery reconciliation. A receiver whose delivery was fenced
 exits before invoking its provider, and its error names the fence reason. When

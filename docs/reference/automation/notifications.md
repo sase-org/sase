@@ -438,19 +438,21 @@ Silent notifications never contribute to the indicator (see
 New unmuted notifications remain visually prominent through the top-bar indicator and
 action-specific toasts. A genuinely new `PlanApproval` or `EpicApproval` rings once on
 arrival, alongside its priority inbox row, warning toast, and the producer's desktop
-notification. sase's TUI toast says `Tale ready` or `Epic ready`; an epic adds the
-gate-time phase, dependency-wave, and non-zero phase-size counts, while batched toasts
-count tales and epics separately. Already-handled plan reviews discovered during polling
-and the intermediate post-approval handoff remain silent. Task triage, stale-cleanup,
-questions, launch/custom/HITL/sudo gates, errors, agent completions, and ordinary
-notifications retain their arrival bell. Priority actions include `PlanApproval`,
-`EpicApproval`, `UserQuestion`, `LaunchApproval`, `TaskTriage`, `BeadSnooze`,
-`FlagTriage`, `BeadStaleCleanup`, `PluginsRequired`, `GateExecutionFailed`,
-`JumpToMentorReview`, and `RemoteAttention`.
+notification. sase's TUI toast says `Tale ready`, `Epic ready`, or `Legend ready`; an
+epic adds the gate-time phase, dependency-wave, and non-zero phase-size counts, a legend
+adds its XL-epic, support-phase, and wave counts, and batched toasts count
+`PlanApproval` (tales) and `EpicApproval` (epics and legends) separately.
+Already-handled plan reviews discovered during polling and the intermediate
+post-approval handoff remain silent. Task triage, stale-cleanup, questions,
+launch/custom/HITL/sudo gates, errors, agent completions, and ordinary notifications
+retain their arrival bell. Priority actions include `PlanApproval`, `EpicApproval`,
+`UserQuestion`, `LaunchApproval`, `TaskTriage`, `BeadSnooze`, `FlagTriage`,
+`BeadStaleCleanup`, `PluginsRequired`, `GateExecutionFailed`, `JumpToMentorReview`, and
+`RemoteAttention`.
 
 Snooze expiry is an explicit reminder chosen by the user and, by default, remains
-audible for every notification class, including a snoozed tale or epic review. A
-delivery rule that matches the resurfaced row still applies to it.
+audible for every notification class, including a snoozed tale, epic, or legend review.
+A delivery rule that matches the resurfaced row still applies to it.
 
 Every toast and arrival sound described here is the default. `ace.notification_rules`
 overrides TUI behavior per notification and may suppress Telegram delivery; see

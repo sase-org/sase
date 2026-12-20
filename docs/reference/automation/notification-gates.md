@@ -96,8 +96,8 @@ singleton branches remain **Reject** and **Send Feedback**. Epic plans use
 
 ### Plan Decisions
 
-A tale or epic plan may declare typed Plan Decisions in `decisions:` frontmatter. Start
-with the
+A tale, epic, or legend plan may declare typed Plan Decisions in `decisions:`
+frontmatter. Start with the
 [authoring example and CLI review flow](../work-units/plan-format.md#plan-decisions) for
 user-facing usage; this section describes the gate protocol. `decision_<id>` fields are
 treated as already collected, so they do not appear as extra inputs. Override a default
@@ -133,20 +133,20 @@ The typed projections remain deliberately distinct. Their default feedback, gene
 rendering, and branch-action capabilities are declared by the same adapter entries that
 map kinds to notification actions:
 
-| Gate kind            | Notification action | Recommended producer                              |
-| -------------------- | ------------------- | ------------------------------------------------- |
-| `plan`               | `PlanApproval`      | `sase plan propose` with an authored `tier: tale` |
-| `epic_plan`          | `EpicApproval`      | `sase plan propose` with an authored `tier: epic` |
-| `task_triage`        | `TaskTriage`        | AXE's built-in `bead_task_triage` job             |
-| `bead_snooze`        | `BeadSnooze`        | AXE's built-in `bead_task_triage` job             |
-| `flag_triage`        | `FlagTriage`        | AXE's built-in `bead_task_triage` job             |
-| `bead_stale_cleanup` | `BeadStaleCleanup`  | AXE's built-in `bead_stale_cleanup` job           |
-| `plugins_required`   | `PluginsRequired`   | AXE's built-in `plugins_required` job             |
-| `question`           | `UserQuestion`      | `sase questions`                                  |
-| `launch`             | `LaunchApproval`    | Agent-initiated `sase launch request`             |
-| `hitl`               | `HITL`              | A workflow `HITL` step                            |
-| `sudo`               | `SudoRequest`       | Agent-initiated `sase sudo request` (beta)        |
-| `custom`             | `CustomGate`        | `sase gate create`                                |
+| Gate kind            | Notification action | Recommended producer                                                |
+| -------------------- | ------------------- | ------------------------------------------------------------------- |
+| `plan`               | `PlanApproval`      | `sase plan propose` with an authored `tier: tale`                   |
+| `epic_plan`          | `EpicApproval`      | `sase plan propose` with an authored `tier: epic` or `tier: legend` |
+| `task_triage`        | `TaskTriage`        | AXE's built-in `bead_task_triage` job                               |
+| `bead_snooze`        | `BeadSnooze`        | AXE's built-in `bead_task_triage` job                               |
+| `flag_triage`        | `FlagTriage`        | AXE's built-in `bead_task_triage` job                               |
+| `bead_stale_cleanup` | `BeadStaleCleanup`  | AXE's built-in `bead_stale_cleanup` job                             |
+| `plugins_required`   | `PluginsRequired`   | AXE's built-in `plugins_required` job                               |
+| `question`           | `UserQuestion`      | `sase questions`                                                    |
+| `launch`             | `LaunchApproval`    | Agent-initiated `sase launch request`                               |
+| `hitl`               | `HITL`              | A workflow `HITL` step                                              |
+| `sudo`               | `SudoRequest`       | Agent-initiated `sase sudo request` (beta)                          |
+| `custom`             | `CustomGate`        | `sase gate create`                                                  |
 
 `SudoRequest` gates use `approve OR deny`. Approval requires a terminal and is accepted
 only from `sase sudo answer`, while denial works from any surface; see

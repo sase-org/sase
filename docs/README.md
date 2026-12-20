@@ -210,7 +210,7 @@
 - [Macro directives](reference/macros/directives.md) — The generated catalog of prompt directives and their syntax.
 - [Macro discovery order](reference/macros/discovery-order.md) — File-backed macro and workflow locations in lookup order.
 - [Macro discovery](reference/macros/discovery.md) — How SASE finds macros, workflows, skills, and memory references.
-- [Macro fields](reference/macros/fields.md) — The snippet, skill, and memory fields available in macro front matter.
+- [Macro fields](reference/macros/fields.md) — The snippet, skill, memory, and task_dispatch fields available in macro front matter.
 - [Macro Template Reference](reference/macros/index.md) — Reference pages for macro syntax, directives, fields, and workflows.
 - [Multi-agent prompts and workflows](reference/macros/multi-agent-prompts.md) — Prompt segments, output variables, macro swarms, and workflows.
 - [Macro files and reference syntax](reference/macros/reference-syntax.md) — Macro file format, reference forms, workspace references, and project tags.

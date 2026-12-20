@@ -212,7 +212,7 @@
 - [Macro directives](https://sase.sh/reference/macros/directives/) — The generated catalog of prompt directives and their syntax.
 - [Macro discovery order](https://sase.sh/reference/macros/discovery-order/) — File-backed macro and workflow locations in lookup order.
 - [Macro discovery](https://sase.sh/reference/macros/discovery/) — How SASE finds macros, workflows, skills, and memory references.
-- [Macro fields](https://sase.sh/reference/macros/fields/) — The snippet, skill, and memory fields available in macro front matter.
+- [Macro fields](https://sase.sh/reference/macros/fields/) — The snippet, skill, memory, and task_dispatch fields available in macro front matter.
 - [Macro Template Reference](https://sase.sh/reference/macros/) — Reference pages for macro syntax, directives, fields, and workflows.
 - [Multi-agent prompts and workflows](https://sase.sh/reference/macros/multi-agent-prompts/) — Prompt segments, output variables, macro swarms, and workflows.
 - [Macro files and reference syntax](https://sase.sh/reference/macros/reference-syntax/) — Macro file format, reference forms, workspace references, and project tags.

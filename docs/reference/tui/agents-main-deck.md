@@ -252,10 +252,11 @@ from that preserved position.
   `Size` row between `Goal` and `Path` (the authored `xsmall`/`small`/`medium` chip, or
   a defaulted `medium` chip when the tale's `size` was missing or an over-sized legacy
   `large`/`xlarge` normalized at launch). The lane header carries the effective tier
-  (`plan`, `tale`, or `epic`) and an epic's phase count. An `approve` action displays
-  `plan`, `tale` and legacy commit-only actions display `tale`, and an `epic` action
-  displays `epic`, even when the corresponding commit or launch later fails. Without
-  action metadata, a valid authored tale or epic supplies the tier; legacy committed
+  (`plan`, `tale`, `epic`, or `legend`) and a multi-phase plan's phase count. An
+  `approve` action displays `plan`, `tale` and legacy commit-only actions display `tale`,
+  an `epic` action displays `epic` (or `legend` for authored `tier: legend`), and a
+  `legend` action displays `legend`, even when commit or launch later fails. Without
+  action metadata, a valid authored tale, epic, or legend supplies the tier; legacy committed
   plans without a readable authored tier display `tale`, and unresolved values display
   `tier unavailable`. Canonical path selection remains separate: committed paths are
   workspace-relative, while pending or explicitly uncommitted paths use the

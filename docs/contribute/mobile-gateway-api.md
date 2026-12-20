@@ -53,8 +53,9 @@ Notification bridge operations:
 | `sase mobile notification-bridge question-action` | Execute a complete specialized question form  |
 
 Both commands read a schema-versioned request from stdin and write one action result to
-stdout. Gate action requests contain only a pending-action prefix,
-`selected_option_ids`, and optional feedback.
+stdout. Gate action requests carry a pending-action prefix, `selected_option_ids`,
+optional `feedback` and `option_inputs`, and (at `schema_version >= 6`) optional
+`expected_gate_id` and `expected_version` gate-identity guards.
 
 ## Hardening Test Commands
 
@@ -241,10 +242,14 @@ curl -sS -X POST "$BASE_URL/api/v1/actions/gate/$PREFIX" \
   -d '{"schema_version":5,"selected_option_ids":["restart"],"feedback":null,"option_inputs":{"restart":{"mode":"quick"}}}'
 ```
 
-`schema_version` bumped from 4 to 5 to add `option_inputs`; it is an optional field
-(`#[serde(default)]` in the Rust wire struct), so an older client that omits it keeps
-working exactly as before and every selected option is judged against its own schema
-with an empty value.
+`schema_version` bumped from 4 to 5 to add `option_inputs` and from 5 to 6 to add
+optional `expected_gate_id` and `expected_version` identity guards (each a non-empty
+string up to 128 characters) on both `gate-action` and `question-action` requests; a
+mismatch fails with `gone_stale` before any side effect, and supplying either field
+under `schema_version < 6` fails with `invalid_request`. Because `option_inputs` is
+optional (`#[serde(default)]` in the Rust wire struct), older clients that omit it keep
+working as before and every selected option is judged against its own schema with an
+empty value.
 
 Two submission shapes the other surfaces have are deliberately absent from this wire:
 

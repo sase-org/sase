@@ -120,9 +120,10 @@ the message previews the actual event rather than a generic "N new notification(
 line. Severity is also picked per type: plans, questions, and HITL render as warnings;
 axe errors (and sync failures) render as errors; everything else renders as information.
 
-A genuinely new tale or epic plan review rings the terminal bell on arrival (one bell
-announcement, sent as three short tmux beeps) and remains visually prominent as a
-warning toast and priority inbox row. Already-answered plan reviews discovered during
+A genuinely new tale, epic, or legend plan review rings the terminal bell on arrival
+(one bell announcement, sent as three short tmux beeps) and remains visually prominent
+as a warning toast and priority inbox row (legend `EpicApproval` rows show the `📜` icon
+and `[legend]` badge). Already-answered plan reviews discovered during
 polling and the post-approval coder or epic handoff stay silent. Questions, other
 audible notification classes, and explicit snooze-expiry reminders retain their existing
 bell behavior; snoozing a plan review therefore still produces the requested reminder

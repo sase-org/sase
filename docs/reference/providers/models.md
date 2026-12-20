@@ -566,11 +566,13 @@ a warning. The effort args are appended alongside the existing
 [`SASE_LLM_*_ARGS` / `SASE_<P>_LARGE_ARGS`](../environment-variables.md#environment-variable-reference)
 escape hatches, which remain available.
 
-Model labels in agent detail panels and `sase agent show` hide a recorded `@ <effort>`
-when the provider declares that it does not support that level. For example, a stored
-default effort does not appear beside an `agy` or `qwen` model. Providers that do not
-declare their supported levels retain the recorded effort label. This affects the
-display only; stored launch metadata and explicit-effort validation are unchanged.
+Config-derived (non-explicit) reasoning effort that the resolved provider does not honor
+is dropped at launch selection instead of being written to `agent_meta.json`. For older
+artifacts or inherited metadata, follow-up readers and model labels in agent detail
+panels and `sase agent show` also filter recorded `reasoning_effort` through the
+provider's supported-effort map (`honoured_reasoning_effort`), hiding and dropping
+unsupported values beside `agy` or `qwen` models while leaving unknown providers and
+explicit `%effort`/`@effort` validation unchanged.
 
 Source: `src/sase/macro/effort.py` (vocabulary + `split_model_effort`),
 `src/sase/llm_provider/config.py` (`resolve_effective_effort`, the temporary-effort

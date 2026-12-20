@@ -108,7 +108,7 @@ That plan snapshot or pre-expansion Macro becomes the archive body. SASE turns s
 The approved plan artifact is:
 
 1. Annotated with a `create_time` frontmatter field
-2. Given a required `tier: tale|epic` frontmatter value and written to
+2. Given a required `tier: tale|epic|legend` frontmatter value and written to
    `<plans-root>/{YYYYMM}/{plan_name}.md`, where `{YYYYMM}` is derived from the current
    date. Its `PROMPT` header links to the canonical prompt archive entry in the agents
    sidecar, `prompts/{YYYYMM}/{plan_name}.md`, when that prompt has been published.
@@ -146,10 +146,10 @@ all continue to create top-level epics.
 
 When `sase plan propose` submits a plan for approval, it touches the project's
 `~/.sase/projects/<project>/artifacts/.ace_refresh_pulse` so any running sase's TUI
-flips the agent into the tier-aware `TALE` or `EPIC` pending-review status immediately
-rather than waiting for the next auto-refresh tick. Plans with a missing or unreadable
-tier use the `PLAN` fallback. The pulse file is consumed by the inotify-based artifact
-watcher and is harmless when no TUI is open.
+flips the agent into the tier-aware `TALE`, `EPIC`, or `LEGEND` pending-review status
+immediately rather than waiting for the next auto-refresh tick. Plans with a missing or
+unreadable tier use the `PLAN` fallback. The pulse file is consumed by the inotify-based
+artifact watcher and is harmless when no TUI is open.
 
 `sase plan propose` formats the plan with prettier and re-validates the formatted copy
 before archiving it. It then formats that copy a second time, matching archival, and
@@ -161,15 +161,15 @@ parsing so a second pass cannot rewrite identifiers into `snake*case`.
 
 Humans can approve the pending proposal from sase's TUI or from the CLI. `sase plan`
 lists pending PlanApproval notifications, recent approvals, and inferred rejected
-archived proposals. `sase plan approve <name>` defaults to a tale; an epic-authored plan
-requires an explicit `--kind epic` or `--kind tale` to prevent an accidental downgrade.
-The command can also directly approve an archived or scratch plan with no live gate;
-`--dry-run` previews it and `--project` supplies explicit project context. When
-`--project` is omitted, a proposal's frontmatter `project` field supplies the project.
-Approving an already-approved plan relaunches a failed, killed, or never-launched coder
-and refuses one that is running or finished. The selected target schema is validated
-before the response, SDD copy, or notification dismissal, and failures leave the
-proposal pending.
+archived proposals. `sase plan approve <name>` defaults to a tale; epic- and
+legend-authored plans require an explicit `--kind` (`--kind epic`, `--kind legend`, or
+`--kind tale`) to prevent an accidental downgrade. The command can also directly approve
+an archived or scratch plan with no live gate; `--dry-run` previews it and `--project`
+supplies explicit project context. When `--project` is omitted, a proposal's frontmatter
+`project` field supplies the project. Approving an already-approved plan relaunches a
+failed, killed, or never-launched coder and refuses one that is running or finished. The
+selected target schema is validated before the response, SDD copy, or notification
+dismissal, and failures leave the proposal pending.
 
 For a saved epic file with no live approval gate, use `sase bead work <plan-file>`. The
 direct `sase plan approve` route does not launch gateless epics. An explicit
@@ -183,17 +183,19 @@ approving process.
 
 The preferred form is a [monitor](../automation/monitors.md) turn under the planner's
 own agent session, labeled `Epic launch · <plan>`. The monitor turn reads
-`EPIC APPROVED` while `sase bead work` runs and uses its configured `EPIC CREATED` label
-after any terminal outcome—even failure, timeout, stop, or loss. Treat the monitor's
-state, bucket, exit code, and output as the result. Only a successful launch attempts to
+`EPIC APPROVED` (or `LEGEND APPROVED` for a `tier: legend` plan) while `sase bead work`
+runs and uses its configured `EPIC CREATED` (or `LEGEND CREATED`) label after any
+terminal outcome—even failure, timeout, stop, or loss. Treat the monitor's state,
+bucket, exit code, and output as the result. Only a successful launch attempts to
 back-fill the epic ID; when that metadata lands, the planner row itself moves to
-`EPIC CREATED`, and otherwise it remains `EPIC APPROVED`. No follow-up agent is recorded
-— `sase bead work` launches the phase agents itself — and the monitor takes a zero
-workspace claim, since the launch runs in the project's primary workspace rather than
-the planner's. If the planner's agent session cannot be resolved (a very old artifacts
-layout, or a wiped agent), the launch falls back to an unattributed command proc with
-the same command and label rather than silently dropping the approval. Other
-monitor-start errors fail the approval rather than selecting that fallback.
+`EPIC CREATED` (or `LEGEND CREATED`), and otherwise it remains `EPIC APPROVED` (or
+`LEGEND APPROVED`). No follow-up agent is recorded — `sase bead work` launches the phase
+agents itself — and the monitor takes a zero workspace claim, since the launch runs in
+the project's primary workspace rather than the planner's. If the planner's agent
+session cannot be resolved (a very old artifacts layout, or a wiped agent), the launch
+falls back to an unattributed command proc with the same command and label rather than
+silently dropping the approval. Other monitor-start errors fail the approval rather than
+selecting that fallback.
 
 Either way the launch is durable: it survives the approving process, and normal command
 success or failure emits the epic-completion notification. Inspect a monitor-backed
@@ -220,8 +222,8 @@ and historical prompt snapshots in the resolved SDD store (the `repo` source, su
 first) plus the machine-local `~/.sase/plans/` archive. Use `sase agent prompts list`
 and `sase agent prompts show` for the canonical agents-sidecar prompt archive. The query
 is optional — omit it to browse and filter with repeatable
-`--kind tale|epic|prompt|<document-role>` (any configured document sidecar, such as
-`research`), `--status`, `--source`, and `--since`/`--until` date bounds. Results are
+`--kind tale|epic|legend|prompt|<document-role>` (any configured document sidecar, such
+as `research`), `--status`, `--source`, and `--since`/`--until` date bounds. Results are
 ranked (relevance with a query, recency without; `--sort` overrides), capped by
 `--limit` (default 20, `0` for unlimited), and render as colored `compact`/`full` output
 or as agent-friendly `json`/`markdown` via `--format`.
@@ -470,9 +472,10 @@ plans sidecar. The sweep reports diagnostics for every plan in one run and fails
 error is present.
 
 For month directories before `202608`, the compatibility check requires: each direct
-`YYYYMM/*.md` plan must declare a valid `tier: tale|epic`, but historical plans do not
-need `goal` or structured epic phases. Exported or historical nested prompt snapshots
-and historical root-level scratch files are not part of the committed-plan sweep.
+`YYYYMM/*.md` plan must declare a valid `tier: tale|epic|legend`, but historical plans
+do not need `goal` or structured epic phases. Exported or historical nested prompt
+snapshots and historical root-level scratch files are not part of the committed-plan
+sweep.
 
 ## Related
 

@@ -21,7 +21,7 @@ epic handoff uses the bead command group:
 | `sase plan links refresh`            | Preview header-block reconciliation; `-w/--write` applies, `-P/--plan REF` scopes, `-j/--json` reports            |
 | `sase plan links repair`             | Preview canonical link migration; add `-w/--write` to update unambiguous pairs                                    |
 | `sase plan links validate`           | Validate links; `-j/--json`, `-q/--quiet`, and `-W/--show-warnings` tune output                                   |
-| `sase plan search`                   | Search or browse tale, epic, prompt, and document-sidecar (for example research) artifacts                        |
+| `sase plan search`                   | Search or browse tale, epic, legend, prompt, and document-sidecar (for example research) artifacts                |
 | `sase plan show [TARGET]`            | Resolve any plan reference form and render it; `-f/--format` picks full/compact/json/raw                          |
 | `sase plan validate`                 | Validate by authored tier; `-e/--explain`, `-j/--json`, and `-q/--quiet` tune output                              |
 | `sase plan propose PLAN_FILE`        | Submit an agent-authored Markdown plan for approval                                                               |
@@ -116,13 +116,14 @@ only for an independent follow-up. See the
 triage and one-worker launch behavior. The generic bead update command currently accepts
 design metadata on a task, but task launch does not consume it as an SDD plan.
 
-For larger efforts, epic files carry `bead_id` and `tier: epic` in their frontmatter.
-The command validates the epic, archives it into the resolved plans store, creates the
-epic and phase beads, wires the authored dependencies, commits the `bead_id` link, and
-launches the shared bead-work schedule. Each phase bead's ID is written as a structured
-`SASE_BEAD=<id>` commit footer, creating a traceable chain from epic to phase to commit
-and its generated bead page. A stale `bead_id` whose bead is missing is reported with a
-remedy instead of silently creating a second epic.
+For larger efforts, epic and legend files carry `bead_id` and `tier: epic` (or
+`tier: legend`) in their frontmatter. The command validates the epic, archives it into
+the resolved plans store, creates the epic and phase beads, wires the authored
+dependencies, commits the `bead_id` link, and launches the shared bead-work schedule.
+Each phase bead's ID is written as a structured `SASE_BEAD=<id>` commit footer, creating
+a traceable chain from epic to phase to commit and its generated bead page. A stale
+`bead_id` whose bead is missing is reported with a remedy instead of silently creating a
+second epic.
 
 For smaller plans, commit messages include a `SASE_PLAN=<path>` tag pointing back to the
 plan file. The path is relative to the repository that owns the plan:

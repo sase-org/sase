@@ -6,7 +6,10 @@ description: How to read commit outcomes, notifications, and missing commit reas
 # Commit expectation outcomes
 
 SASE tracks whether a worker landed a commit or explained why work ended without one.
-The policy covers coders for approved tales, epic phase workers, and task workers.
+The policy covers coders for approved tales, `xsmall`/`small`/`medium` epic phase
+workers, and direct task workers. Planning launches (including `#plan` runs and
+`large`/`xlarge` phases or tasks that launch with `#plan`) are not stamped for commits;
+the work they propose carries its own expectation.
 
 ## Outcomes
 

@@ -1,11 +1,12 @@
 ---
 title: Macro fields
-description: The snippet, skill, and memory fields available in macro front matter.
+description: The snippet, skill, memory, and task_dispatch fields available in macro front matter.
 ---
 
 # Macro fields
 
-This page documents the snippet, skill, and memory fields available to macros.
+This page documents the snippet, skill, memory, and `task_dispatch` fields available to
+macros.
 
 ## Snippet Field
 
@@ -356,6 +357,46 @@ the applied copy under `~/sase/memory/`; see
 [Paths That Did Not Move](../content-layout.md#paths-that-did-not-move).
 
 Source: `src/sase/macro/loader_memory.py`, `src/sase/content_layout.py`.
+
+## Task Dispatch Field
+
+A macro or workflow can declare a `task_dispatch` mapping in its front matter so
+[`sase bead work`](../work-units/bead-work.md#sase-bead-work-target) can compile a task
+bead's `sase_block` call to that macro into a bead-bound swarm launch:
+
+```yaml
+---
+name: research_swarm
+input:
+  prompt: text
+  bead_id: { type: word, default: null }
+  plan: { type: bool, default: false }
+  linker: { type: bool, default: false }
+task_dispatch:
+  prompt_input: prompt
+  bead_input: bead_id
+  delivery_kind: research
+  output_stores: [research, agents]
+  plan_arg: plan
+  linker_args: [linker]
+---
+```
+
+| Key             | Required | Default      | Description                                                                        |
+| --------------- | -------- | ------------ | ---------------------------------------------------------------------------------- |
+| `prompt_input`  | yes      | —            | Declared input name that receives the fenced, inert task brief                     |
+| `bead_input`    | yes      | —            | Declared input name that receives the task's bound bead ID                         |
+| `delivery_kind` | no       | `"research"` | Delivery contract kind validated by `sase_core`                                    |
+| `output_stores` | no       | `[]`         | Configured sidecar store roles (for example `[research, agents]`)                  |
+| `plan_arg`      | yes      | —            | Declared input name that controls planning behavior on the swarm                   |
+| `linker_args`   | no       | `[]`         | Declared input names that activate or configure the swarm's optional linker member |
+
+Declarations are validated against the macro's `input:` schema at load time through the
+`validate_task_dispatch` core binding. Absent `task_dispatch` metadata keeps ordinary
+macro behavior; malformed metadata raises a validation error and appears in macro load
+diagnostics instead of silently downgrading.
+
+Source: `src/sase/macro/task_dispatch.py`.
 
 ## Related
 

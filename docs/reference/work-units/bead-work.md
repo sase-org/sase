@@ -9,15 +9,17 @@ This page describes how `sase bead work` starts plan, epic, and task work.
 
 ## `sase bead work <target> [<target> ...]` {#sase-bead-work-target}
 
-Create or resume one or more epics from validated Markdown plans, launch existing
-epic-tier plan beads, launch standalone task beads, or run an ordered mix of those
-targets. Each target is treated as a plan file when it ends in `.md`, contains a path
-separator, or names an existing file; other targets are bead IDs whose type selects the
-epic or task path. Epic modes run one agent per non-closed, non-delegated phase plus a
-final land agent; a retry with authored phases that are all already closed launches only
-the land agent. Task mode runs exactly one deterministic worker; see
-[Standalone Task Workflow](bead-triage.md#standalone-task-workflow) for its full
-lifecycle.
+Create or resume one or more epics from validated Markdown plans (`tier: epic` or
+`tier: legend`), launch existing epic-tier plan beads, launch standalone task beads, or
+run an ordered mix of those targets. Each target is treated as a plan file when it ends
+in `.md`, contains a path separator, or names an existing file; other targets are bead
+IDs whose type selects the epic or task path. Epic modes run one agent per non-closed,
+non-delegated phase plus a final land agent; a retry with authored phases that are all
+already closed launches only the land agent. Standard task mode runs one deterministic
+worker; `bob` tasks carrying a `sase_block` or `mode=research` can instead compile a
+single-worker block or a multi-segment swarm (see below). See
+[Standalone Task Workflow](bead-triage.md#standalone-task-workflow) for the standalone
+task lifecycle.
 
 Multiple targets use shell-`&&` style sequencing: SASE finishes each target before
 starting the next, stops at the first error, and does not validate or launch later
@@ -81,18 +83,38 @@ For a task bead, `sase bead work <task-id>` accepts `ready` (normal), `open` (ma
 launch), or recoverable `in_progress` state. It does not launch a duplicate when the
 assigned agent is still alive, and it rejects closed tasks and tasks with active
 dependency blockers. A blocked launch exits 2 with a teaching message naming the
-blockers and `sase bead dep rm`. `--dry-run` prints the single worker prompt without
-changing the bead or agent registry, and still refuses a blocked task. A real launch:
+blockers and `sase bead dep rm`. `--dry-run` prints the rendered task prompt without
+changing the bead or agent registry, and still refuses a blocked task. The task's
+metadata selects one of three launch paths:
 
-1. Force-reuses the task ID as the deterministic agent name after showing or confirming
-   any destructive cleanup.
-2. Selects the bead's stored model or its size-derived phase-worker alias; missing size
-   defaults to small.
-3. Renders one VCS-aware prompt ending in `#bd/work_task:<task-id>`, plus `#plan` for
-   large/xlarge tasks.
-4. Sets `status=in_progress` and `assignee=<task-id>` in one checkpoint commit,
-   publishes it, then launches the worker.
-5. Restores the prior task state if dispatch fails before any runner starts; a live
+- **`sase_block` task** (`task_type=bob` with a `sase_block` field): analyzes and
+  compiles the authored block against the effective project's macro catalog, renders
+  `{{ bead_id }}` to `<task-id>`, preserves fenced segment boundaries, and rejects
+  rendering that adds, removes, or rewrites Jinja-free launch controls. When the block
+  calls one top-level macro declaring
+  [`task_dispatch`](../macros/fields.md#task-dispatch-field), compilation expands that
+  swarm with `<task-id>` and a fenced inert task brief in the declared slots, launches
+  the swarm's multi-segment clan, and assigns the task bead to the swarm's lead agent.
+  Otherwise it compiles a single deterministic worker named `<task-id>` (using an
+  explicit `%model` from the block or falling back to the stored model / size-derived
+  alias).
+- **Research-swarm task** (`task_type=bob` with `mode=research` and no `sase_block`):
+  expands the `research_swarm` plugin macro into clan `research.<slug>` (dots in
+  `<task-id>` replaced with `_`) with lead agent `research.<slug>.final` (plus optional
+  `research.<slug>.linker` when `research_linker=true`), supplies the task brief as
+  fenced inert data, and assigns the task bead to the lead agent.
+- **Standard task**: runs one deterministic worker named `<task-id>` with the bead's
+  stored model or size-derived phase-worker alias (missing size defaults to `small`) and
+  a VCS-aware prompt ending in `#bd/work_task:<task-id>`, plus `#plan` for
+  `large`/`xlarge` tasks.
+
+On any of these paths, a real launch:
+
+1. Force-reuses the deterministic worker or swarm segment names after showing or
+   confirming any destructive cleanup.
+2. Sets `status=in_progress` and `assignee=<lead-or-task-id>` in one checkpoint commit,
+   publishes it, then launches the worker or swarm.
+3. Restores the prior task state if dispatch fails before any runner starts; a live
    runner keeps the checkpoint.
 
 A launch that can only run on a **hard**-disabled provider is refused with a
@@ -142,12 +164,13 @@ prints the exact `sase bead work ... --yes` command to resume.
 
 When an epic-tier plan is proposed from bead work, `sase plan propose` automatically
 stamps `parent_bead` from the phase agent's `SASE_PHASE_BEAD_ID`, from the land agent's
-`SASE_EPIC_BEAD_ID`, or from the task worker's `SASE_BEAD_ID`. If that active bead is
-already closed, the automatic stamp is skipped because there is no interrupted landing
-for a child epic to resume; the PARENT plan section still links the earlier plan. An
-author-written `parent_bead` is preserved. Plan-file mode resolves that bead and creates
-the new epic beneath it, yielding recursive IDs such as `beads-001.2.1` or
-`<parent-bead-id>.1`; an unresolved parent fails with a remedy instead of silently
+`SASE_EPIC_BEAD_ID`, or from the task worker's `SASE_BEAD_ID` (legends may only be
+proposed top-level or from a `task` bead, never from a `phase` or `plan` bead). If that
+active bead is already closed, the automatic stamp is skipped because there is no
+interrupted landing for a child epic to resume; the PARENT plan section still links the
+earlier plan. An author-written `parent_bead` is preserved. Plan-file mode resolves that
+bead and creates the new epic beneath it, yielding recursive IDs such as `beads-001.2.1`
+or `<parent-bead-id>.1`; an unresolved parent fails with a remedy instead of silently
 creating a top-level epic. A task bead that spawned a child epic cannot be closed until
 that child epic closes. `--parent <bead-id>` overrides the authored association, while
 `--parent top-level` explicitly creates an unparented epic. The override applies only to

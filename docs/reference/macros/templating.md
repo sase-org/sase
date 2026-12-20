@@ -39,6 +39,7 @@ Hello, {{ user }}.
 | `{{ agents["planner"].created_epic }}`  | First epic a waited target launched, synthesized from `%wait:planner` (no `sase var set` needed)           |
 | `{{ agents["planner"].created_epics }}` | Every epic a waited target launched, synthesized from `%wait:planner` (no `sase var set` needed)           |
 | `{{ patch_name }}`                      | Name of the patch the agent run works on                                                                   |
+| `{{ bead_id }}`                         | ID of the bead bound to the run (also available in task `sase_block` drafts before arming)                 |
 | `{{ workspace_num }}`                   | 1-based number of the workspace directory assigned to the agent run                                        |
 | `{{ n }}` / `{{ N }}`                   | Current [%repeat](directive-composition.md#repeat-directive) iteration (1-based) and total iteration count                         |
 | `{{ provider_name }}`                   | Name of the LLM provider rendering a skill file (skill frontmatter only)                                   |
@@ -67,10 +68,12 @@ once per item, so deferred expressions must stay outside code spans. Rendered va
 still go through literal-preserving prompt formatting, so `__` and `*` in paths survive.
 
 Availability: conditional names render only when their precondition holds — `n`/`N` need
-[%repeat](directive-composition.md#repeat-directive), `agents`/`wait_chats` need `%wait`, and the `provider_*`
+[%repeat](directive-composition.md#repeat-directive), `agents`/`wait_chats` need `%wait`,
+`bead_id` needs a bead-bound run or a task `sase_block` scope, and the `provider_*`
 names need truthy `skill` frontmatter in macro scope. A prompt that declares its own
 `input:` frontmatter renders before any agent run exists, so the run-time names above
-(`wait`, `patch_name`, `workspace_num`, `cl_name`, `n`, `N`, `agents`, `wait_chats`) are
+(`wait`, `patch_name`, `bead_id`, `workspace_num`, `cl_name`, `n`, `N`, `agents`,
+`wait_chats`) are
 unavailable there. Typing `{{` in the prompt composer or an editor with the macro LSP
 offers exactly the names that render in the current scope; see
 [Editor LSP](cli-and-editor.md#editor-lsp).

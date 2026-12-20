@@ -118,9 +118,12 @@ Codex:
 
 Grok:
 
-- **error patterns**: `"xAI API error"`, `"xAI rate limit"`, `"xAI server error"`, and
-  `"xAI upstream request failed"` — kept narrow and xAI-specific so they cannot collide
-  with Codex's ownership of generic `429` / `Too Many Requests` wording
+- **error patterns**: `"xAI API error"`, `"xAI rate limit"`, `"xAI server error"`,
+  `"xAI upstream request failed"`, `"max_tokens_truncation"`,
+  `"response truncated by max_tokens"`, `'"retry_deadline"'`, and
+  `"headless retry deadline"` — kept narrow and Grok/xAI-specific so they cover xAI API
+  errors, max-tokens truncation, and missed headless response deadlines without
+  colliding with Codex's ownership of generic `429` / `Too Many Requests` wording
 - **max_retries**: 3
 - **wait_times**: `[60, 300, 1800]` (1 min, 5 min, 30 min)
 - **continuation_prompt**: The same `git status` / `git diff` resume nudge as Claude and

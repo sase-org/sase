@@ -24,7 +24,8 @@ than guessing which relative prefix applies.
 ### Task Bead Surfaces
 
 In Artifacts → Beads, `◆` marks a task, the next glyph identifies its task type, and
-`◇ ready` shows its stored status. A ready task can still have
+`◇ ready` shows its stored status; legend-backed epic beads carry a `✵ legend` badge
+(`✵ LEGEND` in detail). A ready task can still have
 [blocking dependencies](bead-triage.md#dependencies).
 
 | Key | Action                                                                                                                                                                                                              |
@@ -48,29 +49,30 @@ fallback for a task with no stored size.
 
 ### Plan Approval Flow
 
-The plan approval popup in sase's TUI includes normal approval and **E** (Epic) actions.
-Normal approval saves to the resolved SDD `plans/` directory with `tier: tale`. Every
-epic approval surface behaves the same way — sase's TUI,
-`sase plan approve --kind epic`, Telegram, and bare gate responses all hand
+The plan approval popup in sase's TUI includes normal approval, **E** (Epic), and **L**
+(`✵ Legend`) actions. Normal approval saves to the resolved SDD `plans/` directory with
+`tier: tale`. Every epic and legend approval surface behaves the same way — sase's TUI,
+`sase plan approve --kind epic|legend`, Telegram, and bare gate responses all hand
 `sase bead work <plan-file> --yes-to-all` to a detached supervisor that runs it from the
 project's primary workspace, then record that the host owns the launch in the planner
-response. Epic Custom Approval exposes an optional Capacity control (`c`) beside Wait:
-blank (Default) means omission; an explicit value must be at least 1, and `1` runs
-alone. The durable approve result retains that integer so launch argv can emit
+response. Epic and Legend Custom Approval exposes an optional Capacity control (`c`)
+beside Wait: blank (Default) means omission; an explicit value must be at least 1, and
+`1` runs alone. The durable approve result retains that integer so launch argv can emit
 `--capacity N`; tale, reject, and feedback actions never submit it.
 
 The preferred handoff is a [monitor](../automation/monitors.md) turn under the planner's
 own agent session, labeled `Epic launch · <plan>`. The monitor turn reads
-`EPIC APPROVED` while `sase bead work` runs. After any terminal outcome its configured
-label is `EPIC CREATED`, including when the monitor failed, timed out, was stopped, or
-was lost; the monitor's state, bucket, exit code, and output—not that label—show whether
-the command succeeded. A successful launch separately attempts to back-fill the created
-epic ID; when that metadata lands, the planner row moves to `EPIC CREATED`, and
-otherwise the planner remains `EPIC APPROVED`. No follow-up agent is recorded because
-`sase bead work` launches the phase agents itself. The monitor takes a zero workspace
-claim rather than the planner's, since the launch runs in the primary workspace. When
-the planner's agent session cannot be resolved, the same command is submitted as one
-deduplicated global `detached` proc instead.
+`EPIC APPROVED` (or `LEGEND APPROVED` for a legend plan) while `sase bead work` runs.
+After any terminal outcome its configured label is `EPIC CREATED` (or `LEGEND CREATED`),
+including when the monitor failed, timed out, was stopped, or was lost; the monitor's
+state, bucket, exit code, and output—not that label—show whether the command succeeded.
+A successful launch separately attempts to back-fill the created epic ID; when that
+metadata lands, the planner row moves to `EPIC CREATED` (or `LEGEND CREATED`), and
+otherwise the planner remains `EPIC APPROVED` (or `LEGEND APPROVED`). No follow-up agent
+is recorded because `sase bead work` launches the phase agents itself. The monitor takes
+a zero workspace claim rather than the planner's, since the launch runs in the primary
+workspace. When the planner's agent session cannot be resolved, the same command is
+submitted as one deduplicated global `detached` proc instead.
 
 Either handoff is durable and unowned by any interactive session: it survives the
 approving process, and normal command success or failure emits the epic-completion
