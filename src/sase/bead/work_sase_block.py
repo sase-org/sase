@@ -21,6 +21,7 @@ from sase.bead.work_prompt import (
     validate_vcs_context,
     vcs_launch_prefix,
 )
+from sase.bead.work_research import ResearchPromptPlan
 from sase.bead.work_types import VCSLaunchContext
 from sase.macro._directive_edit_model import format_model_directive
 from sase.macro._exceptions import DirectiveError, MacroError
@@ -31,6 +32,7 @@ from sase.macro.cmdsub_source import (
     generated_provenance,
     resolve_provenance,
 )
+from sase.macro.models import Macro
 from sase.macro.read_only import read_only_expansion
 from sase.macro.runtime_context import bind_runtime_template_vars
 from sase.macro.sase_block import (
@@ -58,6 +60,7 @@ class CompiledSaseBlock:
     is_planner: bool
     authored_analysis: SaseBlockAnalysis
     rendered_analysis: SaseBlockAnalysis
+    swarm_plan: ResearchPromptPlan | None = None
 
 
 def has_sase_block(issue: Issue) -> bool:
@@ -116,10 +119,13 @@ def compile_sase_block_task_prompt(
     )
     _raise_on_error_diagnostics(authored_analysis, task_id=issue.id)
     _check_local_macro_trust(authored_analysis, project=effective_macro_project)
-    _reject_unsupported_dispatch_or_multi_worker(
-        authored_analysis,
-        task_id=issue.id,
-    )
+    swarm_mode = bool(authored_analysis.dispatch_macros)
+    if swarm_mode:
+        from sase.bead.work_sase_swarm import check_swarm_composition
+
+        check_swarm_composition(authored_analysis, task_id=issue.id)
+    else:
+        _reject_multi_worker_or_unresolved(authored_analysis, task_id=issue.id)
 
     stripped_block = _strip_spans(
         raw_block,
@@ -147,6 +153,28 @@ def compile_sase_block_task_prompt(
         task_id=issue.id,
     )
     _validate_explicit_worker(rendered_analysis, issue_id=issue.id)
+
+    if swarm_mode:
+        from sase.bead.work_sase_swarm import compile_sase_block_swarm
+
+        with read_only_expansion():
+            swarm_plan = compile_sase_block_swarm(
+                issue,
+                rendered_block=rendered_block,
+                rendered_analysis=rendered_analysis,
+                vcs_context=vcs_context,
+                macro_catalog=_effective_macro_catalog(effective_macro_project),
+                feedback=feedback_text,
+                launch_authorship=provenance.launch_authorship,
+            )
+        return CompiledSaseBlock(
+            query=swarm_plan.query,
+            model="",
+            is_planner=False,
+            authored_analysis=authored_analysis,
+            rendered_analysis=rendered_analysis,
+            swarm_plan=swarm_plan,
+        )
 
     with read_only_expansion():
         direct_directives, probe_directives = _validate_and_probe_directives(
@@ -321,18 +349,11 @@ def _check_local_macro_trust(
             raise SaseBlockCompileError(message)
 
 
-def _reject_unsupported_dispatch_or_multi_worker(
+def _reject_multi_worker_or_unresolved(
     analysis: SaseBlockAnalysis,
     *,
     task_id: str,
 ) -> None:
-    dispatch_macros: tuple[SaseBlockResolvedMacro, ...] = analysis.dispatch_macros
-    if dispatch_macros:
-        names = ", ".join(f"#{macro.name}" for macro in dispatch_macros)
-        raise SaseBlockCompileError(
-            f"Declared dispatch swarm ({names}) on task {task_id} is not "
-            "supported by the single-worker compiler yet"
-        )
     if analysis.has_unresolved_controls:
         raise SaseBlockCompileError(
             f"SASE block for task {task_id} has unresolvable routing or "
@@ -499,34 +520,19 @@ def _validate_explicit_worker(
         )
 
 
-def _validate_and_probe_directives(
-    rendered_block: str,
-    *,
-    rendered_analysis: SaseBlockAnalysis,
-    project: str | None,
-    launch_authorship: str,
-) -> tuple[Any, Any]:
-    from sase.macro import process_macro_references
-    from sase.macro.directives import extract_prompt_directives
-    from sase.macro.loader import get_all_macros, get_all_prompts
-    from sase.macro.models import Macro
-    from sase.macro.processor import LAUNCH_DEFERRED_MACRO_NAMES
-    from sase.macro.project_identity import canonical_macro_project
+def _effective_macro_catalog(project: str | None) -> dict[str, Macro]:
+    """Return the effective project's expandable macro catalog.
 
-    try:
-        _, direct_directives = extract_prompt_directives(
-            rendered_block,
-            strip_disabled_markers=False,
-        )
-    except (DirectiveError, MacroError) as exc:
-        raise SaseBlockCompileError(str(exc)) from exc
+    Workflows that carry a prompt part are projected to macros so declared
+    swarms and probes see the same definitions the launcher resolves.
+    """
+    from sase.macro.loader import get_all_macros, get_all_prompts
+    from sase.macro.project_identity import canonical_macro_project
 
     canonical_project = canonical_macro_project(project) if project else None
     loader_project = None if canonical_project == "home" else canonical_project
-    macros = get_all_macros(project=loader_project)
-    prompts = get_all_prompts(project=loader_project)
-    macro_catalog: dict[str, Macro] = dict(macros)
-    for name, wf in prompts.items():
+    macro_catalog: dict[str, Macro] = dict(get_all_macros(project=loader_project))
+    for name, wf in get_all_prompts(project=loader_project).items():
         if name not in macro_catalog and wf.has_prompt_part():
             macro_catalog[name] = Macro(
                 name=name,
@@ -542,6 +548,29 @@ def _validate_and_probe_directives(
                 trust=wf.trust,
                 task_dispatch=wf.task_dispatch,
             )
+    return macro_catalog
+
+
+def _validate_and_probe_directives(
+    rendered_block: str,
+    *,
+    rendered_analysis: SaseBlockAnalysis,
+    project: str | None,
+    launch_authorship: str,
+) -> tuple[Any, Any]:
+    from sase.macro import process_macro_references
+    from sase.macro.directives import extract_prompt_directives
+    from sase.macro.processor import LAUNCH_DEFERRED_MACRO_NAMES
+
+    try:
+        _, direct_directives = extract_prompt_directives(
+            rendered_block,
+            strip_disabled_markers=False,
+        )
+    except (DirectiveError, MacroError) as exc:
+        raise SaseBlockCompileError(str(exc)) from exc
+
+    macro_catalog = _effective_macro_catalog(project)
 
     defer_names = set(LAUNCH_DEFERRED_MACRO_NAMES) | {"bob"}
     for macro in rendered_analysis.macros:

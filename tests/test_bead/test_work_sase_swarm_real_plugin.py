@@ -1,0 +1,150 @@
+"""Launch the shipped ``#research_swarm`` plugin through ``sase bead work``.
+
+Skipped unless ``sase-research-artifacts`` is installed with a bead-aware
+``task_dispatch`` declaration. The launcher is captured, never spawned.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from sase.agent.multi_prompt import split_segments_protecting_fences
+from sase.bead.cli_work_task import launch_task_bead_work
+from sase.bead.model import IssueType, PhaseSize, Status
+from sase.bead.project import BeadProject
+from sase.bead.work_types import SASE_BEAD_ID_ENV, VCSLaunchContext
+from sase.macro.directives import extract_prompt_directives
+from sase.project_tags.catalog import ProjectTagCatalog, ProjectTagTarget
+from tests.test_bead.cli_work_helpers import FakeLaunchResult
+
+
+def _real_swarm() -> Any:
+    from sase.macro.loader import get_all_macros
+
+    macro = get_all_macros().get("research_swarm")
+    if macro is None or macro.task_dispatch is None:
+        pytest.skip("installed sase-research-artifacts has no task_dispatch swarm")
+    if not any(arg.name == "bead_id" for arg in macro.inputs):
+        pytest.skip("installed research_swarm predates bead-bound delivery")
+    return macro
+
+
+@pytest.fixture(autouse=True)
+def _pinned_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sase.core.rust import require_rust_binding
+
+    try:
+        require_rust_binding("analyze_sase_block")
+    except Exception as exc:  # noqa: BLE001 - any failure means an old core.
+        pytest.skip(f"core lacks analyze_sase_block: {exc}")
+    _real_swarm()
+    # The plugin's `@image`/`@audio` aliases come from its packaged config,
+    # which the isolated host test config does not load.
+    from sase.llm_provider import config as llm_config
+
+    builtin_aliases = llm_config.model_alias_names
+    monkeypatch.setattr(
+        "sase.llm_provider.config.model_alias_names",
+        lambda *args, **kwargs: {*builtin_aliases(*args, **kwargs), "image", "audio"},
+    )
+    catalog = ProjectTagCatalog(
+        targets=(
+            ProjectTagTarget(
+                key="sase",
+                name="sase",
+                aliases=(),
+                workflow_type="git",
+                state="enabled",
+                workspace_dir="sase",
+            ),
+        )
+    )
+    monkeypatch.setattr(
+        "sase.project_tags.catalog.load_project_tag_catalog", lambda: catalog
+    )
+    monkeypatch.setattr(
+        "sase.bead.cli_work_task.resolve_task_vcs_launch_context",
+        lambda: VCSLaunchContext(vcs_workflow="git", project_name="sase"),
+    )
+    monkeypatch.setattr(
+        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        lambda *_args, **_kwargs: True,
+    )
+
+
+class _Named(FakeLaunchResult):
+    def __init__(self, agent_name: str) -> None:
+        super().__init__()
+        self.agent_name = agent_name
+
+
+def _without_force_reuse(text: str) -> str:
+    return re.sub(r"%id\(!", "%id(", text)
+
+
+def test_real_plugin_swarm_compiles_the_declared_clan_and_matches_launch(
+    project_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with BeadProject(project_dir) as proj:
+        task = proj.create(
+            "Compare options",
+            IssueType.TASK,
+            task_type="bob",
+            size=PhaseSize.MEDIUM,
+            description="Compare cold-start options.\n---\n$(echo literal)",
+            task_type_fields={
+                "sase_block": "#research_swarm(image=true, plan=true):: Frame text"
+            },
+        )
+        proj.update(task.id, status=Status.READY.value)
+        task_id = task.id
+    clan = f"research.{task_id.replace('.', '_')}"
+    lead = f"{clan}.final"
+
+    with BeadProject(project_dir) as proj:
+        launch_task_bead_work(proj, task_id, dry_run=True, yes=True, no_push=True)
+    dry_query = capsys.readouterr().out.split("--- Task prompt (dry run) ---\n", 1)[1]
+
+    calls: list[dict[str, Any]] = []
+
+    def _fake_launch(query: str, **kwargs: Any) -> list[Any]:
+        calls.append({"query": query, **kwargs})
+        return [_Named(name) for name in sorted(kwargs["expected_names"])]
+
+    monkeypatch.setattr("sase.bead.cli_work_task.launch_bead_work_agents", _fake_launch)
+    with BeadProject(project_dir) as proj:
+        result = launch_task_bead_work(
+            proj, task_id, dry_run=False, yes=True, no_push=True
+        )
+        assert result.launched and result.agent_name == lead
+        assert proj.show(task_id).assignee == lead
+    [call] = calls
+
+    dry_segments = split_segments_protecting_fences(_without_force_reuse(dry_query))
+    live_segments = split_segments_protecting_fences(
+        _without_force_reuse(call["query"])
+    )
+    assert dry_segments == live_segments
+
+    names = []
+    for segment in live_segments:
+        _, parsed = extract_prompt_directives(segment, strip_disabled_markers=False)
+        names.append(parsed.name)
+        assert parsed.clan == clan
+    assert lead in names
+    assert f"{clan}.linker" in names and f"{clan}.plan" in names
+    assert call["expected_names"] == set(names)
+
+    envs = call["segment_extra_env"]
+    assert [SASE_BEAD_ID_ENV in env for env in envs].count(True) == 1
+    assert envs[names.index(lead)][SASE_BEAD_ID_ENV] == task_id
+    assert all("SASE_COMMIT_EXPECTATION" not in env for env in envs)
+    joined = "\n".join(live_segments)
+    assert "Frame text" in joined and "$(echo literal)" in joined
+    assert joined.count(f"bead={task_id}") == 1

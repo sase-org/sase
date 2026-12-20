@@ -32,6 +32,7 @@ from sase.bead.cli_work_name_preflight import (
 from sase.bead.cli_work_plan import (
     confirm_cleanup,
     confirm_launch,
+    print_task_swarm_work_summary,
     print_task_work_summary,
     render_blocked_launch_warning,
     render_task_cleanup_preview,
@@ -255,6 +256,7 @@ def launch_task_bead_work(
                     dry_run=dry_run,
                 )
                 query = compiled_block.query
+                research_plan = compiled_block.swarm_plan
             elif research_mode:
                 assert research_swarm_macro is not None
                 research_plan = build_research_task_prompt_plan(
@@ -283,7 +285,15 @@ def launch_task_bead_work(
         else task_model_directive_value(issue.model, size=issue.size)
     )
     display_title = _task_output_title(issue)
-    print_task_work_summary(task_id, display_title, model=model)
+    if research_plan is not None and compiled_block is not None:
+        print_task_swarm_work_summary(
+            task_id,
+            display_title,
+            clan=research_plan.clan,
+            agent_names=research_plan.segment_names,
+        )
+    else:
+        print_task_work_summary(task_id, display_title, model=model)
     if research_plan is not None:
         claim_assignee = research_plan.lead_name
         slots = _research_task_work_slots(task_id, issue.assignee, research_plan)

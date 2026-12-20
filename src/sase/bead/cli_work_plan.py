@@ -6,6 +6,8 @@ import sys
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sase.bead.cli_work_cleanup import BeadWorkSlot
     from sase.bead.cli_work_cleanup import CleanupPreview
     from sase.bead.work import EpicWorkPlan
@@ -82,6 +84,21 @@ def print_task_work_summary(
 ) -> None:
     """Print the deterministic one-worker task launch plan."""
     print(f"Task {task_id} — {title}: 1 agent ({task_id}) using {model}.")
+
+
+def print_task_swarm_work_summary(
+    task_id: str,
+    title: str,
+    *,
+    clan: str,
+    agent_names: Sequence[str],
+) -> None:
+    """Print the deterministic declared-swarm task launch plan."""
+    members = ", ".join(agent_names)
+    print(
+        f"Task {task_id} — {title}: {len(agent_names)} agent(s) in clan "
+        f"{clan} ({members}); each agent keeps the model its swarm segment declares."
+    )
 
 
 def render_cleanup_preview(epic_id: str, preview: CleanupPreview) -> None:

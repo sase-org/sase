@@ -470,7 +470,6 @@ def test_explicit_worker_validation_and_non_duplication(
         "+sase +owner Two projects",
         "Text before +sase",
         "#bd/work_task:{{ bead_id }} #bob({{ bead_id }})",
-        "#research_swarm Investigate topic",
         "#research_swarm(plan={{ maybe }}) Investigate",
         "Part 1\n---\nPart 2",
         "%repeat:2 Repeat",
