@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from sase.ace.patch import patch_lock, write_patch_atomic
+from sase.core.clone_admission import CloneAdmission
 from sase.core.paths import is_valid_sase_project_name
 from sase.workflows.utils import get_project_file_path
 from sase.workspace_provider.store import WorkspaceStore
@@ -34,6 +35,7 @@ class ProjectContext:
     is_machine_scoped_repo: bool = False
     linked_host_primary_workspace_dir: str | None = None
     linked_repo_remote_url: str | None = None
+    clone_admission: CloneAdmission | None = None
 
 
 @dataclass(frozen=True)

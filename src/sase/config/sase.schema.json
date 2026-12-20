@@ -5507,6 +5507,13 @@
           "description": "When true, numbered managed workspace clones borrow the primary checkout's Git object database through SASE-managed alternates. Set false to keep standalone clones; `sase workspace repair` dissociates existing SASE-managed borrowers safely.",
           "default": true
         },
+        "repo_clone_min_free_bytes": {
+          "type": "integer",
+          "description": "Minimum available bytes on each destination filesystem before a new on-demand repository clone. Only user and machine settings apply. Zero disables checks.",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
         "cleanup_ttl_days": {
           "type": "integer",
           "description": "Days before unclaimed managed workspaces are eligible for `sase workspace cleanup --stale`.",

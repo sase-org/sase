@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 import subprocess
 
+from sase.core.clone_admission import CloneAdmission, admit_repo_clone
 from sase.core.repository_resolution_facade import (
     canonical_repository_identity,
     resolve_repository_reference,
@@ -54,6 +56,37 @@ def record_belongs_to_host_project(
     """Match host-project records by canonical key or display name."""
 
     return host_ctx.project_name in {record.project, record.project_key}
+
+
+@contextmanager
+def admit_configured_repo(
+    host_ctx: ProjectContext,
+    repo: RepoRecord,
+    workspace_num: int,
+    resolve_target: Callable[[], str],
+) -> Iterator[CloneAdmission | None]:
+    """Guard the resolved linked or sidecar target before any seed is created."""
+    from sase._linked_repo_config import HIDDEN_SIDECAR_ROLES
+    from sase._linked_repo_workspaces import linked_checkout_reusable
+
+    role: str = repo.kind
+    if repo.kind == "sidecar":
+        role = "hidden" if repo.name in HIDDEN_SIDECAR_ROLES else repo.name
+    with admit_repo_clone(
+        host_primary_dir=host_ctx.primary_workspace_dir,
+        workspace_num=workspace_num,
+        repo_role=role,
+        auto_clone=repo.auto_clone,
+        resolve_target=lambda: Path(resolve_target()),
+        reusable=lambda target: linked_checkout_reusable(
+            target, repo.remote_url, workspace_num
+        ),
+    ) as admission:
+        if admission is not None and not admission.reuse and repo.remote_url:
+            from sase.sdd._store_clone_transaction import CLONE_STAGE_CONTAINER_NAME
+
+            admission.check(admission.target.parent / CLONE_STAGE_CONTAINER_NAME)
+        yield admission
 
 
 def clone_for_workspace(record: RepoRecord, workspace_num: int) -> RepoCloneRecord:

@@ -295,6 +295,9 @@ class WorkspaceStore:
         self._held_claim_ttl_days = _positive_int(
             section.get("held_claim_ttl_days"), 14
         )
+        self._repo_clone_min_free_bytes: object = section.get(
+            "repo_clone_min_free_bytes", 0
+        )
         self._share_git_objects = _coerce_bool(section.get("share_git_objects"), True)
 
         explicit_key = section.get("project_key", "") or ""
@@ -338,6 +341,17 @@ class WorkspaceStore:
     @property
     def share_git_objects(self) -> bool:
         return self._share_git_objects
+
+    @property
+    def repo_clone_min_free_bytes(self) -> int:
+        """Validate only when requested so unrelated workspace operations stay usable."""
+        value = self._repo_clone_min_free_bytes
+        if type(value) is not int or not 0 <= value < 2**64:
+            raise ValueError(
+                "workspace.repo_clone_min_free_bytes must be a nonnegative integer "
+                "in bytes (at most 18446744073709551615). Check the user and machine configuration."
+            )
+        return value
 
     def resolve(self, workspace_num: int) -> WorkspacePath:
         """Return the resolved ``WorkspacePath`` for *workspace_num*.

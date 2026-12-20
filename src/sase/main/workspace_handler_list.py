@@ -210,6 +210,7 @@ def resolve_checkout_path(
                 workspace_dir=ctx.primary_workspace_dir,
                 workspace_num=workspace_num,
                 expected_remote_url=ctx.linked_repo_remote_url,
+                admission=ctx.clone_admission,
             )
         return ctx.primary_workspace_dir.rstrip("/") or ctx.primary_workspace_dir
     if workspace_num <= 1:
@@ -221,6 +222,7 @@ def resolve_checkout_path(
                 workspace_dir=ctx.primary_workspace_dir,
                 workspace_num=workspace_num,
                 expected_remote_url=ctx.linked_repo_remote_url,
+                admission=ctx.clone_admission,
             )
         return ctx.primary_workspace_dir.rstrip("/") or ctx.primary_workspace_dir
     if ctx.is_configured_linked_repo and workspace_num > 1:
@@ -233,6 +235,12 @@ def resolve_checkout_path(
         config = load_config()
         host_store = WorkspaceStore(host_primary, config=config)
         if materialize:
+            if ctx.clone_admission is not None:
+                from sase._git_worktree import is_worktree_root
+
+                host_path = Path(host_store.resolve(workspace_num).checkout_dir)
+                if not is_worktree_root(host_path):
+                    ctx.clone_admission.check(host_path)
             host_checkout = ensure_workspace_checkout(
                 host_primary, workspace_num, config=config
             )
@@ -259,6 +267,7 @@ def resolve_checkout_path(
             workspace_dir=workspace_dir,
             workspace_num=workspace_num,
             expected_remote_url=ctx.linked_repo_remote_url,
+            admission=ctx.clone_admission,
         )
     if materialize:
         path = ensure_workspace_checkout(
@@ -352,24 +361,32 @@ def prepare_opened_checkout(
 
     with contextlib.redirect_stdout(sys.stderr):
         try:
-            if ctx.is_configured_linked_repo and ctx.linked_repo_remote_url:
-                from sase.linked_repos import materialize_linked_repo_workspace
+            admission = ctx.clone_admission
+            if admission is not None and admission.reuse:
+                # A valid checkout needs neither a primary seed nor host preparation.
+                path = str(admission.target)
+            else:
+                if ctx.is_configured_linked_repo and ctx.linked_repo_remote_url:
+                    from sase.linked_repos import materialize_linked_repo_workspace
 
-                materialize_linked_repo_workspace(
-                    primary_dir=ctx.primary_workspace_dir,
-                    workspace_dir=ctx.primary_workspace_dir,
-                    workspace_num=0,
-                    expected_remote_url=ctx.linked_repo_remote_url,
+                    materialize_linked_repo_workspace(
+                        primary_dir=ctx.primary_workspace_dir,
+                        workspace_dir=ctx.primary_workspace_dir,
+                        workspace_num=0,
+                        expected_remote_url=ctx.linked_repo_remote_url,
+                        admission=admission,
+                    )
+                from sase.sdd.files import ensure_bare_git_sdd_initialized
+
+                ensure_bare_git_sdd_initialized(
+                    ctx.primary_workspace_dir,
+                    commit=True,
+                    push=True,
+                    raise_on_error=True,
                 )
-            from sase.sdd.files import ensure_bare_git_sdd_initialized
-
-            ensure_bare_git_sdd_initialized(
-                ctx.primary_workspace_dir,
-                commit=True,
-                push=True,
-                raise_on_error=True,
-            )
-            path = resolve_checkout(ctx, workspace_num, materialize=True)
+                if admission is not None and workspace_num > 1:
+                    admission.check(admission.target)
+                path = resolve_checkout(ctx, workspace_num, materialize=True)
         except RuntimeError as exc:
             print(str(exc), file=sys.stderr)
             return None

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable
+from dataclasses import replace
 import os
 from pathlib import Path
 import shlex
@@ -25,6 +26,7 @@ from .repo_handler_common import (
     ProjectContextResolver,
     RepoMatchResolution,
     RepoOpenResolutionError,
+    admit_configured_repo,
     clone_for_workspace,
 )
 from .workspace_handler_context import ConfigLoader, ProjectContext
@@ -161,13 +163,25 @@ def handle_open_command(
         except RepoOpenResolutionError as exc:
             print(str(exc), file=sys.stderr)
             return 2
-    path = prepare_opened_checkout(
-        target_ctx,
-        workspace_num,
-        reason=reason,
-        resolve_checkout=resolve_checkout,
-        preparation="none",
-    )
+    try:
+        with admit_configured_repo(
+            host_ctx,
+            repo,
+            workspace_num,
+            lambda: resolve_checkout(target_ctx, workspace_num, materialize=False),
+        ) as admission:
+            path = prepare_opened_checkout(
+                replace(target_ctx, clone_admission=admission)
+                if admission is not None
+                else target_ctx,
+                workspace_num,
+                reason=reason,
+                resolve_checkout=resolve_checkout,
+                preparation="none",
+            )
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
     if path is None:
         return 1
 

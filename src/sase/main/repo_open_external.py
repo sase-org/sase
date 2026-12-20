@@ -14,6 +14,8 @@ import sys
 from typing import Protocol
 import uuid
 
+from sase._git_worktree import is_worktree_root
+from sase.core.clone_admission import CloneAdmission, admit_repo_clone
 from sase.core.paths import sase_projects_dir
 from sase.core.project_lifecycle_facade import list_project_records
 from sase.core.project_lifecycle_wire import ProjectRecordWire, effective_project_name
@@ -88,6 +90,7 @@ def open_external_repo(
         host_ctx,
         workspace_num,
         resolve_checkout=resolve_checkout,
+        materialize=False,
     )
     target = _resolve_external_repo_target(
         name,
@@ -96,7 +99,43 @@ def open_external_repo(
         inventory=inventory,
         project_reference=project_reference,
     )
-    path = _materialize_external_repo(target)
+    dest = Path(target.dest_dir)
+    role = "registered" if target.project_source_dir is not None else "external"
+    if target.provider_ref is not None and target.provider_ref.scheme == "gh":
+        role = "github"
+    try:
+        with admit_repo_clone(
+            host_primary_dir=host_ctx.primary_workspace_dir,
+            workspace_num=workspace_num,
+            repo_role=role,
+            auto_clone=False,
+            resolve_target=lambda: dest,
+            reusable=is_worktree_root,
+        ) as admission:
+            if admission is None or not admission.reuse:
+                if (
+                    admission is not None
+                    and workspace_num > 1
+                    and not is_worktree_root(host_checkout)
+                ):
+                    admission.check(Path(host_checkout))
+                actual_host = _resolve_host_checkout(
+                    host_ctx,
+                    workspace_num,
+                    resolve_checkout=resolve_checkout,
+                    materialize=True,
+                )
+                if actual_host != host_checkout:
+                    target = _resolve_external_repo_target(
+                        name,
+                        host_ctx=host_ctx,
+                        host_checkout=actual_host,
+                        inventory=inventory,
+                        project_reference=project_reference,
+                    )
+            path = _materialize_external_repo(target, admission=admission)
+    except (RuntimeError, ValueError, OSError) as exc:
+        raise ExternalRepoOpenError(str(exc)) from exc
     if target.project_source_dir is not None:
         from sase.main._repo_open_external_sdd import provision_external_plans_sidecar
 
@@ -119,12 +158,13 @@ def _resolve_host_checkout(
     workspace_num: int,
     *,
     resolve_checkout: _CheckoutResolver,
+    materialize: bool,
 ) -> str:
     """Resolve the host checkout that owns the workspace-local clone tree."""
 
     try:
         with contextlib.redirect_stdout(sys.stderr):
-            path = resolve_checkout(host_ctx, workspace_num, materialize=True)
+            path = resolve_checkout(host_ctx, workspace_num, materialize=materialize)
     except (RuntimeError, ValueError) as exc:
         raise ExternalRepoOpenError(str(exc)) from exc
     return str(Path(path).expanduser().resolve(strict=False))
@@ -315,11 +355,13 @@ def _unknown_repo_error(
     )
 
 
-def _materialize_external_repo(target: _ExternalRepoTarget) -> str:
+def _materialize_external_repo(
+    target: _ExternalRepoTarget, *, admission: CloneAdmission | None
+) -> str:
     """Idempotently materialize *target* without cleaning a valid reopen."""
 
     dest = Path(target.dest_dir)
-    if _is_valid_git_repo(dest):
+    if is_worktree_root(dest):
         path = str(dest.resolve(strict=False))
     else:
         if os.path.lexists(dest):
@@ -328,11 +370,15 @@ def _materialize_external_repo(target: _ExternalRepoTarget) -> str:
                 f"{dest}"
             )
 
+        if admission is not None:
+            admission.check(dest)
         project_source_dir = target.project_source_dir
         if project_source_dir is not None:
             path = _atomic_external_clone(
                 dest,
-                lambda temp: _clone_external_project(project_source_dir, temp),
+                lambda temp: _clone_external_project(
+                    project_source_dir, temp, admission
+                ),
             )
         else:
             provider_ref = target.provider_ref
@@ -340,7 +386,7 @@ def _materialize_external_repo(target: _ExternalRepoTarget) -> str:
                 raise ExternalRepoOpenError("External repo target has no clone source.")
             path = _atomic_external_clone(
                 dest,
-                lambda temp: _clone_provider_external(provider_ref, temp),
+                lambda temp: _clone_provider_external(provider_ref, temp, admission),
             )
 
     from sase.workspace_provider.git_exclude import ensure_sase_git_info_excludes
@@ -349,7 +395,9 @@ def _materialize_external_repo(target: _ExternalRepoTarget) -> str:
     return path
 
 
-def _clone_external_project(source_dir: str, temp_dir: Path) -> None:
+def _clone_external_project(
+    source_dir: str, temp_dir: Path, admission: CloneAdmission | None
+) -> None:
     """Clone a registered project's primary checkout into a staging path."""
 
     from sase._linked_repo_workspaces import refresh_clean_linked_checkout
@@ -358,7 +406,7 @@ def _clone_external_project(source_dir: str, temp_dir: Path) -> None:
     try:
         # A value above the primary range asks the shared helper to clone into
         # the caller-supplied path; the external identity remains host-scoped.
-        ensure_git_clone_at(source_dir, 2, str(temp_dir))
+        ensure_git_clone_at(source_dir, 2, str(temp_dir), admission=admission)
     except (OSError, RuntimeError) as exc:
         raise ExternalRepoOpenError(
             f"Unable to clone external project from {source_dir}: {exc}"
@@ -366,9 +414,13 @@ def _clone_external_project(source_dir: str, temp_dir: Path) -> None:
     refresh_clean_linked_checkout(str(temp_dir))
 
 
-def _clone_provider_external(provider_ref: ExternalRepoRef, temp_dir: Path) -> None:
+def _clone_provider_external(
+    provider_ref: ExternalRepoRef, temp_dir: Path, admission: CloneAdmission | None
+) -> None:
     """Dispatch one provider-owned clone into a core-owned staging path."""
 
+    if admission is not None:
+        admission.check(temp_dir)
     try:
         schemes = get_external_repo_schemes()
     except Exception as exc:
@@ -378,6 +430,8 @@ def _clone_provider_external(provider_ref: ExternalRepoRef, temp_dir: Path) -> N
         ) from exc
     if provider_ref.scheme not in schemes:
         raise _missing_external_provider_error(provider_ref.scheme, schemes)
+    if admission is not None:
+        admission.check(temp_dir)
     try:
         result = clone_external_repo(
             provider_ref.scheme,
@@ -423,12 +477,12 @@ def _atomic_external_clone(
     temp = dest.parent / (f".{dest.name}.clone-tmp-{os.getpid()}-{uuid.uuid4().hex}")
     try:
         clone_into(temp)
-        if not _is_valid_git_repo(temp):
+        if not is_worktree_root(temp):
             raise ExternalRepoOpenError(
                 "External repo provider did not produce a valid Git repository."
             )
         if os.path.lexists(dest):
-            if _is_valid_git_repo(dest):
+            if is_worktree_root(dest):
                 return str(dest.resolve(strict=False))
             raise ExternalRepoOpenError(
                 f"External repo destination appeared but is invalid: {dest}"
@@ -443,22 +497,6 @@ def _atomic_external_clone(
         ) from exc
     finally:
         _remove_clone_staging_path(temp)
-
-
-def _is_valid_git_repo(path: Path) -> bool:
-    if not path.is_dir():
-        return False
-    try:
-        result = subprocess.run(
-            ["git", "rev-parse", "--is-inside-work-tree"],
-            cwd=path,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    except OSError:
-        return False
-    return result.returncode == 0 and result.stdout.strip() == "true"
 
 
 def _remove_clone_staging_path(path: Path) -> None:

@@ -2326,6 +2326,9 @@ workspace:
   # workspace clones. Disable to materialize standalone clones; `sase workspace
   # repair` will dissociate existing SASE-managed borrowers.
   share_git_objects: true
+  # Minimum available bytes before a new on-demand repo clone. Only user and
+  # machine settings apply. Zero disables admission checks.
+  repo_clone_min_free_bytes: 0
   # Days before unclaimed managed workspaces are eligible for cleanup.
   cleanup_ttl_days: 14
   # Days before a pinned (held) dead-PID workspace claim is released

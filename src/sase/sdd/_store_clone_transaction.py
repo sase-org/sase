@@ -13,6 +13,7 @@ import shutil
 import time
 import uuid
 
+from sase.core.clone_admission import CloneAdmission
 from sase.sdd._store_git import same_git_remote as _same_git_remote
 
 CLONE_STAGE_CONTAINER_NAME = ".sase-sdd-clone-staging"
@@ -30,7 +31,16 @@ class CloneTransactionTimeout(RuntimeError):
 
 
 class _CloneMaterializationTransaction:
-    def __init__(self, target: Path, *, deadline: float | None) -> None:
+    def __init__(
+        self,
+        target: Path,
+        *,
+        deadline: float | None,
+        admission: CloneAdmission | None = None,
+        replacing: bool = False,
+    ) -> None:
+        self._admission = admission
+        self._replacing = replacing
         self.target = target.expanduser()
         self.stage_container = self.target.parent / CLONE_STAGE_CONTAINER_NAME
         self._target_key = _clone_target_key(self.target)
@@ -53,13 +63,24 @@ class _CloneMaterializationTransaction:
             self.target,
             deadline=self._deadline,
         )
-        self._reap_abandoned_target_stages()
-        self.entry_path.mkdir(mode=0o700)
-        _write_clone_stage_metadata(
-            self.entry_path,
-            target=self.target,
-            target_key=self._target_key,
-        )
+        try:
+            # The destination lock can outlive the initial free-space reading.
+            # Let the caller validate any concurrent winner before cloning.
+            if self._admission is not None:
+                if not self._replacing and os.path.lexists(self.target):
+                    return self
+                self._admission.check(self.target, self.clone_path)
+            self._reap_abandoned_target_stages()
+            self.entry_path.mkdir(mode=0o700)
+            _write_clone_stage_metadata(
+                self.entry_path,
+                target=self.target,
+                target_key=self._target_key,
+            )
+        except BaseException:
+            os.close(self._lock_fd)
+            self._lock_fd = -1
+            raise
         return self
 
     def __exit__(
@@ -127,9 +148,17 @@ class _CloneMaterializationTransaction:
 
 @contextmanager
 def clone_materialization_transaction(
-    target: Path, *, deadline: float | None
+    target: Path,
+    *,
+    deadline: float | None,
+    admission: CloneAdmission | None = None,
+    replacing: bool = False,
 ) -> Iterator[_CloneMaterializationTransaction]:
-    transaction = _CloneMaterializationTransaction(target, deadline=deadline)
+    transaction = _CloneMaterializationTransaction(
+        target, deadline=deadline, admission=admission, replacing=replacing
+    )
+    if admission is not None:
+        admission.check(transaction.target, transaction.stage_container)
     with transaction:
         yield transaction
 

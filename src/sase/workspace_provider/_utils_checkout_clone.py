@@ -5,8 +5,10 @@ from __future__ import annotations
 import os
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from sase._git_worktree import is_worktree_root, require_worktree_root
+from sase.core.clone_admission import CloneAdmission
 from sase.git_lock_retry import run_with_git_lock_retry
 from sase.workspace_provider._utils_git import (
     command_output,
@@ -97,6 +99,7 @@ def ensure_git_clone_at(
     share_git_objects: bool = False,
     project_file: str | None = None,
     require_under: str | Path | None = None,
+    admission: CloneAdmission | None = None,
 ) -> str:
     """Materialize a Git clone at a caller-supplied target directory.
 
@@ -133,6 +136,7 @@ def ensure_git_clone_at(
             )
         return target_checkout_dir
 
+    corrupt: os.stat_result | None = None
     if os.path.lexists(target_checkout_dir) and not is_worktree_root(
         target_checkout_dir
     ):
@@ -142,11 +146,12 @@ def ensure_git_clone_at(
             and not os.path.islink(target)
             and not os.listdir(target)
         ):
-            os.rmdir(target)
+            if admission is None:
+                os.rmdir(target)
         else:
             require_worktree_root(target)
 
-    if os.path.isdir(target_checkout_dir):
+    elif os.path.isdir(target_checkout_dir):
         result = subprocess.run(
             ["git", "status"],
             cwd=target_checkout_dir,
@@ -204,12 +209,19 @@ def ensure_git_clone_at(
                 except GitObjectSharingError as exc:
                     raise RuntimeError(str(exc)) from exc
             return target_checkout_dir
-        _remove_corrupt_checkout(target_checkout_dir, workspace_num)
+        if admission is None:
+            _remove_corrupt_checkout(target_checkout_dir, workspace_num)
+        else:
+            corrupt = os.stat(target_checkout_dir)
 
     if not os.path.isdir(primary_workspace_dir.rstrip("/")):
         raise RuntimeError(
             f"Primary workspace directory does not exist: {primary_workspace_dir}"
         )
+
+    destination = Path(target_checkout_dir)
+    if admission is not None:
+        admission.check(destination, destination.parent)
 
     # Ensure the target's parent directory exists. Adjacent layout always
     # has the parent in place, but managed roots (xdg-state/absolute) may
@@ -218,6 +230,48 @@ def ensure_git_clone_at(
     if parent and not os.path.isdir(parent):
         os.makedirs(parent, exist_ok=True)
 
+    # A registered external already supplies a private staging path. A linked
+    # clone needs its own: git creates a discoverable worktree well before it
+    # finishes cloning, and fast-path readers do not take the admission lock.
+    if admission is not None and (require_under is not None or corrupt is not None):
+        with TemporaryDirectory(
+            prefix=".linked-clone-", dir=destination.parent
+        ) as stage:
+            staged = Path(stage) / "checkout"
+            _clone_git_checkout(
+                primary_workspace_dir,
+                str(staged),
+                assume_managed_checkout=assume_managed_checkout,
+                share_git_objects=share_git_objects,
+                admission=admission,
+            )
+            if corrupt is not None:
+                if not os.path.samestat(corrupt, destination.stat()):
+                    raise RuntimeError(
+                        f"Checkout changed at {destination}. Retry the open."
+                    )
+                admission.check(destination, destination.parent)
+                _remove_corrupt_checkout(target_checkout_dir, workspace_num)
+            staged.replace(destination)
+        return target_checkout_dir
+
+    return _clone_git_checkout(
+        primary_workspace_dir,
+        target_checkout_dir,
+        assume_managed_checkout=assume_managed_checkout,
+        share_git_objects=share_git_objects,
+        admission=admission,
+    )
+
+
+def _clone_git_checkout(
+    primary_workspace_dir: str,
+    target_checkout_dir: str,
+    *,
+    assume_managed_checkout: bool,
+    share_git_objects: bool,
+    admission: CloneAdmission | None,
+) -> str:
     real_url = read_required_origin_url(primary_workspace_dir.rstrip("/"))
     if share_git_objects:
         try:
@@ -235,6 +289,8 @@ def ensure_git_clone_at(
             target_checkout_dir.rstrip("/"),
         ]
     )
+    if admission is not None:
+        admission.check(Path(target_checkout_dir))
     try:
         subprocess.run(
             clone_cmd,
@@ -245,7 +301,7 @@ def ensure_git_clone_at(
             stdin=subprocess.DEVNULL,
         )
     except subprocess.CalledProcessError as e:
-        if is_worktree_root(target_checkout_dir):
+        if admission is None and is_worktree_root(target_checkout_dir):
             check = subprocess.run(
                 ["git", "status"],
                 cwd=target_checkout_dir,

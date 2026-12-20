@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 
 from sase._git_remote import is_http_git_remote
+from sase.core.clone_admission import CloneAdmission
 from sase.sdd._store_clone_common import handle_failed_sdd_clone
 from sase.sdd._store_clone_primary import (
     clone_sdd_store_from_primary,
@@ -39,6 +40,7 @@ def clone_sdd_store(
     strict: bool = False,
     deadline: float | None = None,
     allow_unborn_head: bool = False,
+    admission: CloneAdmission | None = None,
 ) -> bool:
     """Materialize and publish a remote SDD store clone."""
 
@@ -56,6 +58,7 @@ def clone_sdd_store(
         with clone_materialization_transaction(
             workspace_sdd,
             deadline=deadline,
+            admission=admission,
         ) as transaction:
             if os.path.lexists(workspace_sdd):
                 if valid_published_sdd_clone(
@@ -80,6 +83,7 @@ def clone_sdd_store(
                 strict=strict,
                 deadline=deadline,
                 canonical_sdd=workspace_sdd,
+                admission=admission,
             )
             if not cloned:
                 return False
@@ -112,11 +116,13 @@ def clone_sdd_store(
 @contextmanager
 def staged_sdd_clone_replacement(
     workspace_sdd: Path,
-    primary_sdd: Path,
+    primary_sdd: Path | None,
     remote_url: str | None,
     *,
     deadline: float | None = None,
     allow_unborn_head: bool = False,
+    admission: CloneAdmission | None = None,
+    reference_repo: Path | None = None,
 ) -> Iterator[Path]:
     """Yield a validated staged clone for replacing an existing workspace path."""
 
@@ -124,8 +130,12 @@ def staged_sdd_clone_replacement(
     with clone_materialization_transaction(
         workspace_sdd,
         deadline=deadline,
+        admission=admission,
+        replacing=True,
     ) as transaction:
-        cloned = clone_sdd_store_from_primary(
+        if admission is not None:
+            admission.check(transaction.clone_path)
+        cloned = primary_sdd is not None and clone_sdd_store_from_primary(
             primary_sdd,
             transaction.clone_path,
             deadline=deadline,
@@ -137,8 +147,10 @@ def staged_sdd_clone_replacement(
                 remote_url,
                 transaction.clone_path,
                 strict=False,
+                reference_repo=reference_repo,
                 deadline=deadline,
                 canonical_sdd=workspace_sdd,
+                admission=admission,
             )
         if not cloned:
             raise SddMaterializationError(

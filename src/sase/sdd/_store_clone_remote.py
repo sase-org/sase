@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 from sase._git_remote import is_http_git_remote
+from sase.core.clone_admission import CloneAdmission, CloneAdmissionError
 from sase.core.retryability_facade import (
     classify_failure_retryability,
     is_retryable_git_clone_failure,
@@ -46,6 +47,7 @@ def clone_sdd_store_to_path(
     strict: bool = False,
     deadline: float | None = None,
     canonical_sdd: Path | None = None,
+    admission: CloneAdmission | None = None,
 ) -> bool:
     """Clone a remote into an unpublished destination, retrying transient failures."""
 
@@ -108,6 +110,8 @@ def clone_sdd_store_to_path(
                         "deadline expired after acquiring SDD remote clone permit "
                         f"for {remote_url} into {telemetry_sdd}"
                     )
+                if admission is not None:
+                    admission.check(telemetry_sdd, workspace_sdd)
                 result = run_sdd_git(
                     clone_args,
                     cwd=workspace_sdd.parent,
@@ -120,6 +124,8 @@ def clone_sdd_store_to_path(
                     telemetry=attempt_telemetry,
                     retryability_operation_kind=RETRY_OPERATION_GIT_CLONE,
                 )
+        except CloneAdmissionError:
+            raise
         except RemoteCloneAdmissionTimeout as exc:
             return handle_failed_sdd_clone(
                 telemetry_sdd,

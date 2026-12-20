@@ -17,6 +17,7 @@ from .repo_handler_common import (
     InventoryCollector,
     ProjectContextResolver,
     RepoOpenResolutionError,
+    admit_configured_repo,
     ambiguous_repo_error,
     clone_for_workspace,
     match_repo_record,
@@ -80,12 +81,20 @@ def handle_path_command(
             if repo.kind == "sidecar" and getattr(args, "ensure", False):
                 from sase.linked_repos import materialize_linked_repo_workspace
 
-                path = materialize_linked_repo_workspace(
-                    primary_dir=repo.path,
-                    workspace_dir=path,
-                    workspace_num=workspace_num,
-                    expected_remote_url=repo.remote_url,
-                )
+                with admit_configured_repo(
+                    host_ctx, repo, workspace_num, lambda: clone.path
+                ) as admission:
+                    if admission is None or not admission.reuse:
+                        options = (
+                            {"admission": admission} if admission is not None else {}
+                        )
+                        path = materialize_linked_repo_workspace(
+                            primary_dir=repo.path,
+                            workspace_dir=clone.path,
+                            workspace_num=workspace_num,
+                            expected_remote_url=repo.remote_url,
+                            **options,
+                        )
         elif _sdd_role_available(
             requested,
             primary_workspace_dir=host_ctx.primary_workspace_dir,

@@ -1,4 +1,4 @@
-{"count": 3821, "rev": "48588395fbd4", "schema": "sase.footprint.catalog/1"}
+{"count": 3822, "rev": "3bb0eaaa151f", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -3060,6 +3060,7 @@
 {"area": "config.workspace", "id": "config:workspace.cleanup_ttl_days", "kind": "config", "label": "Cleanup ttl days", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.workspace", "id": "config:workspace.held_claim_ttl_days", "kind": "config", "label": "Held claim ttl days", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.workspace", "id": "config:workspace.project_key", "kind": "config", "label": "Project key", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.workspace", "id": "config:workspace.repo_clone_min_free_bytes", "kind": "config", "label": "Repo clone min free bytes", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.workspace", "id": "config:workspace.root", "kind": "config", "label": "Root", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.workspace", "id": "config:workspace.share_git_objects", "kind": "config", "label": "Share git objects", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "macros", "id": "macro:coder", "kind": "macro", "label": "Ask an agent to implement an approved plan file.", "ns": "macro", "parent": null, "src": "sase/macros/coder.md"}

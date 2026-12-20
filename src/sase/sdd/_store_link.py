@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import uuid
 
+from sase.core.clone_admission import CloneAdmission, CloneAdmissionError
 from sase.sdd._store_clone_ops import (
     clone_sdd_store,
     clone_sdd_store_from_primary,
@@ -67,6 +68,7 @@ def ensure_sidecar_sdd_clone(
     require_upstream_alignment: bool = False,
     deadline: float | None = None,
     allow_unborn_head: bool = False,
+    admission: CloneAdmission | None = None,
 ) -> None:
     """Ensure a split-store sidecar clone exists and tracks its real remote.
 
@@ -88,6 +90,7 @@ def ensure_sidecar_sdd_clone(
                         remote_url,
                         deadline=deadline,
                         allow_unborn_head=allow_unborn_head,
+                        admission=admission,
                     )
                     return
                 _logger.warning(
@@ -123,12 +126,15 @@ def ensure_sidecar_sdd_clone(
             reference_repo=reference_repo,
             strict=strict,
             allow_unborn_head=allow_unborn_head,
+            admission=admission,
             **clone_kwargs,
         )
         if not cloned and strict:
             raise SddMaterializationError(
                 f"could not create SDD sidecar clone at {clone_dir}"
             )
+    except CloneAdmissionError:
+        raise
     except Exception as exc:
         if strict:
             if isinstance(exc, SddMaterializationError):
@@ -304,6 +310,7 @@ def _replace_workspace_sdd_clone(
     *,
     deadline: float | None = None,
     allow_unborn_head: bool = False,
+    admission: CloneAdmission | None = None,
 ) -> None:
     """Atomically replace legacy workspace content after primary adoption."""
 
@@ -315,9 +322,12 @@ def _replace_workspace_sdd_clone(
             remote_url,
             deadline=deadline,
             allow_unborn_head=allow_unborn_head,
+            admission=admission,
         ) as staged:
             had_existing = os.path.lexists(workspace_sdd)
             if had_existing:
+                if admission is not None:
+                    admission.check(workspace_sdd)
                 workspace_sdd.replace(backup)
             try:
                 staged.replace(workspace_sdd)
@@ -337,7 +347,7 @@ def _replace_workspace_sdd_clone(
                         backup.unlink()
                     except OSError:
                         pass
-    except SddMaterializationError:
+    except (SddMaterializationError, CloneAdmissionError):
         raise
     except Exception as exc:
         raise SddMaterializationError(
