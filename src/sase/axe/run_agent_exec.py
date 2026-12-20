@@ -107,8 +107,9 @@ def _build_named_args(ctx: AgentExecContext) -> dict[str, Any]:
         "cl_name": ctx.cl_name,
         "workspace_num": ctx.workspace_num,
     }
+    artifacts_dir = getattr(ctx, "artifacts_dir", None) or None
     try:
-        bead_id = resolve_assigned_bead_id()
+        bead_id = resolve_assigned_bead_id(artifacts_dir=artifacts_dir)
     except Exception:
         bead_id = None
     if bead_id:

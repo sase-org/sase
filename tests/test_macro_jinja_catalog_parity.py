@@ -66,15 +66,51 @@ def test_catalog_statements_need_no_jinja_extensions() -> None:
     )
 
 
+def _clear_bead_env(monkeypatch) -> None:
+    monkeypatch.delenv("SASE_BEAD_ID", raising=False)
+    monkeypatch.delenv("SASE_PHASE_BEAD_ID", raising=False)
+    monkeypatch.delenv("SASE_ARTIFACTS_DIR", raising=False)
+
+
 def test_named_args_are_catalog_variables(monkeypatch) -> None:
     monkeypatch.delenv("SASE_REPEAT_ITERATION", raising=False)
     monkeypatch.delenv("SASE_REPEAT_TOTAL", raising=False)
+    _clear_bead_env(monkeypatch)
     ctx = make_consumer_context({"agents": {"build": {"path": "b.md"}}})
     names = set(_build_named_args(ctx))
     names.update(_build_named_args(dataclasses.replace(ctx, wait_chats=["a.md"])))
     assert names == {"patch_name", "cl_name", "workspace_num", "agents", "wait_chats"}
     catalog_names = {variable.name for variable in jinja_catalog().variables}
     assert names <= catalog_names
+
+
+def test_bead_id_is_catalog_sase_str() -> None:
+    bead = next(
+        variable for variable in jinja_catalog().variables if variable.name == "bead_id"
+    )
+    assert bead.group == "sase"
+    assert bead.type_label == "str"
+    assert bead.availability_rule == "run_needs_bead"
+    assert "before the task is armed" in bead.documentation
+
+
+def test_bound_bead_named_args_match_catalog(monkeypatch) -> None:
+    monkeypatch.delenv("SASE_REPEAT_ITERATION", raising=False)
+    monkeypatch.delenv("SASE_REPEAT_TOTAL", raising=False)
+    monkeypatch.setenv("SASE_BEAD_ID", "dev-7.2")
+    ctx = make_consumer_context({})
+    names = set(_build_named_args(ctx))
+    internal = {name for name in names if name.startswith("__")}
+    public = names - internal
+    catalog_names = {variable.name for variable in jinja_catalog().variables}
+    assert "bead_id" in public
+    assert public <= catalog_names
+
+
+def test_unbound_bead_id_is_absent_from_named_args(monkeypatch) -> None:
+    _clear_bead_env(monkeypatch)
+    ctx = make_consumer_context({})
+    assert "bead_id" not in _build_named_args(ctx)
 
 
 def test_repeat_env_names_are_catalog_variables(monkeypatch) -> None:

@@ -105,21 +105,7 @@ def _default_macros() -> list[Workflow | Macro | StructuredCatalogEntry]:
         name="research_only",
         description="Pure research dispatch",
         inputs=[
-            InputArg(name="query", type=InputType.WORD, default=None),
-            InputArg(name="bead_id", type=InputType.WORD, default=None),
-        ],
-        task_dispatch=TaskDispatch(
-            prompt_input="query",
-            bead_input="bead_id",
-            delivery_kind="research",
-            output_stores=("artifacts",),
-        ),
-    )
-    research_optional = Workflow(
-        name="research_flex",
-        description="Research dispatch with optional plan and linker",
-        inputs=[
-            InputArg(name="query", type=InputType.WORD, default=None),
+            InputArg(name="query", type=InputType.TEXT, default=None),
             InputArg(name="bead_id", type=InputType.WORD, default=None),
             InputArg(name="plan", type=InputType.BOOL, default=False),
             InputArg(name="linker", type=InputType.BOOL, default=False),
@@ -128,7 +114,25 @@ def _default_macros() -> list[Workflow | Macro | StructuredCatalogEntry]:
             prompt_input="query",
             bead_input="bead_id",
             delivery_kind="research",
-            output_stores=("artifacts",),
+            output_stores=("research",),
+            plan_arg="plan",
+            linker_args=("linker",),
+        ),
+    )
+    research_optional = Workflow(
+        name="research_flex",
+        description="Research dispatch with optional plan and linker",
+        inputs=[
+            InputArg(name="query", type=InputType.TEXT, default=None),
+            InputArg(name="bead_id", type=InputType.WORD, default=None),
+            InputArg(name="plan", type=InputType.BOOL, default=False),
+            InputArg(name="linker", type=InputType.BOOL, default=False),
+        ],
+        task_dispatch=TaskDispatch(
+            prompt_input="query",
+            bead_input="bead_id",
+            delivery_kind="research",
+            output_stores=("research",),
             plan_arg="plan",
             linker_args=("linker",),
         ),
@@ -208,14 +212,18 @@ def test_pass2_project_catalog_local_trust_and_aliases(
         "blocked_local": Workflow(
             name="blocked_local",
             inputs=[
-                InputArg(name="query", type=InputType.WORD, default=None),
+                InputArg(name="query", type=InputType.TEXT, default=None),
                 InputArg(name="bead_id", type=InputType.WORD, default=None),
+                InputArg(name="plan", type=InputType.BOOL, default=False),
+                InputArg(name="linker", type=InputType.BOOL, default=False),
             ],
             task_dispatch=TaskDispatch(
                 prompt_input="query",
                 bead_input="bead_id",
                 delivery_kind="research",
-                output_stores=("artifacts",),
+                output_stores=("research",),
+                plan_arg="plan",
+                linker_args=("linker",),
             ),
         ),
         "commit": Workflow(name="commit", description="Commit helper"),
@@ -311,7 +319,7 @@ def test_task_dispatch_facts_and_output_stores() -> None:
     )
     assert pure_research.plan_requested is False
     assert pure_research.linker_requested is False
-    assert pure_research.output_stores == ("beads", "agents", "artifacts")
+    assert pure_research.output_stores == ("beads", "agents", "research")
 
     research_with_plan = analyze_sase_block(
         "#research_flex(plan=true, linker=false) Investigate caching",
@@ -323,7 +331,7 @@ def test_task_dispatch_facts_and_output_stores() -> None:
     assert research_with_plan.output_stores == (
         "beads",
         "agents",
-        "artifacts",
+        "research",
         "plans",
         "primary",
     )

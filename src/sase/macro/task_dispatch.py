@@ -1,55 +1,19 @@
 """Optional task_dispatch metadata for macros and workflows.
 
-Mirrors the Rust ``TaskDispatchWire`` contract in sase-core
-(``macro_catalog::task_dispatch``): a declaration that binds the task brief,
-bead ID, delivery, stores, and planning/linker controls to declared inputs.
+A thin adapter over the sase-core ``validate_task_dispatch`` binding. Shared
+parsing and validation live in Rust; this module keeps the public
+``TaskDispatch`` dataclass and maps ``InputArg`` values to ``MacroInputHint``.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from .models import InputArg, InputType, MacroValidationError, UNSET
-
-_TASK_DISPATCH_FIELDS = (
-    "prompt_input",
-    "bead_input",
-    "delivery_kind",
-    "output_stores",
-    "plan_arg",
-    "linker_args",
-)
-
-_VALID_STORES = ("research", "agents")
-
-
-def _is_jinja_identifier(name: object) -> bool:
-    if not isinstance(name, str) or not name:
-        return False
-    first, rest = name[0], name[1:]
-    if not (first.isascii() and (first.isalpha() or first == "_")):
-        return False
-    return all(ch.isascii() and (ch.isalnum() or ch == "_") for ch in rest)
-
-
-def _is_bool_default(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, bool):
-        return True
-    if isinstance(value, str):
-        return value.strip().lower() in (
-            "true",
-            "false",
-            "yes",
-            "no",
-            "on",
-            "off",
-            "1",
-            "0",
-        )
-    return False
+from sase.core.rust import require_rust_binding
+from sase.macro._input_hint_wire import macro_input_hint_to_wire
+from sase.macro.models import UNSET, InputArg, MacroValidationError
 
 
 @dataclass(frozen=True)
@@ -75,148 +39,61 @@ class TaskDispatch:
         }
 
 
-def _parse_task_dispatch(
-    raw: Any,
-    inputs: list[InputArg],
-    *,
-    source_path: str | None = None,
-) -> TaskDispatch | None:
-    """Parse and validate an optional task_dispatch declaration.
+def _default_display(default: object) -> str | None:
+    """Serialize an input default the way core ``MacroInputHint`` expects.
 
-    Returns ``None`` when absent so callers preserve existing task and
-    research paths. Raises :class:`MacroValidationError` on malformed
-    metadata instead of silently downgrading it.
+    Boolean and numeric defaults stay visible. ``None``/``UNSET`` stay absent
+    so optional ``default: null`` inputs remain optional.
     """
-    del source_path
-    if raw is None:
+    if default is UNSET or default is None:
         return None
-    if not isinstance(raw, dict):
-        raise MacroValidationError("task_dispatch: expected a mapping")
-    for key in raw:
-        if key not in _TASK_DISPATCH_FIELDS:
-            raise MacroValidationError(f"task_dispatch.{key}: unknown field")
-    for key in _TASK_DISPATCH_FIELDS:
-        if key not in raw:
-            raise MacroValidationError(f"task_dispatch.{key}: missing required field")
+    if isinstance(default, str):
+        return default or None
+    if isinstance(default, bool):
+        return "true" if default else "false"
+    if isinstance(default, (int, float)):
+        return str(default)
+    return None
 
-    def scalar(key: str) -> str:
-        value = raw[key]
-        if not isinstance(value, str):
-            raise MacroValidationError(f"task_dispatch.{key}: expected a string")
-        return value
 
-    def string_list(key: str) -> list[str]:
-        value = raw[key]
-        if not isinstance(value, list):
-            raise MacroValidationError(
-                f"task_dispatch.{key}: expected a sequence of strings"
+def _input_hints(inputs: list[InputArg]) -> list[dict[str, Any]]:
+    hints: list[dict[str, Any]] = []
+    for inp in inputs:
+        if inp.is_step_input:
+            continue
+        hints.append(
+            macro_input_hint_to_wire(
+                name=inp.name,
+                type=inp.type.value,
+                description=inp.description,
+                required=inp.default is UNSET,
+                default_display=_default_display(inp.default),
+                position=len(hints),
+                repeatable=inp.repeatable,
+                keyword_only=inp.keyword_only,
+                choices=inp.choices,
+                named_type=inp.named_type,
+                value_role=inp.value_role,
             )
-        items: list[str] = []
-        for index, item in enumerate(value):
-            if not isinstance(item, str):
-                raise MacroValidationError(
-                    f"task_dispatch.{key}[{index}]: expected a string"
-                )
-            items.append(item)
-        return items
-
-    prompt_input = scalar("prompt_input")
-    bead_input = scalar("bead_input")
-    delivery_kind = scalar("delivery_kind")
-    output_stores = string_list("output_stores")
-    plan_arg = scalar("plan_arg")
-    linker_args = string_list("linker_args")
-
-    dispatch = TaskDispatch(
-        prompt_input=prompt_input,
-        bead_input=bead_input,
-        delivery_kind=delivery_kind,
-        output_stores=tuple(output_stores),
-        plan_arg=plan_arg,
-        linker_args=tuple(linker_args),
-    )
-    _validate_task_dispatch(dispatch, inputs)
-    return dispatch
-
-
-def _validate_task_dispatch(dispatch: TaskDispatch, inputs: list[InputArg]) -> None:
-    """Validate a parsed declaration against the effective inputs."""
-    if dispatch.delivery_kind != "research":
-        raise MacroValidationError("task_dispatch.delivery_kind: expected `research`")
-    if not dispatch.output_stores:
-        raise MacroValidationError(
-            "task_dispatch.output_stores: expected at least one output store"
         )
-    seen_stores: set[str] = set()
-    for index, store in enumerate(dispatch.output_stores):
-        if store not in _VALID_STORES:
-            raise MacroValidationError(
-                f"task_dispatch.output_stores[{index}]: expected `research` or `agents`"
-            )
-        if store in seen_stores:
-            raise MacroValidationError(
-                f"task_dispatch.output_stores[{index}]: duplicate store `{store}`"
-            )
-        seen_stores.add(store)
-    if not dispatch.linker_args:
-        raise MacroValidationError(
-            "task_dispatch.linker_args: expected at least one linker control"
-        )
+    return hints
 
-    roles: list[tuple[str, int | None, str, str]] = [
-        ("prompt_input", None, dispatch.prompt_input, "text"),
-        ("bead_input", None, dispatch.bead_input, "word"),
-        ("plan_arg", None, dispatch.plan_arg, "bool"),
-    ]
-    roles.extend(
-        ("linker_args", index, name, "bool")
-        for index, name in enumerate(dispatch.linker_args)
+
+def _dispatch_from_wire(payload: Mapping[str, Any]) -> TaskDispatch:
+    return TaskDispatch(
+        prompt_input=str(payload["prompt_input"]),
+        bead_input=str(payload["bead_input"]),
+        delivery_kind=str(payload.get("delivery_kind", "research")),
+        output_stores=tuple(str(item) for item in payload.get("output_stores", ())),
+        plan_arg=str(payload["plan_arg"]),
+        linker_args=tuple(str(item) for item in payload.get("linker_args", ())),
     )
-    assigned: set[str] = set()
-    by_name: dict[str, list[InputArg]] = {}
-    for candidate in inputs:
-        by_name.setdefault(candidate.name, []).append(candidate)
-    for field_name, role_index, name, expected in roles:
-        where = field_name if role_index is None else f"{field_name}[{role_index}]"
-        if not _is_jinja_identifier(name):
-            raise MacroValidationError(
-                f"task_dispatch.{where}: expected an input identifier"
-            )
-        if name in assigned:
-            raise MacroValidationError(
-                f"task_dispatch.{where}: input `{name}` already has a dispatch role"
-            )
-        assigned.add(name)
-        matches = by_name.get(name, [])
-        if not matches:
-            raise MacroValidationError(f"task_dispatch.{where}: unknown input `{name}`")
-        if len(matches) > 1:
-            raise MacroValidationError(
-                f"task_dispatch.{where}: duplicate input `{name}`"
-            )
-        target = matches[0]
-        if target.named_type is not None or target.repeatable:
-            raise MacroValidationError(
-                f"task_dispatch.{where}: input `{name}` must be a single `{expected}`"
-            )
-        want = {
-            "text": InputType.TEXT,
-            "word": InputType.WORD,
-            "bool": InputType.BOOL,
-        }[expected]
-        if target.type is not want:
-            raise MacroValidationError(
-                f"task_dispatch.{where}: input `{name}` must be a single `{expected}`"
-            )
-        if expected == "bool" and not _is_bool_default(target.default):
-            raise MacroValidationError(
-                f"task_dispatch.{where}: input `{name}` needs a boolean or null default"
-            )
-        if field_name == "bead_input" and target.default is UNSET:
-            raise MacroValidationError(
-                f"task_dispatch.{where}: input `{name}` must be optional "
-                "(use `default: null`)"
-            )
+
+
+def _validation_error(message: str, source_path: str | None) -> MacroValidationError:
+    if source_path:
+        return MacroValidationError(f"{source_path}: {message}")
+    return MacroValidationError(message)
 
 
 def task_dispatch_from_mapping(
@@ -225,12 +102,28 @@ def task_dispatch_from_mapping(
     *,
     source_path: str | None = None,
 ) -> TaskDispatch | None:
-    """Extract ``task_dispatch`` from a frontmatter/config mapping."""
+    """Extract ``task_dispatch`` from a frontmatter/config mapping.
+
+    Returns ``None`` when the field is absent so callers preserve existing
+    task and research paths. Raises :class:`MacroValidationError` with the
+    source path and the core message on malformed metadata instead of
+    silently downgrading it.
+    """
     if not mapping:
         return None
-    return _parse_task_dispatch(
-        mapping.get("task_dispatch"), inputs, source_path=source_path
-    )
+    validate = require_rust_binding("validate_task_dispatch")
+    try:
+        payload = validate(
+            {
+                "task_dispatch": mapping.get("task_dispatch"),
+                "inputs": _input_hints(inputs),
+            }
+        )
+    except ValueError as exc:
+        raise _validation_error(str(exc), source_path) from None
+    if payload is None:
+        return None
+    return _dispatch_from_wire(payload)
 
 
 __all__ = [

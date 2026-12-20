@@ -2,7 +2,19 @@
 
 from __future__ import annotations
 
-from sase.macro.models import InputArg, InputType, Macro, UNSET, macro_to_workflow
+import json
+from dataclasses import replace
+from pathlib import Path
+
+from sase.core.rust import require_rust_binding
+from sase.macro.models import (
+    InputArg,
+    InputType,
+    Macro,
+    MacroValidationError,
+    UNSET,
+    macro_to_workflow,
+)
 from sase.macro.prompt_frontmatter import PromptFrontmatter
 from sase.macro.task_dispatch import task_dispatch_from_mapping
 from sase.macro.workflow_models import Workflow
@@ -28,11 +40,56 @@ def _raw() -> dict:
     }
 
 
+def test_core_bindings_are_importable() -> None:
+    assert callable(require_rust_binding("validate_task_dispatch"))
+    assert callable(require_rust_binding("analyze_sase_block"))
+
+
 def test_parse_valid_dispatch() -> None:
     dispatch = task_dispatch_from_mapping({"task_dispatch": _raw()}, _inputs())
     assert dispatch is not None
     assert dispatch.prompt_input == "prompt"
     assert dispatch.to_mapping() == _raw()
+
+
+def _parent_plan_inputs(*, short: bool) -> list[InputArg]:
+    inputs = [
+        InputArg(name="prompt", type=InputType.TEXT, default=UNSET),
+        InputArg(name="bead_id", type=InputType.WORD, default=None),
+        InputArg(name="plan", type=InputType.BOOL, default=False),
+        InputArg(name="linker", type=InputType.BOOL, default=False),
+    ]
+    if not short:
+        inputs.extend(
+            [
+                InputArg(name="image", type=InputType.BOOL, default=False),
+                InputArg(name="diagrams", type=InputType.BOOL, default=None),
+                InputArg(name="audio", type=InputType.BOOL, default=False),
+            ]
+        )
+    return inputs
+
+
+def _parent_plan_raw(*, short: bool) -> dict:
+    linker_args = ["linker"] if short else ["linker", "image", "diagrams", "audio"]
+    return {
+        "prompt_input": "prompt",
+        "bead_input": "bead_id",
+        "delivery_kind": "research",
+        "output_stores": ["research", "agents"],
+        "plan_arg": "plan",
+        "linker_args": linker_args,
+    }
+
+
+def test_parent_plan_declaration_round_trips() -> None:
+    for short in (True, False):
+        dispatch = task_dispatch_from_mapping(
+            {"task_dispatch": _parent_plan_raw(short=short)},
+            _parent_plan_inputs(short=short),
+        )
+        assert dispatch is not None
+        assert dispatch.to_mapping() == _parent_plan_raw(short=short)
 
 
 def test_parse_absent_is_none() -> None:
@@ -97,8 +154,25 @@ def test_build_named_args_leaves_bead_absent_when_unbound(monkeypatch) -> None:
 
     monkeypatch.delenv("SASE_BEAD_ID", raising=False)
     monkeypatch.delenv("SASE_PHASE_BEAD_ID", raising=False)
+    monkeypatch.delenv("SASE_ARTIFACTS_DIR", raising=False)
     ctx = make_consumer_context({})
     assert "bead_id" not in _build_named_args(ctx)
+
+
+def test_build_named_args_uses_context_artifacts_dir(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from sase.axe.run_agent_exec import _build_named_args
+    from tests._agent_output_variable_context_fixtures import make_consumer_context
+
+    monkeypatch.delenv("SASE_BEAD_ID", raising=False)
+    monkeypatch.delenv("SASE_PHASE_BEAD_ID", raising=False)
+    monkeypatch.delenv("SASE_ARTIFACTS_DIR", raising=False)
+    (tmp_path / "agent_meta.json").write_text(
+        json.dumps({"bead_id": "dev-from-meta"}), encoding="utf-8"
+    )
+    ctx = replace(make_consumer_context({}), artifacts_dir=str(tmp_path))
+    assert _build_named_args(ctx)["bead_id"] == "dev-from-meta"
 
 
 def test_runtime_template_vars_carry_bead_id(monkeypatch) -> None:
@@ -137,17 +211,22 @@ def test_namespaced_copies_preserve_dispatch() -> None:
 def test_invalid_dispatch_is_rejected_not_downgraded() -> None:
     import pytest
 
-    from sase.macro.models import MacroValidationError
-
     bad = dict(_raw())
     bad["delivery_kind"] = "agents"
-    with pytest.raises(MacroValidationError):
+    with pytest.raises(MacroValidationError, match="expected `research`"):
         task_dispatch_from_mapping({"task_dispatch": bad}, _inputs())
 
     bad_stores = dict(_raw())
     bad_stores["output_stores"] = ["research", "research"]
-    with pytest.raises(MacroValidationError):
+    with pytest.raises(MacroValidationError, match="duplicate store"):
         task_dispatch_from_mapping({"task_dispatch": bad_stores}, _inputs())
+
+    with pytest.raises(
+        MacroValidationError, match=r"src.md: task_dispatch\.delivery_kind"
+    ):
+        task_dispatch_from_mapping(
+            {"task_dispatch": bad}, _inputs(), source_path="src.md"
+        )
 
 
 def test_rendered_prompt_with_and_without_bead() -> None:

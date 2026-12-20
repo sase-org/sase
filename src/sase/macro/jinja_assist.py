@@ -16,7 +16,7 @@ from typing import Any, Literal
 
 from sase.core.rust import require_rust_binding
 
-JinjaScopeKind = Literal["prompt", "macro"]
+JinjaScopeKind = Literal["prompt", "macro", "sase_block"]
 JinjaCompletionSlot = Literal[
     "variable", "member", "filter", "test", "statement", "none"
 ]
@@ -27,6 +27,24 @@ JinjaCompletionSource = Literal[
     "input", "local", "sase", "positional", "provider", "jinja"
 ]
 JinjaAvailabilityState = Literal["available", "conditional"]
+JinjaAvailabilityRule = Literal[
+    "always",
+    "run",
+    "run_needs_repeat",
+    "run_needs_wait",
+    "run_needs_bead",
+    "macro_only",
+    "macro_skill_only",
+]
+_JINJA_AVAILABILITY_RULES = (
+    "always",
+    "run",
+    "run_needs_repeat",
+    "run_needs_wait",
+    "run_needs_bead",
+    "macro_only",
+    "macro_skill_only",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,9 +52,15 @@ class JinjaScope:
     """Document scope a Jinja assist request runs in.
 
     ``prompt`` is a top-level agent prompt; ``macro`` is a macro
-    definition body. ``frontmatter`` carries the pane's lifted (stack)
+    definition body; ``sase_block`` is a task's SASE block, including an
+    unarmed draft. ``frontmatter`` carries the pane's lifted (stack)
     frontmatter YAML; the engine also reads the in-text leading
     frontmatter block itself.
+
+    ``bead_id`` is the ID of the bead bound to this run. SASE drafts the
+    bead when ``#agent`` arms the task. A task's SASE block can
+    reference the bead ID before the task is armed. Other runs supply it
+    only when bound to a bead.
     """
 
     kind: JinjaScopeKind
@@ -132,7 +156,7 @@ class JinjaCatalogVariable:
     group: JinjaCompletionSource = "sase"
     summary: str = ""
     documentation: str = ""
-    availability_rule: str = "always"
+    availability_rule: JinjaAvailabilityRule = "always"
     legacy_for: str | None = None
     members: tuple[JinjaCatalogMember, ...] = ()
 
@@ -295,7 +319,7 @@ def _catalog_from_dict(payload: dict[str, Any]) -> JinjaCatalog:
                 group=_source_from_value(item.get("group")),
                 summary=str(item.get("summary", "")),
                 documentation=str(item.get("documentation", "")),
-                availability_rule=str(item.get("availability_rule", "always")),
+                availability_rule=_rule_from_value(item.get("availability_rule")),
                 legacy_for=_optional_str(item.get("legacy_for")),
                 members=tuple(
                     JinjaCatalogMember(
@@ -375,6 +399,15 @@ def _state_from_value(value: Any) -> JinjaAvailabilityState:
     return "available"
 
 
+def _rule_from_value(value: Any) -> JinjaAvailabilityRule:
+    # An unrecognised rule degrades to ``always`` rather than raising: a
+    # newer core adding a rule must never break an older client's catalog.
+    rule = str(value) if value is not None else "always"
+    if rule in _JINJA_AVAILABILITY_RULES:
+        return rule  # type: ignore[return-value]
+    return "always"
+
+
 def _optional_str(value: Any) -> str | None:
     if value is None:
         return None
@@ -440,6 +473,7 @@ def _utf16_width(char: str) -> int:
 
 __all__ = [
     "JinjaAvailability",
+    "JinjaAvailabilityRule",
     "JinjaAvailabilityState",
     "JinjaCatalog",
     "JinjaCatalogFilter",
