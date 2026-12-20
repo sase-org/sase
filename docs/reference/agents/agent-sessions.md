@@ -44,6 +44,12 @@ settling and its supervisor has exited. If ownership changes, a monitor is still
 settling, or a successor starts outside the selected session, cleanup preserves the
 records. Check the current session members before retrying.
 
+If a monitor was staged but never launched, forced reuse discards the stage when cleanup
+includes both the monitor and its starter. This includes a handoff held after the
+starter's finalizer failed. Once discarded, the stage cannot be recovered with
+`sase agent readopt`. If the starter is outside the selected session or adoption is in
+progress, cleanup preserves the records.
+
 An individual turn name, such as `foo--reviewer`, targets that turn's records. A clan
 container with members cannot be replaced as though it were one agent. See the
 [directive syntax](../macros/directive-syntax.md#syntax) for forced-reuse syntax, and

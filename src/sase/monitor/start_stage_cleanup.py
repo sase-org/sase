@@ -16,9 +16,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+from pathlib import Path
 from typing import Any
 
-from sase.agent.staged_handoff import discard_staged_handoff
+from sase.agent.staged_handoff import (
+    discard_staged_handoff,
+    discard_staged_handoff_locked,
+)
 
 from ._start_stage_shared import claim_context, optional_str
 from ._start_stage_shared import prepared_intent_ref as shared_prepared_intent_ref
@@ -52,12 +56,15 @@ def cleanup_staged_monitor(
     starter_artifacts_dir: str | None = None,
     prepared_intent_ref: str | None = None,
     tool_run_joined: bool = False,
+    handoff_lock_held: bool = False,
 ) -> _StagedMonitorCleanupResult:
     """Unwind unstarted staged resources. Safe to repeat.
 
     Settles an owned reserved ToolRun as never executed. Releases only this
     stage's join reservation. Never stops an already-running joined run. A
-    held cleanup keeps the outer staged record.
+    held cleanup keeps the outer staged record. Callers discarding under
+    the starter's adoption lock must pass handoff_lock_held to avoid
+    taking the same lock twice.
     """
     try:
         meta = read_start_meta(artifacts_dir)
@@ -111,6 +118,10 @@ def cleanup_staged_monitor(
         starter_block = payload.get("starter")
         if isinstance(starter_block, dict):
             starter = str(starter_block.get("artifacts_dir") or "")
+    # Forced reuse may find the starter already gone. Opening its prepared
+    # intent store would recreate the directory just to lock it.
+    if handoff_lock_held and starter and not Path(starter).exists():
+        starter = ""
     prepared_ref = prepared_intent_ref or shared_prepared_intent_ref(payload or {})
     if prepared_ref is None:
         prepared_ref = optional_str(claim.get("completion_ref"))
@@ -150,9 +161,16 @@ def cleanup_staged_monitor(
             released_prepared_intent=released_prepared,
         )
     if starter:
-        discard_staged_handoff(starter)
+        if handoff_lock_held:
+            discard_staged_handoff_locked(Path(starter))
+        else:
+            discard_staged_handoff(starter)
     if monitor_id:
         teardown_failed_member(artifacts_dir, "staged monitor discarded")
+        if "monitor_stage_held" in meta:
+            from sase.axe.run_agent_helpers_artifacts import update_meta_fields
+
+            update_meta_fields(artifacts_dir, {}, remove_keys=("monitor_stage_held",))
     return _StagedMonitorCleanupResult(
         monitor_id=monitor_id,
         staged_id=staged,

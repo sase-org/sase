@@ -259,16 +259,17 @@ def discard_staged_handoff(artifacts_dir: str | None = None) -> None:
     if root is None:
         return
     with acquire_handoff_locks(root):
-        for name in (
-            STAGED_HANDOFF_FILENAME,
-            STAGED_HANDOFF_RESPONSE_FILENAME,
-            STAGING_RESERVATION_FILENAME,
-        ):
-            path = root / name
-            try:
-                path.unlink()
-            except FileNotFoundError:
-                continue
+        discard_staged_handoff_locked(root)
+
+
+def discard_staged_handoff_locked(root: Path) -> None:
+    """Remove staged evidence while the caller holds the handoff lock."""
+    for name in (
+        STAGED_HANDOFF_FILENAME,
+        STAGED_HANDOFF_RESPONSE_FILENAME,
+        STAGING_RESERVATION_FILENAME,
+    ):
+        (root / name).unlink(missing_ok=True)
 
 
 def release_staging_reservation(

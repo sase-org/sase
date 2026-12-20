@@ -7,8 +7,8 @@ so they are excluded from monitor custody and flow through the normal artifact p
 from __future__ import annotations
 
 import time
-from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager
+from collections.abc import Iterator, Set
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -38,6 +38,8 @@ class MonitorTarget:
     record: MonitorRecord | None
     meta: dict[str, Any]
     done: dict[str, Any]
+    unstarted_stage: bool = False
+    starter_dir: Path | None = None
 
     @property
     def pid(self) -> int | None:
@@ -140,6 +142,35 @@ def _is_monitor_starter(meta: dict[str, Any]) -> bool:
     return False
 
 
+def _stage_starter_dir(path: Path, meta: dict[str, Any]) -> Path | None:
+    from sase.monitor._start_stage_shared import claim_context
+    from sase.monitor.staged_owner import launch_payload_path
+
+    raw = meta.get("monitor_starter_artifacts_dir")
+    if isinstance(raw, str) and raw.strip():
+        return Path(raw).resolve()
+    payload = read_json_object(launch_payload_path(str(path))) or {}
+    starter = payload.get("starter")
+    raw = starter.get("artifacts_dir") if isinstance(starter, dict) else None
+    if not isinstance(raw, str) or not raw.strip():
+        # Cleanup can also find a starter in the frozen claim context.
+        raw = claim_context(payload).get("starter_artifacts_dir")
+    return Path(raw).resolve() if isinstance(raw, str) and raw.strip() else None
+
+
+def _stage_agents(target: MonitorTarget) -> str:
+    member = target.meta.get("name") or target.path
+    starter = target.meta.get("monitor_starter_agent")
+    if not starter and target.starter_dir:
+        meta = (
+            read_json_object(target.starter_dir / "agent_meta.json")
+            or read_json_object(target.starter_dir / "done.json")
+            or {}
+        )
+        starter = meta.get("name") or target.starter_dir
+    return f"member {member}, starter {starter or 'unknown'}"
+
+
 def _target(
     path: Path, ids: set[str], snapshot: ProcStoreSnapshot | None = None
 ) -> MonitorTarget | None:
@@ -204,20 +235,35 @@ def _target(
     )
     if not project or not lane:
         raise ValueError(f"cannot verify monitor lane for {path}")
+    target = MonitorTarget(path, monitor_id, project, lane, proc, record, meta, done)
+    context = ""
+    if meta.get("monitor_state") == "staged":
+        target.starter_dir = _stage_starter_dir(path, meta)
+        if (
+            proc is None
+            and not done
+            and not (path / "done.json").exists()
+            and not meta.get("monitor_settled")
+            and (record is None or record.monitor_state == "staged")
+            and meta.get("pid") is None
+        ):
+            target.unstarted_stage = True
+            return target
+        context = f" ({_stage_agents(target)})"
     if (
         not proc
         and meta.get("proc_id")
         and not done
         and not meta.get("monitor_settled")
     ):
-        raise ValueError(f"monitor {monitor_id} has no confirmed proc owner")
+        raise ValueError(f"monitor {monitor_id} has no confirmed proc owner{context}")
     if (
         meta.get("monitor_stage_held")
         or meta.get("monitor_state") in {"staged", "held"}
         or (record and record.monitor_state == "staged")
     ):
-        raise ValueError(f"monitor {monitor_id} start is staged or held")
-    return MonitorTarget(path, monitor_id, project, lane, proc, record, meta, done)
+        raise ValueError(f"monitor {monitor_id} start is staged or held{context}")
+    return target
 
 
 def discover_monitors(plan: WipePlan) -> dict[Path, MonitorTarget]:
@@ -241,11 +287,16 @@ def discover_monitors(plan: WipePlan) -> dict[Path, MonitorTarget]:
         for path in _owner_paths(proc):
             if path in paths:
                 owners.setdefault(paths[path], set()).add(proc.proc_id)
-    return {
+    targets = {
         path: target
         for path in sorted(plan.artifact_dirs)
         if (target := _target(path, owners.get(path, set()), snapshot)) is not None
     }
+    # Refuse an out-of-scope starter before stopping any writer in the batch.
+    for target in targets.values():
+        if target.unstarted_stage:
+            _check_starter_scope(target, paths.keys())
+    return targets
 
 
 def _fresh(target: MonitorTarget) -> MonitorTarget:
@@ -426,6 +477,13 @@ def stop_monitors(
     for path, target in targets.items():
         live = target.alive()
         try:
+            if target.unstarted_stage:
+                if live:
+                    raise ValueError(
+                        f"staged monitor is alive ({_stage_agents(target)})"
+                    )
+                observations.append(target.observation(False))
+                continue
             current = _stop(target)
             _verify(current, plan)
             targets[path] = current
@@ -435,6 +493,106 @@ def stop_monitors(
                 target.observation(live, str(exc) or type(exc).__name__)
             )
     return observations
+
+
+def _check_starter_scope(target: MonitorTarget, paths: Set[Path]) -> Path | None:
+    starter = target.starter_dir
+    if starter is None or not starter.exists():
+        return None
+    if starter not in paths:
+        raise ValueError(
+            f"monitor {target.monitor_id} starter is outside the wipe plan "
+            f"({_stage_agents(target)})"
+        )
+    return starter
+
+
+def _check_stage_owner(target: MonitorTarget, starter: Path | None) -> None:
+    """Revalidate the member and the starter's handoff under the adoption and lane locks."""
+    from sase.agent.staged_handoff import StagedHandoffError, read_staged_handoff
+    from sase.procs.store import get_proc
+
+    from ._common import is_process_alive
+
+    changed = (
+        f"monitor {target.monitor_id} owner changed during forced reuse "
+        f"({_stage_agents(target)})"
+    )
+    if starter is not None and not (starter / "done.json").exists():
+        meta = read_json_object(starter / "agent_meta.json") or {}
+        if is_process_alive(meta, starter):
+            raise ValueError(
+                f"monitor starter is still alive ({_stage_agents(target)})"
+            )
+    if get_proc(target.monitor_id) is not None:
+        raise ValueError(changed)
+    try:
+        current = _fresh(target)
+        handoff = read_staged_handoff(str(starter)) if starter else None
+    except (ValueError, StagedHandoffError) as exc:
+        raise ValueError(changed) from exc
+    staged_id = target.meta.get("monitor_staged_id")
+    if (
+        not current.unstarted_stage
+        or current.starter_dir != target.starter_dir
+        or current.meta.get("monitor_staged_id") != staged_id
+        or (starter is None and target.starter_dir and target.starter_dir.exists())
+    ):
+        raise ValueError(changed)
+    if handoff is not None and (
+        handoff["kind"] != "monitor"
+        or handoff["payload"].get("monitor_id") != target.monitor_id
+        or handoff["staged_id"] != staged_id
+    ):
+        raise ValueError(changed)
+
+
+def discard_unstarted_stages(
+    targets: dict[Path, MonitorTarget], plan: WipePlan
+) -> None:
+    """Discard only after stopping the starters and before locking the batch lanes."""
+    from sase.agent.staged_handoff import acquire_adoption_lock
+    from sase.monitor.start_stage_cleanup import cleanup_staged_monitor
+
+    stages = [target for target in targets.values() if target.unstarted_stage]
+    if not stages:
+        return
+    paths = {path.resolve() for path in plan.artifact_dirs}
+    for target in stages:
+        path = target.path
+        starter = _check_starter_scope(target, paths)
+        # Adoption always locks the handoff before the monitor lane.
+        lock = (
+            acquire_adoption_lock(starter, blocking=False)
+            if starter
+            else nullcontext(True)
+        )
+        with lock as acquired:
+            if not acquired:
+                raise ValueError(
+                    f"staged adoption of monitor {target.monitor_id} is in progress "
+                    f"({_stage_agents(target)})"
+                )
+            with lock_monitor_lanes({path: target}):
+                _check_stage_owner(target, starter)
+                cleanup_staged_monitor(
+                    str(path),
+                    held=False,
+                    starter_artifacts_dir=str(target.starter_dir)
+                    if target.starter_dir
+                    else None,
+                    handoff_lock_held=True,
+                )
+                current = _fresh(target)
+                if (
+                    current.meta.get("monitor_state") != "failed"
+                    or not current.meta.get("monitor_settled")
+                    or current.done.get("monitor_state") != "failed"
+                ):
+                    raise ValueError(
+                        f"staged monitor did not settle ({_stage_agents(target)})"
+                    )
+                targets[path] = current
 
 
 def verify_monitors(targets: dict[Path, MonitorTarget], plan: WipePlan) -> None:

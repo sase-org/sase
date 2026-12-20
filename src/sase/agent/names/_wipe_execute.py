@@ -49,7 +49,12 @@ class _LiveArtifactTarget:
 
 
 def execute_wipe_plan(plan: WipePlan) -> _WipeExecution:
-    from ._wipe_monitors import discover_monitors, lock_monitor_lanes, verify_monitors
+    from ._wipe_monitors import (
+        discard_unstarted_stages,
+        discover_monitors,
+        lock_monitor_lanes,
+        verify_monitors,
+    )
 
     killed = 0
     with ExitStack() as locks:
@@ -58,6 +63,7 @@ def execute_wipe_plan(plan: WipePlan) -> _WipeExecution:
             killed, errors = _terminate_live_artifacts(plan, monitors)
             if errors:
                 return _blocked(killed, errors)
+            discard_unstarted_stages(monitors, plan)
             locks.enter_context(lock_monitor_lanes(monitors))
             verify_monitors(monitors, plan)
         except Exception as exc:  # noqa: BLE001 - ownership must be proven before reuse
