@@ -125,10 +125,13 @@ class TopBarGroup(Static):
             return self.compact_cells
         return self.full_cells
 
-    def _store_content(self, content: Text) -> None:
+    def _store_content(self, content: Text, *, layout: bool = True) -> None:
         """Store *content* without requiring an active app when unmounted."""
         if self.is_mounted:
-            self.update(content)
+            try:
+                self.update(content, layout=layout)  # type: ignore[call-arg]
+            except TypeError:
+                self.update(content)
             return
         # Mimic Static.__init__ storage: set the private content without
         # visualizing, so the first mounted render is already correct.
@@ -166,7 +169,9 @@ class TopBarGroup(Static):
 
         No-ops when the body's signature is unchanged. When visibility or
         cell widths changed, asks the hosting cluster to resync by walking
-        ``parent`` for a ``sync_top_bar_groups`` callable.
+        ``parent`` for a ``sync_top_bar_groups`` callable. Same-width
+        repaints skip the layout pass so per-tick stopwatch updates never
+        trigger a host refit.
         """
         signature = text_signature(body)
         if signature == self._body_signature:
@@ -176,13 +181,14 @@ class TopBarGroup(Static):
         old_compact = self.compact_cells
         self._body = body.copy()
         self._body_signature = signature
-        self._store_content(self._composed_text())
         new_visible = self.group_visible
-        if (
+        shape_changed = (
             new_visible != old_visible
             or self.full_cells != old_full
             or self.compact_cells != old_compact
-        ):
+        )
+        self._store_content(self._composed_text(), layout=shape_changed)
+        if shape_changed:
             self._request_cluster_sync()
         return True
 

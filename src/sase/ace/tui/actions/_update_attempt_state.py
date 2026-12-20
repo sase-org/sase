@@ -19,6 +19,8 @@ class UpdateAttemptStateMixin:
 
     _update_attempts_view: UpdateAttemptsView | None
     _update_attempts_refresh_in_flight: bool
+    _update_run_history_in_flight: bool
+    _update_run_history_pending: bool
 
     def _apply_update_attempts_view(self, view: UpdateAttemptsView) -> None:
         """Store *view* and push its failure to the badge, dropping stale reads."""
@@ -82,6 +84,30 @@ class UpdateAttemptStateMixin:
         self._update_attempts_refresh_in_flight = False
         if view is not None:
             self._apply_update_attempts_view(view)
+
+    def _schedule_update_run_history_load(self) -> None:
+        """Load update-run history off the UI thread, coalescing overlap."""
+        from sase.ace.update_runs import schedule_update_run_history_load
+
+        schedule_update_run_history_load(self)
+
+    def _load_update_run_history_in_worker(self) -> None:
+        """Read history off-thread, then hand it to the UI thread."""
+        from sase.ace.update_runs import load_update_run_history_in_worker
+
+        load_update_run_history_in_worker(self)
+
+    def _finish_update_run_history_load(self, history: Any | None) -> None:
+        """Apply worker-loaded history, discarding stale deliveries."""
+        from sase.ace.update_runs import finish_update_run_history_load
+
+        finish_update_run_history_load(self, history)
+
+    def _deliver_empty_update_run_history(self) -> None:
+        """Push empty history so an active badge leaves loading on failure."""
+        from sase.ace.update_runs import deliver_empty_update_run_history
+
+        deliver_empty_update_run_history(self)
 
     def _dismiss_update_failure(self, attempt_id: str) -> None:
         """Clear the badge optimistically, then persist the dismissal off-thread."""

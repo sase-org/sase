@@ -27,15 +27,22 @@ def _failure(attempt_id: str = "a1") -> UpdateFailure:
 class _FakeIndicator:
     def __init__(self) -> None:
         self.failures: list[Any] = []
+        self.histories: list[Any] = []
 
     def set_last_failure(self, failure: Any) -> None:
         self.failures.append(failure)
+
+    def set_run_history(self, history: Any) -> None:
+        self.histories.append(history)
 
 
 class _StateHost(UpdateAttemptStateMixin):
     def __init__(self) -> None:
         self._update_attempts_view: Any = None
         self._update_attempts_refresh_in_flight = False
+        self._update_run_history_in_flight = False
+        self._update_run_history_pending = False
+        self._update_lane_active = False
         self.workers: list[Any] = []
         self.pushed: list[Any] = []
         self.indicator = _FakeIndicator()
@@ -161,3 +168,99 @@ def test_open_failure_result_routes_dismiss_and_open_update() -> None:
     callback(None)
     assert dismissed == ["a1"]
     assert host.shortcut_calls == 1
+
+
+def test_history_load_delivers_when_active(monkeypatch: Any) -> None:
+    import sase.ace.update_runs as update_runs
+
+    from sase.ace._update_runs_model import UpdateRunHistory
+
+    history = UpdateRunHistory(durations_by_profile={"p|a": (300.0,)})
+    monkeypatch.setattr(update_runs, "load_update_run_history", lambda: history)
+    host = _StateHost()
+    host._update_lane_active = True
+
+    host._schedule_update_run_history_load()
+
+    assert len(host.workers) == 1
+    host.workers[0]._fn()
+
+    assert host.indicator.histories == [history]
+
+
+def test_delayed_history_result_spanning_idle_is_discarded(monkeypatch: Any) -> None:
+    import sase.ace.update_runs as update_runs
+
+    from sase.ace._update_runs_model import UpdateRunHistory
+
+    history = UpdateRunHistory(durations_by_profile={"p|a": (300.0,)})
+    monkeypatch.setattr(update_runs, "load_update_run_history", lambda: history)
+    host = _StateHost()
+    host._update_lane_active = True
+
+    host._schedule_update_run_history_load()
+    # Lane went idle before the worker delivered.
+    host._update_lane_active = False
+    host.workers[0]._fn()
+
+    assert host.indicator.histories == []
+
+
+def test_history_coalesces_reload_for_latest_run(monkeypatch: Any) -> None:
+    import sase.ace.update_runs as update_runs
+
+    from sase.ace._update_runs_model import UpdateRunHistory
+
+    histories = [
+        UpdateRunHistory(durations_by_profile={"p|a": (300.0,)}),
+        UpdateRunHistory(durations_by_profile={"p|a": (400.0,)}),
+    ]
+    calls = iter(histories)
+    monkeypatch.setattr(update_runs, "load_update_run_history", lambda: next(calls))
+    host = _StateHost()
+    host._update_lane_active = True
+
+    host._schedule_update_run_history_load()
+    host._schedule_update_run_history_load()
+
+    assert len(host.workers) == 1
+    assert host._update_run_history_pending is True
+    host.workers[0]._fn()
+
+    # Pending coalesces into one refresh for the latest active run.
+    assert len(host.workers) == 2
+    host.workers[1]._fn()
+
+    assert host.indicator.histories == [histories[1]]
+
+
+def test_history_spawn_failure_leaves_loading_with_empty(monkeypatch: Any) -> None:
+    host = _StateHost()
+    host._update_lane_active = True
+
+    def _boom(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("no worker")
+
+    monkeypatch.setattr(host, "run_worker", _boom)
+
+    host._schedule_update_run_history_load()
+
+    assert len(host.indicator.histories) == 1
+    assert host.indicator.histories[0].durations_by_profile == {}
+
+
+def test_history_read_failure_delivers_empty(monkeypatch: Any) -> None:
+    import sase.ace.update_runs as update_runs
+
+    def _boom() -> Any:
+        raise OSError("unreadable")
+
+    monkeypatch.setattr(update_runs, "load_update_run_history", _boom)
+    host = _StateHost()
+    host._update_lane_active = True
+
+    host._schedule_update_run_history_load()
+    host.workers[0]._fn()
+
+    assert len(host.indicator.histories) == 1
+    assert host.indicator.histories[0].durations_by_profile == {}

@@ -54,10 +54,17 @@ class _IndicatorHost(ProcActionsMixin):
 
 class _FakeUpdatesIndicator:
     def __init__(self) -> None:
-        self.labels: list[tuple[str, ...]] = []
+        self.runs: list[tuple[Any, ...]] = []
 
-    def set_running(self, labels: object) -> None:
-        self.labels.append(tuple(labels))  # type: ignore[arg-type]
+    @property
+    def labels(self) -> list[tuple[str, ...]]:
+        return [
+            tuple(getattr(item, "label", str(item)) for item in runs)
+            for runs in self.runs
+        ]
+
+    def set_running(self, runs: object) -> None:
+        self.runs.append(tuple(runs))  # type: ignore[arg-type]
 
 
 def _update_row(proc_id: str) -> ObservedProc:
@@ -146,3 +153,44 @@ def test_update_proc_indicator_moves_update_lane_to_green_gear() -> None:
 
     assert proc_indicator.models[-1][0] == 1
     assert updates_indicator.labels[-1] == ()
+
+
+def test_update_proc_indicator_builds_running_updates_and_loads_once() -> None:
+    from sase.core.time import parse_local
+
+    proc_indicator = _FakeBgIndicator()
+    updates_indicator = _FakeUpdatesIndicator()
+    host = _IndicatorHost(
+        ProcProjection(rows=()),
+        widgets={
+            "#proc-indicator": proc_indicator,
+            "#updates-indicator": updates_indicator,
+        },
+    )
+    loads: list[str] = []
+    host._schedule_update_run_history_load = lambda: loads.append("load")  # type: ignore[method-assign]
+
+    # Idle -> running schedules exactly one history load.
+    row_one = _update_row("update-1")
+    host._proc_projection = ProcProjection(rows=(row_one,))
+    host._update_proc_indicator()
+    assert loads == ["load"]
+    assert len(updates_indicator.runs) == 1
+    run = updates_indicator.runs[-1][0]
+    assert run.identity == "update-1"
+    assert run.label == "sase update"
+    assert run.profile == "sase-update|sase update"
+    assert run.stage == "apply"
+    assert run.started_at == parse_local(row_one.started_at).timestamp()
+    # Repeated snapshots while active do not schedule again.
+    host._update_proc_indicator()
+    assert loads == ["load"]
+
+    # Running -> idle clears; next idle -> running schedules again.
+    host._proc_projection = ProcProjection(rows=())
+    host._update_proc_indicator()
+    assert updates_indicator.runs[-1] == ()
+    host._proc_projection = ProcProjection(rows=(_update_row("update-2"),))
+    host._update_proc_indicator()
+    assert loads == ["load", "load"]
+    assert updates_indicator.runs[-1][0].identity == "update-2"

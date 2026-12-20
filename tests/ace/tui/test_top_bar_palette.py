@@ -314,3 +314,41 @@ def test_full_density_chip_text_is_not_dimmed() -> None:
             )
             checked += 1
         assert checked > 0, f"{name} probe has no filled segments to check"
+
+
+def test_stopwatch_partial_fill_meets_contrast_and_stays_crisp() -> None:
+    """The lime fill that grows out of the gear keeps AA text and crisp ink."""
+    from rich.console import Console
+
+    from sase.ace.tui.update_stopwatch import StopwatchView, build_clock_pill
+
+    view = StopwatchView(
+        started_at=1000.0,
+        elapsed=168.0,
+        target=420.0,
+        expected_finish_at=1420.0,
+        fraction=0.4,
+        overtime=False,
+        reason="ok",
+        sample_count=20,
+        label="comprehensive update",
+        install_elapsed=168.0,
+    )
+    pill = build_clock_pill(view)
+    assert pill.plain == " 2:48 / ~7m "
+    pairs = _foreground_background_pairs(pill)
+    assert pairs, "partial fill pill has no foreground/background pairs"
+    for fg, bg in pairs:
+        ratio = _contrast_ratio(fg, bg)
+        assert ratio >= _MIN_TEXT_CONTRAST, (
+            f"stopwatch pill text {fg} on {bg} is {ratio:.2f}:1 "
+            f"(need >= {_MIN_TEXT_CONTRAST}:1)"
+        )
+    console = Console(color_system="truecolor", width=120)
+    for offset in range(len(pill.plain)):
+        style = pill.get_style_at_offset(console, offset)
+        if style.bgcolor is None:
+            continue
+        assert not style.dim, (
+            f"stopwatch offset {offset} {pill.plain[offset]!r} is dim on a fill"
+        )

@@ -291,3 +291,66 @@ async def test_newly_clickable_groups_run_home_actions(
             "open_prompt_stash",
             "open_models_panel",
         ]
+
+
+async def test_same_width_stopwatch_tick_skips_layout_without_refit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Same-width pill repaints skip layout; gaining the ETA refits."""
+    from sase.ace._update_runs_model import UpdateRunHistory
+    from sase.ace.tui.update_stopwatch import RunningUpdate
+
+    async with AcePage(size=(220, 40)) as page:
+        monkeypatch.setattr(page.app, "_update_proc_indicator", lambda: None)
+        indicator = page.app.query_one("#updates-indicator", UpdatesAvailableIndicator)
+        cluster = page.app.query_one("#top-bar-indicators", TopBarIndicators)
+
+        layouts: list[bool] = []
+        real_update = indicator.update
+
+        def _capture(content: object, *args: object, **kwargs: object) -> None:
+            layouts.append(bool(kwargs.get("layout", True)))
+            return real_update(content, *args, **kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(indicator, "update", _capture)
+        refits: list[str] = []
+        real_fit = cluster._request_host_fit
+        monkeypatch.setattr(
+            cluster, "_request_host_fit", lambda: refits.append("fit") or real_fit()
+        )
+
+        now = [1000.0]
+        indicator._clock = lambda: now[0]
+        run = RunningUpdate(
+            identity="tick-1",
+            label="comprehensive update",
+            profile="comprehensive-update|comprehensive update",
+            stage="apply",
+            started_at=1000.0,
+        )
+        indicator.set_running((run,))
+        await page.pause()
+        layouts.clear()
+        refits.clear()
+
+        # Same-width tick: 0:00 -> 0:01 keeps six cells, skips layout and refit.
+        now[0] = 1001.0
+        indicator._on_stopwatch_tick()
+        await page.pause()
+        assert layouts, "expected a same-width repaint"
+        assert all(layout is False for layout in layouts), layouts
+        assert refits == []
+
+        # Gaining the ETA widens the pill and must refit the cluster.
+        layouts.clear()
+        indicator.set_run_history(
+            UpdateRunHistory(
+                durations_by_profile={
+                    "comprehensive-update|comprehensive update": (372.0,) * 20
+                }
+            )
+        )
+        await page.pause()
+        assert layouts, "expected a widening repaint"
+        assert layouts[-1] is True
+        assert refits != []

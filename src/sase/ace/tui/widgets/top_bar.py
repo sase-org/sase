@@ -43,7 +43,7 @@ class TopBarIndicators(Horizontal):
         self, *args: Any, density: TopBarDensity = "full", **kwargs: Any
     ) -> None:
         self._density: TopBarDensity = density
-        self._sync_cache: tuple[tuple[bool, ...], TopBarDensity] | None = None
+        self._sync_cache: tuple[object, ...] | None = None
         super().__init__(*args, **kwargs)
 
     @property
@@ -107,7 +107,12 @@ class TopBarIndicators(Horizontal):
         if len(ordered) != len(_TOP_BAR_GROUP_IDS):
             return
         visible = tuple(group.group_visible for group in ordered)
-        cache = (visible, self._density)
+        cache = (
+            visible,
+            self._density,
+            tuple(group.full_cells for group in ordered),
+            tuple(group.compact_cells for group in ordered),
+        )
         if cache == self._sync_cache:
             return
         self._sync_cache = cache

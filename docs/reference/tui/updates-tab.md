@@ -70,7 +70,16 @@ dark chip (lime `⬆ N` SASE and sage `CLI ⬆ N` segments with separate counts,
 `core` tag for a sase-core rebuild, plus a green `⚙` gear inset at the left edge while
 SASE is updating, a yellow `⚙` gear inset while a tracked restart waits for TUI-local
 tasks and installation changes, or a red `⚙` gear inset while the most recent update
-attempt failed). Independent commands keep running. Durable operations started from this
+attempt failed). While updating, a stopwatch pill follows the green gear: it counts up
+from the moment the update started (`0:07`, `2:14`, `1:02:03`) and, once history
+supports it, pairs elapsed with the expected total (`2:14 / ~7m`). The pill fills with
+lime as the run approaches its estimate and goes solid in overtime. Its tooltip adds a
+`Running 2m14s · since 14:26:03` line plus a state line (planning, loading history, too
+few samples, too varied, finishing soon, time left with local finish time and sample
+count, or overtime). No estimate appears until at least three similar successful
+installs here have outlasted the current install, with limited spread and at least 10 s
+predicted to go. That history lives in `~/.sase/logs/update_runs.jsonl`. Independent
+commands keep running. Durable operations started from this
 TUI still finish their result handling first, within the same 60-second wait.
 
 A red gear means the last update or update-planning attempt settled with an error, or

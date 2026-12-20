@@ -17,6 +17,25 @@ _IDENTITY_STYLE = f"bold {UPDATES_ACCENT} on {UPDATES_SURFACE}"
 _CLI_STYLE = f"bold {AGENT_CLI_ACCENT} on {UPDATES_SURFACE}"
 
 
+def _run(
+    label: str = "comprehensive update",
+    identity: str = "run-1",
+    *,
+    profile: str = "comprehensive-update|sase + agent CLIs",
+    stage: str = "apply",
+    started_at: float = 1000.0,
+) -> object:
+    from sase.ace.tui.update_stopwatch import RunningUpdate
+
+    return RunningUpdate(
+        identity=identity,
+        label=label,
+        profile=profile,
+        stage=stage,
+        started_at=started_at,
+    )
+
+
 def _styles(text: object) -> str:
     return repr(getattr(text, "spans", ()))
 
@@ -202,7 +221,7 @@ async def test_click_dispatches_open_updates_panel_action() -> None:
 
 def test_running_only_renders_gear_and_visible_group() -> None:
     indicator = UpdatesAvailableIndicator()
-    indicator.set_running(("comprehensive update",))
+    indicator.set_running((_run(),))
 
     assert indicator.running_count == 1
     assert UpdatesAvailableIndicator._build_content(0, gear="updating").plain == " ⚙ "
@@ -230,11 +249,11 @@ def test_not_running_output_is_unchanged() -> None:
 
 def test_set_running_noops_on_unchanged_tuple() -> None:
     indicator = UpdatesAvailableIndicator()
-    indicator.set_running(("a",))
+    indicator.set_running((_run(label="a", identity="a"),))
     body_before = indicator._body.plain
     tooltip_before = indicator.tooltip
 
-    indicator.set_running(("a",))
+    indicator.set_running((_run(label="a", identity="a"),))
 
     assert indicator._body.plain == body_before
     assert indicator.tooltip == tooltip_before
@@ -243,7 +262,7 @@ def test_set_running_noops_on_unchanged_tuple() -> None:
 def test_set_available_and_set_running_do_not_overwrite_each_other() -> None:
     indicator = UpdatesAvailableIndicator()
     indicator.set_available(3)
-    indicator.set_running(("comprehensive update",))
+    indicator.set_running((_run(),))
 
     assert "⬆ 3" in indicator._body.plain
     assert "⚙" in indicator._body.plain
@@ -303,7 +322,7 @@ async def test_click_while_running_dispatches_open_update_procs() -> None:
             UpdatesAvailableIndicator,
         )
         indicator.set_available(3)
-        indicator.set_running(("comprehensive update",))
+        indicator.set_running((_run(),))
         await pilot.click("#updates-indicator")
         await pilot.pause()
         assert calls == ["procs"]
@@ -363,7 +382,7 @@ def test_pending_only_badge_renders_gear_with_zero_counts() -> None:
 def test_pending_badge_holds_single_gear_under_precedence() -> None:
     indicator = UpdatesAvailableIndicator()
     indicator.set_available(2)
-    indicator.set_running(("comprehensive update",))
+    indicator.set_running((_run(),))
     indicator.set_restart_pending(_pending())  # type: ignore[arg-type]
 
     assert indicator.gear_state == "updating"
@@ -495,7 +514,7 @@ def test_full_gear_precedence_matrix() -> None:
         (True, True, False, "updating"),
         (True, True, True, "updating"),
     ]:
-        indicator.set_running(("comprehensive update",) if running else ())
+        indicator.set_running((_run(),) if running else ())
         indicator.set_restart_pending(_pending() if pending else None)  # type: ignore[arg-type]
         indicator.set_last_failure(_failed() if failed else None)  # type: ignore[arg-type]
 
@@ -620,3 +639,145 @@ async def test_click_while_failed_dispatches_open_update_failure() -> None:
         await pilot.click("#updates-indicator")
         await pilot.pause()
         assert calls == ["updates"]
+
+
+def _indicator_with_clock(now: float) -> UpdatesAvailableIndicator:
+    indicator = UpdatesAvailableIndicator(clock=lambda: now)
+    return indicator
+
+
+def test_stopwatch_planning_renders_elapsed_without_total() -> None:
+    indicator = _indicator_with_clock(1003.0)
+    indicator.set_running(
+        (_run(stage="plan", profile="update-preview|everything", started_at=1000.0),)
+    )
+
+    assert indicator.gear_state == "updating"
+    assert "0:03" in indicator._body.plain
+    assert "/ ~" not in indicator._body.plain
+    assert "Planning the update" in str(indicator.tooltip)
+
+
+def test_stopwatch_loading_renders_elapsed_without_total() -> None:
+    indicator = _indicator_with_clock(1007.0)
+    indicator.set_running((_run(started_at=1000.0),))
+
+    assert "0:07" in indicator._body.plain
+    assert "/ ~" not in indicator._body.plain
+    assert "Loading this machine's update history" in str(indicator.tooltip)
+
+
+def test_stopwatch_on_track_renders_total_and_partial_fill() -> None:
+    from sase.ace._update_runs_model import UpdateRunHistory
+
+    indicator = _indicator_with_clock(1134.0)
+    indicator.set_running((_run(started_at=1000.0),))
+    indicator.set_run_history(
+        UpdateRunHistory(
+            durations_by_profile={
+                "comprehensive-update|sase + agent CLIs": (372.0,) * 20
+            }
+        )
+    )
+
+    assert indicator._body.plain == " ⚙  2:14 / ~7m "
+    tooltip = str(indicator.tooltip)
+    assert "Update in progress: comprehensive update" in tooltip
+    assert "Running 2m14s" in tooltip
+    assert "based on 20 similar installs on this machine" in tooltip
+
+
+def test_stopwatch_overtime_renders_solid_pill() -> None:
+    from sase.ace._update_runs_model import UpdateRunHistory
+
+    now = [1100.0]
+    indicator = UpdatesAvailableIndicator(clock=lambda: now[0])
+    indicator.set_running((_run(started_at=1000.0),))
+    indicator.set_run_history(
+        UpdateRunHistory(
+            durations_by_profile={
+                "comprehensive-update|sase + agent CLIs": (372.0,) * 20
+            }
+        )
+    )
+    assert "/ ~7m" in indicator._body.plain
+
+    now[0] = 1500.0
+    indicator._on_stopwatch_tick()
+
+    assert indicator._body.plain == " ⚙  8:20 / ~7m "
+    assert "Taking longer than the ~7m estimate" in str(indicator.tooltip)
+
+
+def test_stopwatch_tooltip_per_state_lines() -> None:
+    from sase.ace._update_runs_model import UpdateRunHistory
+
+    indicator = _indicator_with_clock(1007.0)
+    indicator.set_running((_run(started_at=1000.0),))
+    indicator.set_run_history(UpdateRunHistory(durations_by_profile={}))
+    assert "Need 3 to estimate" in str(indicator.tooltip)
+
+    indicator.set_run_history(
+        UpdateRunHistory(
+            durations_by_profile={
+                "comprehensive-update|sase + agent CLIs": (10.0, 11.0, 50.0, 51.0)
+            }
+        )
+    )
+    # Re-observe with fresh history: clear and re-set running to re-evaluate.
+    indicator.set_running(())
+    indicator.set_running((_run(started_at=1000.0),))
+    indicator.set_run_history(
+        UpdateRunHistory(
+            durations_by_profile={
+                "comprehensive-update|sase + agent CLIs": (10.0, 11.0, 50.0, 51.0)
+            }
+        )
+    )
+    assert "vary too much to predict" in str(indicator.tooltip)
+
+
+def test_stopwatch_no_io_on_tick_and_history_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import subprocess
+    from pathlib import Path as _Path
+
+    def _fail(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("indicator tick must stay in-memory")
+
+    monkeypatch.setattr(_Path, "read_text", _fail)
+    monkeypatch.setattr(subprocess, "run", _fail)
+
+    indicator = _indicator_with_clock(1007.0)
+    indicator.set_running((_run(started_at=1000.0),))
+    indicator._on_stopwatch_tick()
+
+    assert "0:07" in indicator._body.plain
+    # History is only set explicitly; ticks never pull it.
+
+
+async def test_mounting_already_running_starts_tick_and_unmount_stops() -> None:
+    from textual.app import App, ComposeResult
+
+    seen: list[str] = []
+
+    class _TestApp(App[None]):
+        def compose(self) -> ComposeResult:
+            yield UpdatesAvailableIndicator(id="updates-indicator")
+
+    app = _TestApp()
+    async with app.run_test() as pilot:
+        indicator = pilot.app.query_one("#updates-indicator", UpdatesAvailableIndicator)
+        indicator._clock = lambda: 1007.0
+        indicator.set_running((_run(started_at=1000.0),))
+        await pilot.pause()
+        assert indicator._stopwatch_timer is not None
+        seen.append("started")
+
+        indicator.set_running(())
+        await pilot.pause()
+        assert indicator._stopwatch_timer is None
+        seen.append("stopped")
+
+    assert seen == ["started", "stopped"]

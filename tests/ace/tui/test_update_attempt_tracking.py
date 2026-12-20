@@ -46,12 +46,50 @@ def test_comprehensive_update_maps_to_apply_stage() -> None:
 
 
 def test_attempt_carries_label_and_start() -> None:
+    from sase.core.time import parse_local
+
     row = _row("sase-update", display_name="sase update")
     attempt = update_attempt_for(row)
 
     assert attempt is not None
     assert attempt.label == "sase update"
-    assert attempt.started_at == row.started_at.timestamp()
+    assert attempt.started_at == parse_local(row.started_at).timestamp()  # type: ignore[arg-type]
+    assert attempt.profile == "sase-update|sase"
+
+
+def test_attempt_start_uses_configured_zone(tz_divergence: None) -> None:
+    from datetime import datetime
+
+    from sase.core.time import parse_local
+    from sase.ace.tui.update_attempt_tracking import running_update_for
+
+    # Naive configured wall time (Eastern) must not use the host (UTC) zone.
+    naive = datetime(2026, 6, 1, 12, 0, 0)
+    expected = parse_local(naive).timestamp()  # type: ignore[arg-type]
+    row = _row("comprehensive-update", display_name="sase + agent CLIs")
+    object.__setattr__(row, "started_at", naive)
+    object.__setattr__(row, "cl_name", "sase + agent CLIs")
+
+    attempt = update_attempt_for(row)
+    assert attempt is not None
+    assert attempt.started_at == expected
+    assert attempt.profile == "comprehensive-update|sase + agent CLIs"
+
+    running = running_update_for(row)
+    assert running is not None
+    assert running.started_at == expected
+    assert running.profile == "comprehensive-update|sase + agent CLIs"
+    assert running.stage == "apply"
+    assert running.identity == row.proc_id
+
+    durable = _row("comprehensive-update", display_name="sase + agent CLIs")
+    object.__setattr__(durable, "started_at", naive)
+    object.__setattr__(durable, "cl_name", "sase + agent CLIs")
+    object.__setattr__(durable, "durable_proc_id", "durable-9")
+    running_durable = running_update_for(durable)
+    assert running_durable is not None
+    assert running_durable.identity == "durable-9"
+    assert running_durable.started_at == expected
 
 
 def test_durable_plugin_update_is_an_attempt() -> None:

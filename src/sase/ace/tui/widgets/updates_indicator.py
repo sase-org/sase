@@ -1,6 +1,9 @@
 """Persistent updates-available indicator widget for sase's TUI."""
 
-from collections.abc import Sequence
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from rich.text import Text
@@ -45,14 +48,22 @@ class UpdatesAvailableIndicator(TopBarGroup):
     CLICK_ACTION = "open_updates_panel"
 
     def __init__(self, **kwargs: Any) -> None:
+        clock = kwargs.pop("clock", None)
         super().__init__(**kwargs)
         self._count = 0
         self._agent_cli_count = 0
         self._manual_agent_cli_count = 0
         self._core = False
+        self._running_runs: tuple[Any, ...] = ()
         self._running_labels: tuple[str, ...] = ()
         self._pending_restart: PendingUpdateRestart | None = None
         self._last_failure: UpdateFailure | None = None
+        self._clock: Callable[[], float] = clock or time.time
+        from sase.ace.tui.update_stopwatch import UpdateStopwatch
+
+        self._stopwatch = UpdateStopwatch()
+        self._stopwatch_view: Any | None = None
+        self._stopwatch_timer: Any | None = None
         self._refresh_state()
 
     @property
@@ -83,13 +94,13 @@ class UpdatesAvailableIndicator(TopBarGroup):
     @property
     def running_count(self) -> int:
         """Number of running update procs currently shown."""
-        return len(self._running_labels)
+        return len(self._running_runs)
 
     @property
     def gear_state(self) -> UpdateGearState | None:
         """Return the single visible gear following green > yellow > red."""
         return resolve_update_gear(
-            updating=bool(self._running_labels),
+            updating=bool(self._running_runs),
             restart_pending=self._pending_restart is not None,
             failed=self._last_failure is not None,
         )
@@ -123,12 +134,30 @@ class UpdatesAvailableIndicator(TopBarGroup):
         self._core = core
         self._refresh_state()
 
-    def set_running(self, labels: Sequence[str]) -> None:
-        """Update the running-update gear state from proc-observer labels."""
-        next_labels = tuple(labels)
-        if next_labels == self._running_labels:
+    def set_running(self, runs: Sequence[Any]) -> None:
+        """Update the running-update gear from proc-observer rows."""
+        next_runs = tuple(runs)
+        if next_runs == self._running_runs:
             return
-        self._running_labels = next_labels
+        was_idle = not self._running_runs
+        will_idle = not next_runs
+        self._running_runs = next_runs
+        self._running_labels = tuple(
+            getattr(item, "label", str(item)) for item in next_runs
+        )
+        if will_idle and not was_idle:
+            try:
+                self._stopwatch.set_history(None)
+            except Exception:
+                pass
+        self._refresh_state()
+
+    def set_run_history(self, history: Any | None) -> None:
+        """Deliver loaded history to the stopwatch and repaint."""
+        try:
+            self._stopwatch.set_history(history)
+        except Exception:
+            return
         self._refresh_state()
 
     def set_restart_pending(self, pending: PendingUpdateRestart | None) -> None:
@@ -145,14 +174,33 @@ class UpdatesAvailableIndicator(TopBarGroup):
         self._last_failure = failure
         self._refresh_state()
 
+    def _clock_now(self) -> float:
+        try:
+            return float(self._clock())
+        except Exception:
+            return time.time()
+
     def _refresh_state(self) -> None:
         """Refresh body and tooltip from the independent available/running inputs."""
+        now = self._clock_now()
+        view: Any | None = None
+        if self.gear_state == "updating":
+            try:
+                self._stopwatch.observe(self._running_runs, now)
+            except Exception:
+                pass
+            try:
+                view = self._stopwatch.view(now)
+            except Exception:
+                view = None
+        self._stopwatch_view = view
         self._set_body(
             self._build_content(
                 self._count,
                 core=self._core,
                 agent_cli_count=self._agent_cli_count,
                 gear=self.gear_state,
+                stopwatch_view=view,
             )
         )
         tooltip = self._build_tooltip(
@@ -163,9 +211,66 @@ class UpdatesAvailableIndicator(TopBarGroup):
             running_labels=self._running_labels,
             pending_restart=self._pending_restart,
             failure=self._last_failure,
+            stopwatch_view=view,
         )
         if self.tooltip != tooltip:
             self.tooltip = tooltip
+        self._sync_stopwatch_timer()
+
+    def _sync_stopwatch_timer(self) -> None:
+        """Start the 0.5s repaint while updating, else stop it."""
+        want = self.gear_state == "updating"
+        if not want:
+            self._stop_stopwatch_timer()
+            return
+        try:
+            mounted = bool(self.is_mounted)
+        except Exception:
+            mounted = False
+        if not mounted:
+            return
+        if self._stopwatch_timer is not None:
+            return
+        try:
+            from sase.ace._update_runs_model import TICK_SECONDS
+        except Exception:
+            TICK_SECONDS = 0.5
+        try:
+            self._stopwatch_timer = self.set_interval(
+                TICK_SECONDS, self._on_stopwatch_tick
+            )
+        except Exception:
+            self._stopwatch_timer = None
+
+    def _stop_stopwatch_timer(self) -> None:
+        timer, self._stopwatch_timer = self._stopwatch_timer, None
+        if timer is None:
+            return
+        try:
+            timer.stop()
+        except Exception:
+            pass
+
+    def _on_stopwatch_tick(self) -> None:
+        """Thin synchronous repaint; delayed ticks catch up from timestamps."""
+        try:
+            self._refresh_state()
+        except Exception:
+            pass
+
+    def on_mount(self) -> None:
+        """Start the tick when mounting with runs already set."""
+        try:
+            self._sync_stopwatch_timer()
+        except Exception:
+            pass
+
+    def on_unmount(self) -> None:
+        """Stop the tick when the badge tears down."""
+        try:
+            self._stop_stopwatch_timer()
+        except Exception:
+            pass
 
     async def on_click(self, event: object | None = None) -> None:
         """Open the gear target in Procs while a gear shows, else Updates.
@@ -208,11 +313,19 @@ class UpdatesAvailableIndicator(TopBarGroup):
         core: bool = False,
         agent_cli_count: int = 0,
         gear: UpdateGearState | None = None,
+        stopwatch_view: Any | None = None,
     ) -> Text:
         """Build the deep-chip body: gear inset, identity segment, core tag, CLI segment."""
         text = Text()
         if gear is not None:
             text.append_text(update_gear_chip(gear))
+        if gear == "updating" and stopwatch_view is not None:
+            try:
+                from sase.ace.tui.update_stopwatch import build_clock_pill
+
+                text.append_text(build_clock_pill(stopwatch_view))
+            except Exception:
+                pass
         if count > 0:
             text.append(
                 f" {_UPDATE_GLYPH} {count} ",
@@ -237,6 +350,7 @@ class UpdatesAvailableIndicator(TopBarGroup):
         running_labels: Sequence[str] = (),
         pending_restart: PendingUpdateRestart | None = None,
         failure: UpdateFailure | None = None,
+        stopwatch_view: Any | None = None,
     ) -> str:
         """Build the hover tooltip with separate, truthful domain counts."""
         labels = tuple(running_labels)
@@ -245,7 +359,20 @@ class UpdatesAvailableIndicator(TopBarGroup):
                 first = f"Update in progress: {labels[0]}"
             else:
                 first = f"{len(labels)} updates in progress: {', '.join(labels)}"
-            tooltip = f"{first}\nClick to watch it in the Procs tab."
+            lines = [first]
+            if stopwatch_view is not None:
+                try:
+                    from sase.ace.tui.update_stopwatch import (
+                        stopwatch_tooltip_lines,
+                    )
+
+                    running_line, state_line = stopwatch_tooltip_lines(stopwatch_view)
+                    lines.append(running_line)
+                    lines.append(state_line)
+                except Exception:
+                    pass
+            lines.append("Click to watch it in the Procs tab.")
+            tooltip = "\n".join(lines)
             availability = UpdatesAvailableIndicator._availability_detail(
                 count,
                 core=core,

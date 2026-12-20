@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from sase.ace._update_attempts_model import UpdateFailure
+from sase.ace.tui.update_stopwatch import RunningUpdate
 from sase.ace.testing import AcePage
 from sase.ace.tui.update_gear import PendingUpdateRestart
 from sase.ace.tui.widgets import UpdatesAvailableIndicator
@@ -19,6 +20,19 @@ from tests.ace.tui.visual._ace_png_snapshot_helpers import (
 from tests.ace.tui.visual.png_diff import AcePngSnapshotFixture
 
 pytestmark = pytest.mark.visual
+
+
+def _stopwatch_run(
+    label: str = "comprehensive update",
+    started_at: float = 1000.0,
+) -> RunningUpdate:
+    return RunningUpdate(
+        identity="visual-" + label,
+        label=label,
+        profile="comprehensive-update|" + label,
+        stage="apply",
+        started_at=started_at,
+    )
 
 
 async def test_updates_indicator_routine_png_snapshot(
@@ -209,10 +223,11 @@ async def test_updates_indicator_updating_png_snapshot(
             UpdatesAvailableIndicator,
         )
         indicator.set_available(3)
-        indicator.set_running(("comprehensive update",))
+        indicator._clock = lambda: 1007.0
+        indicator.set_running((_stopwatch_run(started_at=1000.0),))
         await wait_for_state(
             page,
-            lambda: indicator.render().plain == "updates:  ⚙  ⬆ 3 ",
+            lambda: indicator.render().plain == "updates:  ⚙  0:07  ⬆ 3 ",
             description="updating updates indicator",
         )
         page.app.refresh(layout=True)
@@ -243,10 +258,11 @@ async def test_updates_indicator_updating_no_counts_png_snapshot(
             "#updates-indicator",
             UpdatesAvailableIndicator,
         )
-        indicator.set_running(("comprehensive update",))
+        indicator._clock = lambda: 1007.0
+        indicator.set_running((_stopwatch_run(started_at=1000.0),))
         await wait_for_state(
             page,
-            lambda: indicator.render().plain == "updates:  ⚙ ",
+            lambda: indicator.render().plain == "updates:  ⚙  0:07 ",
             description="updating updates indicator without counts",
         )
         page.app.refresh(layout=True)
@@ -288,7 +304,7 @@ async def test_updates_indicator_restart_pending_png_snapshot(
         )
         await wait_for_state(
             page,
-            lambda: indicator.render().plain == "updates:  ⚙  ⬆ 3 ",
+            lambda: indicator.render().plain == "updates:  ⚙  0:07  ⬆ 3 ",
             description="restart-pending updates indicator",
         )
         page.app.refresh(layout=True)
@@ -405,4 +421,142 @@ async def test_updates_indicator_with_neighbors_png_snapshot(
             page,
             "updates_indicator_with_neighbors_120x40",
             title="ACE updates indicator with neighbors",
+        )
+
+
+async def test_updates_indicator_stopwatch_estimating_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Stopwatch with an estimate shortly after the update started."""
+    from sase.ace._update_runs_model import UpdateRunHistory
+
+    patch_startup_loaders(monkeypatch)
+
+    async with AcePage(query='"visual"', patches=patches()) as page:
+        await wait_for_startup(page)
+        await page.press(page.artifacts_digit("patches"))
+        await page.expect_state("artifacts_subtab", "patches")
+        await page.expect_state("tab", "patches")
+        await wait_for_svg_contains(page, "visual_auth")
+        monkeypatch.setattr(page.app, "_update_proc_indicator", lambda: None)
+        indicator = page.app.query_one(
+            "#updates-indicator",
+            UpdatesAvailableIndicator,
+        )
+        indicator.set_available(3)
+        indicator._clock = lambda: 1010.0
+        indicator.set_running((_stopwatch_run(started_at=1000.0),))
+        indicator.set_run_history(
+            UpdateRunHistory(
+                durations_by_profile={
+                    "comprehensive-update|comprehensive update": tuple([372.0] * 20)
+                }
+            )
+        )
+        await wait_for_state(
+            page,
+            lambda: indicator.render().plain == "updates:  ⚙  0:10 / ~7m  ⬆ 3 ",
+            description="stopwatch estimating updates indicator",
+        )
+        page.app.refresh(layout=True)
+        await page.app.wait_for_refresh()
+        await wait_for_visual_idle(page)
+
+        ace_png_visual.assert_page_png(
+            page,
+            "updates_indicator_stopwatch_estimating_120x40",
+            title="ACE stopwatch estimating updates indicator",
+        )
+
+
+async def test_updates_indicator_stopwatch_progress_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Stopwatch about 40% through its estimate beside the counts."""
+    from sase.ace._update_runs_model import UpdateRunHistory
+
+    patch_startup_loaders(monkeypatch)
+
+    async with AcePage(query='"visual"', patches=patches()) as page:
+        await wait_for_startup(page)
+        await page.press(page.artifacts_digit("patches"))
+        await page.expect_state("artifacts_subtab", "patches")
+        await page.expect_state("tab", "patches")
+        await wait_for_svg_contains(page, "visual_auth")
+        monkeypatch.setattr(page.app, "_update_proc_indicator", lambda: None)
+        indicator = page.app.query_one(
+            "#updates-indicator",
+            UpdatesAvailableIndicator,
+        )
+        indicator.set_available(3)
+        indicator._clock = lambda: 1168.0
+        indicator.set_running((_stopwatch_run(started_at=1000.0),))
+        indicator.set_run_history(
+            UpdateRunHistory(
+                durations_by_profile={
+                    "comprehensive-update|comprehensive update": tuple([372.0] * 20)
+                }
+            )
+        )
+        await wait_for_state(
+            page,
+            lambda: indicator.render().plain == "updates:  ⚙  2:48 / ~7m  ⬆ 3 ",
+            description="stopwatch progress updates indicator",
+        )
+        page.app.refresh(layout=True)
+        await page.app.wait_for_refresh()
+        await wait_for_visual_idle(page)
+
+        ace_png_visual.assert_page_png(
+            page,
+            "updates_indicator_stopwatch_progress_120x40",
+            title="ACE stopwatch progress updates indicator",
+        )
+
+
+async def test_updates_indicator_stopwatch_overtime_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Stopwatch past its estimate renders the solid overtime pill."""
+    from sase.ace._update_runs_model import UpdateRunHistory
+
+    patch_startup_loaders(monkeypatch)
+
+    async with AcePage(query='"visual"', patches=patches()) as page:
+        await wait_for_startup(page)
+        await page.press(page.artifacts_digit("patches"))
+        await page.expect_state("artifacts_subtab", "patches")
+        await page.expect_state("tab", "patches")
+        await wait_for_svg_contains(page, "visual_auth")
+        monkeypatch.setattr(page.app, "_update_proc_indicator", lambda: None)
+        indicator = page.app.query_one(
+            "#updates-indicator",
+            UpdatesAvailableIndicator,
+        )
+        indicator.set_available(3)
+        indicator._clock = lambda: 1500.0
+        indicator.set_running((_stopwatch_run(started_at=1000.0),))
+        indicator.set_run_history(
+            UpdateRunHistory(
+                durations_by_profile={
+                    "comprehensive-update|comprehensive update": tuple([372.0] * 20)
+                }
+            )
+        )
+        await wait_for_state(
+            page,
+            lambda: indicator.render().plain == "updates:  ⚙  8:20 / ~7m  ⬆ 3 ",
+            description="stopwatch overtime updates indicator",
+        )
+        page.app.refresh(layout=True)
+        await page.app.wait_for_refresh()
+        await wait_for_visual_idle(page)
+
+        ace_png_visual.assert_page_png(
+            page,
+            "updates_indicator_stopwatch_overtime_120x40",
+            title="ACE stopwatch overtime updates indicator",
         )

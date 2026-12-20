@@ -185,12 +185,29 @@ class ProcObserverActionsMixin:
         except Exception:
             pass
         try:
+            from ..update_attempt_tracking import running_update_for
             from ..widgets.updates_indicator import UpdatesAvailableIndicator
 
             updates = self.query_one(  # type: ignore[attr-defined]
                 "#updates-indicator", UpdatesAvailableIndicator
             )
-            updates.set_running(lanes.update_labels)
+            runs = tuple(
+                item
+                for row in lanes.update_rows
+                for item in [running_update_for(row)]
+                if item is not None
+            )
+            updates.set_running(runs)
+            try:
+                was_active = bool(getattr(self, "_update_lane_active", False))
+                now_active = bool(runs)
+                self._update_lane_active = now_active
+                if now_active and not was_active:
+                    schedule = getattr(self, "_schedule_update_run_history_load", None)
+                    if callable(schedule):
+                        schedule()
+            except Exception:
+                pass
         except Exception:
             pass
 

@@ -98,11 +98,18 @@ def settle_update_attempt(
 ) -> UpdateAttemptsView:
     """Remove the marker, fold the outcome in, and return the view."""
     now = time.time()
-    return _apply_atomically(
+    view = _apply_atomically(
         lambda record: reduce_settle(
             record, attempt, success=success, error=error, output=output, now=now
         )
     )
+    try:
+        from sase.ace.update_runs import record_update_run
+
+        record_update_run(attempt, success=success, finished_at=now)
+    except Exception:
+        log.debug("Update run history append failed", exc_info=True)
+    return view
 
 
 def dismiss_update_failure(attempt_id: str) -> UpdateAttemptsView:
