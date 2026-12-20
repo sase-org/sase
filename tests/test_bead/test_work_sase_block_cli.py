@@ -1,0 +1,232 @@
+"""Tests for CLI dispatch of task beads with a sase_block."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from sase.axe.commit_expectation_stamp import SASE_COMMIT_EXPECTATION_ENV
+from sase.bead.cli_work_task import TaskBeadWorkError, launch_task_bead_work
+from sase.bead.model import IssueType, PhaseSize, Status
+from sase.bead.project import BeadProject
+from sase.bead.work_research import ResearchPromptPlan
+from sase.macro.models import Macro
+from tests.test_bead.cli_work_helpers import FakeLaunchResult, write_orphan_meta
+from tests.test_bead.work_sase_block_helpers import (
+    install_pinned_compiler_catalogs,
+    vcs as _vcs,
+)
+
+
+@pytest.fixture(autouse=True)
+def _pinned_compiler_catalogs(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_pinned_compiler_catalogs(monkeypatch)
+
+
+@pytest.mark.parametrize(
+    ("block", "message"),
+    [
+        ("#bd/work_task: other-99", "conflicts with task"),
+        ("#note:: Review this\n%wait:other", "move it before the call"),
+        ("{% set v = '%dispatch:mac' %}\n{{ v }}\nWork", "added or removed"),
+        ("Work\n{{ '%wait:other' }}", "added or removed"),
+        ("$(printf '%%dispatch:mac\\n')\nWork", "added or removed"),
+        ("$(printf '%%wait:other\\n')\nWork", "added or removed"),
+    ],
+)
+def test_cli_refuses_rejected_blocks_before_any_mutation(
+    project_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    block: str,
+    message: str,
+) -> None:
+    monkeypatch.setenv("SASE_PROMPT_AUTHORSHIP", "human")
+    monkeypatch.setattr(
+        "sase.bead.cli_work_task.resolve_task_vcs_launch_context",
+        lambda: _vcs("sase"),
+    )
+    called: list[str] = []
+    monkeypatch.setattr(
+        "sase.bead.cli_work_task.confirm_cleanup",
+        lambda *_a, **_k: called.append("cleanup") or True,
+    )
+    monkeypatch.setattr(
+        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        lambda *_a, **_k: called.append("checkpoint"),
+    )
+    monkeypatch.setattr(
+        "sase.bead.cli_work_task.launch_bead_work_agents",
+        lambda *_a, **_k: called.append("launch") or [FakeLaunchResult()],
+    )
+
+    with BeadProject(project_dir) as proj:
+        created = proj.create(
+            "Bob task",
+            IssueType.TASK,
+            task_type="bob",
+            size=PhaseSize.MEDIUM,
+            task_type_fields={"sase_block": block},
+        )
+        proj.update(created.id, status=Status.READY.value)
+        task_id = created.id
+    # Seed an orphan meta so any pre-compile cleanup would invoke confirm_cleanup.
+    write_orphan_meta(Path.home(), task_id)
+
+    with BeadProject(project_dir) as proj:
+        with pytest.raises(TaskBeadWorkError, match=message):
+            launch_task_bead_work(proj, task_id, dry_run=False, yes=True, no_push=True)
+        assert proj.show(task_id).status is Status.READY
+        assert proj.show(task_id).assignee == ""
+    assert called == []
+
+
+def test_cli_routes_sase_block_preserves_legacy_research_and_no_mutation_on_error(
+    project_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(
+        "sase.bead.cli_work_task.resolve_task_vcs_launch_context",
+        lambda: _vcs("sase"),
+    )
+
+    def _create_bob_task(
+        *,
+        size: PhaseSize,
+        fields: dict[str, str],
+        title: str = "Bob task",
+    ) -> str:
+        with BeadProject(project_dir) as proj:
+            created = proj.create(
+                title,
+                IssueType.TASK,
+                task_type="bob",
+                size=size,
+                task_type_fields=fields,
+            )
+            proj.update(created.id, status=Status.READY.value)
+            return created.id
+
+    # 1. Invalid sase_block refuses BEFORE cleanup, claim, checkpoint, or launch.
+    bad_id = _create_bob_task(
+        size=PhaseSize.MEDIUM,
+        fields={"sase_block": "+owner Disagreeing override"},
+    )
+    # Seed an orphan meta so any pre-compile cleanup would invoke confirm_cleanup.
+    write_orphan_meta(Path.home(), bad_id)
+
+    called = {"cleanup": False, "checkpoint": False, "launch": False}
+
+    def _mark_cleanup(*_args: object, **_kwargs: object) -> bool:
+        called["cleanup"] = True
+        return True
+
+    def _mark_checkpoint(*_args: object, **_kwargs: object) -> None:
+        called["checkpoint"] = True
+
+    def _mark_launch(*_args: object, **_kwargs: object) -> list[FakeLaunchResult]:
+        called["launch"] = True
+        return [FakeLaunchResult()]
+
+    monkeypatch.setattr("sase.bead.cli_work_task.confirm_cleanup", _mark_cleanup)
+    monkeypatch.setattr(
+        "sase.bead.cli_work_task.checkpoint_task_work_launch", _mark_checkpoint
+    )
+    monkeypatch.setattr("sase.bead.cli_work_task.launch_bead_work_agents", _mark_launch)
+
+    with BeadProject(project_dir) as proj:
+        with pytest.raises(TaskBeadWorkError):
+            launch_task_bead_work(proj, bad_id, dry_run=False, yes=False, no_push=True)
+    assert called == {"cleanup": False, "checkpoint": False, "launch": False}
+
+    # 2. Valid sase_block: dry-run matches live launch query and planner env.
+    good_id = _create_bob_task(
+        size=PhaseSize.LARGE,
+        fields={"sase_block": "+sase %m:@xlarge #plan\nImplement {{ bead_id }}"},
+    )
+    monkeypatch.setattr(
+        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        lambda *_args, **_kwargs: None,
+    )
+    captured: dict[str, object] = {}
+
+    def _fake_launch(query: str, **kwargs: object) -> list[FakeLaunchResult]:
+        captured.clear()
+        captured["query"] = query
+        captured.update(kwargs)
+        return [FakeLaunchResult()]
+
+    monkeypatch.setattr("sase.bead.cli_work_task.launch_bead_work_agents", _fake_launch)
+
+    with BeadProject(project_dir) as proj:
+        launch_task_bead_work(proj, good_id, dry_run=True, yes=True, no_push=True)
+    dry_out = capsys.readouterr().out
+    assert "using @xlarge." in dry_out
+
+    with BeadProject(project_dir) as proj:
+        launch_task_bead_work(proj, good_id, dry_run=False, yes=True, no_push=True)
+    _ = capsys.readouterr()
+
+    launched_query = captured["query"]
+    assert isinstance(launched_query, str)
+    assert launched_query.replace(f"%id({good_id},", f"%id(!{good_id},") in dry_out
+    assert launched_query.count("#plan") == 1
+    assert launched_query.count(f"%id({good_id}, bead={good_id})") == 1
+    assert launched_query.count("%id(") == 1
+    segment_envs = captured["segment_extra_env"]
+    assert isinstance(segment_envs, tuple) and len(segment_envs) == 1
+    planner_env = segment_envs[0]
+    assert isinstance(planner_env, dict)
+    assert planner_env["SASE_BEAD_ID"] == good_id
+    assert SASE_COMMIT_EXPECTATION_ENV not in planner_env
+
+    # Non-planner worker MEDIUM task with #commit carries commit expectation stamp.
+    worker_id = _create_bob_task(
+        size=PhaseSize.MEDIUM,
+        fields={"sase_block": "Fix defect #commit"},
+    )
+    with BeadProject(project_dir) as proj:
+        launch_task_bead_work(proj, worker_id, dry_run=False, yes=True, no_push=True)
+    _ = capsys.readouterr()
+    worker_envs = captured["segment_extra_env"]
+    assert isinstance(worker_envs, tuple) and len(worker_envs) == 1
+    worker_env = worker_envs[0]
+    assert isinstance(worker_env, dict)
+    assert worker_env["SASE_BEAD_ID"] == worker_id
+    assert SASE_COMMIT_EXPECTATION_ENV in worker_env
+
+    # 3. Absent sase_block with mode=research preserves legacy research dispatch.
+    res_id = _create_bob_task(
+        size=PhaseSize.MEDIUM,
+        fields={"mode": "research"},
+    )
+    routed_legacy: list[str] = []
+
+    def _fake_research_macro(*, project: str | None = None) -> Macro:
+        del project
+        routed_legacy.append(res_id)
+        return Macro(
+            name="research_swarm",
+            content="#git:sase\n%id(!{{ name }})\nInvestigate",
+        )
+
+    monkeypatch.setattr(
+        "sase.bead.work.resolve_research_swarm_macro",
+        _fake_research_macro,
+    )
+    monkeypatch.setattr(
+        "sase.bead.work.build_research_task_prompt_plan",
+        lambda issue, **_kwargs: ResearchPromptPlan(
+            clan="research",
+            lead_name="lead",
+            linker_name=None,
+            segments=(f"#git:sase\n%id(!{issue.id}-lead)\nLegacy research",),
+            segment_names=(f"{issue.id}-lead",),
+        ),
+    )
+    with BeadProject(project_dir) as proj:
+        launch_task_bead_work(proj, res_id, dry_run=True, yes=True, no_push=True)
+    res_out = capsys.readouterr().out
+    assert routed_legacy == [res_id]
+    assert "Legacy research" in res_out

@@ -299,8 +299,8 @@ def test_set_prompt_clan_summary_preserves_prompt_and_ignored_regions() -> None:
     prompt = (
         "%clan(review, summary=[[old]])\n"
         "```text\n%clan(example, summary=[[literal]])\n```\n"
-        "%xprompts_enabled:false\n%clan(disabled, summary=[[off]])\n"
-        "%xprompts_enabled:true\n"
+        "%macros_enabled:false\n%clan(disabled, summary=[[off]])\n"
+        "%macros_enabled:true\n"
         "Do work"
     )
 

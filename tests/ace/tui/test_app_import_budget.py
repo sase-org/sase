@@ -216,6 +216,9 @@ _DEFERRED_MODULES = (
     "sase.macro.processor",
     "sase.macro.source_render",
     "sase.memory._read_log_query_facade",
+    # Commit publication and checkpoint recovery load only at their workflow steps.
+    "sase.workflows.commit.workflow_publication",
+    "sase.workflows.commit.workflow_resume",
 )
 
 

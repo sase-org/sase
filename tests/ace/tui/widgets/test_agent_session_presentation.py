@@ -54,6 +54,7 @@ from tests.ace.tui.widgets._agent_display_plan_helpers import (
 
 _ZERO_IO_TARGETS = (
     "os.stat",
+    "os.lstat",
     "pathlib.Path.stat",
     "pathlib.Path.open",
     "pathlib.Path.exists",
@@ -288,7 +289,14 @@ def test_pending_custom_gate_turns_are_custom_only() -> None:
     assert pending_custom_gate_turns(custom) == ()
 
 
-def test_pending_gate_callout_renders_ahead_of_sase_context_without_io() -> None:
+def test_pending_gate_callout_renders_ahead_of_sase_context_without_io(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # UI workers normally warm the project labels before the header renders.
+    monkeypatch.setattr(
+        "sase._project_display_labels.cached_project_display_snapshot",
+        lambda projects_root=None: {},
+    )
     gate = _gate_turn(kind="sudo")
     root = _session_root(gate)
 

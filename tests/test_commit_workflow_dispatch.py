@@ -70,7 +70,7 @@ class TestCommitWorkflowDispatch:
                 side_effect=lambda *_args, **_kwargs: events.append("marker"),
             ),
             patch(
-                "sase.workflows.commit._workflow_tracking.run_agent_publication_step",
+                "sase.workflows.commit.workflow_publication.run_agent_publication_step",
                 side_effect=lambda *_args, **_kwargs: (
                     events.append("publication") or True
                 ),

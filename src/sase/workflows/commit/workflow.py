@@ -45,7 +45,6 @@ from sase.workflows.commit.pr_operations import (
 from sase.workflows.commit.runtime_tags import apply_runtime_commit_tags
 from sase.workflows.commit.runtime_tags import apply_tracked_commit_tags
 from sase.workflows.commit.runtime_tags import resolve_local_agent_name
-from sase.workflows.commit.workflow_resume import resume_commit_workflow
 from sase.workflows.commit.workflow_support import (
     classify_dispatch_failure,
     explicit_parent_resolves,
@@ -417,6 +416,8 @@ class CommitWorkflow(CommitWorkflowTrackingMixin, BaseWorkflow):
     @classmethod
     def resume(cls, *, bead_action: str | None = None) -> RunResult:
         """Resume a checkpointed commit workflow after manual conflict resolution."""
+        from sase.workflows.commit.workflow_resume import resume_commit_workflow
+
         return resume_commit_workflow(
             cls,
             bead_action=bead_action,

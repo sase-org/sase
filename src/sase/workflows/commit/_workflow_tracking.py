@@ -24,7 +24,6 @@ from sase.workflows.commit.commit_tracking import (
     create_patch,
     write_result_marker,
 )
-from sase.workflows.commit.workflow_publication import run_agent_publication_step
 from sase.workflows.commit.workflow_support import (
     log_commit_failed,
     resolve_head_commit_sha,
@@ -328,6 +327,10 @@ class CommitWorkflowTrackingMixin:
 
     def _run_agent_publication_step(self, cp: CommitCheckpoint) -> RunResult:
         """Publish sidecars after the first durable result marker exists."""
+        from sase.workflows.commit.workflow_publication import (
+            run_agent_publication_step,
+        )
+
         published = run_agent_publication_step(
             cp,
             self._method,
