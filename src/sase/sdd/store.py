@@ -282,6 +282,7 @@ def ensure_sdd_kind_clone(
     *,
     strict: bool = False,
     fresh: bool = False,
+    on_demand: bool = False,
 ) -> Path:
     """Materialize and synchronize the sidecar clone backing *kind*.
 
@@ -294,6 +295,7 @@ def ensure_sdd_kind_clone(
         kind,
         strict=strict,
         fresh=fresh,
+        on_demand=on_demand,
         resolve_store=resolve_sdd_store,
         primary_workspace_resolver=get_primary_workspace_dir,
     )

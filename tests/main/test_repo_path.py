@@ -147,6 +147,7 @@ def test_repo_path_ensure_materializes_configured_sidecar(
         handle_repo_command(args)
 
     assert exc_info.value.code == 0
+    assert calls[0].pop("admission").target == target
     assert calls == [
         {
             "primary_dir": str(source),
@@ -327,7 +328,9 @@ def test_repo_path_ensure_materializes_legacy_sdd_sidecar(
         kind: str,
         *,
         strict: bool,
+        on_demand: bool,
     ) -> Path:
+        assert on_demand
         calls.append((workspace_dir, workspace_num, kind, strict))
         return Path(workspace_dir) / "sase" / "repos" / kind
 

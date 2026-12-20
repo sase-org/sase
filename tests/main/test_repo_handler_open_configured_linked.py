@@ -222,6 +222,7 @@ def test_repo_open_provider_alias_selects_linked_and_preserves_external_duplicat
         / "sase-core"
     )
     init_git_repo(external_path)
+    set_git_origin(external_path, "git@github.com:sase-org/sase-core.git")
     dirty_tracked = external_path / "README.md"
     dirty_tracked.write_text("changed but preserved\n", encoding="utf-8")
     untracked = external_path / "agent-work.txt"
@@ -357,6 +358,7 @@ def test_repo_open_provider_alias_warns_for_standard_path_external_duplicate(
         / "sase-core"
     )
     init_git_repo(external_path)
+    set_git_origin(external_path, "git@github.com:sase-org/sase-core.git")
     (external_path / "work.txt").write_text("preserve\n", encoding="utf-8")
 
     monkeypatch.setattr(

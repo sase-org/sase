@@ -5509,7 +5509,7 @@
         },
         "repo_clone_min_free_bytes": {
           "type": "integer",
-          "description": "Minimum available bytes on each destination filesystem before a new on-demand repository clone. Only user and machine settings apply. Zero disables checks.",
+          "description": "Minimum available bytes on each destination filesystem before each on-demand clone attempt. Only user and machine settings apply. Zero disables disk checks. Existing checkouts with a matching origin skip the probe.",
           "default": 0,
           "minimum": 0,
           "maximum": 18446744073709551615

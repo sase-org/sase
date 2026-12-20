@@ -274,6 +274,11 @@ def test_admitted_external_clone_and_dirty_reuse_below_floor(
 
     def clone(_scheme: str, ref: str, dest: str) -> ExternalRepoCloneResult:
         subprocess.run(["git", "clone", "-q", str(origin), dest], check=True)
+        subprocess.run(
+            ["git", "remote", "set-url", "origin", f"git@github.com:{ref}.git"],
+            cwd=dest,
+            check=True,
+        )
         return ExternalRepoCloneResult(
             canonical_name=f"gh:{ref}", dest_dir=dest, default_branch="main"
         )
@@ -294,6 +299,14 @@ def test_admitted_external_clone_and_dirty_reuse_below_floor(
         assert _invoke(name, 0) == 0
         dest = Path(capsys.readouterr().out.strip())
         assert (dest / ".git").is_dir()
+        if registered:
+            for key, expected in (("gc.auto", "0"), ("maintenance.auto", "false")):
+                assert (
+                    subprocess.check_output(
+                        ["git", "config", "--local", "--get", key], cwd=dest, text=True
+                    ).strip()
+                    == expected
+                )
         (dest / "README.md").write_text("dirty")
         probe.side_effect = AssertionError("reopen probed free space")
         assert _invoke(name, 0) == 0
@@ -468,3 +481,220 @@ def test_linked_clone_is_private_until_ready(
             assert _invoke("core") == 0
             assert (target / "README.md").read_text() == "local edit"
     assert not list(target.parent.glob(".linked-clone-*"))
+
+
+@pytest.mark.parametrize("boundary", ["existing", "stage", "winner"])
+@pytest.mark.parametrize("invalid", ["empty", "wrong-origin", "symlink"])
+def test_external_requires_contained_matching_root(
+    host: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    boundary: str,
+    invalid: str,
+) -> None:
+    # Even a matching origin in the parent cannot turn a child into a clone.
+    expected = "git@github.com:acme/widget.git"
+    set_git_origin(host, expected)
+    target = host / "sase/repos/external/gh/acme/widget"
+
+    def make_invalid(path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if invalid == "empty":
+            path.mkdir()
+        elif invalid == "symlink":
+            other = tmp_path / "other"
+            init_git_repo(other)
+            set_git_origin(other, expected)
+            path.symlink_to(other, target_is_directory=True)
+        else:
+            init_git_repo(path)
+            set_git_origin(path, "git@github.com:other/widget.git")
+
+    def clone(_scheme: str, _ref: str, dest: str) -> ExternalRepoCloneResult:
+        assert boundary != "existing"
+        if boundary == "stage":
+            make_invalid(Path(dest))
+        else:
+            init_git_repo(Path(dest))
+            set_git_origin(Path(dest), expected)
+            make_invalid(target)
+        return ExternalRepoCloneResult(
+            canonical_name="gh:acme/widget", dest_dir=dest, default_branch="main"
+        )
+
+    if boundary == "existing":
+        make_invalid(target)
+    with (
+        patch(
+            "sase.main.repo_open_external.get_external_repo_schemes",
+            return_value={"gh"},
+        ),
+        patch("sase.main.repo_open_external.clone_external_repo", side_effect=clone),
+        patch.object(
+            clone_admission,
+            "statvfs",
+            return_value=_stats(99 if boundary == "existing" else 100),
+        ),
+    ):
+        assert _invoke("acme/widget", 0) != 0
+    if boundary == "existing" and invalid != "symlink":
+        _refusal(capsys, tmp_path, str(target))
+    else:
+        output = capsys.readouterr()
+        assert not output.out and output.err
+        assert not read_repo_open_events(project="demo")
+        assert not opened_external_repo_records(tmp_path / "artifacts")
+    assert not list(target.parent.glob("*.clone-tmp-*"))
+    assert target.exists() == (boundary != "stage")
+
+
+@pytest.mark.parametrize("floor", [0, 100])
+def test_linked_gc_is_disabled_before_fetch_only_for_on_demand_clones(
+    host: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], floor: int
+) -> None:
+    from sase.workspace_provider.utils import ensure_git_clone_at
+
+    linked = repo_record(tmp_path, name="core", kind="linked")
+    origin = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "--bare", "-q", str(origin)], check=True)
+    primary = Path(linked.path)
+    set_git_origin(primary, str(origin))
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=fixture",
+            "-c",
+            "user.email=fixture@example.org",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "fixture",
+        ],
+        cwd=primary,
+        check=True,
+    )
+    workspace = tmp_path / "demo_12"
+    target = workspace / "sase/repos/linked/core"
+    numbered = tmp_path / "numbered"
+    run = subprocess.run
+    observed = []
+
+    def config(path: Path) -> tuple[str, ...]:
+        return tuple(
+            run(
+                ["git", "config", "--local", "--get", key],
+                cwd=path,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            for key in ("gc.auto", "maintenance.auto")
+        )
+
+    def inspect_fetch(argv, **kwargs):
+        if argv[:2] == ["git", "fetch"]:
+            observed.append(config(Path(kwargs["cwd"])))
+        return run(argv, **kwargs)
+
+    with (
+        patch(
+            "sase.main.repo_handler.collect_repo_inventory",
+            return_value=RepoInventory((linked,)),
+        ),
+        patch(
+            "sase.main.workspace_handler_list.ensure_workspace_checkout",
+            return_value=str(workspace),
+        ),
+        patch("sase.sdd.files.ensure_bare_git_sdd_initialized"),
+        patch(
+            "sase.config.core.load_merged_config_for_local_path",
+            return_value={"workspace": {"repo_clone_min_free_bytes": floor}},
+        ),
+        patch.object(clone_admission, "statvfs", return_value=_stats(100)) as probe,
+        patch("subprocess.run", side_effect=inspect_fetch),
+    ):
+        assert _invoke("core") == 0
+        assert capsys.readouterr().out == f"{target}\n"
+        assert observed[0] == config(target) == ("0", "false")
+        assert config(primary) == ("", "")
+        ensure_git_clone_at(str(primary), 12, str(numbered))
+        assert observed[-1] == config(numbered) == ("", "")
+        probe.side_effect = AssertionError("reopen must not probe")
+        observed.clear()
+        assert _invoke("core") == 0
+        assert not observed
+
+
+def test_wrong_linked_origin_does_not_bypass_floor(
+    host: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    linked = repo_record(tmp_path, name="core", kind="linked")
+    set_git_origin(Path(linked.path), str(tmp_path / "expected.git"))
+    target = tmp_path / "demo_12/sase/repos/linked/core"
+    init_git_repo(target)
+    set_git_origin(target, str(tmp_path / "other.git"))
+    with patch(
+        "sase.main.repo_handler.collect_repo_inventory",
+        return_value=RepoInventory((linked,)),
+    ):
+        assert _invoke("core") != 0
+    _refusal(capsys, tmp_path, str(target))
+    assert (target / "README.md").read_text() == "fixture\n"
+
+
+def test_legacy_ensure_refuses_before_sidecar_io(
+    host: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from sase.sdd._store_types import SddStore
+
+    target = host / "sase/repos/research"
+    primary = replace(
+        repo_record(tmp_path, name="demo", kind="primary"), path=str(host)
+    )
+    store = SddStore(
+        storage="sidecar_repos",
+        sdd_dir=host / "sase/repos/plans",
+        repo_root=host,
+        sidecar_dirs={"research": target},
+        sidecar_remote_urls={"research": str(tmp_path / "origin.git")},
+    )
+    with (
+        patch(
+            "sase.main.repo_handler.collect_repo_inventory",
+            return_value=RepoInventory((primary,)),
+        ),
+        patch("sase.main.repo_handler_path._sdd_role_available", return_value=True),
+        patch("sase.sdd.store.resolve_sdd_store", return_value=store),
+        patch(
+            "sase.sdd._store_link.ensure_sidecar_sdd_clone", side_effect=AssertionError
+        ),
+    ):
+        assert _invoke("research", 0, ensure=True) != 0
+    _refusal(capsys, tmp_path, str(target))
+    assert not target.parent.exists()
+
+
+@pytest.mark.parametrize("ensure", [False, True])
+def test_research_refuses_redirected_inventory_path(
+    host: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], ensure: bool
+) -> None:
+    remote = str(tmp_path / "origin.git")
+    outside = tmp_path / "outside"
+    init_git_repo(outside)
+    set_git_origin(outside, remote)
+    slot = host / "sase/repos/research"
+    slot.parent.mkdir(parents=True)
+    slot.symlink_to(outside)
+    record = replace(
+        repo_record(tmp_path, name="research", kind="sidecar", remote_url=remote),
+        path=str(slot.resolve()),
+    )
+    with patch(
+        "sase.main.repo_handler.collect_repo_inventory",
+        return_value=RepoInventory((record,)),
+    ):
+        assert _invoke("research", 0, ensure=ensure) != 0
+    output = capsys.readouterr()
+    assert not output.out and "redirected" in output.err
+    assert not opened_linked_repo_records(tmp_path / "artifacts")
+    assert not read_repo_open_events(project="demo")

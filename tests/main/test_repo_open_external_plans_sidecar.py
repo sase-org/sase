@@ -18,6 +18,7 @@ from sase.sdd.links import validate_sdd_tree
 from sase.workspace_provider import ExternalRepoCloneResult
 from tests.main.repo_handler_helpers import (
     init_git_repo,
+    set_git_origin,
     project_context,
     project_record,
     repo_record,
@@ -299,6 +300,7 @@ def test_repo_open_provider_ref_does_not_provision_plans(
 
     def clone_provider(scheme: str, ref: str, dest_dir: str) -> ExternalRepoCloneResult:
         init_git_repo(Path(dest_dir))
+        set_git_origin(Path(dest_dir), f"git@github.com:{ref}.git")
         return ExternalRepoCloneResult(
             canonical_name="gh:acme/widget",
             dest_dir=dest_dir,

@@ -18,6 +18,7 @@ workspace:
   root: xdg-state # "xdg-state", "adjacent", or an absolute path
   project_key: "" # explicit project-key override; empty = derive from git remote / primary path
   share_git_objects: true # borrow primary Git objects for numbered managed checkouts
+  repo_clone_min_free_bytes: 0 # disable free-space checks for on-demand clones
   cleanup_ttl_days: 14 # age threshold for `sase workspace cleanup --stale`
   held_claim_ttl_days: 14 # age threshold for releasing pinned dead workspace claims
 ```
@@ -56,6 +57,24 @@ active VCS provider, cleans the checkout, checks out and syncs the provider defa
 parent revision, and prints the resulting path. For manual scratch work, choose a
 claim-range number such as `10`; `#0` is the primary checkout and `#1` through `#9` are
 reserved compatibility numbers.
+
+## Free space for on-demand clones
+
+Set `workspace.repo_clone_min_free_bytes` to a nonnegative integer in your user or
+machine configuration. For example, `21474836480` requires 20 GiB free. Project settings
+cannot override this value.
+
+With a positive floor, `sase repo open` and `sase repo path --ensure` check available
+space before each on-demand clone attempt, including staging, retries and fallbacks.
+SASE checks the nearest existing ancestor of each destination. If a check fails or space
+falls below the floor, the command reports the affected path on stderr and exits without
+printing a checkout path. Free space or restore access and retry. Concurrent clones can
+pass the same check because the probe reserves no space.
+
+A matching checkout reopens without a disk probe or fetch, even with local changes. An
+empty directory inside another repository does not qualify. New on-demand linked and
+registered-project clones disable automatic Git maintenance to preserve hardlinked
+objects. Ordinary workspace preparation keeps its existing behavior.
 
 Source: `src/sase/default_config.yml`, `src/sase/workspace_provider/store.py`
 

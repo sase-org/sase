@@ -9,12 +9,11 @@ from datetime import UTC, datetime
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import sys
 from typing import Protocol
 import uuid
 
-from sase._git_worktree import is_worktree_root
+from sase._git_worktree import is_worktree_root, worktree_origin
 from sase.core.clone_admission import CloneAdmission, admit_repo_clone
 from sase.core.paths import sase_projects_dir
 from sase.core.project_lifecycle_facade import list_project_records
@@ -26,11 +25,13 @@ from sase.external_repos import (
     parse_external_repo_ref,
 )
 from sase.linked_repos import external_repo_clone_dir, record_opened_external_repo
-from sase.main.repo_handler_common import record_belongs_to_host_project
+from sase.main.repo_handler_common import (
+    external_checkout_matches,
+    record_belongs_to_host_project,
+)
 from sase.main.workspace_handler_context import ProjectContext
 from sase.repo_inventory import RepoInventory
 from sase.workspace_provider import clone_external_repo, get_external_repo_schemes
-from sase.workspace_provider._utils_git import non_interactive_git_env
 
 
 class ExternalRepoOpenError(ValueError):
@@ -72,6 +73,19 @@ class _ExternalRepoTarget:
     dest_dir: str
     project_source_dir: str | None = None
     provider_ref: ExternalRepoRef | None = None
+    remote_urls: tuple[str, ...] = ()
+
+    def matches(self, path: Path) -> bool:
+        return external_checkout_matches(
+            path, self.canonical_name, remote_urls=self.remote_urls
+        )
+
+    def require_contained(self) -> None:
+        dest = Path(self.dest_dir)
+        if dest.resolve() != dest:
+            raise ExternalRepoOpenError(
+                f"Refusing redirected external repo destination: {dest}"
+            )
 
 
 def open_external_repo(
@@ -104,36 +118,37 @@ def open_external_repo(
     if target.provider_ref is not None and target.provider_ref.scheme == "gh":
         role = "github"
     try:
-        with admit_repo_clone(
+        target.require_contained()
+        admission = admit_repo_clone(
             host_primary_dir=host_ctx.primary_workspace_dir,
             workspace_num=workspace_num,
             repo_role=role,
             auto_clone=False,
             resolve_target=lambda: dest,
-            reusable=is_worktree_root,
-        ) as admission:
-            if admission is None or not admission.reuse:
-                if (
-                    admission is not None
-                    and workspace_num > 1
-                    and not is_worktree_root(host_checkout)
-                ):
-                    admission.check(Path(host_checkout))
-                actual_host = _resolve_host_checkout(
-                    host_ctx,
-                    workspace_num,
-                    resolve_checkout=resolve_checkout,
-                    materialize=True,
+            reusable=target.matches,
+        )
+        if admission is None or not admission.reuse:
+            if (
+                admission is not None
+                and workspace_num > 1
+                and not is_worktree_root(host_checkout)
+            ):
+                admission.check(Path(host_checkout))
+            actual_host = _resolve_host_checkout(
+                host_ctx,
+                workspace_num,
+                resolve_checkout=resolve_checkout,
+                materialize=True,
+            )
+            if actual_host != host_checkout:
+                target = _resolve_external_repo_target(
+                    name,
+                    host_ctx=host_ctx,
+                    host_checkout=actual_host,
+                    inventory=inventory,
+                    project_reference=project_reference,
                 )
-                if actual_host != host_checkout:
-                    target = _resolve_external_repo_target(
-                        name,
-                        host_ctx=host_ctx,
-                        host_checkout=actual_host,
-                        inventory=inventory,
-                        project_reference=project_reference,
-                    )
-            path = _materialize_external_repo(target, admission=admission)
+        path = _materialize_external_repo(target, admission=admission)
     except (RuntimeError, ValueError, OSError) as exc:
         raise ExternalRepoOpenError(str(exc)) from exc
     if target.project_source_dir is not None:
@@ -203,6 +218,7 @@ def _resolve_external_repo_target(
             canonical_name=canonical_name,
             dest_dir=dest_dir,
             project_source_dir=project_reference.source_dir,
+            remote_urls=project_reference.remote_urls,
         )
 
     try:
@@ -243,10 +259,11 @@ def resolve_external_project_reference(
             f"Project '{canonical_name}' has no available primary checkout."
         )
     source_dir = str(Path(source).expanduser().resolve(strict=False))
+    origin = worktree_origin(source_dir)
     return ExternalProjectReference(
         canonical_name=canonical_name,
         source_dir=source_dir,
-        remote_urls=tuple(_project_remote_urls(source_dir)),
+        remote_urls=(origin,) if origin else (),
     )
 
 
@@ -310,26 +327,6 @@ def _project_record_is_host(
     }
 
 
-def _project_remote_urls(source_dir: str) -> list[str]:
-    try:
-        result = subprocess.run(
-            ["git", "remote", "get-url", "origin"],
-            cwd=source_dir,
-            capture_output=True,
-            text=True,
-            check=False,
-            env=non_interactive_git_env(),
-            stdin=subprocess.DEVNULL,
-            timeout=2.0,
-        )
-    except (FileNotFoundError, OSError, subprocess.TimeoutExpired):
-        return []
-    if result.returncode != 0:
-        return []
-    origin = result.stdout.strip()
-    return [origin] if origin else []
-
-
 def _unknown_repo_error(
     requested: str,
     *,
@@ -361,12 +358,13 @@ def _materialize_external_repo(
     """Idempotently materialize *target* without cleaning a valid reopen."""
 
     dest = Path(target.dest_dir)
-    if is_worktree_root(dest):
+    target.require_contained()
+    if target.matches(dest):
         path = str(dest.resolve(strict=False))
     else:
         if os.path.lexists(dest):
             raise ExternalRepoOpenError(
-                "External repo destination exists but is not a valid repository: "
+                "External repo destination is not a worktree with the expected origin: "
                 f"{dest}"
             )
 
@@ -375,7 +373,7 @@ def _materialize_external_repo(
         project_source_dir = target.project_source_dir
         if project_source_dir is not None:
             path = _atomic_external_clone(
-                dest,
+                target,
                 lambda temp: _clone_external_project(
                     project_source_dir, temp, admission
                 ),
@@ -385,7 +383,7 @@ def _materialize_external_repo(
             if provider_ref is None:
                 raise ExternalRepoOpenError("External repo target has no clone source.")
             path = _atomic_external_clone(
-                dest,
+                target,
                 lambda temp: _clone_provider_external(provider_ref, temp, admission),
             )
 
@@ -406,7 +404,9 @@ def _clone_external_project(
     try:
         # A value above the primary range asks the shared helper to clone into
         # the caller-supplied path; the external identity remains host-scoped.
-        ensure_git_clone_at(source_dir, 2, str(temp_dir), admission=admission)
+        ensure_git_clone_at(
+            source_dir, 2, str(temp_dir), admission=admission, disable_auto_gc=True
+        )
     except (OSError, RuntimeError) as exc:
         raise ExternalRepoOpenError(
             f"Unable to clone external project from {source_dir}: {exc}"
@@ -468,26 +468,34 @@ def _missing_external_provider_error(
 
 
 def _atomic_external_clone(
-    dest: Path,
+    target: _ExternalRepoTarget,
     clone_into: Callable[[Path], None],
 ) -> str:
     """Clone beside *dest* and atomically install a validated repository."""
 
+    dest = Path(target.dest_dir)
     dest.parent.mkdir(parents=True, exist_ok=True)
     temp = dest.parent / (f".{dest.name}.clone-tmp-{os.getpid()}-{uuid.uuid4().hex}")
     try:
         clone_into(temp)
-        if not is_worktree_root(temp):
+        if not target.matches(temp):
             raise ExternalRepoOpenError(
-                "External repo provider did not produce a valid Git repository."
+                "External repo provider did not produce a worktree with the expected origin."
             )
+        target.require_contained()
         if os.path.lexists(dest):
-            if is_worktree_root(dest):
-                return str(dest.resolve(strict=False))
+            if target.matches(dest):
+                return str(dest)
             raise ExternalRepoOpenError(
-                f"External repo destination appeared but is invalid: {dest}"
+                f"External repo destination appeared without the expected checkout: {dest}"
             )
-        os.replace(temp, dest)
+        try:
+            os.replace(temp, dest)
+        except OSError:
+            # A competing open can publish between the initial probe and rename.
+            if target.matches(dest):
+                return str(dest)
+            raise
         return str(dest.resolve(strict=False))
     except ExternalRepoOpenError:
         raise

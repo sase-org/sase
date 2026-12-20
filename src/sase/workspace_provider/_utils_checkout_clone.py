@@ -7,7 +7,8 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from sase._git_worktree import is_worktree_root, require_worktree_root
+from sase._git_remote import git_remotes_match
+from sase._git_worktree import is_worktree_root, require_worktree_root, worktree_origin
 from sase.core.clone_admission import CloneAdmission
 from sase.git_lock_retry import run_with_git_lock_retry
 from sase.workspace_provider._utils_git import (
@@ -100,6 +101,7 @@ def ensure_git_clone_at(
     project_file: str | None = None,
     require_under: str | Path | None = None,
     admission: CloneAdmission | None = None,
+    disable_auto_gc: bool = False,
 ) -> str:
     """Materialize a Git clone at a caller-supplied target directory.
 
@@ -119,6 +121,8 @@ def ensure_git_clone_at(
         require_under: When set (linked/sidecar clones), refuse *target*
             unless it resolves to a strict child of this directory. Callers
             pass the host checkout's ``sase/repos`` root.
+        disable_auto_gc: Preserve hardlinked packs on a new on-demand clone
+            by disabling automatic maintenance before the first fetch.
 
     Returns:
         The materialized checkout directory.
@@ -162,6 +166,11 @@ def ensure_git_clone_at(
             stdin=subprocess.DEVNULL,
         )
         if result.returncode == 0:
+            if admission is not None:
+                _require_matching_clone(
+                    Path(target_checkout_dir), primary_workspace_dir
+                )
+                return target_checkout_dir
             if assume_managed_checkout:
                 _heal_reusable_clone_origin(
                     primary_workspace_dir.rstrip("/"),
@@ -232,7 +241,7 @@ def ensure_git_clone_at(
 
     # A registered external already supplies a private staging path. A linked
     # clone needs its own: git creates a discoverable worktree well before it
-    # finishes cloning, and fast-path readers do not take the admission lock.
+    # finishes cloning, and another opener may be checking for a reusable clone.
     if admission is not None and (require_under is not None or corrupt is not None):
         with TemporaryDirectory(
             prefix=".linked-clone-", dir=destination.parent
@@ -244,7 +253,11 @@ def ensure_git_clone_at(
                 assume_managed_checkout=assume_managed_checkout,
                 share_git_objects=share_git_objects,
                 admission=admission,
+                disable_auto_gc=disable_auto_gc,
             )
+            _require_matching_clone(staged, primary_workspace_dir)
+            if require_under is not None:
+                _require_clone_target_under(target_checkout_dir, require_under)
             if corrupt is not None:
                 if not os.path.samestat(corrupt, destination.stat()):
                     raise RuntimeError(
@@ -252,7 +265,12 @@ def ensure_git_clone_at(
                     )
                 admission.check(destination, destination.parent)
                 _remove_corrupt_checkout(target_checkout_dir, workspace_num)
-            staged.replace(destination)
+            try:
+                staged.replace(destination)
+            except OSError:
+                if not destination.is_dir():
+                    raise
+                _require_matching_clone(destination, primary_workspace_dir)
         return target_checkout_dir
 
     return _clone_git_checkout(
@@ -261,7 +279,20 @@ def ensure_git_clone_at(
         assume_managed_checkout=assume_managed_checkout,
         share_git_objects=share_git_objects,
         admission=admission,
+        disable_auto_gc=disable_auto_gc,
     )
+
+
+def _require_matching_clone(target: Path, primary: str) -> None:
+    expected = worktree_origin(primary)
+    actual = worktree_origin(target)
+    if (
+        target.is_symlink()
+        or not expected
+        or not actual
+        or not git_remotes_match(actual, expected)
+    ):
+        raise RuntimeError(f"Expected a worktree with the primary's origin at {target}")
 
 
 def _clone_git_checkout(
@@ -271,7 +302,10 @@ def _clone_git_checkout(
     assume_managed_checkout: bool,
     share_git_objects: bool,
     admission: CloneAdmission | None,
+    disable_auto_gc: bool,
 ) -> str:
+    if admission is not None:
+        require_worktree_root(primary_workspace_dir)
     real_url = read_required_origin_url(primary_workspace_dir.rstrip("/"))
     if share_git_objects:
         try:
@@ -281,6 +315,8 @@ def _clone_git_checkout(
 
     # Clone builds a fresh target with no pre-existing index.lock to recover.
     clone_cmd = ["git", "clone"]
+    if disable_auto_gc:
+        clone_cmd.extend(["-c", "gc.auto=0", "-c", "maintenance.auto=false"])
     if share_git_objects:
         clone_cmd.append("--shared")
     clone_cmd.extend(

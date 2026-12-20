@@ -196,7 +196,16 @@ def reset_repo_identity_caches() -> None:
 
 
 def configured_github_hosts(config: Mapping[str, Any] | None) -> frozenset[str]:
-    hosts = {"github.com"}
+    return frozenset(_ordered_github_hosts(config))
+
+
+def default_github_host(config: Mapping[str, Any]) -> str:
+    """Bare gh: refs use the first configured host."""
+    return _ordered_github_hosts(config)[0]
+
+
+def _ordered_github_hosts(config: Mapping[str, Any] | None) -> list[str]:
+    hosts = []
     raw_hosts = config.get("github_hosts") if config is not None else None
     values = (
         raw_hosts
@@ -218,8 +227,8 @@ def configured_github_hosts(config: Mapping[str, Any] | None) -> frozenset[str]:
         else:
             host = raw.split("/", 1)[0].rsplit("@", 1)[-1]
         if host:
-            hosts.add(host)
-    return frozenset(hosts)
+            hosts.append(host)
+    return [*hosts, "github.com"]
 
 
 def _repo_basename(repo: str) -> str:

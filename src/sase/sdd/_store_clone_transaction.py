@@ -13,6 +13,7 @@ import shutil
 import time
 import uuid
 
+from sase._git_worktree import is_worktree_root
 from sase.core.clone_admission import CloneAdmission
 from sase.sdd._store_git import same_git_remote as _same_git_remote
 
@@ -158,6 +159,10 @@ def clone_materialization_transaction(
         target, deadline=deadline, admission=admission, replacing=replacing
     )
     if admission is not None:
+        if transaction.stage_container.is_symlink() or transaction.target.is_symlink():
+            raise ClonePublicationError(
+                f"Refusing redirected SDD clone path at {target}"
+            )
         admission.check(transaction.target, transaction.stage_container)
     with transaction:
         yield transaction
@@ -201,6 +206,10 @@ def validate_staged_sdd_clone(
 ) -> None:
     if not (path / ".git").is_dir():
         raise ClonePublicationError(f"staged SDD clone at {path} has no .git directory")
+    if path.is_symlink() or not is_worktree_root(path):
+        raise ClonePublicationError(
+            f"staged SDD clone at {path} is not a worktree root"
+        )
     branch = _git_validation_stdout(
         path,
         ["symbolic-ref", "--quiet", "--short", "HEAD"],

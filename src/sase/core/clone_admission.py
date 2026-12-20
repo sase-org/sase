@@ -1,25 +1,16 @@
-"""Host-scoped admission for on-demand repository writes.
-
-Take the admission lock first, then the destination transaction, store key
-and network permit. Pass the admitted operation through to each attempt so
-waiters and retries get fresh observations without acquiring a second lock.
-"""
+"""Lock-free free-space preflight for on-demand repository writes."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
-from contextlib import ExitStack, contextmanager
+from collections.abc import Callable
 from dataclasses import dataclass
 from os import statvfs
 from pathlib import Path
 
-from sase.core.paths import sase_home
 from sase.core.rust import require_rust_binding
-from sase.logs._bounded import log_file_lock
 from sase.workspace_provider.store import WorkspaceStore
 
 _POLICY_VERSION = 1
-_LOCK_TIMEOUT_SECONDS = 120.0
 
 
 class CloneAdmissionError(RuntimeError):
@@ -57,11 +48,13 @@ class CloneAdmission:
     reuse: bool
 
     def check(self, *destinations: Path) -> None:
-        """Recheck every filesystem for a write while holding admission."""
+        """Probe each write destination, including staging and mirror roots."""
         if self.reuse:
             raise CloneAdmissionError(
                 f"Checkout changed during reuse of {self.target}. Retry the open."
             )
+        if not self.floor_bytes:
+            return
         try:
             version = require_rust_binding(
                 "git_object_sharing_policy_wire_schema_version"
@@ -100,7 +93,6 @@ class CloneAdmission:
             )
 
 
-@contextmanager
 def admit_repo_clone(
     *,
     host_primary_dir: str,
@@ -109,41 +101,19 @@ def admit_repo_clone(
     auto_clone: bool,
     resolve_target: Callable[[], Path],
     reusable: Callable[[Path], bool],
-) -> Iterator[CloneAdmission | None]:
-    """Bypass automatic preparation and keep existing checkouts out of the queue."""
+) -> CloneAdmission | None:
+    """Classify a reopen even when disk probes are disabled."""
     if auto_clone or repo_role in {"primary", "hidden", "plans", "beads"}:
-        yield None
-        return
+        return None
 
     from sase.config.core import load_merged_config_for_local_path
 
     config = load_merged_config_for_local_path(None)
     floor = WorkspaceStore(host_primary_dir, config=config).repo_clone_min_free_bytes
-    if floor == 0:
-        yield None
-        return
-
-    with ExitStack() as stack:
-        target = resolve_target()
-        reuse = reusable(target)
-        if not reuse:
-            try:
-                stack.enter_context(
-                    log_file_lock(
-                        sase_home() / "repo-clone-admission",
-                        timeout=_LOCK_TIMEOUT_SECONDS,
-                    )
-                )
-            except OSError as exc:
-                raise CloneAdmissionError(
-                    f"Cannot lock clone admission for {target}: {exc}. Retry the open."
-                ) from exc
-            # A previous holder may have published our checkout while we waited.
-            target = resolve_target()
-            reuse = reusable(target)
-        admission = CloneAdmission(
-            host_primary_dir, workspace_num, repo_role, target, floor, reuse
-        )
-        if not reuse:
-            admission.check(target)
-        yield admission
+    target = resolve_target()
+    admission = CloneAdmission(
+        host_primary_dir, workspace_num, repo_role, target, floor, reusable(target)
+    )
+    if not admission.reuse:
+        admission.check(target)
+    return admission

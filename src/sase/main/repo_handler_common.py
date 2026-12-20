@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-import subprocess
 
+from sase._git_remote import git_remotes_match, parse_hosted_git_remote
+from sase._git_worktree import worktree_origin
 from sase.core.clone_admission import CloneAdmission, admit_repo_clone
 from sase.core.repository_resolution_facade import (
     canonical_repository_identity,
@@ -16,10 +16,10 @@ from sase.core.repository_resolution_facade import (
 from sase.external_repos import (
     ExternalRepoRefError,
     external_repo_clone_parts_from_name,
+    parse_external_repo_ref,
 )
 from sase.linked_repos import external_repo_clone_dir
 from sase.repo_inventory import RepoCloneRecord, RepoInventory, RepoRecord
-from sase.workspace_provider._utils_git import non_interactive_git_env
 from sase.workspace_provider.marker import CheckoutMarker
 
 from .workspace_handler_context import ProjectContext
@@ -46,7 +46,6 @@ class RepoMatchResolution:
 
 
 _CONFIGURED_REPO_KINDS = {"primary", "sidecar", "linked"}
-_GIT_PROBE_TIMEOUT_SECONDS = 2.0
 
 
 def record_belongs_to_host_project(
@@ -58,13 +57,14 @@ def record_belongs_to_host_project(
     return host_ctx.project_name in {record.project, record.project_key}
 
 
-@contextmanager
 def admit_configured_repo(
     host_ctx: ProjectContext,
     repo: RepoRecord,
     workspace_num: int,
     resolve_target: Callable[[], str],
-) -> Iterator[CloneAdmission | None]:
+    *,
+    inventory: RepoInventory,
+) -> CloneAdmission | None:
     """Guard the resolved linked or sidecar target before any seed is created."""
     from sase._linked_repo_config import HIDDEN_SIDECAR_ROLES
     from sase._linked_repo_workspaces import linked_checkout_reusable
@@ -72,21 +72,40 @@ def admit_configured_repo(
     role: str = repo.kind
     if repo.kind == "sidecar":
         role = "hidden" if repo.name in HIDDEN_SIDECAR_ROLES else repo.name
-    with admit_repo_clone(
+    primary = clone_for_workspace(repo, 0).path
+
+    def checked_target() -> Path:
+        target = Path(resolve_target())
+        if repo.kind == "sidecar":
+            # Inventory paths are normalized. Check the original managed slot
+            # too, including the primary seed when opening a numbered clone.
+            host = _host_checkout_path(
+                inventory, host_ctx=host_ctx, workspace_num=workspace_num
+            )
+            for checkout in (host_ctx.primary_workspace_dir, host):
+                if checkout:
+                    slot = Path(checkout).resolve() / "sase" / "repos" / repo.name
+                    if slot.resolve() != slot:
+                        raise RuntimeError(
+                            f"Refusing redirected sidecar checkout at {slot}"
+                        )
+        return target
+
+    admission = admit_repo_clone(
         host_primary_dir=host_ctx.primary_workspace_dir,
         workspace_num=workspace_num,
         repo_role=role,
         auto_clone=repo.auto_clone,
-        resolve_target=lambda: Path(resolve_target()),
+        resolve_target=checked_target,
         reusable=lambda target: linked_checkout_reusable(
-            target, repo.remote_url, workspace_num
+            target, repo.remote_url, workspace_num, primary_dir=primary
         ),
-    ) as admission:
-        if admission is not None and not admission.reuse and repo.remote_url:
-            from sase.sdd._store_clone_transaction import CLONE_STAGE_CONTAINER_NAME
+    )
+    if admission is not None and not admission.reuse and repo.remote_url:
+        from sase.sdd._store_clone_transaction import CLONE_STAGE_CONTAINER_NAME
 
-            admission.check(admission.target.parent / CLONE_STAGE_CONTAINER_NAME)
-        yield admission
+        admission.check(admission.target.parent / CLONE_STAGE_CONTAINER_NAME)
+    return admission
 
 
 def clone_for_workspace(record: RepoRecord, workspace_num: int) -> RepoCloneRecord:
@@ -368,7 +387,7 @@ def _record_remote_urls(
     probe_path = _remote_probe_path(record, workspace_num)
     if probe_path is None:
         return _dedupe(urls)
-    origin = _git_origin_url(probe_path)
+    origin = worktree_origin(probe_path)
     if origin:
         urls.append(origin)
     return _dedupe(urls)
@@ -384,25 +403,6 @@ def _remote_probe_path(record: RepoRecord, workspace_num: int) -> str | None:
     if Path(record.path).is_dir():
         return record.path
     return None
-
-
-def _git_origin_url(path: str) -> str | None:
-    try:
-        result = subprocess.run(
-            ["git", "remote", "get-url", "origin"],
-            cwd=path,
-            capture_output=True,
-            text=True,
-            check=False,
-            env=non_interactive_git_env(),
-            stdin=subprocess.DEVNULL,
-            timeout=_GIT_PROBE_TIMEOUT_SECONDS,
-        )
-    except (FileNotFoundError, OSError, subprocess.TimeoutExpired):
-        return None
-    if result.returncode != 0:
-        return None
-    return result.stdout.strip() or None
 
 
 def _external_collision_paths(
@@ -441,7 +441,7 @@ def _external_collision_paths(
         )
         if (
             standard is not None
-            and _is_valid_git_repo(Path(standard))
+            and external_checkout_matches(Path(standard), canonical)
             and not _same_path(standard, configured_path)
         ):
             collision_paths.add(standard)
@@ -449,9 +449,13 @@ def _external_collision_paths(
     if external_project is not None:
         external_name = external_project.get("canonical_name")
         if isinstance(external_name, str) and external_name:
+            remote_urls = external_project.get("remote_urls", ())
+            if not isinstance(remote_urls, (list, tuple)):
+                remote_urls = ()
             collision_paths.update(
                 _matching_named_external_paths(
                     external_name,
+                    remote_urls=remote_urls,
                     inventory=inventory,
                     host_ctx=host_ctx,
                     workspace_num=workspace_num,
@@ -466,7 +470,9 @@ def _external_collision_paths(
             )
             if (
                 project_standard is not None
-                and _is_valid_git_repo(Path(project_standard))
+                and external_checkout_matches(
+                    Path(project_standard), external_name, remote_urls=remote_urls
+                )
                 and not _same_path(project_standard, configured_path)
             ):
                 collision_paths.add(project_standard)
@@ -555,7 +561,11 @@ def _matching_external_paths(
         if selected is None:
             continue
         path, exists = selected
-        if exists and not _same_path(path, configured_path):
+        if (
+            exists
+            and not _same_path(path, configured_path)
+            and external_checkout_matches(Path(path), canonical)
+        ):
             paths.append(path)
     return paths
 
@@ -563,6 +573,7 @@ def _matching_external_paths(
 def _matching_named_external_paths(
     name: str,
     *,
+    remote_urls: Sequence[str],
     inventory: RepoInventory,
     host_ctx: ProjectContext,
     workspace_num: int,
@@ -578,7 +589,11 @@ def _matching_named_external_paths(
         if selected is None:
             continue
         path, exists = selected
-        if exists and not _same_path(path, configured_path):
+        if (
+            exists
+            and not _same_path(path, configured_path)
+            and external_checkout_matches(Path(path), name, remote_urls=remote_urls)
+        ):
             paths.append(path)
     return paths
 
@@ -647,23 +662,33 @@ def _selected_repo_path(record: RepoRecord, workspace_num: int) -> str:
     return clone.path if clone is not None else record.path
 
 
-def _is_valid_git_repo(path: Path) -> bool:
-    if not path.is_dir():
+def external_checkout_matches(
+    path: Path, name: str, *, remote_urls: Sequence[str] = ()
+) -> bool:
+    """Validate an external checkout or its sibling stage without provider IO."""
+    if path.resolve() != path:
         return False
+    origin = worktree_origin(path)
+    if not origin:
+        return False
+    if remote_urls:
+        return any(git_remotes_match(origin, url) for url in remote_urls)
     try:
-        result = subprocess.run(
-            ["git", "rev-parse", "--is-inside-work-tree"],
-            cwd=path,
-            capture_output=True,
-            text=True,
-            check=False,
-            env=non_interactive_git_env(),
-            stdin=subprocess.DEVNULL,
-            timeout=_GIT_PROBE_TIMEOUT_SECONDS,
-        )
-    except (FileNotFoundError, OSError, subprocess.TimeoutExpired):
+        ref = parse_external_repo_ref(name)
+    except ExternalRepoRefError:
         return False
-    return result.returncode == 0 and result.stdout.strip() == "true"
+    remote = parse_hosted_git_remote(origin)
+    if remote is None:
+        return False
+    if ref.scheme == "gh":
+        from sase._linked_repo_identity import default_github_host
+        from sase.config import load_merged_config
+
+        return (
+            remote.host == default_github_host(load_merged_config())
+            and remote.repo.casefold() == ref.ref.casefold()
+        )
+    return remote.repo == ref.ref
 
 
 def _same_path(left: str, right: str) -> bool:

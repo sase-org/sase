@@ -1,4 +1,4 @@
-"""The Rust floor decision and the host-wide boundary around publication."""
+"""The Rust floor decision and lock-free on-demand preflight."""
 
 from __future__ import annotations
 
@@ -45,32 +45,24 @@ def test_invalid_host_floor_is_diagnosed(tmp_path: Path, bad: object) -> None:
 
 
 @pytest.mark.parametrize("config", [{}, _config(0)])
-def test_disabled_has_no_probes_or_lock(
-    tmp_path: Path, config: dict[str, object]
-) -> None:
+def test_disabled_has_no_probes(tmp_path: Path, config: dict[str, object]) -> None:
     with (
         patch(
             "sase.config.core.load_merged_config_for_local_path", return_value=config
         ) as load,
         patch.object(admission, "statvfs", side_effect=AssertionError),
-        patch.object(admission, "log_file_lock", side_effect=AssertionError),
-        _open(tmp_path / "clone") as operation,
     ):
-        assert operation is None
+        operation = _open(tmp_path / "clone")
+        assert operation and not operation.reuse and not operation.floor_bytes
         load.assert_called_once_with(None)
 
 
-def test_primary_automatic_and_reuse_stay_out_of_queue(tmp_path: Path) -> None:
-    with (
-        patch.object(admission, "statvfs", side_effect=AssertionError),
-        patch.object(admission, "log_file_lock", side_effect=AssertionError),
-    ):
-        with _open(tmp_path / "missing", auto_clone=True) as automatic:
-            assert automatic is None
-        with _open(tmp_path / "missing", role="primary") as primary:
-            assert primary is None
-        with _open(tmp_path) as existing:
-            assert existing and existing.reuse
+def test_primary_automatic_and_reuse_need_no_probe(tmp_path: Path) -> None:
+    with patch.object(admission, "statvfs", side_effect=AssertionError):
+        assert _open(tmp_path / "missing", auto_clone=True) is None
+        assert _open(tmp_path / "missing", role="primary") is None
+        existing = _open(tmp_path)
+        assert existing and existing.reuse
 
 
 @pytest.mark.parametrize("blocks", [2, 3, 4])
@@ -82,11 +74,10 @@ def test_available_fragments_at_nearest_ancestor(tmp_path: Path, blocks: int) ->
             with pytest.raises(
                 CloneAdmissionError, match="available 8 bytes.*required 12 bytes"
             ):
-                with _open(target):
-                    pytest.fail("below-floor clone admitted")
+                _open(target)
         else:
-            with _open(target) as operation:
-                assert operation and operation.floor_bytes == 12
+            operation = _open(target)
+            assert operation and operation.floor_bytes == 12
         probe.assert_called_once_with(tmp_path)
     assert not target.parent.exists()
 
@@ -101,10 +92,8 @@ def test_every_filesystem_checked_and_errors_fail_closed(tmp_path: Path) -> None
             raise PermissionError("cannot inspect volume")
         return SimpleNamespace(f_bavail=10, f_frsize=4)
 
-    with (
-        patch.object(admission, "statvfs", side_effect=probe),
-        _open(target) as operation,
-    ):
+    with patch.object(admission, "statvfs", side_effect=probe):
+        operation = _open(target)
         assert operation
         with pytest.raises(
             CloneAdmissionError, match="store-volume.*cannot inspect volume.*12 bytes"
@@ -114,58 +103,43 @@ def test_every_filesystem_checked_and_errors_fail_closed(tmp_path: Path) -> None
             operation.check()
 
 
-def test_lock_timeout_is_actionable(tmp_path: Path) -> None:
-    with (
-        patch.object(admission, "log_file_lock", side_effect=TimeoutError("timed out")),
-        pytest.raises(CloneAdmissionError, match="timed out.*Retry"),
-        _open(tmp_path / "clone"),
-    ):
-        pytest.fail("lock failure allowed a clone")
-
-
 def _contender(
     root: Path, second: bool, same: bool, started: Any, waiting: Any
 ) -> None:
-    """Leave one slot until the first rename. Signal contention without sleeps."""
+    """Both writers must enter their private stages before either publishes."""
     import os
 
-    from sase.main.repo_open_external import open_external_repo, ExternalRepoOpenError
+    from sase.main.repo_open_external import open_external_repo
     from sase.repo_inventory import RepoInventory
     from sase.workspace_provider import ExternalRepoCloneResult
-    from tests.main.repo_handler_helpers import init_git_repo, project_context
+    from tests.main.repo_handler_helpers import (
+        init_git_repo,
+        project_context,
+        set_git_origin,
+    )
 
     os.environ["SASE_HOME"] = str(root / "state")
     ctx = project_context(root)
     name = "other" if second and not same else "first"
-    published = root / "demo/sase/repos/external/gh/org/first"
-    lock = admission.log_file_lock
-
-    def probe(_path: Path) -> SimpleNamespace:
-        return SimpleNamespace(f_bavail=0 if published.is_dir() else 12, f_frsize=1)
-
-    def contend(*args: Any, **kwargs: Any):
-        if second:
-            waiting.set()
-        return lock(*args, **kwargs)
+    published = root / "demo/sase/repos/external/gh/org" / name
 
     def clone(_scheme: str, ref: str, dest: str) -> ExternalRepoCloneResult:
-        assert not second
         init_git_repo(Path(dest))
-        started.set()
-        assert waiting.wait(30)
+        set_git_origin(Path(dest), f"git@github.com:{ref}.git")
+        (waiting if second else started).set()
+        assert (started if second else waiting).wait(20)
         return ExternalRepoCloneResult(
             canonical_name=f"gh:{ref}", dest_dir=dest, default_branch="main"
         )
 
-    if second:
-        assert started.wait(30)
     with (
         patch(
             "sase.config.core.load_merged_config_for_local_path",
             return_value=_config(12),
         ),
-        patch.object(admission, "statvfs", side_effect=probe),
-        patch.object(admission, "log_file_lock", side_effect=contend),
+        patch.object(
+            admission, "statvfs", return_value=SimpleNamespace(f_bavail=12, f_frsize=1)
+        ),
         patch("sase.main.repo_open_external.list_project_records", return_value=[]),
         patch("sase.main.repo_open_external.record_opened_external_repo"),
         patch(
@@ -174,24 +148,19 @@ def _contender(
         ),
         patch("sase.main.repo_open_external.clone_external_repo", side_effect=clone),
     ):
-        try:
-            result = open_external_repo(
-                f"gh:org/{name}",
-                host_ctx=ctx,
-                workspace_num=12,
-                inventory=RepoInventory(()),
-                reason="test",
-                resolve_checkout=lambda *args, **kwargs: ctx.primary_workspace_dir,
-            )
-        except ExternalRepoOpenError as exc:
-            assert second and not same and "available 0 bytes" in str(exc)
-        else:
-            assert not second or same
-            assert Path(result.path) == published.resolve()
+        result = open_external_repo(
+            f"gh:org/{name}",
+            host_ctx=ctx,
+            workspace_num=12,
+            inventory=RepoInventory(()),
+            reason="test",
+            resolve_checkout=lambda *args, **kwargs: ctx.primary_workspace_dir,
+        )
+        assert Path(result.path) == published.resolve()
 
 
 @pytest.mark.parametrize("same", [False, True])
-def test_two_processes_recheck_last_slot_after_publication(
+def test_two_processes_can_clone_without_a_host_lock(
     tmp_path: Path, same: bool
 ) -> None:
     context = multiprocessing.get_context("spawn")
@@ -213,4 +182,7 @@ def test_two_processes_recheck_last_slot_after_publication(
             if worker.is_alive():
                 worker.terminate()
                 worker.join(5)
-    assert not (tmp_path / "demo/sase/repos/external/gh/org/other").exists()
+    root = tmp_path / "demo/sase/repos/external/gh/org"
+    assert {entry.name for entry in root.iterdir()} == (
+        {"first"} if same else {"first", "other"}
+    )

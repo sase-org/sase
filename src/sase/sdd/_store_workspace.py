@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 from sase.sdd._paths import get_primary_workspace_dir
 from sase.sdd._store_adoption import materialization_lock
-from sase.sdd._store_link import ensure_workspace_sdd_clone as _ensure_sdd_clone
 from sase.sdd._store_records import is_materialized_record, read_sdd_store_record
 from sase.sdd._store_resolution import resolve_sdd_store
 from sase.sdd._store_types import (
@@ -58,6 +58,9 @@ def ensure_workspace_sdd_clone(
         )
         return
 
+    # Resolving a store (including on TUI startup) needs no clone machinery.
+    from sase.sdd._store_link import ensure_workspace_sdd_clone as _ensure_sdd_clone
+
     _ensure_sdd_clone(
         workspace_dir,
         workspace_num,
@@ -74,6 +77,7 @@ def ensure_sdd_kind_clone(
     *,
     strict: bool = False,
     fresh: bool = False,
+    on_demand: bool = False,
     resolve_store: StoreResolver = resolve_sdd_store,
     primary_workspace_resolver: PrimaryWorkspaceResolver = get_primary_workspace_dir,
 ) -> Path:
@@ -94,6 +98,7 @@ def ensure_sdd_kind_clone(
             kind,
             strict=strict,
             fresh=fresh,
+            on_demand=on_demand,
             resolve_store=resolve_store,
             primary_workspace_resolver=primary_workspace_resolver,
         )
@@ -141,13 +146,33 @@ def ensure_sdd_kind_clone(
     reference_dir = Path(sidecar_repo_clone_dir(primary, kind))
     reference_repo = reference_dir if reference_dir != clone_dir else None
 
-    ensure_sidecar_sdd_clone(
+    ensure_clone = partial(
+        ensure_sidecar_sdd_clone,
         clone_dir,
         remote_url,
         reference_repo=reference_repo,
         strict=strict,
         fresh=fresh,
     )
+    admission = None
+    if on_demand:
+        from sase._linked_repo_workspaces import linked_checkout_reusable
+        from sase.core.clone_admission import admit_repo_clone
+
+        admission = admit_repo_clone(
+            host_primary_dir=str(primary),
+            workspace_num=workspace_num,
+            repo_role=kind,
+            auto_clone=False,
+            resolve_target=lambda: clone_dir,
+            reusable=lambda target: linked_checkout_reusable(
+                target, remote_url, workspace_num
+            ),
+        )
+    if admission is None:
+        ensure_clone()
+    elif not admission.reuse:
+        ensure_clone(admission=admission)
     return root
 
 

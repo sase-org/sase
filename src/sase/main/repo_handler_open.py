@@ -164,21 +164,22 @@ def handle_open_command(
             print(str(exc), file=sys.stderr)
             return 2
     try:
-        with admit_configured_repo(
+        admission = admit_configured_repo(
             host_ctx,
             repo,
             workspace_num,
             lambda: resolve_checkout(target_ctx, workspace_num, materialize=False),
-        ) as admission:
-            path = prepare_opened_checkout(
-                replace(target_ctx, clone_admission=admission)
-                if admission is not None
-                else target_ctx,
-                workspace_num,
-                reason=reason,
-                resolve_checkout=resolve_checkout,
-                preparation="none",
-            )
+            inventory=inventory,
+        )
+        path = prepare_opened_checkout(
+            replace(target_ctx, clone_admission=admission)
+            if admission is not None
+            else target_ctx,
+            workspace_num,
+            reason=reason,
+            resolve_checkout=resolve_checkout,
+            preparation="none",
+        )
     except (OSError, ValueError, RuntimeError) as exc:
         print(str(exc), file=sys.stderr)
         return 1

@@ -12,7 +12,7 @@ from typing import Any
 import uuid
 
 from sase._git_remote import git_remotes_match
-from sase._git_worktree import is_worktree_root, require_worktree_root
+from sase._git_worktree import is_worktree_root, require_worktree_root, worktree_origin
 from sase.core.clone_admission import CloneAdmission
 from sase.detach_scope import detach_scope
 from sase._linked_repo_config import normalize_path
@@ -224,18 +224,32 @@ def _require_under_sase_repos(target: str | Path, root: str | Path) -> None:
 
 
 def linked_checkout_reusable(
-    target: Path, expected_remote_url: str | None, workspace_num: int
+    target: Path,
+    expected_remote_url: str | None,
+    workspace_num: int,
+    *,
+    primary_dir: str | None = None,
 ) -> bool:
     """Match the clone branches without refreshing, repairing or updating the index."""
-    if not target.is_dir() or not is_worktree_root(target):
+    if target.is_symlink():
+        raise RuntimeError(f"Refusing redirected linked checkout at {target}")
+    if not target.is_dir():
         return False
     if workspace_num > 1 and _sase_repos_root(target) is None:
         raise RuntimeError(
             f"Refusing to reuse a numbered checkout outside sase/repos/: {target}"
         )
-    if expected_remote_url:
-        origin = _git_origin_url(target)
-        return origin is not None and git_remotes_match(origin, expected_remote_url)
+    if expected_remote_url or workspace_num > 1:
+        expected = expected_remote_url or (
+            worktree_origin(primary_dir) if primary_dir else None
+        )
+        origin = worktree_origin(target)
+        if not expected or not origin or not git_remotes_match(origin, expected):
+            return False
+        if expected_remote_url:
+            return True
+    elif not is_worktree_root(target):
+        return False
     try:
         result = subprocess.run(
             [
@@ -286,6 +300,12 @@ def materialize_linked_repo_workspace(
         require_under = str(inferred)
         _require_under_sase_repos(workspace_dir, inferred)
 
+    if admission is not None and linked_checkout_reusable(
+        Path(workspace_dir), expected_remote_url, workspace_num, primary_dir=primary_dir
+    ):
+        # A seed or a concurrent winner may already be ready.
+        return workspace_dir
+
     if expected_remote_url:
         if require_under is not None:
             _require_under_sase_repos(workspace_dir, require_under)
@@ -302,6 +322,7 @@ def materialize_linked_repo_workspace(
             workspace_num,
             workspace_dir,
             require_under=require_under,
+            disable_auto_gc=admission is not None,
             admission=admission,
         )
     from sase.workspace_provider.git_exclude import ensure_sase_git_info_excludes
@@ -405,7 +426,7 @@ def _materialize_remote_identified_sidecar(
         else:
             require_worktree_root(target)
     if target.is_dir():
-        origin = _git_origin_url(target)
+        origin = worktree_origin(target)
         if origin is not None and git_remotes_match(origin, expected_remote_url):
             _set_clone_origin(target, origin, expected_remote_url)
             return str(target)
@@ -610,23 +631,6 @@ def _set_clone_origin(path: Path, current: str, expected: str) -> None:
         raise RuntimeError(
             f"could not normalize sidecar origin at {path} to {expected}"
         ) from exc
-
-
-def _git_origin_url(path: Path) -> str | None:
-    # Origin/status inspection is read-only; only set-url above mutates Git.
-    try:
-        result = subprocess.run(
-            ["git", "remote", "get-url", "origin"],
-            cwd=path,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    except (FileNotFoundError, OSError):
-        return None
-    if result.returncode != 0:
-        return None
-    return result.stdout.strip() or None
 
 
 def _git_worktree_is_clean(path: Path) -> bool | None:

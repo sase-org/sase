@@ -259,6 +259,16 @@ def resolve_checkout_path(
             if sidecar_dirname is not None
             else linked_repo_clone_dir(host_checkout, ctx.project_name)
         )
+        # The layout helpers normalize paths. Verify the original host-relative
+        # location too, so a symlink cannot redirect a numbered open or reopen.
+        expected = Path(host_checkout).resolve() / "sase" / "repos"
+        expected = (
+            expected / sidecar_dirname
+            if sidecar_dirname is not None
+            else expected / "linked" / ctx.project_name
+        )
+        if Path(workspace_dir) != expected:
+            raise RuntimeError(f"Refusing redirected repository checkout at {expected}")
         if not materialize:
             return workspace_dir
 

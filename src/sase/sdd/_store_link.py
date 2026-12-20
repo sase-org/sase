@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import uuid
 
+from sase._git_worktree import is_worktree_root
 from sase.core.clone_admission import CloneAdmission, CloneAdmissionError
 from sase.sdd._store_clone_ops import (
     clone_sdd_store,
@@ -77,6 +78,18 @@ def ensure_sidecar_sdd_clone(
 
     try:
         clone_dir = clone_dir.expanduser()
+        if admission is not None:
+            from sase.sdd._store_clone_transaction import CLONE_STAGE_CONTAINER_NAME
+
+            if clone_dir.is_symlink():
+                raise SddMaterializationError(
+                    f"Refusing redirected sidecar at {clone_dir}"
+                )
+            if is_worktree_root(clone_dir) and _same_git_remote(
+                _git_remote_url(clone_dir) or "", remote_url
+            ):
+                return
+            admission.check(clone_dir, clone_dir.parent / CLONE_STAGE_CONTAINER_NAME)
         clone_dir.parent.mkdir(parents=True, exist_ok=True)
         if os.path.lexists(clone_dir):
             matching = (clone_dir / ".git").is_dir() and _same_git_remote(

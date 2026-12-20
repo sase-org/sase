@@ -81,20 +81,22 @@ def handle_path_command(
             if repo.kind == "sidecar" and getattr(args, "ensure", False):
                 from sase.linked_repos import materialize_linked_repo_workspace
 
-                with admit_configured_repo(
-                    host_ctx, repo, workspace_num, lambda: clone.path
-                ) as admission:
-                    if admission is None or not admission.reuse:
-                        options = (
-                            {"admission": admission} if admission is not None else {}
-                        )
-                        path = materialize_linked_repo_workspace(
-                            primary_dir=repo.path,
-                            workspace_dir=clone.path,
-                            workspace_num=workspace_num,
-                            expected_remote_url=repo.remote_url,
-                            **options,
-                        )
+                admission = admit_configured_repo(
+                    host_ctx,
+                    repo,
+                    workspace_num,
+                    lambda: clone.path,
+                    inventory=inventory,
+                )
+                if admission is None or not admission.reuse:
+                    options = {"admission": admission} if admission is not None else {}
+                    path = materialize_linked_repo_workspace(
+                        primary_dir=repo.path,
+                        workspace_dir=clone.path,
+                        workspace_num=workspace_num,
+                        expected_remote_url=repo.remote_url,
+                        **options,
+                    )
         elif _sdd_role_available(
             requested,
             primary_workspace_dir=host_ctx.primary_workspace_dir,
@@ -163,7 +165,9 @@ def resolve_legacy_sdd_repo_path(
         )
     workspace_dir = clone_for_workspace(primary_records[0], workspace_num).path
     if ensure:
-        ensure_sdd_kind_clone(workspace_dir, workspace_num, kind, strict=True)
+        ensure_sdd_kind_clone(
+            workspace_dir, workspace_num, kind, strict=True, on_demand=True
+        )
     return resolve_sdd_kind_dir(workspace_dir, workspace_num, kind)
 
 

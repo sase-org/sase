@@ -55,8 +55,13 @@ def external_repo_clone_dir(
         for component in components
     ):
         raise ValueError("external repo clone path components must be safe names")
-    return normalize_path(
-        str(Path(host_checkout).joinpath(*EXTERNAL_REPO_CLONES_SUBDIR, *components))
+    # Preserve the requested path below the host root. Resolving a symlink here
+    # would lose the containment boundary before the opener could check it.
+    return str(
+        Path(host_checkout)
+        .expanduser()
+        .resolve()
+        .joinpath(*EXTERNAL_REPO_CLONES_SUBDIR, *components)
     )
 
 

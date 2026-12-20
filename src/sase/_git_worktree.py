@@ -37,6 +37,29 @@ def is_worktree_root(path: str | Path) -> bool:
     return _toplevel(path, bounded=True) == Path(path).expanduser().resolve()
 
 
+def worktree_origin(path: str | Path) -> str | None:
+    """Read origin only from a checkout rooted here, never from its parent."""
+    target = Path(path).expanduser()
+    if not target.is_dir() or not is_worktree_root(target):
+        return None
+    try:
+        result = subprocess.run(
+            ["git", "remote", "get-url", "origin"],
+            cwd=target,
+            env={**os.environ, "GIT_CEILING_DIRECTORIES": str(target.resolve().parent)},
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=2,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode:
+        return None
+    return result.stdout.strip() or None
+
+
 def is_bare_repository_root(path: str | Path) -> bool:
     """Probe an explicit Git directory, without discovery in its parents."""
     target = Path(path).expanduser().resolve()
