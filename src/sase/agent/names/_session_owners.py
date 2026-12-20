@@ -230,6 +230,49 @@ def _dedupe_session_names(names: Sequence[str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(name for name in names if name))
 
 
+def _group_members_by_errors(
+    results: Sequence[Any],
+) -> dict[tuple[str, ...], list[str]]:
+    """Group member names by their identical ``result.errors`` tuples."""
+    grouped: dict[tuple[str, ...], list[str]] = {}
+    for result in results:
+        if not result.errors:
+            continue
+        grouped.setdefault(tuple(result.errors), []).append(result.target_name)
+    return grouped
+
+
+def _collapsed_member_error_line(
+    member_names: Sequence[str],
+    errors: Sequence[str],
+    members_by_agent_session: dict[str, tuple[str, ...]],
+) -> str:
+    """Render one error line for every member sharing an identical failure."""
+    detail = "; ".join(errors)
+    if len(member_names) == 1:
+        session_name = _agent_session_for_member(
+            members_by_agent_session, member_names[0]
+        )
+        return (
+            f"agent session '{session_name}' member '{member_names[0]}' "
+            f"reported errors: {detail}"
+        )
+    sessions = [
+        _agent_session_for_member(members_by_agent_session, member_name)
+        for member_name in member_names
+    ]
+    if len(set(sessions)) == 1:
+        quoted = ", ".join(f"'{member_name}'" for member_name in member_names)
+        return (
+            f"agent session '{sessions[0]}' members {quoted} reported errors: {detail}"
+        )
+    quoted = ", ".join(
+        f"'{session_name}' member '{member_name}'"
+        for session_name, member_name in zip(sessions, member_names, strict=True)
+    )
+    return f"agent sessions {quoted} reported errors: {detail}"
+
+
 def wipe_agent_sessions_for_forced_reuse(
     names: Sequence[str], *, retry_residual: bool = True
 ) -> None:
@@ -398,15 +441,19 @@ def wipe_agent_sessions_for_forced_reuse(
         ) from exc
 
     errors: list[str] = []
+    grouped_members = _group_members_by_errors(results)
+    emitted_groups: set[tuple[str, ...]] = set()
     for result in results:
         member_name = result.target_name
         if result.errors:
-            agent_session_name = _agent_session_for_member(
-                members_by_agent_session, member_name
-            )
+            key = tuple(result.errors)
+            if key in emitted_groups:
+                continue
+            emitted_groups.add(key)
             errors.append(
-                f"agent session '{agent_session_name}' member '{member_name}' "
-                "reported errors: " + "; ".join(result.errors)
+                _collapsed_member_error_line(
+                    grouped_members[key], key, members_by_agent_session
+                )
             )
             continue
         if result.skipped_container_kind:

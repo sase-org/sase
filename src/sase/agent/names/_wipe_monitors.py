@@ -1,4 +1,8 @@
-"""Verify monitor custody and stop writers before removing a wipe batch."""
+"""Verify monitor custody and stop writers before removing a wipe batch.
+
+Starter dirs carry a copied ``monitor_id`` marker from ``capture_monitor_handoff``,
+so they are excluded from monitor custody and flow through the normal artifact path.
+"""
 
 from __future__ import annotations
 
@@ -90,6 +94,52 @@ def _owner_paths(proc: Proc) -> set[Path]:
     return paths
 
 
+def _is_monitor_starter(meta: dict[str, Any]) -> bool:
+    """Return whether *meta* positively identifies a monitor starter, not a member.
+
+    ``monitor_id`` is written to both the monitor member and the agent that
+    started it, so it cannot classify a row on its own. Only explicit
+    non-member role evidence, a known non-member suffix, or the starter-only
+    ``monitor_member_agent_name`` field counts as proof.
+    """
+    from sase.monitor_state import (
+        MONITOR_AGENT_SESSION_ROLE,
+        is_monitor_member_role,
+    )
+    from sase.plan_chain import (
+        agent_session_role_for_suffix,
+        agent_session_role_value,
+    )
+
+    raw_role = agent_session_role_value(meta)
+    role = raw_role.strip() if isinstance(raw_role, str) else None
+    raw_suffix = meta.get("role_suffix")
+    suffix = raw_suffix if isinstance(raw_suffix, str) else None
+    if is_monitor_member_role(role, suffix):
+        return False
+    if role and role != MONITOR_AGENT_SESSION_ROLE:
+        return True
+    if not role and suffix:
+        suffix_role = agent_session_role_for_suffix(suffix)
+        if (
+            isinstance(suffix_role, str)
+            and suffix_role
+            and suffix_role != MONITOR_AGENT_SESSION_ROLE
+        ):
+            return True
+    member_name = meta.get("monitor_member_agent_name")
+    name = meta.get("name")
+    if (
+        isinstance(member_name, str)
+        and member_name.strip()
+        and isinstance(name, str)
+        and name.strip()
+        and member_name.strip() != name.strip()
+    ):
+        return True
+    return False
+
+
 def _target(
     path: Path, ids: set[str], snapshot: ProcStoreSnapshot | None = None
 ) -> MonitorTarget | None:
@@ -101,6 +151,9 @@ def _target(
 
     meta = read_json_object(path / "agent_meta.json") or {}
     done = read_json_object(path / "done.json") or {}
+    claimed = bool(ids)
+    if not claimed and meta and _is_monitor_starter(meta):
+        return None
     ids = ids | {str(m["monitor_id"]) for m in (meta, done) if m.get("monitor_id")}
     if not ids:
         return None

@@ -73,12 +73,16 @@ def wipe_force_reuse_owners(
     errors: list[str] = []
     agent_session_names: list[str] = []
     stale_clan_names: list[str] = []
+    grouped_names = _group_names_by_errors(results)
+    emitted_groups: set[tuple[str, ...]] = set()
     for result in results:
         name = result.target_name
         if result.errors:
-            errors.append(
-                f"agent name '{name}' reported errors: " + "; ".join(result.errors)
-            )
+            key = tuple(result.errors)
+            if key in emitted_groups:
+                continue
+            emitted_groups.add(key)
+            errors.append(_collapsed_result_error_line(grouped_names[key], key))
             continue
         if is_agent_session_container_kind(result.skipped_container_kind):
             agent_session_names.append(name)
@@ -265,6 +269,28 @@ def _dedupe_names(names: Sequence[str]) -> tuple[str, ...]:
     return tuple(
         dict.fromkeys(name for name in names if isinstance(name, str) and name)
     )
+
+
+def _group_names_by_errors(
+    results: Sequence[Any],
+) -> dict[tuple[str, ...], list[str]]:
+    """Group target names by their identical ``result.errors`` tuples."""
+    grouped: dict[tuple[str, ...], list[str]] = {}
+    for result in results:
+        if not result.errors:
+            continue
+        key = tuple(result.errors)
+        grouped.setdefault(key, []).append(result.target_name)
+    return grouped
+
+
+def _collapsed_result_error_line(names: Sequence[str], errors: Sequence[str]) -> str:
+    """Render one error line for every name sharing an identical failure."""
+    detail = "; ".join(errors)
+    if len(names) == 1:
+        return f"agent name '{names[0]}' reported errors: {detail}"
+    quoted = ", ".join(f"'{name}'" for name in names)
+    return f"agent names {quoted} reported errors: {detail}"
 
 
 def _raise_batch_errors(
