@@ -145,6 +145,16 @@ and confirm remote digest availability before bead creation attaches
 `initial_attachments`; they never fall back to private tiers, queued uploads, or local
 cache hits, and refused requests fail without synthetic human actors or TTY prompts.
 
+#### Agent task-image imports
+
+Agents that need to mirror a verified task image use `prepare_agent_task_image_import`
+instead of the trusted-host adapter. That entrypoint never consults the trusted-host
+table: it imports into the destination's private stores only (`attachments-private` or
+`large`), takes audience from the generic core `attachment_audience_decision` table (the
+same table stdin attachments use), and always yields a 🔒 private attachment. A human
+may later run `sase bead attachment publish` for an eligible image; that command still
+applies its existing store, size, metadata, and scan checks.
+
 ### From the Beads pane
 
 Select a bead in the Beads pane and press `N` to open the add-note editor. Earlier notes

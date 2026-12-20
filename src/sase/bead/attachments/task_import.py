@@ -1,17 +1,21 @@
-"""Noninteractive trusted-host adapter for Bob task-image imports.
+"""Noninteractive task-image import adapters.
 
-Prepares one verified image attachment stream for a destination project's bead,
-delegates policy to ``task_image_import_audience_decision``, uploads outside
-any bead lock with :func:`upload_wires_now`, and confirms the object landed in
-the intended destination store.
+The trusted-host entrypoint :func:`prepare_task_image_import` delegates policy
+to ``task_image_import_audience_decision``. The agent-safe entrypoint
+:func:`prepare_agent_task_image_import` is private-only and takes audience from
+the generic ``attachment_audience_decision`` table. Both upload outside any
+bead lock with :func:`upload_wires_now` and confirm the object landed in the
+intended destination store.
 
 Error messages intentionally omit raw source paths, filenames, and file bytes.
 """
 
 from __future__ import annotations
 
+import json
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, Literal
@@ -32,10 +36,17 @@ from sase.bead.attachments._task_import_stores import (
     resolve_destination_project_and_ctx,
     select_destination_stores,
 )
-from sase.bead.attachments.audience import scan_cas_object, write_audience_metadata
-from sase.bead.attachments.images import probe_image
+from sase.bead.attachments.audience import (
+    audience_metadata_path,
+    decide_audience,
+    gather_audience_facts,
+    scan_cas_object,
+    write_audience_metadata,
+)
+from sase.bead.attachments.images import ImageDims, probe_image
 from sase.bead.attachments.ingest import (
     IngestError,
+    IngestedBlob,
     LocalAttachmentStore,
     ingest_stream,
 )
@@ -53,6 +64,8 @@ from sase.core.rust import require_rust_binding
 _VALIDATION_FAILURE_RULES = frozenset(
     {"invalid_image", "non_image_media", "unreadable_object"}
 )
+_PRIVATE_TIERS = frozenset({"git", "large"})
+_NON_WIDENABLE_METADATA_RULES = frozenset({"sensitive_path"})
 
 
 @dataclass(frozen=True)
@@ -105,6 +118,22 @@ class UploadedTaskImageImport:
     visibility: DestinationKind
     sha256: str
     name: str
+
+
+@dataclass(frozen=True)
+class _StagedTaskImage:
+    """Verified staging result before local CAS ingest and placement."""
+
+    blob: IngestedBlob
+    attachment_class: str
+    mime_type: str
+    dims: ImageDims | None
+    image_probed: bool
+    descriptor_valid: bool
+    unique_name: str
+    sanitized_name: str
+    scan: dict[str, Any] | None
+    unreadable: bool
 
 
 def _effective_caller(provenance: TaskImageSourceProvenance) -> str:
@@ -205,6 +234,234 @@ def _raise_for_policy_decision(outcome: str, rule: str, reason: str) -> None:
     raise TaskImagePolicyError(reason, rule=rule, outcome=outcome)
 
 
+@contextmanager
+def _stage_and_classify_image(
+    stream: BinaryIO,
+    *,
+    dest_info: DestinationProjectInfo,
+    provenance: TaskImageSourceProvenance,
+) -> Iterator[_StagedTaskImage]:
+    """Stage *stream* into a temp CAS, classify, probe, scan, then clean up."""
+    classify_binding = require_rust_binding("classify_attachment")
+    canonical_ext_binding = require_rust_binding("attachment_canonical_extension")
+    unique_binding = require_rust_binding("unique_attachment_name")
+    public_relpath_binding = require_rust_binding("attachment_public_object_relpath")
+
+    with tempfile.TemporaryDirectory(prefix="sase-task-import-") as tmp_dir:
+        staging_cas = LocalAttachmentStore(Path(tmp_dir) / "cas")
+        try:
+            staged_blob = ingest_stream(
+                stream, store=staging_cas, display_name="<task-image>"
+            )
+        except (IngestError, OSError, ValueError) as exc:
+            raise TaskImageValidationError(
+                "invalid or unreadable task image stream"
+            ) from exc
+
+        if staged_blob.size_bytes <= 0 or not staging_cas.verify(staged_blob.sha256):
+            raise TaskImageValidationError(
+                "task image stream is empty or failed CAS verification"
+            )
+
+        magic_classified = dict(classify_binding("", bytes(staged_blob.head)))
+        attachment_class = str(magic_classified.get("class") or "binary")
+        mime_type = str(magic_classified.get("mime_type") or "")
+        dims = probe_image(staged_blob.object_path)
+        image_probed = (
+            dims is not None
+            and attachment_class == "image"
+            and mime_type.startswith("image/")
+        )
+
+        canonical_ext_raw = canonical_ext_binding(mime_type) if mime_type else None
+        canonical_ext = str(canonical_ext_raw) if canonical_ext_raw else None
+        public_relpath_ok = False
+        if canonical_ext and image_probed:
+            try:
+                validate_sha256(staged_blob.sha256)
+                public_relpath_binding(staged_blob.sha256, mime_type)
+                public_relpath_ok = True
+            except Exception:
+                public_relpath_ok = False
+
+        _, sanitized_name = _canonical_image_filename(
+            provenance.candidate_name, mime_type, canonical_ext
+        )
+        unique_name = str(
+            unique_binding(
+                sanitized_name,
+                staged_blob.sha256,
+                _normalize_existing_roster(provenance.existing_attachments),
+            )
+        )
+        descriptor_valid = bool(
+            image_probed
+            and public_relpath_ok
+            and dims is not None
+            and dims.width > 0
+            and dims.height > 0
+            and staged_blob.size_bytes > 0
+            and unique_name
+        )
+        scan = scan_cas_object(
+            staged_blob.object_path, max_bytes=dest_info.public_max_bytes
+        )
+        unreadable = bool(scan is None and not staged_blob.object_path.is_file())
+        yield _StagedTaskImage(
+            blob=staged_blob,
+            attachment_class=attachment_class,
+            mime_type=mime_type,
+            dims=dims,
+            image_probed=image_probed,
+            descriptor_valid=descriptor_valid,
+            unique_name=unique_name,
+            sanitized_name=sanitized_name,
+            scan=scan,
+            unreadable=unreadable,
+        )
+
+
+def _ingest_staged_to_local_cas(staged: _StagedTaskImage) -> Path:
+    """Copy a verified staged object into the real local CAS."""
+    local_store = LocalAttachmentStore()
+    if not local_store.has(staged.blob.sha256) or not local_store.verify(
+        staged.blob.sha256
+    ):
+        with staged.blob.object_path.open("rb") as verified_handle:
+            real_blob = ingest_stream(
+                verified_handle,
+                store=local_store,
+                display_name=staged.unique_name,
+            )
+        if real_blob.sha256 != staged.blob.sha256 or not local_store.verify(
+            real_blob.sha256
+        ):
+            raise TaskImageValidationError("local CAS digest verification failed")
+    return local_store.object_path(staged.blob.sha256)
+
+
+def _finish_prepared_task_image(
+    *,
+    dest_info: DestinationProjectInfo,
+    visibility: DestinationKind,
+    rule: str,
+    reason: str,
+    staged: _StagedTaskImage,
+    real_object_path: Path,
+    stores: dict[str, Any],
+    origin: str | None,
+) -> PreparedTaskImageImport:
+    """Build the wire, place it, and return a prepared import."""
+    dims = staged.dims
+    if dims is None:
+        raise TaskImageValidationError("invalid image dimensions")
+    wire, _ = finish_wire(
+        name=staged.unique_name,
+        sanitized=staged.sanitized_name,
+        sha256=staged.blob.sha256,
+        size_bytes=staged.blob.size_bytes,
+        head=bytes(staged.blob.head),
+        object_path=real_object_path,
+        origin=origin,
+        visibility=visibility,
+        reason=reason,
+        outcome=visibility,
+    )
+    if wire.get("visibility") != visibility or "image" not in wire:
+        raise TaskImageValidationError("attachment descriptor validation failed")
+
+    tiers = placement_tiers(
+        stores,
+        git_max_bytes=dest_info.git_max_bytes,
+        public_max_bytes=dest_info.public_max_bytes,
+        audience=visibility,
+    )
+    if not tiers:
+        raise TaskImageStoreError(
+            f"no upload placement tiers available for {visibility} destination"
+        )
+    try:
+        grouped = split_wires_by_tier([wire], tiers)
+    except AttachmentTooLargeError as exc:
+        raise TaskImagePolicyError(
+            "task image exceeds configured store size limit",
+            rule="over_cap",
+            outcome="refuse",
+        ) from exc
+
+    if len(grouped) != 1:
+        raise TaskImageStoreError("unexpected attachment tier assignment")
+    tier_name, tier_wires = next(iter(grouped.items()))
+    if len(tier_wires) != 1 or tier_name not in stores:
+        raise TaskImageStoreError(f"missing upload store for tier {tier_name!r}")
+    if visibility == "public" and tier_name != "public":
+        raise TaskImageStoreError("public image must route only to the public store")
+    if visibility == "private" and tier_name == "public":
+        raise TaskImageStoreError("private image must never route to the public store")
+
+    store_role = (
+        "attachments"
+        if tier_name == "public"
+        else ("attachments-private" if tier_name == "git" else "large")
+    )
+    return PreparedTaskImageImport(
+        destination=dest_info,
+        visibility=visibility,
+        rule=rule,
+        reason=reason,
+        sha256=staged.blob.sha256,
+        size_bytes=staged.blob.size_bytes,
+        mime_type=str(wire.get("mime_type") or staged.mime_type),
+        width=dims.width,
+        height=dims.height,
+        name=staged.unique_name,
+        sanitized_name=staged.sanitized_name,
+        object_path=real_object_path,
+        wire=wire,
+        tiers=tiers,
+        stores=stores,
+        store_role=store_role,
+        tier_name=tier_name,
+    )
+
+
+def _require_private_destination_stores(
+    resolved_dest: DestinationKind,
+    stores: dict[str, Any],
+) -> None:
+    if resolved_dest != "private" or "public" in stores:
+        raise TaskImageStoreError(
+            "agent task image import requires a private destination store"
+        )
+    if not stores or not frozenset(stores).issubset(_PRIVATE_TIERS):
+        raise TaskImageStoreError("no usable private attachment store is configured")
+
+
+def _metadata_payload(sha256: str) -> dict[str, Any] | None:
+    try:
+        payload = json.loads(audience_metadata_path(sha256).read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _metadata_refuses_publish(metadata: dict[str, Any] | None) -> bool:
+    """Match ``cli_attachment_publish._metadata_refuses_publish`` criteria."""
+    if not metadata:
+        return False
+    rule = str(metadata.get("rule") or "")
+    reason = str(metadata.get("reason") or "")
+    if rule in _NON_WIDENABLE_METADATA_RULES:
+        return True
+    return rule == "scan_hit" and "known" in reason.lower()
+
+
+def _write_agent_audience_metadata(sha256: str, rule: str, reason: str) -> None:
+    if _metadata_refuses_publish(_metadata_payload(sha256)):
+        return
+    write_audience_metadata(sha256=sha256, rule=rule, reason=reason, explicit=False)
+
+
 def prepare_task_image_import(
     destination_context: Any,
     provenance: TaskImageSourceProvenance,
@@ -274,186 +531,121 @@ def prepare_task_image_import(
         dest_info, dest_ctx, provenance.destination
     )
 
-    classify_binding = require_rust_binding("classify_attachment")
-    canonical_ext_binding = require_rust_binding("attachment_canonical_extension")
-    unique_binding = require_rust_binding("unique_attachment_name")
-    public_relpath_binding = require_rust_binding("attachment_public_object_relpath")
-
-    with tempfile.TemporaryDirectory(prefix="sase-task-import-") as tmp_dir:
-        staging_cas = LocalAttachmentStore(Path(tmp_dir) / "cas")
-        try:
-            staged_blob = ingest_stream(
-                stream, store=staging_cas, display_name="<task-image>"
-            )
-        except (IngestError, OSError, ValueError) as exc:
-            raise TaskImageValidationError(
-                "invalid or unreadable task image stream"
-            ) from exc
-
-        if staged_blob.size_bytes <= 0 or not staging_cas.verify(staged_blob.sha256):
-            raise TaskImageValidationError(
-                "task image stream is empty or failed CAS verification"
-            )
-
-        magic_classified = dict(classify_binding("", bytes(staged_blob.head)))
-        attachment_class = str(magic_classified.get("class") or "binary")
-        mime_type = str(magic_classified.get("mime_type") or "")
-        dims = probe_image(staged_blob.object_path)
-        image_probed = (
-            dims is not None
-            and attachment_class == "image"
-            and mime_type.startswith("image/")
-        )
-
-        canonical_ext_raw = canonical_ext_binding(mime_type) if mime_type else None
-        canonical_ext = str(canonical_ext_raw) if canonical_ext_raw else None
-        public_relpath_ok = False
-        if canonical_ext and image_probed:
-            try:
-                validate_sha256(staged_blob.sha256)
-                public_relpath_binding(staged_blob.sha256, mime_type)
-                public_relpath_ok = True
-            except Exception:
-                public_relpath_ok = False
-
-        _, sanitized_name = _canonical_image_filename(
-            provenance.candidate_name, mime_type, canonical_ext
-        )
-        unique_name = str(
-            unique_binding(
-                sanitized_name,
-                staged_blob.sha256,
-                _normalize_existing_roster(provenance.existing_attachments),
-            )
-        )
-        descriptor_valid = bool(
-            image_probed
-            and public_relpath_ok
-            and dims is not None
-            and dims.width > 0
-            and dims.height > 0
-            and staged_blob.size_bytes > 0
-            and unique_name
-        )
-
-        scan = scan_cas_object(
-            staged_blob.object_path, max_bytes=dest_info.public_max_bytes
-        )
-        unreadable = bool(scan is None and not staged_blob.object_path.is_file())
-
+    with _stage_and_classify_image(
+        stream, dest_info=dest_info, provenance=provenance
+    ) as staged:
         outcome, rule, reason = _evaluate_policy(
             caller=effective_caller,
             destination=resolved_dest,
             provenance=provenance,
             facts_path=facts_path,
             dest_info=dest_info,
-            size_bytes=staged_blob.size_bytes,
-            attachment_class=attachment_class,
-            image_probed=image_probed,
-            descriptor_valid=descriptor_valid,
-            scan=scan,
-            unreadable=unreadable,
+            size_bytes=staged.blob.size_bytes,
+            attachment_class=staged.attachment_class,
+            image_probed=staged.image_probed,
+            descriptor_valid=staged.descriptor_valid,
+            scan=staged.scan,
+            unreadable=staged.unreadable,
         )
         if outcome not in ("public", "private") or outcome != resolved_dest:
             _raise_for_policy_decision(outcome, rule, reason)
         visibility: DestinationKind = "public" if outcome == "public" else "private"
 
-        if dims is None:
+        if staged.dims is None:
             raise TaskImageValidationError("invalid image dimensions")
 
-        local_store = LocalAttachmentStore()
-        if not local_store.has(staged_blob.sha256) or not local_store.verify(
-            staged_blob.sha256
-        ):
-            with staged_blob.object_path.open("rb") as verified_handle:
-                real_blob = ingest_stream(
-                    verified_handle, store=local_store, display_name=unique_name
-                )
-            if real_blob.sha256 != staged_blob.sha256 or not local_store.verify(
-                real_blob.sha256
-            ):
-                raise TaskImageValidationError("local CAS digest verification failed")
-        real_object_path = local_store.object_path(staged_blob.sha256)
+        real_object_path = _ingest_staged_to_local_cas(staged)
 
     write_audience_metadata(
-        sha256=staged_blob.sha256,
+        sha256=staged.blob.sha256,
         rule=rule,
         reason=reason,
         explicit=True,
     )
-
     origin = (
         provenance.origin
         if provenance.origin is not None
         else (get_machine_name() or None)
     )
-    wire, _ = finish_wire(
-        name=unique_name,
-        sanitized=sanitized_name,
-        sha256=staged_blob.sha256,
-        size_bytes=staged_blob.size_bytes,
-        head=bytes(staged_blob.head),
-        object_path=real_object_path,
-        origin=origin,
-        visibility=visibility,
-        reason=reason,
-        outcome=visibility,
-    )
-    if wire.get("visibility") != visibility or "image" not in wire:
-        raise TaskImageValidationError("attachment descriptor validation failed")
-
-    tiers = placement_tiers(
-        stores,
-        git_max_bytes=dest_info.git_max_bytes,
-        public_max_bytes=dest_info.public_max_bytes,
-        audience=visibility,
-    )
-    if not tiers:
-        raise TaskImageStoreError(
-            f"no upload placement tiers available for {visibility} destination"
-        )
-    try:
-        grouped = split_wires_by_tier([wire], tiers)
-    except AttachmentTooLargeError as exc:
-        raise TaskImagePolicyError(
-            "task image exceeds configured store size limit",
-            rule="over_cap",
-            outcome="refuse",
-        ) from exc
-
-    if len(grouped) != 1:
-        raise TaskImageStoreError("unexpected attachment tier assignment")
-    tier_name, tier_wires = next(iter(grouped.items()))
-    if len(tier_wires) != 1 or tier_name not in stores:
-        raise TaskImageStoreError(f"missing upload store for tier {tier_name!r}")
-    if visibility == "public" and tier_name != "public":
-        raise TaskImageStoreError("public image must route only to the public store")
-    if visibility == "private" and tier_name == "public":
-        raise TaskImageStoreError("private image must never route to the public store")
-
-    store_role = (
-        "attachments"
-        if tier_name == "public"
-        else ("attachments-private" if tier_name == "git" else "large")
-    )
-    return PreparedTaskImageImport(
-        destination=dest_info,
+    return _finish_prepared_task_image(
+        dest_info=dest_info,
         visibility=visibility,
         rule=rule,
         reason=reason,
-        sha256=staged_blob.sha256,
-        size_bytes=staged_blob.size_bytes,
-        mime_type=str(wire.get("mime_type") or mime_type),
-        width=dims.width,
-        height=dims.height,
-        name=unique_name,
-        sanitized_name=sanitized_name,
-        object_path=real_object_path,
-        wire=wire,
-        tiers=tiers,
+        staged=staged,
+        real_object_path=real_object_path,
         stores=stores,
-        store_role=store_role,
-        tier_name=tier_name,
+        origin=origin,
+    )
+
+
+def prepare_agent_task_image_import(
+    destination_context: Any,
+    provenance: TaskImageSourceProvenance,
+    stream: BinaryIO,
+) -> PreparedTaskImageImport:
+    """Import one verified task image into private destination stores only.
+
+    Ignores trusted-host caller checks and ``owner_authorized``. Audience comes
+    from the generic core table; the result is always private.
+    """
+    if provenance.destination != "private":
+        raise TaskImagePolicyError(
+            "agent task image import requires a private destination",
+            rule="agent_private_only",
+            outcome="refuse",
+        )
+
+    dest_info, dest_ctx = resolve_destination_project_and_ctx(destination_context)
+    resolved_dest, stores = select_destination_stores(dest_info, dest_ctx, "private")
+    _require_private_destination_stores(resolved_dest, stores)
+
+    with _stage_and_classify_image(
+        stream, dest_info=dest_info, provenance=provenance
+    ) as staged:
+        if staged.unreadable:
+            raise TaskImageValidationError("unreadable task image object")
+        if not staged.image_probed or staged.dims is None:
+            raise TaskImageValidationError("invalid image dimensions")
+        if not staged.descriptor_valid:
+            raise TaskImageValidationError("attachment descriptor validation failed")
+
+        facts = gather_audience_facts(
+            source_path=None,
+            size_bytes=staged.blob.size_bytes,
+            attachment_class=staged.attachment_class,
+            scan=staged.scan,
+            requested="auto",
+            actor="agent",
+            public_max_bytes=dest_info.public_max_bytes,
+        )
+        decision = decide_audience(facts)
+        outcome = str(decision.get("outcome") or "")
+        rule = str(decision.get("rule") or "")
+        reason = str(decision.get("reason") or "task image import refused")
+        if outcome != "private":
+            raise TaskImagePolicyError(
+                reason or "task image import refused",
+                rule=rule or "agent_private_only",
+                outcome=outcome or "refuse",
+            )
+        real_object_path = _ingest_staged_to_local_cas(staged)
+
+    _write_agent_audience_metadata(staged.blob.sha256, rule, reason)
+    origin = (
+        provenance.origin
+        if provenance.origin is not None
+        else (get_machine_name() or None)
+    )
+    return _finish_prepared_task_image(
+        dest_info=dest_info,
+        visibility="private",
+        rule=rule,
+        reason=reason,
+        staged=staged,
+        real_object_path=real_object_path,
+        stores=stores,
+        origin=origin,
     )
 
 
@@ -565,6 +757,7 @@ __all__ = [
     "UploadedTaskImageImport",
     "confirm_prepared_task_image",
     "import_task_image",
+    "prepare_agent_task_image_import",
     "prepare_task_image_import",
     "resolve_destination_project",
     "upload_prepared_task_image",
