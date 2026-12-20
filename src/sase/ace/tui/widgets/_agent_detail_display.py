@@ -111,16 +111,21 @@ class AgentDetailDisplayMixin:
         When a complete Main document for the same agent and attempt is
         already shown, keep that document and its in-flight render generation
         intact. The scheduled full update will refresh any changed header facts.
+        A hint overlay shares that subject, so skip only when the visible
+        document is not the hint overlay.
         """
         self._clear_archive_placeholder()  # type: ignore[attr-defined]
         previous_identity = self.metadata_identity
         incoming_identity = agent_document_subject(agent, attempt_number)
         current_document = getattr(self, "_main_deck_document", None)
+        prompt_panel = self.query_one("#agent-prompt-panel", agent_prompt_panel_type())
+        hint_overlay = bool(getattr(prompt_panel, "_agent_hint_mode_rendered", False))
         if (
             previous_identity == incoming_identity
             and current_document is not None
             and not current_document.partial
             and current_document.subject == incoming_identity
+            and not hint_overlay
         ):
             self._current_agent = agent
             with tui_trace(
@@ -137,9 +142,6 @@ class AgentDetailDisplayMixin:
         ):
             self._current_agent = agent
             self._current_attempt_number = attempt_number
-            prompt_panel = self.query_one(
-                "#agent-prompt-panel", agent_prompt_panel_type()
-            )
             prompt_panel.attempt_view_mode = self._attempt_view_mode
             prompt_panel.attempt_pinned_number = attempt_number
             prompt_panel.update_header_only(agent)

@@ -320,9 +320,9 @@ def test_stopwatch_partial_fill_meets_contrast_and_stays_crisp() -> None:
     """The lime fill that grows out of the gear keeps AA text and crisp ink."""
     from rich.console import Console
 
-    from sase.ace.tui.update_stopwatch import StopwatchView, build_clock_pill
+    from sase.ace.tui.update_stopwatch import _StopwatchView, build_clock_pill
 
-    view = StopwatchView(
+    view = _StopwatchView(
         started_at=1000.0,
         elapsed=168.0,
         target=420.0,

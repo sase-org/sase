@@ -24,13 +24,8 @@ TICK_SECONDS = 0.5
 SCHEMA_VERSION = 1
 MAX_DURATION_SECONDS = 86400.0
 
-EstimateReason = Literal["too_few", "too_varied", "soon", "ok"]
+_EstimateReason = Literal["too_few", "too_varied", "soon", "ok"]
 RunOutcome = Literal["success", "failed"]
-
-
-def update_stage_for(proc_type: str) -> Literal["plan", "apply"]:
-    """Return the journal stage for *proc_type*."""
-    return "plan" if proc_type == "update-preview" else "apply"
 
 
 def update_run_profile(proc_type: str, cl_name: str, label: str) -> str:
@@ -54,10 +49,10 @@ class UpdateRunRecord:
 
 
 @dataclass(frozen=True, slots=True)
-class RunEstimate:
+class _RunEstimate:
     """Result of estimating one running apply-stage run."""
 
-    reason: EstimateReason
+    reason: _EstimateReason
     sample_count: int
     raw_p75: float | None
 
@@ -73,12 +68,12 @@ class UpdateRunHistory:
         return self.durations_by_profile.get(profile, ())
 
 
-def nearest_rank(values: list[float] | tuple[float, ...], q: float) -> float:
+def _nearest_rank(values: list[float] | tuple[float, ...], q: float) -> float:
     """Return the nearest-rank quantile of *values*."""
     ordered = sorted(values)
     n = len(ordered)
     if n == 0:
-        raise ValueError("nearest_rank requires at least one value")
+        raise ValueError("_nearest_rank requires at least one value")
     clamped = min(1.0, max(0.0, q))
     rank = math.ceil(clamped * n)
     index = max(0, min(n - 1, rank - 1))
@@ -112,21 +107,21 @@ def format_target(seconds: float) -> str:
 def estimate_run(
     samples: list[float] | tuple[float, ...],
     elapsed: float,
-) -> RunEstimate:
+) -> _RunEstimate:
     """Estimate one running apply run from surviving history samples."""
     now_elapsed = max(0.0, elapsed) if math.isfinite(elapsed) else 0.0
     pool = [
         sample for sample in samples if math.isfinite(sample) and sample > now_elapsed
     ]
     if len(pool) < MIN_SAMPLES:
-        return RunEstimate(reason="too_few", sample_count=len(pool), raw_p75=None)
-    p25 = nearest_rank(pool, 0.25)
-    p75 = nearest_rank(pool, TARGET_QUANTILE)
+        return _RunEstimate(reason="too_few", sample_count=len(pool), raw_p75=None)
+    p25 = _nearest_rank(pool, 0.25)
+    p75 = _nearest_rank(pool, TARGET_QUANTILE)
     if p75 > SPREAD_LIMIT * p25:
-        return RunEstimate(reason="too_varied", sample_count=len(pool), raw_p75=None)
+        return _RunEstimate(reason="too_varied", sample_count=len(pool), raw_p75=None)
     if p75 - now_elapsed < MIN_USEFUL_REMAINING_SECONDS:
-        return RunEstimate(reason="soon", sample_count=len(pool), raw_p75=p75)
-    return RunEstimate(reason="ok", sample_count=len(pool), raw_p75=p75)
+        return _RunEstimate(reason="soon", sample_count=len(pool), raw_p75=p75)
+    return _RunEstimate(reason="ok", sample_count=len(pool), raw_p75=p75)
 
 
 def update_run_record_to_json(record: UpdateRunRecord) -> dict[str, Any] | None:
@@ -256,9 +251,7 @@ __all__ = [
     "MAX_DURATION_SECONDS",
     "MIN_SAMPLES",
     "MIN_USEFUL_REMAINING_SECONDS",
-    "RunEstimate",
     "RunOutcome",
-    "EstimateReason",
     "SCHEMA_VERSION",
     "SPREAD_LIMIT",
     "TARGET_QUANTILE",
@@ -268,11 +261,9 @@ __all__ = [
     "estimate_run",
     "format_target",
     "is_foreign_update_run_schema",
-    "nearest_rank",
     "round_up_target",
     "update_run_history_from_records",
     "update_run_profile",
     "update_run_record_from_json",
     "update_run_record_to_json",
-    "update_stage_for",
 ]

@@ -176,7 +176,7 @@ def test_history_load_delivers_when_active(monkeypatch: Any) -> None:
     from sase.ace._update_runs_model import UpdateRunHistory
 
     history = UpdateRunHistory(durations_by_profile={"p|a": (300.0,)})
-    monkeypatch.setattr(update_runs, "load_update_run_history", lambda: history)
+    monkeypatch.setattr(update_runs, "_load_update_run_history", lambda: history)
     host = _StateHost()
     host._update_lane_active = True
 
@@ -194,7 +194,7 @@ def test_delayed_history_result_spanning_idle_is_discarded(monkeypatch: Any) -> 
     from sase.ace._update_runs_model import UpdateRunHistory
 
     history = UpdateRunHistory(durations_by_profile={"p|a": (300.0,)})
-    monkeypatch.setattr(update_runs, "load_update_run_history", lambda: history)
+    monkeypatch.setattr(update_runs, "_load_update_run_history", lambda: history)
     host = _StateHost()
     host._update_lane_active = True
 
@@ -216,7 +216,7 @@ def test_history_coalesces_reload_for_latest_run(monkeypatch: Any) -> None:
         UpdateRunHistory(durations_by_profile={"p|a": (400.0,)}),
     ]
     calls = iter(histories)
-    monkeypatch.setattr(update_runs, "load_update_run_history", lambda: next(calls))
+    monkeypatch.setattr(update_runs, "_load_update_run_history", lambda: next(calls))
     host = _StateHost()
     host._update_lane_active = True
 
@@ -255,7 +255,7 @@ def test_history_read_failure_delivers_empty(monkeypatch: Any) -> None:
     def _boom() -> Any:
         raise OSError("unreadable")
 
-    monkeypatch.setattr(update_runs, "load_update_run_history", _boom)
+    monkeypatch.setattr(update_runs, "_load_update_run_history", _boom)
     host = _StateHost()
     host._update_lane_active = True
 

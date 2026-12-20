@@ -181,14 +181,17 @@ class UpdatesAvailableIndicator(TopBarGroup):
             return time.time()
 
     def _refresh_state(self) -> None:
-        """Refresh body and tooltip from the independent available/running inputs."""
+        """Refresh body and tooltip from the independent available/running inputs.
+
+        Observe the empty run set too, or the next update inherits the old episode.
+        """
         now = self._clock_now()
         view: Any | None = None
+        try:
+            self._stopwatch.observe(self._running_runs, now)
+        except Exception:
+            pass
         if self.gear_state == "updating":
-            try:
-                self._stopwatch.observe(self._running_runs, now)
-            except Exception:
-                pass
             try:
                 view = self._stopwatch.view(now)
             except Exception:

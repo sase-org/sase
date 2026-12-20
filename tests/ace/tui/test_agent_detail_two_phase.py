@@ -112,6 +112,7 @@ class _GenerationPromptPanel:
         self.hint_render_generations: list[int] = []
         self.header_agents: list[Agent] = []
         self.enriched_agents: list[Agent] = []
+        self._agent_hint_mode_rendered = False
 
     def set_agent_detail_render_context(self, **context: Any) -> None:
         self.render_context = context
@@ -420,7 +421,14 @@ def test_same_subject_immediate_refresh_keeps_complete_render_current() -> None:
 
 
 def test_immediate_refresh_paints_when_existing_document_cannot_be_reused() -> None:
-    cases = ("partial", "different-agent", "different-attempt", "tribe", "archive")
+    cases = (
+        "partial",
+        "different-agent",
+        "different-attempt",
+        "tribe",
+        "archive",
+        "hint",
+    )
     for case in cases:
         detail, prompt_panel = _detail_with_generation_context()
         current = _make_agent("agent_0")
@@ -455,6 +463,13 @@ def test_immediate_refresh_paints_when_existing_document_cannot_be_reused() -> N
                 partial=False,
                 digest="tribe",
             )
+        elif case == "hint":
+            detail._main_deck_document = MainDeckDocument(
+                subject=agent_document_subject(current, None),
+                partial=False,
+                digest="complete",
+            )
+            prompt_panel._agent_hint_mode_rendered = True
         else:
             detail._current_agent = None
             detail._main_deck_document = MainDeckDocument(

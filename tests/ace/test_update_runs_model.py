@@ -5,16 +5,15 @@ from __future__ import annotations
 from sase.ace._update_runs_model import (
     UpdateRunHistory,
     UpdateRunRecord,
+    _nearest_rank,
     estimate_run,
     format_target,
     is_foreign_update_run_schema,
-    nearest_rank,
     round_up_target,
     update_run_history_from_records,
     update_run_profile,
     update_run_record_from_json,
     update_run_record_to_json,
-    update_stage_for,
 )
 
 
@@ -51,11 +50,6 @@ def test_profile_key_prefers_cl_name() -> None:
     )
 
 
-def test_stage_helper_matches_journal() -> None:
-    assert update_stage_for("update-preview") == "plan"
-    assert update_stage_for("comprehensive-update") == "apply"
-
-
 def test_codec_round_trip_with_unknown_keys() -> None:
     payload = update_run_record_to_json(_record())
     assert payload is not None
@@ -89,8 +83,8 @@ def test_codec_rejects_invalid_durations() -> None:
 
 
 def test_quantiles_and_rounding_table() -> None:
-    assert nearest_rank([6, 7, 8], 0.75) == 8
-    assert nearest_rank([6, 7, 10], 0.75) == 10
+    assert _nearest_rank([6, 7, 8], 0.75) == 8
+    assert _nearest_rank([6, 7, 10], 0.75) == 10
     assert round_up_target(44) == 45
     assert format_target(44) == "~45s"
     assert round_up_target(372) == 420

@@ -757,6 +757,80 @@ def test_stopwatch_no_io_on_tick_and_history_guard(
     # History is only set explicitly; ticks never pull it.
 
 
+def test_stopwatch_restarts_at_zero_for_next_update() -> None:
+    now = [1000.0]
+    indicator = UpdatesAvailableIndicator(clock=lambda: now[0])
+    indicator.set_running(
+        (_run(stage="plan", profile="update-preview|everything", started_at=1000.0),)
+    )
+
+    now[0] = 1022.0
+    indicator.set_running(())
+
+    now[0] = 2400.0
+    indicator.set_running(
+        (
+            _run(
+                identity="run-2",
+                stage="plan",
+                profile="update-preview|everything",
+                started_at=2400.0,
+            ),
+        )
+    )
+
+    assert "0:00" in indicator._body.plain
+    assert indicator._stopwatch_view is not None
+    assert indicator._stopwatch_view.started_at == 2400.0
+    assert "Running 0s" in str(indicator.tooltip)
+
+    now[0] = 2407.0
+    indicator._on_stopwatch_tick()
+    assert "0:07" in indicator._body.plain
+
+
+def test_stopwatch_plan_then_apply_within_grace_shares_one_clock() -> None:
+    now = [1000.0]
+    indicator = UpdatesAvailableIndicator(clock=lambda: now[0])
+    indicator.set_running(
+        (_run(stage="plan", profile="update-preview|everything", started_at=1000.0),)
+    )
+
+    now[0] = 1004.0
+    indicator.set_running(())
+
+    now[0] = 1005.0
+    indicator.set_running((_run(identity="run-apply", started_at=1005.0),))
+
+    assert indicator._stopwatch_view is not None
+    assert indicator._stopwatch_view.started_at == 1000.0
+
+
+def test_stopwatch_does_not_carry_estimate_into_next_update() -> None:
+    from sase.ace._update_runs_model import UpdateRunHistory
+
+    history = UpdateRunHistory(
+        durations_by_profile={"comprehensive-update|sase + agent CLIs": (372.0,) * 20}
+    )
+    now = [1000.0]
+    indicator = UpdatesAvailableIndicator(clock=lambda: now[0])
+    indicator.set_running((_run(identity="run-a", started_at=1000.0),))
+    indicator.set_run_history(history)
+
+    now[0] = 1100.0
+    indicator.set_running(())
+
+    now[0] = 5000.0
+    indicator.set_running((_run(identity="run-b", started_at=5000.0),))
+    indicator.set_run_history(history)
+
+    assert "0:00 / ~7m" in indicator._body.plain
+    assert indicator._stopwatch_view is not None
+    assert indicator._stopwatch_view.started_at == 5000.0
+    assert indicator._stopwatch_view.overtime is False
+    assert "Taking longer than" not in str(indicator.tooltip)
+
+
 async def test_mounting_already_running_starts_tick_and_unmount_stops() -> None:
     from textual.app import App, ComposeResult
 

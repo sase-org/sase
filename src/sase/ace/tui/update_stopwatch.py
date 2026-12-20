@@ -33,7 +33,7 @@ class RunningUpdate:
 
 
 @dataclass(frozen=True, slots=True)
-class StopwatchView:
+class _StopwatchView:
     """Render-ready snapshot for one tick."""
 
     started_at: float
@@ -59,7 +59,7 @@ def format_elapsed(seconds: float) -> str:
     return f"{minutes}:{secs:02d}"
 
 
-def format_running_duration(seconds: float) -> str:
+def _format_running_duration(seconds: float) -> str:
     """Format the tooltip's ``Running …`` duration compactly."""
     total = max(0, int(seconds))
     if total < 60:
@@ -75,7 +75,7 @@ def _format_install_elapsed(seconds: float) -> str:
     total = max(0, int(seconds))
     if total < 60:
         return f"{total}s"
-    return format_running_duration(seconds)
+    return _format_running_duration(seconds)
 
 
 class UpdateStopwatch:
@@ -145,7 +145,7 @@ class UpdateStopwatch:
         self._history = history
         self._history_loaded = history is not None
 
-    def view(self, now: float) -> StopwatchView | None:
+    def view(self, now: float) -> _StopwatchView | None:
         """Return the render-ready snapshot for *now*, or ``None`` when idle."""
         from sase.ace._update_runs_model import (
             estimate_run,
@@ -166,7 +166,7 @@ class UpdateStopwatch:
         if any(item.stage == "plan" for item in self._runs):
             planning = next(item for item in self._runs if item.stage == "plan")
             install_elapsed = max(0.0, now_f - planning.started_at)
-            return StopwatchView(
+            return _StopwatchView(
                 started_at=episode_start,
                 elapsed=elapsed,
                 target=None,
@@ -181,7 +181,7 @@ class UpdateStopwatch:
         if not self._history_loaded or self._history is None:
             first = self._runs[0]
             install_elapsed = max(0.0, now_f - first.started_at)
-            return StopwatchView(
+            return _StopwatchView(
                 started_at=episode_start,
                 elapsed=elapsed,
                 target=None,
@@ -283,7 +283,7 @@ class UpdateStopwatch:
         if not per_run:
             first = self._runs[0]
             install_elapsed = max(0.0, now_f - first.started_at)
-            return StopwatchView(
+            return _StopwatchView(
                 started_at=episode_start,
                 elapsed=elapsed,
                 target=None,
@@ -302,7 +302,7 @@ class UpdateStopwatch:
             chosen = missing[0]
             run = chosen["run"]
             assert isinstance(run, RunningUpdate)
-            return StopwatchView(
+            return _StopwatchView(
                 started_at=episode_start,
                 elapsed=elapsed,
                 target=None,
@@ -325,7 +325,7 @@ class UpdateStopwatch:
         run = latest["run"]
         assert isinstance(run, RunningUpdate)
         fraction = min(1.0, elapsed / target) if target > 0 else 0.0
-        return StopwatchView(
+        return _StopwatchView(
             started_at=episode_start,
             elapsed=elapsed,
             target=target,
@@ -340,7 +340,7 @@ class UpdateStopwatch:
 
 
 def build_clock_pill(
-    view: StopwatchView,
+    view: _StopwatchView,
     *,
     eta_form: str = "total",
     progress_fill: str = "fill",
@@ -375,13 +375,13 @@ def build_clock_pill(
     return text
 
 
-def stopwatch_tooltip_lines(view: StopwatchView) -> tuple[str, str]:
+def stopwatch_tooltip_lines(view: _StopwatchView) -> tuple[str, str]:
     """Return the ``Running …`` line and the state line for *view*."""
     from sase.ace._update_runs_model import format_target, round_up_target
     from sase.core.time import format_local
 
     running = (
-        f"Running {format_running_duration(view.elapsed)}"
+        f"Running {_format_running_duration(view.elapsed)}"
         f" · since {format_local(view.started_at, '%H:%M:%S')}"
     )
     if view.reason == "planning":
@@ -444,10 +444,8 @@ def stopwatch_tooltip_lines(view: StopwatchView) -> tuple[str, str]:
 
 __all__ = [
     "RunningUpdate",
-    "StopwatchView",
     "UpdateStopwatch",
     "build_clock_pill",
     "format_elapsed",
-    "format_running_duration",
     "stopwatch_tooltip_lines",
 ]

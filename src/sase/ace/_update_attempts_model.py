@@ -93,7 +93,7 @@ class UpdateAttemptsView:
     failure: UpdateFailure | None = None
 
 
-def update_stage_for(proc_type: str) -> UpdateStage:
+def _update_stage_for(proc_type: str) -> UpdateStage:
     """Return the journal stage for *proc_type*."""
     return "plan" if proc_type == "update-preview" else "apply"
 
@@ -106,7 +106,7 @@ def new_update_attempt(
     profile: str = "",
 ) -> UpdateAttempt:
     """Create an attempt; planning (``update-preview``) maps to stage ``plan``."""
-    stage = update_stage_for(proc_type)
+    stage = _update_stage_for(proc_type)
     return UpdateAttempt(
         attempt_id=uuid4().hex,
         label=label,
@@ -487,5 +487,4 @@ __all__ = [
     "reduce_reconcile",
     "reduce_settle",
     "reduce_start",
-    "update_stage_for",
 ]

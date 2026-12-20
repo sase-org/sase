@@ -32,7 +32,7 @@ _MAX_BYTES = 512 * 1024
 _LOCK_TIMEOUT_SECONDS = 2.0
 
 
-def update_runs_path() -> Path:
+def _update_runs_path() -> Path:
     """Return the canonical update-runs JSONL path."""
     if _UPDATE_RUNS_FILE is not None:
         return _UPDATE_RUNS_FILE
@@ -70,7 +70,7 @@ def record_update_run(
     payload = update_run_record_to_json(record)
     if payload is None:
         return
-    path = update_runs_path()
+    path = _update_runs_path()
     try:
         with log_file_lock(path, timeout=_LOCK_TIMEOUT_SECONDS):
             append_jsonl_record(path, payload, max_bytes=_MAX_BYTES, sort_keys=True)
@@ -78,9 +78,9 @@ def record_update_run(
         log.debug("Failed to append update run history", exc_info=True)
 
 
-def load_update_run_history() -> UpdateRunHistory:
+def _load_update_run_history() -> UpdateRunHistory:
     """Snapshot the newest successful apply durations per profile."""
-    path = update_runs_path()
+    path = _update_runs_path()
     rotated = path.with_name(f"{path.name}.1")
     lines: list[str] = []
     try:
@@ -142,7 +142,7 @@ def schedule_update_run_history_load(host: Any) -> None:
 def load_update_run_history_in_worker(host: Any) -> None:
     """Read history off-thread, then hand it to the UI thread."""
     try:
-        history = load_update_run_history()
+        history = _load_update_run_history()
     except Exception:
         log.debug("Update run history load failed", exc_info=True)
         history = None
@@ -206,9 +206,7 @@ def deliver_empty_update_run_history(host: Any) -> None:
 __all__ = [
     "deliver_empty_update_run_history",
     "finish_update_run_history_load",
-    "load_update_run_history",
     "load_update_run_history_in_worker",
     "record_update_run",
     "schedule_update_run_history_load",
-    "update_runs_path",
 ]
