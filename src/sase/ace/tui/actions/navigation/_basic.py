@@ -82,6 +82,7 @@ class BasicNavigationMixin(NavigationMixinBase):
             from ...widgets import AgentDetail
 
             agent_detail = self.query_one("#agent-detail-panel", AgentDetail)  # type: ignore[attr-defined]
+            agent_detail._clear_main_context_landing()
             panel = agent_detail.deck_area.focused_panel()
             try:
                 panel.main_view.release_bottom_pin()
@@ -108,6 +109,7 @@ class BasicNavigationMixin(NavigationMixinBase):
             from ...widgets.decks.model import DeckId
 
             agent_detail = self.query_one("#agent-detail-panel", AgentDetail)  # type: ignore[attr-defined]
+            agent_detail._clear_main_context_landing()
             panel = agent_detail.deck_area.focused_panel()
             if panel.deck is DeckId.MAIN:
                 panel.main_view.pin_to_bottom()
@@ -190,6 +192,22 @@ class BasicNavigationMixin(NavigationMixinBase):
                 ack_unread = getattr(self, "_acknowledge_agent_unread", None)
                 if callable(ack_unread):
                     ack_unread(agent)
+                try:
+                    from ...widgets import AgentDetail
+
+                    detail = self.query_one(  # type: ignore[attr-defined]
+                        "#agent-detail-panel", AgentDetail
+                    )
+                    previous_agent = old_agent or getattr(
+                        detail, "_current_agent", None
+                    )
+                    if (
+                        previous_agent is None
+                        or previous_agent.identity != agent.identity
+                    ):
+                        detail.request_transient_main_context_landing(agent)
+                except Exception:
+                    pass
         # The ``current_idx`` setter only fires ``watch_current_idx``
         # (the refresh trigger) when the index actually changes.
         # Banner-targeted stops leave ``current_idx`` untouched, and

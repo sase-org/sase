@@ -97,6 +97,13 @@ one exists; otherwise it switches the focused panel to Main. It opens the stoppe
 at the top of its Context card and makes Context that panel's preferred card for later
 selections.
 
+Moving with `j` / `k` onto a stopped row with a pending plan review, question, or
+unsettled gate temporarily lands each visible Main pane on Context. This selection
+landing does not change the panel's preferred card: moving to a running or completed
+row resumes that saved card, and explicit card, block, or detail-scroll navigation
+releases the landing. Session containers receive the same landing when one of their
+loaded turns has an unsettled gate.
+
 For the same selected agent, background updates preserve the active Main card and a
 reader's position within it. In spread mode, new Context content does not switch a
 parked Reply selection back to Context. Explicit card or block navigation takes over

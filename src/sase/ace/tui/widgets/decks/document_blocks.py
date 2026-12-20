@@ -243,7 +243,7 @@ class DeckPanelDocumentBlocksMixin(DeckPanelDocumentRailMixin):
                     preferred = self._stored_document_active(deck)  # type: ignore[attr-defined]
                 except Exception:
                     preferred = None
-                card = spread_block_card(document, preferred)
+                card = spread_block_card(document, preferred, fallback_to_any=True)
                 if card is None:
                     return False
             else:
@@ -360,7 +360,7 @@ class DeckPanelDocumentBlocksMixin(DeckPanelDocumentRailMixin):
                     preferred = self._stored_document_active(deck)  # type: ignore[attr-defined]
                 except Exception:
                     preferred = None
-                card = spread_block_card(document, preferred)
+                card = spread_block_card(document, preferred, fallback_to_any=True)
                 if card is None:
                     return False
             else:

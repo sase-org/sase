@@ -79,6 +79,12 @@ class AgentDetailDeckSourceMixin:
                     except Exception:
                         preferred = None
                     try:
+                        preferred = self.effective_main_preferred_card(  # type: ignore[attr-defined]
+                            index, preferred
+                        )
+                    except Exception:
+                        pass
+                    try:
                         panel.show_main_document(document, preferred_card=preferred)
                     except Exception:
                         pass

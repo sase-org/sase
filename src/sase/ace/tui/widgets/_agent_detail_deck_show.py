@@ -32,6 +32,13 @@ class AgentDetailDeckShowMixin:
         except Exception:
             siblings = []
         is_duplicate = bool(siblings)
+        if deck is not DeckId.MAIN:
+            try:
+                self._clear_main_context_landing_for_pane(  # type: ignore[attr-defined]
+                    panel_index
+                )
+            except Exception:
+                pass
         area.set_panel_deck(panel_index, deck)
         panel = area.panel(panel_index)
         agent = self._current_agent
@@ -71,6 +78,12 @@ class AgentDetailDeckShowMixin:
                 preferred = area.state.panels[panel_index].preferred_card_for(deck)
             except Exception:
                 preferred = None
+            try:
+                preferred = self.effective_main_preferred_card(  # type: ignore[attr-defined]
+                    panel_index, preferred
+                )
+            except Exception:
+                pass
             try:
                 panel.show_main_document(
                     self._main_deck_document, preferred_card=preferred

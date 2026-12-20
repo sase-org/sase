@@ -140,6 +140,37 @@ class DeckPanelInteractionMixin:
         except Exception:
             pass
 
+    def on_mouse_scroll_down(self, _event: Any) -> None:
+        """Treat an unheld Main-pane wheel scroll as explicit navigation."""
+        self._clear_main_context_landing_after_mouse_scroll()  # type: ignore[attr-defined]
+
+    def on_mouse_scroll_up(self, _event: Any) -> None:
+        """Treat an unheld Main-pane wheel scroll as explicit navigation."""
+        self._clear_main_context_landing_after_mouse_scroll()  # type: ignore[attr-defined]
+
+    def _clear_main_context_landing_after_mouse_scroll(self) -> None:
+        """Clear a transient landing only when the Main pane owns the scroll."""
+        if self._deck is not DeckId.MAIN:
+            return
+        try:
+            if self.main_view.delivery_hold_card is not None:
+                return
+        except Exception:
+            pass
+        try:
+            pane_id = self._panel_index
+            node = getattr(self, "parent", None)
+            for _ in range(5):
+                if node is None:
+                    return
+                clear = getattr(node, "_clear_main_context_landing_for_pane", None)
+                if callable(clear):
+                    clear(pane_id)
+                    return
+                node = getattr(node, "parent", None)
+        except Exception:
+            return
+
     def spread_hold_released(self, deck: DeckId | None) -> None:
         """Re-derive the here-card when the reader scrolled during a hold."""
         if deck is DeckId.MAIN:

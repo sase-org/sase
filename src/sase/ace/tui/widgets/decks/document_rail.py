@@ -352,7 +352,7 @@ class DeckPanelDocumentRailMixin:
                     preferred = self._stored_document_active(deck)  # type: ignore[attr-defined]
                 except Exception:
                     preferred = None
-                card = spread_block_card(document, preferred)
+                card = spread_block_card(document, preferred, fallback_to_any=True)
             else:
                 try:
                     active = view.active_card_id

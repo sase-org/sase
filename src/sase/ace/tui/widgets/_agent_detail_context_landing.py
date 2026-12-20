@@ -5,18 +5,60 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any
 
+from sase.agent.status_buckets import is_pending_plan_review_status
 from sase.ace.tui.util.pane_grid import focus_pane
 
+from ..models.agent_session_members import (
+    concrete_agent_session_turn_rows,
+    gate_row_is_settled,
+    is_sequential_agent_session_container,
+)
+from ..models.agent_status import is_stopped_agent
 from .decks.card_part import CONTEXT_CARD_ID
 from .decks.model import DeckId
 
 
+_REVIEW_LANES = frozenset({"plan-bead", "questions"})
+
+
+def agent_prefers_transient_context_landing(agent: Any) -> bool:
+    """Return whether a stopped inbox row should temporarily land on Context."""
+    try:
+        if (
+            not is_stopped_agent(agent)
+            or agent.is_clan_container
+            or agent.is_named_proc
+            or getattr(agent, "_archive_read_only", False)
+        ):
+            return False
+    except Exception:
+        return False
+
+    if is_pending_plan_review_status(getattr(agent, "status", None)):
+        return True
+    if getattr(agent, "status", None) == "QUESTION":
+        return True
+
+    try:
+        if agent.is_gate and not gate_row_is_settled(agent):
+            return True
+        if is_sequential_agent_session_container(agent):
+            return any(
+                turn.is_gate and not gate_row_is_settled(turn)
+                for turn in concrete_agent_session_turn_rows(agent)
+            )
+    except Exception:
+        return False
+    return False
+
+
 @dataclass
 class _MainContextLanding:
-    """One pending, in-memory request to land a stopped agent on Context."""
+    """One in-memory request to keep a stopped agent on Main Context."""
 
     identity: tuple[object, ...]
     pane_id: int
+    sticky: bool = True
     landed: bool = False
 
 
@@ -27,8 +69,10 @@ class AgentDetailContextLandingMixin:
     _current_agent: Any | None
     _current_tribe_identity: Any | None
 
-    def request_main_context_landing(self, identity: tuple[object, ...]) -> None:
-        """Request a sticky Context landing for ``identity``."""
+    def request_main_context_landing(
+        self, identity: tuple[object, ...], *, sticky: bool = True
+    ) -> None:
+        """Request a sticky Context landing for ``identity`` (the `,J` action)."""
         try:
             area = self.deck_area  # type: ignore[attr-defined]
             state = area.state
@@ -69,14 +113,42 @@ class AgentDetailContextLandingMixin:
                     return
                 self._notify_deck_state_changed()  # type: ignore[attr-defined]
 
-        try:
-            self.set_deck_preferred_card(  # type: ignore[attr-defined]
-                pane_id, CONTEXT_CARD_ID, DeckId.MAIN
-            )
-        except Exception:
-            pass
-        self._main_context_landing = _MainContextLanding(identity, pane_id)
+        if sticky:
+            try:
+                self.set_deck_preferred_card(  # type: ignore[attr-defined]
+                    pane_id, CONTEXT_CARD_ID, DeckId.MAIN
+                )
+            except Exception:
+                pass
+        self._main_context_landing = _MainContextLanding(identity, pane_id, sticky)
         self._maybe_apply_main_context_landing()
+
+    def request_transient_main_context_landing(self, agent: Any) -> None:
+        """Temporarily land eligible Inbox selections on Context without stickiness."""
+        request = self._main_context_landing
+        if not agent_prefers_transient_context_landing(agent):
+            if request is not None and not request.sticky:
+                self._clear_main_context_landing()
+            return
+        identity = agent.identity
+        if request is not None and request.identity == identity:
+            return
+        self.request_main_context_landing(identity, sticky=False)
+
+    def effective_main_preferred_card(
+        self, panel_index: int, persisted_preferred: str | None
+    ) -> str | None:
+        """Apply the active non-sticky landing without changing saved preference."""
+        request = self._main_context_landing
+        if (
+            request is not None
+            and not request.sticky
+            and self._main_context_landing_matches()
+            and self._main_context_landing_lanes_settled()
+        ):
+            return CONTEXT_CARD_ID
+        del panel_index
+        return persisted_preferred
 
     def _main_context_landing_matches(self) -> bool:
         """Return whether the pending request still names the selected agent."""
@@ -92,8 +164,37 @@ class AgentDetailContextLandingMixin:
         except Exception:
             return False
 
+    def _main_context_landing_lanes_settled(self) -> bool:
+        """Check the selected row's cached PLAN and QUESTIONS lanes without I/O."""
+        agent = self._current_agent
+        if agent is None:
+            return False
+        try:
+            source = self._deck_source_panel()  # type: ignore[attr-defined]
+            from .prompt_panel._agent_display_header_summary_cache import (
+                get_cached_detail_header_summary,
+            )
+
+            summary = get_cached_detail_header_summary(source, agent)
+        except Exception:
+            source = None
+            summary = None
+        if summary is not None:
+            return _REVIEW_LANES <= summary.ready_lanes
+
+        # Direct/headless callers can deliver a complete document without
+        # starting prompt-panel enrichment. Keep those callers synchronous,
+        # while deferring when the selected row's worker is actually active.
+        request = getattr(source, "_agent_detail_header_request", None)
+        try:
+            return not (
+                request is not None and request.agent_identity == agent.identity
+            )
+        except Exception:
+            return True
+
     def _maybe_apply_main_context_landing(self) -> None:
-        """Apply the request once its target's complete Main document is visible."""
+        """Land fresh complete documents after PLAN and QUESTIONS have settled."""
         request = self._main_context_landing
         if (
             request is None
@@ -101,35 +202,59 @@ class AgentDetailContextLandingMixin:
             or not self._main_context_landing_matches()
         ):
             return
+        if not self._main_context_landing_lanes_settled():
+            return
         try:
             area = self.deck_area  # type: ignore[attr-defined]
             visible_ids = {panel.panel_index for panel in area.visible_panels()}
-            if request.pane_id not in visible_ids:
-                return
-            panel = area.panel(request.pane_id)
-            if panel.deck is not DeckId.MAIN:
-                return
-            document = panel._main_document
-            if document.partial or document.subject != self.metadata_identity:  # type: ignore[attr-defined]
-                return
-            if document.card(CONTEXT_CARD_ID) is not None:
-                card_id = CONTEXT_CARD_ID
-            elif document.cards:
-                card_id = document.cards[0].card_id
-            else:
-                return
         except Exception:
             return
-        try:
-            landed = panel.land_main_card_top(card_id)
-        except Exception:
-            landed = None
-        if landed is not None:
-            request.landed = True
+        panels = (
+            (area.panel(request.pane_id),)
+            if request.sticky
+            else tuple(
+                area.panel(panel.panel_index)
+                for panel in area.panels_showing(DeckId.MAIN)
+            )
+        )
+        landed = False
+        for panel in panels:
+            try:
+                if (
+                    panel.panel_index not in visible_ids
+                    or panel.deck is not DeckId.MAIN
+                ):
+                    continue
+                document = panel._main_document
+                if document.partial or document.subject != self.metadata_identity:  # type: ignore[attr-defined]
+                    continue
+                card_id = (
+                    CONTEXT_CARD_ID
+                    if document.card(CONTEXT_CARD_ID) is not None
+                    else document.cards[0].card_id
+                    if document.cards
+                    else None
+                )
+                landed = (
+                    card_id is not None
+                    and panel.land_main_card_top(card_id) is not None
+                ) or landed
+            except Exception:
+                continue
+        request.landed = landed
+
+    def _clear_main_context_landing_for_pane(self, pane_id: int) -> None:
+        """Clear a landing when its Main pane is explicitly changed away."""
+        request = self._main_context_landing
+        if request is not None and (not request.sticky or pane_id == request.pane_id):
+            self._clear_main_context_landing()
 
     def _clear_main_context_landing(self) -> None:
-        """Drop the pending one-shot landing request."""
+        """Drop the pending landing request."""
         self._main_context_landing = None
 
 
-__all__ = ["AgentDetailContextLandingMixin"]
+__all__ = [
+    "AgentDetailContextLandingMixin",
+    "agent_prefers_transient_context_landing",
+]

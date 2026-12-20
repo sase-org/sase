@@ -110,7 +110,14 @@ _MAX_ELAPSED_SECONDS = 5.0
 # modules already imported) and defer the new edges with use-site or
 # ``TYPE_CHECKING`` imports.
 _FOOTPRINT_METRIC_VERSION = 1
-_FOOTPRINT_BASELINE_BYTES = 11_892_280
+# sase-21n.3 adds 2,864 normalized bytes to the already-loaded
+# ``_agent_detail_context_landing`` and navigation/detail modules. Eligibility,
+# lane settlement, and the temporary preference have to run from the startup
+# loaded Agents path so the first j/k selection does not import code from disk;
+# the predicate's Pilot guard confirms this path stays free of synchronous I/O.
+# The measured first-paint baseline therefore moves by those attributed bytes,
+# while the fixed 4,096-byte growth allowance stays unchanged.
+_FOOTPRINT_BASELINE_BYTES = 11_895_144
 _FOOTPRINT_ALLOWANCE_BYTES = 4_096
 _MAX_SASE_SOURCE_FOOTPRINT_BYTES = (
     _FOOTPRINT_BASELINE_BYTES + _FOOTPRINT_ALLOWANCE_BYTES

@@ -441,7 +441,9 @@ class AgentDetailDeckRefreshMixin:
         self, agent: Agent, stale_threshold_seconds: int, attempt_number: int | None
     ) -> None:
         request = getattr(self, "_main_context_landing", None)
-        if request is not None and request.identity != agent.identity:
+        if request is not None and (
+            request.identity != agent.identity or attempt_number is not None
+        ):
             self._clear_main_context_landing()  # type: ignore[attr-defined]
         prev_agent = self._current_agent
         self._current_agent = agent

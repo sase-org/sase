@@ -54,13 +54,27 @@ def resolve_document_deck(deck: DeckId) -> DeckId:
             return DeckId.MAIN
 
 
-def spread_block_card(document: Any, preferred: str | None = None) -> Any | None:
-    """Return the deck-spread card with blocks (preferred wins)."""
+def spread_block_card(
+    document: Any,
+    preferred: str | None = None,
+    *,
+    fallback_to_any: bool = False,
+) -> Any | None:
+    """Return the deck-spread card with blocks (preferred wins).
+
+    A present, blockless preferred card is an intentional choice for landing
+    and follow paths, so those callers must not silently jump to a different
+    card. Explicit block navigation may set ``fallback_to_any`` to keep
+    stepping available from a blockless card.
+    """
     try:
         if preferred is not None:
             card = document.card(preferred)
-            if card is not None and bool(card.has_block_navigation):
-                return card
+            if card is not None:
+                if bool(card.has_block_navigation):
+                    return card
+                if not fallback_to_any:
+                    return None
     except Exception:
         pass
     try:

@@ -46,6 +46,15 @@ class DeckPanelTransitionsMixin(DeckPanelDocumentTransitionsMixin):
                         preferred = state.panels[self._panel_index].preferred_card  # type: ignore[attr-defined]
                     except Exception:
                         preferred = None
+                    try:
+                        owner = getattr(node, "parent", None)
+                        effective = getattr(
+                            owner, "effective_main_preferred_card", None
+                        )
+                        if callable(effective):
+                            preferred = effective(self._panel_index, preferred)
+                    except Exception:
+                        pass
                     break
                 node = getattr(node, "parent", None)
         except Exception:

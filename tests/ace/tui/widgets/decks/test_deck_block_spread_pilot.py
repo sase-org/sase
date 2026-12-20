@@ -14,8 +14,9 @@ from sase.ace.tui.agent_decks_settings import AgentDecksSettings
 from sase.ace.tui.widgets.agent_detail import AgentDetail
 from sase.ace.tui.widgets.decks.card_block import BlockMeta, CardBlock
 from sase.ace.tui.widgets.decks.card_part import CardPart, context_card, reply_card
+from sase.ace.tui.widgets.decks.card_documents import spread_block_card
 from sase.ace.tui.widgets.decks.main_document import MainDeckDocument
-from sase.ace.tui.widgets.decks.model import DeckId, RenderMode
+from sase.ace.tui.widgets.decks.model import DeckId, DeckView, RenderMode
 from tests.ace.tui.widgets.decks._deck_settle import wait_for_anchor_scroll
 
 _ROOT = Path(__file__).resolve().parents[5]
@@ -107,6 +108,15 @@ def _scroll(panel: Any) -> VerticalScroll:
     )
 
 
+def test_spread_block_card_only_falls_back_when_requested() -> None:
+    document = _document("s1", _reply_card(2), digest="context-reply")
+
+    assert spread_block_card(document, "context") is None
+    fallback = spread_block_card(document, "context", fallback_to_any=True)
+    assert fallback is not None
+    assert fallback.card_id == "reply"
+
+
 async def test_block_spread_lands_at_bottom() -> None:
     app = _DetailApp()
     async with app.run_test(size=(100, 30)) as pilot:
@@ -195,6 +205,39 @@ async def test_deck_spread_sticky_reply_landing() -> None:
             lambda: view.spread_landing_target(card),
         )
         assert view.active_block_id("reply") == "b2"
+
+
+async def test_explicit_block_navigation_from_context_reaches_reply_blocks() -> None:
+    app = _DetailApp()
+    app._agent_decks_settings = AgentDecksSettings(
+        spread_max_screens=1000, block_spread_max_screens=1000
+    )
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        panel = await _panel(app)
+        detail = app.query_one("#agent-detail-panel", AgentDetail)
+        assert detail.set_focused_deck_view(DeckView.PAGE_CARDS)
+        detail.set_deck_preferred_card(0, "context", DeckId.MAIN)
+        document = _document(
+            "context-with-blocks",
+            _reply_card(3, lines_per_block=12),
+            digest="context-block-navigation",
+        )
+        panel.show_main_document(document, "context")
+        await wait_for(pilot, lambda: panel.main_view.active_card_id == "context")
+        assert detail.set_focused_deck_view(DeckView.SPREAD)
+        await wait_for(pilot, lambda: panel.is_spread(DeckId.MAIN))
+        assert panel.main_view.active_card_id == "context"
+
+        assert panel.cycle_block(1) is True
+        assert panel.main_view.active_card_id == "reply"
+        assert panel.main_view.active_block_id("reply") == "b0"
+
+        panel.show_main_document(document, "context")
+        await wait_for(pilot, lambda: panel.main_view.active_card_id == "context")
+        assert panel.select_block("b2") is True
+        assert panel.main_view.active_card_id == "reply"
+        assert panel.main_view.active_block_id("reply") == "b2"
 
 
 async def test_deck_spread_bracket_from_above_first_header() -> None:
