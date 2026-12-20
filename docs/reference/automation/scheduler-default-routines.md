@@ -418,7 +418,9 @@ This threshold applies only to `TaskTriage`.
 
 With [approved launch](../work-units/bead-approved-launch.md) enabled, the job also
 checks grants for `open` tasks after reconciling gates. Its counters distinguish
-`admitted`, `admission_held`, `admission_deferred`, and `admission_retired`.
+`admitted`, `admission_held`, `admission_deferred`, and `admission_retired`. Admission
+scans agent artifacts only for projects with active grants. After 45 seconds it counts
+remaining eligible grants as `admission_deferred` for the next pass.
 
 A still-pending gate is skipped on later ticks, preventing repeated notifications. If a
 bead leaves its gateable status or type through a launch, close, extension, or manual

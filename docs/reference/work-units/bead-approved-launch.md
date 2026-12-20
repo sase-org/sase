@@ -62,9 +62,14 @@ marker confirms the launch.
 
 ## Latency
 
-`bead_task_triage` checks grants every five minutes by default. The interval controls
-when the scheduler considers a grant. Holds, limits, and runner availability can delay
-the start of work.
+`bead_task_triage` checks grants every five minutes by default. Admission reads agent
+artifacts only for projects with active grants. When no grants are active, admission
+skips the scan entirely.
+
+The scheduler starts no new launches once the admission pass reaches 45 seconds. It
+counts remaining eligible grants as `admission_deferred` and checks them again on the
+next pass. Scans, retirements, and launches already underway can finish after the
+cutoff. Holds, limits, and runner availability can also delay the start of work.
 
 ## Kill switches
 
@@ -89,7 +94,7 @@ daily limit, even if later released.
 | Subcommand         | Effect                                                                                                                                                         |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `status`           | Shows the pause state, grants, reports, reservations, and admissions for the current New York day. `status --json` retains counts by date in `daily_counts`.   |
-| `dry-run`          | Evaluates each grant without submitting work, using the actual current-day admission count and zero admissions for this pass. It skips the feature flag check. |
+| `dry-run`          | Evaluates each grant without submitting work, using today's count and zero admissions for this pass. It skips the feature flag check and the 45-second cutoff. |
 | `grant` / `revoke` | Records permission for a task or withdraws an unused grant by request ID.                                                                                      |
 | `pause` / `resume` | Suspends or restores admission on this host.                                                                                                                   |
 | `resolve`          | Settles a single uncertain reservation by bead ID.                                                                                                             |

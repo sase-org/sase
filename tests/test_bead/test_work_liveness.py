@@ -12,6 +12,7 @@ from sase.bead.work_liveness import (
     BeadWorkInFlight,
     agent_record_is_alive,
     beads_with_live_agents,
+    live_bead_owners,
 )
 from sase.core.agent_scan_wire import (
     AGENT_SCAN_WIRE_SCHEMA_VERSION,
@@ -121,6 +122,23 @@ def test_newest_timestamp_per_agent_decides_liveness(
     )
 
     assert beads_with_live_agents(tmp_path) == {}
+
+
+def test_live_owners_consider_other_beads_before_choosing_the_newest_worker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("sase.bead.work_liveness.is_process_alive", lambda *_: True)
+    records = [
+        _record(agent_name="alice", bead_id="new", timestamp="20260818120000"),
+        _record(agent_name="alice", bead_id="old", timestamp="20260818110000"),
+        _record(agent_name="bob", bead_id="new", timestamp="20260818130000"),
+        _record(agent_name="alice", project_name="other", bead_id="old"),
+    ]
+
+    assert live_bead_owners(records) == {
+        ("sase", "new"): "bob",
+        ("other", "old"): "alice",
+    }
 
 
 def test_index_records_are_used_and_walk_is_skipped(

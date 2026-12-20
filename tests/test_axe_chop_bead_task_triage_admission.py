@@ -16,65 +16,23 @@ import pytest
 import sase.scripts._bead_task_triage_admission as admission
 import sase.scripts._bead_task_triage_reconcile as task_triage
 from sase.bead import approved_launch as api
-from sase.bead.model import Dependency, Issue, Status
+from sase.bead import work_liveness
+from sase.bead.model import Dependency, Status
 from sase.feature_flags.snapshot import override_flags
+from tests._axe_chop_bead_task_triage_admission_helpers import (
+    _BEAD,
+    _PROJECT,
+    _admission_stubs_fixture,  # noqa: F401 (registers the admission fixture)
+    _fresh_report,
+    _grant,
+    _open_task,
+    _record,
+)
 from tests._axe_chop_bead_task_triage_helpers import (
     _default_task_triage_min_plus_ones,  # noqa: F401 (registers the min_plus_ones fixture)
     make_runtime,
-    make_task,
     patch_project,
 )
-
-_BEAD = "sase-task.1"
-_PROJECT = "sase"
-
-
-def _open_task(bead_id: str = _BEAD) -> Issue:
-    task = make_task(bead_id)
-    task.status = Status.OPEN
-    return task
-
-
-@pytest.fixture
-def _admission_stubs(monkeypatch: pytest.MonkeyPatch):
-    """Patch admission seams: issues, liveness, submitter."""
-    issues: list[Issue] = []
-    submitted: list[tuple[str, str]] = []
-    live: dict[tuple[str, str], str] = {}
-    done: set[tuple[str, str]] = set()
-
-    monkeypatch.setattr(
-        admission, "_list_project_issues", lambda _beads_dir: list(issues)
-    )
-    monkeypatch.setattr(admission, "_live_agent_beads", lambda: dict(live))
-    monkeypatch.setattr(admission, "_done_marker_beads", lambda: set(done))
-
-    def _fake_submit(project: str, bead_id: str) -> Any:
-        submitted.append((project, bead_id))
-        return SimpleNamespace(proc_id=f"proc-{len(submitted)}")
-
-    monkeypatch.setattr(admission, "_submit_task_launch", _fake_submit)
-    return SimpleNamespace(issues=issues, submitted=submitted, live=live, done=done)
-
-
-def _grant(
-    bead_id: str = _BEAD,
-    request_id: str = "req-1",
-    **overrides: Any,
-) -> dict[str, Any]:
-    values = {
-        "generation": 1,
-        "via": "bob-tag",
-        "by": "bridge:test",
-    }
-    values.update(overrides)
-    return api.grant(_PROJECT, bead_id, request_id=request_id, **values)
-
-
-def _fresh_report(**overrides: Any) -> dict[str, Any]:
-    values = {"intake": "on", "unreviewed": 0}
-    values.update(overrides)
-    return api.report_source("bob-tag", **values)
 
 
 def _run(gate_home: Path) -> Any:
@@ -454,46 +412,47 @@ def test_lost_submit_reply_consumes_tick_cap(
     assert api.reservation(_PROJECT, "req-2") is None
 
 
-@pytest.mark.parametrize("scan", ["_live_agent_beads", "_done_marker_beads"])
+@pytest.mark.parametrize("failure", ["walk", "liveness", "marker"])
 def test_failed_proof_scan_inhibits_submission_until_healthy_tick(
     gate_home: Path,
     monkeypatch: pytest.MonkeyPatch,
     _admission_stubs,
-    scan: str,
+    failure: str,
 ) -> None:
     _admission_stubs.issues.append(_open_task())
     patch_project(monkeypatch, gate_home, [])
     _grant()
     _fresh_report()
-    real_scan = getattr(admission, scan)
-    monkeypatch.setattr(
-        admission, scan, lambda: (_ for _ in ()).throw(OSError("scan failed"))
-    )
 
-    with override_flags(approved_launch=True):
+    def _fail(*_args: Any) -> None:
+        raise OSError("scan failed")
+
+    with monkeypatch.context() as patch, override_flags(approved_launch=True):
+        if failure == "walk":
+            patch.setattr(admission, "_launch_fact_records", _fail)
+        elif failure == "liveness":
+            patch.setattr(work_liveness, "live_bead_owners", _fail)
+        else:
+            # The owner filter skips this record, but its marker is unreadable.
+            record = SimpleNamespace(workflow_dir_name="workflow-test", agent_meta=None)
+            patch.setattr(admission, "_launch_fact_records", lambda _: [record])
         _run(gate_home)
+        with pytest.raises(RuntimeError, match="launch proof scan failed"):
+            admission.collect_dry_run_input([(_PROJECT, gate_home)])
 
     assert _admission_stubs.submitted == []
     assert api.reservation(_PROJECT, "req-1") is None
 
-    monkeypatch.setattr(admission, scan, real_scan)
     with override_flags(approved_launch=True):
         _run(gate_home)
 
     assert _admission_stubs.submitted == [(_PROJECT, _BEAD)]
 
 
-def test_dry_run_surfaces_failed_fact_scan(
-    monkeypatch: pytest.MonkeyPatch,
-    _admission_stubs,
-) -> None:
-    monkeypatch.setattr(admission, "_list_project_issues", lambda _store: [])
-    monkeypatch.setattr(
-        admission,
-        "_live_agent_beads",
-        lambda: (_ for _ in ()).throw(OSError("scan failed")),
-    )
-    with pytest.raises(RuntimeError, match="live-agent scan failed"):
+def test_dry_run_surfaces_failed_fact_scan(_admission_stubs) -> None:
+    _grant()
+    _admission_stubs.scan.side_effect = OSError("unavailable")
+    with pytest.raises(RuntimeError, match="launch proof scan failed: unavailable"):
         admission.collect_dry_run_input([(_PROJECT, Path("/unused"))])
 
 
@@ -578,7 +537,7 @@ def test_proven_launch_marks_launched_and_retires_grant(
         _run(gate_home)
 
     assert api.reservation(_PROJECT, "req-1")["state"] == "submitted"
-    _admission_stubs.live[(_PROJECT, _BEAD)] = "agent-1"
+    _admission_stubs.records.append(_record())
 
     with override_flags(approved_launch=True):
         result = _run(gate_home)
@@ -616,7 +575,7 @@ def test_in_progress_bead_proves_without_live_agent(
 
     task.status = Status.IN_PROGRESS
     if with_live_hit:
-        _admission_stubs.live[(_PROJECT, _BEAD)] = "agent-1"
+        _admission_stubs.records.append(_record())
     with override_flags(approved_launch=True):
         result = _run(gate_home)
 
@@ -702,7 +661,7 @@ def test_closed_bead_with_live_worker_marks_launched(
         _run(gate_home)
 
     task.status = Status.CLOSED
-    _admission_stubs.live[(_PROJECT, _BEAD)] = "agent-1"
+    _admission_stubs.records.append(_record())
     with override_flags(approved_launch=True):
         result = _run(gate_home)
 

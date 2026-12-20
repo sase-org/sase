@@ -97,8 +97,7 @@ def test_dry_run_uses_current_day_counts_and_project_labels(
             for bead_id in bead_ids
         ],
     )
-    monkeypatch.setattr(admission, "_live_agent_beads", lambda: {})
-    monkeypatch.setattr(admission, "_done_marker_beads", lambda: set())
+    monkeypatch.setattr(admission, "_launch_fact_records", lambda _projects: [])
     monkeypatch.setattr(
         "sase.project_display_names.load_project_display_snapshot",
         lambda: ProjectDisplaySnapshot({"sase": "SASE Project"}),

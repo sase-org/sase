@@ -17,11 +17,14 @@ retires the grant instead of wedging on an unproven hold.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
+from time import monotonic
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from sase.bead.model import Issue
+    from sase.core.agent_scan_wire import AgentArtifactRecordWire
 
 from sase.bead.approved_launch import (
     approved_launch_journal_path,
@@ -35,6 +38,7 @@ from sase.bead.approved_launch import (
 from sase.core.rust import require_rust_binding
 
 _ACTIVE_GRANT_STATES = ("granted", "admitted")
+_ADMISSION_PASS_BUDGET_SECONDS = 45.0
 
 
 def _flag_enabled() -> bool:
@@ -57,24 +61,29 @@ def _list_project_issues(beads_dir: Path | str) -> list[Issue]:
     return rust_beads.list_issues(beads_dir)
 
 
-def _live_agent_beads() -> dict[tuple[str, str], str]:
-    from sase.bead.work_liveness import beads_with_live_agents
+def _active_grants(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        row
+        for row in snapshot.get("grants", [])
+        if isinstance(row, dict) and row.get("state") in _ACTIVE_GRANT_STATES
+    ]
 
-    return beads_with_live_agents(use_index=False)
 
-
-def _done_marker_beads() -> set[tuple[str, str]]:
-    """Return ``{(project, bead_id)}`` with a done marker on disk."""
+def _launch_fact_records(projects: tuple[str, ...]) -> list[AgentArtifactRecordWire]:
+    """Walk all workflows for marker presence without parsing marker payloads."""
     from sase.core.agent_scan_facade import scan_agent_artifacts
+    from sase.core.agent_scan_wire import AgentArtifactScanOptionsWire
     from sase.core.paths import sase_projects_dir
 
-    records = scan_agent_artifacts(sase_projects_dir()).records
-    beads: set[tuple[str, str]] = set()
-    for record in records:
-        meta = record.agent_meta
-        if record.has_done_marker and meta is not None and meta.bead_id:
-            beads.add((record.project_name, meta.bead_id))
-    return beads
+    options = AgentArtifactScanOptionsWire(
+        only_projects=projects,
+        include_done_markers=False,
+        include_prompt_step_markers=False,
+        include_raw_prompt_snippets=False,
+        include_workflow_state=False,
+        include_waiting=False,
+    )
+    return scan_agent_artifacts(sase_projects_dir(), options).records
 
 
 def _submit_task_launch(project: str, bead_id: str) -> Any:
@@ -141,27 +150,16 @@ def run_approved_launch_admission(
     log = runtime.log
     if not _flag_enabled():
         return {}
+    started = monotonic()
     try:
         snapshot = status()
     except Exception as exc:  # noqa: BLE001 - admission fails closed.
         log.warning(f"[bead_task_triage] approved launch unavailable: {exc}")
         return {}
-    grants = [
-        row
-        for row in snapshot.get("grants", [])
-        if isinstance(row, dict) and row.get("state") in _ACTIVE_GRANT_STATES
-    ]
-    reservations = [
-        row for row in snapshot.get("reservations", []) if isinstance(row, dict)
-    ]
-    if not grants and not reservations:
-        return {}
-    try:
-        project_beads = _read_project_beads(log, inventory_stores)
-        live = _safe_live_agents(log)
-        done = _safe_done_markers(log)
-    except RuntimeError as exc:
-        log.warning(f"[bead_task_triage] approved launch facts unavailable: {exc}")
+    grants = _active_grants(snapshot)
+    # Terminal reservations stay in the journal forever. A reservation only
+    # needs attention while its grant is active.
+    if not grants:
         return {}
     admitted = 0
     tick_slots = 0
@@ -176,24 +174,16 @@ def run_approved_launch_admission(
             if refreshed is None:
                 break
             snapshot = refreshed
-            try:
-                project_beads = _read_project_beads(log, inventory_stores)
-                live = _safe_live_agents(log)
-                done = _safe_done_markers(log)
-            except RuntimeError as exc:
-                log.warning(
-                    f"[bead_task_triage] approved launch facts unavailable: {exc}"
-                )
-                break
-        grants = [
-            row
-            for row in snapshot.get("grants", [])
-            if isinstance(row, dict) and row.get("state") in _ACTIVE_GRANT_STATES
-        ]
-        if not grants:
-            return _counters(admitted, 0, 0, retired)
+            grants = _active_grants(snapshot)
+            if not grants:
+                return _counters(admitted, 0, 0, retired)
+        try:
+            project_beads = _read_project_beads(log, inventory_stores)
+            proofs = _launch_proofs(grants)
+        except RuntimeError as exc:
+            log.warning(f"[bead_task_triage] approved launch facts unavailable: {exc}")
+            break
         observed_at = current_time_unix()
-        proofs = _launch_proofs(grants, live, done)
         try:
             evaluation_input = build_evaluation_input(
                 project_beads=project_beads,
@@ -216,14 +206,18 @@ def run_approved_launch_admission(
         )
         retired += newly_retired
         if newly_retired:
-            refreshed = _refresh_snapshot(log)
-            if refreshed is None:
-                break
-            snapshot = refreshed
             continue
-        target = _first_admit(grants, by_key, snapshot, attempted)
-        if target is None:
+        eligible = _eligible_admits(grants, by_key, snapshot, attempted)
+        target = next(eligible, None)
+        if target is None or monotonic() - started >= _ADMISSION_PASS_BUDGET_SECONDS:
             held, deferred = _count_waiting(grants, by_key)
+            if target is not None:
+                log.info(
+                    "[bead_task_triage] approved launch: pass budget "
+                    f"({_ADMISSION_PASS_BUDGET_SECONDS:g}s) spent; "
+                    "remaining grants wait for the next pass"
+                )
+                deferred += 1 + sum(1 for _ in eligible)
             return _counters(admitted, held, deferred, retired)
         key = (str(target.get("project")), str(target.get("request_id")))
         attempted.add(key)
@@ -234,10 +228,8 @@ def run_approved_launch_admission(
             # The reservation charged the tick even when submit's outcome is
             # unknown. The confirmed counter remains limited to returned procs.
             tick_slots += 1
-        refreshed = _refresh_snapshot(log)
-        if refreshed is None or outcome in ("uncertain", "stop"):
+        if outcome in ("uncertain", "stop"):
             break
-        snapshot = refreshed
     return _counters(admitted, 0, 0, retired)
 
 
@@ -250,22 +242,15 @@ def collect_dry_run_input(
     """Assemble the admission evaluator input without mutating anything.
 
     Used by ``sase bead approved-launch dry-run`` and status-adjacent
-    tooling. Store-read failures warn (when *log* is given) and hold the
-    affected grants, exactly like the tick.
+    tooling. Store or launch proof failures raise rather than returning
+    incomplete facts.
     """
-    diagnostic_log = log or _quiet_log()
-    project_beads = _read_project_beads(diagnostic_log, inventory_stores)
-    live = _safe_live_agents(diagnostic_log)
-    done = _safe_done_markers(diagnostic_log)
     snapshot = status()
-    grants = [
-        row
-        for row in snapshot.get("grants", [])
-        if isinstance(row, dict) and row.get("state") in _ACTIVE_GRANT_STATES
-    ]
+    grants = _active_grants(snapshot)
+    project_beads = _read_project_beads(log or _quiet_log(), inventory_stores)
     return build_evaluation_input(
         project_beads=project_beads,
-        launch_proofs=_launch_proofs(grants, live, done),
+        launch_proofs=_launch_proofs(grants),
         snapshot=snapshot,
         now_unix=now_unix,
     )
@@ -308,30 +293,26 @@ def _read_project_beads(
     return project_beads
 
 
-def _safe_live_agents(log: Any) -> dict[tuple[str, str], str]:
+def _launch_proofs(grants: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Derive both proofs from one fresh filesystem scan of the grants' projects."""
+    projects = tuple(sorted({str(grant.get("project")) for grant in grants}))
+    if not projects:
+        return []  # An empty only_projects filter would walk every project.
     try:
-        return dict(_live_agent_beads())
-    except Exception as exc:  # noqa: BLE001 - proof degrades, never fails.
-        log.warning(f"[bead_task_triage] approved launch live-agent scan failed: {exc}")
-        raise RuntimeError("live-agent scan failed") from exc
+        from sase.bead.work_liveness import live_bead_owners
 
+        records = _launch_fact_records(projects)
+        live = live_bead_owners(records)
+        done = {
+            (record.project_name, meta.bead_id)
+            for record in records
+            if record.has_done_marker
+            and (meta := record.agent_meta) is not None
+            and meta.bead_id
+        }
+    except Exception as exc:  # noqa: BLE001 - incomplete proof must stop admission.
+        raise RuntimeError(f"launch proof scan failed: {exc}") from exc
 
-def _safe_done_markers(log: Any) -> set[tuple[str, str]]:
-    try:
-        return set(_done_marker_beads())
-    except Exception as exc:  # noqa: BLE001 - proof degrades, never fails.
-        log.warning(
-            f"[bead_task_triage] approved launch done-marker scan failed: {exc}"
-        )
-        raise RuntimeError("done-marker scan failed") from exc
-
-
-def _launch_proofs(
-    grants: list[dict[str, Any]],
-    live: dict[tuple[str, str], str],
-    done: set[tuple[str, str]],
-) -> list[dict[str, Any]]:
-    """Return launch-proof facts for every active grant."""
     proofs: list[dict[str, Any]] = []
     for grant in grants:
         project = str(grant.get("project"))
@@ -409,13 +390,13 @@ def _apply_retire_decisions(
     return retired
 
 
-def _first_admit(
+def _eligible_admits(
     grants: list[dict[str, Any]],
     by_key: dict[tuple[str, str], dict[str, Any]],
     snapshot: dict[str, Any],
     attempted: set[tuple[str, str]],
-) -> dict[str, Any] | None:
-    """Return the first grant the evaluator admits, in journal order."""
+) -> Iterator[dict[str, Any]]:
+    """Yield unattempted, unreserved admits in journal order."""
     for grant in grants:
         key = (str(grant.get("project")), str(grant.get("request_id")))
         decision = by_key.get(key)
@@ -425,8 +406,7 @@ def _first_admit(
             and key not in attempted
             and not _already_reserved(snapshot, key[0], key[1])
         ):
-            return grant
-    return None
+            yield grant
 
 
 def _apply_admit(log: Any, grant: dict[str, Any], snapshot: dict[str, Any]) -> str:

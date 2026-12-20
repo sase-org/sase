@@ -19,7 +19,7 @@ Both halves must move together if that keying asymmetry is ever changed.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -111,12 +111,6 @@ def beads_with_live_agents(
 ) -> dict[tuple[str, str], str]:
     """Return ``{(project_name, bead_id): agent_name}`` for live ace-run workers.
 
-    Only the newest record per ``(project_name, agent_name)`` (by
-    ``record.timestamp``) is considered, matching
-    ``bead_claim_checks._latest_owner_records``: a stale record must not
-    outvote a fresh one. When several live agents name the same bead, the
-    newest timestamp's agent name is kept for diagnostics.
-
     The index's active tier always contains every live worker: a live
     process has written no done marker and holds no terminal workflow
     status. "Newest record per agent name" is evaluated among active rows,
@@ -128,7 +122,19 @@ def beads_with_live_agents(
     if use_index:
         records = _candidate_agent_records(root)
     else:
-        records = list(scan_agent_artifacts(root, AGENT_BEAD_SCAN_OPTIONS).records)
+        records = scan_agent_artifacts(root, AGENT_BEAD_SCAN_OPTIONS).records
+    return live_bead_owners(records)
+
+
+def live_bead_owners(
+    records: Iterable[AgentArtifactRecordWire],
+) -> dict[tuple[str, str], str]:
+    """Return the newest live ace-run owner for each (project, bead).
+
+    Check liveness only for the newest record per (project, agent name).
+    Pass records for all beads in each project, since a newer record for
+    the same agent may name a different bead.
+    """
     latest: dict[tuple[str, str], AgentArtifactRecordWire] = {}
     for record in records:
         meta = record.agent_meta
@@ -228,4 +234,5 @@ __all__ = [
     "agent_record_is_alive",
     "bead_work_in_flight",
     "beads_with_live_agents",
+    "live_bead_owners",
 ]
