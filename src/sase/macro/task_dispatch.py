@@ -176,8 +176,8 @@ def validate_task_dispatch(dispatch: TaskDispatch, inputs: list[InputArg]) -> No
     by_name: dict[str, list[InputArg]] = {}
     for candidate in inputs:
         by_name.setdefault(candidate.name, []).append(candidate)
-    for field_name, index, name, expected in roles:
-        where = field_name if index is None else f"{field_name}[{index}]"
+    for field_name, role_index, name, expected in roles:
+        where = field_name if role_index is None else f"{field_name}[{role_index}]"
         if not _is_jinja_identifier(name):
             raise MacroValidationError(
                 f"task_dispatch.{where}: expected an input identifier"
