@@ -34,10 +34,11 @@ Running bucket when it handed off to a successor.
 | **QUEUED**        | Cornflower blue               | Cleared dependency, bead, and time waits; parked for runner capacity                                             |
 | **WAITING**       | Amethyst/purple               | Paused on a dependency, bead, or time wait; `?N` marks unknown targets; matching bead tokens follow agent tokens |
 | **WAITING INPUT** | Gate accent; legacy dim       | Workflow is paused at a human-in-the-loop (HITL) step                                                            |
-| **TALE** / **EPIC** / **LEGEND** | Gate accent; legacy dim | Authored tale, epic, or legend waiting for review |
+| **TALE** / **EPIC** / **LEGEND** | Gate accent, orange for Legend | Plan awaiting review, labeled by its authored tier |
 | **PLAN** | Gate accent; legacy dim | Legacy or unreadable-tier plan waiting for review |
-| **PLAN APPROVED** / **TALE APPROVED** | Grey on settled gate turn | Plan or tale approval accepted; follow-up starting |
-| **EPIC APPROVED** / **LEGEND APPROVED** | Grey on settled gate turn | Epic or legend approval accepted; creation in flight without epic ID yet |
+| **PLAN APPROVED** | Grey on settled gate turn | Coder requested without a plan commit |
+| **TALE APPROVED** | Grey on settled gate turn | Plan commit and coder requested |
+| **EPIC APPROVED** / **LEGEND APPROVED** | Grey on settled gate turn | Bead work approved, epic ID pending on the planner |
 | **QUESTION**      | Gate accent; legacy dim       | Agent is asking the user a question (via `/sase_questions`)                                                      |
 | **ANSWERED**      | Grey on the settled gate turn | The answer was accepted and a successor is being launched                                                        |
 | **SUDO**          | Gate accent                   | An agent's [sudo request](../automation/sudo.md) is waiting for review; it settles as `SUDOED` or `DENIED`                     |
@@ -52,11 +53,10 @@ the next session member with the accumulated Q&A under the serial-session admiss
 exemption, bypassing the runner queue. `Enter` reopens the live question even with no
 unread notification.
 
-Approval labels are receipt-derived: they appear once the accepted gate decision is
-durable, even before the command or successor launch finishes. A failed execution then
-flips the label to `PLAN FAILED`, `EPIC FAILED`, or `LEGEND FAILED`, so acceptance cannot
-hide a failed action. Commit-only plans differ: `PLAN COMMITTED` appears only after the archive
-succeeds.
+Approval labels appear when the gate records the decision. A subsequent failure
+executing the gate action changes the label to `PLAN FAILED`, `EPIC FAILED`, or
+`LEGEND FAILED`. For commit-only actions, `PLAN COMMITTED` appears after the
+archive succeeds.
 
 Older in-flight runs may still use a `pending_question.json` marker. Those runs yield
 their slot while unanswered, reacquire capacity in the same process, and can become
@@ -113,8 +113,7 @@ if the mount signal never fires.
 
 ### Completed Statuses
 
-The ordinary-row renderer reserves green for plain `DONE`; specialized terminal labels
-fall back to dim text unless a gate or monitor supplies lifecycle presentation.
+Gate and monitor rows use their own lifecycle colors.
 
 | Status             | Presentation                          | Description                                                      |
 | ------------------ | ------------------------------------- | ---------------------------------------------------------------- |
@@ -122,24 +121,23 @@ fall back to dim text unless a gate or monitor supplies lifecycle presentation.
 | **PLAN DONE**      | Dim                                   | Plan workflow fully completed (all steps)                        |
 | **TALE DONE**      | Dim                                   | Tale plan workflow fully completed (all follow-ups)              |
 | **PLAN COMMITTED** | Grey on a settled gate; otherwise dim | Commit-only plan was archived successfully                       |
-| **EPIC CREATED** / **LEGEND CREATED** | Dim | Created epic or legend epic ID is known (or legacy epic follow-up completed) |
+| **EPIC CREATED** | Dim | Planner recorded the epic bead ID or a legacy epic follow-up finished |
+| **LEGEND CREATED** | Green | Planner recorded the legend's epic bead ID or a legacy epic follow-up finished |
 | **FAILED** | Red | Agent exited with an error |
-| **PLAN FAILED** | Red | Accepted plan action or archive failed |
-| **EPIC FAILED** / **LEGEND FAILED** | Red | Accepted epic- or legend-creation action failed |
+| **PLAN FAILED** | Red on failed gate | Accepted plan action or archive failed |
+| **EPIC FAILED** / **LEGEND FAILED** | Red on failed gate | Gate failed to execute the accepted approval |
 
 A Done-bucket owner row whose bead is stranded reads `STRANDED ⚐` in bold amber. Other
 buckets keep their louder word and append `⚐`. This overlay is presentation only:
 buckets, counts, filters, and dismissal are unchanged, like `FINALIZING`. See
 [Stranded beads](../work-units/bead-lifecycles.md#stranded-beads).
 
-Monitor turns are an exception: a gate-approved epic or legend monitor uses
-`EPIC APPROVED` / `LEGEND APPROVED` while running and `EPIC CREATED` / `LEGEND CREATED`
-on every terminal state (including failed, timed-out, stopped, or lost, in state color).
-Inspect the monitor's state, bucket, exit code, and output; on the planner row,
-`EPIC CREATED` / `LEGEND CREATED` means the created epic ID was back-filled.
+An [epic or legend launch monitor](../work-units/plans.md#approval-and-launch) shows
+`EPIC APPROVED` or `LEGEND APPROVED` while running. Its terminal label is always
+`EPIC CREATED` or `LEGEND CREATED`, even on failure, timeout, stop, or loss. The
+monitor's state, exit code, and output show the result.
 
-Completed rows dismiss with `x` or via the `X` cleanup panel (focused-panel, global,
-tribe, clan, marked, group, and custom planner-backed selections). `DONE`,
+Use `x` to dismiss one completed row or `X` to open the cleanup panel. `DONE`,
 `PLAN COMMITTED`, `PLAN DONE`, `TALE DONE`, `EPIC CREATED`, and `LEGEND CREATED` rows
 with a saved response path are resumable from the Agents tab.
 

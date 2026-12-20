@@ -6,10 +6,16 @@ description: How to read commit outcomes, notifications, and missing commit reas
 # Commit expectation outcomes
 
 SASE tracks whether a worker landed a commit or explained why work ended without one.
-The policy covers coders for approved tales, `xsmall`/`small`/`medium` epic phase
-workers, and direct task workers. Planning launches (including `#plan` runs and
-`large`/`xlarge` phases or tasks that launch with `#plan`) are not stamped for commits;
-the work they propose carries its own expectation.
+The host records this expectation for coders implementing approved tales and for workers
+implementing phases or tasks directly. Direct phases include `xsmall`, `small`,
+`medium`, and older phases with no size. A tale or direct phase can set
+`expect_commit: false` to make the commit optional.
+
+In [bead work](../work-units/bead-work.md#task-launches), a phase or task that starts
+with planning has no commit expectation for that step. This includes `large` and
+`xlarge` workers launched with `#plan`. Workers implementing the approved plan receive
+their own expectations. Land agents and research swarm members have no project commit
+expectation from bead work.
 
 ## Outcomes
 

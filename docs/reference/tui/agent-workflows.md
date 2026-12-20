@@ -81,15 +81,15 @@ single-dash suffixes (`-plan`, `-2`, `-code`, etc.) when reading older artifacts
 
 ## Plan Workflows
 
-When an agent submits a plan via `/sase_plan` (or `sase plan propose`, including the
-`%auto:epic` path), it enters a planning phase before executing:
+A submitted plan can wait for review, receive a decision, and start follow-up work.
+The [status labels](agent-statuses.md) distinguish those steps.
 
-- **TALE** / **EPIC** / **LEGEND** — The agent has submitted an authored tale, epic, or
-  legend and is waiting for user review. Tales are pink/magenta, epics are orchid, and
-  legends are orange (`#FF8700`). **PLAN** is the compatibility fallback when the
-  authored tier cannot be resolved.
-- **PLAN APPROVED** — The plan has been approved and the follow-up agent has been
-  spawned. Shown in cyan/turquoise.
+- **TALE**, **EPIC**, or **LEGEND** means a plan awaits review. The label follows
+  the plan's `tier` field. **PLAN** is the fallback for a missing or unreadable tier.
+- **PLAN APPROVED** means the reviewer requested a coder only. **TALE APPROVED**
+  also requests a plan commit. **EPIC APPROVED** and
+  **LEGEND APPROVED** request bead work. These labels appear as soon as the
+  decision is recorded, before the launch outcome is known.
 - **PLAN REJECTED** — The plan was rejected. A no-feedback rejection from sase's TUI or
   `sase plan reject` writes the rejection response first, then attempts to dismiss the
   notification, user-kill the matching planner, and persist dismissed-agent state so the
@@ -102,38 +102,30 @@ artifacts. Plan approval notifications include the LLM provider and model name, 
 can see which model proposed the plan (visible in both the TUI notification modal and
 Telegram delivery).
 
-sase's TUI arrival toast names the authored tier — **Tale ready**, **Epic ready**, or
-**Legend ready** — instead of using a generic Plan label. An epic toast adds the
-validated phase count, dependency wave count when available, and the non-zero per-size
-counts (`XS`, `S`, `M`, `L`, and `XL`); a legend toast instead shows `<N> epics (XL) ·
-<M> support` plus wave count when available. Those values are captured when the approval
-gate is created, so a notification that is snoozed and later resurfaces keeps its
-original summary even if the bundled plan was edited meanwhile. Batched warning toasts
-likewise count `PlanApproval` (tales) and `EpicApproval` (epics and legends) separately.
+A review toast starts with **Tale ready**, **Epic ready**, or **Legend ready**.
+When the gate includes a summary, an epic shows the phase count and nonzero size
+counts (`XS` through `XL`). A legend counts planned child epics (`xlarge` phases)
+separately from supporting phases, as in `2 epics (XL) · 1 support`. Both include
+the number of dependency waves when available. These counts come from gate creation.
+Grouped toasts count legends together with epics.
 
-When `sase plan propose` writes the plan, it also touches `~/.sase/.ace_refresh_pulse`
-to wake any running TUI immediately — the tier-aware `TALE`, `EPIC`, or `LEGEND` status
-(or fallback `PLAN`) appears without waiting for the next auto-refresh tick. The pulse file
-is consumed by the inotify artifact watcher (see [Auto-Refresh](global-controls.md#auto-refresh)) and is
-harmless if no TUI is open.
+`sase plan propose` touches the project's
+`~/.sase/projects/<project>/artifacts/.ace_refresh_pulse` to trigger
+[auto-refresh](global-controls.md#auto-refresh).
 
-Root plan workflows also surface their tier-aware pending status when a re-proposed plan
-is still awaiting review. Plan and feedback timestamps from feedback-round children
-(`--2`, `--3`, ...; also `-2`, `.2`, etc.) propagate onto the root entry, and whenever
-the root's latest plan timestamp is newer than its latest feedback timestamp the
-override engine restores `TALE`, `EPIC`, `LEGEND`, or fallback `PLAN` over a `RUNNING` or
-`DONE` label. This applies only to root plan workflows that have not yet spawned a terminal
-follow-up (`--code`, `--epic`, ...); once a terminal follow-up is launched, the parent
-moves on to `PLAN APPROVED` (or the matching follow-up status) instead.
+When a planner submits a revision after feedback, the root row shows the latest
+proposal's pending label again. SASE compares the plan and feedback timestamps
+across rounds (`--2`, `--3`, and so on). Once a follow-up such as `--code` or
+`--epic` starts, the root row reflects that follow-up.
 
-The Plan Review modal title shows a provider-themed `PROVIDER(model)` badge between the
-"Plan Review" label (or `✵ Legend Review` for legend plans) and the plan filename —
-orange for Claude, lime for Codex, Antigravity indigo (`#6E5DE7`) for agy, neutral muted
-for other providers. The badge is omitted when provider/model metadata is absent. A
-legend review adds a research/wave subheader and child-epic autonomy policy indicator,
-labels the primary verdict `1 ✵ Legend` (`Enter`), and lets `R` / `Shift+R` open an
-off-thread Research preview overlay over the declared `research:` locator while
-preserving scroll position and the decision draft.
+The modal title is **Plan Review**, **Epic Review**, or **✵ Legend Review**, with
+a provider and model badge when available. Legend Review shows the first research
+reference, the number of additional references, the phase and wave counts, and the
+child epic approval policy when known. Its primary choice is **1 ✵ Legend**.
+
+When a plan lists `research:`, uppercase `R` opens a preview of the first reference.
+Closing the preview returns to the same scroll position and draft answers. If SASE
+cannot resolve that reference, it shows a warning.
 
 Whole-document Markdown previews in plan, launch, and custom-gate review modals
 highlight leading YAML frontmatter as YAML and the remaining body as Markdown.
@@ -155,13 +147,13 @@ fields are treated as already collected, so they do not appear as extra inputs e
 Changing decision definitions through the gate's plan editor is refused. Override a
 default outside the modal with `sase gate answer` and `--set decision_<id>=...`.
 
-For tale plans, the modal's primary **Approve** decision includes two independently
-selectable add-ons: **Commit plan file to the plans sidecar** and **Run coder
-follow-up**. Both are selected by default. When **Run coder follow-up** is selected, the
-verdict summary appends the effective coder model: an explicit tale `model:` or the
-size-derived `@<size>` alias. Press `enter` to approve with the current
-checkbox selection, move to another decision (reject or feedback) with `j` / `k` and
-submit it with `Ctrl+S`, or press `c` for [Custom Approval](#custom-approval).
+For tales the primary branch has two checkboxes, **Launch coder** and **Commit
+plan**. Both start selected. Clearing one requests only the other action. When
+a coder will run, the verdict shows its model, from the tale's `model:` or its size.
+
+`Enter` submits the primary branch. For rejection or feedback, move to that branch
+with `j` or `k` and submit it with `Ctrl+S`. Pressing `c` opens
+[Custom Approval](#custom-approval).
 
 sase's TUI submits the decision as a tracked `sase gate answer` proc labeled
 `Plan response: <choice>`, so a slow or failed submission shows up in the Procs tab and
@@ -175,23 +167,10 @@ archived plan without depending on the approver's checkout path. If publication 
 SASE does not write the terminal response. The PlanApproval notification remains
 actionable and can be retried after the archive problem is fixed.
 
-The same pending approvals are available from the CLI. Run `sase plan` to see pending
-proposals, recent approvals, and inferred rejected archived plans; run
-`sase plan approve <name> --kind approve|commit|epic|legend|tale` or
-`sase plan reject <name>` to write the same response protocol used by the TUI modal. Use
-the plan name from a Proposed row (the `id_prefix` still works); if the selector is
-omitted, the CLI acts only when exactly one proposal is pending. CLI approval defaults to
-`tale`; epic- and legend-authored plans require an explicit `--kind` (`epic`, `legend`,
-or `tale`). In the Plan Review modal, `enter` follows the authored tier; use
-[Custom Approval](#custom-approval) to pick a different outcome. `approve` starts the
-coder without committing an SDD plan, `tale` commits the plan as an SDD tale and starts
-the coder, `epic` and `legend` commit the matching SDD tier and launch the bead
-follow-up, and `commit` records the approved plan in SDD without launching a coder.
-`-m/--model` picks the follow-up agent's model, while `-p/--prompt` adds extra coder
-instructions for the `approve` and `tale` paths. Tale, epic, and legend choices validate
-the plan against the target schema before consuming the approval; failures surface an
-error and keep the notification actionable. CLI rejection also attempts the durable
-planner cleanup used by no-feedback TUI rejection.
+The CLI lists the same pending reviews under **Proposed** in `sase plan`. A tale
+defaults to saving the plan and launching a coder. A pending epic or legend needs
+an explicit kind, such as `sase plan approve <name> --kind legend` for a legend.
+See [approval kinds](../work-units/plan-cli.md#approval-kinds).
 
 ### Auto-Approve Toggle
 
@@ -202,11 +181,11 @@ review. If auto-approval is off, turning it back on restores the last non-manual
 (else `standard`): a `%auto:tale` agent comes back as tale, not bare. Later successors
 inherit the toggled record.
 
-The enabled profile determines which plans auto-resolve. `standard` covers tales and
-epics; `tale` covers tale plans and `epic` covers epic plans. The other tier parks for
-human review, and legend plans always require human review regardless of profile. Covered
-plans use their authored tier for the archive and follow-up path. Use
-`sase autonomy explain NAME` to inspect the agent's live policy and predicted decisions.
+The `standard` profile covers tales and epics. The `tale` and `epic` profiles
+each cover only their named tier. Legends always need human review. An epic proposed
+by a supporting phase of a legend also waits for review. Planned child epics from
+`xlarge` phases follow the applicable profile. `sase autonomy explain NAME` shows
+the agent's live policy and predicted decisions.
 
 The row shows `⚡` while enabled, and the footer label switches between `auto-approve`
 and `unapprove`.
@@ -223,7 +202,7 @@ Questions always wait for you, whichever profile is enabled. See the
 | `l` / `Right` | Next choice, or set yes                                                 |
 | `h` / `Left`  | Previous choice, or set no                                              |
 | `r`           | Reset the focused decision row to ★                                     |
-| `R`           | Open declared `research:` preview overlay when present; otherwise reset every decision row to ★ |
+| `R`           | Preview the first `research:` entry or, if absent, reset all decisions to ★ |
 | `z`           | Toggle the full-width decision sheet (Esc leaves the sheet first)       |
 | `Enter`       | Submit the primary (approve) decision with the values on display        |
 | `Ctrl+S`      | Submit the focused decision (for example reject or feedback)            |
@@ -245,13 +224,14 @@ The question modal also supports `y` to copy questions and selected answers.
 
 ### Custom Approval
 
-Pressing `c` in the plan approval modal opens a custom approval dialog. Choose the
-approval outcome directly: Approve, Tale, Epic, or Legend. These choices map to the same
-response protocol used by external approval transports: Approve runs the coder without
-asking the runner to commit an SDD plan, while Tale, Epic, and Legend commit the plan
-under the matching tier in the resolved SDD plans root's `<YYYYMM>/` directory. The root
-may be in-tree, a `.sase/sdd/` clone, or the split `--plans` sidecar;
-`sase repo path plans` prints it.
+Pressing `c` opens Custom Approval. The dialog lists four choices. The pending
+gate determines which actions can run.
+
+- For a tale, **Approve** launches only the coder. **Tale** saves the plan and
+  launches the coder.
+- For an epic or legend, the matching choice configures
+  [bead work](../work-units/plans.md#approval-and-launch). The gate uses the
+  authored tier.
 
 | Key          | Action                             |
 | ------------ | ---------------------------------- |
@@ -267,10 +247,9 @@ may be in-tree, a `.sase/sdd/` clone, or the split `--plans` sidecar;
 | `Ctrl+N`/`P` | Next / previous action             |
 | `q` / `Esc`  | Cancel                             |
 
-The dialog keeps the custom coder prompt and follow-up model controls for Approve and
-Tale. Epic and Legend approval read their land and phase models from structured plan
-frontmatter and launch bead work directly, so those controls are hidden for Epic and
-Legend:
+The model and prompt controls remain visible, but only coder launches use them.
+Epic and legend phases and the land agent use plan models or their configured
+defaults.
 
 - **Additional prompt** — Optional extra instructions for the coder follow-up. It is
   used by Approve and Tale.
@@ -280,9 +259,9 @@ Legend:
   entry waits for that agent's current turn instead of the whole session; the approval
   row shows it as `agent (turn)`. Approve and Tale hold the coder follow-up; Epic and
   Legend hold the launched bead work.
-- **Capacity** — Epic and Legend only. Press `c` to set a per-launch runner-capacity
-  budget for the launched bead work; blank keeps the default queue behavior and `1` runs
-  it alone.
+- **Capacity** — For Epic and Legend, `c` sets the launch's runner capacity.
+  A blank entry keeps the queue defaults. A value of `1` admits one default-weight
+  agent at a time.
 - **Coder model** — Select an LLM model for the next follow-up agent instead of using
   the role default. For Approve and Tale that agent is the coder. Shows all registered
   models grouped by provider (Claude, Codex, Antigravity, Qwen, OpenCode, Muse Code,
@@ -300,11 +279,6 @@ Legend:
   specific model and then re-opening the picker and choosing "Follow-up default" resets
   the follow-up back to that role default (distinct from pressing `Esc`, which keeps the
   current selection).
-
-The custom approval dialog does not expose separate commit/run switches because the
-selected outcome determines the commit location and follow-up behavior. Additional
-session members are launched explicitly with `%i(suffix, session=parent)`; they are not
-selected at the plan gate.
 
 ## Launch Approval
 

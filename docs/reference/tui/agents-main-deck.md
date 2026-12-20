@@ -251,25 +251,18 @@ from that preserved position.
   `Title`, `Goal`, and canonical `Path`, in that order; a tale additionally gets a
   `Size` row between `Goal` and `Path` (the authored `xsmall`/`small`/`medium` chip, or
   a defaulted `medium` chip when the tale's `size` was missing or an over-sized legacy
-  `large`/`xlarge` normalized at launch). The lane header carries the effective tier
-  (`plan`, `tale`, `epic`, or `legend`) and a multi-phase plan's phase count. An
-  `approve` action displays `plan`, `tale` and legacy commit-only actions display `tale`,
-  an `epic` action displays `epic` (or `legend` for authored `tier: legend`), and a
-  `legend` action displays `legend`, even when commit or launch later fails. Without
-  action metadata, a valid authored tale, epic, or legend supplies the tier; legacy committed
-  plans without a readable authored tier display `tale`, and unresolved values display
-  `tier unavailable`. Canonical path selection remains separate: committed paths are
-  workspace-relative, while pending or explicitly uncommitted paths use the
-  home-shortened machine-local archive. Valid authored epics then show every phase in
-  authored order with its title, fixed-width literal size chip, ID, dependency IDs,
-  optional model, and optional description; these are static roadmap ordinals, not
-  progress indicators. Launch-consumption validation normalizes only an omitted
-  historical size to `small`; explicit invalid sizes remain unavailable. The chip stays
+  `large`/`xlarge` normalized at launch). The header shows the effective tier and, for a valid
+  epic or legend, the phase count. The tier describes the recorded choice, so it
+  alone cannot confirm a successful commit or launch. See
+  [plan tier labels](agents-tab-panels.md#plan-tier-labels) for the mapping.
+  Committed paths are workspace-relative. Pending or explicitly uncommitted
+  paths use the home-shortened local archive. Valid epics and legends list phases
+  in authored order with title, size, ID, dependencies, and any model or description.
+  An omitted historical phase size defaults to `small`. The chip stays
   visible while the title and every other value wrap without truncation in the normal
   panel and zoomed deck view, and logical text exposes the same labels to deck search
-  and copy. Only the path participates in file hint mode. Invalid known epics show
-  `phases unavailable` in the lane header without leaking partial entries; tales do not
-  show a phase roadmap. A plan alone renders `SASE CONTEXT`; across every combination of
+  and copy. Only the path participates in file hint mode. Invalid epics and legends show
+  `phases unavailable` in place of partial entries. Tales omit the phase roadmap. A plan alone renders `SASE CONTEXT`; across every combination of
   present lanes, the full order is `PLAN`, `BEAD`, `ARTIFACTS`, `MEMORY`, `GLOSSARY`,
   `SKILLS`, then `WORKSPACES`, with absent lanes omitted once they resolve and
   still-resolving lanes holding their slot with a dim `resolving…` row.

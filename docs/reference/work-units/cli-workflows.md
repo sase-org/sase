@@ -151,35 +151,31 @@ under the section shows the ready-to-paste approve/reject commands for the first
 Pass the plan name to `sase plan approve <name>` or `sase plan reject <name>` (a
 `<shard>/<name>` path, filesystem path, `plan:` ref, planner agent, or notification
 ID/prefix works too; names TAB-complete). Proposed `--json` rows carry the same `name`
-field. If the selector is omitted, exactly one pending proposal must exist. When
-`--kind` is omitted, approval defaults to `tale`; epic- and legend-authored plans
-require an explicit `--kind epic`, `--kind legend`, or `--kind tale`. The Rejected
-section is inferred from archived proposal files that are not represented by the
-proposed or approved state; it is a history aid, not the selector source for new
-actions. The approval kind is the workflow choice: `approve` runs the coder without
-asking the runner to commit an SDD plan, `tale` commits the plan as an SDD tale and then
-runs the coder, `epic` and `legend` commit the matching SDD tier and launch the bead
-follow-up, and `commit` records the approved plan in SDD without launching a coder. Use
-`-m/--model` to pick the follow-up agent's model. Use `-p/--prompt` to add extra coder
-instructions for the `approve` and `tale` paths. A plan with no live gate can be named
-by path, `plan:` reference, archive name, or unavailable gate ID: it is approved
-directly and starts a `#coder` in the planner's agent session when it can safely attach,
-otherwise as a standalone agent. The coder launch runs a ladder: it relocates to a pool
-workspace when the planner's workspace is taken, falls back to standalone when the agent
-session cannot be joined, and retries once on transient claim errors. Only
-unlaunchable-machine errors (missing owner identity, unknown project tag, hard-disabled
-provider, or an unspawnable process) fail the launch. On failure the card prints
+field. If the selector is omitted, exactly one pending proposal must exist. The Rejected
+section is inferred from archived proposals absent from the proposed and approved lists.
+It provides history only.
+
+For a pending tale, `sase plan approve <name>` commits the plan and launches its coder.
+For a pending epic or legend, specify the matching `--kind epic` or `--kind legend`. The
+shared `--kind approve` selects the default approval for any pending tier. See
+[approval kinds](plan-cli.md#approval-kinds) for commit-only and direct file approvals.
+
+Without a live gate, `sase bead work <plan-file>` launches an epic or legend. Direct
+tale approval accepts a path, `plan:` reference, archive name, or unavailable gate ID.
+When a coder is requested, `-m/--model` picks its model and `-p/--prompt` adds
+instructions. SASE tries to join the planner's session, switches to a pool workspace if
+the planner's is occupied, and launches a standalone agent if the session is
+unavailable. It retries a transient claim error once. On failure the card prints
 `sase plan approve <local plan path>` to re-run every fallback and record the receipt.
 `-n/--dry-run` renders that decision without changing state, and `-P/--project` supplies
 project context for the direct route. Re-approving an already-approved plan relaunches
 its coder when that coder failed, was killed, or never launched, and refuses when the
-coder is still running or has finished. Tale, epic, and legend approvals validate
-against their target schema before writing a response; a failure prints the diagnostics
-and expected schema and leaves the proposal pending for retry. Plans can also declare
-typed choices and toggles as Plan Decisions. Ordinary approval accepts their effective
-defaults; pass `-D/--decide ID=VALUE` to approve with different values, or use
-`sase gate answer` with `--set decision_<id>=<value>` to override them on a pending
-gate. See [Plan Decisions](plan-format.md#plan-decisions) for the grammar,
+coder is still running or has finished. Tier validation runs before the approval
+response is written. A validation error leaves the proposal pending for retry. Plans can
+also declare typed choices and toggles as Plan Decisions. Ordinary approval accepts
+their effective defaults; pass `-D/--decide ID=VALUE` to approve with different values,
+or use `sase gate answer` with `--set decision_<id>=<value>` to override them on a
+pending gate. See [Plan Decisions](plan-format.md#plan-decisions) for the grammar,
 memory-consent rules, and current interface limits.
 
 `sase plan reject` writes the rejection response first, then uses the same durable
@@ -214,9 +210,9 @@ with its diagnostics shown and exits `0`; only a missed, ambiguous, or unreadabl
 exits `1`. `-w/--wrap` controls goal/phase/diagnostics prose wrapping, and `-c/--color`
 matches `sase bead show`.
 
-`sase plan validate PLAN_FILE` reads the required `tier: tale|epic` property and
-validates exactly one path without requiring a project or agent context. With Plan
-Decisions, agent-context validation also checks memory selectors and human-request and
+`sase plan validate PLAN_FILE` checks one file against its required `tier` (`tale`,
+`epic`, or `legend`). It works outside a project or agent session. With Plan Decisions,
+agent-context validation also checks memory selectors and human-request and
 corrected-claim quotes; outside an agent, quote verification is deferred to proposal. It
 reports every schema problem in one run and prints the expected tier schema plus a
 minimal valid example on failure. Use `-e/--explain` for tier-specific authoring

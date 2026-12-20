@@ -58,24 +58,29 @@ successful resume returns the same acknowledged successor. Supplying `-k/--check
 or `-m/--model` creates an immutable manual-recovery branch only when the original
 delivery was not already acknowledged. Concurrent receiver adoption is revalidated under
 the delivery lock before any undelivered branch is fenced, so an acknowledged delivery
-is never overwritten. Settlement records each spawned receiver's pid and process
-identity as its launch receipt, so wait aggregates, stranded checks, escalation checks,
-and delivery reconciliation treat a receiver that is still booting or queued for a
-runner slot as live. Only a dispatching branch whose recorded receiver process is gone
-is recorded as `needs_attention`, with a reason naming that receiver, instead of
-spawning another successor. `sase monitor list` and `show`, and agent stop and dismiss,
-run this same terminal-delivery reconciliation. A receiver whose delivery was fenced
-exits before invoking its provider, and its error names the fence reason. When
-settlement recorded a follow-up as `not-launchable` only because the starter had not
-settled in time, resume first repairs that missing parent link. Ineligible monitors —
-still running, stopped or lost, fire-and-forget, owned by host completion, already
-delivered, or with a pending hijack (`hijack_pending`), among others — make `resume`
-exit `2` and print the precise eligible resume command to stderr when one exists; with
-`-j`, the JSON result carries `code` and `suggested_command` fields. A pending hijack
-has no resume command: recover it with `sase agent recover` instead of reviving the
-suppressed automatic follow-up. If the starter settled but its continuation capture
-failed, the `not-launchable` error names that capture failure and gives the `-k FILE` /
-`-m MODEL` resume command.
+is never overwritten.
+
+A launch receipt records the follow-up agent's name, process ID, and process identity.
+While that agent starts or waits for a runner slot, a wait on its session, clan,
+workflow, or hood can stay pending. Stranded-work and escalation checks use the same
+evidence. The process must be alive and its full identity, including the system boot ID,
+must match the receipt. A reused process ID alone is insufficient.
+
+Delivery reconciliation also checks for a live receiver by name. If a dispatching branch
+has a recorded launch but the receiver is gone, reconciliation marks the branch
+`needs_attention` and names the receiver. It does not start a duplicate.
+`sase monitor list` and `show`, and agent stop and dismiss, run this same
+terminal-delivery reconciliation. A receiver whose delivery was fenced exits before
+invoking its provider, and its error names the fence reason. When settlement recorded a
+follow-up as `not-launchable` only because the starter had not settled in time, resume
+first repairs that missing parent link. Ineligible monitors — still running, stopped or
+lost, fire-and-forget, owned by host completion, already delivered, or with a pending
+hijack (`hijack_pending`), among others — make `resume` exit `2` and print the precise
+eligible resume command to stderr when one exists; with `-j`, the JSON result carries
+`code` and `suggested_command` fields. A pending hijack has no resume command: recover
+it with `sase agent recover` instead of reviving the suppressed automatic follow-up. If
+the starter settled but its continuation capture failed, the `not-launchable` error
+names that capture failure and gives the `-k FILE` / `-m MODEL` resume command.
 
 If the starter capture error says `authored_local_request is too large`, changing the
 model does not repair the missing parent. Inspect the retained starter request and

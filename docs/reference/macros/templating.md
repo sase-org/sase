@@ -39,7 +39,7 @@ Hello, {{ user }}.
 | `{{ agents["planner"].created_epic }}`  | First epic a waited target launched, synthesized from `%wait:planner` (no `sase var set` needed)           |
 | `{{ agents["planner"].created_epics }}` | Every epic a waited target launched, synthesized from `%wait:planner` (no `sase var set` needed)           |
 | `{{ patch_name }}`                      | Name of the patch the agent run works on                                                                   |
-| `{{ bead_id }}`                         | ID of the bead bound to the run (also available in task `sase_block` drafts before arming)                 |
+| `{{ bead_id }}`                         | ID of the bead assigned to this run or the task whose `sase_block` is being compiled                 |
 | `{{ workspace_num }}`                   | 1-based number of the workspace directory assigned to the agent run                                        |
 | `{{ n }}` / `{{ N }}`                   | Current [%repeat](directive-composition.md#repeat-directive) iteration (1-based) and total iteration count                         |
 | `{{ provider_name }}`                   | Name of the LLM provider rendering a skill file (skill frontmatter only)                                   |
@@ -67,16 +67,18 @@ there is never substituted, while an enclosing `{% for %}` still repeats the lit
 once per item, so deferred expressions must stay outside code spans. Rendered values
 still go through literal-preserving prompt formatting, so `__` and `*` in paths survive.
 
-Availability: conditional names render only when their precondition holds — `n`/`N` need
-[%repeat](directive-composition.md#repeat-directive), `agents`/`wait_chats` need `%wait`,
-`bead_id` needs a bead-bound run or a task `sase_block` scope, and the `provider_*`
-names need truthy `skill` frontmatter in macro scope. A prompt that declares its own
-`input:` frontmatter renders before any agent run exists, so the run-time names above
-(`wait`, `patch_name`, `bead_id`, `workspace_num`, `cl_name`, `n`, `N`, `agents`,
-`wait_chats`) are
-unavailable there. Typing `{{` in the prompt composer or an editor with the macro LSP
-offers exactly the names that render in the current scope; see
-[Editor LSP](cli-and-editor.md#editor-lsp).
+Some names depend on the rendering context. `n` and `N` require
+[%repeat](directive-composition.md#repeat-directive), `agents` and `wait_chats` require
+`%wait`, and `provider_*` names require a truthy `skill` field in macro scope.
+The editor recognizes `{{ bead_id }}` in a task's `sase_block` draft. SASE supplies
+the ID when it [compiles the block](../work-units/bead-work.md#task-launches) or
+renders a run's prompt with an assigned bead.
+
+A prompt with its own `input:` front matter renders before the run starts. Runtime
+values (`wait`, `patch_name`, `bead_id`, `workspace_num`, `cl_name`, `n`, `N`, `agents`,
+`wait_chats`) are unavailable at that stage. An input named `bead_id` supplies its own
+value. Typing `{{` in the prompt composer or an editor with the macro LSP shows
+suggestions for the current scope. See [Editor LSP](cli-and-editor.md#editor-lsp).
 
 ### Filters
 

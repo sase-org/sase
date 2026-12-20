@@ -435,13 +435,13 @@ Silent notifications never contribute to the indicator (see
 
 ### Visual and Audible Delivery
 
-New unmuted notifications remain visually prominent through the top-bar indicator and
-action-specific toasts. A genuinely new `PlanApproval` or `EpicApproval` rings once on
-arrival, alongside its priority inbox row, warning toast, and the producer's desktop
-notification. sase's TUI toast says `Tale ready`, `Epic ready`, or `Legend ready`; an
-epic adds the gate-time phase, dependency-wave, and non-zero phase-size counts, a legend
-adds its XL-epic, support-phase, and wave counts, and batched toasts count
-`PlanApproval` (tales) and `EpicApproval` (epics and legends) separately.
+New unmuted notifications appear in the top bar and in action-specific toasts. By
+default, a new plan review triggers a bell, a priority inbox row, and a warning toast
+headed `Tale ready`, `Epic ready`, or `Legend ready`. When counts are available, an epic
+shows phase totals by size. A legend separates planned child epics (`xlarge` phases)
+from supporting phases. Both show dependency waves when known. Grouped toasts count
+tales separately and include legends in the epic count.
+
 Already-handled plan reviews discovered during polling and the intermediate
 post-approval handoff remain silent. Task triage, stale-cleanup, questions,
 launch/custom/HITL/sudo gates, errors, agent completions, and ordinary notifications

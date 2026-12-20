@@ -360,9 +360,10 @@ Source: `src/sase/macro/loader_memory.py`, `src/sase/content_layout.py`.
 
 ## Task Dispatch Field
 
-A macro or workflow can declare a `task_dispatch` mapping in its front matter so
-[`sase bead work`](../work-units/bead-work.md#sase-bead-work-target) can compile a task
-bead's `sase_block` call to that macro into a bead-bound swarm launch:
+When a `bob` task's `sase_block` calls a macro with `task_dispatch`,
+[`sase bead work`](../work-units/bead-work.md#task-launches) passes the task brief and
+bead ID to that macro and launches its agents as a group (a clan). A workflow with a
+`prompt_part` can declare the same mapping. This example shows the front matter only.
 
 ```yaml
 ---
@@ -382,21 +383,24 @@ task_dispatch:
 ---
 ```
 
-| Key             | Required | Default      | Description                                                                        |
-| --------------- | -------- | ------------ | ---------------------------------------------------------------------------------- |
-| `prompt_input`  | yes      | —            | Declared input name that receives the fenced, inert task brief                     |
-| `bead_input`    | yes      | —            | Declared input name that receives the task's bound bead ID                         |
-| `delivery_kind` | no       | `"research"` | Delivery contract kind validated by `sase_core`                                    |
-| `output_stores` | no       | `[]`         | Configured sidecar store roles (for example `[research, agents]`)                  |
-| `plan_arg`      | yes      | —            | Declared input name that controls planning behavior on the swarm                   |
-| `linker_args`   | no       | `[]`         | Declared input names that activate or configure the swarm's optional linker member |
+| Key | Required value |
+| --- | --- |
+| `prompt_input` | Name of the `text` input that receives any supplied prompt text followed by the fenced task brief |
+| `bead_input` | Name of the optional `word` input that receives the task ID. Use `default: null` to make the input optional |
+| `delivery_kind` | Must be `research` |
+| `output_stores` | Nonempty list of distinct stores drawn from `research` and `agents` |
+| `plan_arg` | Name of the `bool` input that requests a planner |
+| `linker_args` | Nonempty list of `bool` input names. Enabling any of them requests a linker |
 
-Declarations are validated against the macro's `input:` schema at load time through the
-`validate_task_dispatch` core binding. Absent `task_dispatch` metadata keeps ordinary
-macro behavior; malformed metadata raises a validation error and appears in macro load
-diagnostics instead of silently downgrading.
+All six keys are required when `task_dispatch` is present. At load time SASE rejects
+unknown keys and checks the input names against `input:`. Each role needs a distinct,
+non-repeatable input of the indicated type. Boolean defaults must be boolean values
+or null.
 
-Source: `src/sase/macro/task_dispatch.py`.
+The macro body supplies the agents. Each expanded segment needs a unique, concrete
+`%id` in the same clan. Exactly one agent, the lead, declares the clan and binds the
+task bead. The clan must include a `.plan` or `.linker` member exactly when the
+corresponding control requests one.
 
 ## Related
 

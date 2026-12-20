@@ -560,19 +560,18 @@ no `@effort` suffix. An explicit overlay (`%effort:high`, `%model:@xlarge@medium
 the adapter publishes an empty supported-effort map. Use the matching slug variant, or
 name a provider that honors `@effort`, instead of attaching a suffix to `agy`.
 
-For `agy` and `qwen` (no reasoning-effort mechanism today), every level is
-"unsupported": an explicit effort raises, while a config-default effort is skipped with
-a warning. The effort args are appended alongside the existing
-[`SASE_LLM_*_ARGS` / `SASE_<P>_LARGE_ARGS`](../environment-variables.md#environment-variable-reference)
-escape hatches, which remain available.
+SASE checks the selected provider before saving a configured default effort in
+`agent_meta.json`. It drops unsupported defaults. For example, `agy` and `qwen` declare
+no supported levels, so neither inherits a default. An unsupported level requested
+explicitly with `%effort` or an `@effort` suffix raises an error at invocation.
 
-Config-derived (non-explicit) reasoning effort that the resolved provider does not honor
-is dropped at launch selection instead of being written to `agent_meta.json`. For older
-artifacts or inherited metadata, follow-up readers and model labels in agent detail
-panels and `sase agent show` also filter recorded `reasoning_effort` through the
-provider's supported-effort map (`honoured_reasoning_effort`), hiding and dropping
-unsupported values beside `agy` or `qwen` models while leaving unknown providers and
-explicit `%effort`/`@effort` validation unchanged.
+Follow-up launches and model labels in the TUI and `sase agent show` also ignore
+unsupported effort values in older records. Reading a record leaves it intact. If SASE
+cannot determine the provider's supported levels, it keeps the effort.
+
+The
+[provider argument environment variables](../environment-variables.md#environment-variable-reference)
+remain available.
 
 Source: `src/sase/macro/effort.py` (vocabulary + `split_model_effort`),
 `src/sase/llm_provider/config.py` (`resolve_effective_effort`, the temporary-effort

@@ -140,21 +140,29 @@ For planner/author and lander rows, the lane body contains the complete normaliz
 chip plus a `(default)` marker when the tale's `size` was missing or an over-sized
 legacy `large`/`xlarge` normalized at launch (see
 [Plan Frontmatter Schema and Validation](../work-units/plan-format.md#plan-frontmatter-schema-and-validation));
-epics and legends never show a `Size` row here. The lane header shows the effective
-user-facing tier (`plan`, `tale`, `epic`, or `legend`) and, for epics and legends, the
-phase count. The tier records how the user approved the plan: `approve` means a plan
-approved without an SDD commit, `tale` (and the legacy commit-only action) means a
-committed tale, `epic` means a committed or launched epic (or `legend` for an authored
-`tier: legend`), and `legend` means a committed or launched legend. That displayed choice
-survives a later commit or launch failure. When action metadata is absent, sase's TUI
-falls back to a valid authored `tier: tale`, `tier: epic`, or `tier: legend`; a legacy committed record without a readable authored tier falls back to
-`tale`, while a genuinely unresolved tier renders `tier unavailable`. Path selection is
-independent: committed paths are relative to the agent workspace (including SDD sidecars
-such as `sase/repos/plans/...`), while pending and explicitly uncommitted archives use
+epics and legends omit the `Size` row.
+
+<a id="plan-tier-labels"></a>
+
+The **PLAN** header shows the effective tier and, for valid epics and legends, a
+phase count. The recorded approval action determines the label.
+
+| Recorded action | Tier shown |
+| --- | --- |
+| `approve` (coder only) | `plan` |
+| `tale` or `commit` | `tale` |
+| `epic` | `legend` for an authored legend, otherwise `epic` |
+| `legend` | `legend` |
+
+The label describes the choice even if the subsequent commit or launch fails.
+Without an action, an explicitly uncommitted plan displays `plan`. Otherwise SASE
+uses the authored tier, falling back to `tale` for a committed plan with no readable
+tier. An unknown action or unresolved tier displays `tier unavailable`. Committed
+paths are workspace-relative. Pending and explicitly uncommitted plans use
 `~/.sase/plans/...`.
 
-Validated authored epics add a phase roadmap beneath those three rows. sase's TUI
-validates this display as a launch consumer: modern phases retain their authored
+Valid epics and legends add a phase roadmap beneath those three rows. The TUI
+uses launch-time validation, so modern phases retain their authored
 `xsmall`, `small`, `medium`, `large`, or `xlarge` size, while historical phases with an
 omitted size normalize to `small`; an explicit invalid size or other schema damage makes
 all phase metadata unavailable. Each entry shows its one-based authored order and
@@ -168,8 +176,8 @@ content at 80 terminal cells on wide panels and reflows to the normal deck panel
 zoomed deck width. Logical header text contains the same size labels for search, copy,
 and style inspection. In hint mode only `Path` receives a numbered file hint, allocated
 in the plan's visual reading order. Missing or damaged plans keep their known lane and
-path visible; when epic context is known, validation failure renders one quiet
-`phases unavailable` header state rather than partial phase data.
+path visible; for a known epic or legend, a validation failure shows
+`phases unavailable` in place of partial phase data.
 
 sase's TUI separates fast visible-inbox loads from full-history scans. The visible inbox
 is the normal Agents-tab working set: every active row plus every non-hidden completed

@@ -91,7 +91,7 @@ terminal and keeps its footer visible.
 
 Tale plan approval uses `(approve AND commit) OR reject OR feedback`. The approve and
 commit options start selected, the group submit is labeled **Tale**, and the two
-singleton branches remain **Reject** and **Send Feedback**. Epic plans use
+singleton branches remain **Reject** and **Send Feedback**. Epics and legends use
 `approve OR reject OR feedback`.
 
 ### Plan Decisions
@@ -104,11 +104,11 @@ treated as already collected, so they do not appear as extra inputs. Override a 
 with `sase gate answer` and `--set decision_<id>=...`.
 
 Gate build freezes them into `payload.decisions` and compiles `decision_<id>` raw
-properties onto tale `approve`, `commit`, and `feedback` (epic `approve` and
-`feedback`). Toggles compile to `{"type": "boolean"}`; choices compile to
-`{"enum": [keys]}` in author order. They are never required, and `additionalProperties`
-stays `false`. Approve and commit result schemas gain a required `decisions` object with
-the same fully-resolved value types.
+properties onto `approve` and `feedback` for all tiers and `commit` for tales. Toggles
+compile to `{"type": "boolean"}`. Choices compile to `{"enum": [keys]}` in author order.
+They are never required, and `additionalProperties` stays `false`. Approve and commit
+result schemas gain a required `decisions` object with the same fully-resolved value
+types.
 
 Normalization runs once at the top of `execute_gate_selection`, before
 `accept_gate_decision`, and its output feeds both the receipt and execution paths.

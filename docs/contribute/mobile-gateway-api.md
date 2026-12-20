@@ -52,10 +52,11 @@ Notification bridge operations:
 | `sase mobile notification-bridge gate-action`     | Execute selected option IDs for any gate kind |
 | `sase mobile notification-bridge question-action` | Execute a complete specialized question form  |
 
-Both commands read a schema-versioned request from stdin and write one action result to
-stdout. Gate action requests carry a pending-action prefix, `selected_option_ids`,
-optional `feedback` and `option_inputs`, and (at `schema_version >= 6`) optional
-`expected_gate_id` and `expected_version` gate-identity guards.
+Both commands read a JSON request from stdin and write one action result to stdout. Each
+request carries a `schema_version` (1 through 6) and a pending-action `prefix`. Gate
+actions require a nonempty array of `selected_option_ids` and accept optional
+`feedback`. Version 5 adds per-option `option_inputs` for gates. Version 6 adds optional
+identity checks for both commands.
 
 ## Hardening Test Commands
 
@@ -242,14 +243,21 @@ curl -sS -X POST "$BASE_URL/api/v1/actions/gate/$PREFIX" \
   -d '{"schema_version":5,"selected_option_ids":["restart"],"feedback":null,"option_inputs":{"restart":{"mode":"quick"}}}'
 ```
 
-`schema_version` bumped from 4 to 5 to add `option_inputs` and from 5 to 6 to add
-optional `expected_gate_id` and `expected_version` identity guards (each a non-empty
-string up to 128 characters) on both `gate-action` and `question-action` requests; a
-mismatch fails with `gone_stale` before any side effect, and supplying either field
-under `schema_version < 6` fails with `invalid_request`. Because `option_inputs` is
-optional (`#[serde(default)]` in the Rust wire struct), older clients that omit it keep
-working as before and every selected option is judged against its own schema with an
-empty value.
+Gate requests accept `option_inputs` from schema version 5 onward. If omitted, each
+option still has to pass validation with no supplied field values.
+
+With `"schema_version": 6`, both gate and question requests accept two independent
+checks against the pending request. Copy `gate_id` from the reviewed action into
+`expected_gate_id` and `gate_version` into `expected_version`. The version is an opaque
+string, distinct from the numeric wire schema version. Each supplied value must be
+nonblank and fit in 128 UTF-8 bytes at the HTTP gateway. Earlier schema versions reject
+these checks with `invalid_request`. A mismatch returns `gone_stale` before the bridge
+executes the action.
+
+Version 6 also accepts an optional HTTP `idempotency_key` of 1–128 characters from
+`[A-Za-z0-9._:-]`. For a given device and prefix, the gateway can replay the stored
+result of an identical submission with that key. An in-flight request or reuse for a
+different action returns HTTP 409.
 
 Two submission shapes the other surfaces have are deliberately absent from this wire:
 

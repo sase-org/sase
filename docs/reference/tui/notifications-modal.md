@@ -120,14 +120,11 @@ the message previews the actual event rather than a generic "N new notification(
 line. Severity is also picked per type: plans, questions, and HITL render as warnings;
 axe errors (and sync failures) render as errors; everything else renders as information.
 
-A genuinely new tale, epic, or legend plan review rings the terminal bell on arrival
-(one bell announcement, sent as three short tmux beeps) and remains visually prominent
-as a warning toast and priority inbox row (legend `EpicApproval` rows show the `📜` icon
-and `[legend]` badge). Already-answered plan reviews discovered during
-polling and the post-approval coder or epic handoff stay silent. Questions, other
-audible notification classes, and explicit snooze-expiry reminders retain their existing
-bell behavior; snoozing a plan review therefore still produces the requested reminder
-bell when it expires.
+New tale, epic, and legend reviews appear as priority inbox rows with warning
+toasts. A legend uses the `EpicApproval` action, with a 📜 icon and a `[legend]`
+badge. The default tmux bell sounds three short beeps on arrival and again when
+a snoozed review resurfaces. Already-answered reviews found while polling and the
+handoff after approval stay silent.
 
 These are defaults.
 [`ace.notification_rules`](../automation/notifications.md#delivery-rules) can
@@ -137,7 +134,7 @@ grouped-toast count.
 
 When more than 3 notifications arrive in the same poll tick, per-notification toasts are
 consolidated into one grouped toast per severity bucket (e.g.,
-`2 warnings: 1 plan, 1 question`). Ordering is urgency-first: errors, then warnings,
+`2 warnings: 1 tale, 1 question`). Ordering is urgency-first: errors, then warnings,
 then information. Silent notifications are excluded from this pipeline entirely.
 
 Agent completion and failure toasts include the `%id`-set agent name with an `@` prefix

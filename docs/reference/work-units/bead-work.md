@@ -9,17 +9,12 @@ This page describes how `sase bead work` starts plan, epic, and task work.
 
 ## `sase bead work <target> [<target> ...]` {#sase-bead-work-target}
 
-Create or resume one or more epics from validated Markdown plans (`tier: epic` or
-`tier: legend`), launch existing epic-tier plan beads, launch standalone task beads, or
-run an ordered mix of those targets. Each target is treated as a plan file when it ends
-in `.md`, contains a path separator, or names an existing file; other targets are bead
-IDs whose type selects the epic or task path. Epic modes run one agent per non-closed,
-non-delegated phase plus a final land agent; a retry with authored phases that are all
-already closed launches only the land agent. Standard task mode runs one deterministic
-worker; `bob` tasks carrying a `sase_block` or `mode=research` can instead compile a
-single-worker block or a multi-segment swarm (see below). See
-[Standalone Task Workflow](bead-triage.md#standalone-task-workflow) for the standalone
-task lifecycle.
+A target ending in `.md`, containing a path separator, or naming an existing file is a
+plan file. Both `tier: epic` and `tier: legend` files create or resume an epic bead.
+Other targets are bead IDs for existing epics or standalone tasks. An epic launches one
+agent for each phase that is neither closed nor delegated, plus a final agent to finish
+the work (the land agent). If all authored phases are closed, a retry launches only the
+land agent. A [task](#task-launches) launches one worker or a group of agents.
 
 Multiple targets use shell-`&&` style sequencing: SASE finishes each target before
 starting the next, stops at the first error, and does not validate or launch later
@@ -40,7 +35,7 @@ first failing target's error object when the command stops.
 segment emits `%queue(capacity=N)`, except that a segment whose macro claims more weight
 gets a budget equal to that weight (`ceil(weight)`). `N` is that launch's own admission
 budget and must be at least 1; `1` means run alone. Omission preserves default queue
-behavior. The option applies to epic bead IDs and epic Markdown plan targets. An
+behavior. The option applies to epic bead IDs and to epic or legend plan files. An
 explicit capacity on a standalone task target is an actionable error: earlier successful
 targets stand and processing stops. When a segment is raised above `N`, the work-plan
 summary prints `Capacity: requested N · <agent> raised to M (queue weight W)`. The raise
@@ -52,16 +47,17 @@ changing any bead or agent state. `-C/--cl-name NAME` retains the existing
 completion-notification behavior and plan-file restriction.
 
 `-w/--wait SPEC` holds launched epic phases until every named dependency finishes.
-`SPEC` is a comma-separated list of agent names and `bead=<id>` entries; `time=`,
-`runners=`, `priority=`, `unit=`, and `proc=` are rejected. A parse error exits 2 before
-any bead or file mutation. The option applies to plan-file targets and existing epic
-beads. Extra waits are appended only to segments whose intra-epic `waits_on` is empty —
-the current root wave, and the land segment when it does not wait on phases — after
-those segments' existing wait lines and before their `#<macro>` line. Dependent segments
-inherit the wait transitively and do not repeat it. A `bead=<id>` entry may name a full
-ID from another enabled project; the waiting segment stays parked until that bead's
-owning store shows it closed, including while the ID is ambiguous or its store is
-unavailable. Shorthand `bead=` entries keep the launching project's scope.
+`SPEC` accepts comma-separated agent names, `turn=<agent>`, `bead=<id>`, and
+`hood=<name>` entries. `time=`, `runners=`, `priority=`, `unit=`, and `proc=` are
+rejected. A parse error exits 2 before any bead or file mutation. The option applies to
+plan-file targets and existing epic beads. Extra waits are appended only to segments
+whose intra-epic `waits_on` is empty — the current root wave, and the land segment when
+it does not wait on phases — after those segments' existing wait lines and before their
+`#<macro>` line. Dependent segments inherit the wait transitively and do not repeat it.
+A `bead=<id>` entry may name a full ID from another enabled project; the waiting segment
+stays parked until that bead's owning store shows it closed, including while the ID is
+ambiguous or its store is unavailable. Shorthand `bead=` entries keep the launching
+project's scope.
 
 A full epic or task bead ID from another enabled project launches in that project's
 context: SASE reads and checkpoints the owner's bead store, resolves the owner project's
@@ -79,43 +75,51 @@ mutation. When routing, a parent bead that belongs to a different project than t
 frontmatter is refused; use `--parent top-level` to create an unparented epic. Plans
 without the field keep working-directory and parent-bead routing as before.
 
-For a task bead, `sase bead work <task-id>` accepts `ready` (normal), `open` (manual
-launch), or recoverable `in_progress` state. It does not launch a duplicate when the
-assigned agent is still alive, and it rejects closed tasks and tasks with active
-dependency blockers. A blocked launch exits 2 with a teaching message naming the
-blockers and `sase bead dep rm`. `--dry-run` prints the rendered task prompt without
-changing the bead or agent registry, and still refuses a blocked task. The task's
-metadata selects one of three launch paths:
+### Task launches
 
-- **`sase_block` task** (`task_type=bob` with a `sase_block` field): analyzes and
-  compiles the authored block against the effective project's macro catalog, renders
-  `{{ bead_id }}` to `<task-id>`, preserves fenced segment boundaries, and rejects
-  rendering that adds, removes, or rewrites Jinja-free launch controls. When the block
-  calls one top-level macro declaring
-  [`task_dispatch`](../macros/fields.md#task-dispatch-field), compilation expands that
-  swarm with `<task-id>` and a fenced inert task brief in the declared slots, launches
-  the swarm's multi-segment clan, and assigns the task bead to the swarm's lead agent.
-  Otherwise it compiles a single deterministic worker named `<task-id>` (using an
-  explicit `%model` from the block or falling back to the stored model / size-derived
-  alias).
-- **Research-swarm task** (`task_type=bob` with `mode=research` and no `sase_block`):
-  expands the `research_swarm` plugin macro into clan `research.<slug>` (dots in
-  `<task-id>` replaced with `_`) with lead agent `research.<slug>.final` (plus optional
-  `research.<slug>.linker` when `research_linker=true`), supplies the task brief as
-  fenced inert data, and assigns the task bead to the lead agent.
-- **Standard task**: runs one deterministic worker named `<task-id>` with the bead's
-  stored model or size-derived phase-worker alias (missing size defaults to `small`) and
-  a VCS-aware prompt ending in `#bd/work_task:<task-id>`, plus `#plan` for
-  `large`/`xlarge` tasks.
+`sase bead work <task-id>` accepts `ready`, `open` (manual launch), and recoverable
+`in_progress` tasks. An active dependency blocks even a dry run. The command exits 2 and
+lists the blockers. See the
+[standalone task lifecycle](bead-triage.md#standalone-task-workflow).
 
-On any of these paths, a real launch:
+The first matching rule determines the prompt.
 
-1. Force-reuses the deterministic worker or swarm segment names after showing or
-   confirming any destructive cleanup.
-2. Sets `status=in_progress` and `assignee=<lead-or-task-id>` in one checkpoint commit,
-   publishes it, then launches the worker or swarm.
-3. Restores the prior task state if dispatch fails before any runner starts; a live
-   runner keeps the checkpoint.
+1. **A `bob` task with a `sase_block` field** uses that block, even with
+   `mode=research`. The block can launch one worker or a group of agents (a swarm). An
+   invalid block stops the launch.
+2. **A `bob` task with `mode=research` and no block** uses the `research_swarm` macro
+   from the `sase-research-artifacts` plugin. It receives the brief as fenced text. The
+   clan is `research.<slug>`, where `<slug>` is the task ID with dots replaced by
+   underscores. The lead is `research.<slug>.final`. `research_linker=true` also
+   requests `research.<slug>.linker`.
+3. **All other tasks** launch one worker named `<task-id>` with the project's task macro
+   (by default `#bd/work_task:<task-id>`). The stored model takes precedence over the
+   model for the task's size. Missing size means `small`.
+
+**Block validation.** SASE checks the block against the project's macros, substitutes
+the task ID for `{{ bead_id }}`, then checks the rendered block again. Rendering cannot
+add or remove directives or change a directive that contained no Jinja. A literal `---`
+inside a code fence stays text. Top-level separators and `%repeat` are invalid.
+
+**Swarm from a block.** A single complete top-level call to a macro declaring
+[`task_dispatch`](../macros/fields.md#task-dispatch-field) supplies the entire swarm.
+SASE passes the task ID and a fenced brief to the macro. The macro defines the agent
+names and clan. A separate worker, `#plan`, or agent identity in the block is invalid.
+
+**Single worker.** A block without a dispatch macro launches one worker named
+`<task-id>`. The block can supply a worker macro and select a model with `%model` or a
+macro. Missing choices use the standard task defaults. With or without a block, `large`
+and `xlarge` single-worker tasks add `#plan` unless planning is already requested.
+
+`--dry-run` previews cleanup and prints the prompt for agents that would launch. A real
+launch checks which agents it can preserve and which names need cleanup. Destructive
+cleanup needs confirmation unless `--yes-to-all` is in effect. Before starting those
+agents, SASE saves `status=in_progress` and assigns the task to the worker or swarm
+lead. It publishes that checkpoint unless `--no-push` is set.
+
+If dispatch fails before any agent starts, SASE restores the previous status and
+assignee. After a partial launch it stops the agents it started and keeps the assignment
+for recovery.
 
 A launch that can only run on a **hard**-disabled provider is refused with a
 provider-and-expiry diagnostic before any runner starts — the same fail-closed guard
@@ -123,28 +127,30 @@ provider-and-expiry diagnostic before any runner starts — the same fail-closed
 [Provider routing](../tui/launch-control.md#provider-routing-controls).
 
 The `TaskTriage` gate's default Launch branch submits this command as an unattributed
-proc with `--yes-to-all`; optional gate feedback is appended to the worker prompt. The
-raw `#bd/work_task(<id>)` macro remains the documented human escape hatch when a launch
+process with `--yes-to-all`. Feedback follows a single worker's prompt or goes into the
+swarm's task brief. A human can invoke `#bd/work_task(<id>)` directly when a launch
 surface refuses a blocked task.
 
-Plan-file mode is the canonical epic-approval entry point. It:
+### Plan-file launches
 
-1. Validates the file against the epic plan schema and reports the complete diagnostics
-   on failure.
+For an approved epic or legend, `sase bead work` proceeds in this order.
+
+1. Validates the file against the schema for its authored tier and reports the complete
+   diagnostics on failure.
 2. Resolves the project's SDD and bead stores, initializing the bead store when needed.
 3. Archives the plan under the resolved `{YYYYMM}/` plans directory and commits it.
 4. Refreshes a remote-backed bead store before the linked epic is resolved and before
    each mint attempt. Transient failures (remote unavailable, timeout, busy lock) warn
    and continue. Any other integration failure stops before creating beads, with a
    resume command.
-5. Resumes the linked epic only when it exists and its `design` names this plan, or when
-   it has no `design`. An epic that names another plan, or a missing bead, is replaced
-   with a new epic, and the launch renders a warning. A missing bead store or a non-epic
-   bead still fails.
-6. Otherwise creates the epic plan bead from the plan's `title`, `goal`, top-level
-   `model`, optional `parent_bead`, and optional Patch metadata; creates phase beads
-   with their authored sizes in `phases[]` order; wires every `depends_on` edge; and
-   commits the new `bead_id` link.
+5. Checks any existing `bead_id`. SASE reuses the epic if its `design` names this plan
+   or is empty. If the bead is missing from an existing store or the epic names another
+   plan, SASE warns and creates a new epic. A missing store for a linked bead or a link
+   to a non-epic bead stops the launch.
+6. If a new epic is needed, creates it from the plan's `title`, `goal`, top-level
+   `model`, optional `parent_bead`, and optional Patch metadata. SASE creates phase
+   beads with their authored sizes in `phases[]` order, wires every `depends_on` edge,
+   and commits the new `bead_id` link.
 7. Invokes the existing bead-ID launch path.
 
 A missing phase description becomes a deterministic pointer to the plan and phase ID.
@@ -162,19 +168,20 @@ and statuses. Once a runner has spawned, the linked epic and checkpoint are pres
 for recovery and partial runners are terminated. Every plan-file failure after archiving
 prints the exact `sase bead work ... --yes` command to resume.
 
-When an epic-tier plan is proposed from bead work, `sase plan propose` automatically
-stamps `parent_bead` from the phase agent's `SASE_PHASE_BEAD_ID`, from the land agent's
-`SASE_EPIC_BEAD_ID`, or from the task worker's `SASE_BEAD_ID` (legends may only be
-proposed top-level or from a `task` bead, never from a `phase` or `plan` bead). If that
-active bead is already closed, the automatic stamp is skipped because there is no
-interrupted landing for a child epic to resume; the PARENT plan section still links the
-earlier plan. An author-written `parent_bead` is preserved. Plan-file mode resolves that
-bead and creates the new epic beneath it, yielding recursive IDs such as `beads-001.2.1`
-or `<parent-bead-id>.1`; an unresolved parent fails with a remedy instead of silently
-creating a top-level epic. A task bead that spawned a child epic cannot be closed until
-that child epic closes. `--parent <bead-id>` overrides the authored association, while
-`--parent top-level` explicitly creates an unparented epic. The override applies only to
-plan-file targets.
+A legend can be proposed at the top level or under a task. `sase plan propose` rejects a
+legend if either the active bead or the explicit `parent_bead` resolves to a phase or
+plan bead.
+
+For both epics and legends, an explicit `parent_bead` takes precedence. Otherwise
+`sase plan propose` takes the first available ID from `SASE_PHASE_BEAD_ID`,
+`SASE_EPIC_BEAD_ID`, and `SASE_BEAD_ID`. If that bead is closed, the proposal stays at
+the top level and the PARENT section can still link to the earlier plan. Plan-file mode
+resolves the parent and creates the new epic beneath it, yielding recursive IDs such as
+`beads-001.2.1` or `<parent-bead-id>.1`; an unresolved parent fails with a remedy
+instead of silently creating a top-level epic. A task bead that spawned a child epic
+cannot be closed until that child epic closes. `--parent <bead-id>` overrides the
+authored association, while `--parent top-level` explicitly creates an unparented epic.
+The override applies only to plan-file targets.
 
 `--dry-run` plan-file mode validates and resolves the stores, previews the archive
 destination, parented epic ID, authored beads, routed models, and dependency waves, and

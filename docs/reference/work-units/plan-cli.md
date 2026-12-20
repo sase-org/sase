@@ -9,23 +9,23 @@ This page describes how SASE commands and beads work with saved plans.
 
 ## CLI
 
-SDD's durable operations live primarily on the repo and plan command groups; executable
-epic handoff uses the bead command group:
+The `repo` and `plan` command groups manage SDD storage and plans. The `bead` group
+launches work from epics and legends.
 
-| Command                              | Purpose                                                                                                           |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| `sase repo init`                     | Initialize configured sidecars, generated guides, config, and the repository ignore rule                          |
-| `sase init repo`                     | Alias for `sase repo init`                                                                                        |
-| `sase repo path REPO`                | Print a primary or sidecar path; `-e/--ensure` materializes the selected sidecar                                  |
-| `sase plan links [list]`             | Print each prompt/plan artifact link and whether its reverse link is intact                                       |
-| `sase plan links refresh`            | Preview header-block reconciliation; `-w/--write` applies, `-P/--plan REF` scopes, `-j/--json` reports            |
-| `sase plan links repair`             | Preview canonical link migration; add `-w/--write` to update unambiguous pairs                                    |
-| `sase plan links validate`           | Validate links; `-j/--json`, `-q/--quiet`, and `-W/--show-warnings` tune output                                   |
-| `sase plan search`                   | Search or browse tale, epic, legend, prompt, and document-sidecar (for example research) artifacts                |
-| `sase plan show [TARGET]`            | Resolve any plan reference form and render it; `-f/--format` picks full/compact/json/raw                          |
-| `sase plan validate`                 | Validate by authored tier; `-e/--explain`, `-j/--json`, and `-q/--quiet` tune output                              |
-| `sase plan propose PLAN_FILE`        | Submit an agent-authored Markdown plan for approval                                                               |
-| `sase bead work TARGET [TARGET ...]` | Validate, archive, link, and launch epic plans or bead targets in order; `-n/--dry-run` previews without mutation |
+| Command                              | Purpose                                                                                                |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| `sase repo init`                     | Initialize configured sidecars, generated guides, config, and the repository ignore rule               |
+| `sase init repo`                     | Alias for `sase repo init`                                                                             |
+| `sase repo path REPO`                | Print a primary or sidecar path; `-e/--ensure` materializes the selected sidecar                       |
+| `sase plan links [list]`             | Print each prompt/plan artifact link and whether its reverse link is intact                            |
+| `sase plan links refresh`            | Preview header-block reconciliation; `-w/--write` applies, `-P/--plan REF` scopes, `-j/--json` reports |
+| `sase plan links repair`             | Preview canonical link migration; add `-w/--write` to update unambiguous pairs                         |
+| `sase plan links validate`           | Validate links; `-j/--json`, `-q/--quiet`, and `-W/--show-warnings` tune output                        |
+| `sase plan search`                   | Search or browse tale, epic, legend, prompt, and document-sidecar (for example research) artifacts     |
+| `sase plan show [TARGET]`            | Resolve any plan reference form and render it; `-f/--format` picks full/compact/json/raw               |
+| `sase plan validate`                 | Validate by authored tier; `-e/--explain`, `-j/--json`, and `-q/--quiet` tune output                   |
+| `sase plan propose PLAN_FILE`        | Submit an agent-authored Markdown plan for approval                                                    |
+| `sase bead work TARGET [TARGET ...]` | Launch epic or legend files, epic beads, or tasks in order. `-n/--dry-run` previews the launch         |
 
 `sase plan propose` runs inside a SASE agent. It saves the proposal and returns
 `Staged`; the approval gate is published after host completion. The root agent finishes
@@ -36,12 +36,11 @@ The link subcommands accept `-p/--path`, which may point at an SDD root or a pro
 root. Bare `sase plan links` defaults to `sase plan links list`. Validation does not
 check that a plan has a paired prompt file or that a `PROMPT` bullet's target exists —
 prompts live in the agents-sidecar archive and are validated separately by
-`sase agent prompts validate`. `sase plan links validate` only checks a plan's own
-metadata and `PROMPT` bullet: frontmatter parses, `tier` is valid, the header block
-parses in its canonical form (`header-invalid` otherwise), `PARENT` resolves to a real
-plan file, and the `PROMPT` bullet (when present) uses the correct link kind and
-canonical placement; these are all errors unless explicitly allowlisted for existing
-data.
+`sase agent prompts validate`. For all three tiers, `sase plan links validate` checks
+that the frontmatter parses and any `PROMPT` bullet uses the correct link kind and
+placement. For tales and epics it also checks the tier, the header block format
+(`header-invalid`), and the target of a `PARENT` link. These checks report errors unless
+explicitly allowlisted for existing data.
 
 The `PARENT` check is scoped to what the current workspace owns. Plans are published to
 the store asynchronously, so a phase plan can land before the epic plan its `PARENT`
@@ -108,22 +107,19 @@ Plan-like beads carry a `tier` value:
 - `plan` for ordinary non-epic implementation plans.
 - `epic` for executable multi-phase plans.
 
-Standalone task beads live in the same store and carry no tier or parent. Their creation
-and launch paths are plan-free: agents use `/sase_new_task` first, then use
-`sase bead create --type 'task(bug)' --title "Follow up" --size small -w "Independent follow-up that does not belong on the current epic" -f location=src/foo.py -f repro='fails on retry'`
-only for an independent follow-up. See the
-[standalone task workflow](bead-triage.md#standalone-task-workflow) for ready-state
-triage and one-worker launch behavior. The generic bead update command currently accepts
-design metadata on a task, but task launch does not consume it as an SDD plan.
+Standalone tasks have no bead tier and need no plan file to launch. See the
+[standalone task workflow](bead-triage.md#standalone-task-workflow) for creation and
+triage and [task launches](bead-work.md#task-launches) for the worker and swarm rules.
 
-For larger efforts, epic and legend files carry `bead_id` and `tier: epic` (or
-`tier: legend`) in their frontmatter. The command validates the epic, archives it into
-the resolved plans store, creates the epic and phase beads, wires the authored
-dependencies, commits the `bead_id` link, and launches the shared bead-work schedule.
-Each phase bead's ID is written as a structured `SASE_BEAD=<id>` commit footer, creating
-a traceable chain from epic to phase to commit and its generated bead page. A stale
-`bead_id` whose bead is missing is reported with a remedy instead of silently creating a
-second epic.
+A legend is a plan tier. Both `tier: epic` and `tier: legend` use the `epic` bead tier.
+On the first launch, `sase bead work <plan-file>` validates and archives the file,
+creates the epic and phase beads, records dependencies, then saves the epic ID in
+`bead_id` before launching the agents. Reruns resume the linked epic. If the linked bead
+is missing from an existing store or belongs to another plan, SASE warns and creates a
+replacement. A missing store or a link to a non-epic bead stops the launch. See
+[plan-file launches](bead-work.md#plan-file-launches).
+
+Phase commits carry a `SASE_BEAD=<id>` footer linking them to the phase bead.
 
 For smaller plans, commit messages include a `SASE_PLAN=<path>` tag pointing back to the
 plan file. The path is relative to the repository that owns the plan:
@@ -131,12 +127,6 @@ plan file. The path is relative to the repository that owns the plan:
 local or separate-repo stores. In a split `--plans` repository, it is
 `<YYYYMM>/<name>.md`. Agents can also build paths from the kind-specific root, for
 example `$SASE_SDD_PLANS_DIR/{YYYYMM}/{name}.md`.
-
-## Related
-
-- [Plans](plans.md)
-- [Plan format](plan-format.md)
-- [Starting bead work](bead-work.md)
 
 ## SDD repository and plan commands
 
@@ -175,32 +165,50 @@ Use the Proposed row's plan name as the selector for `sase plan approve` or
 `sase plan reject` (the row's `id_prefix` still works); omitting the selector is valid
 only when exactly one pending proposal exists. The Rejected rows are inferred from
 archived proposal files that are not represented by current proposed or approved state,
-so they are useful for history but are not actionable selectors. Omitting `--kind`
-defaults to `tale`; an epic-authored plan requires an explicit `--kind epic` or
-`--kind tale`. A gateless epic must be launched with `sase bead work <plan-file>`; the
-direct approval route does not launch epics. Tale/epic targets are validated before the
-proposal is consumed. Approval kind `approve` runs the coder without asking the runner
-to commit an SDD plan, `tale` commits the plan as an SDD tale and then runs the coder,
-`epic` commits the matching SDD tier and launches the bead follow-up, and `commit`
-records the approved plan in SDD without launching a coder. The `-m/--model` flag
-applies to the follow-up agent; `-p/--prompt` adds extra coder instructions only for the
-`approve` and `tale` paths. Use `-w/--wait` with comma-separated agent names and
-`bead=<id>` entries to hold the approved coder or launched epic phases until those
-dependencies finish. `sase plan reject` writes the rejection response first, then
-attempts the same durable cleanup path as TUI no-feedback rejection when the matching
-planner row is still discoverable.
+so they are historical records only.
+
+### Approval kinds
+
+For a pending proposal, `sase plan approve <name>` answers the plan's review request
+(its gate). The plan's `tier` determines which choices the gate accepts.
+
+| Pending tier | CLI choice                                                | Result                                        |
+| ------------ | --------------------------------------------------------- | --------------------------------------------- |
+| `tale`       | Omit `--kind`, use `--kind tale`, or use `--kind approve` | Commit the tale to SDD, then launch its coder |
+| `tale`       | `--kind commit`                                           | Commit the tale without starting a coder      |
+| `epic`       | `--kind epic` or `--kind approve`                         | Launch bead work for the epic                 |
+| `legend`     | `--kind legend` or `--kind approve`                       | Launch bead work for the legend               |
+
+A pending epic or legend requires an explicit kind. The gate keeps its authored tier.
+For a tale, the [review modal](../tui/agent-workflows.md#plan-workflows) also lets the
+reviewer launch just the coder by clearing the commit checkbox.
+
+**Without a live gate**, `sase bead work <plan-file>` launches an epic or legend. Direct
+`sase plan approve <file>` validates the file as a tale. Here `--kind approve` runs only
+the coder, `--kind commit` saves only the tale, and `--kind tale` does both. An epic or
+legend file requires an explicit kind even for this single-tale route.
+
+`-m/--model` selects the coder model and `-p/--prompt` adds coder instructions.
+`-w/--wait` accepts comma-separated agent names, `turn=<agent>`, `bead=<id>`, and
+`hood=<name>` to hold the coder or the initial wave of phases. `sase plan reject`
+records the rejection first, then attempts to dismiss the matching planner and stop it
+if it is still running.
+
+### Search and validation
 
 `sase plan search [query]` scans plans in the resolved SDD store (the `repo` source) and
-the machine-local `~/.sase/plans/` archive. The query is a literal case-insensitive
-substring; omit it to browse and filter. `--format` accepts `compact`, `full`, `json`,
-or `markdown`; `--kind` is repeatable and filters SDD-store artifacts to a plan tier
-(`tale` or `epic`), `prompt`, or a configured document-sidecar role such as `research`
-(an unknown kind is a usage error that lists the valid ones); `--status` is repeatable
-and filters frontmatter status to `wip` or `done`; `--source` selects `all`, `repo`, or
-`local`; `--sort` selects `relevance`, `recent`, or `title` (defaulting to relevance
-with a query and recent without one); `--since`/`--until` accept `YYYY-MM-DD`,
-`YYYY-MM`, `YYYYMM`, or relative durations such as `14d`; and `--limit` defaults to
-`20`, with `0` printing all matches.
+the machine-local `~/.sase/plans/` archive. The query matches a literal substring,
+ignoring case. Omit it to browse.
+
+| Option               | Effect                                                                                                                                                                                         |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--source`           | Search `all` (default), `repo`, or `local`.                                                                                                                                                    |
+| `--kind`             | Filter only the repo results by `tale`, `epic`, `legend`, `prompt`, or a configured document role such as `research`. Repeat for multiple kinds. An unknown kind prints the available choices. |
+| `--status`           | Match frontmatter status `wip` or `done`. Repeat to include both.                                                                                                                              |
+| `--since`, `--until` | Bound the creation date, inclusively. Use `YYYY-MM-DD`, `YYYY-MM`, `YYYYMM`, or a relative duration such as `14d`.                                                                             |
+| `--sort`             | Order by `relevance` (default with a query), `recent` (default without one), or `title`.                                                                                                       |
+| `--limit`            | Show up to 20 matches by default. Use `0` for all matches.                                                                                                                                     |
+| `--format`           | Choose `compact` (default), `full`, `json`, or `markdown`.                                                                                                                                     |
 
 `sase plan validate <plan_file>` infers the validation schema from the authored `tier`;
 it no longer accepts `-t/--tier`. `--explain` prints tier-specific authoring guidance
@@ -208,3 +216,9 @@ before human results or adds it to the JSON envelope, while `--quiet` suppresses
 the successful human summary. See
 [Plan Frontmatter Schema and Validation](plan-format.md#plan-frontmatter-schema-and-validation)
 for diagnostics and exit codes.
+
+## Related
+
+- [Plans](plans.md)
+- [Plan format](plan-format.md)
+- [Starting bead work](bead-work.md)

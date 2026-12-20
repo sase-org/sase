@@ -6,18 +6,8 @@ description: Spec-Driven Development storage, artifacts, and plan lifecycle in S
 # Plans
 
 Plans record work proposals and decisions before SASE starts the work they describe.
-
-SDD is sase's system for persisting the intent behind agent work. When an agent submits
-a plan for approval, SDD keeps the approved planning artifact in the plans store and
-links it to the canonical prompt archive in the agents sidecar, creating a traceable
-chain from intent to execution. In this guide, "plan-like artifact" means a tale or
-epic.
-
-SDD is sase's system for persisting the intent behind agent work. When an agent submits
-a plan for approval, SDD keeps the approved planning artifact in the plans store and
-links it to the canonical prompt archive in the agents sidecar, creating a traceable
-chain from intent to execution. In this guide, "plan-like artifact" means a tale or
-epic.
+Spec-Driven Development (SDD) preserves approved plans and links them to the prompts
+that led to them. The plan's `tier` determines how SASE launches the work.
 
 ## Why SDD Exists
 
@@ -32,15 +22,18 @@ archives to disk as first-class artifacts:
   pre-expansion Macro.
 - **Tales** record ordinary approved implementation plans, so decomposition decisions
   are queryable after the fact.
-- **Epics** record executable multi-phase plans that can be handed to `sase bead work`.
+- **Epics** divide work into phases that `sase bead work` launches in dependency order.
+- **Legends** coordinate several child epics based on existing research. A legend
+  requires at least two `xlarge` phases, each responsible for one child epic. See the
+  [plan format](plan-format.md#plan-frontmatter-schema-and-validation).
 - **Research** records exploratory findings, prior art, options, critiques, and
   recommendations that inform later work.
 - **Beads** provide structured issue tracking that links SDD artifacts to execution via
   plan-like bead tiers and phase or epic IDs in `SASE_BEAD=` commit footers.
 
 Together, these create an audit trail from prompt archives to planning artifacts and
-supporting context. Tales and epics can link into the bead hierarchy and phase commits;
-research notes preserve the longer-lived context those plans depend on.
+supporting context. Plans can link to beads and phase commits. Research notes preserve
+the longer-lived context those plans depend on.
 
 ## Provider-Owned Storage
 
@@ -89,13 +82,13 @@ month directory; SASE does not write research files automatically.
 
 ### Prompt Archive Publication
 
-SASE has two prompt-publication paths, and their ordering matters:
+SASE publishes prompts in two ways.
 
-1. **Approved plan:** while handling approval, SASE first dry-expands the planner
-   prompt, publishes the plan-named archive entry, and then writes the tale or hands the
-   epic to `sase bead work`. Dry expansion resolves macros, strips prompt directives,
-   and inlines workflow `prompt_part` content without executing pre- or post-steps.
-2. **Agent-backed commit:** after the primary commit succeeds, the commit workflow
+1. **Approved plan** — The planner's prompt archive uses the plan name. The runner
+   expands macros, strips prompt directives, and inlines workflow `prompt_part` content
+   without executing pre- or post-steps. It falls back to the raw prompt if expansion
+   fails.
+2. **Agent-backed commit** — After the primary commit succeeds, the commit workflow
    publishes the run's `raw_macros.md` inline. Project and configured macro aliases have
    already been resolved, but macros have not been expanded. A plan-backed entry uses
    the plan slug; an entry without a plan uses the publishing agent's global lane name.
@@ -105,20 +98,17 @@ That plan snapshot or pre-expansion Macro becomes the archive body. SASE turns s
 
 ### Artifact Persistence
 
-The approved plan artifact is:
+An SDD plan lives at `<plans-root>/{YYYYMM}/{plan_name}.md`. The archive records
+`create_time` and a `tier` of `tale`, `epic`, or `legend`. Its `PROMPT` header can link
+to `prompts/{YYYYMM}/{plan_name}.md` in the agents sidecar. Plan and prompt publication
+are separate operations.
 
-1. Annotated with a `create_time` frontmatter field
-2. Given a required `tier: tale|epic|legend` frontmatter value and written to
-   `<plans-root>/{YYYYMM}/{plan_name}.md`, where `{YYYYMM}` is derived from the current
-   date. Its `PROMPT` header links to the canonical prompt archive entry in the agents
-   sidecar, `prompts/{YYYYMM}/{plan_name}.md`, when that prompt has been published.
-
-For tales, the agent runner publishes the prompt before it writes and commits the
-promoted plan; these are ordered operations, not one atomic cross-repository
-transaction. For epics, the runner likewise publishes the planner prompt first, while
-the canonical `sase bead work <plan-file>` command owns archiving and linking the plan
-itself. This keeps host approval and the finishing planner agent from writing the same
-plan concurrently.
+- For a tale with **Commit** selected, the host publishes the reviewed plan before
+  recording the final approval response. If a coder is requested, it can use the saved
+  plan reference.
+- For an epic or legend, the host records the approval and hands the launch to
+  `sase bead work <plan-file>`. That command archives the plan and links it to the epic
+  bead before starting work.
 
 Plans and research notes are organized into `YYYYMM` subdirectories (for example,
 `202603/`) based on the creation date. Canonical prompts are organized in the agents
@@ -130,26 +120,14 @@ directories, top-level `prompts/`, and `specs/` aliases remain readable for
 compatibility.
 
 Planning artifacts may also carry a `status` field (set to `done` when work completes)
-and a `bead_id` field linking to the bead issue tracker. For an epic,
-`sase bead work <plan-file>` writes `bead_id` after it creates the epic and phase beads.
-Re-running the command sees that link and resumes the existing epic instead of creating
-duplicates.
+and a `bead_id` linking to the bead tracker. Epics and legends both use an epic bead.
+See [plan-file launches](bead-work.md#plan-file-launches) for how SASE creates or
+resumes the bead, handles stale links, and selects a parent.
 
-When an epic is proposed from a bead-work phase agent, SASE records that phase's ID as
-the managed `parent_bead`; an epic proposed by the land agent records the current epic's
-ID instead. An agent working a task bead records that task's ID, so a proposed epic
-becomes a child of the task. Approving the proposal creates a child epic under that
-bead, so a proposal from `<phase-bead-id>` becomes `<phase-bead-id>.1`, while a child
-proposed by a land agent becomes the next numbered child after the authored phases, and
-a task-worker proposal becomes `<task-bead-id>.1`. Agents with no bead association at
-all continue to create top-level epics.
-
-When `sase plan propose` submits a plan for approval, it touches the project's
-`~/.sase/projects/<project>/artifacts/.ace_refresh_pulse` so any running sase's TUI
-flips the agent into the tier-aware `TALE`, `EPIC`, or `LEGEND` pending-review status
-immediately rather than waiting for the next auto-refresh tick. Plans with a missing or
-unreadable tier use the `PLAN` fallback. The pulse file is consumed by the inotify-based
-artifact watcher and is harmless when no TUI is open.
+When `sase plan propose` requests a refresh, it touches
+`~/.sase/projects/<project>/artifacts/.ace_refresh_pulse`. The TUI's file watcher can
+then refresh the row before the next scheduled update. Pending reviews display `TALE`,
+`EPIC`, or `LEGEND`, with `PLAN` as the fallback for an unreadable tier.
 
 `sase plan propose` formats the plan with prettier and re-validates the formatted copy
 before archiving it. It then formats that copy a second time, matching archival, and
@@ -159,74 +137,57 @@ and the running agent are left untouched, so the agent can fix the plan and prop
 again. SASE protects intraword underscores (`snake_case`) from Prettier's emphasis
 parsing so a second pass cannot rewrite identifiers into `snake*case`.
 
-Humans can approve the pending proposal from sase's TUI or from the CLI. `sase plan`
-lists pending PlanApproval notifications, recent approvals, and inferred rejected
-archived proposals. `sase plan approve <name>` defaults to a tale; epic- and
-legend-authored plans require an explicit `--kind` (`--kind epic`, `--kind legend`, or
-`--kind tale`) to prevent an accidental downgrade. The command can also directly approve
-an archived or scratch plan with no live gate; `--dry-run` previews it and `--project`
-supplies explicit project context. When `--project` is omitted, a proposal's frontmatter
-`project` field supplies the project. Approving an already-approved plan relaunches a
-failed, killed, or never-launched coder and refuses one that is running or finished. The
-selected target schema is validated before the response, SDD copy, or notification
-dismissal, and failures leave the proposal pending.
+### Approval and launch
 
-For a saved epic file with no live approval gate, use `sase bead work <plan-file>`. The
-direct `sase plan approve` route does not launch gateless epics. An explicit
-`--kind tale` instead runs that plan as a single tale after tale-schema validation.
+`sase plan` lists pending reviews, recent approvals, and inferred rejections. For a
+pending tale, `sase plan approve <name>` saves the tale and starts a coder. A pending
+epic or legend needs an explicit kind. Use `--kind epic` for an epic and `--kind legend`
+for a legend. A validation error leaves the review open.
 
-Tale approval promotes the plan and launches its coder through the agent runner. Every
-epic approval surface — sase's TUI, the CLI, Telegram, or a bare gate response — instead
-hands `sase bead work <plan-file> --yes-to-all` to a durable supervisor, because
-launching an epic's phases is itself a long-running command that must outlive the
-approving process.
+For a **saved file without a pending review**, `sase bead work <plan-file>` launches an
+epic or legend. Direct `sase plan approve <file> --kind tale` requests a single tale and
+validates the file accordingly. `--dry-run` previews the decision. `--project` supplies
+project context for direct approval. See [approval kinds](plan-cli.md#approval-kinds)
+for all outcomes and [CLI workflows](cli-workflows.md) for retrying a failed coder.
 
-The preferred form is a [monitor](../automation/monitors.md) turn under the planner's
-own agent session, labeled `Epic launch · <plan>`. The monitor turn reads
-`EPIC APPROVED` (or `LEGEND APPROVED` for a `tier: legend` plan) while `sase bead work`
-runs and uses its configured `EPIC CREATED` (or `LEGEND CREATED`) label after any
-terminal outcome—even failure, timeout, stop, or loss. Treat the monitor's state,
-bucket, exit code, and output as the result. Only a successful launch attempts to
-back-fill the epic ID; when that metadata lands, the planner row itself moves to
-`EPIC CREATED` (or `LEGEND CREATED`), and otherwise it remains `EPIC APPROVED` (or
-`LEGEND APPROVED`). No follow-up agent is recorded — `sase bead work` launches the phase
-agents itself — and the monitor takes a zero workspace claim, since the launch runs in
-the project's primary workspace rather than the planner's. If the planner's agent
-session cannot be resolved (a very old artifacts layout, or a wiped agent), the launch
-falls back to an unattributed command proc with the same command and label rather than
-silently dropping the approval. Other monitor-start errors fail the approval rather than
-selecting that fallback.
+The host normally runs `sase bead work <plan-file> --yes-to-all` in a leased project
+workspace. It starts a [monitor](../automation/monitors.md) in the planner's session.
+The monitor supervises the launch command. The command starts the phase and land agents
+itself.
 
-Either way the launch is durable: it survives the approving process, and normal command
-success or failure emits the epic-completion notification. Inspect a monitor-backed
-launch with `sase monitor list` / `sase monitor show <id> --follow`; the unattributed
-proc fallback appears in every default `sase proc list` and Procs-tab scope and streams
-with `sase proc show <id> --follow`. A durable manual fallback is
-`sase proc run --session none --label 'Epic launch · <plan>' -- sase bead work <plan> --yes-to-all`.
-If the approval host cannot resolve or submit the launch, approval fails loudly with a
-direct `sase bead work <plan> --yes-to-all` resume command (plus applicable metadata
-flags), not the wrapper above, instead of falling back to an invisible planner-side
-subprocess. On the proc fallback path, which has no monitor row to relabel, the planner
-remains `EPIC APPROVED` until successful metadata back-fill makes the created epic
-known.
+| Plan tier | Monitor label            | While running     | After any terminal outcome |
+| --------- | ------------------------ | ----------------- | -------------------------- |
+| `epic`    | `Epic launch · <plan>`   | `EPIC APPROVED`   | `EPIC CREATED`             |
+| `legend`  | `Legend launch · <plan>` | `LEGEND APPROVED` | `LEGEND CREATED`           |
 
-`--kind approve` runs the coder without committing an SDD plan, while `--kind commit`
-records the approved plan in SDD without launching a coder. `--wait` accepts
-comma-separated agent names and `bead=<id>` entries; tale approvals apply that wait to
-the coder, and epic approvals apply it to the launched phase agents.
+The monitor's **Created** label also appears after failure, timeout, stop, or loss. Its
+state, exit code, and output show the actual result. The **planner** changes from
+**Approved** to **Created** when a successful launch records the epic bead ID in the
+planner's metadata. If that update is missing, the planner can stay **Approved**.
+
+If the planner's session is missing or cannot be resolved, the host submits the same
+command as a detached process with the same label. Other monitor startup errors fail the
+handoff.
+
+Both launch methods survive the approving process. The monitor is visible in
+`sase monitor list` and its output streams with `sase monitor show <id> --follow`. The
+detached process appears in the Procs tab and `sase proc list`, with output available
+through `sase proc show <id> --follow`. A failed submission reports the `sase bead work`
+command to resume the launch.
+
 `sase plan reject <name>` writes the same no-feedback rejection response as the TUI,
 then attempts to dismiss and user-kill the matching planner row when it can be found.
 
-To recall prior planning artifacts, `sase plan search [QUERY]` searches plans, research,
-and historical prompt snapshots in the resolved SDD store (the `repo` source, surfaced
-first) plus the machine-local `~/.sase/plans/` archive. Use `sase agent prompts list`
-and `sase agent prompts show` for the canonical agents-sidecar prompt archive. The query
-is optional — omit it to browse and filter with repeatable
-`--kind tale|epic|legend|prompt|<document-role>` (any configured document sidecar, such
-as `research`), `--status`, `--source`, and `--since`/`--until` date bounds. Results are
-ranked (relevance with a query, recency without; `--sort` overrides), capped by
-`--limit` (default 20, `0` for unlimited), and render as colored `compact`/`full` output
-or as agent-friendly `json`/`markdown` via `--format`.
+### Finding plans
+
+`sase plan search [QUERY]` searches the resolved SDD store and the machine-local
+`~/.sase/plans/` archive. Omit the query to browse. The repeatable `--kind` filter
+applies only to the SDD store. For example,
+`sase plan search --source repo --kind epic --kind legend` lists only epics and legends.
+Other kinds include `tale`, historical `prompt` snapshots, and configured document roles
+such as `research`. See [search and validation](plan-cli.md#search-and-validation) for
+filters and output formats. The canonical prompt archive is available through
+`sase agent prompts list` and `sase agent prompts show`.
 
 Once you know which plan you want, `sase plan show [TARGET]` resolves it — a path, a
 `plan:` reference, a pending-approval selector, a bare slug or `<shard>/<slug>`, or a
@@ -394,10 +355,9 @@ unsafe, or unresolved links are reported rather than guessed. Run
 properties. See the
 [plan-frontmatter migration note](../upgrading/work-units.md#plan-frontmatter).
 
-`sase plan links validate` checks a tale or epic's own `PROMPT` bullet is well-formed;
-it does not check that a matching prompt file exists, since prompts live in the
-agents-sidecar archive rather than the plans tree. Research notes are durable SDD
-context, but they are not part of the prompt-plan link validator.
+`sase plan links validate` checks the format of a plan's `PROMPT` bullet when present.
+It does not check whether the matching prompt exists in the agents sidecar. Research
+notes are durable SDD context, but they are not part of the prompt-plan link validator.
 
 ### Model Field
 
@@ -471,11 +431,10 @@ or commit a plan, and CI runs `just validate-committed-plans` against the checke
 plans sidecar. The sweep reports diagnostics for every plan in one run and fails if any
 error is present.
 
-For month directories before `202608`, the compatibility check requires: each direct
-`YYYYMM/*.md` plan must declare a valid `tier: tale|epic|legend`, but historical plans
-do not need `goal` or structured epic phases. Exported or historical nested prompt
-snapshots and historical root-level scratch files are not part of the committed-plan
-sweep.
+For months before `202608`, the sweep checks only that each direct `YYYYMM/*.md` plan
+declares `tier: tale`, `tier: epic`, or `tier: legend`. Exported or historical nested
+prompt snapshots and historical root-level scratch files are not part of the
+committed-plan sweep.
 
 ## Related
 
