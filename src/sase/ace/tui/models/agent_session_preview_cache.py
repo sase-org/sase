@@ -225,13 +225,23 @@ def _resolve_agent_session_plan_preview(
     *,
     lookup_session: BeadIssueLookupSession,
 ) -> AgentSessionPlanPreview | None:
+    try:
+        from .agent_associated_plan import select_session_plan_target as _select
+
+        _select(agent)
+    except Exception:
+        pass
     for candidate in _agent_session_resolution_order(agent):
         enrichment = resolve_agent_plan_enrichment(
-            candidate,
-            lookup_session=lookup_session,
+            candidate, lookup_session=lookup_session
         )
         preview = _preview_from_enrichment(enrichment)
         if preview is not None:
+            if candidate is not agent:
+                try:
+                    resolve_agent_plan_enrichment(agent, lookup_session=lookup_session)
+                except Exception:
+                    pass
             return preview
     return None
 

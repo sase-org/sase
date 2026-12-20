@@ -205,7 +205,16 @@ class BasicNavigationMixin(NavigationMixinBase):
                         previous_agent is None
                         or previous_agent.identity != agent.identity
                     ):
-                        detail.request_transient_main_context_landing(agent)
+                        try:
+                            if (
+                                getattr(self, "current_attempt_number", None)
+                                is not None
+                            ):
+                                pass
+                            else:
+                                detail.request_transient_main_context_landing(agent)
+                        except Exception:
+                            pass
                 except Exception:
                     pass
         # The ``current_idx`` setter only fires ``watch_current_idx``

@@ -13,7 +13,7 @@ from sase.ace.testing import wait_for
 from sase.ace.tui.actions.navigation._basic import BasicNavigationMixin
 from sase.ace.tui.agent_decks_settings import AgentDecksSettings
 from sase.ace.tui.widgets._agent_detail_context_landing import (
-    agent_prefers_transient_context_landing,
+    _agent_prefers_transient_context_landing as agent_prefers_transient_context_landing,
 )
 from sase.ace.tui.widgets.agent_detail import AgentDetail
 from sase.ace.tui.widgets.decks.card_part import CONTEXT_CARD_ID, reply_card
@@ -454,7 +454,7 @@ async def test_landing_waits_for_plan_and_questions_lanes(
         detail.request_transient_main_context_landing(stopped)
         detail._deliver_main_document(_main_doc(detail, stopped))
         assert calls == []
-        assert panel.main_view.active_card_id == "reply"
+        assert panel.main_view.active_card_id == CONTEXT_CARD_ID
 
         cache_detail_header_summary(
             source,

@@ -23,7 +23,12 @@ from ._agent_display_header_summary import (
     get_cached_detail_header_summary,
 )
 from ._agent_display_header_summary_cache import FAST_DETAIL_CONTEXT_LANES
-from ._agent_display_header_worker import app_header_enrichment_service
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ._agent_display_header_worker import (
+        app_header_enrichment_service as _AppHeaderService,
+    )
 from ._agent_display_state import (
     ALL_DETAIL_CONTEXT_LANES,
     DetailContextLane,
@@ -38,6 +43,54 @@ log = logging.getLogger(__name__)
 def _summary_is_fast_lane(summary: DetailHeaderSummary) -> bool:
     """Return whether a resolved summary carries Fast-Lane content."""
     return bool(summary.ready_lanes & frozenset(FAST_DETAIL_CONTEXT_LANES))
+
+
+def _lazy_header_enrichment_service(host: object) -> Any | None:
+    """Return the app-owned enrichment service without eager startup import.
+
+    The header worker stays off the TUI startup closure: when its module is
+    not yet loaded this returns None so keystroke paths keep using the
+    Textual worker adapter with zero synchronous disk I/O. Callers warm the
+    module off-thread via `_warm_header_worker_off_thread` so later
+    selections use the dual Fast/Slow executors.
+    """
+    import sys
+
+    module_name = "sase.ace.tui.widgets.prompt_panel._agent_display_header_worker"
+    if module_name not in sys.modules:
+        return None
+    try:
+        from ._agent_display_header_worker import app_header_enrichment_service
+
+        return app_header_enrichment_service(host)
+    except Exception:
+        return None
+
+
+def _warm_header_worker_off_thread() -> None:
+    """Import the header worker off the event loop for future selections."""
+    import sys
+    import threading
+
+    module_name = "sase.ace.tui.widgets.prompt_panel._agent_display_header_worker"
+    if module_name in sys.modules:
+        return
+
+    def _import() -> None:
+        try:
+            import importlib
+
+            importlib.import_module(module_name)
+        except Exception:
+            pass
+
+    try:
+        thread = threading.Thread(
+            target=_import, name="sase-header-worker-warm", daemon=True
+        )
+        thread.start()
+    except Exception:
+        pass
 
 
 def _weak_agent_worker[T](
@@ -146,7 +199,7 @@ class AgentDisplayAgentWorkerMixin:
             is_current=is_current,
         )
 
-        service = app_header_enrichment_service(self)
+        service = _lazy_header_enrichment_service(self)
         if service is not None:
             self._agent_detail_header_request = request  # type: ignore[attr-defined]
             service.submit(self, request)
@@ -187,12 +240,15 @@ class AgentDisplayAgentWorkerMixin:
             ),
             thread=True,
         )
+        # Warm the dual Fast/Slow executors off the event loop so the next
+        # selection can use them without a keypress-time import.
+        _warm_header_worker_off_thread()
 
     def _cancel_agent_detail_header_worker_for_selection_change(
         self,
         agent: Agent | None,
     ) -> None:
-        service = app_header_enrichment_service(self)
+        service = _lazy_header_enrichment_service(self)
         if service is not None:
             service.cancel(
                 self,

@@ -128,6 +128,14 @@ class LifecycleMixin:
         )
 
         shutdown_app_header_enrichment_service(self)
+        try:
+            from ..models._agent_associated_plan_cache import (
+                clear_agent_plan_enrichment_peek_cache,
+            )
+
+            clear_agent_plan_enrichment_peek_cache()
+        except Exception:
+            pass
         getattr(self, "_link_chip_requests", set()).clear()
         self._stop_tui_stall_watchdog()
         stop_watcher = getattr(self, "_stop_artifact_watcher", None)

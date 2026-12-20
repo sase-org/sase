@@ -431,12 +431,22 @@ def cache_detail_header_summary(
     )
     for lane in summary.ready_lanes:
         lane_cached_monotonic[lane] = now
+    new_questions_key: tuple[tuple[str, str | None], ...] | None
+    if "questions" in summary.ready_lanes:
+        new_questions_key = questions_cache_key(agent)
+    elif (
+        previous_entry is not None
+        and previous_entry.associated_plan_key == current_plan_key
+    ):
+        new_questions_key = previous_entry.questions_key
+    else:
+        new_questions_key = None
     cache[agent.identity] = DetailHeaderSummaryCacheEntry(
         summary=merged,
         cached_monotonic=now,
         associated_plan_key=current_plan_key,
         content_token=content_token,
-        questions_key=questions_cache_key(agent),
+        questions_key=new_questions_key,
         lane_cached_monotonic=lane_cached_monotonic,
     )
     cache.move_to_end(agent.identity)

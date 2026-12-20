@@ -104,6 +104,13 @@ row resumes that saved card, and explicit card, block, or detail-scroll navigati
 releases the landing. Session containers receive the same landing when one of their
 loaded turns has an unsettled gate.
 
+A compact `PENDING GATE` callout renders ahead of `SASE CONTEXT` on session
+containers with unsettled custom, sudo, or launch gates. It lists each pending gate
+with its label, kind, state, and reason from in-memory fields only, and disappears
+once the gate settles. Question gates stay on `QUESTIONS`, plan and `epic_plan`
+approval gates stay on `SASE CONTEXT -> PLAN`, and a directly selected gate row keeps
+its own `GATE` section without duplicating the callout.
+
 For the same selected agent, background updates preserve the active Main card and a
 reader's position within it. In spread mode, new Context content does not switch a
 parked Reply selection back to Context. Explicit card or block navigation takes over

@@ -534,10 +534,17 @@ class AgentDetailRenderMixin:
 
         from ...widgets import AgentDetail
 
+        if not agents_inbox_detail_allowed(self):
+            return
         try:
             agent_detail = self.query_one("#agent-detail-panel", AgentDetail)  # type: ignore[attr-defined]
         except (NoMatches, KeyError, LookupError):
             return
+        try:
+            if agent_detail._current_attempt_number is not None:  # type: ignore[attr-defined]
+                return
+        except Exception:
+            pass
         try:
             agent_detail.update_display_immediate(agent)
         except Exception:
@@ -546,6 +553,17 @@ class AgentDetailRenderMixin:
             prompt_panel = agent_detail.query_one("#agent-prompt-panel")
         except Exception:
             return
+        try:
+            set_context = getattr(prompt_panel, "set_agent_detail_render_context", None)
+            if callable(set_context):
+                set_context(
+                    generation=agent_detail._agent_detail_generation,  # type: ignore[attr-defined]
+                    attempt_view_mode=agent_detail._attempt_view_mode,  # type: ignore[attr-defined]
+                    attempt_pinned_number=agent_detail._current_attempt_number,  # type: ignore[attr-defined]
+                    is_current=agent_detail._is_agent_detail_render_current,  # type: ignore[attr-defined]
+                )
+        except Exception:
+            pass
         kick = getattr(
             prompt_panel, "_start_agent_detail_header_enrichment_from_context", None
         )
