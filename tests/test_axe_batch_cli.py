@@ -92,7 +92,10 @@ def test_batch_list_json_flags_stale_coordinator(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     batch = manifest("run-stale", "clan-a")
-    batch["typed_bundle"] = {"bundle_id": "axe-chop-run-stale"}
+    batch["typed_bundle"] = {
+        "bundle_id": "axe-chop-run-stale",
+        "bundle_digest": "digest-stale",
+    }
     batch["run"] = {"routine": "docs", "job": "refresh", "run_id": "run-stale"}
     chop_batch_store.create_chop_batch("docs", "refresh", batch)
 

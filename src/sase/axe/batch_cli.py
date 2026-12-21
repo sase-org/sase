@@ -46,7 +46,7 @@ def _pending_pairs(
     return pairs
 
 
-def collect_pending_batches(
+def _collect_pending_batches(
     routine_filter: str | None = None,
     job_filter: str | None = None,
 ) -> list[dict[str, Any]]:
@@ -97,7 +97,7 @@ def _read_started_pid(bundle_dir: Path) -> int | None:
     return pid
 
 
-def typed_coordinator_info(manifest: dict[str, Any]) -> dict[str, Any]:
+def _typed_coordinator_info(manifest: dict[str, Any]) -> dict[str, Any]:
     """Describe the typed coordinator linked to one batch manifest."""
     bundle_ref = manifest.get("typed_bundle")
     bundle_id = ""
@@ -144,7 +144,7 @@ def _batch_row(entry: dict[str, Any]) -> dict[str, Any]:
 
     manifest = entry["manifest"]
     counts = summarize_manifest(manifest)
-    info = typed_coordinator_info(manifest)
+    info = _typed_coordinator_info(manifest)
     clans = sorted(batch_clans(manifest))
     return {
         "routine": entry["routine"],
@@ -165,7 +165,7 @@ def handle_axe_batch_list(args: argparse.Namespace) -> None:
     """List pending chop batches and their typed coordinators."""
     routine = getattr(args, "routine", None) or None
     job = getattr(args, "job", None) or None
-    entries = collect_pending_batches(routine, job)
+    entries = _collect_pending_batches(routine, job)
     rows = [_batch_row(entry) for entry in entries]
     if bool(getattr(args, "json", False)):
         payload = {
@@ -191,7 +191,7 @@ def handle_axe_batch_list(args: argparse.Namespace) -> None:
     table.add_column("Remaining", justify="right")
     table.add_column("Coordinator")
     for row in rows:
-        info = typed_coordinator_info(
+        info = _typed_coordinator_info(
             next(
                 entry["manifest"]
                 for entry in entries
@@ -271,7 +271,7 @@ def handle_axe_batch_cancel(args: argparse.Namespace) -> None:
 
     targets: list[dict[str, Any]] = []
     if clan is not None:
-        entries = collect_pending_batches()
+        entries = _collect_pending_batches()
         for entry in entries:
             manifest = entry["manifest"]
             if clan in batch_clans(manifest):
@@ -300,7 +300,7 @@ def handle_axe_batch_cancel(args: argparse.Namespace) -> None:
         return
 
     assert routine and job
-    entries = collect_pending_batches(routine, job)
+    entries = _collect_pending_batches(routine, job)
     if batch_id is not None:
         entries = [entry for entry in entries if entry["batch_id"] == batch_id]
         if not entries:
@@ -450,8 +450,6 @@ def _report_cancelled(
 
 
 __all__ = [
-    "collect_pending_batches",
     "handle_axe_batch_cancel",
     "handle_axe_batch_list",
-    "typed_coordinator_info",
 ]

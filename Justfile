@@ -639,7 +639,6 @@ _lint-symvision *args: _setup
         --epic-symbol "sase-21s.5(clone_from_mirror)" \
         --epic-symbol "sase-21s.5(git_mirror_cache_enabled)" \
         --epic-symbol "sase-21s.5(mirror_store_key)" \
-        --epic-symbol "sase-221.3(coordinator_code_stale)" \
         {{ args }}
 
 # Check Python file line counts (private, extracted for per-stage wrapping)

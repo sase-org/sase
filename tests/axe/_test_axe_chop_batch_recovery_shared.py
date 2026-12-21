@@ -67,7 +67,7 @@ def record_spawn(
         workspace_num=1,
         workflow_name="fake-chop-batch-recovery",
         cl_name=cl_name,
-        timestamp="20261118_120000",
+        timestamp="261118_120000",
         prompt="%id:job-0\nDo 0.",
         env=env,
     )
