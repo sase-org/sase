@@ -5509,7 +5509,7 @@
         },
         "git_mirror_cache": {
           "type": "boolean",
-          "description": "When true, gh: opens hardlink a per-host bare Git mirror under $XDG_CACHE_HOME/sase/git-mirrors/v1. share_git_objects false also disables the cache. Only user and machine settings apply. Mirror failures, a missing plugin source hook, and a cross-device cache fall back to a standalone clone; a free-space floor refusal never falls back.",
+          "description": "When true, gh: opens and numbered-workspace research sidecar clones hardlink a per-host bare Git mirror under $XDG_CACHE_HOME/sase/git-mirrors/v1. share_git_objects false also disables the cache. Only user and machine settings apply. Mirror failures, a missing plugin source hook, and a cross-device cache fall back to a standalone clone; a free-space floor refusal never falls back.",
           "default": true
         },
         "git_mirror_cache_max_bytes": {

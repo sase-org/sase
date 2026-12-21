@@ -288,6 +288,13 @@ _REVIEWED_DIR_OPERATION_CONTEXTS: dict[str, DirOpReview] = {
             "directory."
         ),
     ),
+    "src/sase/workspace_provider/_git_mirror_git.py:_seed_bare_mirror": DirOpReview(
+        exemption=(
+            "Removes only this attempt's uniquely named bare-mirror staging "
+            "directory under the per-host Git mirror cache root after a failed "
+            "or alternates-bearing seed clone, not an agent artifact directory."
+        ),
+    ),
     "src/sase/workspace_provider/_git_mirror_git.py:create_bare_mirror": DirOpReview(
         exemption=(
             "Publishes the freshly fetched bare mirror under its cache key and "

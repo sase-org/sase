@@ -41,8 +41,13 @@ def clone_sdd_store(
     deadline: float | None = None,
     allow_unborn_head: bool = False,
     admission: CloneAdmission | None = None,
+    git_mirror: bool = False,
 ) -> bool:
-    """Materialize and publish a remote SDD store clone."""
+    """Materialize and publish a remote SDD store clone.
+
+    ``git_mirror`` is set only for research sidecars; see
+    :func:`clone_sdd_store_to_path`.
+    """
 
     workspace_sdd = workspace_sdd.expanduser()
     if is_http_git_remote(remote_url):
@@ -84,6 +89,7 @@ def clone_sdd_store(
                 deadline=deadline,
                 canonical_sdd=workspace_sdd,
                 admission=admission,
+                git_mirror=git_mirror,
             )
             if not cloned:
                 return False
@@ -123,6 +129,7 @@ def staged_sdd_clone_replacement(
     allow_unborn_head: bool = False,
     admission: CloneAdmission | None = None,
     reference_repo: Path | None = None,
+    git_mirror: bool = False,
 ) -> Iterator[Path]:
     """Yield a validated staged clone for replacing an existing workspace path."""
 
@@ -151,6 +158,7 @@ def staged_sdd_clone_replacement(
                 deadline=deadline,
                 canonical_sdd=workspace_sdd,
                 admission=admission,
+                git_mirror=git_mirror,
             )
         if not cloned:
             raise SddMaterializationError(

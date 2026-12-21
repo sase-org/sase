@@ -40,6 +40,7 @@ _LOGGER = logging.getLogger(__name__)
 
 _POLICY_VERSION = 1
 _SCHEME_PROVIDERS = {"gh": "github"}
+LOCAL_MIRROR_SCHEME = "local"
 
 
 class MirrorUnavailable(RuntimeError):
@@ -161,17 +162,25 @@ def clone_from_mirror(
     source: ExternalGitSource,
     dest_dir: Path,
     *,
-    admission: CloneAdmission,
+    admission: CloneAdmission | None,
     scheme: str,
+    seed_repo: Path | None = None,
 ) -> ExternalRepoCloneResult:
-    """Create or refresh the keyed mirror, then hardlink-clone it into *dest_dir*."""
+    """Create or refresh the keyed mirror, then hardlink-clone it into *dest_dir*.
+
+    *seed_repo* is a local repository of the same remote. A cold mirror starts
+    as a hardlinked bare clone of it and then fetches from the real remote, so
+    refs the seed has but the remote lacks are pruned. ``admission`` is
+    ``None`` only for automatic preparation, which has no free-space floor.
+    """
 
     dest = dest_dir.expanduser()
     try:
         selected = select_mirror_cache_root(dest)
     except (MirrorRootError, OSError) as exc:
         raise MirrorUnavailable(str(exc)) from exc
-    admission.check(selected, dest)
+    if admission is not None:
+        admission.check(selected, dest)
     try:
         root = ensure_mirror_root(selected)
     except (MirrorRootError, OSError) as exc:
@@ -180,7 +189,7 @@ def clone_from_mirror(
         raise MirrorUnavailable(
             f"Git mirror cache at {root} copied packs instead of hardlinking"
         )
-    key = mirror_store_key(source, scheme)
+    key = _mirror_store_key(source, scheme)
     mirror = mirror_path_for_key(root, key)
     lock = MirrorKeyLock(lock_path_for_key(root, key), source.timeout)
     try:
@@ -188,9 +197,10 @@ def clone_from_mirror(
     except MirrorLockTimeout as exc:
         raise MirrorUnavailable(str(exc)) from exc
     try:
-        origin_url = _prepare_mirror(mirror, source, admission, root)
+        origin_url = _prepare_mirror(mirror, source, admission, root, seed_repo)
         lock.downgrade_shared()
-        admission.check(dest)
+        if admission is not None:
+            admission.check(dest)
         try:
             assert_usable_mirror(mirror, root)
             default_branch = serve_clone(
@@ -200,8 +210,11 @@ def clone_from_mirror(
             raise MirrorUnavailable(str(exc)) from exc
     finally:
         lock.release()
+    host_primary_dir = (
+        admission.host_primary_dir if admission is not None else str(seed_repo or dest)
+    )
     try:
-        store = _host_workspace_store(admission.host_primary_dir)
+        store = _host_workspace_store(host_primary_dir)
         reap_mirror_cache_roots(
             mirror_cache_roots(),
             apply=True,
@@ -220,15 +233,22 @@ def clone_from_mirror(
 def _prepare_mirror(
     mirror: Path,
     source: ExternalGitSource,
-    admission: CloneAdmission,
+    admission: CloneAdmission | None,
     root: Path,
+    seed_repo: Path | None,
 ) -> str:
     exists = (mirror / "HEAD").exists()
     if not exists:
-        admission.check(root, mirror)
+        if admission is not None:
+            admission.check(root, mirror)
         try:
             with mirror_fetch_permit(source.transport_urls[0], timeout=source.timeout):
-                return create_bare_mirror(mirror, source.transport_urls, source.timeout)
+                return create_bare_mirror(
+                    mirror,
+                    source.transport_urls,
+                    source.timeout,
+                    seed=seed_repo,
+                )
         except (MirrorGitError, MirrorLockTimeout, OSError) as exc:
             raise MirrorUnavailable(str(exc)) from exc
     try:
@@ -237,8 +257,12 @@ def _prepare_mirror(
         raise MirrorUnavailable(str(exc)) from exc
 
 
-def mirror_store_key(source: ExternalGitSource, scheme: str) -> str:
-    """Return the core identity key with a ``.git`` suffix."""
+def _mirror_store_key(source: ExternalGitSource, scheme: str) -> str:
+    """Return the core identity key with a ``.git`` suffix.
+
+    ``scheme="local"`` keys a local-path remote by its canonical directory;
+    every other scheme keys the hosted identity in *source*.
+    """
 
     try:
         version = require_rust_binding("git_object_sharing_policy_wire_schema_version")
@@ -249,16 +273,26 @@ def mirror_store_key(source: ExternalGitSource, scheme: str) -> str:
         raise MirrorUnavailable(
             "Incompatible git object store key policy. Update sase-core-rs."
         )
-    request: dict[str, Any] = {
-        "schema_version": _POLICY_VERSION,
-        "provider": _SCHEME_PROVIDERS.get(scheme, scheme),
-        "remote_host": source.host,
-        "owner": source.owner,
-        "repo": source.name,
-    }
-    hosted_urls = [url for url in source.transport_urls if _looks_hosted(url)]
-    if hosted_urls:
-        request["remote_urls"] = hosted_urls
+    request: dict[str, Any]
+    if scheme == LOCAL_MIRROR_SCHEME:
+        local_path = Path(source.transport_urls[0]).expanduser().resolve()
+        request = {
+            "schema_version": _POLICY_VERSION,
+            "provider": LOCAL_MIRROR_SCHEME,
+            "local_canonical_path": str(local_path),
+            "remote_urls": list(source.transport_urls),
+        }
+    else:
+        request = {
+            "schema_version": _POLICY_VERSION,
+            "provider": _SCHEME_PROVIDERS.get(scheme, scheme),
+            "remote_host": source.host,
+            "owner": source.owner,
+            "repo": source.name,
+        }
+        hosted_urls = [url for url in source.transport_urls if _looks_hosted(url)]
+        if hosted_urls:
+            request["remote_urls"] = hosted_urls
     try:
         result = key_fn(request)
     except (TypeError, ValueError, RuntimeError) as exc:

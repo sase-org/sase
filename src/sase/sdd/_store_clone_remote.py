@@ -48,8 +48,14 @@ def clone_sdd_store_to_path(
     deadline: float | None = None,
     canonical_sdd: Path | None = None,
     admission: CloneAdmission | None = None,
+    git_mirror: bool = False,
 ) -> bool:
-    """Clone a remote into an unpublished destination, retrying transient failures."""
+    """Clone a remote into an unpublished destination, retrying transient failures.
+
+    ``git_mirror`` (research sidecars only) first tries the per-host mirror
+    cache and falls back to the plain clone below when the cache is off or
+    cannot serve.
+    """
 
     telemetry_sdd = workspace_sdd if canonical_sdd is None else canonical_sdd
     if is_http_git_remote(remote_url):
@@ -71,10 +77,31 @@ def clone_sdd_store_to_path(
     clone_env = os.environ.copy()
     clone_env["GIT_TERMINAL_PROMPT"] = "0"
     reference = _matching_clone_reference(reference_repo, remote_url)
-    clone_args = _remote_clone_args(remote_url, workspace_sdd, reference=reference)
-    retries_without_reference = 0
     max_attempts = len(_REMOTE_CLONE_RETRY_DELAYS) + 1
     base_timeout = network_git_timeout()
+    if git_mirror:
+        from sase.sdd._store_clone_mirror import clone_sdd_store_from_git_mirror
+
+        if clone_sdd_store_from_git_mirror(
+            remote_url,
+            workspace_sdd,
+            seed_repo=reference,
+            canonical_sdd=telemetry_sdd,
+            telemetry=_clone_attempt_telemetry(
+                telemetry_sdd,
+                remote_url=remote_url,
+                attempt=0,
+                max_attempts=max_attempts,
+                reference=reference,
+                clone_path=workspace_sdd,
+            ),
+            timeout=_clone_attempt_timeout(base_timeout, 0, deadline),
+            deadline=deadline,
+            admission=admission,
+        ):
+            return True
+    clone_args = _remote_clone_args(remote_url, workspace_sdd, reference=reference)
+    retries_without_reference = 0
     credential_retry = CredentialRetry(
         LAUNCH_CREDENTIAL_RETRY_BUDGET,
         deadline=deadline,
@@ -303,6 +330,7 @@ def _clone_attempt_telemetry(
         "retry_attempt_ordinal": attempt + 1,
         "retry_attempts_total": max_attempts,
         "reference_repo_used": reference is not None,
+        "git_mirror_used": False,
         "sdd_store_path": str(workspace_sdd),
         "sdd_store_name": workspace_sdd.name,
         "sdd_remote_url": remote_url,

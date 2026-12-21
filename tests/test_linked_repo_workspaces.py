@@ -226,6 +226,11 @@ def test_sidecar_materialization_uses_remote_not_divergent_primary(
         return original_run_sdd_git(args, **kwargs)
 
     monkeypatch.setattr("sase.sdd._commit.run_sdd_git", record_git)
+    # Pin the reference-clone path; the Git mirror would serve otherwise.
+    monkeypatch.setattr(
+        "sase.workspace_provider.git_mirror.git_mirror_cache_enabled",
+        lambda _host: False,
+    )
 
     result = materialize_linked_repo_workspace(
         primary_dir=str(primary),

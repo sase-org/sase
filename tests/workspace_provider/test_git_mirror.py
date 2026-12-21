@@ -39,7 +39,7 @@ from sase.workspace_provider.git_mirror import (
     _parse_external_git_source,
     clone_from_mirror,
     git_mirror_cache_enabled,
-    mirror_store_key,
+    _mirror_store_key,
     try_clone_provider_mirror,
 )
 from sase.workspace_provider.utils import non_interactive_git_env
@@ -100,7 +100,7 @@ def _admission(tmp_path: Path, dest: Path, *, floor: int = 0) -> CloneAdmission:
 
 def _mirror(source: ExternalGitSource, cache_home: Path) -> Path:
     root = cache_home / "sase" / "git-mirrors" / "v1"
-    return mirror_path_for_key(root, mirror_store_key(source, "gh"))
+    return mirror_path_for_key(root, _mirror_store_key(source, "gh"))
 
 
 def _alternates(clone: Path) -> Path:
@@ -205,7 +205,7 @@ def test_ensure_mirror_root_is_mode_0700_and_refuses_symlink(tmp_path: Path) -> 
 
 def test_store_key_appends_git_and_ignores_local_urls(cache_home: Path) -> None:
     source = _source(cache_home / "local.git")
-    assert mirror_store_key(source, "gh") == "v1/github/github.com/acme/widget.git"
+    assert _mirror_store_key(source, "gh") == "v1/github/github.com/acme/widget.git"
 
 
 @pytest.mark.parametrize(
@@ -374,6 +374,32 @@ def test_live_clones_survive_mirror_deletion(tmp_path: Path, cache_home: Path) -
     _git(clone, "fsck", "--full")
     blob = _git(clone, "rev-parse", "HEAD:README.md")
     assert _git(clone, "cat-file", "-p", blob) == "one"
+
+
+@pytest.mark.parametrize("admitted", [True, False], ids=["admitted", "automatic"])
+def test_successful_serve_reaps_with_host_limits(
+    tmp_path: Path, cache_home: Path, monkeypatch: pytest.MonkeyPatch, admitted: bool
+) -> None:
+    remote, _work = _make_remote(tmp_path)
+    clone = tmp_path / "clone"
+    hosts: list[str] = []
+    reaps: list[dict[str, Any]] = []
+
+    def fake_store(host_primary_dir: str) -> SimpleNamespace:
+        hosts.append(host_primary_dir)
+        return SimpleNamespace(
+            git_mirror_cache_max_bytes=123, git_mirror_cache_idle_ttl_days=2
+        )
+
+    prefix = "sase.workspace_provider.git_mirror"
+    monkeypatch.setattr(f"{prefix}._host_workspace_store", fake_store)
+    monkeypatch.setattr(
+        f"{prefix}.reap_mirror_cache_roots", lambda _roots, **kw: reaps.append(kw)
+    )
+    admission = _admission(tmp_path, clone) if admitted else None
+    clone_from_mirror(_source(remote), clone, admission=admission, scheme="gh")
+    assert hosts == [str(tmp_path / "primary") if admitted else str(clone)]
+    assert reaps == [{"apply": True, "cap_bytes": 123, "idle_ttl_seconds": 172_800}]
 
 
 def test_force_push_and_tag_deletion_and_default_branch_switch(

@@ -2326,9 +2326,10 @@ workspace:
   # workspace clones. Disable to materialize standalone clones; `sase workspace
   # repair` will dissociate existing SASE-managed borrowers.
   share_git_objects: true
-  # Per-host bare Git mirror cache for gh: opens. share_git_objects: false
-  # also disables it. Cache bytes are disposable and pruned by `sase disk reap`.
-  # Only user and machine settings apply.
+  # Per-host bare Git mirror cache for gh: opens and numbered-workspace
+  # research sidecar clones. share_git_objects: false also disables it. Cache
+  # bytes are disposable and pruned by `sase disk reap`. Only user and machine
+  # settings apply.
   git_mirror_cache: true
   # Physical Git mirror cache limit. Zero disables the cap.
   git_mirror_cache_max_bytes: 21474836480

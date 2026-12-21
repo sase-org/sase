@@ -24,6 +24,9 @@ from sase._linked_repo_paths import (
 )
 from sase.git_lock_retry import run_with_git_lock_retry
 
+# Only numbered research sidecars use the Git mirror cache (sase-21s.5).
+_RESEARCH_SIDECAR_ROLE = "research"
+
 
 def _remove_path(path: Path) -> None:
     if path.is_dir() and not path.is_symlink():
@@ -315,6 +318,9 @@ def materialize_linked_repo_workspace(
             workspace_num=workspace_num,
             expected_remote_url=expected_remote_url,
             admission=admission,
+            git_mirror=location is not None
+            and location[2]
+            and location[1] == _RESEARCH_SIDECAR_ROLE,
         )
     else:
         checkout_dir = ensure_git_clone_at(
@@ -410,8 +416,13 @@ def _materialize_remote_identified_sidecar(
     workspace_num: int,
     expected_remote_url: str,
     admission: CloneAdmission | None = None,
+    git_mirror: bool = False,
 ) -> str:
-    """Materialize a sidecar, replacing stale clones of another remote."""
+    """Materialize a sidecar, replacing stale clones of another remote.
+
+    ``git_mirror`` marks a numbered research sidecar. Its new clone may come
+    from the per-host Git mirror cache; the durable primary never does.
+    """
 
     target = Path(workspace_dir).expanduser()
     if admission is not None and not linked_checkout_reusable(
@@ -507,6 +518,7 @@ def _materialize_remote_identified_sidecar(
                 expected_remote_url,
                 reference_repo=Path(primary_dir),
                 admission=admission,
+                git_mirror=git_mirror,
             ) as staged:
                 if linked_checkout_reusable(target, expected_remote_url, workspace_num):
                     return str(target)
@@ -528,6 +540,7 @@ def _materialize_remote_identified_sidecar(
         reference_repo=Path(primary_dir),
         strict=True,
         admission=admission,
+        git_mirror=git_mirror,
     )
     return str(target)
 

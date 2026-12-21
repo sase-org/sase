@@ -379,6 +379,11 @@ def test_reference_fallback_rechecks_space_and_preserves_old_checkout(
         ),
         patch.object(clone_admission, "statvfs", available),
         patch.object(_commit, "run_sdd_git", side_effect=fail_reference),
+        # Pin the reference-clone path; the Git mirror would serve otherwise.
+        patch(
+            "sase.workspace_provider.git_mirror.git_mirror_cache_enabled",
+            return_value=False,
+        ),
         patch(
             "sase._linked_repo_workspaces.move_aside_for_background_delete",
             side_effect=AssertionError,

@@ -307,6 +307,19 @@ Sidecar clones have their own bounded retry loop:
   remote, and the new clone copies what it borrowed, so it never depends on the primary
   clone afterward. If that attempt fails or times out, SASE immediately retries without
   the reference.
+- The research sidecar is the exception when `workspace.git_mirror_cache` is on. Its
+  numbered-workspace clone comes from the per-host bare mirror keyed by the research
+  remote's identity, the same mirror a `gh:` open of that remote uses. A cold mirror is
+  seeded from the origin-matched primary with a hardlinked `git clone --bare`; a primary
+  that uses alternates or is shallow is not used as a seed. The mirror then resets its
+  refspecs and URL to the real remote and runs `fetch --prune --prune-tags`, so refs
+  that exist only in the primary disappear. A warm mirror also fetches before serving.
+  The clone is a `git clone --local` of the mirror, so its objects are hardlinked and it
+  has no alternates. Its origin is the recorded remote, and it has `gc.auto=0` and
+  `maintenance.auto=false`. The attempt holds the same remote clone permit and deadline
+  as a plain clone. Any mirror failure falls back to the reference clone above, but a
+  free-space floor refusal does not. Plans, beads, hidden machine clones and the primary
+  research clone never use the mirror.
 - A clone makes at most four attempts in total, waiting 0.25, 1, and 2 seconds between
   them. Each retry allows 50% more idle time than the first attempt (120, 180, 240, and
   300 seconds by default), within any deadline the caller sets. Partial output is
@@ -325,12 +338,14 @@ but releases its workspace claim instead of holding the workspace for dismissal.
 
 SDD fetches and pushes, failed commands, and commands slower than the slow-command
 threshold are logged to `~/.sase/logs/tui_git_ops.jsonl` with their duration and limit;
-clone records also note the attempt number and whether an object reference was used. The
-`vcs.git_transport_margin` check in `sase doctor` reads the 20 most recent network
-records and warns when at least two of them, and at least 40% overall, used 85% or more
-of their limit. With `-v`, the warning lists the affected sidecar stores, their
-durations, and how many samples ran with or without a reference. Repeated near-limit
-samples usually mean cold clones or a degraded network path.
+clone records also note the attempt number, whether an object reference was used, and
+whether the Git mirror served the clone (`git_mirror_used`). A research mirror attempt
+always logs one `sdd.clone.git_mirror` record, with `git_mirror_fallback_reason` when it
+fell back. The `vcs.git_transport_margin` check in `sase doctor` reads the 20 most
+recent network records and warns when at least two of them, and at least 40% overall,
+used 85% or more of their limit. With `-v`, the warning lists the affected sidecar
+stores, their durations, and how many samples ran with or without a reference. Repeated
+near-limit samples usually mean cold clones or a degraded network path.
 
 | Variable                                | Default | Meaning                                                    |
 | --------------------------------------- | ------- | ---------------------------------------------------------- |

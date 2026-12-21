@@ -70,10 +70,13 @@ def ensure_sidecar_sdd_clone(
     deadline: float | None = None,
     allow_unborn_head: bool = False,
     admission: CloneAdmission | None = None,
+    git_mirror: bool = False,
 ) -> None:
     """Ensure a split-store sidecar clone exists and tracks its real remote.
 
     ``fresh`` forces a remote integration even within the configured TTL.
+    ``git_mirror`` (research sidecars only) lets a new clone come from the
+    per-host Git mirror cache instead of ``--reference-if-able --dissociate``.
     """
 
     try:
@@ -140,6 +143,7 @@ def ensure_sidecar_sdd_clone(
             strict=strict,
             allow_unborn_head=allow_unborn_head,
             admission=admission,
+            git_mirror=git_mirror,
             **clone_kwargs,
         )
         if not cloned and strict:

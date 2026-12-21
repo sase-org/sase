@@ -156,14 +156,65 @@ def _packs_were_copied(clone: Path) -> bool:
     return bool(packs) and all(path.stat().st_nlink == 1 for path in packs)
 
 
-def create_bare_mirror(mirror: Path, urls: Sequence[str], timeout: float) -> str:
-    """Create *mirror* from the first transport that fetches, then rename into place."""
+def _has_alternates(repo: Path) -> bool:
+    git_dir = repo if (repo / "objects").is_dir() else repo / ".git"
+    alternates = git_dir / "objects" / "info" / "alternates"
+    try:
+        return alternates.is_file() and bool(alternates.read_text().strip())
+    except OSError:
+        return True
+
+
+def _seed_bare_mirror(staging: Path, seed: Path, timeout: float) -> bool:
+    """Hardlink *seed*'s objects into a new bare *staging* repo.
+
+    A seed that borrows objects through alternates is rejected, because a
+    local clone would copy that dependency into the mirror. A shallow seed is
+    rejected too, so the mirror always holds complete history.
+    """
+
+    if _has_alternates(seed):
+        _LOGGER.info("Not seeding Git mirror from %s: it uses alternates", seed)
+        return False
+    seed_git_dir = seed if (seed / "objects").is_dir() else seed / ".git"
+    if (seed_git_dir / "shallow").exists():
+        _LOGGER.info("Not seeding Git mirror from %s: it is shallow", seed)
+        return False
+    try:
+        run_git(
+            ["clone", "--bare", "--local", "--quiet", str(seed), str(staging)],
+            timeout=timeout,
+        )
+    except MirrorGitError as exc:
+        _LOGGER.info("Not seeding Git mirror from %s: %s", seed, exc)
+        shutil.rmtree(staging, ignore_errors=True)
+        return False
+    if _has_alternates(staging):
+        shutil.rmtree(staging, ignore_errors=True)
+        return False
+    _configure_bare_mirror(staging, timeout)
+    return True
+
+
+def create_bare_mirror(
+    mirror: Path,
+    urls: Sequence[str],
+    timeout: float,
+    *,
+    seed: Path | None = None,
+) -> str:
+    """Create *mirror* from the first transport that fetches, then rename into place.
+
+    With *seed*, the staging repo starts from the seed's hardlinked objects.
+    The fetch from the real remote still replaces every branch and tag.
+    """
 
     parent = mirror.parent
     parent.mkdir(parents=True, exist_ok=True)
     staging = parent / f".{mirror.name}.tmp-{os.getpid()}-{uuid.uuid4().hex}"
     try:
-        _init_bare_mirror(staging, timeout)
+        if seed is None or not _seed_bare_mirror(staging, seed, timeout):
+            _init_bare_mirror(staging, timeout)
         fetched_url = refresh_mirror(staging, urls, timeout)
         os.replace(staging, mirror)
         return fetched_url

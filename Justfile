@@ -622,9 +622,8 @@ _lint-patch-stitch-terminology: _setup
 # proc evidence), tracked by URI pragmas on the APIs.
 # Check the turn-binding pragmas against this workspace's sase-bob when open.
 # Symvision otherwise looks for siblings and misses nested linked checkouts.
-# sase-21s.5 (research sidecar) consumes the gh: mirror serve, key, and gate
-# API. sase-21s.6 (evict) inventories both cache roots. Drop each row once
-# that phase lands its production consumer.
+# sase-21s.5 (research sidecar) consumes the gh: mirror serve and gate API, and
+# sase-21s.6 (evict) inventories both cache roots, so no git-mirror rows remain.
 # Never put a comment
 # line inside the continued command below: just joins the lines, so the comment
 # would swallow every later argument.
@@ -634,11 +633,6 @@ _lint-symvision *args: _setup
         --exclude-decorator gate_command_entrypoint \
         --exclude-decorator builtin_chop \
         --external-repo-path sase/repos/linked/sase-bob \
-        --epic-symbol "sase-21s.5(ExternalGitSource)" \
-        --epic-symbol "sase-21s.5(MirrorUnavailable)" \
-        --epic-symbol "sase-21s.5(clone_from_mirror)" \
-        --epic-symbol "sase-21s.5(git_mirror_cache_enabled)" \
-        --epic-symbol "sase-21s.5(mirror_store_key)" \
         {{ args }}
 
 # Check Python file line counts (private, extracted for per-stage wrapping)

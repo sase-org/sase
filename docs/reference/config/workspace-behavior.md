@@ -18,7 +18,7 @@ workspace:
   root: xdg-state # "xdg-state", "adjacent", or an absolute path
   project_key: "" # explicit project-key override; empty = derive from git remote / primary path
   share_git_objects: true # borrow primary Git objects for numbered managed checkouts
-  git_mirror_cache: true # per-host bare Git mirror cache for gh: opens
+  git_mirror_cache: true # per-host bare Git mirror for gh: opens and research sidecars
   git_mirror_cache_max_bytes: 21474836480 # 20 GiB; 0 disables the cap
   git_mirror_cache_idle_ttl_days: 7 # 0 disables idle eviction
   repo_clone_min_free_bytes: 0 # disable free-space checks for on-demand clones
@@ -97,6 +97,13 @@ If the preferred root is on a different device than the destination, SASE uses
 hook, a lock timeout, a failed fetch, or Git copying packs instead of hardlinking falls
 back to today's standalone `clone_external_repo` path. A free-space floor refusal never
 falls back and writes nothing.
+
+The same switch covers research sidecar clones in numbered workspaces. They share the
+mirror with `gh:` opens of the same GitHub remote. A cold mirror starts from the primary
+research clone's hardlinked objects, then fetches from the real remote, so branches and
+tags that exist only in the primary are pruned. Other sidecar roles and the primary
+research clone are not served from the mirror. See
+[SDD storage](../../contribute/sdd-storage.md) for the clone contract.
 
 `sase disk list` reports each mirror root's total allocated bytes and the bytes with no
 hardlinks outside the cache. `sase disk reap` removes idle mirrors after 7 days,
