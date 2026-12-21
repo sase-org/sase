@@ -62,6 +62,7 @@ def test_run_disk_reap_does_not_collect_inventory(monkeypatch) -> None:
         "proc_log_lock_sweep",
         "registry_tmp_sweep",
         "tool_run_retention",
+        "git_mirror_cache",
     ]
 
 
@@ -362,6 +363,7 @@ def test_managed_tmp_reap_failure_is_a_step_and_group_continues(
         "proc_log_lock_sweep",
         "registry_tmp_sweep",
         "tool_run_retention",
+        "git_mirror_cache",
     ]
     assert result.steps[0].owner_error is not None
     assert result.failed is True

@@ -18,7 +18,9 @@ workspace:
   root: xdg-state # "xdg-state", "adjacent", or an absolute path
   project_key: "" # explicit project-key override; empty = derive from git remote / primary path
   share_git_objects: true # borrow primary Git objects for numbered managed checkouts
-  git_mirror_cache: false # per-host bare Git mirror cache for gh: opens
+  git_mirror_cache: true # per-host bare Git mirror cache for gh: opens
+  git_mirror_cache_max_bytes: 21474836480 # 20 GiB; 0 disables the cap
+  git_mirror_cache_idle_ttl_days: 7 # 0 disables idle eviction
   repo_clone_min_free_bytes: 0 # disable free-space checks for on-demand clones
   cleanup_ttl_days: 14 # age threshold for `sase workspace cleanup --stale`
   held_claim_ttl_days: 14 # age threshold for releasing pinned dead workspace claims
@@ -79,9 +81,10 @@ objects. Ordinary workspace preparation keeps its existing behavior.
 
 ## Git mirror cache for gh: opens
 
-Set `workspace.git_mirror_cache: true` in user or machine configuration to serve `gh:`
-opens from a per-host bare Git mirror. The cache is off by default. Project settings
-cannot enable it. `workspace.share_git_objects: false` also disables it.
+The cache serves `gh:` opens from a per-host bare Git mirror by default. Set
+`workspace.git_mirror_cache: false` in user or machine configuration to disable it.
+Project settings cannot change the switch. `workspace.share_git_objects: false` also
+disables the cache.
 
 The cache lives at `$XDG_CACHE_HOME/sase/git-mirrors/v1` (default
 `~/.cache/sase/git-mirrors/v1`), mode `0700`. Each remote uses the core identity key
@@ -94,6 +97,12 @@ If the preferred root is on a different device than the destination, SASE uses
 hook, a lock timeout, a failed fetch, or Git copying packs instead of hardlinking falls
 back to today's standalone `clone_external_repo` path. A free-space floor refusal never
 falls back and writes nothing.
+
+`sase disk list` reports each mirror root's total allocated bytes and the bytes with no
+hardlinks outside the cache. `sase disk reap` removes idle mirrors after 7 days,
+enforces a 20 GiB physical cache cap, and evicts mirrors whose exclusive bytes can
+relieve filesystem pressure. Set `workspace.git_mirror_cache_max_bytes` or
+`workspace.git_mirror_cache_idle_ttl_days` to `0` to disable that rule.
 
 Source: `src/sase/default_config.yml`, `src/sase/workspace_provider/store.py`
 

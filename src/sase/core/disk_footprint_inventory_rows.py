@@ -14,6 +14,7 @@ from sase.core._disk_footprint_inventory_shared import UNRESOLVED_PATH
 from sase.core.disk_footprint_models import DISK_COVERAGE_COMPLETE
 from sase.core.disk_footprint_models import DISK_COVERAGE_PARTIAL
 from sase.core.disk_footprint_models import DISK_COVERAGE_UNRESOLVED
+from sase.core.disk_footprint_models import DISK_SIZE_LOWER_BOUND
 from sase.core.disk_footprint_models import DiskFootprintRow
 from sase.core.disk_footprint_utils import InventoryScanBudget
 from sase.core.disk_footprint_utils import TreeSizeFn
@@ -28,6 +29,12 @@ from sase.core.paths import managed_tmpdir_root
 from sase.core.paths import sase_home
 from sase.core.paths import sase_projects_dir
 from sase.procs.paths import proc_logs_dir, procs_dir
+from sase.workspace_provider.git_mirror_cache_maintenance import (
+    measure_mirror_cache_root,
+    mirror_cache_roots,
+)
+
+GIT_MIRROR_CACHE_OWNER = "git_mirror_cache"
 
 #: Heavy sub-trees sized per workspace checkout so a clipped scan still
 #: attributes bytes to the owning project instead of only the stray walk.
@@ -378,6 +385,34 @@ def sase_state_rows(
             ),
         ),
     ]
+    for cache_root in mirror_cache_roots():
+        if not cache_root.exists() and not cache_root.is_symlink():
+            continue
+        measurement = measure_mirror_cache_root(cache_root)
+        rows.append(
+            DiskFootprintRow(
+                section="sase_home",
+                name=f"git-mirrors/{cache_root.parent.name}",
+                path=str(cache_root),
+                physical_path=str(normalize_path_no_follow(cache_root)),
+                owner=GIT_MIRROR_CACHE_OWNER,
+                horizon=(
+                    "disposable cache; cap, idle TTL and filesystem-pressure eviction"
+                ),
+                reclaim="sase disk reap --apply",
+                size_bytes=measurement.physical_bytes,
+                exclusive_size_bytes=measurement.exclusive_bytes,
+                size_state=(
+                    "measured" if measurement.complete else DISK_SIZE_LOWER_BOUND
+                ),
+                coverage=(
+                    DISK_COVERAGE_COMPLETE
+                    if measurement.complete
+                    else DISK_COVERAGE_PARTIAL
+                ),
+                diagnostics=measurement.diagnostics,
+            )
+        )
     months = get_artifact_retention_keep_recent_run_months()
     projects = sase_projects_dir()
     if project_dirs is None:
@@ -596,6 +631,7 @@ def _workspace_checkout_rows(
 
 __all__ = [
     "AGENT_INDEX_BACKUPS_OWNER",
+    "GIT_MIRROR_CACHE_OWNER",
     "PROC_LOG_LOCK_SWEEP_OWNER",
     "REGISTRY_TMP_SWEEP_OWNER",
     "managed_tmp_root_paths",

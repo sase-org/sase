@@ -8,6 +8,7 @@ from collections.abc import Callable
 from sase.agent.names._registry_store import registry_path
 from sase.config import get_artifact_retention_keep_recent_run_months
 from sase.core import disk_footprint_reap_artifacts as _artifacts
+from sase.core import disk_footprint_reap_git_mirrors as _git_mirrors
 from sase.core import disk_footprint_reap_managed_tmp as _managed_tmp
 from sase.core import disk_footprint_reap_proc as _proc
 from sase.core import disk_footprint_reap_proc_log_locks as _proc_log_locks
@@ -47,6 +48,7 @@ def run_disk_reap(
     managed_tmp_pressure_recovery_available_bytes: int | None = None,
     subprocess_run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
     workspace_compact_timeout_seconds: float = 120.0,
+    git_mirror_reap_step: Callable[..., DiskReapStep] | None = None,
 ) -> DiskReapResult:
     """Preview or invoke each owner reaper without inventing deletion policy."""
 
@@ -76,6 +78,9 @@ def run_disk_reap(
                 timeout_seconds=workspace_compact_timeout_seconds,
             )
         )
+    if project is None:
+        reap_mirrors = git_mirror_reap_step or _git_mirrors.git_mirror_reap_step
+        steps.append(reap_mirrors(apply=apply))
     return DiskReapResult(apply=apply, project=project, steps=tuple(steps))
 
 
@@ -117,6 +122,10 @@ def tool_run_reap_step(*, apply: bool) -> DiskReapStep:
 def artifact_run_reap_step(*, apply: bool, project: str | None) -> DiskReapStep:
     _sync_artifact_patchables()
     return _artifacts.artifact_run_reap_step(apply=apply, project=project)
+
+
+def git_mirror_reap_step(*, apply: bool) -> DiskReapStep:
+    return _git_mirrors.git_mirror_reap_step(apply=apply)
 
 
 def workspace_compact_steps(
@@ -179,6 +188,7 @@ def _sync_workspace_patchables() -> None:
 
 __all__ = [
     "artifact_run_reap_step",
+    "git_mirror_reap_step",
     "managed_tmp_reap_step",
     "proc_log_lock_reap_step",
     "proc_runtime_reap_step",

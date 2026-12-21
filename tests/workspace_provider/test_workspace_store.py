@@ -266,11 +266,14 @@ class TestShareGitObjects:
 
 
 class TestGitMirrorCache:
-    def test_defaults_false(self, tmp_path: Path) -> None:
+    def test_defaults_on_with_default_limits(self, tmp_path: Path) -> None:
         primary = tmp_path / "repo"
         primary.mkdir()
+        store = WorkspaceStore(str(primary), config={})
 
-        assert WorkspaceStore(str(primary), config={}).git_mirror_cache is False
+        assert store.git_mirror_cache is True
+        assert store.git_mirror_cache_max_bytes == 20 * 1024**3
+        assert store.git_mirror_cache_idle_ttl_days == 7
 
     def test_can_be_enabled(self, tmp_path: Path) -> None:
         primary = tmp_path / "repo"
@@ -291,6 +294,30 @@ class TestGitMirrorCache:
         )
 
         assert store.git_mirror_cache is False
+
+    def test_mirror_limits_validate_unsigned_integer_values(
+        self, tmp_path: Path
+    ) -> None:
+        primary = tmp_path / "repo"
+        primary.mkdir()
+        store = WorkspaceStore(
+            str(primary),
+            config={
+                "workspace": {
+                    "git_mirror_cache_max_bytes": 1234,
+                    "git_mirror_cache_idle_ttl_days": 0,
+                }
+            },
+        )
+        assert store.git_mirror_cache_max_bytes == 1234
+        assert store.git_mirror_cache_idle_ttl_days == 0
+
+        bad = WorkspaceStore(
+            str(primary),
+            config={"workspace": {"git_mirror_cache_max_bytes": "1234"}},
+        )
+        with pytest.raises(ValueError, match="git_mirror_cache_max_bytes"):
+            _ = bad.git_mirror_cache_max_bytes
 
 
 # ── state root helper ──────────────────────────────────────────────

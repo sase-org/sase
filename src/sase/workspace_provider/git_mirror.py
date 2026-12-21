@@ -29,6 +29,10 @@ from sase.workspace_provider._git_mirror_store import (
     mirror_path_for_key,
     select_mirror_cache_root,
 )
+from sase.workspace_provider.git_mirror_cache_maintenance import (
+    mirror_cache_roots,
+    reap_mirror_cache_roots,
+)
 from sase.workspace_provider._hookspec import ExternalRepoCloneResult
 from sase.workspace_provider.store import WorkspaceStore
 
@@ -56,11 +60,7 @@ class ExternalGitSource:
 
 def git_mirror_cache_enabled(host_primary_dir: str) -> bool:
     """Return whether the host-only cache switch and object-sharing veto allow mirrors."""
-
-    from sase.config.core import load_merged_config_for_local_path
-
-    config = load_merged_config_for_local_path(None)
-    store = WorkspaceStore(host_primary_dir, config=config)
+    store = _host_workspace_store(host_primary_dir)
     return store.git_mirror_cache and store.share_git_objects
 
 
@@ -200,6 +200,16 @@ def clone_from_mirror(
             raise MirrorUnavailable(str(exc)) from exc
     finally:
         lock.release()
+    try:
+        store = _host_workspace_store(admission.host_primary_dir)
+        reap_mirror_cache_roots(
+            mirror_cache_roots(),
+            apply=True,
+            cap_bytes=store.git_mirror_cache_max_bytes,
+            idle_ttl_seconds=store.git_mirror_cache_idle_ttl_days * 86_400,
+        )
+    except Exception as exc:  # noqa: BLE001 - successful opens never depend on cleanup.
+        _LOGGER.debug("Git mirror opportunistic eviction failed: %s", exc)
     return ExternalRepoCloneResult(
         canonical_name=source.canonical_name,
         dest_dir=str(dest),
@@ -270,3 +280,11 @@ def _require_text(value: object, field: str) -> str:
             f"external git source {field} must be a nonempty string"
         )
     return value.strip()
+
+
+def _host_workspace_store(host_primary_dir: str) -> WorkspaceStore:
+    from sase.config.core import load_merged_config_for_local_path
+
+    return WorkspaceStore(
+        host_primary_dir, config=load_merged_config_for_local_path(None)
+    )

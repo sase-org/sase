@@ -299,7 +299,13 @@ class WorkspaceStore:
             "repo_clone_min_free_bytes", 0
         )
         self._share_git_objects = _coerce_bool(section.get("share_git_objects"), True)
-        self._git_mirror_cache = _coerce_bool(section.get("git_mirror_cache"), False)
+        self._git_mirror_cache = _coerce_bool(section.get("git_mirror_cache"), True)
+        self._git_mirror_cache_max_bytes: object = section.get(
+            "git_mirror_cache_max_bytes", 20 * 1024**3
+        )
+        self._git_mirror_cache_idle_ttl_days: object = section.get(
+            "git_mirror_cache_idle_ttl_days", 7
+        )
 
         explicit_key = section.get("project_key", "") or ""
         explicit_key = explicit_key.strip() if isinstance(explicit_key, str) else ""
@@ -345,8 +351,29 @@ class WorkspaceStore:
 
     @property
     def git_mirror_cache(self) -> bool:
-        """Host-only switch for the disposable bare mirror cache. Defaults off."""
+        """Host-only switch for the disposable bare mirror cache."""
         return self._git_mirror_cache
+
+    @property
+    def git_mirror_cache_max_bytes(self) -> int:
+        """Validate the host-only physical byte cap; zero disables it."""
+        return _validated_uint(
+            self._git_mirror_cache_max_bytes,
+            key="workspace.git_mirror_cache_max_bytes",
+        )
+
+    @property
+    def git_mirror_cache_idle_ttl_days(self) -> int:
+        """Validate the host-only idle TTL in days; zero disables it."""
+        days = _validated_uint(
+            self._git_mirror_cache_idle_ttl_days,
+            key="workspace.git_mirror_cache_idle_ttl_days",
+        )
+        if days > (2**64 - 1) // 86_400:
+            raise ValueError(
+                "workspace.git_mirror_cache_idle_ttl_days is too large to convert to seconds"
+            )
+        return days
 
     @property
     def repo_clone_min_free_bytes(self) -> int:
@@ -423,6 +450,12 @@ def _positive_int(value: Any, default: int) -> int:
     except (TypeError, ValueError):
         return default
     return result if result >= 0 else default
+
+
+def _validated_uint(value: object, *, key: str) -> int:
+    if type(value) is not int or not 0 <= value < 2**64:
+        raise ValueError(f"{key} must be a nonnegative integer below 2**64")
+    return value
 
 
 def _coerce_bool(value: Any, default: bool) -> bool:

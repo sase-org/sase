@@ -5509,8 +5509,22 @@
         },
         "git_mirror_cache": {
           "type": "boolean",
-          "description": "When true, gh: opens hardlink a per-host bare Git mirror under $XDG_CACHE_HOME/sase/git-mirrors/v1. Defaults to false until eviction accounting lands. share_git_objects false also disables the cache. Only user and machine settings apply. Mirror failures, a missing plugin source hook, and a cross-device cache fall back to a standalone clone; a free-space floor refusal never falls back.",
-          "default": false
+          "description": "When true, gh: opens hardlink a per-host bare Git mirror under $XDG_CACHE_HOME/sase/git-mirrors/v1. share_git_objects false also disables the cache. Only user and machine settings apply. Mirror failures, a missing plugin source hook, and a cross-device cache fall back to a standalone clone; a free-space floor refusal never falls back.",
+          "default": true
+        },
+        "git_mirror_cache_max_bytes": {
+          "type": "integer",
+          "description": "Maximum physical bytes used by the per-host Git mirror cache. Zero disables the cap. Only user and machine settings apply.",
+          "default": 21474836480,
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "git_mirror_cache_idle_ttl_days": {
+          "type": "integer",
+          "description": "Days without use before a per-host Git mirror can be evicted. Zero disables idle eviction. Only user and machine settings apply.",
+          "default": 7,
+          "minimum": 0,
+          "maximum": 213503982334
         },
         "repo_clone_min_free_bytes": {
           "type": "integer",

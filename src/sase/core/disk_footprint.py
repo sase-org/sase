@@ -72,6 +72,7 @@ _workspace_compact_steps = _reap.workspace_compact_steps
 _workspace_project_keys = _reap.workspace_project_keys
 _workspace_rows = _inventory.workspace_rows
 _artifact_run_reap_step = _reap.artifact_run_reap_step
+_git_mirror_reap_step = _reap.git_mirror_reap_step
 
 
 def collect_disk_footprint(
@@ -202,6 +203,7 @@ def _sync_reap_patchables() -> None:
     _reap.registry_tmp_reap_step = _registry_tmp_reap_step
     _reap.tool_run_reap_step = _tool_run_reap_step
     _reap.artifact_run_reap_step = _artifact_run_reap_step
+    _reap.git_mirror_reap_step = _git_mirror_reap_step
     _reap.workspace_compact_steps = _workspace_compact_steps
     _reap.workspace_project_keys = _workspace_project_keys
 

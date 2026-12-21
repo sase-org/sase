@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import time
+from dataclasses import replace
 from concurrent.futures import Future
 from concurrent.futures import FIRST_COMPLETED
 from concurrent.futures import ThreadPoolExecutor
@@ -330,7 +331,21 @@ def _classified_report(
         stray_scan_visited=stray_scan_visited,
         stray_scan_truncated=stray_scan_truncated,
     )
-    classified_rows = [_row_from_wire(row) for row in classified["rows"]]
+    mirror_exclusive_by_path = {
+        row.path: row.exclusive_size_bytes
+        for row in rows
+        if row.owner == "git_mirror_cache" and row.exclusive_size_bytes is not None
+    }
+    classified_rows: list[DiskFootprintRow] = []
+    mirror_accounting_delta = 0
+    for raw in classified["rows"]:
+        row = _row_from_wire(raw)
+        mirror_exclusive = mirror_exclusive_by_path.get(row.path)
+        if row.owner == "git_mirror_cache" and mirror_exclusive is not None:
+            current_exclusive = row.exclusive_size_bytes or 0
+            mirror_accounting_delta += mirror_exclusive - current_exclusive
+            row = replace(row, exclusive_size_bytes=mirror_exclusive)
+        classified_rows.append(row)
     classified_rows.sort(
         key=lambda row: (-row.size_bytes, row.section, row.name, row.path)
     )
@@ -340,9 +355,13 @@ def _classified_report(
         stray_scan_truncated=bool(classified["stray_scan_truncated"]),
         stray_scan_visited=int(classified["stray_scan_visited"]),
         scan_diagnostics=tuple(str(value) for value in classified["scan_diagnostics"]),
-        physical_total_bytes=int(classified["total_bytes"]),
+        physical_total_bytes=max(
+            0, int(classified["total_bytes"]) + mirror_accounting_delta
+        ),
         logical_total_bytes=int(classified["logical_total_bytes"]),
-        owned_total_bytes=int(classified["owned_total_bytes"]),
+        owned_total_bytes=max(
+            0, int(classified["owned_total_bytes"]) + mirror_accounting_delta
+        ),
         unowned_total_bytes=int(classified["unowned_total_bytes"]),
         coverage_status=str(classified["coverage_status"]),
         unresolved_owner_coverage=tuple(
