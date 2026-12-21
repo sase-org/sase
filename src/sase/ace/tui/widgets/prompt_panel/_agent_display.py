@@ -33,7 +33,7 @@ from ._agent_display_clan import (
 from ._agent_display_context import runner_capacity_for_app
 from ._agent_display_tribe import tribe_enrichment_sections_for_fold_state
 from ._agent_display_header import build_header_text
-from ._agent_display_header_summary import immediate_detail_header_summary
+from ._agent_display_header_summary import paint_detail_header_summary
 from ._agent_display_render import AgentDisplayRenderMixin
 from ._agent_display_macro import attach_memoized_raw_prompt
 from ._member_roster import member_jump_map_publisher_for
@@ -392,7 +392,7 @@ class AgentDisplayMixin(AgentDisplayRenderMixin, AgentDisplayWorkerMixin):
                 agent,
                 cheap=True,
                 detach_identity=getattr(self, "detaches_identity_header", False),
-                summary=immediate_detail_header_summary(self, agent),
+                summary=paint_detail_header_summary(self, agent),
                 agent_status_buckets=agent_status_buckets,
                 wait_status_maps=wait_status_maps,
                 clan_wait_member_statuses=clan_wait_member_statuses,

@@ -299,6 +299,23 @@ def with_detail_header_summary_lane_tokens(
     return replace(summary, lane_content_tokens=tuple(sorted(tokens.items())))
 
 
+def paint_detail_header_summary(
+    widget: object,
+    agent: Agent,
+) -> DetailHeaderSummary | None:
+    """Return the summary a detail paint should render for ``agent``.
+
+    Named procs never start detail-header enrichment, so a synthesized
+    immediate summary would leave every SASE CONTEXT lane on a permanent
+    ``resolving…`` row. They keep the cached-only summary (normally ``None``,
+    which renders no SASE CONTEXT section); every other subject gets
+    :func:`immediate_detail_header_summary`.
+    """
+    if agent.is_named_proc:
+        return get_cached_detail_header_summary(widget, agent)
+    return immediate_detail_header_summary(widget, agent)
+
+
 def immediate_detail_header_summary(
     widget: object,
     agent: Agent,

@@ -44,7 +44,7 @@ from ._agent_display_header_summary import (
     clear_detail_header_summary_cache,
     publish_opened_workspaces_cache,
 )
-from ._agent_display_header_summary_cache import immediate_detail_header_summary
+from ._agent_display_header_summary_cache import paint_detail_header_summary
 from ._agent_display_hints import clear_agent_hint_render_cache
 from ._live_reply_follow import is_live_reply_agent, live_reply_region
 from ._agent_display_step_render import AgentStepDisplayMixin
@@ -146,8 +146,8 @@ class AgentDisplayRenderMixin(
             self._update_workflow_display(agent)  # type: ignore[attr-defined]
             return
 
-        summary = immediate_detail_header_summary(self, agent)
-        if "workspaces" in summary.ready_lanes:
+        summary = paint_detail_header_summary(self, agent)
+        if summary is not None and "workspaces" in summary.ready_lanes:
             publish_opened_workspaces_cache(self, agent, summary.opened_workspaces)
         wait_status_maps = agent_wait_status_maps_for_app(getattr(self, "app", None))
         agent_status_buckets = (

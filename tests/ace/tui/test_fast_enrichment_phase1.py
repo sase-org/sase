@@ -20,6 +20,7 @@ from sase.ace.tui.models._agent_associated_plan_types import (
     BeadSummary,
     PlanDecisionSheetSnapshot,
 )
+from sase.ace.tui.models.agent import AgentType
 from sase.ace.tui.models.agent_associated_plan import (
     associated_plan_cache_key,
     resolve_agent_plan_enrichment,
@@ -33,6 +34,7 @@ from sase.ace.tui.widgets.prompt_panel._agent_display_header_summary_cache impor
     SLOW_DETAIL_CONTEXT_LANES,
     cache_detail_header_summary,
     immediate_detail_header_summary,
+    paint_detail_header_summary,
     should_refresh_detail_header_summary,
 )
 from sase.ace.tui.widgets.prompt_panel._agent_display_header_worker import (
@@ -133,6 +135,19 @@ def test_immediate_summary_cold_miss_keeps_plan_bead_pending() -> None:
     ):
         summary = immediate_detail_header_summary(widget, agent)
     assert "plan-bead" not in summary.ready_lanes
+
+
+def test_paint_summary_named_proc_skips_pending_lanes() -> None:
+    # Named procs never start header enrichment, so a synthesized immediate
+    # summary would pin every SASE CONTEXT lane on "resolving…" forever.
+    proc = make_agent(raw_suffix="named-proc", agent_type=AgentType.NAMED_PROC)
+    widget = _CacheWidget()
+    assert paint_detail_header_summary(widget, proc) is None
+
+    agent = make_agent(raw_suffix="paint-agent", status="RUNNING")
+    summary = paint_detail_header_summary(widget, agent)
+    assert summary is not None
+    assert "artifacts" in summary.ready_lanes
 
 
 def test_resolve_warms_peek_under_container_key() -> None:

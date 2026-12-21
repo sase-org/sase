@@ -68,6 +68,7 @@ from ._agent_display_header_summary_cache import (
     get_cached_detail_header_summary,
     immediate_detail_header_summary,
     merge_detail_header_summary_lanes,
+    paint_detail_header_summary,
     should_refresh_detail_header_summary,
     with_detail_header_summary_lane_tokens,
 )

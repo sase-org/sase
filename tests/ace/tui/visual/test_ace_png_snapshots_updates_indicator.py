@@ -304,7 +304,10 @@ async def test_updates_indicator_restart_pending_png_snapshot(
         )
         await wait_for_state(
             page,
-            lambda: indicator.render().plain == "updates:  ⚙  0:07  ⬆ 3 ",
+            lambda: (
+                indicator.gear_state == "restart_pending"
+                and indicator.render().plain == "updates:  ⚙  ⬆ 3 "
+            ),
             description="restart-pending updates indicator",
         )
         page.app.refresh(layout=True)
@@ -537,7 +540,11 @@ async def test_updates_indicator_stopwatch_overtime_png_snapshot(
             UpdatesAvailableIndicator,
         )
         indicator.set_available(3)
-        indicator._clock = lambda: 1500.0
+        # Load the run while its samples are still fresh, then advance the
+        # clock past the estimate: starting at 1500 would filter out every
+        # 372s sample before the estimate is established.
+        now = [1100.0]
+        indicator._clock = lambda: now[0]
         indicator.set_running((_stopwatch_run(started_at=1000.0),))
         indicator.set_run_history(
             UpdateRunHistory(
@@ -546,6 +553,13 @@ async def test_updates_indicator_stopwatch_overtime_png_snapshot(
                 }
             )
         )
+        await wait_for_state(
+            page,
+            lambda: "/ ~7m" in indicator.render().plain,
+            description="stopwatch estimate before overtime",
+        )
+        now[0] = 1500.0
+        indicator._on_stopwatch_tick()
         await wait_for_state(
             page,
             lambda: indicator.render().plain == "updates:  ⚙  8:20 / ~7m  ⬆ 3 ",
