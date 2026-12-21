@@ -220,7 +220,11 @@ def build_agent_meta(
         )
     _qualify_agent_identity_metadata(agent_meta)
     _apply_commit_expectation(agent_meta, inputs, agent_session_attach_plan)
+    _inherit_predecessor_bead_association(agent_meta, agent_session_attach_plan)
     return agent_meta
+
+
+_BEAD_ASSOCIATION_KEYS = ("bead_id", "phase_bead_id", "epic_bead_id")
 
 
 def _apply_commit_expectation(
@@ -238,17 +242,59 @@ def _apply_commit_expectation(
     ):
         # Repository responsibility follows the starter, not the attach
         # parent used for naming, so the stamp does too.
-        predecessor_dir = (
-            getattr(agent_session_attach_plan, "predecessor_artifacts_dir", None)
-            or agent_session_attach_plan.parent_artifacts_dir
+        predecessor_meta = _read_agent_meta(
+            _host_composed_predecessor_dir(agent_session_attach_plan)
         )
-        predecessor_meta = _read_agent_meta(predecessor_dir)
     apply_launch_commit_expectation(
         agent_meta,
         request=inputs.commit_expectation_request,
         agent_session_role=agent_session_role_value(agent_meta),
         host_composed_predecessor_meta=predecessor_meta,
     )
+
+
+def _inherit_predecessor_bead_association(
+    agent_meta: dict[str, Any],
+    agent_session_attach_plan: AgentSessionAttachLaunchPlan | None,
+) -> None:
+    """Copy the predecessor's bead association onto a host-composed attach child.
+
+    Launch-time associations already on ``agent_meta`` always win, and a
+    human ``%id(..., session=...)`` launch (``host_composed`` false) does
+    not inherit. Missing or corrupt predecessor metadata is nothing to
+    inherit.
+    """
+    if agent_session_attach_plan is None or not getattr(
+        agent_session_attach_plan, "host_composed", False
+    ):
+        return
+    if _bead_association(agent_meta):
+        return
+    predecessor_dir = _host_composed_predecessor_dir(agent_session_attach_plan)
+    inherited = _bead_association(_read_agent_meta(predecessor_dir) or {})
+    if not inherited:
+        parent_dir = agent_session_attach_plan.parent_artifacts_dir
+        if parent_dir != predecessor_dir:
+            inherited = _bead_association(_read_agent_meta(parent_dir) or {})
+    agent_meta.update(inherited)
+
+
+def _host_composed_predecessor_dir(
+    agent_session_attach_plan: AgentSessionAttachLaunchPlan,
+) -> str:
+    return (
+        getattr(agent_session_attach_plan, "predecessor_artifacts_dir", None)
+        or agent_session_attach_plan.parent_artifacts_dir
+    )
+
+
+def _bead_association(meta: dict[str, Any]) -> dict[str, str]:
+    association: dict[str, str] = {}
+    for key in _BEAD_ASSOCIATION_KEYS:
+        value = meta.get(key)
+        if isinstance(value, str) and value.strip():
+            association[key] = value.strip()
+    return association
 
 
 def _read_agent_meta(artifacts_dir: str) -> dict[str, Any] | None:

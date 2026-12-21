@@ -166,7 +166,12 @@ def test_gate_inherits_later_starter_instead_of_session_root(
     )
     timestamp = "20260812130000"
     starter = make_starter_agent(
-        "proj", timestamp, "acme--3", agent_session="acme", agent_session_role="coder"
+        "proj",
+        timestamp,
+        "acme--3",
+        agent_session="acme",
+        agent_session_role="coder",
+        bead_id="sase-21q",
     )
     (Path(starter) / "done.json").write_text("{}")
     meta["parent_timestamp"] = timestamp
@@ -192,6 +197,10 @@ def test_gate_inherits_later_starter_instead_of_session_root(
     assert plan["parent_artifacts_dir"] == root_dir
     assert plan["predecessor_artifacts_dir"] == starter
     assert plan["predecessor_name"] == "acme--3"
+    predecessor_meta = json.loads(
+        (Path(starter) / "agent_meta.json").read_text(encoding="utf-8")
+    )
+    assert predecessor_meta["bead_id"] == "sase-21q"
 
 
 def test_fork_turn_targets_the_gate_turns_lane(
