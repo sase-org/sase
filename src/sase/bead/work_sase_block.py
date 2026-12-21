@@ -22,8 +22,7 @@ from sase.bead.work_prompt import (
     validate_vcs_context,
     vcs_launch_prefix,
 )
-from sase.bead.work_research import ResearchPromptPlan
-from sase.bead.work_types import VCSLaunchContext
+from sase.bead.work_types import ResearchPromptPlan, VCSLaunchContext
 from sase.macro._directive_edit_model import format_model_directive
 from sase.macro._exceptions import DirectiveError, MacroError
 from sase.macro.cmdsub_source import (

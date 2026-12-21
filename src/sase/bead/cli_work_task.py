@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from sase.agent.launch_timing import LaunchTimingRecorder
     from sase.bead.operation_context import BeadOperationContext
     from sase.bead.project import BeadProject
-    from sase.bead.work import ResearchPromptPlan
+    from sase.bead.work_types import ResearchPromptPlan
 
 
 type TaskLaunchState = Literal[
@@ -138,6 +138,16 @@ def _active_task_agent_name(
     return preserved_names[0] if preserved_names else claim_assignee
 
 
+def _is_legacy_research_task(issue: Any) -> bool:
+    """Return whether *issue* is a stored research bead without a usable recipe."""
+    return (
+        issue.issue_type is IssueType.TASK
+        and getattr(issue, "task_type", "") == "bob"
+        and isinstance(getattr(issue, "task_type_fields", None), dict)
+        and issue.task_type_fields.get("mode") == "research"
+    )
+
+
 def launch_task_bead_work(
     proj: BeadProject,
     task_id: str,
@@ -193,15 +203,12 @@ def launch_task_bead_work(
         raise TaskLaunchBlocked(task_id, blockers)
 
     from sase.bead.work import (
-        ResearchPromptPlan,
-        build_research_task_prompt_plan,
-        is_research_task,
         render_task_prompt,
         research_task_work_segment_env,
-        resolve_research_swarm_macro,
         task_model_directive_value,
         task_work_segment_env,
     )
+    from sase.bead.work_types import ResearchPromptPlan
     from sase.bead.macros import (
         BeadMacroNotFoundError,
         resolve_work_task_macro,
@@ -219,18 +226,19 @@ def launch_task_bead_work(
         else None
     )
     sase_block_mode = has_sase_block(issue)
-    research_mode = False if sase_block_mode else is_research_task(issue)
+    if not sase_block_mode and _is_legacy_research_task(issue):
+        raise TaskBeadWorkError(
+            f"task {task_id} is a legacy bob research task without a sase_block "
+            "recipe and cannot launch; add a sase fence with a declared swarm "
+            "(for example `#research_swarm`) to the task description and retry. "
+            "Legacy `mode=research` without a recipe never launches as a generic "
+            "single worker."
+        )
     work_task_macro = None
-    research_swarm_macro = None
     if not sase_block_mode:
         with timer.stage("macro_lookup"):
             try:
-                if research_mode:
-                    research_swarm_macro = resolve_research_swarm_macro(
-                        project=macro_project
-                    )
-                else:
-                    work_task_macro = resolve_work_task_macro(project=macro_project)
+                work_task_macro = resolve_work_task_macro(project=macro_project)
             except (BeadMacroNotFoundError, ValueError) as exc:
                 raise TaskBeadWorkError(str(exc)) from exc
     with timer.stage("vcs_context"):
@@ -257,15 +265,6 @@ def launch_task_bead_work(
                 )
                 query = compiled_block.query
                 research_plan = compiled_block.swarm_plan
-            elif research_mode:
-                assert research_swarm_macro is not None
-                research_plan = build_research_task_prompt_plan(
-                    issue,
-                    vcs_context=vcs_context,
-                    research_swarm_macro=research_swarm_macro,
-                    feedback=feedback,
-                )
-                query = research_plan.query
             else:
                 assert work_task_macro is not None
                 query = render_task_prompt(

@@ -23,9 +23,12 @@ from sase.bead.work_prompt import (
     validate_vcs_context,
     vcs_launch_prefix,
 )
-from sase.bead.work_research import ResearchPromptPlan, safe_clan_summary_text
 from sase.bead.work_sase_block import SaseBlockCompileError
-from sase.bead.work_types import VCSLaunchContext
+from sase.bead.work_types import (
+    ResearchPromptPlan,
+    VCSLaunchContext,
+    safe_clan_summary_text,
+)
 from sase.macro._exceptions import DirectiveError, MacroError
 from sase.macro.cmdsub_source import (
     assert_no_generated_text_residue,

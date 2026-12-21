@@ -16,12 +16,6 @@ from sase.bead.work_env import (
     research_task_work_segment_env,
     task_work_segment_env,
 )
-from sase.bead.work_research import (
-    ResearchPromptPlan,
-    build_research_task_prompt_plan,
-    is_research_task,
-    resolve_research_swarm_macro,
-)
 from sase.bead.work_plan import EpicWorkPlan, build_epic_work_plan_from_beads_dir
 from sase.bead.work_prompt import (
     epic_land_model_directive_value,
@@ -36,6 +30,7 @@ from sase.bead.work_types import (
     EPIC_CLAN_TRIBE,
     EpicPlanError,
     PatchLaunchContext,
+    ResearchPromptPlan,
     SASE_BEAD_ID_ENV,
     SASE_EPIC_BEAD_ID_ENV,
     SASE_EPIC_CLAN_SUMMARY_SCRIPT_ENV,
@@ -44,6 +39,7 @@ from sase.bead.work_types import (
     SASE_EPIC_PLAN_SNAPSHOT_ENV,
     SASE_PHASE_BEAD_ID_ENV,
     VCSLaunchContext,
+    safe_clan_summary_text,
 )
 
 __all__ = [
@@ -62,16 +58,14 @@ __all__ = [
     "SASE_PHASE_BEAD_ID_ENV",
     "VCSLaunchContext",
     "build_epic_work_plan_from_beads_dir",
-    "build_research_task_prompt_plan",
     "epic_land_model_directive_value",
     "epic_work_segment_env",
-    "is_research_task",
     "phase_model_directive_value",
     "phase_requires_plan",
     "render_multi_prompt",
     "render_task_prompt",
     "research_task_work_segment_env",
-    "resolve_research_swarm_macro",
+    "safe_clan_summary_text",
     "task_model_directive_value",
     "task_work_segment_env",
 ]

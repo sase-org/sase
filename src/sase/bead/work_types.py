@@ -5,10 +5,15 @@ constructs them; prompt rendering lives in :mod:`sase.bead.work_prompt`; launch
 metadata lives in :mod:`sase.bead.work_env`. This module keeps only the pieces
 with no construction logic so every name here is public and freely imported
 across files.
+
+Declared-swarm compilation in :mod:`sase.bead.work_sase_swarm` produces an
+ordinary :class:`ResearchPromptPlan`, so selection, forced reuse, preflight,
+checkpoint, rollback, and launch reuse the existing task-bead machinery.
 """
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 
 SASE_BEAD_ID_ENV = "SASE_BEAD_ID"
@@ -42,11 +47,44 @@ class EpicPlanError(ValueError):
     """Base error for epic-work-plan construction failures."""
 
 
+@dataclass(frozen=True)
+class ResearchPromptPlan:
+    """Expanded multi-segment declared-swarm prompt plan for one ``bob`` task."""
+
+    clan: str
+    lead_name: str
+    linker_name: str | None
+    segments: tuple[str, ...]
+    segment_names: tuple[str, ...]
+
+    @property
+    def query(self) -> str:
+        """Full ``---``-joined multi-segment launch prompt."""
+        return "\n---\n".join(self.segments)
+
+    def prompt_for_launch_names(self, launch_names: Collection[str]) -> str:
+        """Return only the segments selected for *launch_names*."""
+        selected = set(launch_names)
+        return "\n---\n".join(
+            segment
+            for segment, name in zip(self.segments, self.segment_names, strict=True)
+            if name in selected
+        )
+
+
+def safe_clan_summary_text(title: str) -> str:
+    """Collapse whitespace and neutralize ``[[`` / ``]]`` in clan summary text."""
+    collapsed = " ".join(title.split())
+    collapsed = collapsed.replace("[[", "[ [").replace("]]", "] ]")
+    return collapsed or "Research task"
+
+
 __all__ = [
     "EPIC_CLAN_SUMMARY_SCRIPT",
     "EPIC_CLAN_TRIBE",
     "EpicPlanError",
     "PatchLaunchContext",
+    "ResearchPromptPlan",
     "SASE_BEAD_ID_ENV",
     "SASE_EPIC_BEAD_ID_ENV",
     "SASE_EPIC_CLAN_SUMMARY_SCRIPT_ENV",
@@ -55,4 +93,5 @@ __all__ = [
     "SASE_EPIC_PLAN_SNAPSHOT_ENV",
     "SASE_PHASE_BEAD_ID_ENV",
     "VCSLaunchContext",
+    "safe_clan_summary_text",
 ]

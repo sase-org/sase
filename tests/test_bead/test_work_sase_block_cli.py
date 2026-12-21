@@ -10,8 +10,6 @@ from sase.axe.commit_expectation_stamp import SASE_COMMIT_EXPECTATION_ENV
 from sase.bead.cli_work_task import TaskBeadWorkError, launch_task_bead_work
 from sase.bead.model import IssueType, PhaseSize, Status
 from sase.bead.project import BeadProject
-from sase.bead.work_research import ResearchPromptPlan
-from sase.macro.models import Macro
 from tests.test_bead.cli_work_helpers import FakeLaunchResult, write_orphan_meta
 from tests.test_bead.work_sase_block_helpers import (
     install_pinned_compiler_catalogs,
@@ -81,7 +79,7 @@ def test_cli_refuses_rejected_blocks_before_any_mutation(
     assert called == []
 
 
-def test_cli_routes_sase_block_preserves_legacy_research_and_no_mutation_on_error(
+def test_cli_routes_sase_block_refuses_legacy_research_and_no_mutation_on_error(
     project_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -196,37 +194,47 @@ def test_cli_routes_sase_block_preserves_legacy_research_and_no_mutation_on_erro
     assert worker_env["SASE_BEAD_ID"] == worker_id
     assert SASE_COMMIT_EXPECTATION_ENV in worker_env
 
-    # 3. Absent sase_block with mode=research preserves legacy research dispatch.
+    # 3. Absent sase_block with mode=research fails before claim or launch.
     res_id = _create_bob_task(
         size=PhaseSize.MEDIUM,
         fields={"mode": "research"},
     )
-    routed_legacy: list[str] = []
+    write_orphan_meta(Path.home(), res_id)
+    refused = {"cleanup": False, "checkpoint": False, "launch": False}
 
-    def _fake_research_macro(*, project: str | None = None) -> Macro:
-        del project
-        routed_legacy.append(res_id)
-        return Macro(
-            name="research_swarm",
-            content="#git:sase\n%id(!{{ name }})\nInvestigate",
-        )
+    def _refused_cleanup(*_args: object, **_kwargs: object) -> bool:
+        refused["cleanup"] = True
+        return True
 
+    def _refused_checkpoint(*_args: object, **_kwargs: object) -> None:
+        refused["checkpoint"] = True
+
+    def _refused_launch(*_args: object, **_kwargs: object) -> list[FakeLaunchResult]:
+        refused["launch"] = True
+        return [FakeLaunchResult()]
+
+    monkeypatch.setattr("sase.bead.cli_work_task.confirm_cleanup", _refused_cleanup)
     monkeypatch.setattr(
-        "sase.bead.work.resolve_research_swarm_macro",
-        _fake_research_macro,
+        "sase.bead.cli_work_task.checkpoint_task_work_launch", _refused_checkpoint
     )
     monkeypatch.setattr(
-        "sase.bead.work.build_research_task_prompt_plan",
-        lambda issue, **_kwargs: ResearchPromptPlan(
-            clan="research",
-            lead_name="lead",
-            linker_name=None,
-            segments=(f"#git:sase\n%id(!{issue.id}-lead)\nLegacy research",),
-            segment_names=(f"{issue.id}-lead",),
-        ),
+        "sase.bead.cli_work_task.launch_bead_work_agents", _refused_launch
     )
+
     with BeadProject(project_dir) as proj:
-        launch_task_bead_work(proj, res_id, dry_run=True, yes=True, no_push=True)
-    res_out = capsys.readouterr().out
-    assert routed_legacy == [res_id]
-    assert "Legacy research" in res_out
+        with pytest.raises(
+            TaskBeadWorkError, match="without a sase_block.*never launches"
+        ):
+            launch_task_bead_work(proj, res_id, dry_run=True, yes=True, no_push=True)
+    with BeadProject(project_dir) as proj:
+        assert proj.show(res_id).status is Status.READY
+        assert proj.show(res_id).assignee == ""
+    assert refused == {"cleanup": False, "checkpoint": False, "launch": False}
+
+    with BeadProject(project_dir) as proj:
+        with pytest.raises(TaskBeadWorkError, match="declared swarm.*#research_swarm"):
+            launch_task_bead_work(proj, res_id, dry_run=False, yes=True, no_push=True)
+    with BeadProject(project_dir) as proj:
+        assert proj.show(res_id).status is Status.READY
+        assert proj.show(res_id).assignee == ""
+    assert refused == {"cleanup": False, "checkpoint": False, "launch": False}
