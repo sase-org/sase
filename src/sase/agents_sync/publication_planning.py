@@ -358,6 +358,15 @@ def plan_hoods(
                 bead_links=bead_links,
             )
         )
+        from sase.agents_sync.publication_promoted_roots import (
+            plan_promoted_root_redirects,
+        )
+
+        promoted_stubs, promoted_deletions = plan_promoted_root_redirects(
+            repo_root, snapshots, payload
+        )
+        payload.update(promoted_stubs)
+        deleted_paths.extend(promoted_deletions)
         published, refreshed, unchanged, sessions, runs = _count_changed_snapshots(
             affected_hoods, current_snapshots, original_entries
         )
@@ -683,6 +692,18 @@ def plan_targeted_hoods(
                     bead_links=bead_links,
                 )
             )
+            from sase.agents_sync.publication_promoted_roots import (
+                plan_promoted_root_redirects as _plan_promoted_root_redirects,
+            )
+
+            _selected_snapshots = {
+                key: snapshots[key] for key in sorted(selected_keys) if key in snapshots
+            }
+            _promoted_stubs, _promoted_deletions = _plan_promoted_root_redirects(
+                repo_root, _selected_snapshots, payload
+            )
+            payload.update(_promoted_stubs)
+            deleted_paths.extend(_promoted_deletions)
     except PublicationDrainTimedOut:
         raise
     except Exception as exc:

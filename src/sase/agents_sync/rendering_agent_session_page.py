@@ -165,6 +165,34 @@ def render_legacy_family_redirect_stub(global_name: str) -> str:
     )
 
 
+def render_promoted_root_redirect_stub(
+    global_name: str,
+    root_member_global: str | None,
+) -> str:
+    """Render a redirect stub for a promoted session root's pre-promotion page."""
+
+    source_path = f"agents/{global_name}/README.md"
+    session_destination = agent_session_page_path(global_name)
+    session_url = relative_page_url(source_path, session_destination)
+    lines = [
+        f"# Moved to sessions/{global_name}.md",
+        "",
+        "This agent became an agent session after it committed, and historical "
+        "commit-footer links keep this path so old `SASE_AGENT` destinations "
+        "continue to resolve.",
+        "",
+        f"Session page: [`{session_destination}`]({session_url}).",
+    ]
+    if root_member_global is not None:
+        member_destination = f"agents/{root_member_global}/README.md"
+        member_url = relative_page_url(source_path, member_destination)
+        lines.append(
+            f"First turn: [`{member_destination}`]({member_url}).",
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
 def _breadcrumb(snapshot: V2HoodSnapshot, source_path: str, local_session: str) -> str:
     owner = snapshot.owner
     return (
@@ -231,4 +259,5 @@ def _text(value: object) -> str | None:
 __all__ = [
     "render_agent_session_page",
     "render_legacy_family_redirect_stub",
+    "render_promoted_root_redirect_stub",
 ]

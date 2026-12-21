@@ -201,16 +201,23 @@ def _resolve_deletions(
         validate_relative_path(relative)
         posix = PurePosixPath(relative)
         parts = posix.parts
-        if (
-            posix.as_posix() != relative
-            or len(parts) != 7
-            or parts[0] != "users"
-            or parts[2] != "machines"
-            or parts[4] != "hoods"
-            or parts[6] not in {"snapshot.json", "README.md"}
-        ):
+        is_hood_deletion = (
+            posix.as_posix() == relative
+            and len(parts) == 7
+            and parts[0] == "users"
+            and parts[2] == "machines"
+            and parts[4] == "hoods"
+            and parts[6] in {"snapshot.json", "README.md"}
+        )
+        is_promoted_root_deletion = (
+            posix.as_posix() == relative
+            and len(parts) >= 3
+            and parts[0] == "agents"
+            and parts[-1] != "README.md"
+        )
+        if not (is_hood_deletion or is_promoted_root_deletion):
             raise AgentsSyncFormatError(
-                f"unsafe or non-hood deletion path: {relative!r}"
+                f"unsafe or unsupported deletion path: {relative!r}"
             )
         destination = repo_root / relative
         cursor = repo_root

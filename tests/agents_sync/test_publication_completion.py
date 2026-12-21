@@ -396,6 +396,56 @@ def test_prompt_evidence_and_actual_shard_only_completion(tmp_path: Path) -> Non
     assert not publication_request_completion(sync_target, absent_item, OWNER).fulfilled
 
 
+def test_promoted_root_stub_keeps_session_request_fulfilled(
+    tmp_path: Path,
+) -> None:
+    from sase.agents_sync.rendering_agent_session_page import (
+        render_promoted_root_redirect_stub,
+    )
+
+    sync_target, sidecar = _target(tmp_path)
+    sha = "1" * 40
+    session_global = f"{OWNER.username}.{OWNER.machine_name}.k5"
+    member_global = f"{session_global}--plan"
+    snapshot = V2HoodSnapshot(
+        OWNER,
+        PROJECT,
+        "k5",
+        f"{OWNER.username}.{OWNER.machine_name}.k5",
+        (f"{OWNER.username}.{OWNER.machine_name}.k5",),
+        runs=(
+            V2RunRecord(
+                "run-k5-plan",
+                "k5--plan",
+                member_global,
+                "completed",
+                commits=(CommitRecord(sha, "promoted commit", 1),),
+            ),
+        ),
+        containers=(
+            V2ContainerRecord(
+                "session",
+                session_global,
+                ("run-k5-plan",),
+                commits=(CommitRecord(sha, "promoted commit", 1),),
+            ),
+        ),
+    )
+    _write_snapshot(sidecar, snapshot)
+    _touch_session_page(sidecar, "k5")
+    stub = sidecar / "agents" / session_global / "README.md"
+    stub.parent.mkdir(parents=True, exist_ok=True)
+    stub.write_text(
+        render_promoted_root_redirect_stub(session_global, member_global),
+        encoding="utf-8",
+    )
+
+    item = _item("k5", sha, local_hood="k5")
+    assert item.global_agent == session_global
+    decision = publication_request_completion(sync_target, item, OWNER)
+    assert decision.fulfilled
+
+
 def test_publication_completion_propagates_timeout(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
