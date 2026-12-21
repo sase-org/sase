@@ -7621,6 +7621,100 @@
           {
             "aliases": [],
             "default_child": null,
+            "description_digest": "e89e04a9da65f937",
+            "hidden": false,
+            "mutex_groups": [],
+            "name": "resolve",
+            "options": [
+              {
+                "choices": null,
+                "default": null,
+                "dest": "help",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-h",
+                  "--help"
+                ],
+                "takes_value": false,
+                "value_hint": null
+              },
+              {
+                "choices": null,
+                "default": "False",
+                "dest": "json",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-j",
+                  "--json"
+                ],
+                "takes_value": false,
+                "value_hint": null
+              },
+              {
+                "choices": null,
+                "default": null,
+                "dest": "project",
+                "hidden": false,
+                "kind": "project",
+                "metavar": null,
+                "repeatable": false,
+                "required": true,
+                "strings": [
+                  "-p",
+                  "--project"
+                ],
+                "takes_value": true,
+                "value_hint": null
+              },
+              {
+                "choices": null,
+                "default": "8.0",
+                "dest": "timeout",
+                "hidden": false,
+                "kind": null,
+                "metavar": "SECONDS",
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-t",
+                  "--timeout"
+                ],
+                "takes_value": true,
+                "value_hint": "duration"
+              }
+            ],
+            "path": [
+              "artifact",
+              "resolve"
+            ],
+            "positionals": [
+              {
+                "choices": null,
+                "dest": "items",
+                "is_remainder": false,
+                "kind": null,
+                "metavar": "ITEM",
+                "nargs": "+",
+                "required": true,
+                "value_hint": null
+              }
+            ],
+            "run_policy": [],
+            "stdin": false,
+            "subcommands": [],
+            "writes": false
+          },
+          {
+            "aliases": [],
+            "default_child": null,
             "description_digest": "0297f3e24d4ef1c5",
             "hidden": false,
             "mutex_groups": [],

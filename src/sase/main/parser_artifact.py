@@ -18,6 +18,16 @@ def _positive_int(value: str) -> int:
     return parsed
 
 
+def _positive_float(value: str) -> float:
+    try:
+        parsed = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("value must be a positive number") from exc
+    if parsed <= 0 or parsed == float("inf") or parsed != parsed:
+        raise argparse.ArgumentTypeError("value must be a positive finite number")
+    return parsed
+
+
 def register_artifact_parser(subparsers: argparse._SubParsersAction) -> None:
     """Register canonical ``artifact`` and compatibility ``artifact-file``."""
 
@@ -546,6 +556,49 @@ def register_artifact_parser(subparsers: argparse._SubParsersAction) -> None:
         "--project",
         default=None,
         help="Only reclaim a project by display name, alias, or canonical key",
+    )
+
+    resolve_parser = artifact_subparsers.add_parser(
+        "resolve",
+        help="Resolve evidence strings to verified, commit-pinned GitHub URLs",
+        description=(
+            "Resolve each evidence string against a project's recorded remotes and "
+            "existing local clones. This command is read-only, never creates clones, "
+            "and never reads artifact bodies. Individual lookup failures are returned "
+            "as item statuses; only an unknown project or invalid usage exits nonzero."
+        ),
+        epilog=(
+            "examples:\n"
+            "  sase artifact resolve -p demo -j -- research:202612/report.md\n"
+            '  sase artifact resolve -p demo -t 4 -- "plan:202612/next.md" "some notes"'
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    resolve_parser.add_argument(
+        "-j",
+        "--json",
+        action="store_true",
+        help="Emit schema-versioned JSON with one result per item",
+    )
+    resolve_parser.add_argument(
+        "-p",
+        "--project",
+        required=True,
+        help="Project display name, alias, or canonical key used as the search origin",
+    )
+    resolve_parser.add_argument(
+        "-t",
+        "--timeout",
+        type=_positive_float,
+        default=8.0,
+        metavar="SECONDS",
+        help="Whole-batch deadline in seconds (default: 8)",
+    )
+    resolve_parser.add_argument(
+        "items",
+        nargs="+",
+        metavar="ITEM",
+        help="Evidence strings to resolve; use -- before items that start with a dash",
     )
 
     show_parser = artifact_subparsers.add_parser(

@@ -23,6 +23,7 @@ def handle_artifact_command(args: argparse.Namespace) -> NoReturn:
         handle_prune_runs,
         handle_read,
         handle_reclaim,
+        handle_resolve,
         handle_show,
         handle_stats,
         handle_trash,
@@ -40,6 +41,7 @@ def handle_artifact_command(args: argparse.Namespace) -> NoReturn:
         "prune-runs": handle_prune_runs,
         "read": handle_read,
         "reclaim": handle_reclaim,
+        "resolve": handle_resolve,
         "show": handle_show,
         "stats": handle_stats,
         "trash": handle_trash,
@@ -50,7 +52,7 @@ def handle_artifact_command(args: argparse.Namespace) -> NoReturn:
         print(
             "Usage: sase artifact "
             "{create,doctor,link,list,open,pane,path,prune,prune-runs,read,reclaim,"
-            "show,stats,trash}",
+            "resolve,show,stats,trash}",
             file=sys.stderr,
         )
         sys.exit(2)

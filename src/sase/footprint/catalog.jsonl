@@ -1,4 +1,4 @@
-{"count": 3833, "rev": "c91b4b57c27b", "schema": "sase.footprint.catalog/1"}
+{"count": 3837, "rev": "5d671ad08716", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -384,6 +384,10 @@
 {"area": "cli.artifact", "id": "cli:artifact.reclaim#limit", "kind": "option", "label": "Option --limit of cli:artifact.reclaim", "ns": "cli", "parent": "cli:artifact.reclaim", "src": "sase/main/parser_artifact.py:register_artifact_parser"}
 {"area": "cli.artifact", "id": "cli:artifact.reclaim#max_history_scan", "kind": "option", "label": "Option --max_history_scan of cli:artifact.reclaim", "ns": "cli", "parent": "cli:artifact.reclaim", "src": "sase/main/parser_artifact.py:register_artifact_parser"}
 {"area": "cli.artifact", "id": "cli:artifact.reclaim#project", "kind": "option", "label": "Option --project of cli:artifact.reclaim", "ns": "cli", "parent": "cli:artifact.reclaim", "src": "sase/main/parser_artifact.py:register_artifact_parser"}
+{"area": "cli.artifact", "id": "cli:artifact.resolve", "kind": "command", "label": "Resolve evidence strings to verified, commit-pinned GitHub URLs", "ns": "cli", "parent": null, "src": "sase/main/parser_artifact.py:register_artifact_parser"}
+{"area": "cli.artifact", "id": "cli:artifact.resolve#json", "kind": "option", "label": "Option --json of cli:artifact.resolve", "ns": "cli", "parent": "cli:artifact.resolve", "src": "sase/main/parser_artifact.py:register_artifact_parser"}
+{"area": "cli.artifact", "id": "cli:artifact.resolve#project", "kind": "option", "label": "Option --project of cli:artifact.resolve", "ns": "cli", "parent": "cli:artifact.resolve", "src": "sase/main/parser_artifact.py:register_artifact_parser"}
+{"area": "cli.artifact", "id": "cli:artifact.resolve#timeout", "kind": "option", "label": "Option --timeout of cli:artifact.resolve", "ns": "cli", "parent": "cli:artifact.resolve", "src": "sase/main/parser_artifact.py:register_artifact_parser"}
 {"area": "cli.artifact", "id": "cli:artifact.show", "kind": "command", "label": "Show artifact metadata, resolution details, and consumption", "ns": "cli", "parent": null, "src": "sase/main/parser_artifact.py:register_artifact_parser"}
 {"area": "cli.artifact", "id": "cli:artifact.show#json", "kind": "option", "label": "Option --json of cli:artifact.show", "ns": "cli", "parent": "cli:artifact.show", "src": "sase/main/parser_artifact.py:register_artifact_parser"}
 {"area": "cli.artifact", "id": "cli:artifact.stats", "kind": "command", "label": "Report artifact-store economics and default retention selection", "ns": "cli", "parent": null, "src": "sase/main/parser_artifact.py:register_artifact_parser"}

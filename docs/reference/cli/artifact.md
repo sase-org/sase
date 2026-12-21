@@ -15,7 +15,7 @@ Reference for `sase artifact`. Run `sase artifact --help` for the exact output o
 
 ```text
 usage: sase artifact [-h]
-                     {create,doctor,link,list,open,pane,path,prune,prune-runs,read,reclaim,show,stats,trash} ...
+                     {create,doctor,link,list,open,pane,path,prune,prune-runs,read,reclaim,resolve,show,stats,trash} ...
 ```
 
 Create, discover, inspect, resolve, open, and repair indexed artifacts. Bare `sase artifact` defaults to `sase artifact list`. `sase artifact link` writes typed edges; `sase artifact read` prints an artifact and records the read. Canonical prompt archives live in the agents sidecar and are inspected with `sase agent prompts`.
@@ -43,6 +43,7 @@ Subcommands:
 | `sase artifact prune-runs` | Plan retention and optionally move old ace-run directories to trash |
 | `sase artifact read`       | Print an artifact after recording an audited read                   |
 | `sase artifact reclaim`    | Replace stored automatic rows with verified VCS references          |
+| `sase artifact resolve`    | Resolve evidence strings to verified, commit-pinned GitHub URLs     |
 | `sase artifact show`       | Show artifact metadata, resolution details, and consumption         |
 | `sase artifact stats`      | Report artifact-store economics and default retention selection     |
 | `sase artifact trash`      | List, permanently purge, or restore artifact trash                  |
@@ -492,6 +493,29 @@ Options:
 | `-l N`, `--limit N`               | Maximum verified rows to convert (0 means unlimited)            | —       |
 | `-d N`, `--max-history-scan N`    | Maximum durable commits to inspect per path (default: 100)      | `100`   |
 | `-p PROJECT`, `--project PROJECT` | Only reclaim a project by display name, alias, or canonical key | —       |
+
+## `sase artifact resolve`
+
+```text
+usage: sase artifact resolve [-h] [-j] -p PROJECT [-t SECONDS] ITEM [ITEM ...]
+```
+
+Resolve each evidence string against a project's recorded remotes and existing local clones. This command is read-only, never creates clones, and never reads artifact bodies. Individual lookup failures are returned as item statuses; only an unknown project or invalid usage exits nonzero.
+
+Options:
+
+| Option                            | Description                                                                        | Default |
+| --------------------------------- | ---------------------------------------------------------------------------------- | ------- |
+| `-h`, `--help`                    | show this help message and exit                                                    | —       |
+| `-j`, `--json`                    | Emit schema-versioned JSON with one result per item                                | `false` |
+| `-p PROJECT`, `--project PROJECT` | Project display name, alias, or canonical key used as the search origin (required) | —       |
+| `-t SECONDS`, `--timeout SECONDS` | Whole-batch deadline in seconds (default: 8)                                       | `8.0`   |
+
+Arguments:
+
+| Argument | Description                                                             |
+| -------- | ----------------------------------------------------------------------- |
+| `items`  | Evidence strings to resolve; use -- before items that start with a dash |
 
 ## `sase artifact show`
 
