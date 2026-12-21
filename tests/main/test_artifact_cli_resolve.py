@@ -12,7 +12,7 @@ from sase.artifact_cli.resolve import handle_resolve
 from sase.main.parser import create_parser
 from sase.project_display_names import ProjectDisplaySnapshot, ProjectRefDisplaySnapshot
 from sase.repo_inventory import RepoRecord
-from sase.sdd.evidence_resolution import EvidenceResolver
+from sase.sdd.evidence_resolution import _EvidenceResolver
 from sase.sdd.store import SddStore
 
 
@@ -91,7 +91,7 @@ def _resolver(
     *,
     inventories: dict[str, tuple[RepoRecord, ...]] | None = None,
     git_runner=_git_runner,
-) -> EvidenceResolver:
+) -> _EvidenceResolver:
     display = ProjectRefDisplaySnapshot(
         display_snapshot=ProjectDisplaySnapshot(
             {key: project.label for key, project in project_specs.items()}
@@ -109,7 +109,7 @@ def _resolver(
     def load_inventory(*, project: str) -> SimpleNamespace:
         return SimpleNamespace(records=(inventories or {}).get(project, ()))
 
-    return EvidenceResolver(
+    return _EvidenceResolver(
         project_specs,
         display,
         timeout=2,

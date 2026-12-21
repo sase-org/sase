@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from ...models import Agent
 
 
-def projected_detail_row_version(agent: Agent) -> tuple[object, ...]:
+def _projected_detail_row_version(agent: Agent) -> tuple[object, ...]:
     """Snapshot compact facts that identify the selected row generation."""
     return (
         agent.identity,
@@ -65,7 +65,7 @@ class ProjectedRecordDetailMixin(AgentDetailRenderBase):
             self._hydrate_projected_record_detail(
                 current_agent.identity,
                 current_agent,
-                projected_detail_row_version(current_agent),
+                _projected_detail_row_version(current_agent),
                 selection_generation,
                 getattr(self, "current_tab", None),
             ),
@@ -119,7 +119,7 @@ class ProjectedRecordDetailMixin(AgentDetailRenderBase):
             current_agent is not agent
             or current_agent.identity != agent_identity
             or current_agent.index_record_dir != artifact_dir
-            or projected_detail_row_version(current_agent) != row_version
+            or _projected_detail_row_version(current_agent) != row_version
         ):
             return
         if record is None:

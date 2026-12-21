@@ -45,7 +45,7 @@ class _Project:
     enabled: bool
 
 
-class EvidenceResolver:
+class _EvidenceResolver:
     """Resolve one batch against existing project records and repository clones."""
 
     def __init__(
@@ -598,7 +598,7 @@ def resolve_evidence_items(
     }
     if project_key not in projects:
         raise ValueError(f"unknown project reference: {project_ref}")
-    resolver = EvidenceResolver(
+    resolver = _EvidenceResolver(
         projects,
         display,
         timeout=max(0.0, timeout - (time.monotonic() - started)),
@@ -625,6 +625,6 @@ def _byte_span_to_characters(text: str, start: int, end: int) -> list[int] | Non
 __all__ = [
     "DEFAULT_EVIDENCE_RESOLVE_TIMEOUT",
     "EVIDENCE_RESOLVE_SCHEMA_VERSION",
-    "EvidenceResolver",
+    "_EvidenceResolver",
     "resolve_evidence_items",
 ]

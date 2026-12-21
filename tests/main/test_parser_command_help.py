@@ -86,6 +86,7 @@ def test_axe_parser_has_no_ensure_watchdog() -> None:
     axe_parser = parser_for(("sase", "axe"))
     status_help = flat_help(parser_for(("sase", "axe", "status")).format_help())
     expected_commands = {
+        "batch",
         "job",
         "maintenance",
         "restart",
@@ -99,7 +100,7 @@ def test_axe_parser_has_no_ensure_watchdog() -> None:
 
     assert help_commands == sorted(expected_commands)
     assert (
-        "{job,maintenance,restart,routine,start,status,stop}"
+        "{batch,job,maintenance,restart,routine,start,status,stop}"
         in axe_parser.format_help()
     )
     with pytest.raises(KeyError):

@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from .plan_approval_legend import LegendReviewSummary
 
 
-def provider_badge_markup(llm_provider: str | None, model: str | None) -> str:
+def _provider_badge_markup(llm_provider: str | None, model: str | None) -> str:
     """Render a Rich-markup badge like ``CLAUDE(opus)`` with provider theming.
 
     Returns an empty string when neither field is set, so callers can collapse
@@ -125,7 +125,7 @@ class PlanApprovalVerdictMixin(PlanApprovalViewState):
 
     def _build_title_markup(self) -> str:
         """Return the Rich markup string used for the modal title."""
-        badge = provider_badge_markup(self._llm_provider, self._model)
+        badge = _provider_badge_markup(self._llm_provider, self._model)
         badge_segment = f"  {badge}" if badge else ""
         choice = getattr(self, "_default_choice", "approve")
         if choice == "legend":

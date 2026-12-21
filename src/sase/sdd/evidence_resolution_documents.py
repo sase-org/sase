@@ -61,11 +61,11 @@ def check_document(
     repository_path = f"{prefix}/{path}" if prefix else path
     if not clone.is_dir():
         return DocumentCheck("unverified", url=current_url, reason="no_clone")
-    tip = default_tracking_tip(clone, git_runner, remaining_timeout=remaining_timeout)
+    tip = _default_tracking_tip(clone, git_runner, remaining_timeout=remaining_timeout)
     if tip is None:
         return DocumentCheck("unverified", url=current_url, reason="no_remote_tip")
     branch, revision = tip
-    if path_at_tip(
+    if _path_at_tip(
         clone,
         revision,
         repository_path,
@@ -92,13 +92,13 @@ def check_document(
         if fetched.returncode != 0:
             failed_clones.add(clone)
             return DocumentCheck("unverified", url=current_url, reason="fetch_failed")
-        tip = default_tracking_tip(
+        tip = _default_tracking_tip(
             clone, git_runner, remaining_timeout=remaining_timeout
         )
     if tip is None:
         return DocumentCheck("unverified", url=current_url, reason="no_remote_tip")
     _branch, revision = tip
-    if path_at_tip(
+    if _path_at_tip(
         clone,
         revision,
         repository_path,
@@ -114,7 +114,7 @@ def check_document(
     return DocumentCheck("absent", reason="absent")
 
 
-def default_tracking_tip(
+def _default_tracking_tip(
     repo: Path,
     git_runner: EvidenceGitRunner,
     *,
@@ -144,7 +144,7 @@ def default_tracking_tip(
     return branch, result.stdout.strip().lower()
 
 
-def path_at_tip(
+def _path_at_tip(
     repo: Path,
     tip: str,
     path: str,

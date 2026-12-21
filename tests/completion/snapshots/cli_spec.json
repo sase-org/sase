@@ -7704,7 +7704,7 @@
                 "metavar": "ITEM",
                 "nargs": "+",
                 "required": true,
-                "value_hint": null
+                "value_hint": "text"
               }
             ],
             "run_policy": [],
@@ -8614,7 +8614,7 @@
                       "--clan"
                     ],
                     "takes_value": true,
-                    "value_hint": null
+                    "value_hint": "text"
                   },
                   {
                     "choices": null,
@@ -8657,7 +8657,7 @@
                     "metavar": "job",
                     "nargs": "?",
                     "required": false,
-                    "value_hint": null
+                    "value_hint": "text"
                   },
                   {
                     "choices": null,
@@ -8667,7 +8667,7 @@
                     "metavar": "BATCH_ID",
                     "nargs": "?",
                     "required": false,
-                    "value_hint": null
+                    "value_hint": "text"
                   }
                 ],
                 "run_policy": [],
@@ -8713,7 +8713,7 @@
                       "--job"
                     ],
                     "takes_value": true,
-                    "value_hint": null
+                    "value_hint": "text"
                   },
                   {
                     "choices": null,

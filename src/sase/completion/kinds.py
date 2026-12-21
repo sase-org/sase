@@ -504,6 +504,7 @@ _VALUE_HINT_TABLE.update(
         "int",
     )
 )
+_VALUE_HINT_TABLE.update(dict.fromkeys(("items", "batch_id", "clan", "job"), "text"))
 _VALUE_HINT_TABLE.update(
     dict.fromkeys(
         (

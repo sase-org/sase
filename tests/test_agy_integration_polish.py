@@ -17,7 +17,7 @@ import pytest
 from rich.text import Text
 
 from sase.ace.tui.modals.model_picker_options import build_model_options
-from sase.ace.tui.modals._plan_approval_view_verdict import provider_badge_markup
+from sase.ace.tui.modals._plan_approval_view_verdict import _provider_badge_markup
 from sase.ace.tui.provider_styles import provider_emoji_badge
 from sase.ace.tui.widgets.prompt_panel._helpers import append_model_field
 from sase.axe.run_agent_phases import extract_directives_and_write_meta
@@ -97,7 +97,7 @@ def test_prompt_panel_model_field_infers_agy_from_model_name() -> None:
 
 
 def test_plan_approval_badge_renders_agy_provider_color() -> None:
-    badge = provider_badge_markup("agy", _AGY_LARGE)
+    badge = _provider_badge_markup("agy", _AGY_LARGE)
 
     assert "AGY" in badge
     assert "#6E5DE7" in badge

@@ -11,7 +11,7 @@ import pytest
 from rich.text import Text
 
 from sase.ace.tui.modals.model_picker_options import build_model_options
-from sase.ace.tui.modals._plan_approval_view_verdict import provider_badge_markup
+from sase.ace.tui.modals._plan_approval_view_verdict import _provider_badge_markup
 from sase.ace.tui.widgets.prompt_panel._helpers import append_model_field
 from sase.axe.run_agent_phases import extract_directives_and_write_meta
 from sase.llm_provider.registry import (
@@ -76,8 +76,8 @@ def test_prompt_panel_model_field_renders_opencode_provider() -> None:
 
 
 def test_plan_approval_badge_renders_new_provider_colors() -> None:
-    qwen = provider_badge_markup("qwen", "qwen3-coder-plus")
-    opencode = provider_badge_markup("opencode", "anthropic/claude-sonnet-4-5")
+    qwen = _provider_badge_markup("qwen", "qwen3-coder-plus")
+    opencode = _provider_badge_markup("opencode", "anthropic/claude-sonnet-4-5")
 
     assert "QWEN" in qwen
     assert "#D75FFF" in qwen

@@ -112,7 +112,7 @@ async def test_hydration_worker_drops_result_for_equal_identity_replacement(
         owner._hydrate_projected_record_detail(
             row.identity,
             row,
-            detail_projected.projected_detail_row_version(row),
+            detail_projected._projected_detail_row_version(row),
             0,
             owner.current_tab,
         )
@@ -155,7 +155,7 @@ async def test_hydration_worker_drops_result_after_tab_switch(
         owner._hydrate_projected_record_detail(
             row.identity,
             row,
-            detail_projected.projected_detail_row_version(row),
+            detail_projected._projected_detail_row_version(row),
             0,
             owner.current_tab,
         )
@@ -195,7 +195,7 @@ async def test_canceled_hydration_worker_never_applies_detached_payload(
         owner._hydrate_projected_record_detail(
             row.identity,
             row,
-            detail_projected.projected_detail_row_version(row),
+            detail_projected._projected_detail_row_version(row),
             0,
             owner.current_tab,
         )
