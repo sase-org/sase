@@ -322,6 +322,8 @@ def init_runtime_state(
     # Roster-keyed memo of that poll's candidates, so an unchanged roster
     # skips the per-tick roster walk and artifacts-dir resolution.
     self._inflight_poll_candidate_memo = None
+    # Visible-list memo for the wrapping terminal-dir stat batch.
+    self._terminal_poll_candidate_memo = None
     # ToolRun glance snapshot service (epic sase-1bt phase glance-row-chips).
     # Coalesced worker state for the app-level immutable glance snapshot;
     # the render paths read the snapshot plus ``now`` and never touch disk.

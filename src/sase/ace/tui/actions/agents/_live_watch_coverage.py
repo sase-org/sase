@@ -1,18 +1,23 @@
-"""Re-arm inotify coverage for in-flight agent artifact directories.
+"""Re-arm inotify coverage for live and recently finished agent dirs.
 
 Startup watches are shard-bounded and never include pre-existing 14-digit
 agent directories. After each agents load, install watches for live rows
-(including pending gate rows, whose meta keeps changing after first load)
-and prune watches for loaded terminal rows so coverage self-heals after
-ACE start, ``os.execvp`` hot-restart, or a missed ``IN_CREATE``.
+(WAITING / QUEUED / QUESTION / plan-review, in-flight, pending gates) and
+for terminal rows still inside the post-``stop_time`` grace, then prune
+watches for loaded terminal rows past that grace so coverage self-heals
+after ACE start, ``os.execvp`` hot-restart, or a missed ``IN_CREATE``.
 """
 
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from sase.core.time import local_now, to_local
+
+from ..event_refresh._constants import _LIVE_FILE_REFRESH_STATUSES
 from ...models.agent_session_members import (
     agent_row_is_in_flight,
     gate_row_is_settled,
@@ -24,19 +29,71 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 MAX_LIVE_AGENT_WATCHES = 256
+# Reviewer decision ``terminal_grace = ten_min``: keep inotify on a finished
+# row long enough to catch finalizer, publication, and plan-handoff writes.
+TERMINAL_WATCH_GRACE = timedelta(minutes=10)
 
 _live_watch_cap_warning_emitted = False
 
 
-def _row_needs_live_watch(agent: Agent) -> bool:
+def poll_agent_status_is_inflight(agent: Any) -> bool:
+    """Return whether the in-flight marker poll should include *agent*."""
+    try:
+        if agent_row_is_in_flight(agent):
+            return True
+    except AttributeError:
+        pass
+    if getattr(agent, "stop_time", None) is not None:
+        return False
+    if getattr(agent, "status", None) == "STARTING":
+        return True
+    return getattr(agent, "status", None) in _LIVE_FILE_REFRESH_STATUSES
+
+
+def _row_needs_live_watch(agent: Agent, *, now: datetime | None = None) -> bool:
     """Return whether one row must keep inotify coverage.
 
     Pending gate rows are still live: after the first load their meta keeps
     changing (gate result fields, claim holder, answer / settling state).
+    Terminal rows keep coverage for ``TERMINAL_WATCH_GRACE`` after
+    ``stop_time`` so post-turn writers still have a watch.
     """
-    if agent_row_is_in_flight(agent):
+    try:
+        if agent_row_is_in_flight(agent):
+            return True
+    except AttributeError:
+        pass
+    if getattr(agent, "status", None) in _LIVE_FILE_REFRESH_STATUSES:
         return True
-    return bool(getattr(agent, "is_gate", False)) and not gate_row_is_settled(agent)
+    if bool(getattr(agent, "is_gate", False)) and not gate_row_is_settled(agent):
+        return True
+    clock = local_now() if now is None else now
+    return _row_within_terminal_watch_grace(agent, now=clock)
+
+
+def _row_within_terminal_watch_grace(agent: Agent, *, now: datetime) -> bool:
+    stop_time = getattr(agent, "stop_time", None)
+    if not isinstance(stop_time, datetime):
+        return False
+    try:
+        age = to_local(now) - to_local(stop_time)
+    except (OverflowError, TypeError, ValueError):
+        return False
+    return age <= TERMINAL_WATCH_GRACE
+
+
+def _live_watch_priority(agent: Agent) -> int:
+    """Higher values win the live-watch cap; in-flight rows beat the rest."""
+    try:
+        if agent_row_is_in_flight(agent):
+            return 2
+    except AttributeError:
+        pass
+    if getattr(agent, "status", None) in _LIVE_FILE_REFRESH_STATUSES:
+        return 1
+    if bool(getattr(agent, "is_gate", False)) and not gate_row_is_settled(agent):
+        return 1
+    return 0
 
 
 def rearm_live_agent_watch_coverage(app: Any) -> None:
@@ -53,14 +110,15 @@ def rearm_live_agent_watch_coverage(app: Any) -> None:
     if not callable(ensure_watches) and not callable(prune_watches):
         return
 
-    in_flight_by_dir: dict[str, tuple[tuple[str, str], Path]] = {}
+    now = local_now()
+    in_flight_by_dir: dict[str, tuple[tuple[int, str, str], Path]] = {}
     terminal_by_dir: dict[str, Path] = {}
     for agent in getattr(app, "_agents_with_children", None) or ():
         artifact_dir = _agent_watch_dir(agent)
         if artifact_dir is None:
             continue
         key = str(artifact_dir)
-        if _row_needs_live_watch(agent):
+        if _row_needs_live_watch(agent, now=now):
             in_flight_by_dir[key] = (_live_watch_sort_key(agent), artifact_dir)
             terminal_by_dir.pop(key, None)
         elif key not in in_flight_by_dir:
@@ -78,7 +136,7 @@ def rearm_live_agent_watch_coverage(app: Any) -> None:
     if len(ensure_paths) > MAX_LIVE_AGENT_WATCHES:
         if not _live_watch_cap_warning_emitted:
             log.warning(
-                "live agent watch cap (%d) reached; newest in-flight dirs kept",
+                "live agent watch cap (%d) reached; in-flight dirs kept first",
                 MAX_LIVE_AGENT_WATCHES,
             )
             _live_watch_cap_warning_emitted = True
@@ -103,7 +161,11 @@ def _agent_watch_dir(agent: Agent) -> Path | None:
     return Path(artifacts_dir)
 
 
-def _live_watch_sort_key(agent: Agent) -> tuple[str, str]:
+def _live_watch_sort_key(agent: Agent) -> tuple[int, str, str]:
     start = getattr(agent, "start_time", None)
     start_key = start.strftime("%Y%m%d%H%M%S") if start is not None else ""
-    return (start_key, getattr(agent, "raw_suffix", None) or "")
+    return (
+        _live_watch_priority(agent),
+        start_key,
+        getattr(agent, "raw_suffix", None) or "",
+    )

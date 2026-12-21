@@ -10,12 +10,15 @@ from typing import Any
 
 from sase.agent.status_buckets import QUEUED_STATUS
 
-from ._live_watch_coverage import MAX_LIVE_AGENT_WATCHES
+from ._live_watch_coverage import (
+    MAX_LIVE_AGENT_WATCHES,
+    poll_agent_status_is_inflight,
+)
+from ._loading_refresh_terminal_poll import take_terminal_poll_batch
 from ._loading_state import AgentLoadingStateMixin
 from ._roster_generation import get_roster_generation
 from ..event_refresh._constants import _LIVE_FILE_REFRESH_STATUSES
 from ...models._agent_loader_artifacts import artifact_index_lock_busy_reason
-from ...models.agent_session_members import agent_row_is_in_flight
 from ...util.pump_tasks import spawn_pump_free_task
 
 _InFlightPollSignature = tuple[int, int] | None
@@ -71,6 +74,9 @@ def _first_observation_needs_refresh(
     marker_state: _InFlightPollMarkerState,
 ) -> bool:
     """Return whether an already-present marker contradicts the visible row."""
+    if status != "STARTING" and status not in _LIVE_FILE_REFRESH_STATUSES:
+        # Terminal / failed rows seed the cache only; done.json is expected.
+        return False
     marker = {
         name: marker_state[i] if i < len(marker_state) else None
         for i, name in enumerate(_INFLIGHT_POLL_MARKERS)
@@ -268,13 +274,15 @@ class AgentRefreshPollingMixin(AgentLoadingStateMixin):
         self._poll_inflight_agent_transitions()
 
     def _poll_inflight_agent_transitions(self) -> None:
-        """Nudge exact refreshes when in-flight agents' status markers change.
+        """Nudge exact refreshes when in-flight or terminal markers change.
 
         The inotify watcher is the intended fast path for status markers, but
-        it can miss events for newly-created or live artifact directories. This
-        poll is a bounded backstop: once per countdown tick it snapshots the
-        currently in-flight roster, caps it to the newest live-watch budget, and
-        stats only loader-visible marker files off the UI thread. A marker
+        it can miss events for newly-created or live artifact directories, and
+        startup watches never cover pre-existing run dirs. This poll is a
+        bounded backstop: once per countdown tick it snapshots the currently
+        in-flight roster, caps it to the newest live-watch budget, and stats
+        only loader-visible marker files off the UI thread, plus a wrapping
+        batch of visible terminal dirs and session ancestors. A marker
         appearance, removal, or signature change schedules an exact
         artifact-delta refresh for that agent directory.
         """
@@ -286,7 +294,12 @@ class AgentRefreshPollingMixin(AgentLoadingStateMixin):
         if getattr(self, "_inflight_poll_scheduled", False):
             return
 
-        candidates = self._inflight_agent_transition_poll_candidates()
+        inflight = self._inflight_agent_transition_poll_candidates()
+        terminal = take_terminal_poll_batch(self)
+        seen_dirs = {str(path.expanduser()) for _, _, path in inflight}
+        candidates = inflight + tuple(
+            item for item in terminal if str(item[2].expanduser()) not in seen_dirs
+        )
         cache = self._inflight_poll_marker_cache
         if not candidates:
             if cache:
@@ -323,6 +336,7 @@ class AgentRefreshPollingMixin(AgentLoadingStateMixin):
             )
             live_candidates = self._inflight_agent_transition_poll_candidates()
             live_keys = {cache_key for cache_key, _, _ in live_candidates}
+            live_keys.update(cache_key for cache_key, _, _ in candidates)
             self._apply_inflight_agent_transition_poll_results(results, live_keys)
         finally:
             self._inflight_poll_scheduled = False
@@ -401,6 +415,12 @@ class AgentRefreshPollingMixin(AgentLoadingStateMixin):
         cache = self._inflight_poll_marker_cache
         dirty_artifact_dirs: list[Path] = []
         seen_dirty_dirs: set[str] = set()
+        retain_keys = set(live_keys)
+        terminal_memo = getattr(self, "_terminal_poll_candidate_memo", None)
+        if terminal_memo is not None:
+            retain_keys.update(
+                cache_key for cache_key, _, _ in terminal_memo.candidates
+            )
 
         for cache_key, status, artifacts_path, current in results:
             if cache_key not in live_keys:
@@ -418,7 +438,7 @@ class AgentRefreshPollingMixin(AgentLoadingStateMixin):
                     seen_dirty_dirs.add(key)
                     dirty_artifact_dirs.append(artifacts_path)
 
-        stale = [cache_key for cache_key in cache if cache_key not in live_keys]
+        stale = [cache_key for cache_key in cache if cache_key not in retain_keys]
         for cache_key in stale:
             cache.pop(cache_key, None)
 
@@ -427,19 +447,6 @@ class AgentRefreshPollingMixin(AgentLoadingStateMixin):
                 dirty_artifact_dirs,
                 source=INFLIGHT_POLL_SOURCE,
             )
-
-
-def poll_agent_status_is_inflight(agent: Any) -> bool:
-    try:
-        if agent_row_is_in_flight(agent):
-            return True
-    except AttributeError:
-        pass
-    if getattr(agent, "stop_time", None) is not None:
-        return False
-    if getattr(agent, "status", None) == "STARTING":
-        return True
-    return getattr(agent, "status", None) in _LIVE_FILE_REFRESH_STATUSES
 
 
 def _poll_agent_sort_key(agent: Any) -> tuple[str, str]:

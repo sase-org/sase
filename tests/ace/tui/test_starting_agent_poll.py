@@ -51,9 +51,11 @@ class _PollApp(AgentLoadingRefreshMixin):
     def __init__(self) -> None:
         self._agents = []  # type: ignore[assignment]
         self._agents_with_children = []  # type: ignore[assignment]
+        self.current_idx = 0
         self._panel_index = _FakePanelIndex(hidden_starting_indices=[])
         self._inflight_poll_marker_cache = {}
         self._inflight_poll_scheduled = False
+        self._terminal_poll_candidate_memo = None
         self._agents_loading = False
         self._agents_refresh_pending = False
         self._agents_refresh_scheduled = False
@@ -413,19 +415,22 @@ def test_waiting_marker_removal_for_waiting_agent_fires_refresh(
     assert app._scheduled[0][1] == ((artifacts_dir,), "inflight_poll")
 
 
-def test_terminal_agents_do_zero_stat_work(
+def test_terminal_agents_quiet_poll_does_not_reload(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """No in-flight candidates means the poll never stats marker paths."""
+    """Visible terminal dirs are statted; unchanged markers do not reload."""
     artifacts_dir = tmp_path / "done-agent"
     artifacts_dir.mkdir()
+    _write_marker(artifacts_dir / "done.json", '{"outcome": "completed"}')
     app = _PollApp()
+    app.current_idx = 0
     app._agents = [
         _FakeAgent(
             identity_key="cl-done",
             artifacts_dir=str(artifacts_dir),
             status="DONE",
+            stop_time=datetime(2026, 11, 22, 9, 0, 0),
         )
     ]  # type: ignore[list-item]
     stat_calls = 0
@@ -439,10 +444,10 @@ def test_terminal_agents_do_zero_stat_work(
     monkeypatch.setattr(polling, "_marker_signature", _counting_marker_signature)
 
     app._poll_starting_agent_transitions()
+    app._poll_starting_agent_transitions()
 
-    assert stat_calls == 0
+    assert stat_calls == 2 * len(polling._INFLIGHT_POLL_MARKERS)
     assert app._scheduled == []
-    assert app._inflight_poll_marker_cache == {}
 
 
 def test_inflight_poll_stat_count_is_capped_newest_first(

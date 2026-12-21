@@ -55,8 +55,10 @@ class _PollApp(AgentLoadingRefreshMixin):
     def __init__(self) -> None:
         self._agents: list[Any] = []
         self._agents_with_children: list[Any] = []
+        self.current_idx = 0
         self._inflight_poll_marker_cache: dict[Any, Any] = {}
         self._inflight_poll_scheduled = False
+        self._terminal_poll_candidate_memo = None
         self._agents_loading = False
         self._agents_refresh_pending = False
         self._agents_refresh_scheduled = False
