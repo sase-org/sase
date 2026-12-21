@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -83,6 +84,35 @@ from sase.core.atomic_json import write_json_marker_atomic
 from sase.core.runner_slots import runner_slot_admission_lock
 
 
+def reap_spawned_runner_pids(pids: Iterable[int]) -> None:
+    """Reap exited runner children without touching unrelated PIDs.
+
+    Only PIDs the coordinator itself spawned are passed in; each is reaped
+    with ``waitpid(pid, WNOHANG)`` so an exited runner never stays a zombie
+    under the coordinator. ``waitpid(-1)`` is never used: CPython turns a
+    status stolen by another reaper into ``returncode == 0``, which could mask
+    a failing ``%if`` or proc subprocess as success. ``is_process_running``
+    already reports zombies as not running (it checks for ``Z`` in
+    ``/proc/<pid>/status``), so reaping also keeps ``pid:``-identity
+    settlement from waiting on a zombie.
+
+    All wait errors are ignored: a PID that is still running, already
+    reaped, or never a child of this process simply has nothing to collect.
+    """
+
+    for pid in pids:
+        try:
+            pid_int = int(pid)
+        except (TypeError, ValueError):
+            continue
+        if pid_int <= 0:
+            continue
+        try:
+            os.waitpid(pid_int, os.WNOHANG)
+        except (ChildProcessError, OSError):
+            continue
+
+
 @dataclass(frozen=True)
 class AdmissionProgress:
     complete: bool
@@ -144,6 +174,7 @@ class AdmissionEngine(AdmissionConditionMixin):
                     return progress
                 # A wait can last as long as the work it waits for, so an idle
                 # coordinator backs off instead of polling the stores flat out.
+                self._reap_spawned_runners()
                 self.sleep(idle_seconds)
                 idle_seconds = max(
                     self.poll_seconds, min(idle_seconds * 2, MAX_IDLE_POLL_SECONDS)
@@ -159,6 +190,7 @@ class AdmissionEngine(AdmissionConditionMixin):
                 if outcome == "blocked":
                     if until_blocked:
                         return self._progress(complete=False)
+                    self._reap_spawned_runners()
                     self.sleep(self.poll_seconds)
                     break
                 if outcome == "replan":
@@ -293,6 +325,7 @@ class AdmissionEngine(AdmissionConditionMixin):
                     self.agent_dispatcher(unit, fingerprint)
                 )
             self.results.extend(spawned)
+            self._reap_spawned_runners()
             if not ok and extra.get("cancelled_before_dispatch") is True:
                 self._journal(
                     logical_id,
@@ -549,6 +582,15 @@ class AdmissionEngine(AdmissionConditionMixin):
                     entry[key] = value
         append_journal(self.admission_dir, entry)
 
+    def _reap_spawned_runners(self) -> None:
+        """Reap exited children among this coordinator's runner PIDs."""
+        try:
+            reap_spawned_runner_pids(
+                result.pid for result in self.results if result.pid
+            )
+        except Exception:  # noqa: BLE001 - reaping must never break admission
+            return
+
     def _progress(self, *, complete: bool, paused: bool = False) -> AdmissionProgress:
         states = self._states()
         summary = summarize_admission(self.plan, states)
@@ -578,6 +620,7 @@ class AdmissionEngine(AdmissionConditionMixin):
 __all__ = [
     "AdmissionEngine",
     "AdmissionProgress",
+    "reap_spawned_runner_pids",
     "request_project_file",
     "request_safe_inputs",
     "request_source_cwd",

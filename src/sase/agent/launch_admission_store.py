@@ -154,6 +154,33 @@ def read_json(path: Path) -> dict[str, Any] | None:
     return payload if isinstance(payload, dict) else None
 
 
+def append_coordinator_log(
+    root: Path,
+    event: str,
+    **fields: Any,
+) -> None:
+    """Append one structured lifecycle line to ``coordinator.log``.
+
+    Each line is a JSON object with ``event``, ``pid``, and a unix timestamp
+    plus caller fields (``swap_generation``, ``reason``). Failures to write
+    never break the coordinator.
+    """
+    path = root / COORDINATOR_LOG_FILENAME
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "event": event,
+            "pid": os.getpid(),
+            "at_unix": time.time(),
+            **fields,
+        }
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(payload, sort_keys=True))
+            handle.write("\n")
+    except OSError:
+        return
+
+
 def live_coordinator_pid(
     response_dir: Path,
     *,

@@ -188,6 +188,17 @@ def _current_epoch() -> _SwapEpoch | None:
         return None
 
 
+def current_swap_generation() -> int:
+    """Return the last-swap generation now (0 with no stamp), never raising."""
+    epoch = _current_epoch()
+    return epoch.generation if epoch is not None else 0
+
+
+def seconds_since_last_swap(now: datetime | None = None) -> float | None:
+    """Return seconds since the last swap, or ``None`` with no stamp."""
+    return _seconds_since_last_swap(now)
+
+
 def _seconds_since_last_swap(now: datetime | None) -> float | None:
     try:
         stamp = _read_stamp(_locks_dir())
@@ -242,7 +253,9 @@ __all__ = [
     "code_swap_in_play",
     "code_swap_since_boot",
     "code_swap_writer_live",
+    "current_swap_generation",
     "long_lived_swap_guard",
+    "seconds_since_last_swap",
     "snapshot_boot_swap_generation",
     "wait_for_code_swap_writer",
 ]

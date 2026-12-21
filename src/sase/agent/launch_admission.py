@@ -55,6 +55,7 @@ from sase.agent.launch_admission_store import (
     STOP_KILL_SECONDS,
     STOP_TERM_SECONDS,
     admission_dir,
+    append_coordinator_log,
     live_coordinator_pid,
     read_journal,
     read_json,
@@ -155,6 +156,7 @@ def run_coordinator_in_bundle(
     response_dir: Path,
     *,
     cancelled: Callable[[], bool] | None = None,
+    pause_requested: Callable[[], bool] | None = None,
 ) -> AdmissionProgress:
     """Reconcile and finish an approved bundle as the detached coordinator."""
 
@@ -167,6 +169,7 @@ def run_coordinator_in_bundle(
     root.mkdir(parents=True, exist_ok=True)
     lock_path = root / LOCK_FILENAME
     stop = cancelled or (lambda: False)
+    pause = pause_requested or (lambda: False)
     with lock_path.open("a+", encoding="utf-8") as lock_file:
         fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
         try:
@@ -174,6 +177,9 @@ def run_coordinator_in_bundle(
             reanchor_pending_unit_holds(root, plan, request_id, pid=os.getpid())
             from sase.core.process_identity import process_identity_token
 
+            from sase.core.code_swap_epoch import current_swap_generation
+
+            swap_generation = current_swap_generation()
             write_json_marker_atomic(
                 root / STARTED_FILENAME,
                 {
@@ -182,7 +188,14 @@ def run_coordinator_in_bundle(
                     "plan_digest": plan.content_digest,
                     "started_at_unix": time.time(),
                     "process_identity": process_identity_token(os.getpid()),
+                    "swap_generation": swap_generation,
                 },
+            )
+            append_coordinator_log(
+                root,
+                "boot",
+                request_id=request_id,
+                swap_generation=swap_generation,
             )
             engine = AdmissionEngine(
                 plan=plan,
@@ -193,21 +206,81 @@ def run_coordinator_in_bundle(
                     or _request_cancelled(root, data)
                     or _outer_chop_batch_cancelled(data)
                 ),
+                pause_requested=pause,
                 agent_dispatcher=agent_dispatcher,
                 project_file=request_project_file(data),
                 source_cwd=request_source_cwd(data),
                 safe_inputs=request_safe_inputs(data),
             )
             progress = engine.run(until_blocked=False)
+            if progress.paused:
+                append_coordinator_log(
+                    root,
+                    "paused",
+                    request_id=request_id,
+                    swap_generation=swap_generation,
+                    reason="swap_guard_or_skew",
+                )
+            else:
+                append_coordinator_log(
+                    root,
+                    "exit",
+                    request_id=request_id,
+                    swap_generation=swap_generation,
+                    complete=progress.complete,
+                )
         finally:
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
-    if _should_notify_admission_complete(data, plan, progress):
+    # A paused exit is a safe-boundary stop for re-exec, not completion: it
+    # never notifies and never marks the outer chop batch paused.
+    if progress.complete and _should_notify_admission_complete(data, plan, progress):
         _notify_admission_complete(
             str(data.get("request_id") or ""),
             progress,
             root / RECEIPT_FILENAME,
         )
     return progress
+
+
+def coordinator_code_stale(response_dir: Path) -> bool:
+    """Whether the live coordinator booted on pre-swap code.
+
+    A live coordinator is stale when its ``started.json`` lacks
+    ``swap_generation`` (it booted before swap tracking), or when it records
+    an older generation than the last completed swap once the post-swap grace
+    window has passed. A coordinator that is not live is never stale.
+    """
+
+    root = admission_dir(response_dir)
+    if live_coordinator_pid(response_dir) is None:
+        return False
+    started = read_json(root / STARTED_FILENAME)
+    if not isinstance(started, dict):
+        return False
+    recorded = started.get("swap_generation")
+    if isinstance(recorded, bool) or not isinstance(recorded, int):
+        return True
+    try:
+        from sase.core.code_swap_epoch import (
+            current_swap_generation,
+            seconds_since_last_swap,
+        )
+
+        current = current_swap_generation()
+    except Exception:  # noqa: BLE001 - a probe must never break its caller
+        return False
+    if recorded >= current:
+        return False
+    try:
+        age = seconds_since_last_swap()
+    except Exception:  # noqa: BLE001 - a bad stamp reads as stale
+        return True
+    # Mirror ``CODE_SWAP_GRACE_SECONDS`` (120s): a coordinator that just
+    # outlived a swap gets time to pause and re-exec before batch list flags
+    # it.
+    if age is not None and abs(age) <= 120.0:
+        return False
+    return True
 
 
 def stop_launch_admission(response_dir: Path) -> None:
@@ -510,6 +583,7 @@ __all__ = [
     "START_ACK_TIMEOUT_SECONDS",
     "admission_dir",
     "cancel_typed_launch_request",
+    "coordinator_code_stale",
     "dispatch_typed_launch_request",
     "install_coordinator_signal_flag",
     "run_coordinator_in_bundle",

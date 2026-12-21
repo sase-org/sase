@@ -110,7 +110,13 @@ active agent hold matches it, and one that authors `%queue` fields must also fit
 shared runner-capacity budget; it then dispatches as a native `named-proc` record with
 origin `prompt-proc` (pre-rename sase-core builds write the legacy lifecycle spelling
 `proc-shell`; sase reads both). Restarts replay the journal instead of re-running
-settled predicates or duplicating reserved identities.
+settled predicates or duplicating reserved identities. The coordinator is swap-aware: it
+records its boot swap generation in `started.json`, appends boot, pause, re-exec, and
+exit lines to `coordinator.log`, pauses at a safe admission boundary when a code swap
+completes under it or the agent index reports `newer_schema`, then re-execs itself on
+current code after the swap writer clears (bounded to three `newer_schema` retries with
+no generation change before it exits nonzero without cancelling). It reaps only the
+runner PIDs it spawned, never `waitpid(-1)`.
 
 Detached launches appear in the agent registry and sase's TUI Agents tab. Multi-prompt
 launches create a sequence of detached agents. Stand-alone `%proc` named procs appear in

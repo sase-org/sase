@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from sase.agent.launch_code_skew import note_code_skew
 from sase.core.dismissed_agent_completion import (
     FAILURE_OUTCOME,
     KNOWN_DONE_OUTCOMES,
@@ -123,8 +124,13 @@ def named_agent_settlement(
         ):
             return None
         session = _agent_session_candidate(name)
-    except IndexLookupUnavailable:
+    except IndexLookupUnavailable as exc:
         # A busy or rebuilding index proves nothing; the next poll asks again.
+        # ``newer_schema`` means this process predates a swap that bumped the
+        # index schema: its in-process lookups can never succeed, so the
+        # coordinator must pause and re-exec on current code.
+        if exc.availability == "newer_schema":
+            note_code_skew()
         return None
     outcome = agent.outcome or FAILURE_OUTCOME
     if outcome not in KNOWN_DONE_OUTCOMES:

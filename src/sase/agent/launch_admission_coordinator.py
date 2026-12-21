@@ -28,12 +28,25 @@ from sase.agent.launch_admission import (
     install_coordinator_signal_flag,
     run_coordinator_in_bundle,
 )
-from sase.agent.launch_admission_store import live_coordinator_pid
+from sase.agent.launch_admission_store import (
+    append_coordinator_log,
+    live_coordinator_pid,
+)
 from sase.agent.launch_request_types import LaunchRequestError
 from sase.detach_scope import detach_scope
 
 _ACK_POLL_SECONDS = 0.05
 _PID_WAIT_SECONDS = 5.0
+
+#: Bounds re-execs that still see ``newer_schema`` with no swap-generation
+#: change. After this many consecutive skewed pauses the coordinator logs,
+#: notifies once, and exits nonzero without cancelling; the bundle stays
+#: resumable by typed recovery.
+REEXEC_ENV = "SASE_LAUNCH_ADMISSION_REEXECS"
+MAX_SKEW_REEXECS = 3
+REEXEC_WAIT_SECONDS = 120.0
+
+_execv = os.execv
 
 
 def start_detached_coordinator(response_dir: Path) -> int:
@@ -84,9 +97,100 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("response_dir")
     args = parser.parse_args(argv)
     response_dir = Path(args.response_dir).expanduser()
+
+    from sase.core.code_swap_epoch import (
+        current_swap_generation,
+        long_lived_swap_guard,
+        snapshot_boot_swap_generation,
+        wait_for_code_swap_writer,
+    )
+
+    snapshot_boot_swap_generation()
+    swap_guard = long_lived_swap_guard()
+    boot_generation = current_swap_generation()
+    try:
+        prior_reexecs = int(os.environ.get(REEXEC_ENV, "0") or "0")
+    except ValueError:
+        prior_reexecs = 0
+
+    from sase.agent.launch_code_skew import code_skew_flag
+
     cancelled = install_coordinator_signal_flag()
-    run_coordinator_in_bundle(response_dir, cancelled=cancelled)
+    progress = run_coordinator_in_bundle(
+        response_dir,
+        cancelled=cancelled,
+        pause_requested=lambda: bool(swap_guard() or code_skew_flag()),
+    )
+    if not progress.paused:
+        _clear_reexec_env()
+        return 0
+
+    # Safe-boundary pause: the admission lock is already released by
+    # ``run_coordinator_in_bundle``'s ``finally``. ``live_coordinator_pid``
+    # still recognizes this PID after exec through ``process_identity_matches``
+    # (exec keeps the start-time token), and the paused exit never notified
+    # completion nor marked the outer chop batch paused.
+    root = admission_dir(response_dir)
+    skewed = code_skew_flag()
+    current_generation = current_swap_generation()
+    if skewed and current_generation == boot_generation:
+        reexecs = prior_reexecs + 1
+    else:
+        reexecs = 0
+    if reexecs >= MAX_SKEW_REEXECS:
+        append_coordinator_log(
+            root,
+            "reexec_giveup",
+            swap_generation=boot_generation,
+            reason="newer_schema_without_swap",
+            reexecs=reexecs,
+        )
+        _notify_skew_giveup(response_dir, boot_generation, reexecs)
+        _clear_reexec_env()
+        return 1
+    os.environ[REEXEC_ENV] = str(reexecs)
+    append_coordinator_log(
+        root,
+        "reexec",
+        swap_generation=boot_generation,
+        reason="newer_schema" if skewed else "code_swap",
+        reexecs=reexecs,
+    )
+    wait_for_code_swap_writer(timeout_seconds=REEXEC_WAIT_SECONDS)
+    _execv(
+        sys.executable,
+        [
+            sys.executable,
+            "-m",
+            "sase.agent.launch_admission_coordinator",
+            str(response_dir),
+        ],
+    )
     return 0
+
+
+def _clear_reexec_env() -> None:
+    os.environ.pop(REEXEC_ENV, None)
+
+
+def _notify_skew_giveup(response_dir: Path, boot_generation: int, reexecs: int) -> None:
+    try:
+        from sase.notifications.senders import notify_workflow_complete
+
+        notify_workflow_complete(
+            sender="launch.admission",
+            cl_name=None,
+            success=False,
+            notes=[
+                "Launch admission coordinator is stuck on pre-swap code",
+                f"bundle `{response_dir}` saw `newer_schema` {reexecs} times "
+                f"with no swap-generation change from {boot_generation}; "
+                "exiting without cancelling so typed recovery can resume it",
+            ],
+            tags=["launch"],
+        )
+    except Exception:
+        return
 
 
 def _wait_for_start_ack(
