@@ -166,6 +166,9 @@ class AgentLoadingStateMixin:
     _agents_refresh_scheduled_revalidate_index: bool
     _agents_refresh_active_source: str
     _agents_refresh_async_tasks: set[asyncio.Task[None]]
+    _manual_refresh_witness_before: dict[Any, Any] | None
+    _manual_refresh_witness_context: dict[str, Any] | None
+    _manual_refresh_witness_tasks: set[asyncio.Task[None]]
     _agents_artifact_delta_scheduled: Any | None
     _agents_artifact_delta_pending: Any | None
     # Loader self-healing cleanup runs independently after row application.

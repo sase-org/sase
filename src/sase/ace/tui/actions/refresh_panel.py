@@ -52,6 +52,9 @@ class RefreshPanelMixin:
             # background load completes. Normal refresh is always the
             # visible-inbox Tier 1 path; full-history scans are exposed
             # through ``action_refresh_agents_full_history`` instead.
+            from .agents._manual_refresh_witness import note_manual_this_tab_refresh
+
+            note_manual_this_tab_refresh(self)
             self._schedule_agents_async_refresh(  # type: ignore[attr-defined]
                 source="manual",
                 full_history=False,

@@ -151,6 +151,9 @@ def init_agent_state(self: Any) -> None:
     self._agents_refresh_scheduled_revalidate_index = False
     self._agents_refresh_active_source = "unknown"
     self._agents_refresh_async_tasks = set()
+    self._manual_refresh_witness_before = None
+    self._manual_refresh_witness_context = None
+    self._manual_refresh_witness_tasks = set()
     self._agents_viewport_last_requested_limit = 0
     self._agents_artifact_delta_scheduled = None
     self._agents_artifact_delta_pending = None

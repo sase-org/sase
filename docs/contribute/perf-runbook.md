@@ -287,6 +287,11 @@ SASE_TUI_TRACE=1 sase tui
 # quit after a few idle refresh intervals, then:
 jq -c 'select(.span=="refresh.auto_tick")' ~/.sase/perf/tui_trace.jsonl | tail
 jq -c 'select(.event=="axe.collect")' ~/.sase/perf/tui_trace.jsonl | tail
+jq -c 'select(.span=="refresh.auto_tick") | {rows_changed, max_staleness_ms, surfaces}' \
+  ~/.sase/perf/tui_trace.jsonl | tail
+
+# 5b. Reading the rr witness (every This-tab Agents refresh that changed a row)
+jq -c 'select(.event=="refresh.manual_fixed")' ~/.sase/logs/tui_agent_loads.jsonl | tail
 
 # 6. Job import cost (wall-clock; the test suite locks the module set, not time)
 python -X importtime -c "import sase.jobs.sdk" 2>&1 | tail -1

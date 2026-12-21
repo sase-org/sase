@@ -365,7 +365,7 @@ class AgentRefreshPollingMixin(AgentLoadingStateMixin):
         by_dir: dict[str, tuple[tuple[str, str], _InFlightPollCandidate]] = {}
         unresolved: list[Any] = []
         for agent in list(roster):
-            if not _poll_agent_status_is_inflight(agent):
+            if not poll_agent_status_is_inflight(agent):
                 continue
             artifacts_dir = agent.get_artifacts_dir()
             if not artifacts_dir:
@@ -429,7 +429,7 @@ class AgentRefreshPollingMixin(AgentLoadingStateMixin):
             )
 
 
-def _poll_agent_status_is_inflight(agent: Any) -> bool:
+def poll_agent_status_is_inflight(agent: Any) -> bool:
     try:
         if agent_row_is_in_flight(agent):
             return True

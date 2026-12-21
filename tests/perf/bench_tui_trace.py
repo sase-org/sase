@@ -37,6 +37,7 @@ from .fixtures import (
 )
 from .tui_trace.common import (
     _read_jsonl,
+    _summarize_auto_tick_freshness,
     _summarize_spans,
 )
 from .tui_trace.idle import _run_idle_scenario
@@ -96,6 +97,7 @@ async def test_baseline_smoke(_trace_env: tuple[Path, Path, Path]) -> None:
     spans = _read_jsonl(trace_path)
     assert spans, "tui_trace.jsonl was empty — instrumentation may not be wired"
     summary = _summarize_spans(spans)
+    result["auto_tick_freshness"] = _summarize_auto_tick_freshness(spans)
     assert "patch.filter" in summary, (
         f"missing patch.filter span; saw {sorted(summary)}"
     )

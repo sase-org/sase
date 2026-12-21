@@ -301,6 +301,8 @@ def init_runtime_state(
     # every prompt mode and withdrawn by ``_detach_prompt_bar`` /
     # ``on_unmount``. ``None`` while no prompt surface is mounted.
     self._active_prompt_bar = None
+    self._prompt_last_mounted_at = None
+    self._last_auto_tick_outcome = None
     # Phase ``space-hot-spare``: one idle-mounted inert hidden bar revealed
     # by plain ``<space>``. ``None`` while no spare is mounted.
     self._prompt_bar_spare = None

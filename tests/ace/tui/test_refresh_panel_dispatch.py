@@ -137,6 +137,8 @@ def test_refresh_pushes_panel_and_this_tab_dispatches() -> None:
     assert app.scheduled_agents == [{"source": "manual", "full_history": False}]
     assert "fleet" in app.other_calls
     assert app.notifications == ["Refreshed"]
+    assert app._manual_refresh_witness_before == {}
+    assert isinstance(app._manual_refresh_witness_context, dict)
 
 
 def test_full_history_works_from_artifacts_and_axe() -> None:

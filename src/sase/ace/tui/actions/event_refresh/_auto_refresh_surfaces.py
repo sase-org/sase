@@ -96,6 +96,12 @@ class EventAutoRefreshSurfacesMixin(
                 attention_counters.update(counters)
                 self._fleet_attention_inventory_completed_counters = {}  # type: ignore[attr-defined]
         with tui_trace("refresh.auto_tick") as extra:
+            from ..agents._manual_refresh_witness import (
+                attach_auto_tick_freshness,
+                capture_visible_row_projection,
+            )
+
+            before = capture_visible_row_projection(self)
             try:
                 axe_file_opens = await self._run_auto_refresh_surfaces(
                     reloaded,
@@ -125,6 +131,7 @@ class EventAutoRefreshSurfacesMixin(
                 refreshed_at = time.monotonic()
                 for surface in reloaded:
                     note_surface_refreshed(self, surface, now=refreshed_at)
+                await attach_auto_tick_freshness(self, extra, before)
 
     async def _run_auto_refresh_surfaces(
         self,

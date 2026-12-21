@@ -19,6 +19,7 @@ from ..fixtures import (
 )
 from .common import (
     _read_jsonl,
+    _summarize_auto_tick_freshness,
     _summarize_jk,
     _summarize_spans,
     _wait_for_startup,
@@ -150,7 +151,9 @@ async def _run_full_baseline(
             gp_file=gp_file,
             large_reply_text=large_reply_text,
         )
-        result["spans"] = _summarize_spans(_read_jsonl(trace_path))
+        traces = _read_jsonl(trace_path)
+        result["spans"] = _summarize_spans(traces)
+        result["auto_tick_freshness"] = _summarize_auto_tick_freshness(traces)
         result["jk_paint"] = _summarize_jk(_read_jsonl(perf_path))
         scenarios.append(result)
 

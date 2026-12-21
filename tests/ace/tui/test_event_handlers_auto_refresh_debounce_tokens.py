@@ -116,6 +116,14 @@ async def test_auto_refresh_tick_emits_surface_reload_trace(
     assert ticks[0]["token_change_kinds"]["axe"] == ["content"]
     assert ticks[0]["consumer_token_drifted"]["axe"] is True
     assert ticks[0]["consumer_token_change_kinds"]["axe"] == ["content"]
+    assert ticks[0]["rows_changed"] == 0
+    assert ticks[0]["max_staleness_ms"] == 0
+    assert app._last_auto_tick_outcome == {
+        "surfaces_reloaded": 1,
+        "surfaces": "axe",
+        "rows_changed": 0,
+        "max_staleness_ms": 0,
+    }
 
     watcher_rows = [row for row in rows if row.get("event") == "refresh.watcher_stats"]
     assert {row["watcher_source"] for row in watcher_rows} == {

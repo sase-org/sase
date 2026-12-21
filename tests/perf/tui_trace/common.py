@@ -69,3 +69,17 @@ def _summarize_values(values: list[float]) -> dict[str, float]:
         "p95_ms": ordered[p95_idx],
         "max_ms": ordered[-1],
     }
+
+
+def _summarize_auto_tick_freshness(
+    records: Iterable[dict[str, Any]],
+) -> dict[str, Any]:
+    """Summarize ``rows_changed`` and ``max_staleness_ms`` on auto-tick spans."""
+    ticks = [record for record in records if record.get("span") == "refresh.auto_tick"]
+    rows_changed = [float(record.get("rows_changed") or 0) for record in ticks]
+    staleness = [float(record.get("max_staleness_ms") or 0) for record in ticks]
+    return {
+        "n": float(len(ticks)),
+        "rows_changed": _summarize_values(rows_changed) if rows_changed else None,
+        "max_staleness_ms": _summarize_values(staleness) if staleness else None,
+    }

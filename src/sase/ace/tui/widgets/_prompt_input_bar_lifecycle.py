@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import TYPE_CHECKING
 
 from textual.app import ComposeResult
@@ -127,6 +128,7 @@ class PromptInputBarLifecycleMixin(_MixinBase):
         # home, feedback, approve) mounts through this widget.
         try:
             self.app._active_prompt_bar = self  # type: ignore[attr-defined]
+            self.app._prompt_last_mounted_at = time.time()  # type: ignore[attr-defined]
         except Exception:  # noqa: BLE001 - explicit state is best-effort.
             pass
         text_area = self.active_text_area()

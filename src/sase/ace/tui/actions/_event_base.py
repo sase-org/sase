@@ -64,6 +64,8 @@ class EventHandlersBase:
     _last_completed_surface_tokens: dict[str, object]
     _prompt_editor_suspended: bool
     _active_prompt_bar: PromptInputBar | None
+    _prompt_last_mounted_at: float | None
+    _last_auto_tick_outcome: dict[str, object] | None
     _prompt_bar_spare: PromptInputBar | None
     _prompt_bar_spare_enabled: bool
     _prompt_bar_spare_timer: object | None

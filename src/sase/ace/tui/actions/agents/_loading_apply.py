@@ -118,6 +118,10 @@ class AgentLoadingApplyMixin(
         notify_moot = getattr(self, "_notify_hijack_moot_transitions", None)
         if callable(notify_moot):
             notify_moot()
+        if source == "manual":
+            from ._manual_refresh_witness import maybe_emit_manual_refresh_witness
+
+            maybe_emit_manual_refresh_witness(self)
 
     def _apply_loaded_agents_prepared_inner(
         self,
