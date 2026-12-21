@@ -12,7 +12,9 @@ import pytest
 from sase.ace.tui.actions.agents._display_detail_render import (
     AgentDetailRenderMixin,
 )
-from sase.ace.tui.actions.agents import _display_detail_render as detail_render
+from sase.ace.tui.actions.agents import (
+    _display_detail_projected as detail_projected,
+)
 from sase.ace.tui.models import _projected_record as projected_record
 from sase.ace.tui.models import (
     _projected_record_detail as detail_record,
@@ -110,7 +112,7 @@ async def test_hydration_worker_drops_result_for_equal_identity_replacement(
         owner._hydrate_projected_record_detail(
             row.identity,
             row,
-            detail_render._projected_detail_row_version(row),
+            detail_projected.projected_detail_row_version(row),
             0,
             owner.current_tab,
         )
@@ -153,7 +155,7 @@ async def test_hydration_worker_drops_result_after_tab_switch(
         owner._hydrate_projected_record_detail(
             row.identity,
             row,
-            detail_render._projected_detail_row_version(row),
+            detail_projected.projected_detail_row_version(row),
             0,
             owner.current_tab,
         )
@@ -193,7 +195,7 @@ async def test_canceled_hydration_worker_never_applies_detached_payload(
         owner._hydrate_projected_record_detail(
             row.identity,
             row,
-            detail_render._projected_detail_row_version(row),
+            detail_projected.projected_detail_row_version(row),
             0,
             owner.current_tab,
         )

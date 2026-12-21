@@ -556,11 +556,12 @@ def test_enriched_message_defaults_to_legacy_shape() -> None:
 
 def test_render_handler_skips_repaint_without_content_change(monkeypatch) -> None:
     import sase.ace.tui.actions.agents._display_detail_render as render_mod
+    import sase.ace.tui.actions.agents._display_detail_events as events_mod
 
-    monkeypatch.setattr(render_mod, "agents_inbox_detail_allowed", lambda owner: True)
+    monkeypatch.setattr(events_mod, "agents_inbox_detail_allowed", lambda owner: True)
     scheduled: list[object] = []
     monkeypatch.setattr(
-        render_mod, "schedule_owned_inbox_detail_update", scheduled.append
+        events_mod, "schedule_owned_inbox_detail_update", scheduled.append
     )
     repaints: list[object] = []
     monkeypatch.setattr(
@@ -589,11 +590,12 @@ def test_render_handler_skips_repaint_without_content_change(monkeypatch) -> Non
 
 def test_render_handler_direct_fast_lane_repaint_coalesces(monkeypatch) -> None:
     import sase.ace.tui.actions.agents._display_detail_render as render_mod
+    import sase.ace.tui.actions.agents._display_detail_events as events_mod
 
-    monkeypatch.setattr(render_mod, "agents_inbox_detail_allowed", lambda owner: True)
+    monkeypatch.setattr(events_mod, "agents_inbox_detail_allowed", lambda owner: True)
     scheduled: list[object] = []
     monkeypatch.setattr(
-        render_mod, "schedule_owned_inbox_detail_update", scheduled.append
+        events_mod, "schedule_owned_inbox_detail_update", scheduled.append
     )
     repaints: list[object] = []
     monkeypatch.setattr(
@@ -626,11 +628,12 @@ def test_render_handler_direct_fast_lane_repaint_coalesces(monkeypatch) -> None:
 
 def test_render_handler_slow_lane_keeps_debounced_path(monkeypatch) -> None:
     import sase.ace.tui.actions.agents._display_detail_render as render_mod
+    import sase.ace.tui.actions.agents._display_detail_events as events_mod
 
-    monkeypatch.setattr(render_mod, "agents_inbox_detail_allowed", lambda owner: True)
+    monkeypatch.setattr(events_mod, "agents_inbox_detail_allowed", lambda owner: True)
     scheduled: list[object] = []
     monkeypatch.setattr(
-        render_mod, "schedule_owned_inbox_detail_update", scheduled.append
+        events_mod, "schedule_owned_inbox_detail_update", scheduled.append
     )
 
     host = render_mod.AgentDetailRenderMixin()
