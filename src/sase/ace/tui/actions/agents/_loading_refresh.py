@@ -8,7 +8,7 @@ private mixins so each implementation file remains focused.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from functools import partial
 from inspect import Parameter, signature
 from typing import Any
@@ -211,24 +211,8 @@ class AgentLoadingRefreshMixin(
         self._agents_refresh_scheduled_full_history = False
         self._agents_refresh_scheduled_full_history_reason = None
         self._agents_refresh_scheduled_revalidate_index = False
-        if self._agents_loading:
-            self._agents_refresh_pending = True
-            self._agents_refresh_pending_source = source
-            if full_history:
-                self._agents_refresh_pending_full_history = True
-                self._agents_refresh_pending_full_history_reason = (
-                    full_history_reason or "coalesced_full_history_refresh"
-                )
-            if revalidate_index:
-                self._agents_refresh_pending_revalidate_index = True
-            return
-        self._agents_loading = True
-        self._agents_refresh_active_source = source
-        callbacks = list(self._agents_refresh_pending_callbacks)
-        self._agents_refresh_pending_callbacks.clear()
-        applied = False
-        carry_callbacks = False
-        try:
+
+        async def _load() -> bool | None:
             load_agents_async = self._load_agents_async
             kwargs: dict[str, Any] = {}
             if _callable_accepts_kwarg(load_agents_async, "full_history"):
@@ -250,11 +234,51 @@ class AgentLoadingRefreshMixin(
                     source=source,
                     data_cost="tier2_full_history",
                 ):
-                    result = await load_agents_async(**kwargs)
-            else:
-                result = await load_agents_async(**kwargs)
+                    return await load_agents_async(**kwargs)
+            return await load_agents_async(**kwargs)
+
+        await self._run_guarded_agents_refresh(
+            _load,
+            source=source,
+            full_history=full_history,
+            full_history_reason=full_history_reason,
+            revalidate_index=revalidate_index,
+        )
+
+    async def _run_guarded_agents_refresh(
+        self,
+        operation: Callable[[], Awaitable[bool | None]],
+        *,
+        source: str,
+        full_history: bool = False,
+        full_history_reason: str | None = None,
+        revalidate_index: bool = False,
+    ) -> bool:
+        """Run one Agents operation under the shared loading/completion guard."""
+        source = _normalize_refresh_source(source)
+        if self._agents_loading:
+            self._agents_refresh_pending = True
+            self._agents_refresh_pending_source = source
+            if full_history:
+                self._agents_refresh_pending_full_history = True
+                self._agents_refresh_pending_full_history_reason = (
+                    full_history_reason or "coalesced_full_history_refresh"
+                )
+            if revalidate_index:
+                self._agents_refresh_pending_revalidate_index = True
+            return False
+
+        self._agents_loading = True
+        self._agents_refresh_active_source = source
+        callbacks = list(self._agents_refresh_pending_callbacks)
+        self._agents_refresh_pending_callbacks.clear()
+        applied = False
+        carry_callbacks = False
+        try:
+            result = await operation()
             applied = result is not False
             carry_callbacks = result is False
+            return applied
         finally:
             self._agents_loading = False
             self._agents_refresh_active_source = "unknown"

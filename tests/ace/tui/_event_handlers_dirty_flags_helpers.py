@@ -21,6 +21,31 @@ from sase.ace.tui.util.nav_gate import NavigationGate
 from sase.ace.tui.widgets.prompt_input_bar import PromptInputBar
 
 
+def assert_agent_refresh_work_has_runner(
+    app: Any,
+    *,
+    retry_armed: bool = False,
+) -> None:
+    """Assert outstanding Agents work has an owner, runner, or wake-up."""
+    outstanding = bool(
+        getattr(app, "_dirty_agents", False)
+        or getattr(app, "_dirty_agent_artifact_dirs", ())
+        or getattr(app, "_dirty_agent_artifact_fallback_reason", None)
+        or getattr(app, "_agents_refresh_pending", False)
+        or getattr(app, "_agents_artifact_delta_pending", None)
+        or getattr(app, "_agents_refresh_pending_callbacks", ())
+    )
+    has_runner = bool(
+        getattr(app, "_agents_loading", False)
+        or getattr(app, "_agents_refresh_scheduled", False)
+        or getattr(app, "_agents_artifact_delta_scheduled", None)
+        or getattr(app, "_auto_refresh_scheduled", False)
+        or getattr(app, "_auto_refresh_running", False)
+        or getattr(app, "delta_requests", ())
+    )
+    assert not outstanding or has_runner or retry_armed
+
+
 def set_fake_prompt_bar_mounted(app: Any, mounted: bool) -> None:
     """Simulate a mounted prompt bar on a fake app.
 
@@ -240,6 +265,8 @@ class _FakeApp(EventHandlersMixin):
         self.refresh_calls: list[str] = []
         self.refresh_requests: list[str] = []
         self.delta_requests: list[tuple[str, tuple[Path, ...]]] = []
+        self._complete_delta_synchronously = True
+        self._delta_callbacks: list[Callable[[], None]] = []
         self.delta_load_requests: list[tuple[str, tuple[Path, ...]]] = []
         self.delta_load_ok = True
         self._agents_refresh_trace_records: list[Any] = []
@@ -289,6 +316,22 @@ class _FakeApp(EventHandlersMixin):
     async def _load_agents_async(self) -> None:
         self.refresh_calls.append("agents")
 
+    async def _run_guarded_agents_refresh(
+        self,
+        operation: Callable[[], Any],
+        *,
+        source: str,
+    ) -> bool:
+        del source
+        if self._agents_loading:
+            self._schedule_agents_async_refresh(source="auto_refresh")
+            return False
+        self._agents_loading = True
+        try:
+            return await operation() is not False
+        finally:
+            self._agents_loading = False
+
     async def _load_agent_artifact_delta_async(
         self,
         artifact_dirs: list[Path],
@@ -314,12 +357,17 @@ class _FakeApp(EventHandlersMixin):
         artifact_dirs: list[Path],
         *,
         source: str = "unknown",
+        on_complete: Callable[[], None] | None = None,
         deleted_artifact_dirs: list[Path] | None = None,
     ) -> None:
         del deleted_artifact_dirs
         dirs = tuple(artifact_dirs)
         self.delta_requests.append((source, dirs))
         self.refresh_calls.append(f"delta:{source}:{len(dirs)}")
+        if on_complete is not None:
+            self._delta_callbacks.append(on_complete)
+            if self._complete_delta_synchronously:
+                on_complete()
 
     def request_agents_refresh(
         self,

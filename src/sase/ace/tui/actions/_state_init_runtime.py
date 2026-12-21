@@ -285,9 +285,14 @@ def init_runtime_state(
     # watcher event has fired yet.
     self._dirty_patches = True
     self._dirty_agents = True
+    self._agents_dirty_generation = 0
     self._dirty_agent_artifact_dirs = ()
     self._dirty_deleted_agent_artifact_dirs = ()
+    self._dirty_agent_artifact_generation = 0
+    self._dirty_agent_artifact_dir_generations = {}
+    self._dirty_deleted_agent_artifact_dir_generations = {}
     self._dirty_agent_artifact_fallback_reason = None
+    self._dirty_agent_artifact_fallback_generation = 0
     self._expected_agent_artifact_deletions = {}
     self._expected_agent_artifact_deletions_lock = threading.Lock()
     self._dirty_axe = True

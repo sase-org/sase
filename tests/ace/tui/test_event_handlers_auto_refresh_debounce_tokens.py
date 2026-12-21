@@ -311,15 +311,15 @@ async def test_debounced_token_drift_keeps_old_agents_baseline() -> None:
 
 
 @pytest.mark.asyncio
-async def test_exact_agent_delta_accepts_token_without_fallback() -> None:
+async def test_exact_agent_delta_keeps_unrelated_token_drift_pending() -> None:
     app = _FakeApp(watcher_active=True)
     app._dirty_agent_artifact_dirs = (Path("/tmp/artifacts/a"),)
     app._probed_surface_tokens = _surface_token_snapshot(agents=3)
+    previous = app._last_completed_surface_tokens["agents"]
     await app._run_auto_refresh()
-    assert app.refresh_calls == ["delta:watcher:1"]
-    assert app._last_completed_surface_tokens["agents"] == (
-        app._probed_surface_tokens.agents
-    )
+    assert app.refresh_calls == ["delta:watcher:1", "schedule_agents"]
+    assert app._dirty_agents is True
+    assert app._last_completed_surface_tokens["agents"] is previous
 
 
 @pytest.mark.asyncio

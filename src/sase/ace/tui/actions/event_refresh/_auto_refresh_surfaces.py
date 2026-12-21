@@ -260,7 +260,7 @@ class EventAutoRefreshSurfacesMixin(
         project_labels_changed = bool(project_labels_changed and _labels_were_warm)
         if project_labels_changed:
             if hasattr(self, "_dirty_agents"):
-                self._dirty_agents = True
+                self._mark_agents_dirty()
             if hasattr(self, "_dirty_patches"):
                 self._dirty_patches = True
 

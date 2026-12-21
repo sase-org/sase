@@ -137,7 +137,7 @@ class EventWatcherRefreshMixin(EventArtifactDeltaMixin):
             self._dirty_patches = True
             self._dirty_changespecs = True  # type: ignore[attr-defined] # legacy compatibility alias
         if "agents" in targets:
-            self._dirty_agents = True
+            self._mark_agents_dirty()
             self._enqueue_agent_artifact_delta_paths(changed_paths)
         if "axe" in targets:
             self._dirty_axe = True

@@ -13,6 +13,8 @@ from sase.ace.tui.actions._event_refresh import AGENT_ARTIFACT_DELTA_QUEUE_LIMIT
 from sase.ace.tui.actions.agents._loading import AgentLoadingMixin
 from sase.ace.tui.util.nav_gate import NavigationGate
 
+from ._event_handlers_dirty_flags_helpers import assert_agent_refresh_work_has_runner
+
 
 class _FakeApp(AgentLoadingMixin):
     def __init__(self) -> None:
@@ -154,6 +156,40 @@ async def test_run_refresh_queues_one_follow_up_when_pending() -> None:
     assert app._scheduled.count(app._run_agents_async_refresh) == 2
     assert app._agents_refresh_pending is False
     assert app._agents_refresh_scheduled is True
+
+
+@pytest.mark.parametrize("outcome", ["stale_apply", "exception"])
+@pytest.mark.asyncio
+async def test_pending_delta_drains_after_non_successful_broad_exit(
+    outcome: str,
+) -> None:
+    app = _FakeApp()
+    path = Path("/tmp/agent-arrived-during-load")
+
+    async def _load_agents_async(
+        *, full_history: bool = False, source: str = "unknown"
+    ) -> bool:
+        del full_history, source
+        app._schedule_agent_artifact_delta_refresh([path], source="watcher")
+        if outcome == "exception":
+            raise RuntimeError("loader failed")
+        return False
+
+    app._load_agents_async = _load_agents_async  # type: ignore[method-assign]
+    app._schedule_agents_async_refresh(source="auto_refresh")
+
+    if outcome == "exception":
+        with pytest.raises(RuntimeError, match="loader failed"):
+            await app._run_agents_async_refresh()
+    else:
+        await app._run_agents_async_refresh()
+
+    assert app._agents_loading is False
+    request = app._agents_artifact_delta_scheduled
+    assert request is not None
+    assert tuple(request.artifact_dirs) == (path,)
+    assert app._agents_refresh_scheduled is False
+    assert_agent_refresh_work_has_runner(app)
 
 
 @pytest.mark.asyncio

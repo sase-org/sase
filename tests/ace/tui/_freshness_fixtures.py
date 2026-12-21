@@ -323,12 +323,14 @@ class FreshnessApp(StartupWatchersMixin, _FakeApp):
         artifact_dirs: list[Path],
         *,
         source: str = "unknown",
+        on_complete: Callable[[], None] | None = None,
         deleted_artifact_dirs: list[Path] | None = None,
     ) -> None:
         self.visible_times.append(time.monotonic())
         super()._schedule_agent_artifact_delta_refresh(
             artifact_dirs,
             source=source,
+            on_complete=on_complete,
             deleted_artifact_dirs=deleted_artifact_dirs,
         )
 

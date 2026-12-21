@@ -76,6 +76,22 @@ class _FakeApp(EventHandlersMixin):
     async def _load_agents_async(self) -> None:
         self.refresh_calls.append("agents")
 
+    async def _run_guarded_agents_refresh(
+        self,
+        operation: Callable[[], Any],
+        *,
+        source: str,
+    ) -> bool:
+        del source
+        if self._agents_loading:
+            self._schedule_agents_async_refresh(source="auto_refresh")
+            return False
+        self._agents_loading = True
+        try:
+            return await operation() is not False
+        finally:
+            self._agents_loading = False
+
     async def _reload_and_reposition_async(self) -> None:
         self.refresh_calls.append("patches")
 

@@ -129,8 +129,23 @@ class EventAutoRefreshAgentSurfaceMixin:
             _request_tick_arrival_delta()
             return False
 
-        # Skip if a background agent load is already in progress
-        if self._agents_loading:
+        # Hand broad work to the existing refresh scheduler when another
+        # Agents operation already owns, or is about to own, the load slot.
+        if (
+            self._agents_loading
+            or getattr(self, "_agents_refresh_scheduled", False)
+            or getattr(self, "_agents_refresh_pending", False)
+            or getattr(self, "_agents_artifact_delta_scheduled", None) is not None
+        ):
+            pending_agents_work = (
+                agents_due
+                or bool(getattr(self, "_dirty_agents", False))
+                or bool(getattr(self, "_dirty_agent_artifact_dirs", ()))
+                or getattr(self, "_dirty_agent_artifact_fallback_reason", None)
+                is not None
+            )
+            if pending_agents_work:
+                self._schedule_agents_async_refresh(source="auto_refresh")
             if refresh_counters is not None:
                 refresh_counters["activity_gate"] = "agents_loading"
                 refresh_counters["surface_outcomes"].setdefault("agents", "skipped")
@@ -153,16 +168,108 @@ class EventAutoRefreshAgentSurfaceMixin:
         )
         ran_broad_agents_load = False
         if agents_due:
-            if can_consume_delta and self._consume_agent_artifact_delta_refresh(
-                source="watcher"
-            ):
+            if can_consume_delta:
+                consumed_dirty_generation = int(
+                    getattr(self, "_agents_dirty_generation", 0)
+                )
+                consumed_delta_generation = int(
+                    getattr(self, "_dirty_agent_artifact_generation", 0)
+                )
+                consumed_artifact_dirs = tuple(
+                    getattr(self, "_dirty_agent_artifact_dirs", ())
+                )
+                consumed_deleted_dirs = tuple(
+                    getattr(self, "_dirty_deleted_agent_artifact_dirs", ())
+                )
+
+                def _make_delta_acknowledgment(
+                    artifact_dirs: tuple[Any, ...],
+                    deleted_dirs: tuple[Any, ...],
+                    dirty_generation: int,
+                    delta_generation: int,
+                ) -> Callable[[], None]:
+                    def _acknowledge() -> None:
+                        self._ack_agent_artifact_delta_batch(
+                            artifact_dirs,
+                            deleted_dirs,
+                            fallback_reason=None,
+                            generation=delta_generation,
+                        )
+                        remaining_dirs = tuple(
+                            getattr(self, "_dirty_agent_artifact_dirs", ())
+                        )
+                        has_fallback = (
+                            getattr(
+                                self,
+                                "_dirty_agent_artifact_fallback_reason",
+                                None,
+                            )
+                            is not None
+                        )
+                        token_requires_broad = (
+                            self._agents_token_reload_kind(current_tokens) == "load"
+                        )
+                        self._dirty_agents = (
+                            int(getattr(self, "_agents_dirty_generation", 0))
+                            != dirty_generation
+                            or bool(remaining_dirs)
+                            or has_fallback
+                            or token_requires_broad
+                        )
+                        self._last_agents_load_mono = time.monotonic()
+                        if not self._dirty_agents:
+                            return
+                        if (
+                            remaining_dirs
+                            and not has_fallback
+                            and not token_requires_broad
+                        ):
+                            next_dirty_generation = int(
+                                getattr(self, "_agents_dirty_generation", 0)
+                            )
+                            next_delta_generation = int(
+                                getattr(self, "_dirty_agent_artifact_generation", 0)
+                            )
+                            next_dirs = tuple(
+                                getattr(self, "_dirty_agent_artifact_dirs", ())
+                            )
+                            next_deleted_dirs = tuple(
+                                getattr(
+                                    self,
+                                    "_dirty_deleted_agent_artifact_dirs",
+                                    (),
+                                )
+                            )
+                            if self._consume_agent_artifact_delta_refresh(
+                                source="watcher",
+                                on_complete=_make_delta_acknowledgment(
+                                    next_dirs,
+                                    next_deleted_dirs,
+                                    next_dirty_generation,
+                                    next_delta_generation,
+                                ),
+                            ):
+                                return
+                        self._schedule_agents_async_refresh(source="auto_refresh")
+
+                    return _acknowledge
+
+                exact_delta_scheduled = self._consume_agent_artifact_delta_refresh(
+                    source="watcher",
+                    on_complete=_make_delta_acknowledgment(
+                        consumed_artifact_dirs,
+                        consumed_deleted_dirs,
+                        consumed_dirty_generation,
+                        consumed_delta_generation,
+                    ),
+                )
+            else:
+                exact_delta_scheduled = False
+            if exact_delta_scheduled:
                 if refresh_counters is not None:
                     refresh_counters["agent_load_kind"] = "exact_delta"
                     refresh_counters["agent_load_reason"] = "watcher_delta"
                     refresh_counters["surface_outcomes"]["agents"] = "applied_changed"
-                self._dirty_agents = False
-                self._last_agents_load_mono = time.monotonic()
-                self._accept_surface_token("agents", current_tokens)
                 reloaded.append("agents")
             elif not sanity_due and self.current_tab != "agents":
                 # Broad loads stay tab-gated. An off-tab delta that could
@@ -189,69 +296,114 @@ class EventAutoRefreshAgentSurfaceMixin:
                         fallback_reason,
                         source="auto_refresh",
                     )
+                dirty_generation = int(getattr(self, "_agents_dirty_generation", 0))
+                delta_generation = int(
+                    getattr(self, "_dirty_agent_artifact_generation", 0)
+                )
+                consumed_artifact_dirs = tuple(
+                    getattr(self, "_dirty_agent_artifact_dirs", ())
+                )
+                consumed_deleted_artifact_dirs = tuple(
+                    getattr(self, "_dirty_deleted_agent_artifact_dirs", ())
+                )
+                consumed_fallback_reason = getattr(
+                    self, "_dirty_agent_artifact_fallback_reason", None
+                )
                 fallback_artifact_dirs = (
-                    list(queued_agent_artifact_dirs)
-                    if fallback_reason is not None
+                    list(consumed_artifact_dirs)
+                    if consumed_fallback_reason is not None
                     else []
                 )
                 fallback_deleted_artifact_dirs = (
-                    list(getattr(self, "_dirty_deleted_agent_artifact_dirs", ()))
+                    list(consumed_deleted_artifact_dirs)
                     if fallback_artifact_dirs
                     else []
                 )
                 fallback_delta_covered = not fallback_artifact_dirs
-                self._agents_loading = True
-                try:
-                    load_agents_async = self._load_agents_async  # type: ignore[attr-defined]
-                    kwargs: dict[str, Any] = {}
-                    if callable_accepts_kwarg(load_agents_async, "source"):
-                        kwargs["source"] = "auto_refresh"
-                    load_applied = await load_agents_async(**kwargs)
-                    if refresh_counters is not None:
-                        refresh_counters["surface_outcomes"]["agents"] = (
-                            "applied_changed"
-                            if load_applied is not False
-                            else "skipped"
-                        )
-                    if fallback_artifact_dirs:
-                        load_delta_async = getattr(
-                            self,
-                            "_load_agent_artifact_delta_async",
-                            None,
-                        )
-                        if callable(load_delta_async):
-                            try:
-                                fallback_delta_covered = bool(
-                                    await load_delta_async(
-                                        fallback_artifact_dirs,
-                                        source="watcher",
-                                        deleted_artifact_dirs=(
-                                            fallback_deleted_artifact_dirs
-                                        ),
+
+                async def _run_broad_load_and_cover_snapshot() -> bool:
+                    nonlocal fallback_delta_covered
+                    try:
+                        load_agents_async = self._load_agents_async  # type: ignore[attr-defined]
+                        kwargs: dict[str, Any] = {}
+                        if callable_accepts_kwarg(load_agents_async, "source"):
+                            kwargs["source"] = "auto_refresh"
+                        load_applied = await load_agents_async(**kwargs)
+                        if load_applied is False:
+                            fallback_delta_covered = False
+                            return False
+                        if fallback_artifact_dirs:
+                            load_delta_async = getattr(
+                                self,
+                                "_load_agent_artifact_delta_async",
+                                None,
+                            )
+                            if callable(load_delta_async):
+                                try:
+                                    fallback_delta_covered = bool(
+                                        await load_delta_async(
+                                            fallback_artifact_dirs,
+                                            source="watcher",
+                                            deleted_artifact_dirs=(
+                                                fallback_deleted_artifact_dirs
+                                            ),
+                                        )
                                     )
-                                )
-                            except Exception:  # noqa: BLE001 - broad fallback survives.
+                                except Exception:  # noqa: BLE001 - broad fallback survives.
+                                    self._record_agent_artifact_delta_fallback(
+                                        "delta_read_failure",
+                                        source="watcher",
+                                    )
+                            else:
                                 self._record_agent_artifact_delta_fallback(
                                     "delta_read_failure",
                                     source="watcher",
                                 )
-                        else:
-                            self._record_agent_artifact_delta_fallback(
-                                "delta_read_failure",
-                                source="watcher",
-                            )
-                finally:
-                    self._agents_loading = False
-                    self._last_agents_load_mono = time.monotonic()
-                    self._clear_agent_artifact_delta_state()
-                self._dirty_agents = not fallback_delta_covered
-                if fallback_delta_covered:
-                    if fallback_artifact_dirs:
-                        current_tokens = await asyncio.to_thread(
+                        if not fallback_delta_covered:
+                            return False
+                        latest_tokens = await asyncio.to_thread(
                             self._probe_surface_tokens
                         )
+                        return bool(
+                            latest_tokens is not None
+                            and current_tokens is not None
+                            and latest_tokens.agents == current_tokens.agents
+                        )
+                    except Exception:
+                        self._mark_agents_dirty()
+                        raise
+
+                try:
+                    load_applied = await self._run_guarded_agents_refresh(
+                        _run_broad_load_and_cover_snapshot,
+                        source="auto_refresh",
+                    )
+                finally:
+                    self._last_agents_load_mono = time.monotonic()
+                if refresh_counters is not None:
+                    refresh_counters["surface_outcomes"]["agents"] = (
+                        "applied_changed" if load_applied else "skipped"
+                    )
+                if load_applied:
+                    self._ack_agent_artifact_delta_batch(
+                        consumed_artifact_dirs,
+                        consumed_deleted_artifact_dirs,
+                        fallback_reason=consumed_fallback_reason,
+                        generation=delta_generation,
+                    )
+                    has_unconsumed_delta = bool(
+                        getattr(self, "_dirty_agent_artifact_dirs", ())
+                        or getattr(self, "_dirty_agent_artifact_fallback_reason", None)
+                    )
+                    self._dirty_agents = (
+                        int(getattr(self, "_agents_dirty_generation", 0))
+                        != dirty_generation
+                        or has_unconsumed_delta
+                    )
                     self._accept_surface_token("agents", current_tokens)
-                reloaded.append("agents")
+                    reloaded.append("agents")
+                else:
+                    self._mark_agents_dirty()
         else:
             if refresh_counters is not None:
                 refresh_counters["surface_outcomes"]["agents"] = "skipped"

@@ -12,7 +12,11 @@ from sase.ace.tui.actions._event_refresh import (
 )
 from sase.ace.tui.widgets.patch_list import PatchList
 
-from ._event_handlers_dirty_flags_helpers import _FakeApp
+from ._event_handlers_dirty_flags_helpers import (
+    _FakeApp,
+    _surface_token_snapshot,
+    assert_agent_refresh_work_has_runner,
+)
 
 
 def test_artifact_change_marks_all_surfaces_dirty() -> None:
@@ -227,6 +231,96 @@ async def test_artifact_delta_queue_overflow_uses_broad_fallback() -> None:
     assert app._agents_refresh_trace_records[-1].fallback_reason == (
         "dirty_queue_overflow"
     )
+
+
+@pytest.mark.parametrize("same_dir", [False, True])
+@pytest.mark.asyncio
+async def test_delta_dirs_arriving_during_broad_load_survive_acknowledgment(
+    same_dir: bool,
+) -> None:
+    app = _FakeApp(watcher_active=True)
+    artifacts_root = Path.home() / ".sase" / "projects" / "sase" / "artifacts"
+    first_dir = artifacts_root / "ace-run" / "20260528120000"
+    second_dir = (
+        first_dir if same_dir else artifacts_root / "ace-run" / "20260528120001"
+    )
+    first_marker = first_dir / "done.json"
+    second_marker = second_dir / "done.json"
+    app._on_artifact_change((first_marker,))
+
+    async def _load_agents_async() -> None:
+        app.refresh_calls.append("agents")
+        app._on_artifact_change((second_marker,))
+
+    app._load_agents_async = _load_agents_async  # type: ignore[method-assign]
+    reloaded: list[str] = []
+    await app._refresh_auto_refresh_agent_surfaces(
+        app._probed_surface_tokens,
+        watcher_active=True,
+        sanity_due=True,
+        now_mono=time.monotonic(),
+        project_labels_changed=False,
+        refresh_counters=None,
+        reloaded=reloaded,
+        should_refresh=lambda _flag, surface: surface == "agents",
+        record_reason=lambda _surface, _reason: None,
+    )
+
+    assert app.refresh_calls == ["agents"]
+    assert reloaded == ["agents"]
+    assert app._dirty_agent_artifact_dirs == (second_dir,)
+    assert app._dirty_agents is True
+    assert_agent_refresh_work_has_runner(app, retry_armed=True)
+
+
+@pytest.mark.parametrize(
+    ("agents_stamp", "expected_dirty"),
+    [(1, False), (2, True)],
+)
+@pytest.mark.asyncio
+async def test_exact_delta_ack_waits_for_apply_and_keeps_other_token_drift(
+    agents_stamp: int,
+    expected_dirty: bool,
+) -> None:
+    app = _FakeApp(watcher_active=True)
+    app._complete_delta_synchronously = False
+    app._probed_surface_tokens = _surface_token_snapshot(agents=agents_stamp)
+    marker = (
+        Path.home()
+        / ".sase"
+        / "projects"
+        / "sase"
+        / "artifacts"
+        / "ace-run"
+        / "20260528120000"
+        / "done.json"
+    )
+    app._on_artifact_change((marker,))
+    previous_token = app._last_completed_surface_tokens["agents"]
+
+    await app._refresh_auto_refresh_agent_surfaces(
+        app._probed_surface_tokens,
+        watcher_active=True,
+        sanity_due=False,
+        now_mono=time.monotonic(),
+        project_labels_changed=False,
+        refresh_counters=None,
+        reloaded=[],
+        should_refresh=lambda _flag, surface: surface == "agents",
+        record_reason=lambda _surface, _reason: None,
+    )
+
+    assert app._dirty_agents is True
+    assert len(app._delta_callbacks) == 1
+    assert app._last_completed_surface_tokens["agents"] is previous_token
+    assert_agent_refresh_work_has_runner(app)
+
+    app._delta_callbacks.pop()()
+
+    assert app._dirty_agents is expected_dirty
+    assert app._last_completed_surface_tokens["agents"] is previous_token
+    if expected_dirty:
+        assert "schedule_agents" in app.refresh_calls
 
 
 @pytest.mark.asyncio

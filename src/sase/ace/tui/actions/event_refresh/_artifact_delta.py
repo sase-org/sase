@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 from typing import Any
+from collections.abc import Callable
 
 from sase.core.paths import sase_subdir
 
@@ -29,6 +30,13 @@ from ._sdd_paths import cached_sdd_beads_dir
 
 class EventArtifactDeltaMixin(EventHandlersBase):
     """Mixin for exact artifact-dir delta refresh state."""
+
+    def _mark_agents_dirty(self) -> None:
+        """Mark Agents dirty and advance its acknowledgment generation."""
+        self._dirty_agents = True
+        self._agents_dirty_generation = (
+            int(getattr(self, "_agents_dirty_generation", 0)) + 1
+        )
 
     def _agent_artifact_delta_dir_for_path(
         self, path: Path
@@ -94,44 +102,132 @@ class EventArtifactDeltaMixin(EventHandlersBase):
             self._agent_artifact_delta_dirs_for_paths(changed_paths)
         )
         if fallback_reason is not None:
+            generation = int(getattr(self, "_dirty_agent_artifact_generation", 0)) + 1
+            self._dirty_agent_artifact_generation = generation
             if getattr(self, "_dirty_agent_artifact_fallback_reason", None) is None:
                 self._dirty_agent_artifact_fallback_reason = fallback_reason
+            self._dirty_agent_artifact_fallback_generation = generation
             return
         if not artifact_dirs:
             return
 
+        generation = int(getattr(self, "_dirty_agent_artifact_generation", 0)) + 1
+        self._dirty_agent_artifact_generation = generation
         queued: list[Path] = list(getattr(self, "_dirty_agent_artifact_dirs", ()))
         queued_deleted: list[Path] = list(
             getattr(self, "_dirty_deleted_agent_artifact_dirs", ())
         )
         seen = {str(path) for path in queued}
         deleted_seen = {str(path) for path in queued_deleted}
+        dir_generations = dict(
+            getattr(self, "_dirty_agent_artifact_dir_generations", {})
+        )
+        deleted_generations = dict(
+            getattr(self, "_dirty_deleted_agent_artifact_dir_generations", {})
+        )
         deleted_keys = {str(Path(path).expanduser()) for path in deleted_dirs}
         for artifact_dir in artifact_dirs:
             path = Path(artifact_dir).expanduser()
             key = str(path)
-            if key in seen:
-                if key in deleted_keys and key not in deleted_seen:
-                    queued_deleted.append(path)
-                    deleted_seen.add(key)
-                continue
-            if len(queued) >= AGENT_ARTIFACT_DELTA_QUEUE_LIMIT:
+            if key not in seen and len(queued) >= AGENT_ARTIFACT_DELTA_QUEUE_LIMIT:
                 self._dirty_agent_artifact_dirs = ()
                 self._dirty_deleted_agent_artifact_dirs = ()
+                self._dirty_agent_artifact_dir_generations = {}
+                self._dirty_deleted_agent_artifact_dir_generations = {}
                 self._dirty_agent_artifact_fallback_reason = "dirty_queue_overflow"
+                self._dirty_agent_artifact_fallback_generation = generation
                 return
-            seen.add(key)
-            queued.append(path)
+            dir_generations[key] = generation
+            if key not in seen:
+                seen.add(key)
+                queued.append(path)
             if key in deleted_keys and key not in deleted_seen:
                 queued_deleted.append(path)
                 deleted_seen.add(key)
+            if key in deleted_keys:
+                deleted_generations[key] = generation
+        # A duplicate path can represent a newer write while the same batch is
+        # loading. Its generation prevents the older batch from acknowledging it.
         self._dirty_agent_artifact_dirs = tuple(queued)
         self._dirty_deleted_agent_artifact_dirs = tuple(queued_deleted)
+        self._dirty_agent_artifact_dir_generations = dir_generations
+        self._dirty_deleted_agent_artifact_dir_generations = deleted_generations
 
     def _clear_agent_artifact_delta_state(self) -> None:
         self._dirty_agent_artifact_dirs = ()
         self._dirty_deleted_agent_artifact_dirs = ()
+        self._dirty_agent_artifact_dir_generations = {}
+        self._dirty_deleted_agent_artifact_dir_generations = {}
         self._dirty_agent_artifact_fallback_reason = None
+        self._dirty_agent_artifact_fallback_generation = 0
+
+    def _ack_agent_artifact_delta_batch(
+        self,
+        artifact_dirs: tuple[Path, ...],
+        deleted_artifact_dirs: tuple[Path, ...],
+        *,
+        fallback_reason: str | None,
+        generation: int,
+    ) -> None:
+        """Remove only delta entries covered by an applied snapshot."""
+        covered_dir_keys = {
+            str(Path(path).expanduser())
+            for path in artifact_dirs
+            if int(
+                getattr(self, "_dirty_agent_artifact_dir_generations", {}).get(
+                    str(Path(path).expanduser()), 0
+                )
+            )
+            <= generation
+        }
+        current_dirs = tuple(getattr(self, "_dirty_agent_artifact_dirs", ()))
+        self._dirty_agent_artifact_dirs = tuple(
+            path
+            for path in current_dirs
+            if str(Path(path).expanduser()) not in covered_dir_keys
+        )
+        dir_generations = dict(
+            getattr(self, "_dirty_agent_artifact_dir_generations", {})
+        )
+        for key in covered_dir_keys:
+            dir_generations.pop(key, None)
+        self._dirty_agent_artifact_dir_generations = dir_generations
+
+        covered_deleted_keys = {
+            str(Path(path).expanduser())
+            for path in deleted_artifact_dirs
+            if int(
+                getattr(
+                    self,
+                    "_dirty_deleted_agent_artifact_dir_generations",
+                    {},
+                ).get(str(Path(path).expanduser()), 0)
+            )
+            <= generation
+        }
+        current_deleted_dirs = tuple(
+            getattr(self, "_dirty_deleted_agent_artifact_dirs", ())
+        )
+        self._dirty_deleted_agent_artifact_dirs = tuple(
+            path
+            for path in current_deleted_dirs
+            if str(Path(path).expanduser()) not in covered_deleted_keys
+        )
+        deleted_generations = dict(
+            getattr(self, "_dirty_deleted_agent_artifact_dir_generations", {})
+        )
+        for key in covered_deleted_keys:
+            deleted_generations.pop(key, None)
+        self._dirty_deleted_agent_artifact_dir_generations = deleted_generations
+
+        if (
+            fallback_reason is not None
+            and getattr(self, "_dirty_agent_artifact_fallback_reason", None) is not None
+            and int(getattr(self, "_dirty_agent_artifact_fallback_generation", 0))
+            <= generation
+        ):
+            self._dirty_agent_artifact_fallback_reason = None
+            self._dirty_agent_artifact_fallback_generation = 0
 
     def _record_agent_artifact_delta_fallback(
         self,
@@ -147,7 +243,12 @@ class EventArtifactDeltaMixin(EventHandlersBase):
             fallback_reason=reason,
         )
 
-    def _consume_agent_artifact_delta_refresh(self, *, source: str) -> bool:
+    def _consume_agent_artifact_delta_refresh(
+        self,
+        *,
+        source: str,
+        on_complete: Callable[[], None] | None = None,
+    ) -> bool:
         """Schedule the queued exact artifact-dir delta, if available."""
         artifact_dirs = list(getattr(self, "_dirty_agent_artifact_dirs", ()))
         if not artifact_dirs:
@@ -163,8 +264,19 @@ class EventArtifactDeltaMixin(EventHandlersBase):
                 source=source,
             )
             return False
+        if on_complete is not None and not callable_accepts_kwarg(
+            schedule_delta, "on_complete"
+        ):
+            self._dirty_agent_artifact_fallback_reason = "delta_read_failure"
+            self._record_agent_artifact_delta_fallback(
+                "delta_read_failure",
+                source=source,
+            )
+            return False
         self._clear_agent_artifact_delta_state()
         kwargs: dict[str, Any] = {"source": source}
+        if on_complete is not None:
+            kwargs["on_complete"] = on_complete
         if deleted_artifact_dirs and callable_accepts_kwarg(
             schedule_delta, "deleted_artifact_dirs"
         ):
