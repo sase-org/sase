@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -283,6 +284,7 @@ def handle_axe_batch_cancel(args: argparse.Namespace) -> None:
                         "batch_id": entry["batch_id"],
                         "clans": sorted(batch_clans(manifest)),
                         "bundle_dir": bundle_dir,
+                        "pre_cancel_pid": _pre_cancel_pid(bundle_dir),
                     }
                 )
         if not targets:
@@ -344,6 +346,7 @@ def handle_axe_batch_cancel(args: argparse.Namespace) -> None:
             "batch_id": entry["batch_id"],
             "clans": clans,
             "bundle_dir": bundle_dir,
+            "pre_cancel_pid": _pre_cancel_pid(bundle_dir),
         }
     ]
     cancelled = []
@@ -384,6 +387,18 @@ def handle_axe_batch_cancel(args: argparse.Namespace) -> None:
     _report_cancelled(cancelled, targets, reason)
 
 
+def _pre_cancel_pid(bundle_dir: Path | None) -> int | None:
+    """Return the live coordinator PID before cancellation, if any."""
+    if bundle_dir is None:
+        return None
+    try:
+        from sase.agent.launch_admission_store import live_coordinator_pid
+
+        return live_coordinator_pid(bundle_dir)
+    except Exception:
+        return None
+
+
 def _bundle_dir_for(manifest: dict[str, Any]) -> Path | None:
     """Return the typed bundle directory linked to a manifest, if any."""
     bundle_ref = manifest.get("typed_bundle")
@@ -422,14 +437,40 @@ def _report_cancelled(
         job = str(item.get("job") or "")
         batch_id = str(item.get("batch_id") or "")
         print(f"Cancelled batch {routine}/{job}/{batch_id} ({reason})")
-        bundle_dir = bundle_by_batch.get((routine, job, batch_id), {}).get("bundle_dir")
+        target = bundle_by_batch.get((routine, job, batch_id), {})
+        bundle_dir = target.get("bundle_dir")
         if bundle_dir is None:
             print("  coordinator: none linked")
             continue
+        pre = target.get("pre_cancel_pid")
+        if not isinstance(pre, int) or isinstance(pre, bool) or pre <= 0:
+            pre = None
         try:
             live = live_coordinator_pid(bundle_dir)
         except Exception:
             live = None
+        if live is not None and live == os.getpid():
+            live = None
+        if pre is not None and pre != os.getpid():
+            if live is None:
+                print(f"  coordinator pid {pre} exited")
+                continue
+            try:
+                stop_launch_admission(bundle_dir)
+            except Exception as exc:
+                print(f"  coordinator pid {pre} still running: {exc}")
+                continue
+            try:
+                still_live = live_coordinator_pid(bundle_dir)
+            except Exception:
+                still_live = None
+            if still_live is not None and still_live == os.getpid():
+                still_live = None
+            if still_live is None:
+                print(f"  coordinator pid {pre} exited")
+            else:
+                print(f"  coordinator pid {still_live} still running")
+            continue
         if live is None:
             print("  coordinator: no live coordinator (exited)")
             continue
@@ -441,6 +482,8 @@ def _report_cancelled(
         try:
             still_live = live_coordinator_pid(bundle_dir)
         except Exception:
+            still_live = None
+        if still_live is not None and still_live == os.getpid():
             still_live = None
         if still_live is None:
             print(f"  coordinator pid {live} exited")

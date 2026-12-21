@@ -541,6 +541,8 @@ def _notify_admission_complete(
 
 
 def _escalate_pid(pid: int) -> None:
+    if pid == os.getpid():
+        return
     try:
         os.kill(pid, signal.SIGTERM)
     except (ProcessLookupError, PermissionError):

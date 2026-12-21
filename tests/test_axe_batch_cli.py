@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -24,12 +25,16 @@ from tests.axe._test_axe_chop_batch_recovery_shared import (
 )
 
 __all__ = [
-    "test_batch_list_json_shows_pending_batches",
-    "test_batch_list_json_flags_stale_coordinator",
     "test_batch_cancel_by_clan_persists_cancellation",
     "test_batch_cancel_by_routine_job_cancels_single_batch",
+    "test_batch_cancel_never_signals_itself",
     "test_batch_cancel_refuses_ambiguous_routine_job",
+    "test_batch_cancel_reports_precancel_pid_and_stops_it",
+    "test_batch_list_json_flags_stale_coordinator",
+    "test_batch_list_json_shows_pending_batches",
     "test_backfill_descriptor_carries_artifacts_timestamp_and_dir",
+    "test_escalate_pid_never_signals_self",
+    "test_stop_launch_admission_never_signals_self",
 ]
 
 
@@ -187,3 +192,110 @@ def test_backfill_descriptor_carries_artifacts_timestamp_and_dir(
     assert descriptor["artifacts_timestamp"] == "20261118120000"
     assert descriptor["artifacts_dir"] != ""
     assert "20261118120000" in descriptor["artifacts_dir"]
+
+
+def test_batch_cancel_never_signals_itself(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sase.agent.launch_admission as admission
+    import sase.agent.launch_admission_store as admission_store
+
+    bundle_dir = tmp_path / "bundle"
+    bundle_dir.mkdir()
+    self_pid = os.getpid()
+    monkeypatch.setattr(
+        admission_store, "live_coordinator_pid", lambda *a, **k: self_pid
+    )
+    stopped: list[Path] = []
+    monkeypatch.setattr(
+        admission,
+        "stop_launch_admission",
+        lambda bundle: stopped.append(Path(bundle)),
+    )
+    cancelled = [{"routine": "docs", "job": "refresh", "batch_id": "run-1"}]
+    targets = [
+        {
+            "routine": "docs",
+            "job": "refresh",
+            "batch_id": "run-1",
+            "bundle_dir": bundle_dir,
+            "pre_cancel_pid": self_pid,
+        }
+    ]
+    with pytest.raises(SystemExit) as exc:
+        batch_cli._report_cancelled(cancelled, targets, "test cancel")
+    assert exc.value.code == 0
+    assert stopped == []
+    assert "no live coordinator" in capsys.readouterr().out
+
+
+def test_batch_cancel_reports_precancel_pid_and_stops_it(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sase.agent.launch_admission as admission
+    import sase.agent.launch_admission_store as admission_store
+
+    bundle_dir = tmp_path / "bundle"
+    bundle_dir.mkdir()
+    other_pid = 3451766
+    assert other_pid != os.getpid()
+    monkeypatch.setattr(
+        admission_store, "live_coordinator_pid", lambda *a, **k: other_pid
+    )
+    stopped: list[Path] = []
+    monkeypatch.setattr(
+        admission,
+        "stop_launch_admission",
+        lambda bundle: stopped.append(Path(bundle)),
+    )
+    # After the stop, the coordinator is gone.
+    monkeypatch.setattr(
+        admission_store,
+        "live_coordinator_pid",
+        lambda *a, **k: other_pid if not stopped else None,
+    )
+    cancelled = [{"routine": "docs", "job": "refresh", "batch_id": "run-1"}]
+    targets = [
+        {
+            "routine": "docs",
+            "job": "refresh",
+            "batch_id": "run-1",
+            "bundle_dir": bundle_dir,
+            "pre_cancel_pid": other_pid,
+        }
+    ]
+    with pytest.raises(SystemExit) as exc:
+        batch_cli._report_cancelled(cancelled, targets, "test cancel")
+    assert exc.value.code == 0
+    assert stopped == [bundle_dir]
+    out = capsys.readouterr().out
+    assert f"coordinator pid {other_pid} exited" in out
+
+
+def test_escalate_pid_never_signals_self(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sase.agent.launch_admission as admission
+
+    killed: list[int] = []
+    monkeypatch.setattr(os, "kill", lambda pid, sig: killed.append(pid))
+    admission._escalate_pid(os.getpid())
+    assert killed == []
+
+
+def test_stop_launch_admission_never_signals_self(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sase.agent.launch_admission as admission
+    import sase.agent.launch_admission_store as admission_store
+
+    self_pid = os.getpid()
+    monkeypatch.setattr(
+        admission_store, "live_coordinator_pid", lambda *a, **k: self_pid
+    )
+    killed: list[int] = []
+    monkeypatch.setattr(os, "kill", lambda pid, sig: killed.append(pid))
+    admission.stop_launch_admission(tmp_path)
+    assert killed == []

@@ -13,7 +13,7 @@ from sase.agent.launch_admission import (
     coordinator_code_stale,
     run_coordinator_in_bundle,
 )
-from sase.agent.launch_admission_engine import reap_spawned_runner_pids
+from sase.agent.launch_admission_engine import _reap_spawned_runner_pids
 from sase.agent.launch_admission_store import (
     COORDINATOR_LOG_FILENAME,
     STARTED_FILENAME,
@@ -245,7 +245,7 @@ def test_reaping_touches_only_spawned_pids(monkeypatch: pytest.MonkeyPatch) -> N
         return (0, 0)
 
     monkeypatch.setattr(os, "waitpid", _fake_waitpid)
-    reap_spawned_runner_pids([123, 0, -5, 999])
+    _reap_spawned_runner_pids([123, 0, -5, 999])
     assert seen == [123, 999]
 
 

@@ -84,7 +84,7 @@ from sase.core.atomic_json import write_json_marker_atomic
 from sase.core.runner_slots import runner_slot_admission_lock
 
 
-def reap_spawned_runner_pids(pids: Iterable[int]) -> None:
+def _reap_spawned_runner_pids(pids: Iterable[int]) -> None:
     """Reap exited runner children without touching unrelated PIDs.
 
     Only PIDs the coordinator itself spawned are passed in; each is reaped
@@ -594,7 +594,7 @@ class AdmissionEngine(AdmissionConditionMixin):
     def _reap_spawned_runners(self) -> None:
         """Reap exited children among this coordinator's runner PIDs."""
         try:
-            reap_spawned_runner_pids(
+            _reap_spawned_runner_pids(
                 result.pid for result in self.results if result.pid
             )
         except Exception:  # noqa: BLE001 - reaping must never break admission
@@ -629,7 +629,6 @@ class AdmissionEngine(AdmissionConditionMixin):
 __all__ = [
     "AdmissionEngine",
     "AdmissionProgress",
-    "reap_spawned_runner_pids",
     "request_project_file",
     "request_safe_inputs",
     "request_source_cwd",
