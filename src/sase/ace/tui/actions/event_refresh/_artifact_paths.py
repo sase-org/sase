@@ -56,6 +56,13 @@ def _is_sharded_ace_run_dir_path(relative_parts: tuple[str, ...]) -> bool:
     return False
 
 
+def _is_pure_ace_run_shard_container(relative_parts: tuple[str, ...]) -> bool:
+    """Return True for month/day shard dirs that are not an agent run dir."""
+    return len(relative_parts) in {2, 3} and _is_sharded_ace_run_dir_path(
+        relative_parts
+    )
+
+
 def _is_prompt_step_marker(path: Path) -> bool:
     name = path.name
     return name.startswith("prompt_step_") and name.endswith(".json")
@@ -103,6 +110,10 @@ def artifact_path_affects_agents(path: Path) -> bool:
         return True
     if _is_prompt_step_marker(path):
         return True
+    if _is_pure_ace_run_shard_container(relative_parts):
+        # Month/day containers still arm watches via relevance, but they
+        # are not an Agents row and must not poison exact deltas.
+        return False
 
     # Watcher callbacks only carry paths, not inotify masks. A shallow,
     # suffixless path is the best signal available for newly-created or

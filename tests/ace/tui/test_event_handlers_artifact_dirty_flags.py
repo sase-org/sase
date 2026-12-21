@@ -44,7 +44,12 @@ def test_artifact_change_marks_only_agents_dirty_for_done_marker() -> None:
 
 @pytest.mark.parametrize(
     "marker_name",
-    ["workflow_state.json", "prompt_step_001.json"],
+    [
+        "workflow_state.json",
+        "prompt_step_001.json",
+        "macros.json",
+        "finalizer_result.json",
+    ],
 )
 def test_artifact_change_marks_agents_dirty_for_loader_visible_markers(
     marker_name: str,
@@ -190,7 +195,7 @@ async def test_project_refresh_pulses_do_not_poison_queued_delta() -> None:
 
 
 @pytest.mark.asyncio
-async def test_artifact_month_shard_path_uses_broad_auto_refresh_fallback() -> None:
+async def test_artifact_month_shard_path_does_not_poison_deltas() -> None:
     app = _FakeApp(watcher_active=True)
     path = (
         Path.home() / ".sase" / "projects" / "sase" / "artifacts" / "ace-run" / "202605"
@@ -199,13 +204,56 @@ async def test_artifact_month_shard_path_uses_broad_auto_refresh_fallback() -> N
     app._on_artifact_change((path,))
     await app._run_auto_refresh()
 
-    assert app.refresh_calls == ["agents"]
+    assert app.refresh_calls == []
     assert app.delta_requests == []
+    assert app._dirty_agents is False
     assert app._dirty_agent_artifact_dirs == ()
     assert app._dirty_agent_artifact_fallback_reason is None
-    assert app._agents_refresh_trace_records[-1].fallback_reason == (
-        "unknown_watcher_path"
+    assert app._agents_refresh_trace_records == []
+
+
+@pytest.mark.asyncio
+async def test_artifact_day_shard_path_does_not_poison_deltas() -> None:
+    app = _FakeApp(watcher_active=True)
+    path = (
+        Path.home()
+        / ".sase"
+        / "projects"
+        / "sase"
+        / "artifacts"
+        / "ace-run"
+        / "202605"
+        / "28"
     )
+
+    app._on_artifact_change((path,))
+    await app._run_auto_refresh()
+
+    assert app.refresh_calls == []
+    assert app.delta_requests == []
+    assert app._dirty_agents is False
+    assert app._dirty_agent_artifact_dirs == ()
+    assert app._dirty_agent_artifact_fallback_reason is None
+    assert app._agents_refresh_trace_records == []
+
+
+@pytest.mark.asyncio
+async def test_artifact_day_shard_path_does_not_poison_queued_delta() -> None:
+    app = _FakeApp(watcher_active=True)
+    artifacts_root = Path.home() / ".sase" / "projects" / "sase" / "artifacts"
+    day_shard = artifacts_root / "ace-run" / "202605" / "28"
+    marker = (
+        artifacts_root / "ace-run" / "202605" / "28" / "20260528120000" / "done.json"
+    )
+
+    app._on_artifact_change((day_shard, marker))
+    await app._run_auto_refresh()
+
+    assert app.refresh_calls == ["delta:watcher:1"]
+    assert app.delta_requests == [("watcher", (marker.parent,))]
+    assert app._dirty_agents is False
+    assert app._dirty_agent_artifact_dirs == ()
+    assert app._dirty_agent_artifact_fallback_reason is None
 
 
 @pytest.mark.asyncio

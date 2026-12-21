@@ -53,8 +53,7 @@ class ArtifactWatcher(WatcherWatches):
         if libc is None:
             log.debug("inotify unsupported on this platform; skipping watcher")
             return False
-        IN_NONBLOCK = 0x800
-        fd = libc.inotify_init1(IN_NONBLOCK)
+        fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
         if fd < 0:
             err = ctypes.get_errno()
             log.warning("inotify_init1 failed: errno=%d", err)
@@ -83,8 +82,11 @@ class ArtifactWatcher(WatcherWatches):
                 pass
         self._wake_r = wake_r
         self._wake_w = wake_w
+        self._stop_requested = False
+        self._unexpected_stop_noted = False
+        self._stop_event.clear()
         self._thread = threading.Thread(
-            target=self._loop,
+            target=self._run_worker,
             name="ace-fs-watcher",
             daemon=True,
         )
@@ -92,9 +94,21 @@ class ArtifactWatcher(WatcherWatches):
         log.debug("inotify watcher started on %d path(s)", installed)
         return True
 
+    def _run_worker(self) -> None:
+        """Thread target: run the event loop and report unrequested exits."""
+        try:
+            self._loop()
+        except Exception:
+            log.exception("artifact watcher loop crashed")
+            if not self._stop_requested:
+                self._note_unexpected_stop(reason="loop_crashed")
+        else:
+            if not self._stop_requested:
+                self._note_unexpected_stop(reason="loop_exited")
+
     def stop(self) -> None:
         """Stop the watcher and release the inotify fd."""
-        self._stop_event.set()
+        self._request_stop()
         # Wake the worker's ``select()`` at once: closing the inotify fd
         # does not wake ``select()`` on Linux, so the fd stays valid until
         # the thread has been joined and is closed only afterward.

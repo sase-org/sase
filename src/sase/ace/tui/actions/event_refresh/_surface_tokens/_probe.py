@@ -171,10 +171,20 @@ def _probe_agents_token(
     *,
     agent_index_path: Path | None = None,
 ) -> SurfaceToken:
-    """Token project membership, artifacts roots, and refresh pulses."""
+    """Token project membership, artifacts roots, and refresh pulses.
+
+    Stats ``agent_artifact_index.sqlite`` and ``agent_artifact_index.sqlite-wal``
+    the same way :func:`probe_tool_runs_token` stats both ledger files.
+    """
     collected, children, ok = _open_membership(projects_root)
     if agent_index_path is not None:
         ok = _extend_stat(collected, agent_index_path, ok=ok, kind="index")
+        ok = _extend_stat(
+            collected,
+            agent_index_path.parent / f"{agent_index_path.name}-wal",
+            ok=ok,
+            kind="index",
+        )
     if children is None:
         return _token("agents", collected, ok=False)
     for entry in children:

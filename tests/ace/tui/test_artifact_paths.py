@@ -79,6 +79,26 @@ def test_agent_directory_refresh_pulse_names_its_exact_row(tmp_path: Path) -> No
     )
 
 
+def test_ace_run_shard_containers_do_not_affect_agents_but_stay_relevant() -> None:
+    artifacts = Path("/home/u/.sase/projects/p/artifacts")
+    month = artifacts / "ace-run" / "202608"
+    day = artifacts / "ace-run" / "202608" / "28"
+    agent = day / "20260828120000"
+    ace_run = artifacts / "ace-run"
+
+    assert artifact_path_affects_agents(month) is False
+    assert artifact_path_affects_agents(day) is False
+    assert artifact_path_affects_agents(ace_run) is True
+    assert artifact_path_affects_agents(agent) is True
+    assert artifact_watch_path_is_relevant(month) is True
+    assert artifact_watch_path_is_relevant(day) is True
+    assert artifact_watch_path_is_relevant(agent / "macros.json") is True
+    assert artifact_watch_path_is_relevant(agent / "finalizer_plan.json") is True
+    assert artifact_path_affects_agents(agent / "macros.json") is True
+    assert artifact_path_affects_agents(agent / "raw_prompt.md") is True
+    assert artifact_path_affects_agents(agent / "finalizer_result.json") is True
+
+
 def test_artifact_watch_path_is_relevant_keeps_consumers_and_drops_logs() -> None:
     agent = Path("/home/u/.sase/projects/p/artifacts/ace-run/202608/28/20260828120000")
     assert artifact_watch_path_is_relevant(agent / "agent_meta.json") is True

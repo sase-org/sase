@@ -125,6 +125,30 @@ def test_agent_artifact_index_updates_agents_token(tmp_path: Path) -> None:
     assert first != second
 
 
+def test_agent_artifact_index_wal_updates_agents_token(tmp_path: Path) -> None:
+    projects = tmp_path / "projects"
+    index_path = tmp_path / "agent_artifact_index.sqlite"
+    wal_path = tmp_path / "agent_artifact_index.sqlite-wal"
+    _touch(projects / "demo" / "artifacts" / _PULSE)
+    _write(index_path, "before")
+    roots = SurfaceTokenRoots(
+        projects_root=projects,
+        axe_root=projects / ".unused-axe",
+        notifications_path=projects / ".unused-notifications.jsonl",
+        procs_path=projects / ".unused-procs.jsonl",
+        agent_index_path=index_path,
+    )
+    first = probe_surface_tokens(roots).agents
+    _write(wal_path, "wal-commit")
+    os.utime(wal_path, ns=(1, 2))
+    second = probe_surface_tokens(roots).agents
+    assert first != second
+    kinds = {kind for _path, kind in _surface_token_changed_entries(second, first)}
+    assert kinds <= {"index"}
+    assert agents_token_reload_kind(second, first, watcher_active=True) == "skip"
+    assert agents_token_reload_kind(second, first, watcher_active=False) == "load"
+
+
 def test_runner_limit_updates_capacity_token_without_dirtying_agents(
     tmp_path: Path,
 ) -> None:

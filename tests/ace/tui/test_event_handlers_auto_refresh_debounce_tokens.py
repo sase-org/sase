@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -476,6 +477,26 @@ async def test_agents_index_only_loads_without_watcher() -> None:
     app._bump_agents_capacity_generation = lambda: bumped.append("capacity")
     app._probed_surface_tokens = _axe_kinded_snapshot(index=4)
 
+    await app._run_auto_refresh()
+
+    assert "agents" in app.refresh_calls
+    assert bumped == ["capacity"]
+    assert app._last_completed_surface_tokens["agents"] == (
+        app._probed_surface_tokens.agents
+    )
+
+
+@pytest.mark.asyncio
+async def test_agents_index_only_loads_when_watcher_is_dead() -> None:
+    app = _FakeApp(watcher_active=True)
+    app.current_tab = "agents"
+    app._fs_watcher = SimpleNamespace(is_alive=lambda: False)
+    _seed_kinded(app, _axe_kinded_snapshot())
+    bumped: list[str] = []
+    app._bump_agents_capacity_generation = lambda: bumped.append("capacity")
+    app._probed_surface_tokens = _axe_kinded_snapshot(index=4)
+
+    assert app._watcher_active() is False
     await app._run_auto_refresh()
 
     assert "agents" in app.refresh_calls

@@ -15,6 +15,7 @@ from ._artifact_paths import (
 )
 from ._constants import PROMPT_INPUT_DEFER_SECONDS, _LIVE_REPLY_ARTIFACT_NAMES
 from ._sdd_paths import cached_sdd_beads_dir
+from ...util.fs_watcher import ArtifactWatcher
 from ...util.trace import is_enabled as tui_trace_enabled, trace_event
 
 _WATCHER_TRACE_SAMPLE_SECONDS = 10.0
@@ -261,5 +262,20 @@ class EventWatcherRefreshMixin(EventArtifactDeltaMixin):
         self._on_artifact_change(changed_paths or None)
 
     def _watcher_active(self) -> bool:
-        """Return True when the inotify watcher is currently driving refreshes."""
-        return getattr(self, "_fs_watcher", None) is not None
+        """Return True when the inotify watcher thread is alive and not stopped.
+
+        Test stubs without ``is_alive`` (``object()``, dummy watchers) still
+        count as active so token-skip tests keep their watcher-present path.
+        """
+        watcher = getattr(self, "_fs_watcher", None)
+        if watcher is None:
+            return False
+        if isinstance(watcher, ArtifactWatcher):
+            return watcher.is_alive()
+        is_alive = getattr(watcher, "is_alive", None)
+        if not callable(is_alive):
+            return True
+        try:
+            return bool(is_alive())
+        except Exception:
+            return False

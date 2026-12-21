@@ -21,8 +21,31 @@ from ._fs_watcher_common import (
     IN_MOVE_SELF,
     is_ignored_watch_name,
 )
+from .trace import trace_event
 
 log = logging.getLogger(__name__)
+
+_APP_EXITING_RUNTIME_ERROR_MARKERS = (
+    "app is not running",
+    "event loop is closed",
+    "event loop is not running",
+    "cannot schedule new futures after shutdown",
+)
+
+
+def _runtime_error_means_app_exiting(exc: BaseException) -> bool:
+    """Return True when *exc* means Textual can no longer schedule work.
+
+    ``call_from_thread`` raises ``RuntimeError("App is not running")`` after
+    the app loop is gone. A different ``RuntimeError`` — in particular
+    ``must run in a different thread`` — is a programming error and must
+    not tear the watcher down.
+    """
+    message = str(exc).casefold()
+    if "must run in a different thread" in message:
+        return False
+    return any(marker in message for marker in _APP_EXITING_RUNTIME_ERROR_MARKERS)
+
 
 DEFAULT_EVENT_MASK = (
     IN_MODIFY
@@ -91,6 +114,8 @@ class WatcherCore:
         self._wd_by_path: dict[str, int] = {}
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
+        self._stop_requested = False
+        self._unexpected_stop_noted = False
         # Self-pipe ends used to wake the worker's ``select()`` on stop.
         # Created in ``start``; ``-1`` when unavailable or stopped.
         self._wake_r: int = -1
@@ -110,6 +135,32 @@ class WatcherCore:
         self._stat_queued_dispatches = 0
         self._stat_ui_dispatches = 0
         self._stat_dispatched_paths = 0
+
+    def is_alive(self) -> bool:
+        """Return True while the worker thread is running and not stopped."""
+        if self._stop_requested or self._stop_event.is_set():
+            return False
+        thread = self._thread
+        if thread is None:
+            return False
+        try:
+            return bool(thread.is_alive())
+        except Exception:
+            return False
+
+    def _request_stop(self) -> None:
+        """Mark a requested shutdown and wake the worker's stop event."""
+        self._stop_requested = True
+        self._stop_event.set()
+
+    def _note_unexpected_stop(self, *, reason: str) -> None:
+        """Log and trace one unrequested watcher death."""
+        if self._unexpected_stop_noted:
+            return
+        self._unexpected_stop_noted = True
+        self._stop_event.set()
+        log.warning("artifact watcher stopped unexpectedly (%s)", reason)
+        trace_event("refresh.watcher_stopped", requested=False, reason=reason)
 
     def stats(self) -> dict[str, int]:
         """Return inexpensive wakeup/dispatch counters for this instance."""
@@ -194,17 +245,21 @@ class WatcherCore:
 
             self._schedule_callback(dispatch)
             self._stat_queued_dispatches += 1
-        except RuntimeError:
-            # Textual rejects ``call_from_thread`` after the app exits;
-            # treat that as a clean shutdown signal.
-            self._stop_event.set()
+        except RuntimeError as exc:
+            if _runtime_error_means_app_exiting(exc):
+                self._request_stop()
+            else:
+                log.exception("artifact watcher callback dispatch failed")
         except Exception:
             log.exception("artifact watcher callback dispatch failed")
 
     def _dispatch_change(self, changed_paths: tuple[Path, ...]) -> None:
         self._stat_ui_dispatches += 1
         self._stat_dispatched_paths += len(changed_paths)
-        if self._on_change_accepts_paths:
-            self._on_change(changed_paths)
-        else:
-            self._on_change()
+        try:
+            if self._on_change_accepts_paths:
+                self._on_change(changed_paths)
+            else:
+                self._on_change()
+        except Exception:
+            log.exception("artifact watcher callback failed")
