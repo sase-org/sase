@@ -218,6 +218,151 @@ def turn_followup_handoff_agent(
     return followup_agent or None
 
 
+def finished_at_from_done(done_data: Mapping[str, Any] | None) -> float | None:
+    """Return the starter's Unix ``finished_at`` from ``done.json``, or ``None``."""
+    if not isinstance(done_data, Mapping):
+        return None
+    value = done_data.get("finished_at")
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        try:
+            parsed = float(value)
+        except (TypeError, ValueError):
+            return None
+        if parsed > 0.0 and parsed != float("inf") and parsed != float("-inf"):
+            return parsed
+    return None
+
+
+def monitor_raw_facts_from_markers(
+    meta: Mapping[str, Any],
+    done_data: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Return raw monitor terminal facts for readopted-monitor pairing.
+
+    Reads both shapes through :func:`agent_session_turn_from_mapping` so flat
+    on-disk markers and nested scan rows agree. Prefers ``done.json`` for
+    terminal state, falling back to ``agent_meta.json``; ``settled`` lives in
+    metadata, so it prefers meta. Returns only string/int/bool leaves with
+    ``None`` for absent facts. Never raises: malformed markers yield ``None``
+    fields and fail closed in the Rust decision.
+    """
+    facts: dict[str, Any] = {
+        "monitor_id": None,
+        "monitor_state": None,
+        "monitor_settled": None,
+        "monitor_exit_code": None,
+        "monitor_next_action": None,
+        "monitor_completion_ref": None,
+        "monitor_followup_error": None,
+    }
+    try:
+        done_turn = (
+            agent_session_turn_from_mapping(done_data)
+            if isinstance(done_data, Mapping)
+            else None
+        )
+    except Exception:  # noqa: BLE001 - malformed markers fail closed downstream.
+        done_turn = None
+    try:
+        meta_turn = agent_session_turn_from_mapping(meta)
+    except Exception:  # noqa: BLE001 - malformed markers fail closed downstream.
+        meta_turn = None
+    # Only monitor turn members carry these facts.
+    done_is_monitor = done_turn is not None and done_turn.kind == "monitor"
+    meta_is_monitor = meta_turn is not None and meta_turn.kind == "monitor"
+    if not done_is_monitor and not meta_is_monitor:
+        return facts
+    primary = done_turn if done_is_monitor else meta_turn
+    fallback = meta_turn if done_is_monitor else None
+    if primary is None:
+        return facts
+
+    def _shared(field: str) -> Any:
+        value = getattr(primary, field, None)
+        if isinstance(value, str) and value:
+            return value
+        if value is not None and field not in (
+            "followup_outcome",
+            "followup_agent",
+            "followup_error",
+        ):
+            # Non-string shared leaves (none today) pass through as-is.
+            return value
+        if fallback is not None:
+            other = getattr(fallback, field, None)
+            if isinstance(other, str) and other:
+                return other
+        return None
+
+    # Shared turn identity and follow-up routing.
+    monitor_id = _shared("id")
+    facts["monitor_id"] = monitor_id if isinstance(monitor_id, str) else None
+    state = _shared("state")
+    facts["monitor_state"] = state if isinstance(state, str) else None
+    next_action = _shared("next_action")
+    facts["monitor_next_action"] = (
+        next_action if isinstance(next_action, str) and next_action.strip() else None
+    )
+    completion_ref = _shared("completion_ref")
+    facts["monitor_completion_ref"] = (
+        completion_ref
+        if isinstance(completion_ref, str) and completion_ref.strip()
+        else None
+    )
+    followup_error = _shared("followup_error")
+    facts["monitor_followup_error"] = (
+        followup_error
+        if isinstance(followup_error, str) and followup_error.strip()
+        else None
+    )
+
+    # Monitor-only leaves live in the sub-block, not the shared projection.
+    try:
+        primary_monitor = primary.monitor if primary is not None else None
+        fallback_monitor = fallback.monitor if fallback is not None else None
+    except Exception:  # noqa: BLE001 - defensive against unexpected shapes.
+        primary_monitor = None
+        fallback_monitor = None
+    exit_code: Any = (
+        getattr(primary_monitor, "exit_code", None)
+        if primary_monitor is not None
+        else None
+    )
+    if not isinstance(exit_code, int) or isinstance(exit_code, bool):
+        exit_code = (
+            getattr(fallback_monitor, "exit_code", None)
+            if fallback_monitor is not None
+            else None
+        )
+    facts["monitor_exit_code"] = (
+        exit_code
+        if isinstance(exit_code, int) and not isinstance(exit_code, bool)
+        else None
+    )
+    # Settled metadata is written to agent_meta; prefer it over done.
+    # ``done.json`` never carries ``settled`` (the wire defaults it to
+    # ``False``), so reading done first would mask a settled meta.
+    meta_monitor = (
+        meta_turn.monitor if meta_is_monitor and meta_turn is not None else None
+    )
+    meta_settled = (
+        getattr(meta_monitor, "settled", None) if meta_monitor is not None else None
+    )
+    settled: Any = None
+    if isinstance(meta_settled, bool):
+        settled = meta_settled
+    else:
+        settled = (
+            getattr(primary_monitor, "settled", None)
+            if primary_monitor is not None
+            else None
+        )
+    facts["monitor_settled"] = settled if isinstance(settled, bool) else None
+    return facts
+
+
 def artifact_failed_for_identity(done_data: Mapping[str, Any] | None) -> bool:
     if done_data is None:
         return False

@@ -209,6 +209,19 @@ def evaluate_staged_self_wait(request: dict[str, Any]) -> dict[str, Any]:
         raise StagedHandoffContractError(str(exc)) from exc
 
 
+def evaluate_readopted_monitor_supersession(
+    request: dict[str, Any],
+) -> dict[str, Any]:
+    """Decide whether a readopted monitor supersedes its failed starter."""
+    binding = require_rust_binding("evaluate_readopted_monitor_supersession")
+    try:
+        return dict(binding(request))
+    except StagedHandoffContractError:
+        raise
+    except ValueError as exc:
+        raise StagedHandoffContractError(str(exc)) from exc
+
+
 #: Mirrors Rust ``RECOVERY_CONTEXT_WIRE_SCHEMA_VERSION``.
 RECOVERY_CONTEXT_WIRE_SCHEMA_VERSION = 1
 

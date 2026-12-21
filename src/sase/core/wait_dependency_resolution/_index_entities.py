@@ -483,14 +483,23 @@ class WaitDependencyEntityQueries:
         monitor or gate. A failed agent turn is superseded when a monitor
         or gate parented to it launched a follow-up that is present: the
         follow-up lane carries the session's verdict, and the failed turn
-        stays ``failed`` on disk. A hijacked predecessor with a resolved
-        recovery successor is superseded the same way: the successor lane
-        carries the verdict once the successor member is present.
+        stays ``failed`` on disk. A failed turn is also superseded when its
+        own readopted monitor completed successfully with no follow-up owed:
+        the monitor lane carries the verdict while the turn stays ``failed``
+        on disk. A hijacked predecessor with a resolved recovery successor
+        is superseded the same way: the successor lane carries the verdict
+        once the successor member is present.
         """
         names_in_generation = {
             candidate.name for candidate in candidates
         } | extra_present_names
         newest_timestamp_by_turn_kind = _newest_timestamp_by_turn_kind(candidates)
+        try:
+            from ._readopted import readopted_superseded_starters
+
+            readopted_superseded = readopted_superseded_starters(candidates)
+        except Exception:  # noqa: BLE001 - readoption proof fails closed.
+            readopted_superseded = frozenset()
         return tuple(
             candidate
             for candidate in candidates
@@ -508,6 +517,7 @@ class WaitDependencyEntityQueries:
                 candidate,
                 names_in_generation=names_in_generation,
             )
+            and artifact_dir_key(candidate.artifact_dir) not in readopted_superseded
         )
 
     @staticmethod

@@ -392,8 +392,6 @@ class WaitDependencyCandidateQueries(
             and member.turn_followup_outcome in SUCCESSFUL_TURN_FOLLOWUP_OUTCOMES
             and member.turn_followup_agent
         ]
-        if not launched_monitors:
-            return None
         extra_present_names = self._excluded_present_names(exclude_artifact_dir)
         effective_generation, handoffs_present = self._agent_session_handoff_state(
             generation,
@@ -405,6 +403,16 @@ class WaitDependencyCandidateQueries(
             exclude_artifact_dir=exclude_artifact_dir,
             raw_generation=generation,
         )
+        if not launched_monitors:
+            # A readopted monitor with no follow-up owed still supersedes
+            # its failed starter via the shared handoff state above. When
+            # that proof drops the starter, suppress the stale pinned-root
+            # alert instead of keeping the original failed-root path.
+            if len(effective_generation) != len(generation):
+                if inflight:
+                    return ()
+                return _terminal_blocker_members(effective_generation, inflight)
+            return None
         if inflight:
             return ()
         names = {member.name for member in generation if member.name}

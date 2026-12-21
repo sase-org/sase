@@ -26,6 +26,8 @@ from ._artifact_state import (
     artifact_is_resolved,
     artifact_succeeded_for_identity,
     done_outcome_from_data,
+    finished_at_from_done,
+    monitor_raw_facts_from_markers,
     turn_followup_handoff_agent,
     turn_followup_outcome,
     turn_member_kind_for_meta,
@@ -355,6 +357,7 @@ class WaitDependencyIndex(WaitDependencyIndexQueries):
             _epic_follow_facts_from_meta(meta)
         )
         hijack_successor, hijack_recovery_state = hijack_successor_for_done(done_data)
+        monitor_facts = monitor_raw_facts_from_markers(meta, done_data)
         artifact = ArtifactCandidate(
             name=name if name is not None else str(meta.get("workflow_name") or ""),
             timestamp=timestamp,
@@ -387,6 +390,14 @@ class WaitDependencyIndex(WaitDependencyIndexQueries):
             hijack_successor=hijack_successor,
             hijack_recovery_state=hijack_recovery_state,
             remote=_candidate_is_remote(meta, done_data),
+            finished_at=finished_at_from_done(done_data),
+            monitor_id=monitor_facts.get("monitor_id"),
+            monitor_state=monitor_facts.get("monitor_state"),
+            monitor_settled=monitor_facts.get("monitor_settled"),
+            monitor_exit_code=monitor_facts.get("monitor_exit_code"),
+            monitor_next_action=monitor_facts.get("monitor_next_action"),
+            monitor_completion_ref=monitor_facts.get("monitor_completion_ref"),
+            monitor_followup_error=monitor_facts.get("monitor_followup_error"),
         )
         if project_name:
             self.artifacts[(project_name, timestamp)] = artifact

@@ -63,6 +63,20 @@ class ArtifactCandidate:
     # follow-up launched from a false "can never self-resolve" alert.
     turn_followup_outcome: str | None = None
     turn_member_kind: str | None = None
+    # Readopted-monitor evidence carried from marker files at index time so
+    # session queries can pair a failed starter with its monitor child
+    # without extra I/O. ``finished_at`` is the starter's Unix completion
+    # time from ``done.json``; the ``monitor_*`` raw fields describe the
+    # terminal monitor marker itself (not the effective outcome, which maps
+    # ``stopped`` to success). ``None`` means the fact was absent.
+    finished_at: float | None = None
+    monitor_id: str | None = None
+    monitor_state: str | None = None
+    monitor_settled: bool | None = None
+    monitor_exit_code: int | None = None
+    monitor_next_action: str | None = None
+    monitor_completion_ref: str | None = None
+    monitor_followup_error: str | None = None
     # Epic-follow facts carried on the hot path (no extra I/O at collect
     # time). ``recorded_epic_ids`` is the authoritative ``created_epics``
     # list; ``legacy_epic_bead_id`` is the pre-feature back-fill, honored

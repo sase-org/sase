@@ -258,6 +258,12 @@ failed turn, the finalizer cause, the held handoff, the members it blocks, and t
 `sase agent readopt <starter>` command. The held member never counts as started work, so
 it never supersedes the failure.
 
+A successfully readopted monitor with no follow-up owed releases session waits. When the
+starter's staged monitor was adopted after the failure and the monitor finished
+`completed` with exit 0, settled metadata, and no next action, prepared completion, or
+follow-up, a wait on the bare session succeeds. The failed starter stays `failed` on
+disk, so an exact wait on that turn still reports its own failure.
+
 ### Hijack recovery
 
 Hijacking stops a local occupying turn while retaining its numbered workspace,
