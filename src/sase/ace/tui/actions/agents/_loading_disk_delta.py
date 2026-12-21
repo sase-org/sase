@@ -214,9 +214,22 @@ class AgentLoadingDiskDeltaMixin(AgentLoadingStateMixin):
             worker_snapshot,
             dismissed_bundle_snapshot=dismissed_bundle_snapshot,
         )
-        content_index = await self._prepare_agent_content_search_index_async(
-            boundary.fold.local_unfiltered_agents
-        )
+        from ._loading_delta_scaled import scoped_affected_identities
+
+        scoped_affected = scoped_affected_identities(worker_snapshot, all_agents)
+        previous_index = getattr(self, "_agent_content_search_index", None)
+        if scoped_affected is not None and previous_index is not None:
+            content_index = (
+                await self._prepare_agent_content_search_index_patched_async(
+                    boundary.fold.local_unfiltered_agents,
+                    scoped_affected,
+                    previous_index,
+                )
+            )
+        else:
+            content_index = await self._prepare_agent_content_search_index_async(
+                boundary.fold.local_unfiltered_agents
+            )
         finalized = await asyncio.to_thread(
             _finalize_delta_boundary_worker,
             boundary,

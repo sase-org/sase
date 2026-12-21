@@ -168,6 +168,41 @@ class AgentLoadingDiskSupportMixin(AgentLoadingStateMixin):
         self._agent_content_search_index = index
         return index
 
+    async def _prepare_agent_content_search_index_patched_async(
+        self,
+        published_agents: list[Agent],
+        affected_identities: set | frozenset,
+        previous: AgentContentSearchIndex | None,
+    ) -> AgentContentSearchIndex | None:
+        """Patch the content index for only the affected delta rows.
+
+        Scalar exact deltas rewrite a bounded closure, so the delta path
+        reuses the previous index's haystacks for every unaffected
+        identity and re-reads (mtime-cached) files for just the affected
+        rows instead of rebuilding over the full roster.
+        """
+        import asyncio
+
+        if not getattr(self, "_agent_search_query", ""):
+            self._agent_content_search_index = None
+            return None
+        affected = [
+            agent for agent in published_agents if agent.identity in affected_identities
+        ]
+
+        def hydrate_affected() -> None:
+            for agent in affected:
+                _loading_helpers.hydrate_agent_attempt_history(agent)
+
+        await asyncio.to_thread(hydrate_affected)
+        worker_cache = self._agent_content_search_cache.fork()
+        index = await asyncio.to_thread(worker_cache.patch_index, previous, affected)
+        if not getattr(self, "_agent_search_query", ""):
+            return None
+        self._agent_content_search_cache.merge(worker_cache)
+        self._agent_content_search_index = index
+        return index
+
     def _external_dismissal_merge_result(
         self,
         dismissed_snapshot: set[tuple[AgentType, str, str | None]],

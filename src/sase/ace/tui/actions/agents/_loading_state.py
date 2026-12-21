@@ -341,6 +341,14 @@ class AgentLoadingStateMixin:
     ) -> AgentContentSearchIndex | None:
         raise NotImplementedError
 
+    async def _prepare_agent_content_search_index_patched_async(
+        self,
+        published_agents: list[Agent],
+        affected_identities: set | frozenset,
+        previous: AgentContentSearchIndex | None,
+    ) -> AgentContentSearchIndex | None:
+        raise NotImplementedError
+
     def _schedule_loader_cleanup(
         self,
         dismissed_snapshot: set[tuple[AgentType, str, str | None]],

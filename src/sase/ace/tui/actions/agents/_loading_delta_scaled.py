@@ -32,8 +32,9 @@ runs the full pipeline unchanged.
 
 from __future__ import annotations
 
+import threading
 from copy import copy
-from dataclasses import fields
+from dataclasses import dataclass, fields
 from typing import TYPE_CHECKING
 
 from ...models._agent_graph import AGENT_RELINK_FIELDS, AffectedClosure
@@ -46,6 +47,223 @@ if TYPE_CHECKING:
     from ...models.agent import AgentType
     from ...models.agent_runner_slots import RunnerCapacitySnapshot
     from ._loading_compute_types import PreparedApplySnapshot
+
+
+@dataclass(frozen=True)
+class DismissedLookupIndex:
+    """Dismissed-lookup index for scalar exact deltas.
+
+    Mirrors the dismissed filter in :func:`compute_apply_loaded_agents`
+    (identity match, broad suffix match for non-RUNNING rows, and the
+    narrower ``(cl_name, raw_suffix)`` match for non-live RUNNING rows).
+    Identity checks run in O(1) against the live dismissed and bundle
+    sets, so no per-snapshot copy is ever built; only the suffix sets
+    (which need a full scan to derive) are cached, and that cache is
+    keyed by cheap content validators so steady-state deltas reuse it
+    instead of rescanning 80k identities per tick.
+
+    Incoming rows (at most ``_SCALAR_ONLY_MAX_INCOMING``) are checked
+    against the index instead of bailing on any nonempty dismissed
+    bundle. Recovered-bundle identities are not folded in: any recovery
+    at all forces the full pipeline (see ``try_scoped_worker_boundary``),
+    because it changes the recovery bookkeeping the scoped
+    ``PreparedApplyData`` would otherwise drop.
+    """
+
+    dismissed_snapshot: object = None
+    dismissed_bundle_snapshot: object = None
+    suffixes: frozenset[str] = frozenset()
+    cl_suffixes: frozenset[tuple[str, str]] = frozenset()
+
+    def _identity_dismissed(self, identity: object) -> bool:
+        if self.dismissed_snapshot:
+            try:
+                if identity in self.dismissed_snapshot:  # type: ignore[operator]
+                    return True
+            except TypeError:
+                pass
+        if self.dismissed_bundle_snapshot:
+            try:
+                if identity in self.dismissed_bundle_snapshot:  # type: ignore[operator]
+                    return True
+            except TypeError:
+                pass
+        return False
+
+    def would_filter(self, agent: Agent) -> bool:
+        """Return whether the full pipeline would filter *agent* out."""
+        if agent.runner_is_live:
+            return False
+        if self._identity_dismissed(agent.identity):
+            return True
+        if (
+            agent.status != "RUNNING"
+            and agent.raw_suffix is not None
+            and agent.raw_suffix in self.suffixes
+        ):
+            return True
+        if (
+            agent.status == "RUNNING"
+            and agent.raw_suffix is not None
+            and (
+                (agent.cl_name, agent.raw_suffix) in self.cl_suffixes
+                or (agent.cl_name == "unknown" and agent.raw_suffix in self.suffixes)
+            )
+        ):
+            return True
+        return False
+
+
+_DISMISSED_SUFFIX_CACHE_LOCK = threading.Lock()
+# Suffix sets derived from the effective dismissed set, keyed by cheap
+# O(1) content validators. Dismissed content only changes through the
+# dismissed-agents writers (which move the on-disk signatures) or through
+# in-memory add/remove flows (which move the length), so steady-state
+# deltas reuse one entry instead of rescanning 80k identities per tick.
+# A same-length in-memory swap with unchanged file signatures would reuse
+# a stale entry for one delta; every dismissed mutation persists to disk,
+# so the next delta rebuilds. Bounded: only the most recent states stay.
+_DISMISSED_SUFFIX_CACHE: dict[
+    tuple, tuple[frozenset[str], frozenset[tuple[str, str]]]
+] = {}
+_DISMISSED_SUFFIX_CACHE_MAX = 4
+
+
+def _dismissed_content_key(
+    dismissed_snapshot: set | frozenset | None,
+    dismissed_bundle_snapshot: object | None,
+) -> tuple:
+    """Return O(1) validators for the current dismissed content."""
+    try:
+        dismissed_len = len(dismissed_snapshot) if dismissed_snapshot else 0
+    except TypeError:
+        dismissed_len = 0
+    bundle_id = id(dismissed_bundle_snapshot)
+    try:
+        bundle_len = (
+            len(dismissed_bundle_snapshot)  # type: ignore[arg-type]
+            if dismissed_bundle_snapshot
+            else 0
+        )
+    except TypeError:
+        bundle_len = 0
+    dismissed_sig: object = None
+    bundle_sig: object = None
+    try:
+        from sase.ace.dismissed_agents import (
+            dismissed_agents_file_signature,
+            dismissed_bundle_index_signature,
+        )
+
+        dismissed_sig = dismissed_agents_file_signature()
+        bundle_sig = dismissed_bundle_index_signature()
+    except Exception:
+        pass
+    return (bundle_id, bundle_len, dismissed_len, dismissed_sig, bundle_sig)
+
+
+def _cached_dismissed_suffixes(
+    dismissed_snapshot: set | frozenset | None,
+    dismissed_bundle_snapshot: object | None,
+) -> tuple[frozenset[str], frozenset[tuple[str, str]]]:
+    """Return cached (suffixes, cl_suffixes) for the dismissed content."""
+    key = _dismissed_content_key(dismissed_snapshot, dismissed_bundle_snapshot)
+    with _DISMISSED_SUFFIX_CACHE_LOCK:
+        cached = _DISMISSED_SUFFIX_CACHE.get(key)
+    if cached is not None:
+        return cached
+    suffixes: set[str] = set()
+    cl_suffixes: set[tuple[str, str]] = set()
+    for source in (dismissed_snapshot, dismissed_bundle_snapshot):
+        if not source:
+            continue
+        try:
+            identities = list(source)  # type: ignore[call-overload]
+        except TypeError:
+            continue
+        for _, cl_name, raw_suffix in identities:
+            if raw_suffix is None:
+                continue
+            suffixes.add(raw_suffix)
+            cl_suffixes.add((cl_name, raw_suffix))
+    entry = (frozenset(suffixes), frozenset(cl_suffixes))
+    with _DISMISSED_SUFFIX_CACHE_LOCK:
+        _DISMISSED_SUFFIX_CACHE[key] = entry
+        while len(_DISMISSED_SUFFIX_CACHE) > _DISMISSED_SUFFIX_CACHE_MAX:
+            _DISMISSED_SUFFIX_CACHE.pop(next(iter(_DISMISSED_SUFFIX_CACHE)))
+    return entry
+
+
+def dismissed_lookup_for_snapshot(
+    snapshot: object,
+    dismissed_snapshot: set | frozenset | None,
+    dismissed_bundle_snapshot: object | None,
+    recovered: set,
+) -> DismissedLookupIndex:
+    """Return the dismissed-lookup index for one snapshot.
+
+    Identity checks always run against the live input sets; the suffix
+    sets come from the cross-delta cache, so building the index is O(1)
+    in steady state no matter how large the dismissed snapshot is. The
+    *snapshot* argument keys nothing today — it documents which snapshot
+    the check belongs to — and *recovered* must be empty (recoveries take
+    the full pipeline before this is called).
+    """
+    del snapshot, recovered
+    suffixes, cl_suffixes = _cached_dismissed_suffixes(
+        dismissed_snapshot, dismissed_bundle_snapshot
+    )
+    return DismissedLookupIndex(
+        dismissed_snapshot=dismissed_snapshot,
+        dismissed_bundle_snapshot=dismissed_bundle_snapshot,
+        suffixes=suffixes,
+        cl_suffixes=cl_suffixes,
+    )
+
+
+_SCOPED_AFFECTED_LOCK = threading.Lock()
+# Records the affected identities of the last scoped-path successes, keyed
+# by ``id(request_snapshot)`` with the incoming identities stored alongside
+# for validation. Lets the artifact-delta disk path patch the
+# content-search index for only the affected rows instead of rebuilding it
+# over the full roster. Bounded like the lookup cache above.
+_SCOPED_AFFECTED: dict[int, tuple[tuple, frozenset]] = {}
+_SCOPED_AFFECTED_MAX = 16
+
+
+def _record_scoped_affected_identities(
+    request_snapshot: object,
+    incoming: list,
+    affected_identities: frozenset,
+) -> None:
+    """Remember which identities the scoped path just rewrote."""
+    incoming_identities = tuple(agent.identity for agent in incoming)
+    with _SCOPED_AFFECTED_LOCK:
+        _SCOPED_AFFECTED[id(request_snapshot)] = (
+            incoming_identities,
+            frozenset(affected_identities),
+        )
+        while len(_SCOPED_AFFECTED) > _SCOPED_AFFECTED_MAX:
+            _SCOPED_AFFECTED.pop(next(iter(_SCOPED_AFFECTED)))
+
+
+def scoped_affected_identities(
+    request_snapshot: object,
+    incoming: list,
+) -> frozenset | None:
+    """Return the scoped path's affected identities for *request_snapshot*.
+
+    Returns None unless this exact snapshot object took the scoped path
+    with these exact incoming rows, so a fallback (or a recycled object
+    id) can never serve a stale patch set.
+    """
+    incoming_identities = tuple(agent.identity for agent in incoming)
+    with _SCOPED_AFFECTED_LOCK:
+        cached = _SCOPED_AFFECTED.get(id(request_snapshot))
+    if cached is None or cached[0] != incoming_identities:
+        return None
+    return cached[1]
+
 
 _SCALAR_ONLY_MAX_INCOMING = 16
 _SCALAR_ONLY_MIN_CACHED = 100
@@ -267,8 +485,12 @@ def try_scoped_worker_boundary(
     session elsewhere in the roster does not by itself force fallback.
     Membership, repair, query, removal, and oversized closures still use
     the full path.
+
+    Dismissed state no longer forces fallback on its own: a cached
+    dismissed-lookup index (identities and suffixes) is checked against
+    only the bounded incoming rows, and the scoped path is taken unless
+    an incoming row really is dismissed or recovered.
     """
-    del dismissed_snapshot
     from ._loading_graph import (
         classify_exact_delta_fast_path,
         own_affected_apply_snapshot,
@@ -278,14 +500,6 @@ def try_scoped_worker_boundary(
     fast = classify_exact_delta_fast_path(snapshot)
     if not fast.eligible:
         return None
-    if dismissed_from_loader:
-        return None
-    if dismissed_bundle_snapshot:
-        try:
-            if len(dismissed_bundle_snapshot) > 0:  # type: ignore[arg-type]
-                return None
-        except Exception:
-            return None
     if snapshot.explicit_removals is not None:
         from ._removal_tombstones import EMPTY_EXPLICIT_REMOVALS
 
@@ -313,7 +527,45 @@ def try_scoped_worker_boundary(
     if len(cached) < _SCALAR_ONLY_MIN_CACHED:
         return None
 
+    # Dismissed-lookup gate: recoveries join the effective dismissed set
+    # exactly as in ``compute_apply_loaded_agents``. Any recovery at all
+    # forces fallback (it changes the recovery bookkeeping the scoped
+    # ``PreparedApplyData`` would otherwise drop); otherwise only the
+    # bounded incoming rows are checked, so an 80k-identity dismissed
+    # snapshot of unrelated rows stays on the scoped path.
+    recovered = {
+        agent.identity
+        for agent in dismissed_from_loader
+        if getattr(agent, "_loaded_from_dismissed_bundle", False)
+        and agent.identity not in (dismissed_snapshot or set())
+    }
+    if recovered:
+        return None
+    lookup = dismissed_lookup_for_snapshot(
+        snapshot,
+        dismissed_snapshot,
+        dismissed_bundle_snapshot,
+        recovered,
+    )
+    incoming_identities = {agent.identity for agent in incoming}
+    for agent in incoming:
+        if lookup.would_filter(agent):
+            return None
+    for agent in dismissed_from_loader:
+        if agent.identity in incoming_identities:
+            return None
+    from ...models.agent_status import DISMISSABLE_STATUSES
+
+    for agent in incoming:
+        if (
+            agent.hidden
+            and agent.status in DISMISSABLE_STATUSES
+            and agent.status != "FAILED"
+        ):
+            return None
+
     occupancy_changed = _delta_changes_capacity(cached, incoming)
+    request_snapshot = snapshot
     owned = own_affected_apply_snapshot(snapshot, incoming)
     if owned is None:
         return None
@@ -368,12 +620,17 @@ def try_scoped_worker_boundary(
     from ._loading_compute_types import PreparedApplyData
 
     capacity_agents = list(snapshot.capacity_agents_with_children) or list(filtered)
+    from ...models._agent_graph import adopt_agents
+
+    adopted_dismissed = (
+        adopt_agents(list(dismissed_from_loader), memo) if dismissed_from_loader else []
+    )
     prep = PreparedApplyData(
         filtered_agents=filtered,
         has_always_visible=bool(always_visible),
         hidden_count=hidden_count,
         hideable_agents=hideable,
-        dismissed_agent_objects=[],
+        dismissed_agent_objects=adopted_dismissed,
         capacity_agents=capacity_agents,
     )
 
@@ -403,6 +660,10 @@ def try_scoped_worker_boundary(
         reason=closure.reason,
     ):
         pass
+
+    _record_scoped_affected_identities(
+        request_snapshot, incoming, closure.affected_identities
+    )
 
     return PreparedApplyBoundary(
         prep=prep,

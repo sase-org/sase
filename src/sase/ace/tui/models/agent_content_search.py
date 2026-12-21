@@ -93,6 +93,25 @@ class AgentContentSearchCache:
         }
         return AgentContentSearchIndex(haystacks_by_identity)
 
+    def patch_index(
+        self,
+        existing: AgentContentSearchIndex | None,
+        agents: Iterable[Agent],
+    ) -> AgentContentSearchIndex:
+        """Patch *existing* haystacks for only *agents* using this cache.
+
+        Scalar exact deltas change a bounded set of rows, so the delta
+        path reuses the previous index's haystacks for every unaffected
+        identity and re-reads (mtime-cached) files for just the affected
+        rows instead of rebuilding over the full roster.
+        """
+        affected = {agent.identity: self.get_haystack(agent) for agent in agents}
+        if existing is None:
+            return AgentContentSearchIndex(dict(affected))
+        haystacks = dict(existing._haystacks_by_identity)
+        haystacks.update(affected)
+        return AgentContentSearchIndex(haystacks)
+
     def prune(self, active_agents: Iterable[Agent]) -> None:
         """Drop cache entries for paths no longer referenced by any agent."""
         active_content: set[str] = set()
