@@ -207,14 +207,20 @@ def resumed_launch_descriptor(
         except Exception:
             identity = ""
         timestamp = str(getattr(payload, "timestamp", "") or "")
-        try:
-            from sase.artifacts import convert_timestamp_to_artifacts_format
+        artifacts_timestamp = str(
+            getattr(payload, "artifacts_timestamp", "") or ""
+        ).strip()
+        if not artifacts_timestamp:
+            try:
+                from sase.artifacts import convert_timestamp_to_artifacts_format
 
-            artifacts_timestamp = (
-                convert_timestamp_to_artifacts_format(timestamp) if timestamp else ""
-            )
-        except Exception:
-            artifacts_timestamp = ""
+                artifacts_timestamp = (
+                    convert_timestamp_to_artifacts_format(timestamp)
+                    if timestamp
+                    else ""
+                )
+            except Exception:
+                artifacts_timestamp = ""
         try:
             workspace_num = int(getattr(payload, "workspace_num", 0) or 0)
         except (TypeError, ValueError):

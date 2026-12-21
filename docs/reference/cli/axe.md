@@ -13,7 +13,7 @@ Reference for `sase axe`. Run `sase axe --help` for the exact output on this che
 
 ```text
 usage: sase axe [-h] [-v {git,hg,auto}]
-                {job,maintenance,restart,routine,start,status,stop} ...
+                {batch,job,maintenance,restart,routine,start,status,stop} ...
 ```
 
 Options:
@@ -27,6 +27,7 @@ Subcommands:
 
 | Subcommand             | Summary                                                                                |
 | ---------------------- | -------------------------------------------------------------------------------------- |
+| `sase axe batch`       | Inspect and cancel pending chop batches (bare `batch` defaults to `batch list`)        |
 | `sase axe job`         | Inspect and run jobs (bare `job` defaults to `job list`)                               |
 | `sase axe maintenance` | Manage axe maintenance mode                                                            |
 | `sase axe restart`     | Ask the service host to restart the scheduler proc (alias of `sase scheduler restart`) |
@@ -34,6 +35,64 @@ Subcommands:
 | `sase axe start`       | Ask the service host to start the scheduler proc (alias of `sase scheduler start`)     |
 | `sase axe status`      | Show scheduler status (alias of `sase scheduler status`)                               |
 | `sase axe stop`        | Ask the service host to stop the scheduler proc (alias of `sase scheduler stop`)       |
+
+## `sase axe batch`
+
+```text
+usage: sase axe batch [-h] {cancel,list} ...
+```
+
+Bare `sase axe batch` defaults to `sase axe batch list`.
+
+Options:
+
+| Option         | Description                     | Default |
+| -------------- | ------------------------------- | ------- |
+| `-h`, `--help` | show this help message and exit | —       |
+
+Subcommands:
+
+| Subcommand              | Summary                                          |
+| ----------------------- | ------------------------------------------------ |
+| `sase axe batch cancel` | Cancel pending chop batches for a clan or job    |
+| `sase axe batch list`   | List pending chop batches and their coordinators |
+
+### `sase axe batch cancel`
+
+```text
+usage: sase axe batch cancel [-h] [-c CLAN] -r TEXT [routine] [job] [BATCH_ID]
+```
+
+Options:
+
+| Option                     | Description                                  | Default |
+| -------------------------- | -------------------------------------------- | ------- |
+| `-c CLAN`, `--clan CLAN`   | Cancel every pending batch for this clan     | —       |
+| `-h`, `--help`             | show this help message and exit              | —       |
+| `-r TEXT`, `--reason TEXT` | Reason for cancelling the batches (required) | —       |
+
+Arguments:
+
+| Argument   | Description                                                   |
+| ---------- | ------------------------------------------------------------- |
+| `routine`  | Routine owning the batches to cancel                          |
+| `job`      | Job owning the batches to cancel                              |
+| `batch_id` | Single batch to cancel (omit to cancel one unambiguous batch) |
+
+### `sase axe batch list`
+
+```text
+usage: sase axe batch list [-h] [-J JOB] [-j] [-L ROUTINE]
+```
+
+Options:
+
+| Option                            | Description                         | Default |
+| --------------------------------- | ----------------------------------- | ------- |
+| `-h`, `--help`                    | show this help message and exit     | —       |
+| `-J JOB`, `--job JOB`             | Only show batches for this job      | —       |
+| `-j`, `--json`                    | Emit a machine-readable JSON object | `false` |
+| `-L ROUTINE`, `--routine ROUTINE` | Only show batches for this routine  | —       |
 
 ## `sase axe job`
 

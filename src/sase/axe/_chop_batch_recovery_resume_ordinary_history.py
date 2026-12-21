@@ -80,6 +80,13 @@ def backfill_launched_history_descriptors(
                 workspace_num = int(getattr(linkage, "workspace_num", 0) or 0)
             except (TypeError, ValueError):
                 workspace_num = 0
+            from ._chop_lifecycle_completion import record_artifacts_dir
+
+            artifacts_timestamp = str(getattr(linkage, "artifacts_timestamp", "") or "")
+            try:
+                artifacts_path = record_artifacts_dir(linkage)
+            except Exception:
+                artifacts_path = None
             payload = SimpleNamespace(
                 agent_name=str(member.get("agent_name") or ""),
                 pid=pid,
@@ -89,7 +96,8 @@ def backfill_launched_history_descriptors(
                 workflow_name=str(getattr(linkage, "workflow_name", "") or ""),
                 cl_name=str(getattr(linkage, "cl_name", "") or ""),
                 timestamp=str(getattr(linkage, "started_at", "") or ""),
-                artifacts_dir="",
+                artifacts_timestamp=artifacts_timestamp,
+                artifacts_dir=str(artifacts_path) if artifacts_path is not None else "",
             )
             try:
                 _, wait_name, effective_ref = replay_prompt(member, manifest)

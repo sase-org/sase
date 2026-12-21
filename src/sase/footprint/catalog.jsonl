@@ -1,4 +1,4 @@
-{"count": 3825, "rev": "3b2311edfd06", "schema": "sase.footprint.catalog/1"}
+{"count": 3833, "rev": "c91b4b57c27b", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -417,6 +417,14 @@
 {"area": "cli.autonomy", "id": "cli:autonomy.show#json", "kind": "option", "label": "Option --json of cli:autonomy.show", "ns": "cli", "parent": "cli:autonomy.show", "src": "sase/main/parser_autonomy.py:register_autonomy_parser"}
 {"area": "cli.axe", "id": "cli:axe", "kind": "command", "label": "Alias of `sase scheduler`, plus the routine and job tree", "ns": "cli", "parent": null, "src": "sase/main/parser_ace.py:register_axe_parser"}
 {"area": "cli.axe", "id": "cli:axe#vcs_provider", "kind": "option", "label": "Option --vcs_provider of cli:axe", "ns": "cli", "parent": "cli:axe", "src": "sase/main/parser_ace.py:register_axe_parser"}
+{"area": "cli.axe", "id": "cli:axe.batch", "kind": "command", "label": "Inspect and cancel pending chop batches (bare `batch` defaults to `batch list`)", "ns": "cli", "parent": null, "src": "sase/main/parser_ace.py:register_axe_parser"}
+{"area": "cli.axe", "id": "cli:axe.batch.cancel", "kind": "command", "label": "Cancel pending chop batches for a clan or job", "ns": "cli", "parent": null, "src": "sase/main/parser_ace.py:register_axe_parser"}
+{"area": "cli.axe", "id": "cli:axe.batch.cancel#clan", "kind": "option", "label": "Option --clan of cli:axe.batch.cancel", "ns": "cli", "parent": "cli:axe.batch.cancel", "src": "sase/main/parser_ace.py:register_axe_parser"}
+{"area": "cli.axe", "id": "cli:axe.batch.cancel#reason", "kind": "option", "label": "Option --reason of cli:axe.batch.cancel", "ns": "cli", "parent": "cli:axe.batch.cancel", "src": "sase/main/parser_ace.py:register_axe_parser"}
+{"area": "cli.axe", "id": "cli:axe.batch.list", "kind": "command", "label": "List pending chop batches and their coordinators", "ns": "cli", "parent": null, "src": "sase/main/parser_ace.py:register_axe_parser"}
+{"area": "cli.axe", "id": "cli:axe.batch.list#job", "kind": "option", "label": "Option --job of cli:axe.batch.list", "ns": "cli", "parent": "cli:axe.batch.list", "src": "sase/main/parser_ace.py:register_axe_parser"}
+{"area": "cli.axe", "id": "cli:axe.batch.list#json", "kind": "option", "label": "Option --json of cli:axe.batch.list", "ns": "cli", "parent": "cli:axe.batch.list", "src": "sase/main/parser_ace.py:register_axe_parser"}
+{"area": "cli.axe", "id": "cli:axe.batch.list#routine", "kind": "option", "label": "Option --routine of cli:axe.batch.list", "ns": "cli", "parent": "cli:axe.batch.list", "src": "sase/main/parser_ace.py:register_axe_parser"}
 {"area": "cli.axe", "id": "cli:axe.bgcmd-launch", "kind": "command", "label": "sase axe bgcmd-launch", "ns": "cli", "parent": null, "src": "sase/main/parser_ace.py:register_axe_parser"}
 {"area": "cli.axe", "id": "cli:axe.bgcmd-launch#json", "kind": "option", "label": "Option --json of cli:axe.bgcmd-launch", "ns": "cli", "parent": "cli:axe.bgcmd-launch", "src": "sase/main/parser_ace.py:register_axe_parser"}
 {"area": "cli.axe", "id": "cli:axe.bgcmd-launch#operation_request_path", "kind": "option", "label": "Option --operation_request_path of cli:axe.bgcmd-launch", "ns": "cli", "parent": "cli:axe.bgcmd-launch", "src": "sase/main/parser_ace.py:register_axe_parser"}

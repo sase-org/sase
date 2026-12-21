@@ -152,7 +152,7 @@ def register_axe_parser(subparsers: argparse._SubParsersAction) -> None:
     axe_subparsers = axe_parser.add_subparsers(
         dest="axe_subcommand",
         help="Axe subcommands",
-        metavar="{job,maintenance,restart,routine,start,status,stop}",
+        metavar="{batch,job,maintenance,restart,routine,start,status,stop}",
     )
 
     axe_bgcmd_parser = axe_subparsers.add_parser(
@@ -172,6 +172,8 @@ def register_axe_parser(subparsers: argparse._SubParsersAction) -> None:
 
     _add_axe_job_group(axe_subparsers, name="job", hidden=False)
     _add_axe_job_group(axe_subparsers, name="chop", hidden=True)
+
+    _add_axe_batch_group(axe_subparsers)
 
     _add_axe_routine_group(axe_subparsers, name="routine", hidden=False)
     _add_axe_routine_group(axe_subparsers, name="lumberjack", hidden=True)
@@ -244,6 +246,85 @@ def register_axe_parser(subparsers: argparse._SubParsersAction) -> None:
             "Ask the service host to stop the `scheduler` service proc. "
             "Returns once the request is recorded."
         ),
+    )
+
+
+def _add_axe_batch_group(
+    axe_subparsers: argparse._SubParsersAction,
+) -> None:
+    """Register public ``batch`` list/cancel commands."""
+    parser = axe_subparsers.add_parser(
+        "batch",
+        help="Inspect and cancel pending chop batches "
+        "(bare `batch` defaults to `batch list`)",
+    )
+    subparsers = parser.add_subparsers(
+        dest="axe_batch_subcommand", help="Batch subcommands"
+    )
+
+    list_parser = subparsers.add_parser(
+        "list", help="List pending chop batches and their coordinators"
+    )
+    list_parser.add_argument(
+        "-J",
+        "--job",
+        dest="job",
+        metavar="JOB",
+        default=None,
+        help="Only show batches for this job",
+    )
+    list_parser.add_argument(
+        "-j",
+        "--json",
+        action="store_true",
+        help="Emit a machine-readable JSON object",
+    )
+    list_parser.add_argument(
+        "-L",
+        "--routine",
+        dest="routine",
+        metavar="ROUTINE",
+        default=None,
+        help="Only show batches for this routine",
+    )
+
+    cancel_parser = subparsers.add_parser(
+        "cancel", help="Cancel pending chop batches for a clan or job"
+    )
+    cancel_parser.add_argument(
+        "-c",
+        "--clan",
+        dest="clan",
+        metavar="CLAN",
+        default=None,
+        help="Cancel every pending batch for this clan",
+    )
+    cancel_parser.add_argument(
+        "-r",
+        "--reason",
+        dest="reason",
+        required=True,
+        metavar="TEXT",
+        help="Reason for cancelling the batches",
+    )
+    cancel_parser.add_argument(
+        "routine",
+        nargs="?",
+        default=None,
+        help="Routine owning the batches to cancel",
+    )
+    cancel_parser.add_argument(
+        "job",
+        nargs="?",
+        default=None,
+        help="Job owning the batches to cancel",
+    )
+    cancel_parser.add_argument(
+        "batch_id",
+        nargs="?",
+        default=None,
+        metavar="BATCH_ID",
+        help="Single batch to cancel (omit to cancel one unambiguous batch)",
     )
 
 

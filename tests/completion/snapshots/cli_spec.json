@@ -8452,6 +8452,225 @@
           {
             "aliases": [],
             "default_child": "list",
+            "description_digest": "14a7ef1c5025ad39",
+            "hidden": false,
+            "mutex_groups": [],
+            "name": "batch",
+            "options": [
+              {
+                "choices": null,
+                "default": null,
+                "dest": "help",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-h",
+                  "--help"
+                ],
+                "takes_value": false,
+                "value_hint": null
+              }
+            ],
+            "path": [
+              "axe",
+              "batch"
+            ],
+            "positionals": [],
+            "run_policy": [],
+            "stdin": false,
+            "subcommands": [
+              {
+                "aliases": [],
+                "default_child": null,
+                "description_digest": "ab33c3e7a916bc36",
+                "hidden": false,
+                "mutex_groups": [],
+                "name": "cancel",
+                "options": [
+                  {
+                    "choices": null,
+                    "default": null,
+                    "dest": "help",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": null,
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-h",
+                      "--help"
+                    ],
+                    "takes_value": false,
+                    "value_hint": null
+                  },
+                  {
+                    "choices": null,
+                    "default": null,
+                    "dest": "clan",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": "CLAN",
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-c",
+                      "--clan"
+                    ],
+                    "takes_value": true,
+                    "value_hint": null
+                  },
+                  {
+                    "choices": null,
+                    "default": null,
+                    "dest": "reason",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": "TEXT",
+                    "repeatable": false,
+                    "required": true,
+                    "strings": [
+                      "-r",
+                      "--reason"
+                    ],
+                    "takes_value": true,
+                    "value_hint": "text"
+                  }
+                ],
+                "path": [
+                  "axe",
+                  "batch",
+                  "cancel"
+                ],
+                "positionals": [
+                  {
+                    "choices": null,
+                    "dest": "routine",
+                    "is_remainder": false,
+                    "kind": null,
+                    "metavar": "routine",
+                    "nargs": "?",
+                    "required": false,
+                    "value_hint": "text"
+                  },
+                  {
+                    "choices": null,
+                    "dest": "job",
+                    "is_remainder": false,
+                    "kind": null,
+                    "metavar": "job",
+                    "nargs": "?",
+                    "required": false,
+                    "value_hint": null
+                  },
+                  {
+                    "choices": null,
+                    "dest": "batch_id",
+                    "is_remainder": false,
+                    "kind": null,
+                    "metavar": "BATCH_ID",
+                    "nargs": "?",
+                    "required": false,
+                    "value_hint": null
+                  }
+                ],
+                "run_policy": [],
+                "stdin": false,
+                "subcommands": [],
+                "writes": false
+              },
+              {
+                "aliases": [],
+                "default_child": null,
+                "description_digest": "02dfc51c022e21ac",
+                "hidden": false,
+                "mutex_groups": [],
+                "name": "list",
+                "options": [
+                  {
+                    "choices": null,
+                    "default": null,
+                    "dest": "help",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": null,
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-h",
+                      "--help"
+                    ],
+                    "takes_value": false,
+                    "value_hint": null
+                  },
+                  {
+                    "choices": null,
+                    "default": null,
+                    "dest": "job",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": "JOB",
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-J",
+                      "--job"
+                    ],
+                    "takes_value": true,
+                    "value_hint": null
+                  },
+                  {
+                    "choices": null,
+                    "default": "False",
+                    "dest": "json",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": null,
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-j",
+                      "--json"
+                    ],
+                    "takes_value": false,
+                    "value_hint": null
+                  },
+                  {
+                    "choices": null,
+                    "default": null,
+                    "dest": "routine",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": "ROUTINE",
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-L",
+                      "--routine"
+                    ],
+                    "takes_value": true,
+                    "value_hint": "text"
+                  }
+                ],
+                "path": [
+                  "axe",
+                  "batch",
+                  "list"
+                ],
+                "positionals": [],
+                "run_policy": [],
+                "stdin": false,
+                "subcommands": [],
+                "writes": false
+              }
+            ],
+            "writes": false
+          },
+          {
+            "aliases": [],
+            "default_child": "list",
             "description_digest": "4f5df96df2a0b308",
             "hidden": false,
             "mutex_groups": [],

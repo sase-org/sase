@@ -26,6 +26,8 @@ def handle_axe_command(args: argparse.Namespace) -> None:
 
     if axe_sub == "bgcmd-launch":
         _handle_bgcmd_launch(args)
+    elif axe_sub == "batch":
+        _handle_batch(args)
     elif axe_sub in {"chop", "job"}:
         _handle_job(args)
     elif axe_sub in {"lumberjack", "routine"}:
@@ -35,7 +37,9 @@ def handle_axe_command(args: argparse.Namespace) -> None:
     elif axe_sub in {"restart", "start", "status", "stop"}:
         _handle_scheduler_alias(args, axe_sub)
     else:
-        print("Usage: sase axe {job,maintenance,restart,routine,start,status,stop}")
+        print(
+            "Usage: sase axe {batch,job,maintenance,restart,routine,start,status,stop}"
+        )
         sys.exit(1)
 
 
@@ -76,6 +80,23 @@ def _handle_bgcmd_launch(args: argparse.Namespace) -> None:
         return success, message, dict(payload)
 
     sys.exit(run_and_finish(operation=AXE_BGCMD, body=_body, args=args))
+
+
+def _handle_batch(args: argparse.Namespace) -> None:
+    """Handle ``sase axe batch`` list/cancel subcommands."""
+    from sase.axe.batch_cli import (
+        handle_axe_batch_cancel,
+        handle_axe_batch_list,
+    )
+
+    batch_sub = getattr(args, "axe_batch_subcommand", None)
+    if batch_sub == "cancel":
+        handle_axe_batch_cancel(args)
+    elif batch_sub == "list":
+        handle_axe_batch_list(args)
+    else:
+        print("Usage: sase axe batch {list,cancel}")
+        sys.exit(1)
 
 
 def _handle_job(args: argparse.Namespace) -> None:
