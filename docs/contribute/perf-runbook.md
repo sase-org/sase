@@ -216,6 +216,11 @@ Success criteria (idle, no agent work):
 | idle TUI                      | < 10% of a core, ~0 stall-watchdog records / 30 min |
 | idle axe collector file opens | near zero when nothing changed                      |
 
+Agents refresh keeps the index and its WAL in the stat-only token. A quiet tick does not
+open SQLite; index drift with a live watcher calls the bounded `changes_since` cursor
+and queues exact artifact-dir deltas. Cursor overflow or an epoch reset gets one Tier 1
+load and a new head anchor. Pulse-only drift still uses the in-memory bridge.
+
 The spawn budget sits on a floor no fs trigger can remove: `stale_running_cleanup`'s
 real input is process liveness (a dead PID touches no file), so it stays on the `always`
 trigger in both the hooks (5s) and checks (300s) lanes — ~12/min at full idle on its

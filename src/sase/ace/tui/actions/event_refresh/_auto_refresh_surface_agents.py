@@ -7,6 +7,11 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from sase.core.agent_artifact_index_cursor import (
+    AgentArtifactIndexChangeCursor,
+    query_agent_artifact_index_changes_since,
+)
+
 from ..agents._notification_utils import request_notification_agents_refresh
 from ._constants import AGENTS_LOAD_MIN_INTERVAL_SECONDS
 from ._helpers import callable_accepts_kwarg
@@ -38,6 +43,47 @@ class EventAutoRefreshAgentSurfaceMixin:
             bridge_project_pulse_to_delta(self, current_tokens)
         except Exception:
             pass
+        cursor_query_needed = (
+            watcher_active
+            and not sanity_due
+            and getattr(self, "_agents_token_reload_kind", lambda _tokens: "load")(
+                current_tokens
+            )
+            == "cursor"
+            and hasattr(self, "_agent_artifact_index_change_cursor")
+        )
+        if cursor_query_needed:
+            cursor = getattr(self, "_agent_artifact_index_change_cursor", None)
+            try:
+                changes = await asyncio.to_thread(
+                    query_agent_artifact_index_changes_since,
+                    cursor
+                    if isinstance(cursor, AgentArtifactIndexChangeCursor)
+                    else None,
+                )
+            except Exception:
+                self._mark_agents_dirty()
+            else:
+                # Advance before queueing the load. Writes after this read get
+                # a later sequence and are observed on the next index drift.
+                self._agent_artifact_index_change_cursor = changes.cursor
+                if changes.overflow or changes.dismissed_changed:
+                    self._mark_agents_dirty()
+                else:
+                    if changes.artifact_dirs or changes.deleted_dirs:
+                        enqueue = getattr(
+                            self, "_enqueue_agent_artifact_delta_dirs", None
+                        )
+                        if callable(enqueue):
+                            enqueue(
+                                (*changes.artifact_dirs, *changes.deleted_dirs),
+                                deleted_artifact_dirs=changes.deleted_dirs,
+                            )
+                        else:
+                            self._mark_agents_dirty()
+                    # The cursor now owns every index change through its head;
+                    # acknowledging the probe avoids a query on every tick.
+                    self._accept_surface_token("agents", current_tokens)
         queued_agent_artifact_dirs = tuple(
             getattr(self, "_dirty_agent_artifact_dirs", ())
         )
@@ -373,11 +419,14 @@ class EventAutoRefreshAgentSurfaceMixin:
                         latest_tokens = await asyncio.to_thread(
                             self._probe_surface_tokens
                         )
-                        return bool(
+                        covered = bool(
                             latest_tokens is not None
                             and current_tokens is not None
                             and latest_tokens.agents == current_tokens.agents
                         )
+                        if covered:
+                            await self._anchor_agent_artifact_index_change_cursor()
+                        return covered
                     except Exception:
                         self._mark_agents_dirty()
                         raise
@@ -427,3 +476,16 @@ class EventAutoRefreshAgentSurfaceMixin:
             )
 
         return True
+
+    async def _anchor_agent_artifact_index_change_cursor(self) -> None:
+        """Anchor the cursor after a successful broad Tier 1 load."""
+        if not hasattr(self, "_agent_artifact_index_change_cursor"):
+            return
+        try:
+            changes = await asyncio.to_thread(
+                query_agent_artifact_index_changes_since,
+                None,
+            )
+        except Exception:
+            return
+        self._agent_artifact_index_change_cursor = changes.cursor

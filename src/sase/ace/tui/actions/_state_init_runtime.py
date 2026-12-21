@@ -300,6 +300,7 @@ def init_runtime_state(
     self._artifact_change_defer_pending = False
     self._last_full_sanity_refresh = 0.0
     self._last_completed_surface_tokens = {}
+    self._agent_artifact_index_change_cursor = None
     self._prompt_editor_suspended = False
     # Phase ``tick-compare-skip``: explicit prompt-active state backing
     # ``_prompt_input_active``. Published by ``PromptInputBar.on_mount`` for

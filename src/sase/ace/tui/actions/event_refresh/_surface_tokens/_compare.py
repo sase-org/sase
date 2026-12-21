@@ -100,13 +100,12 @@ def agents_token_reload_kind(
     *,
     watcher_active: bool,
 ) -> str:
-    """Return ``skip`` or ``load`` for an Agents token pair.
+    """Return ``skip``, ``cursor``, or ``load`` for an Agents token pair.
 
-    Index-only metadata churn is not a roster change. Project-level refresh
-    pulses carry no exact row: with a watcher, agent-dir pulses and markers
-    are already queued as exact deltas, so a pulse-only (or index+pulse)
-    token is not a broad-load signal. Without a watcher the poll fallback
-    still loads. Artifacts-dir and membership parts stay load signals.
+    With a watcher, index drift is resolved through the content cursor and
+    pulse-only drift is bridged from the in-memory roster. Without a watcher
+    either kind uses the polling load fallback. Artifacts-dir and membership
+    parts stay load signals.
     """
     if current is None or last is None:
         return "load"
@@ -117,7 +116,9 @@ def agents_token_reload_kind(
         return "skip"
     kinds = {kind for _path, kind in changed}
     if kinds <= {"index", "pulse"}:
-        return "skip" if watcher_active else "load"
+        if not watcher_active:
+            return "load"
+        return "cursor" if "index" in kinds else "skip"
     return "load"
 
 

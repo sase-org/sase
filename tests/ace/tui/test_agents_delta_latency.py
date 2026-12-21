@@ -263,3 +263,151 @@ async def test_countdown_delta_repaints_row_and_manual_refresh_is_noop(
         after = [(row.identity, row.status) for row in app._agents_with_children]
         assert after == before
         assert "DONE" in app.export_screenshot()
+
+
+async def test_mounted_real_timer_routes_index_only_drift_to_delta(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An index-only write reaches a mounted row through the real refresh timer."""
+    import asyncio
+    from datetime import datetime
+    from types import SimpleNamespace
+
+    from sase.ace.testing import AcePage
+    from sase.ace.tui.actions.agents import _loading as agents_loading
+    from sase.ace.tui.actions.event_refresh import _auto_refresh_surface_agents
+    from sase.ace.tui.models.agent import Agent, AgentType
+    from sase.ace.tui.models.agent_loader import AgentLoadState
+    from sase.core.agent_artifact_index_cursor import (
+        AgentArtifactIndexChangeCursor,
+        AgentArtifactIndexChanges,
+    )
+
+    sase_home = tmp_path / "sase-home"
+    artifacts_root = sase_home / "projects" / "demo" / "artifacts"
+    artifacts_root.mkdir(parents=True)
+    (sase_home / "projects" / "demo" / "demo.sase").write_text("name: demo\n")
+    index_path = sase_home / "agent_artifact_index.sqlite"
+    index_path.write_bytes(b"cursor-one")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("SASE_HOME", str(sase_home))
+
+    def _agent(status: str) -> Agent:
+        return Agent(
+            agent_type=AgentType.RUNNING,
+            cl_name="index-only-probe-zz",
+            project_file="/tmp/index-only/project.sase",
+            status=status,
+            start_time=datetime(2026, 12, 21, 12, 0, 0),
+            stop_time=(datetime(2026, 12, 21, 12, 0, 5) if status == "DONE" else None),
+            agent_name="index-only-probe-zz",
+            raw_suffix="20261221120000",
+            tribe="epic",
+        )
+
+    disk_agents: list[Agent] = [_agent("RUNNING")]
+    disk_reads: list[str] = []
+    load_state = AgentLoadState(
+        tier="tier2",
+        complete_history=True,
+        artifact_source="source_scan",
+        used_artifact_index=False,
+    )
+
+    def _fake_load_agents(*_args: object, **_kwargs: object) -> SimpleNamespace:
+        disk_reads.append("read")
+        return SimpleNamespace(
+            all_agents=list(disk_agents),
+            dismissed_from_loader=[],
+            load_state=load_state,
+        )
+
+    monkeypatch.setattr(
+        agents_loading, "load_agents_from_disk_with_state", _fake_load_agents
+    )
+
+    first_cursor = AgentArtifactIndexChangeCursor(epoch="mounted-epoch", seq=1)
+    second_cursor = AgentArtifactIndexChangeCursor(epoch="mounted-epoch", seq=2)
+    cursor_queries: list[AgentArtifactIndexChangeCursor | None] = []
+
+    def _cursor_query(
+        cursor: AgentArtifactIndexChangeCursor | None,
+    ) -> AgentArtifactIndexChanges:
+        cursor_queries.append(cursor)
+        if cursor is None:
+            return AgentArtifactIndexChanges(
+                cursor=first_cursor,
+                artifact_dirs=(),
+                deleted_dirs=(),
+                dismissed_changed=False,
+                overflow=False,
+            )
+        return AgentArtifactIndexChanges(
+            cursor=second_cursor,
+            artifact_dirs=(Path("/tmp/index-only-probe-zz"),),
+            deleted_dirs=(),
+            dismissed_changed=False,
+            overflow=False,
+        )
+
+    monkeypatch.setattr(
+        _auto_refresh_surface_agents,
+        "query_agent_artifact_index_changes_since",
+        _cursor_query,
+    )
+
+    async with AcePage(query="!!!", size=(120, 40), initial_tab="agents") as page:
+        app = page.app
+        await page.expect_state("agent_count", 1)
+        assert "index-only-probe-zz" in app.export_screenshot()
+        assert "RUNNING" in app.export_screenshot()
+        # The mounted harness owns the refresh pump but does not start the
+        # host filesystem watcher. Publish its active state while keeping the
+        # index-only writer outside any watched path.
+        app._fs_watcher = SimpleNamespace(
+            is_alive=lambda: True,
+            stop=lambda: None,
+        )
+        assert app._watcher_active()
+        app._accept_surface_token("agents", app._probe_surface_tokens())
+        app._agent_artifact_index_change_cursor = first_cursor
+
+        applied_sources: list[str] = []
+
+        async def _fake_delta(
+            artifact_dirs: list[Path],
+            *,
+            source: str = "unknown",
+            deleted_artifact_dirs: list[Path] | None = None,
+        ) -> bool:
+            assert artifact_dirs == [Path("/tmp/index-only-probe-zz")]
+            assert deleted_artifact_dirs == []
+            applied_sources.append(source)
+            disk_agents[:] = [_agent("DONE")]
+            for row in app._agents_with_children:
+                if row.cl_name == "index-only-probe-zz":
+                    row.status = "DONE"
+                    row.stop_time = datetime(2026, 12, 21, 12, 0, 5)
+            app._refresh_agents_display(list_changed=True)
+            return True
+
+        monkeypatch.setattr(app, "_load_agent_artifact_delta_async", _fake_delta)
+        reads_before = len(disk_reads)
+        app.set_interval(0.1, app._on_auto_refresh, name="test-index-only-auto-refresh")
+
+        # Only the index token changes. The artifact watcher does not watch
+        # SASE_HOME's index file, so there is no marker/inotify dirty event.
+        index_path.write_bytes(b"cursor-two-with-a-different-size")
+        deadline = asyncio.get_running_loop().time() + 3.0
+        while "DONE" not in app.export_screenshot():
+            assert asyncio.get_running_loop().time() < deadline, (
+                "index cursor delta did not repaint within the 3 s freshness SLO; "
+                f"queries={cursor_queries}, applied={applied_sources}"
+            )
+            await page.pause(0.1)
+
+        assert cursor_queries == [first_cursor]
+        assert app._agent_artifact_index_change_cursor == second_cursor
+        assert applied_sources == ["watcher"]
+        assert len(disk_reads) == reads_before

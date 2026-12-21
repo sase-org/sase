@@ -36,9 +36,11 @@ The shipped Rust-backed operations are grouped by the Python facade that calls t
   `rebuild_agent_artifact_index`, `upsert_agent_artifact_index_row`,
   `delete_agent_artifact_index_row`, `query_agent_artifact_index`, and dismissed
   projection replacement for hiding dismissed identities in indexed visible-inbox
-  queries. Scan records project each run's launch-boundary `macros.json`, the index
-  signs that marker so late writes refresh the row, and the run statistics query rolls
-  the projection up by macro, model, project, co-usage, and optional focused detail.
+  queries, plus `changes_since` and `changes_since_wire_schema_version` for the
+  content-only index cursor. Scan records project each run's launch-boundary
+  `macros.json`, the index signs that marker so late writes refresh the row, and the run
+  statistics query rolls the projection up by macro, model, project, co-usage, and
+  optional focused detail.
 - Status and status-transition helpers: `read_status_from_lines`, `apply_status_update`,
   and `plan_status_transition`
 - Git query parsers: `parse_git_name_status_z`, `parse_git_branch_name`,

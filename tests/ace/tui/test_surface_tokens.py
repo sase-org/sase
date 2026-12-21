@@ -145,7 +145,7 @@ def test_agent_artifact_index_wal_updates_agents_token(tmp_path: Path) -> None:
     assert first != second
     kinds = {kind for _path, kind in _surface_token_changed_entries(second, first)}
     assert kinds <= {"index"}
-    assert agents_token_reload_kind(second, first, watcher_active=True) == "skip"
+    assert agents_token_reload_kind(second, first, watcher_active=True) == "cursor"
     assert agents_token_reload_kind(second, first, watcher_active=False) == "load"
 
 
@@ -315,7 +315,7 @@ def test_agents_index_only_reload_kind_depends_on_watcher(tmp_path: Path) -> Non
     os.utime(index_path, ns=(1, 2))
     second = probe_surface_tokens(roots).agents
     assert first != second
-    assert agents_token_reload_kind(second, first, watcher_active=True) == "skip"
+    assert agents_token_reload_kind(second, first, watcher_active=True) == "cursor"
     assert agents_token_reload_kind(second, first, watcher_active=False) == "load"
     kinds = {kind for _path, kind in _surface_token_changed_entries(second, first)}
     assert kinds <= {"index"}
@@ -356,7 +356,7 @@ def test_agents_index_and_pulse_reload_kind_depends_on_watcher(tmp_path: Path) -
     os.utime(index_path, ns=(3, 4))
     second = probe_surface_tokens(roots).agents
     assert first != second
-    assert agents_token_reload_kind(second, first, watcher_active=True) == "skip"
+    assert agents_token_reload_kind(second, first, watcher_active=True) == "cursor"
     assert agents_token_reload_kind(second, first, watcher_active=False) == "load"
     kinds = {kind for _path, kind in _surface_token_changed_entries(second, first)}
     assert kinds <= {"index", "pulse"}
