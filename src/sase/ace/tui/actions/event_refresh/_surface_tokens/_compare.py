@@ -121,6 +121,40 @@ def agents_token_reload_kind(
     return "load"
 
 
+def agents_pulse_bridge_projects(
+    current: SurfaceToken | None,
+    last: SurfaceToken | None,
+) -> tuple[str, ...]:
+    """Return pulsed projects when pulse-only drift should become a delta.
+
+    Returns the sorted project names whose ``pulse`` token part changed while
+    every other changed kind stays inside ``{"index", "pulse"}`` — the same
+    token shape the Agents reload rule treats as a skip. Any content,
+    artifacts, membership, or unknown drift returns ``()`` so the normal
+    broad path still owns it. A pulse path ends in
+    ``<project>/artifacts/.ace_refresh_pulse``; unparseable paths are dropped.
+    """
+    if current is None or last is None:
+        return ()
+    if current.indeterminate or last.indeterminate:
+        return ()
+    changed = _surface_token_changed_entries(current, last)
+    if not changed:
+        return ()
+    kinds = {kind for _path, kind in changed}
+    if not kinds <= {"index", "pulse"}:
+        return ()
+    projects: set[str] = set()
+    for path, kind in changed:
+        if kind != "pulse":
+            continue
+        parts = path.split("/")
+        if len(parts) >= 3 and parts[-1] == ".ace_refresh_pulse":
+            if parts[-2] == "artifacts" and parts[-3]:
+                projects.add(parts[-3])
+    return tuple(sorted(projects))
+
+
 def _surface_token_changed_entries(
     current: SurfaceToken,
     last: SurfaceToken,
@@ -171,6 +205,7 @@ def _parts_for_kinds(
 
 
 __all__ = [
+    "agents_pulse_bridge_projects",
     "agents_token_reload_kind",
     "axe_token_changed_kinds",
     "axe_token_consumer_drifted",

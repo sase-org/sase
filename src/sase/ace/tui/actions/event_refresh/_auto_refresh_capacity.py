@@ -425,6 +425,11 @@ class EventAutoRefreshCapacityMixin(EventAutoRefreshCapacityProbeMixin):
         )
         if self._capacity_drift_consecutive < 2:
             return
+        # Self-heal: a repeated estimate/report disagreement means a row the
+        # roster shows (or misses) that the report disagrees with. Feed the
+        # missing and stale dirs into the exact-delta queue under the drift
+        # enqueue's own rate limit instead of only emitting telemetry.
+        delta_enqueued = self._enqueue_capacity_drift_delta(differing_dirs)
         now = time.monotonic()
         last = float(getattr(self, "_capacity_drift_telemetry_mono", 0.0))
         if now - last < _CAPACITY_DRIFT_TELEMETRY_MIN_INTERVAL_SECONDS:
@@ -439,8 +444,18 @@ class EventAutoRefreshCapacityMixin(EventAutoRefreshCapacityProbeMixin):
                 "roster_occupied": float(estimate.occupied_capacity),
                 "report_occupied": float(report_capacity),
                 "differing_artifact_dirs": list(differing_dirs),
+                "delta_enqueued": delta_enqueued,
             }
         )
+
+    def _enqueue_capacity_drift_delta(
+        self,
+        differing_dirs: tuple[str, ...],
+    ) -> int:
+        """Enqueue drift dirs as a rate-limited exact delta; return the count."""
+        from ._auto_refresh_self_heal import enqueue_capacity_drift_delta
+
+        return enqueue_capacity_drift_delta(self, differing_dirs)
 
     def _schedule_capacity_telemetry_write(self, record: dict[str, Any]) -> None:
         async def _write() -> None:

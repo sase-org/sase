@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 from typing import Any
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from sase.core.paths import sase_subdir
 
@@ -111,6 +111,29 @@ class EventArtifactDeltaMixin(EventHandlersBase):
         if not artifact_dirs:
             return
 
+        self._enqueue_agent_artifact_delta_dirs(
+            artifact_dirs,
+            deleted_artifact_dirs=deleted_dirs,
+        )
+
+    def _enqueue_agent_artifact_delta_dirs(
+        self,
+        artifact_dirs: Iterable[Path | str],
+        *,
+        deleted_artifact_dirs: Iterable[Path | str] = (),
+    ) -> None:
+        """Enqueue exact artifact dirs from a source that already resolved them.
+
+        Watcher paths go through :meth:`_enqueue_agent_artifact_delta_paths`
+        for marker classification; self-heal sources (capacity drift, project
+        pulses) already hold artifact dirs and enter here directly so every
+        source shares one dedup, generation, and overflow path.
+        """
+        dirs = [Path(item).expanduser() for item in artifact_dirs]
+        if not dirs:
+            return
+        deleted_dirs = [Path(item).expanduser() for item in deleted_artifact_dirs]
+
         generation = int(getattr(self, "_dirty_agent_artifact_generation", 0)) + 1
         self._dirty_agent_artifact_generation = generation
         queued: list[Path] = list(getattr(self, "_dirty_agent_artifact_dirs", ()))
@@ -125,9 +148,8 @@ class EventArtifactDeltaMixin(EventHandlersBase):
         deleted_generations = dict(
             getattr(self, "_dirty_deleted_agent_artifact_dir_generations", {})
         )
-        deleted_keys = {str(Path(path).expanduser()) for path in deleted_dirs}
-        for artifact_dir in artifact_dirs:
-            path = Path(artifact_dir).expanduser()
+        deleted_keys = {str(path) for path in deleted_dirs}
+        for path in dirs:
             key = str(path)
             if key not in seen and len(queued) >= AGENT_ARTIFACT_DELTA_QUEUE_LIMIT:
                 self._dirty_agent_artifact_dirs = ()

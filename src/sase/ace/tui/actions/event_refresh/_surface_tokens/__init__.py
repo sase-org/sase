@@ -10,6 +10,7 @@ Callers treat an indeterminate token as dirty and fail open.
 from __future__ import annotations
 
 from ._compare import (
+    agents_pulse_bridge_projects,
     agents_token_reload_kind,
     axe_token_changed_kinds,
     axe_token_consumer_drifted,
@@ -29,6 +30,7 @@ __all__ = [
     "SurfaceToken",
     "SurfaceTokenRoots",
     "SurfaceTokenSnapshot",
+    "agents_pulse_bridge_projects",
     "agents_token_reload_kind",
     "axe_token_changed_kinds",
     "axe_token_consumer_drifted",

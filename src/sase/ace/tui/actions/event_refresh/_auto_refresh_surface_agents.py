@@ -29,6 +29,15 @@ class EventAutoRefreshAgentSurfaceMixin:
         record_reason: Callable[[str, str], None],
     ) -> bool:
         """Refresh agent state; return whether the pass should reach Patches."""
+        # Self-heal pulse bridge: pulse-only token drift is an explicit skip
+        # below, so convert it to a bounded exact delta first. In-memory
+        # only (token compare plus roster scan), safe on the pump-free task.
+        try:
+            from ._auto_refresh_self_heal import bridge_project_pulse_to_delta
+
+            bridge_project_pulse_to_delta(self, current_tokens)
+        except Exception:
+            pass
         queued_agent_artifact_dirs = tuple(
             getattr(self, "_dirty_agent_artifact_dirs", ())
         )

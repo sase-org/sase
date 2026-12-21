@@ -57,12 +57,64 @@ def request_notification_agents_refresh(
     if artifact_dirs:
         schedule_delta = getattr(app, "_schedule_agent_artifact_delta_refresh", None)
         if callable(schedule_delta):
-            schedule_delta(artifact_dirs, source="notification")
+            deduped = _dedup_notification_delta_dirs(app, artifact_dirs)
+            if deduped:
+                schedule_delta(deduped, source="notification")
+            # Covered or scheduled either way: resolved dirs already have a
+            # runner (dirty queue, scheduled delta, or pending delta), so no
+            # broad fallback follows.
             return
 
     if not allow_broad_fallback:
         return
     call_schedule_agents_refresh(app)
+
+
+def _dedup_notification_delta_dirs(
+    app: Any,
+    artifact_dirs: list[Path],
+) -> list[Path]:
+    """Drop notification dirs already owned by in-flight or pending work.
+
+    One settled member's notification re-expands its whole loaded session
+    chain, so a burst of completions re-resolves the same ancestors while an
+    earlier burst member's delta is still queued, scheduled, or pending. The
+    scheduler-ownership invariant guarantees that covered work already has a
+    runner, so only genuinely new dirs need scheduling.
+    """
+    covered: set[str] = set()
+    for queued in getattr(app, "_dirty_agent_artifact_dirs", ()) or ():
+        try:
+            covered.add(str(Path(queued).expanduser()))
+        except Exception:
+            continue
+    for attr in (
+        "_agents_artifact_delta_scheduled",
+        "_agents_artifact_delta_pending",
+    ):
+        request = getattr(app, attr, None)
+        request_dirs = getattr(request, "artifact_dirs", None) if request else None
+        if not request_dirs:
+            continue
+        for queued in request_dirs:
+            try:
+                covered.add(str(Path(queued).expanduser()))
+            except Exception:
+                continue
+    if not covered:
+        return list(artifact_dirs)
+    deduped: list[Path] = []
+    seen: set[str] = set()
+    for artifact_dir in artifact_dirs:
+        try:
+            key = str(Path(artifact_dir).expanduser())
+        except Exception:
+            continue
+        if key in covered or key in seen:
+            continue
+        seen.add(key)
+        deduped.append(artifact_dir)
+    return deduped
 
 
 def request_gate_decision_refresh(
