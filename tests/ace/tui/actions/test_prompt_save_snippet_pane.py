@@ -151,7 +151,7 @@ async def test_gt_new_snippet_loop_writes_publishes_expands_and_restores_cursor(
         ),
         patch("sase.macro.save_state.save_last_used_location", return_value=True),
         patch(
-            "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets._refresh_snippet_save_warning",
+            "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets_confirm._refresh_snippet_save_warning",
             return_value=None,
         ),
     ):
@@ -313,7 +313,7 @@ async def test_snippet_pane_confirmation_save_writes_publishes_and_closes(
     with (
         patch("sase.macro.save_state.save_last_used_location", return_value=True),
         patch(
-            "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets._refresh_snippet_save_warning",
+            "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets_confirm._refresh_snippet_save_warning",
             return_value=None,
         ),
     ):
@@ -351,7 +351,7 @@ async def test_snippet_pane_failed_write_keeps_draft(tmp_path: Path) -> None:
     app = _SaveFlowApp("agent prompt")
 
     with patch(
-        "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets._refresh_snippet_save_warning",
+        "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets_confirm._refresh_snippet_save_warning",
         return_value=None,
     ):
         async with app.run_test(size=(100, 30)) as pilot:
@@ -369,7 +369,7 @@ async def test_snippet_pane_failed_write_keeps_draft(tmp_path: Path) -> None:
             await _wait_save_tasks(app)
             await pilot.pause()
             with patch(
-                "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets.write_snippet_sync",
+                "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets_save.write_snippet_sync",
                 side_effect=RuntimeError("boom"),
             ):
                 await pilot.press("enter")
@@ -401,7 +401,7 @@ async def test_snippet_pane_no_change_closes_without_write(tmp_path: Path) -> No
         await _wait_save_tasks(app)
         await pilot.pause()
         with patch(
-            "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets.write_snippet_sync"
+            "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets_save.write_snippet_sync"
         ) as write_sync:
             await pilot.press("enter")
             await _wait_save_tasks(app)
@@ -453,7 +453,7 @@ async def test_snippet_pane_conflict_retains_draft(tmp_path: Path) -> None:
     app = _SaveFlowApp("agent prompt")
 
     with patch(
-        "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets._refresh_snippet_save_warning",
+        "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets_confirm._refresh_snippet_save_warning",
         return_value=None,
     ):
         async with app.run_test(size=(100, 30)) as pilot:
@@ -471,7 +471,7 @@ async def test_snippet_pane_conflict_retains_draft(tmp_path: Path) -> None:
             await pilot.pause()
             assert isinstance(app.screen, SnippetSaveConfirmModal)
             with patch(
-                "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets.write_snippet_sync",
+                "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets_save.write_snippet_sync",
                 side_effect=SnippetConflictError(
                     config, expected="abc", actual="diskdigest"
                 ),
@@ -520,12 +520,12 @@ async def test_snippet_pane_apply_failed_offers_retry(tmp_path: Path) -> None:
 
     with (
         patch(
-            "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets._refresh_snippet_save_warning",
+            "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets_confirm._refresh_snippet_save_warning",
             return_value=None,
         ),
         patch("sase.macro.save_state.save_last_used_location", return_value=True),
         patch(
-            "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets.write_snippet_sync",
+            "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets_save.write_snippet_sync",
             return_value=outcome,
         ),
         patch(
@@ -566,7 +566,7 @@ async def test_snippet_pane_apply_failed_offers_retry(tmp_path: Path) -> None:
 def test_refresh_snippet_save_warning_recomputes_from_catalog(
     tmp_path: Path, monkeypatch
 ) -> None:
-    from sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets import (
+    from sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets_confirm import (
         _refresh_snippet_save_warning,
     )
     from sase.ace.tui.widgets.prompt_stack import SnippetPaneTarget
@@ -652,11 +652,11 @@ async def test_snippet_pane_conflict_reload_refreshes_digest_then_saves(
 
     with (
         patch(
-            "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets._refresh_snippet_save_warning",
+            "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets_confirm._refresh_snippet_save_warning",
             return_value=None,
         ),
         patch(
-            "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets.write_snippet_sync",
+            "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets_save.write_snippet_sync",
             side_effect=conflict_twice,
         ),
     ):

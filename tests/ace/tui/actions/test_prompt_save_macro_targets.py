@@ -284,7 +284,7 @@ async def test_save_snippet_uses_resolved_chezmoi_target_for_post_write(
     with (
         patch("sase.macro.save_state.save_last_used_location", return_value=True),
         patch(
-            "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets.write_snippet_sync",
+            "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets_save.write_snippet_sync",
             return_value=outcome,
         ),
     ):
@@ -547,7 +547,7 @@ async def test_gx_conflict_reload_opens_guarded_draft_and_preserves_prompt(
     app = _SaveFlowApp("agent prompt")
 
     with patch(
-        "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets._refresh_snippet_save_warning",
+        "sase.ace.tui.actions.agent_workflow._prompt_bar_save_macro_snippets_confirm._refresh_snippet_save_warning",
         return_value=None,
     ):
         async with app.run_test(size=(100, 30)) as pilot:
