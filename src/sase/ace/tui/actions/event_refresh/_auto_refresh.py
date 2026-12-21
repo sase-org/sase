@@ -17,6 +17,52 @@ class _CapacityReportFeedMixin(EventAutoRefreshCapacityMixin):
 class EventAutoRefreshMixin(_CapacityReportFeedMixin, EventAutoRefreshSurfacesMixin):
     """Mixin for auto-refresh timers and lightweight live-file updates."""
 
+    def _maybe_pump_queued_agent_deltas_from_tick(self, *, source: str) -> bool:
+        """Schedule queued exact deltas from a 1 s tick without a broad load.
+
+        Honors the navigation gate and never starts a Tier-1 broad load.
+        While the prompt composer is open only bounded deltas within the
+        fast-path row limit apply; larger queues wait for the prompt to
+        close. Returns True when a delta was scheduled.
+        """
+        try:
+            nav_gate = getattr(self, "_nav_gate", None)
+            if nav_gate is not None and nav_gate.is_navigating():
+                return False
+            if getattr(self, "_agents_loading", False):
+                return False
+            if getattr(self, "_agents_refresh_scheduled", False):
+                return False
+            if getattr(self, "_agents_refresh_pending", False):
+                return False
+            if getattr(self, "_agents_artifact_delta_scheduled", None) is not None:
+                return False
+            queued = tuple(getattr(self, "_dirty_agent_artifact_dirs", ()) or ())
+            if not queued:
+                return False
+            if getattr(self, "_dirty_agent_artifact_fallback_reason", None) is not None:
+                return False
+            prompt_active = False
+            try:
+                prompt_active = bool(self._prompt_input_active())  # type: ignore[attr-defined]
+            except Exception:
+                prompt_active = False
+            if prompt_active:
+                try:
+                    from ..agents._loading_delta_scaled import (
+                        _SCALAR_ONLY_MAX_INCOMING,
+                    )
+                except Exception:
+                    _SCALAR_ONLY_MAX_INCOMING = 16
+                if len(queued) > _SCALAR_ONLY_MAX_INCOMING:
+                    return False
+            consume = getattr(self, "_consume_agent_artifact_delta_refresh", None)
+            if not callable(consume):
+                return False
+            return bool(consume(source=source))
+        except Exception:
+            return False
+
     def _on_auto_refresh(self) -> None:
         """Timer-facing sync callback that launches a pump-free refresh.
 
@@ -43,6 +89,9 @@ class EventAutoRefreshMixin(_CapacityReportFeedMixin, EventAutoRefreshSurfacesMi
             self.set_timer(delay, self._retry_auto_refresh)  # type: ignore[attr-defined]
             return
         if self._prompt_input_active():
+            # prompt_deltas=bounded: pump-free bounded exact deltas apply
+            # while composing; broad loads stay deferred until close.
+            self._maybe_pump_queued_agent_deltas_from_tick(source="auto_refresh")
             return
         from ..agents._archive_controller import (
             _ARCHIVE_IDLE_BACKGROUND_SECONDS,

@@ -98,6 +98,19 @@ class EventCountdownMixin(EventHandlersBase):
                         probe(source="countdown_tick")
                     except Exception:
                         pass
+        # delta-latency: apply queued exact deltas from the 1 s countdown
+        # tick, honoring NavigationGate. The 5 s floor stays on broad loads
+        # (auto-refresh tick) and never gates this path. While the prompt
+        # composer is open only bounded deltas apply; the helper enforces
+        # the fast-path row cap. Thin sync scheduling only; the pump-free
+        # task does the work off the pump.
+        try:
+            if getattr(self, "_startup_deferred_loads_released", True):
+                pump = getattr(self, "_maybe_pump_queued_agent_deltas_from_tick", None)
+                if callable(pump):
+                    pump(source="countdown")
+        except Exception:
+            pass
 
     def _record_input_event(self) -> None:
         """Record input for delayed background work.

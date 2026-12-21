@@ -503,6 +503,21 @@ class AceApp(
                 self._prompt_activity.note_prompt_closed()
         except Exception:  # noqa: BLE001 - telemetry must never break input.
             pass
+        # delta-latency: catch up at once when the prompt closes. Work
+        # deferred while composing (broad loads and oversized delta queues)
+        # must not wait for the next 10 s tick. Only fires on a true close
+        # (no mounted prompt bar); blur-with-bar-mounted stays on the
+        # bounded-delta path. Thin sync scheduling only.
+        try:
+            prompt_active = self._prompt_input_active()
+        except Exception:  # noqa: BLE001 - catch-up is best-effort.
+            return
+        if prompt_active:
+            return
+        try:
+            self._on_auto_refresh()
+        except Exception:  # noqa: BLE001 - catch-up must never break teardown.
+            pass
 
     @staticmethod
     def _modal_text_entry(screen: object) -> bool | None:
