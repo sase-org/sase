@@ -625,6 +625,5 @@ def _byte_span_to_characters(text: str, start: int, end: int) -> list[int] | Non
 __all__ = [
     "DEFAULT_EVIDENCE_RESOLVE_TIMEOUT",
     "EVIDENCE_RESOLVE_SCHEMA_VERSION",
-    "_EvidenceResolver",
     "resolve_evidence_items",
 ]

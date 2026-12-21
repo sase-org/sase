@@ -311,6 +311,7 @@ _VALUE_HINT_TABLE: Final[dict[str, str]] = dict.fromkeys(
         "authors",
         "backup_id",
         "basename",
+        "batch_id",
         "before",
         "bind_address",
         "bug_id",
@@ -319,6 +320,7 @@ _VALUE_HINT_TABLE: Final[dict[str, str]] = dict.fromkeys(
         "check",
         "checkout_target",
         "chop_name",
+        "clan",
         "completion",
         "criterion",
         "daterange",
@@ -346,6 +348,8 @@ _VALUE_HINT_TABLE: Final[dict[str, str]] = dict.fromkeys(
         "instance",
         "instruction",
         "into",
+        "items",
+        "job",
         "key",
         "keys",
         "kind",
@@ -504,7 +508,6 @@ _VALUE_HINT_TABLE.update(
         "int",
     )
 )
-_VALUE_HINT_TABLE.update(dict.fromkeys(("items", "batch_id", "clan", "job"), "text"))
 _VALUE_HINT_TABLE.update(
     dict.fromkeys(
         (
