@@ -288,6 +288,24 @@ _REVIEWED_DIR_OPERATION_CONTEXTS: dict[str, DirOpReview] = {
             "directory."
         ),
     ),
+    "src/sase/workspace_provider/_git_mirror_git.py:create_bare_mirror": DirOpReview(
+        exemption=(
+            "Publishes the freshly fetched bare mirror under its cache key and "
+            "removes only its unique staging directory on failure."
+        ),
+    ),
+    "src/sase/workspace_provider/_git_mirror_git.py:serve_clone": DirOpReview(
+        exemption=(
+            "Removes the just-created workspace clone if Git unexpectedly "
+            "configured alternates in its object store."
+        ),
+    ),
+    "src/sase/workspace_provider/git_mirror_cache_maintenance.py:_remove_contained_mirror": DirOpReview(
+        exemption=(
+            "Moves a locked, contained mirror into the cache root's .evicted "
+            "directory for deletion and attempts to restore it on failure."
+        ),
+    ),
     "src/sase/workspace_provider/_utils_checkout_clone.py:_remove_corrupt_checkout": DirOpReview(
         exemption=(
             "Rescues the sidecar clones of a corrupt numbered workspace checkout, "

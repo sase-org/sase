@@ -120,11 +120,12 @@ def test_reap_removes_only_the_locked_contained_mirror_and_keeps_live_clone_pack
 ) -> None:
     root = _root(tmp_path)
     mirror = _mirror(root)
+    (mirror / "packed-refs").write_bytes(b"r" * 8192)
     clone_pack = tmp_path / "clone-pack"
     os.link(mirror / "objects" / "pack" / "pack-test.pack", clone_pack)
     requests = _fake_binding(monkeypatch, evict=True)
 
-    result = maintenance.reap_mirror_cache_root(
+    result = maintenance._reap_mirror_cache_root(
         root, apply=True, cap_bytes=1, idle_ttl_seconds=0
     )
 
@@ -132,7 +133,8 @@ def test_reap_removes_only_the_locked_contained_mirror_and_keeps_live_clone_pack
     assert result.removed == 1
     assert not mirror.exists()
     assert clone_pack.read_bytes() == b"x" * 8192
-    assert result.reclaimed_bytes < result.physical_bytes
+    assert 0 < result.reclaimed_bytes < result.physical_bytes
+    assert result.entries[0]["reclaimed_bytes"] == result.reclaimed_bytes
 
 
 def test_busy_key_is_held_and_reported_as_a_skip(
@@ -147,7 +149,7 @@ def test_busy_key_is_held_and_reported_as_a_skip(
     fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     _fake_binding(monkeypatch, evict=True)
     try:
-        result = maintenance.reap_mirror_cache_root(
+        result = maintenance._reap_mirror_cache_root(
             root, apply=True, cap_bytes=1, idle_ttl_seconds=0
         )
     finally:
@@ -156,6 +158,7 @@ def test_busy_key_is_held_and_reported_as_a_skip(
 
     assert mirror.is_dir()
     assert result.removed == 0
+    assert result.entries[0]["reclaimed_bytes"] == 0
     assert result.skip_reasons == (f"{key}: busy",)
 
 
@@ -170,7 +173,7 @@ def test_uncontained_symlink_mirror_is_never_removed(
     link.symlink_to(outside, target_is_directory=True)
     _fake_binding(monkeypatch, evict=True)
 
-    result = maintenance.reap_mirror_cache_root(
+    result = maintenance._reap_mirror_cache_root(
         root, apply=True, cap_bytes=1, idle_ttl_seconds=0
     )
 
@@ -189,7 +192,7 @@ def test_real_core_binding_applies_idle_ttl_policy() -> None:
         available_bytes=None,
         target_available_bytes=None,
         entries=(
-            maintenance.MirrorCacheEntry(
+            maintenance._MirrorCacheEntry(
                 key="v1/github/github.com/acme/widget",
                 path=Path("/tmp/widget.git"),
                 physical_bytes=100,

@@ -28,7 +28,7 @@ _OWNER = "git_mirror_cache"
 
 
 @dataclass(frozen=True)
-class MirrorCacheEntry:
+class _MirrorCacheEntry:
     """One keyed cache directory and its observed physical allocation."""
 
     key: str
@@ -41,12 +41,12 @@ class MirrorCacheEntry:
 
 
 @dataclass(frozen=True)
-class MirrorCacheMeasurement:
+class _MirrorCacheMeasurement:
     """Aggregate allocation for one cache root."""
 
     physical_bytes: int
     exclusive_bytes: int
-    entries: tuple[MirrorCacheEntry, ...]
+    entries: tuple[_MirrorCacheEntry, ...]
     complete: bool = True
     diagnostics: tuple[str, ...] = ()
 
@@ -81,26 +81,26 @@ def mirror_cache_roots(*, env: Mapping[str, str] | None = None) -> tuple[Path, .
     )
 
 
-def measure_mirror_cache_root(root: Path) -> MirrorCacheMeasurement:
+def measure_mirror_cache_root(root: Path) -> _MirrorCacheMeasurement:
     """Measure cache mirrors once per physical inode, including hardlinks."""
 
     if not root.exists() and not root.is_symlink():
-        return MirrorCacheMeasurement(0, 0, ())
+        return _MirrorCacheMeasurement(0, 0, ())
     root_error = _validate_root(root)
     if root_error is not None:
-        return MirrorCacheMeasurement(0, 0, (), False, (root_error,))
+        return _MirrorCacheMeasurement(0, 0, (), False, (root_error,))
     entries, diagnostics = _discover_entries(root)
     physical = 0
     exclusive = 0
     inode_keys: set[tuple[int, int]] = set()
-    measured_entries: list[MirrorCacheEntry] = []
+    measured_entries: list[_MirrorCacheEntry] = []
     complete = not diagnostics
     for key, path, contained in entries:
         if not contained:
-            measured_entries.append(MirrorCacheEntry(key, path, 0, 0, None, False))
+            measured_entries.append(_MirrorCacheEntry(key, path, 0, 0, None, False))
             continue
         measured, inode_keys, errors = _measure_tree(path, inode_keys)
-        entry = MirrorCacheEntry(
+        entry = _MirrorCacheEntry(
             key=key,
             path=path,
             physical_bytes=measured[0],
@@ -114,7 +114,7 @@ def measure_mirror_cache_root(root: Path) -> MirrorCacheMeasurement:
         exclusive += entry.exclusive_bytes
         diagnostics.extend(errors)
         complete = complete and not errors
-    return MirrorCacheMeasurement(
+    return _MirrorCacheMeasurement(
         physical_bytes=physical,
         exclusive_bytes=exclusive,
         entries=tuple(measured_entries),
@@ -123,7 +123,7 @@ def measure_mirror_cache_root(root: Path) -> MirrorCacheMeasurement:
     )
 
 
-def reap_mirror_cache_root(
+def _reap_mirror_cache_root(
     root: Path,
     *,
     apply: bool,
@@ -185,7 +185,7 @@ def reap_mirror_cache_root(
                     skip_reasons.append(f"{key}: busy")
                 except (OSError, MirrorRootError) as exc:
                     errors.append(f"{key}: {type(exc).__name__}: {exc}")
-            else:
+            if not apply or did_remove:
                 detail["reclaimed_bytes"] = entry.exclusive_bytes
         elif reason in {"busy", "uncontained"}:
             skip_reasons.append(f"{key}: {reason}")
@@ -230,7 +230,7 @@ def reap_mirror_cache_roots(
         local_cap = 0 if cap_bytes == 0 else max(1, cap_bytes - other_bytes)
         pressure = (pressure_by_root or {}).get(root)
         results.append(
-            reap_mirror_cache_root(
+            _reap_mirror_cache_root(
                 root,
                 apply=apply,
                 cap_bytes=local_cap,
@@ -249,7 +249,7 @@ def _decide_evictions(
     idle_ttl_seconds: int,
     available_bytes: int | None,
     target_available_bytes: int | None,
-    entries: tuple[MirrorCacheEntry, ...],
+    entries: tuple[_MirrorCacheEntry, ...],
     root: Path,
 ) -> list[Mapping[str, Any]]:
     version = require_rust_binding("git_object_sharing_policy_wire_schema_version")
@@ -490,11 +490,8 @@ def _remove_contained_mirror(root: Path, mirror: Path) -> None:
 
 
 __all__ = [
-    "MirrorCacheEntry",
-    "MirrorCacheMeasurement",
     "MirrorReapResult",
     "measure_mirror_cache_root",
     "mirror_cache_roots",
-    "reap_mirror_cache_root",
     "reap_mirror_cache_roots",
 ]
