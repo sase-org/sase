@@ -50,7 +50,7 @@ def poll_agent_status_is_inflight(agent: Any) -> bool:
     return getattr(agent, "status", None) in _LIVE_FILE_REFRESH_STATUSES
 
 
-def _row_needs_live_watch(agent: Agent, *, now: datetime | None = None) -> bool:
+def row_needs_live_watch(agent: Agent, *, now: datetime | None = None) -> bool:
     """Return whether one row must keep inotify coverage.
 
     Pending gate rows are still live: after the first load their meta keeps
@@ -118,7 +118,7 @@ def rearm_live_agent_watch_coverage(app: Any) -> None:
         if artifact_dir is None:
             continue
         key = str(artifact_dir)
-        if _row_needs_live_watch(agent, now=now):
+        if row_needs_live_watch(agent, now=now):
             in_flight_by_dir[key] = (_live_watch_sort_key(agent), artifact_dir)
             terminal_by_dir.pop(key, None)
         elif key not in in_flight_by_dir:

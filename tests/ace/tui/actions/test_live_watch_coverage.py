@@ -11,7 +11,7 @@ import pytest
 
 from sase.ace.tui.actions.agents._live_watch_coverage import (
     TERMINAL_WATCH_GRACE,
-    _row_needs_live_watch,
+    row_needs_live_watch,
 )
 from sase.ace.tui.actions.agents._loading_apply import AgentLoadingApplyMixin
 from sase.agent.status_buckets import PENDING_PLAN_REVIEW_STATUSES
@@ -299,7 +299,7 @@ def test_predicate_keeps_live_file_refresh_and_starting_statuses(status: str) ->
         Path("/tmp/unused"),
         status=status,
     )
-    assert _row_needs_live_watch(agent, now=datetime(2026, 12, 21, 12, 0, 0))
+    assert row_needs_live_watch(agent, now=datetime(2026, 12, 21, 12, 0, 0))
 
 
 def test_predicate_keeps_unsettled_gate_row() -> None:
@@ -311,7 +311,7 @@ def test_predicate_keeps_unsettled_gate_row() -> None:
         stop_time=None,
     )
     assert pending.is_gate
-    assert _row_needs_live_watch(pending, now=datetime(2026, 12, 21, 12, 0, 0))
+    assert row_needs_live_watch(pending, now=datetime(2026, 12, 21, 12, 0, 0))
 
 
 def test_predicate_keeps_terminal_row_during_grace_and_prunes_after() -> None:
@@ -331,8 +331,8 @@ def test_predicate_keeps_terminal_row_during_grace_and_prunes_after() -> None:
     )
     after.stop_time = now - TERMINAL_WATCH_GRACE - timedelta(seconds=1)
 
-    assert _row_needs_live_watch(during, now=now)
-    assert not _row_needs_live_watch(after, now=now)
+    assert row_needs_live_watch(during, now=now)
+    assert not row_needs_live_watch(after, now=now)
 
 
 def test_apply_keeps_watch_for_waiting_question_and_plan_review(

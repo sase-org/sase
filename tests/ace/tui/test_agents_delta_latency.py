@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -12,6 +13,65 @@ from ._event_handlers_dirty_flags_helpers import (
     _FakeApp,
     set_fake_prompt_bar_mounted,
 )
+
+
+async def _wait_for_painted(page: Any, *texts: str, timeout: float = 5.0) -> None:
+    """Poll the compositor screenshot until every *texts* entry is painted.
+
+    ``expect_state("agent_count", 1)`` flips as soon as the roster lands, one
+    compositor frame before the row is painted, so an immediate screenshot
+    assert races the repaint. ``page.screen`` (``render_line``) stays blank
+    under the fast test stylesheet, so the SVG export is the observable.
+    """
+    import asyncio
+
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while True:
+        screenshot = page.app.export_screenshot()
+        missing = [text for text in texts if text not in screenshot]
+        if not missing:
+            return
+        assert loop.time() < deadline, f"never painted {missing} within {timeout}s"
+        await page.pause(0.05)
+
+
+async def _settled_agents_token_snapshot(
+    page: Any,
+    cwd_project_dir: Path,
+    *,
+    appear_timeout: float = 5.0,
+    quiet: float = 1.0,
+    timeout: float = 15.0,
+) -> Any:
+    """Return a surface-token snapshot once the Agents token has settled.
+
+    Shortly after first paint, the selected row's detail-header readers
+    create read-log lock files under ``projects/<cwd project>/``. That is
+    real membership drift, and production correctly gives it a broad load,
+    so an index-only baseline taken before those writes races them. Wait for
+    the cwd project dir to appear (or give up after *appear_timeout* if no
+    reader creates it), then for the token to stay unchanged for *quiet*
+    seconds.
+    """
+    import asyncio
+
+    app = page.app
+    loop = asyncio.get_running_loop()
+    appear_deadline = loop.time() + appear_timeout
+    while not cwd_project_dir.exists() and loop.time() < appear_deadline:
+        await page.pause(0.05)
+    deadline = loop.time() + timeout
+    snapshot = app._probe_surface_tokens()
+    stable_since = loop.time()
+    while loop.time() - stable_since < quiet:
+        assert loop.time() < deadline, f"Agents token never settled in {timeout}s"
+        await page.pause(0.1)
+        current = app._probe_surface_tokens()
+        if current.token_for("agents") != snapshot.token_for("agents"):
+            snapshot = current
+            stable_since = loop.time()
+    return snapshot
 
 
 def _dirty_dirs(count: int) -> tuple[Path, ...]:
@@ -201,11 +261,7 @@ async def test_countdown_delta_repaints_row_and_manual_refresh_is_noop(
     async with AcePage(query="!!!", size=(120, 40), initial_tab="agents") as page:
         app = page.app
         await page.expect_state("agent_count", 1)
-        # NOTE: ``page.screen`` (``render_line``) stays blank under the fast
-        # test stylesheet; the compositor SVG is the honest painted-row
-        # observable here.
-        assert "latency-probe-zz" in app.export_screenshot()
-        assert "RUNNING" in app.export_screenshot()
+        await _wait_for_painted(page, "latency-probe-zz", "RUNNING")
 
         applied_sources: list[str] = []
 
@@ -360,8 +416,7 @@ async def test_mounted_real_timer_routes_index_only_drift_to_delta(
     async with AcePage(query="!!!", size=(120, 40), initial_tab="agents") as page:
         app = page.app
         await page.expect_state("agent_count", 1)
-        assert "index-only-probe-zz" in app.export_screenshot()
-        assert "RUNNING" in app.export_screenshot()
+        await _wait_for_painted(page, "index-only-probe-zz", "RUNNING")
         # The mounted harness owns the refresh pump but does not start the
         # host filesystem watcher. Publish its active state while keeping the
         # index-only writer outside any watched path.
@@ -370,7 +425,12 @@ async def test_mounted_real_timer_routes_index_only_drift_to_delta(
             stop=lambda: None,
         )
         assert app._watcher_active()
-        app._accept_surface_token("agents", app._probe_surface_tokens())
+        app._accept_surface_token(
+            "agents",
+            await _settled_agents_token_snapshot(
+                page, sase_home / "projects" / tmp_path.name
+            ),
+        )
         app._agent_artifact_index_change_cursor = first_cursor
 
         applied_sources: list[str] = []

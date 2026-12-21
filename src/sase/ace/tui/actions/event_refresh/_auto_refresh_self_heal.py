@@ -109,7 +109,7 @@ def _pulse_bridge_candidate_dirs(
     except Exception:
         return []
     try:
-        from ..agents._live_watch_coverage import _row_needs_live_watch
+        from ..agents._live_watch_coverage import row_needs_live_watch
 
         from sase.core.time import local_now
 
@@ -125,7 +125,7 @@ def _pulse_bridge_candidate_dirs(
         if len(candidates) >= PULSE_BRIDGE_MAX_DIRS:
             break
         try:
-            if not _row_needs_live_watch(agent, now=now):
+            if not row_needs_live_watch(agent, now=now):
                 continue
         except Exception:
             continue

@@ -50,7 +50,7 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class DismissedLookupIndex:
+class _DismissedLookupIndex:
     """Dismissed-lookup index for scalar exact deltas.
 
     Mirrors the dismissed filter in :func:`compute_apply_loaded_agents`
@@ -194,12 +194,12 @@ def _cached_dismissed_suffixes(
     return entry
 
 
-def dismissed_lookup_for_snapshot(
+def _dismissed_lookup_for_snapshot(
     snapshot: object,
     dismissed_snapshot: set | frozenset | None,
     dismissed_bundle_snapshot: object | None,
     recovered: set,
-) -> DismissedLookupIndex:
+) -> _DismissedLookupIndex:
     """Return the dismissed-lookup index for one snapshot.
 
     Identity checks always run against the live input sets; the suffix
@@ -213,7 +213,7 @@ def dismissed_lookup_for_snapshot(
     suffixes, cl_suffixes = _cached_dismissed_suffixes(
         dismissed_snapshot, dismissed_bundle_snapshot
     )
-    return DismissedLookupIndex(
+    return _DismissedLookupIndex(
         dismissed_snapshot=dismissed_snapshot,
         dismissed_bundle_snapshot=dismissed_bundle_snapshot,
         suffixes=suffixes,
@@ -541,7 +541,7 @@ def try_scoped_worker_boundary(
     }
     if recovered:
         return None
-    lookup = dismissed_lookup_for_snapshot(
+    lookup = _dismissed_lookup_for_snapshot(
         snapshot,
         dismissed_snapshot,
         dismissed_bundle_snapshot,

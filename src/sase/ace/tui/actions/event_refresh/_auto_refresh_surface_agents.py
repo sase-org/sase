@@ -9,6 +9,7 @@ from typing import Any
 
 from sase.core.agent_artifact_index_cursor import (
     AgentArtifactIndexChangeCursor,
+    AgentArtifactIndexChanges,
     query_agent_artifact_index_changes_since,
 )
 
@@ -64,26 +65,7 @@ class EventAutoRefreshAgentSurfaceMixin:
             except Exception:
                 self._mark_agents_dirty()
             else:
-                # Advance before queueing the load. Writes after this read get
-                # a later sequence and are observed on the next index drift.
-                self._agent_artifact_index_change_cursor = changes.cursor
-                if changes.overflow or changes.dismissed_changed:
-                    self._mark_agents_dirty()
-                else:
-                    if changes.artifact_dirs or changes.deleted_dirs:
-                        enqueue = getattr(
-                            self, "_enqueue_agent_artifact_delta_dirs", None
-                        )
-                        if callable(enqueue):
-                            enqueue(
-                                (*changes.artifact_dirs, *changes.deleted_dirs),
-                                deleted_artifact_dirs=changes.deleted_dirs,
-                            )
-                        else:
-                            self._mark_agents_dirty()
-                    # The cursor now owns every index change through its head;
-                    # acknowledging the probe avoids a query on every tick.
-                    self._accept_surface_token("agents", current_tokens)
+                self._apply_agent_artifact_index_changes(changes, current_tokens)
         queued_agent_artifact_dirs = tuple(
             getattr(self, "_dirty_agent_artifact_dirs", ())
         )
@@ -476,6 +458,31 @@ class EventAutoRefreshAgentSurfaceMixin:
             )
 
         return True
+
+    def _apply_agent_artifact_index_changes(
+        self: Any,
+        changes: AgentArtifactIndexChanges,
+        current_tokens: Any,
+    ) -> None:
+        """Route one cursor read into the exact-delta queue or a broad load."""
+        # Advance before queueing the load. Writes after this read get a
+        # later sequence and are observed on the next index drift.
+        self._agent_artifact_index_change_cursor = changes.cursor
+        if changes.overflow or changes.dismissed_changed:
+            self._mark_agents_dirty()
+            return
+        if changes.artifact_dirs or changes.deleted_dirs:
+            enqueue = getattr(self, "_enqueue_agent_artifact_delta_dirs", None)
+            if callable(enqueue):
+                enqueue(
+                    (*changes.artifact_dirs, *changes.deleted_dirs),
+                    deleted_artifact_dirs=changes.deleted_dirs,
+                )
+            else:
+                self._mark_agents_dirty()
+        # The cursor now owns every index change through its head;
+        # acknowledging the probe avoids a query on every tick.
+        self._accept_surface_token("agents", current_tokens)
 
     async def _anchor_agent_artifact_index_change_cursor(self) -> None:
         """Anchor the cursor after a successful broad Tier 1 load."""
