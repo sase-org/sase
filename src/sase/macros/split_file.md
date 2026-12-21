@@ -14,8 +14,13 @@ Preserve behavior and the original module's public import path. A facade may re-
 public names, but never `_private` names. Never import a `_`-prefixed name across the
 new modules. If more than one new module needs a helper, give it a public name inside an
 already-private (`_`-prefixed) module; move a helper used by only one other module into
-that module instead. Keep test monkeypatch targets working, or retarget the tests.
+that module instead. Keep test monkeypatch targets working, or retarget the tests. When
+a helper is used by only one production module, keep its name `_`-prefixed even if tests
+use it: update those tests to exercise the behavior through the owning module or
+retarget their import/monkeypatch instead of preserving a public alias for the test.
 
 Before finishing, run `just _lint-symvision`, `just _lint-mypy`, and `just _lint-toobig`
-individually. Fix every issue in a file the split touched, even if an earlier
-`just check` stage is already red. Then run `sase tool run check`.
+individually. If `_lint-symvision` reports that the linked `sase-bob` checkout is
+missing, open it with `sase repo open sase-bob` and rerun the lint. Fix every issue in a
+file the split touched, even if an earlier `just check` stage is already red. Then run
+`sase tool run check`.
