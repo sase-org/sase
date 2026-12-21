@@ -5507,6 +5507,11 @@
           "description": "When true, numbered managed workspace clones borrow the primary checkout's Git object database through SASE-managed alternates. Set false to keep standalone clones; `sase workspace repair` dissociates existing SASE-managed borrowers safely.",
           "default": true
         },
+        "git_mirror_cache": {
+          "type": "boolean",
+          "description": "When true, gh: opens hardlink a per-host bare Git mirror under $XDG_CACHE_HOME/sase/git-mirrors/v1. Defaults to false until eviction accounting lands. share_git_objects false also disables the cache. Only user and machine settings apply. Mirror failures, a missing plugin source hook, and a cross-device cache fall back to a standalone clone; a free-space floor refusal never falls back.",
+          "default": false
+        },
         "repo_clone_min_free_bytes": {
           "type": "integer",
           "description": "Minimum available bytes on each destination filesystem before each on-demand clone attempt. Only user and machine settings apply. Zero disables disk checks. Existing checkouts with a matching origin skip the probe.",

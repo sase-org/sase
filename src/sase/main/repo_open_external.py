@@ -419,8 +419,6 @@ def _clone_provider_external(
 ) -> None:
     """Dispatch one provider-owned clone into a core-owned staging path."""
 
-    if admission is not None:
-        admission.check(temp_dir)
     try:
         schemes = get_external_repo_schemes()
     except Exception as exc:
@@ -430,16 +428,21 @@ def _clone_provider_external(
         ) from exc
     if provider_ref.scheme not in schemes:
         raise _missing_external_provider_error(provider_ref.scheme, schemes)
+    result = None
     if admission is not None:
         admission.check(temp_dir)
-    try:
-        result = clone_external_repo(
-            provider_ref.scheme,
-            provider_ref.ref,
-            str(temp_dir),
-        )
-    except Exception as exc:
-        raise ExternalRepoOpenError(str(exc)) from exc
+        from sase.workspace_provider.git_mirror import try_clone_provider_mirror
+
+        result = try_clone_provider_mirror(provider_ref, temp_dir, admission)
+    if result is None:
+        try:
+            result = clone_external_repo(
+                provider_ref.scheme,
+                provider_ref.ref,
+                str(temp_dir),
+            )
+        except Exception as exc:
+            raise ExternalRepoOpenError(str(exc)) from exc
     if result is None:
         raise _missing_external_provider_error(provider_ref.scheme, schemes)
     if result.canonical_name != provider_ref.canonical_name:

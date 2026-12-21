@@ -96,6 +96,7 @@ class TestHookspecSignatures:
 # implementation instead.
 _FROZEN_HOOK_ARGUMENTS: dict[str, tuple[str, ...]] = {
     "ws_clone_external_repo": ("scheme", "ref", "dest_dir"),
+    "ws_external_git_source": ("scheme", "ref"),
     "ws_create_repo": ("workflow_type", "ref", "options"),
     "ws_create_sdd_remote": ("primary_workspace_dir", "workspace_dir", "options"),
     "ws_detect_workflow_type": ("project_file",),
@@ -305,6 +306,45 @@ def test_external_repo_clone_dispatches_to_owning_plugin(tmp_path: Path) -> None
             default_branch="main",
         )
     )
+
+
+def test_external_git_source_dispatches_to_owning_plugin() -> None:
+    class SourcePlugin:
+        @hookimpl
+        def ws_external_git_source(
+            self, scheme: str, ref: str
+        ) -> dict[str, object] | None:
+            if scheme != "gh":
+                return None
+            return {
+                "canonical_name": f"gh:{ref}",
+                "host": "github.com",
+                "owner": "acme",
+                "name": "widget",
+                "transport_urls": [
+                    "git@github.com:acme/widget.git",
+                    "https://github.com/acme/widget.git",
+                ],
+                "timeout": 30,
+            }
+
+    pm = pluggy.PluginManager("sase_workspace")
+    pm.add_hookspecs(WorkspaceHookSpec)
+    pm.register(SourcePlugin())
+    manager = WorkspacePluginManager(pm)
+
+    assert manager.external_git_source("gl", "acme/widget") is None
+    assert manager.external_git_source("gh", "acme/widget") == {
+        "canonical_name": "gh:acme/widget",
+        "host": "github.com",
+        "owner": "acme",
+        "name": "widget",
+        "transport_urls": [
+            "git@github.com:acme/widget.git",
+            "https://github.com/acme/widget.git",
+        ],
+        "timeout": 30,
+    }
 
 
 def test_external_repo_scheme_discovery_uses_plugin_metadata(

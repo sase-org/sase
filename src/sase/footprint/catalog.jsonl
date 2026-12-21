@@ -1,4 +1,4 @@
-{"count": 3822, "rev": "3bb0eaaa151f", "schema": "sase.footprint.catalog/1"}
+{"count": 3823, "rev": "e01af3690c8c", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -3058,6 +3058,7 @@
 {"area": "config.vcs_repo_completion", "id": "config:vcs_repo_completion.enabled", "kind": "config", "label": "Enabled", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.vcs_repo_completion", "id": "config:vcs_repo_completion.max_repos", "kind": "config", "label": "Max repos", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.workspace", "id": "config:workspace.cleanup_ttl_days", "kind": "config", "label": "Cleanup ttl days", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.workspace", "id": "config:workspace.git_mirror_cache", "kind": "config", "label": "Git mirror cache", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.workspace", "id": "config:workspace.held_claim_ttl_days", "kind": "config", "label": "Held claim ttl days", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.workspace", "id": "config:workspace.project_key", "kind": "config", "label": "Project key", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.workspace", "id": "config:workspace.repo_clone_min_free_bytes", "kind": "config", "label": "Repo clone min free bytes", "ns": "config", "parent": null, "src": "sase/default_config.yml"}

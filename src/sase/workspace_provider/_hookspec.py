@@ -308,6 +308,20 @@ class WorkspaceHookSpec:
         ...
 
     @hookspec(firstresult=True)
+    def ws_external_git_source(
+        self,
+        scheme: str,
+        ref: str,
+    ) -> dict[str, object] | None:
+        """Describe clone transports for *ref* without cloning a checkout.
+
+        Return a mapping with ``canonical_name``, ``host``, ``owner``,
+        ``name``, nonempty ``transport_urls``, and a positive ``timeout``,
+        or ``None`` if this plugin does not own *scheme*.
+        """
+        ...
+
+    @hookspec(firstresult=True)
     def ws_peek_ref(self, ref: str, workflow_type: str) -> ResolvedRef | None:
         """Read-only workspace reference lookup.
 

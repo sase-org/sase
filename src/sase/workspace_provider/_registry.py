@@ -267,6 +267,21 @@ def clone_external_repo(
     )
 
 
+def external_git_source(scheme: str, ref: str) -> dict[str, object] | None:
+    """Return clone transports for *ref*, or ``None`` when no plugin owns it."""
+
+    try:
+        return _get_manager().external_git_source(scheme=scheme, ref=ref)
+    except Exception:
+        _LOGGER.info(
+            "Workspace provider failed to describe external git source for %s:%s",
+            scheme,
+            ref,
+            exc_info=True,
+        )
+        return None
+
+
 def peek_ref(ref: str, workflow_type: str) -> ResolvedRef | None:
     """Read-only workspace reference lookup via provider plugins."""
     return _get_manager().peek_ref(ref, workflow_type)

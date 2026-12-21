@@ -265,6 +265,34 @@ class TestShareGitObjects:
         assert store.share_git_objects is False
 
 
+class TestGitMirrorCache:
+    def test_defaults_false(self, tmp_path: Path) -> None:
+        primary = tmp_path / "repo"
+        primary.mkdir()
+
+        assert WorkspaceStore(str(primary), config={}).git_mirror_cache is False
+
+    def test_can_be_enabled(self, tmp_path: Path) -> None:
+        primary = tmp_path / "repo"
+        primary.mkdir()
+        store = WorkspaceStore(
+            str(primary),
+            config={"workspace": {"git_mirror_cache": True}},
+        )
+
+        assert store.git_mirror_cache is True
+
+    def test_string_false_is_accepted(self, tmp_path: Path) -> None:
+        primary = tmp_path / "repo"
+        primary.mkdir()
+        store = WorkspaceStore(
+            str(primary),
+            config={"workspace": {"git_mirror_cache": "false"}},
+        )
+
+        assert store.git_mirror_cache is False
+
+
 # ── state root helper ──────────────────────────────────────────────
 
 

@@ -299,6 +299,7 @@ class WorkspaceStore:
             "repo_clone_min_free_bytes", 0
         )
         self._share_git_objects = _coerce_bool(section.get("share_git_objects"), True)
+        self._git_mirror_cache = _coerce_bool(section.get("git_mirror_cache"), False)
 
         explicit_key = section.get("project_key", "") or ""
         explicit_key = explicit_key.strip() if isinstance(explicit_key, str) else ""
@@ -341,6 +342,11 @@ class WorkspaceStore:
     @property
     def share_git_objects(self) -> bool:
         return self._share_git_objects
+
+    @property
+    def git_mirror_cache(self) -> bool:
+        """Host-only switch for the disposable bare mirror cache. Defaults off."""
+        return self._git_mirror_cache
 
     @property
     def repo_clone_min_free_bytes(self) -> int:

@@ -18,6 +18,7 @@ workspace:
   root: xdg-state # "xdg-state", "adjacent", or an absolute path
   project_key: "" # explicit project-key override; empty = derive from git remote / primary path
   share_git_objects: true # borrow primary Git objects for numbered managed checkouts
+  git_mirror_cache: false # per-host bare Git mirror cache for gh: opens
   repo_clone_min_free_bytes: 0 # disable free-space checks for on-demand clones
   cleanup_ttl_days: 14 # age threshold for `sase workspace cleanup --stale`
   held_claim_ttl_days: 14 # age threshold for releasing pinned dead workspace claims
@@ -75,6 +76,24 @@ A matching checkout reopens without a disk probe or fetch, even with local chang
 empty directory inside another repository does not qualify. New on-demand linked and
 registered-project clones disable automatic Git maintenance to preserve hardlinked
 objects. Ordinary workspace preparation keeps its existing behavior.
+
+## Git mirror cache for gh: opens
+
+Set `workspace.git_mirror_cache: true` in user or machine configuration to serve `gh:`
+opens from a per-host bare Git mirror. The cache is off by default. Project settings
+cannot enable it. `workspace.share_git_objects: false` also disables it.
+
+The cache lives at `$XDG_CACHE_HOME/sase/git-mirrors/v1` (default
+`~/.cache/sase/git-mirrors/v1`), mode `0700`. Each remote uses the core identity key
+`v1/{provider}/{host}/{owner}/{repo}` with no user or machine component. SASE clones
+with `git clone --local`, so the checkout is a standalone repository whose pack files
+hardlink the mirror. Live clones stay usable after the mirror is deleted.
+
+If the preferred root is on a different device than the destination, SASE uses
+`<managed workspace root>/.git-mirrors/v1`. A cross-device miss, a missing plugin source
+hook, a lock timeout, a failed fetch, or Git copying packs instead of hardlinking falls
+back to today's standalone `clone_external_repo` path. A free-space floor refusal never
+falls back and writes nothing.
 
 Source: `src/sase/default_config.yml`, `src/sase/workspace_provider/store.py`
 

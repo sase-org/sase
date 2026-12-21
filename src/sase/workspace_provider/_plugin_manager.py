@@ -62,6 +62,16 @@ class WorkspacePluginManager:
             dest_dir=dest_dir,
         )
 
+    def external_git_source(
+        self,
+        scheme: str,
+        ref: str,
+    ) -> dict[str, object] | None:
+        return self._pm.hook.ws_external_git_source(  # type: ignore[no-any-return]
+            scheme=scheme,
+            ref=ref,
+        )
+
     def peek_ref(self, ref: str, workflow_type: str) -> ResolvedRef | None:
         return self._pm.hook.ws_peek_ref(  # type: ignore[no-any-return]
             ref=ref, workflow_type=workflow_type
