@@ -69,15 +69,94 @@ def _values_for_template(
     return filled
 
 
+def render_task_type_sections(
+    issue: Issue,
+    *,
+    registry: Any | None = None,
+) -> list[dict[str, Any]]:
+    """Return non-blank section fields in spec-declared order.
+
+    Thin adapter over the ``render_task_type_sections`` Rust binding. Returns
+    an empty list for untyped beads, uninstalled types, and types without
+    sections. Each entry carries ``field``, ``label``, ``value``,
+    ``quoted_data``, and an optional ``fence`` (plus ``glyph``/``accent_color``).
+    """
+
+    slug = issue.task_type
+    if not slug:
+        return []
+    values = dict(issue.task_type_fields)
+    if not values:
+        return []
+    resolved = get_task_type_registry() if registry is None else registry
+    record = resolved.by_slug.get(slug)
+    if record is None:
+        return []
+    rendered = require_rust_binding("render_task_type_sections")(
+        plain_task_type_spec(record.spec),
+        values,
+    )
+    if not rendered:
+        return []
+    return [dict(section) for section in rendered]
+
+
+def render_task_type_sections_markdown(
+    issue: Issue,
+    *,
+    registry: Any | None = None,
+) -> str:
+    """Return ``## <Label>`` blocks for a bead's sections.
+
+    Shared helper for detail surfaces: each section emits ``## <Label>``
+    plus the exact stored value with its single line breaks preserved.
+    Returns an empty string when the bead has no sections.
+    """
+
+    sections = render_task_type_sections(issue, registry=registry)
+    if not sections:
+        return ""
+    blocks: list[str] = []
+    for section in sections:
+        label = str(section.get("label") or section.get("field") or "")
+        value = str(section.get("value") or "").strip("\n")
+        blocks.append(f"## {label}\n\n{value}" if value else f"## {label}")
+    return "\n\n".join(blocks)
+
+
 def _degraded_unknown_block(slug: str, values: Mapping[str, str]) -> str:
     lines = [_UNKNOWN_TYPE_HEADER.format(slug=slug)]
     if values:
         lines.append("")
-        lines.extend(f"- **{key}:** {value}" for key, value in values.items())
+        for key, value in values.items():
+            if "\n" in value:
+                fence = _backtick_fence(value)
+                lines.append(f"### {key}")
+                lines.append(f"{fence}")
+                lines.append(value.strip("\n"))
+                lines.append(f"{fence}")
+            else:
+                lines.append(f"- **{key}:** {value}")
     return "\n".join(lines)
+
+
+def _backtick_fence(value: str) -> str:
+    """Return a fence one backtick longer than the longest run in *value*."""
+
+    longest = 0
+    current = 0
+    for char in value:
+        if char == "`":
+            current += 1
+            longest = max(longest, current)
+        else:
+            current = 0
+    return "`" * max(4, longest + 1)
 
 
 __all__ = [
     "TASK_TYPE_BODY_SEPARATOR",
     "render_task_type_display_block",
+    "render_task_type_sections",
+    "render_task_type_sections_markdown",
 ]

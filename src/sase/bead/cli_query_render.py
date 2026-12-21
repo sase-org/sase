@@ -212,12 +212,29 @@ def render_search_compact(
 
 def _compact_snippet(match: BeadSearchMatch, query: str, regex: bool) -> str:
     issue = match.issue
-    has_title_or_description_match = any(
-        field in {"title", "description"} for field in match.matched_fields
-    )
-    description = _single_line_snippet(issue.description, query, regex=regex)
-    if has_title_or_description_match and description:
-        return description
+    description_matched = "description" in match.matched_fields
+    title_matched = "title" in match.matched_fields
+    fields_matched = "task_type_fields" in match.matched_fields
+
+    if description_matched:
+        description = _single_line_snippet(issue.description, query, regex=regex)
+        if description:
+            return description
+
+    if fields_matched:
+        value = search_field_value(issue, "task_type_fields")
+        if value:
+            line = _preferred_matching_line(
+                value, query, regex=regex, skip_exact=issue.title
+            )
+            snippet = _single_line_snippet(line, query, regex=regex)
+            if snippet:
+                return snippet
+
+    if title_matched:
+        description = _single_line_snippet(issue.description, query, regex=regex)
+        if description:
+            return description
 
     for field in match.matched_fields:
         if field == "title":
@@ -227,6 +244,28 @@ def _compact_snippet(match: BeadSearchMatch, query: str, regex: bool) -> str:
         if snippet:
             return f'{field}: "{snippet}"'
     return ""
+
+
+def _preferred_matching_line(
+    value: str, query: str, *, regex: bool = False, skip_exact: str | None = None
+) -> str:
+    """Return the first matching line that is not just the title."""
+
+    matcher = _line_matcher(query, regex=regex)
+    fallback: str | None = None
+    for raw_line in value.splitlines():
+        trimmed = raw_line.strip()
+        if not trimmed or not matcher(trimmed):
+            continue
+        if skip_exact is not None and trimmed == skip_exact:
+            if fallback is None:
+                fallback = trimmed
+            continue
+        return trimmed
+    if fallback is not None:
+        return fallback
+    first = value.splitlines()[0] if value.splitlines() else ""
+    return first.strip()
 
 
 def _single_line_snippet(
@@ -293,7 +332,22 @@ def invalid_search_regex_message(exc: ValueError) -> str | None:
     return None
 
 
+def _task_type_fields_search_text(issue: Issue) -> str:
+    """Join prose typed field values, excluding sase_block and *_digest keys."""
+
+    parts: list[str] = []
+    for key, value in (issue.task_type_fields or {}).items():
+        if not value or not value.strip():
+            continue
+        if key == "sase_block" or key.endswith("_digest"):
+            continue
+        parts.append(value)
+    return "\n".join(parts)
+
+
 def search_field_value(issue: Issue, field: str) -> str:
+    if field == "task_type_fields":
+        return _task_type_fields_search_text(issue)
     fields = flag_fields(issue)
     values = {
         "id": issue.id,

@@ -819,8 +819,13 @@
         },
         "role": {
           "type": "array",
-          "description": "Non-empty subset of {data, template}; defaults to both.",
-          "items": { "type": "string", "enum": ["data", "template"] }
+          "description": "Non-empty subset of {data, template, section}; defaults to both data and template. Section fields render above Description.",
+          "items": { "type": "string", "enum": ["data", "template", "section"] }
+        },
+        "quoted_data": {
+          "type": "boolean",
+          "default": false,
+          "description": "Quote a section field as inert data with a backtick fence; only valid with the section role."
         },
         "help": {
           "type": "string",

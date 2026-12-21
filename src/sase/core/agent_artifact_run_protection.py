@@ -236,6 +236,14 @@ def _collect_bead_issue_refs(
         _collect_text_refs(
             issue.description, dirs=dirs, agent_names=agent_names, timestamps=timestamps
         )
+        for field_value in (getattr(issue, "task_type_fields", {}) or {}).values():
+            if field_value:
+                _collect_text_refs(
+                    field_value,
+                    dirs=dirs,
+                    agent_names=agent_names,
+                    timestamps=timestamps,
+                )
         _collect_text_refs(
             issue.design, dirs=dirs, agent_names=agent_names, timestamps=timestamps
         )

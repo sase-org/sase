@@ -42,6 +42,7 @@ def render_issue_detail(
     style: DetailStyle = DetailStyle.PLAIN,
     wrap: int | None = None,
     images_mode: str = "never",
+    quote_sections_as_data: bool = False,
 ) -> str:
     """Render the established human-readable bead detail block.
 
@@ -62,6 +63,7 @@ def render_issue_detail(
         wrap=wrap,
         present_creator=present_agent_name,
         images_mode=images_mode,
+        quote_sections_as_data=quote_sections_as_data,
     )
 
 

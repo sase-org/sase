@@ -26,6 +26,7 @@ from sase.bead.cli_detail_sections import (
     render_plus_one_evidence_lines,
     render_return_lines,
     render_snooze_lines,
+    render_task_type_section_lines,
     task_type_field,
 )
 from sase.bead.cli_detail_style import DetailPalette, DetailStyle
@@ -62,6 +63,7 @@ def render_issue_detail(
     wrap: int | None = None,
     present_creator: Callable[[str], str],
     images_mode: str = "never",
+    quote_sections_as_data: bool = False,
 ) -> str:
     """Render the established human-readable bead detail block."""
     issue = detail.issue
@@ -309,6 +311,15 @@ def render_issue_detail(
     )
     if creation_reason_lines:
         lines.extend(["", palette.section("CREATION REASON"), *creation_reason_lines])
+    lines.extend(
+        render_task_type_section_lines(
+            issue,
+            palette=palette,
+            style=style,
+            wrap=wrap,
+            quote_as_data=quote_sections_as_data,
+        )
+    )
     description_lines = description_and_task_type_lines(issue, style=style, wrap=wrap)
     if description_lines:
         lines.extend(["", palette.section("DESCRIPTION"), *description_lines])

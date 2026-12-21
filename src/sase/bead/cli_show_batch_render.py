@@ -43,6 +43,7 @@ def render_show_batch(
     wrap: int | None,
     render_context_for: ShowRenderContextResolver | None = None,
     images_mode: str = "never",
+    quote_sections_as_data: bool = False,
 ) -> str:
     """Render one resolved show batch in the requested format."""
     if not batch.entries:
@@ -68,6 +69,7 @@ def render_show_batch(
                 wrap=wrap,
                 render_context_for=render_context_for,
                 images_mode=images_mode,
+                quote_sections_as_data=quote_sections_as_data,
             )
         case _:
             raise AssertionError(f"unknown show format: {format_name}")
@@ -80,6 +82,7 @@ def build_show_batch_document(
     wrap: int | None,
     render_context_for: ShowRenderContextResolver | None = None,
     images_mode: str = "never",
+    quote_sections_as_data: bool = False,
 ) -> PagerDocument:
     """Build a pager document with one full-rendered section per bead."""
     render_context_for = render_context_for or default_show_render_context_resolver()
@@ -89,6 +92,7 @@ def build_show_batch_document(
         wrap=wrap,
         render_context_for=render_context_for,
         images_mode=images_mode,
+        quote_sections_as_data=quote_sections_as_data,
     )
     return PagerDocument(
         sections=sections,
@@ -174,6 +178,7 @@ def _render_full_batch(
     wrap: int | None,
     render_context_for: ShowRenderContextResolver,
     images_mode: str = "never",
+    quote_sections_as_data: bool = False,
 ) -> str:
     document = build_show_batch_document(
         batch,
@@ -181,6 +186,7 @@ def _render_full_batch(
         wrap=wrap,
         render_context_for=render_context_for,
         images_mode=images_mode,
+        quote_sections_as_data=quote_sections_as_data,
     )
     return render_show_document(document, style=style, wrap=wrap)
 
@@ -192,6 +198,7 @@ def _show_batch_sections(
     wrap: int | None,
     render_context_for: ShowRenderContextResolver,
     images_mode: str = "never",
+    quote_sections_as_data: bool = False,
 ) -> tuple[PagerSection, ...]:
     from sase.pager.bead_prefixes import pager_bead_id_prefixes
     from sase.pager.link_scan import normalize_bead_id_prefixes
@@ -245,6 +252,7 @@ def _show_batch_sections(
                 style=style,
                 wrap=wrap,
                 images_mode=images_mode,
+                quote_sections_as_data=quote_sections_as_data,
             )
         section = PagerSection(
             identity=subject_ref,

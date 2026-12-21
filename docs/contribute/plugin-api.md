@@ -298,9 +298,12 @@ diagnostic naming the winner:
 Each spec declares `task_type`, `label`, `summary`, `when_to_use`, optional
 `glyph`/`accent_color`/`agent_creatable`/`default_size`, typed `fields` (`string`,
 `enum`, `integer`, `date`), an optional Jinja `body_template`, and optional
-`triage.min_plus_ones`. Rust validates the spec, its field values, and its digest;
-Python owns discovery and membership. `sase doctor -C beads.task_types` surfaces catalog
-diagnostics.
+`triage.min_plus_ones`. A field may carry `role: ["section"]` (optionally with `"data"`)
+to render above Description on bead surfaces, with `quoted_data: true` to fence the
+value as inert data for agents. Section fields must be strings, cannot combine with
+`template`, and `quoted_data` requires `section`. Rust validates the spec, its field
+values, and its digest; Python owns discovery and membership.
+`sase doctor -C beads.task_types` surfaces catalog diagnostics.
 
 A plugin-provided type such as `github` is usually `agent_creatable: false` and is
 stamped by the external-issue mirror rather than by agents. When the plugin is absent,

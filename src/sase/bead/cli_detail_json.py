@@ -227,8 +227,54 @@ def _evidence_attachment_dicts_with_availability(
     return wire_list
 
 
+def _task_type_sections_for_json(issue: Issue) -> list[dict[str, object]]:
+    """Return derived section entries for JSON, or [] when none.
+
+    Empty for untyped beads, uninstalled types, types without sections, and
+    when the Rust binding is unavailable, so section-less output stays
+    byte-for-byte identical.
+    """
+
+    try:
+        from sase.task_types import render_task_type_sections
+    except Exception:
+        return []
+    try:
+        sections = render_task_type_sections(issue)
+    except Exception:
+        return []
+    result: list[dict[str, object]] = []
+    for section in sections:
+        result.append(
+            {
+                "field": str(section.get("field") or ""),
+                "label": str(section.get("label") or ""),
+                "value": str(section.get("value") or ""),
+                "quoted_data": bool(section.get("quoted_data")),
+                **(
+                    {"fence": str(section["fence"])}
+                    if isinstance(section.get("fence"), str) and section.get("fence")
+                    else {}
+                ),
+                **(
+                    {"glyph": str(section["glyph"])}
+                    if isinstance(section.get("glyph"), str) and section.get("glyph")
+                    else {}
+                ),
+                **(
+                    {"accent_color": str(section["accent_color"])}
+                    if isinstance(section.get("accent_color"), str)
+                    and section.get("accent_color")
+                    else {}
+                ),
+            }
+        )
+    return result
+
+
 def issue_to_wire_dict(issue: Issue) -> dict[str, object]:
     """Return the shared flat issue schema used by read-command JSON."""
+    _sections = _task_type_sections_for_json(issue)
     payload: dict[str, object] = {
         "id": issue.id,
         "title": issue.title,
@@ -312,6 +358,7 @@ def issue_to_wire_dict(issue: Issue) -> dict[str, object]:
             if issue.task_type_fields
             else {}
         ),
+        **({"task_type_sections": _sections} if _sections else {}),
         "dependencies": [_dependency_to_wire_dict(dep) for dep in issue.dependencies],
     }
     return payload

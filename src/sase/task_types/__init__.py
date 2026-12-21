@@ -2,7 +2,12 @@
 
 from ._builtin import BuiltinTaskTypes
 from ._hookspec import TaskTypeHookSpec, hookimpl, hookspec
-from .body import TASK_TYPE_BODY_SEPARATOR, render_task_type_display_block
+from .body import (
+    TASK_TYPE_BODY_SEPARATOR,
+    render_task_type_display_block,
+    render_task_type_sections,
+    render_task_type_sections_markdown,
+)
 from .fields import (
     UNTYPED_TASK_TYPE,
     TaskTypeCreateError,
@@ -65,6 +70,8 @@ __all__ = [
     "issue_task_type_slug",
     "parse_field_args",
     "render_task_type_display_block",
+    "render_task_type_sections",
+    "render_task_type_sections_markdown",
     "render_task_type_snapshot_json",
     "required_task_type_field_names",
     "reset_task_type_registry_cache",

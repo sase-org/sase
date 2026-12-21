@@ -409,6 +409,14 @@ def format_agent_bead_display_for_name(
         return None
 
     if include_description and issue is not None:
+        if _issue_has_sections(issue):
+            if _is_epic_land_issue(agent_name, issue):
+                title = normalize_bead_text(getattr(issue, "title", None))
+                if title:
+                    return f"{bead_id} - Land epic: {title}"
+            title = normalize_bead_text(getattr(issue, "title", None))
+            if title:
+                return f"{bead_id} - {title}"
         description = normalize_bead_text(getattr(issue, "description", None))
         if description:
             return f"{bead_id} - {description}"
@@ -421,6 +429,19 @@ def format_agent_bead_display_for_name(
             return f"{bead_id} - {title}"
 
     return bead_id
+
+
+def _issue_has_sections(issue: Issue) -> bool:
+    """Return True when the bead carries non-blank promoted sections."""
+
+    try:
+        from sase.task_types import render_task_type_sections
+    except Exception:
+        return False
+    try:
+        return bool(render_task_type_sections(issue))
+    except Exception:
+        return False
 
 
 def _is_epic_land_issue(agent_name: str | None, issue: Issue) -> bool:

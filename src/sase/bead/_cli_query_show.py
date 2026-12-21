@@ -167,6 +167,7 @@ def _run_bead_view_inner(
         except ShowStoreRoutingError as exc:
             print(f"Error: {exc}", file=sys.stderr)
             sys.exit(1)
+        quote_sections_as_data = audited_reason is not None
         if args.format == "full":
             document = build_show_batch_document(
                 batch,
@@ -174,6 +175,7 @@ def _run_bead_view_inner(
                 wrap=wrap,
                 render_context_for=render_context_for,
                 images_mode=images_mode,
+                quote_sections_as_data=quote_sections_as_data,
             )
             pager_document = document
             body = render_show_document(document, style=style, wrap=wrap)
@@ -186,6 +188,7 @@ def _run_bead_view_inner(
                 wrap=wrap,
                 render_context_for=render_context_for,
                 images_mode="never",
+                quote_sections_as_data=quote_sections_as_data,
             )
         if audited_reason is not None:
             _record_bead_reads_before_print(batch, reason=audited_reason)
