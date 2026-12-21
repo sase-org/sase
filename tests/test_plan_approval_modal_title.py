@@ -10,7 +10,7 @@ from sase.ace.tui.modals.plan_approval_modal import (
     PlanApprovalModal,
     PlanApprovalResult,
 )
-from sase.ace.tui.modals.plan_approval_modal_view import _provider_badge_markup
+from sase.ace.tui.modals._plan_approval_view_verdict import provider_badge_markup
 
 
 class _TestApp(App[None]):
@@ -18,46 +18,46 @@ class _TestApp(App[None]):
 
 
 def test_badge_markup_empty_when_no_provider_or_model() -> None:
-    assert _provider_badge_markup(None, None) == ""
+    assert provider_badge_markup(None, None) == ""
 
 
 def test_badge_markup_claude_contains_provider_and_model() -> None:
-    markup = _provider_badge_markup("claude", "opus")
+    markup = provider_badge_markup("claude", "opus")
     assert "CLAUDE" in markup
     assert "opus" in markup
     assert "#D97757" in markup
 
 
 def test_badge_markup_codex_uses_lime_theme() -> None:
-    markup = _provider_badge_markup("codex", "o3")
+    markup = provider_badge_markup("codex", "o3")
     assert "CODEX" in markup
     assert "o3" in markup
     assert "#10A37F" in markup
 
 
 def test_badge_markup_agy_uses_antigravity_indigo() -> None:
-    markup = _provider_badge_markup("agy", "gemini-3.6-flash-high")
+    markup = provider_badge_markup("agy", "gemini-3.6-flash-high")
     assert "AGY" in markup
     assert "gemini-3.6-flash-high" in markup
     assert "#6E5DE7" in markup
 
 
 def test_badge_markup_grok_uses_cyan_theme() -> None:
-    markup = _provider_badge_markup("grok", "grok-4.6")
+    markup = provider_badge_markup("grok", "grok-4.6")
     assert "GROK" in markup
     assert "grok-4.6" in markup
     assert "#00C8D7" in markup
 
 
 def test_badge_markup_unknown_provider_falls_back_to_plain_label() -> None:
-    markup = _provider_badge_markup("mystery", "x1")
+    markup = provider_badge_markup("mystery", "x1")
     assert "MYSTERY" in markup
     assert "x1" in markup
     assert "#AF87D7" in markup
 
 
 def test_badge_markup_infers_claude_from_model_name() -> None:
-    markup = _provider_badge_markup(None, "opus")
+    markup = provider_badge_markup(None, "opus")
     assert "CLAUDE" in markup
     assert "opus" in markup
 

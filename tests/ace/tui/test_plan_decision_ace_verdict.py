@@ -136,7 +136,7 @@ def test_plan_short_labels_and_generic_unchanged() -> None:
 async def test_scroll_uses_cached_fold_map(tmp_path) -> None:
     from textual.app import App
 
-    from sase.ace.tui.modals import plan_approval_modal_view as view
+    from sase.ace.tui.modals import _plan_approval_view_document as view
     from sase.ace.tui.modals.plan_approval_modal import PlanApprovalModal
 
     class _TestApp(App[None]):
