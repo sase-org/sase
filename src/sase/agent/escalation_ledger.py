@@ -225,6 +225,20 @@ def arm_strand_rollout_cutoff(project: str, *, now: float) -> tuple[float, bool]
         return cutoff_now, True
 
 
+def strand_rollout_cutoff(project: str) -> float | None:
+    """Read a project's strand rollout cutoff without arming or writing it."""
+    wanted = project.strip()
+    if not wanted:
+        return None
+    with file_lock(_lock_path()):
+        cutoffs = _read_ledger_unlocked().get("strand_rollout_cutoffs")
+        value = cutoffs.get(wanted) if isinstance(cutoffs, Mapping) else None
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            number = float(value)
+            return number if math.isfinite(number) else None
+    return None
+
+
 def _normalize_publishing_claims(raw: object) -> dict[str, dict[str, Any]]:
     if not isinstance(raw, dict):
         return {}
@@ -633,5 +647,6 @@ __all__ = [
     "publishing_claim_for",
     "session_incident_count",
     "stamp_event",
+    "strand_rollout_cutoff",
     "update_publishing_claim",
 ]

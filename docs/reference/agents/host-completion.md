@@ -22,12 +22,17 @@ elif completion.verdict == "settled":
 ```
 
 The returned value carries `outcome`, `finalizer_status`, `commits`, `artifacts`,
-`host`, `model`, `launched_at`, `ended_at`, `latest_turn`, and `waiting` alongside
-`verdict`. `pending_gate_id`, `pending_notification_id`, and `pending_gate_kind` are
-populated only while `verdict == "needs_you"`; every other verdict clears them. `lookup`
-returns `None` only when the name is absent. An unreadable artifact or incomplete
-indexed session history returns `verdict="unknown"`; plugins must not interpret that as
-completion.
+`host`, `model`, `launched_at`, `ended_at`, `latest_turn`, `waiting`, and `recovery`
+alongside `verdict`. `pending_gate_id`, `pending_notification_id`, and
+`pending_gate_kind` are populated only while `verdict == "needs_you"`; every other
+verdict clears them. `lookup` returns `None` only when the name is absent. An unreadable
+artifact or incomplete indexed session history returns `verdict="unknown"`; plugins must
+not interpret that as completion.
+
+`recovery` is populated only for `settled` and `failed` verdicts when the latest turn
+names a bead. It reports `pending` while an eligible strand recovery is owed, `active`
+while recovery owns the bead, `none` when no recovery will act, and `unknown` when the
+host cannot determine the recovery state. Older SASE versions may omit the field.
 
 The verdicts are:
 

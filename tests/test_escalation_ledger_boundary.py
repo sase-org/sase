@@ -27,6 +27,22 @@ def _write_active_ledger(incidents: list[Any]) -> None:
     ledger_mod._write_ledger_unlocked(payload)
 
 
+def test_strand_rollout_cutoff_is_read_only(tmp_path: Any, monkeypatch: Any) -> None:
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / "sase-home"))
+    ledger = ledger_mod._empty_ledger()
+    ledger["strand_rollout_cutoffs"] = {"demo": 1_800_000_000.0}
+    monkeypatch.setattr(ledger_mod, "file_lock", lambda _path: nullcontext())
+    monkeypatch.setattr(ledger_mod, "_read_ledger_unlocked", lambda: ledger)
+    monkeypatch.setattr(
+        ledger_mod,
+        "_write_ledger_unlocked",
+        lambda _ledger: (_ for _ in ()).throw(AssertionError("cutoff read wrote")),
+    )
+
+    assert ledger_mod.strand_rollout_cutoff("demo") == 1_800_000_000.0
+    assert ledger_mod.strand_rollout_cutoff("missing") is None
+
+
 def test_list_active_boundary_incidents_keeps_live_question_plan_and_voluntary(
     tmp_path: Any, monkeypatch: Any
 ) -> None:

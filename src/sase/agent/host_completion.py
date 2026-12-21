@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+import json
+from pathlib import Path
 import re
+import time
 from typing import Any, Literal
 
 from sase.agent.names import find_named_agent
@@ -23,6 +26,7 @@ from sase.plan_chain import AGENT_SESSION_SEPARATOR, agent_session_base
 Verdict = Literal[
     "running", "needs_you", "settled", "finalizer_failed", "failed", "unknown"
 ]
+Recovery = Literal["pending", "active", "none", "unknown"]
 
 
 # symvision: https://github.com/bobs-org/sase-bob.git
@@ -44,6 +48,7 @@ class HostCompletion:
     pending_gate_id: str | None = None
     pending_notification_id: str | None = None
     pending_gate_kind: str | None = None
+    recovery: Recovery | None = None
 
 
 # symvision: https://github.com/bobs-org/sase-bob.git
@@ -193,7 +198,7 @@ def lookup(name: str) -> HostCompletion | None:
     if not records:
         return _unknown()
 
-    return _verdict_from_records(records)
+    return _verdict_from_records(records, recovery_project=root_record.project_name)
 
 
 # symvision: https://github.com/bobs-org/sase-bob.git
@@ -272,9 +277,23 @@ def lookup_research_clan(clan: str) -> ResearchClanStatus | None:
 
     lead_records = records_by_member.get(lead_name, [])
     linker_records = records_by_member.get(expected_linker_name, [])
-    lead = _verdict_from_records(lead_records) if lead_records else None
+    lead = (
+        _verdict_from_records(
+            lead_records,
+            recovery_project=str(lead_records[0].project_name),
+        )
+        if lead_records
+        else None
+    )
     linker_name = expected_linker_name if linker_records else None
-    linker = _verdict_from_records(linker_records) if linker_records else None
+    linker = (
+        _verdict_from_records(
+            linker_records,
+            recovery_project=str(linker_records[0].project_name),
+        )
+        if linker_records
+        else None
+    )
 
     researchers: dict[str, HostCompletion] = {
         member_name: _verdict_from_records(member_records)
@@ -336,7 +355,9 @@ def _snapshot_is_complete(scan: object) -> bool:
     )
 
 
-def _verdict_from_records(records: Sequence[Any]) -> HostCompletion:
+def _verdict_from_records(
+    records: Sequence[Any], *, recovery_project: str | None = None
+) -> HostCompletion:
     if not records:
         return _unknown()
     try:
@@ -358,6 +379,17 @@ def _verdict_from_records(records: Sequence[Any]) -> HostCompletion:
         "unknown",
     }:
         return _unknown()
+    latest_turn = _optional_str(payload.get("latest_turn"))
+    recovery: Recovery | None = None
+    if verdict in {"settled", "failed"} and recovery_project is not None:
+        try:
+            recovery = _recovery_for_latest_turn(
+                records,
+                latest_turn=latest_turn,
+                project=recovery_project,
+            )
+        except Exception:  # noqa: BLE001 - recovery facts never alter the verdict.
+            recovery = "unknown"
     return HostCompletion(
         verdict=verdict,
         outcome=_optional_str(payload.get("outcome")),
@@ -373,7 +405,7 @@ def _verdict_from_records(records: Sequence[Any]) -> HostCompletion:
             and not isinstance(payload.get("ended_at"), bool)
             else None
         ),
-        latest_turn=_optional_str(payload.get("latest_turn")),
+        latest_turn=latest_turn,
         waiting=payload.get("waiting") is True,
         pending_gate_id=(
             _optional_str(payload.get("pending_gate_id"))
@@ -390,7 +422,76 @@ def _verdict_from_records(records: Sequence[Any]) -> HostCompletion:
             if verdict == "needs_you"
             else None
         ),
+        recovery=recovery,
     )
+
+
+def _recovery_for_latest_turn(
+    records: Sequence[Any], *, latest_turn: str | None, project: str
+) -> Recovery | None:
+    if not latest_turn:
+        return None
+    turn_record = next(
+        (
+            record
+            for record in records
+            if getattr(getattr(record, "agent_meta", None), "name", None) == latest_turn
+            or getattr(getattr(record, "agent_meta", None), "agent_session", None)
+            == latest_turn
+        ),
+        None,
+    )
+    if turn_record is None:
+        return None
+    meta_path = Path(str(turn_record.artifact_dir)) / "agent_meta.json"
+    meta_raw = json.loads(meta_path.read_text(encoding="utf-8"))
+    if not isinstance(meta_raw, dict):
+        raise ValueError("latest turn metadata is not an object")
+    bead_id = meta_raw.get("bead_id")
+    if not isinstance(bead_id, str) or not bead_id.strip():
+        return None
+
+    from sase.agent.escalation_ledger import (
+        eligibility_ledger_view,
+        strand_rollout_cutoff,
+    )
+    from sase.agent.escalation_strand_facts import (
+        concrete_strand_recovery_decision,
+        strand_eligibility,
+    )
+    from sase.bead.stranded_facts import collect_stranded_work_input
+    from sase.config import get_escalation_config
+    from sase.core.stranded_work_facade import reduce_stranded_work
+
+    now = time.time()
+    report = reduce_stranded_work(
+        collect_stranded_work_input(project, now=now, bead_ids=[bead_id.strip()])
+    )
+    verdict = next(
+        (item for item in report.verdicts if item.bead_id == bead_id.strip()),
+        None,
+    )
+    if verdict is None:
+        return "none"
+    cutoff = strand_rollout_cutoff(project)
+    result, facts = strand_eligibility(
+        project,
+        verdict,
+        now=now,
+        rollout_cutoff=now if cutoff is None else cutoff,
+        ledger=eligibility_ledger_view(),
+    )
+    if result is None or facts is None:
+        return "unknown"
+    recovery = result.get("recovery")
+    if recovery not in {"pending", "active", "none", "unknown"}:
+        return "unknown"
+    if recovery == "pending":
+        if not get_escalation_config().strand_chop_enabled:
+            return "none"
+        if concrete_strand_recovery_decision(facts) is None:
+            return "none"
+    return recovery
 
 
 def _research_reports_for_dirs(

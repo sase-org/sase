@@ -11,8 +11,11 @@ from sase.agent.escalation_facts import EscalationFacts, gather_escalation_facts
 from sase.agent.names._common import is_process_alive
 from sase.bead.stranded_facts import has_pending_staged_handoff
 from sase.config import get_escalation_config
-from sase.core.escalation_facade import escalation_incident_wire_schema_version
-from sase.core.escalation_facade import strand_escalation_eligible
+from sase.core.escalation_facade import (
+    escalation_decision,
+    escalation_incident_wire_schema_version,
+    strand_escalation_eligible,
+)
 from sase.core.stranded_work_facade import StrandedWorkVerdict
 
 
@@ -125,4 +128,17 @@ def strand_eligibility(
     return strand_escalation_eligible(request), facts
 
 
-__all__ = ["strand_eligibility"]
+def concrete_strand_recovery_decision(
+    facts: EscalationFacts,
+) -> dict[str, Any] | None:
+    """Return the strand-floor decision only when it names a concrete model."""
+    decision = escalation_decision(facts.decision_request("strand"))
+    concrete = decision.get("concrete")
+    if decision.get("verdict") != "escalate" or not (
+        isinstance(concrete, str) and concrete.strip()
+    ):
+        return None
+    return decision
+
+
+__all__ = ["concrete_strand_recovery_decision", "strand_eligibility"]

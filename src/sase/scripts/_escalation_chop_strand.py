@@ -11,7 +11,7 @@ from sase.agent.escalation_ledger import (
     incident_by_id,
     stamp_event,
 )
-from sase.core.escalation_facade import escalation_decision
+from sase.agent.escalation_strand_facts import concrete_strand_recovery_decision
 from sase.core.stranded_work_facade import StrandedWorkVerdict
 from sase.scripts._escalation_chop_common import Counts
 from sase.scripts._escalation_chop_transitions import finish_failure, launch_reserved
@@ -60,10 +60,8 @@ def reserve_and_launch(
     counts: Counts,
     now: float,
 ) -> bool:
-    decision = escalation_decision(facts.decision_request("strand"))
-    if decision.get("verdict") != "escalate" or not isinstance(
-        decision.get("concrete"), str
-    ):
+    decision = concrete_strand_recovery_decision(facts)
+    if decision is None:
         counts.skipped += 1
         counts.warnings.append(
             f"{project}/{verdict.bead_id}: no concrete model at the strand floor"
