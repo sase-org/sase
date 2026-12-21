@@ -28,6 +28,8 @@ from .chop_agents import build_chop_launch_env
 class _EffectiveChopWait:
     wait_on: int | str | None
     wait_name: str | None
+    producer: Mapping[str, Any] | None = None
+    remote: bool = False
 
 
 def make_axe_chop_agent_dispatcher(
@@ -109,6 +111,22 @@ def make_axe_chop_agent_dispatcher(
             metadata,
             admission_root=admission_root,
         )
+        if (
+            effective_wait.producer is not None
+            and effective_wait.wait_name is not None
+            and not effective_wait.remote
+        ):
+            from sase.agent.launch_producer_settlement import launched_agent_settlement
+
+            settlement = launched_agent_settlement(effective_wait.producer)
+            if settlement is not None and not settlement.succeeded:
+                return (
+                    False,
+                    None,
+                    f"dependency_failed: {settlement.identity} {settlement.outcome}",
+                    [],
+                    {"dependency_failed_before_dispatch": True},
+                )
         prompt, prompt_error = _agent_unit_launch_prompt(
             payload,
             unit_meta,
@@ -243,12 +261,18 @@ def _resolve_effective_wait_from_metadata(
             return _EffectiveChopWait(None, None)
         visited.add(predecessor)
         predecessor_meta = all_metadata.get(predecessor)
-        identity = _unit_receipt_identity(admission_root, predecessor)
-        if identity is not None:
+        receipt = _unit_receipt(admission_root, predecessor)
+        if receipt is not None:
+            identity = _str_or_none(receipt.get("identity"))
+        else:
+            identity = None
+        if receipt is not None and identity is not None:
             wait_on = _metadata_proposal_reference(predecessor_meta)
             return _EffectiveChopWait(
                 wait_on if wait_on is not None else predecessor,
                 identity,
+                producer=receipt,
+                remote=bool(receipt.get("dispatch_target")),
             )
         if predecessor_meta is None:
             return _EffectiveChopWait(None, None)
@@ -306,14 +330,12 @@ def _metadata_proposal_reference(
     return int_or_none(metadata.get("proposal_index"))
 
 
-def _unit_receipt_identity(admission_root: Path, logical_id: str) -> str | None:
+def _unit_receipt(admission_root: Path, logical_id: str) -> Mapping[str, Any] | None:
     if not logical_id or "/" in logical_id or "\\" in logical_id:
         return None
 
     receipt = read_json(admission_root / UNITS_DIRNAME / f"{logical_id}.json")
-    if not isinstance(receipt, Mapping):
-        return None
-    return _str_or_none(receipt.get("identity"))
+    return receipt if isinstance(receipt, Mapping) else None
 
 
 def _resolve_clan_dispatch_payload(
@@ -438,18 +460,18 @@ def _add_named_wait_to_prompt(prompt: str, wait_name: str) -> str:
     lines = prompt.splitlines()
     if not lines:
         return f"%wait:{clean_wait_name}\n"
-    insert_at = _after_workspace_line_index(lines)
+    insert_at = _before_workspace_line_index(lines)
     lines.insert(insert_at, f"%wait:{clean_wait_name}")
     suffix = "\n" if prompt.endswith("\n") else ""
     return "\n".join(lines) + suffix
 
 
-def _after_workspace_line_index(lines: list[str]) -> int:
+def _before_workspace_line_index(lines: list[str]) -> int:
     from sase.macro._parsing_vcs_tags import extract_vcs_workflow_tag
 
     for index, line in enumerate(lines):
         if extract_vcs_workflow_tag(line) is not None:
-            return index + 1
+            return index
     return 0
 
 

@@ -44,6 +44,9 @@ def _append_typed_admission_summary(
         if outcome == "launched":
             continue
         message = str(getattr(unit, "message", "") or outcome)
+        if outcome == "skipped" and message.startswith("dependency_failed:"):
+            outcome = "dependency_failed"
+            message = message.removeprefix("dependency_failed:").strip()
         append_chop_run_output(
             lumberjack_name,
             chop_name,
@@ -59,11 +62,17 @@ def _typed_admission_failures(admission_result: Any) -> list[str]:
     failures: list[str] = []
     for unit in getattr(admission_result, "unit_results", ()) or ():
         outcome = str(getattr(unit, "outcome", "") or "")
-        if outcome not in {"condition_error", "launch_error"}:
+        message = str(getattr(unit, "message", "") or outcome)
+        dependency_failed = outcome == "skipped" and message.startswith(
+            "dependency_failed:"
+        )
+        if outcome not in {"condition_error", "launch_error"} and not dependency_failed:
             continue
         logical_id = str(getattr(unit, "logical_id", "") or "unknown")
-        message = str(getattr(unit, "message", "") or outcome)
-        failures.append(f"typed admission {logical_id} {outcome}: {message}")
+        failure_outcome = "dependency_failed" if dependency_failed else outcome
+        if dependency_failed:
+            message = message.removeprefix("dependency_failed:").strip()
+        failures.append(f"typed admission {logical_id} {failure_outcome}: {message}")
     return failures
 
 

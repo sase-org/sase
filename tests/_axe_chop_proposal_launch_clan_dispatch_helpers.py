@@ -82,12 +82,14 @@ def clan_marker_path(bundle_dir: Path, clan: str) -> Path:
     return admission_dir(bundle_dir) / UNITS_DIRNAME / f"clan-declared-{clan}.json"
 
 
-def wait_unit(logical_id: str, *, identity: str) -> LaunchUnitWire:
+def wait_unit(
+    logical_id: str, *, identity: str, prompt: str = "Body."
+) -> LaunchUnitWire:
     return LaunchUnitWire(
         logical_id=logical_id,
         source_order=0,
         payload=AgentUnitWire(
-            prompt="Body.",
+            prompt=prompt,
             identity=identity,
             identity_explicit=True,
         ),

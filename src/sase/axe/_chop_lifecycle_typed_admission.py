@@ -101,9 +101,22 @@ def typed_admission_reconciliation(
         key = keys_by_logical_id.get(logical_id, "")
         if key:
             release_keys.append(key)
-        if outcome in {"condition_error", "launch_error", "cancelled"}:
+        if outcome in {"condition_error", "launch_error", "cancelled"} or (
+            outcome == "skipped" and message.startswith("dependency_failed:")
+        ):
+            failure_outcome = (
+                "dependency_failed"
+                if outcome == "skipped" and message.startswith("dependency_failed:")
+                else outcome
+            )
+            failure_message = (
+                message.removeprefix("dependency_failed:").strip()
+                if failure_outcome == "dependency_failed"
+                else message
+            )
             failures.append(
-                f"typed admission {logical_id or 'unknown'} {outcome}: {message}"
+                f"typed admission {logical_id or 'unknown'} "
+                f"{failure_outcome}: {failure_message}"
             )
 
     launches: list[dict[str, object]] = []

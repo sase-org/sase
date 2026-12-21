@@ -139,7 +139,10 @@ def mirror_typed_unit_results(
         if member_status not in {"pending", "dispatching", "skipped"}:
             continue
         message = str(getattr(result, "message", "") or outcome)
-        reason = f"typed admission {outcome}: {message}"
+        if outcome == "skipped" and message.startswith("dependency_failed:"):
+            reason = message
+        else:
+            reason = f"typed admission {outcome}: {message}"
         if len(reason) > 240:
             reason = reason[:237] + "..."
         chop_batch_store.apply_chop_batch_event(

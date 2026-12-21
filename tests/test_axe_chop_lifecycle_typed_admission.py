@@ -166,6 +166,38 @@ def test_lifecycle_reconstructs_typed_admission_launch_from_registry(
     assert get_chop_agent_records("docs", chop_name="docs", run_id=run_id) == []
 
 
+def test_lifecycle_reports_dependency_failed_skip_as_failure(
+    temp_state_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
+    run_id = "20260718T120023_000000"
+    bundle, typed_admission = _typed_bundle(
+        tmp_path,
+        logical_id="unit-dependent",
+        outcome="skipped",
+    )
+    root = admission_dir(bundle)
+    receipt = json.loads((root / RECEIPT_FILENAME).read_text(encoding="utf-8"))
+    receipt["units"][0]["message"] = "dependency_failed: builder failed"
+    (root / RECEIPT_FILENAME).write_text(json.dumps(receipt), encoding="utf-8")
+    launched_entry(
+        run_id,
+        pid=0,
+        launches=[],
+        typed_admission=typed_admission,
+    )
+
+    assert finalize_launched_chop_runs("docs", ["docs"]) == 1
+
+    entry = read_chop_run("docs", "docs", run_id)
+    assert entry is not None
+    assert entry.status == "action_failed"
+    output = chop_run_log_path("docs", "docs", run_id).read_text(encoding="utf-8")
+    assert "typed admission unit-dependent dependency_failed: builder failed" in output
+
+
 def test_lifecycle_reconstructs_relinked_wait_for_skipped_typed_unit(
     temp_state_dir: Path,
     tmp_path: Path,

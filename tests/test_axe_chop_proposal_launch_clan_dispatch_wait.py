@@ -213,3 +213,99 @@ def test_typed_chop_dispatch_drops_wait_when_no_ancestor_launched(
     assert "planned.second" not in calls[0][0]
     assert recorded[0]["wait_on"] is None
     assert recorded[0]["wait_name"] is None
+
+
+def test_typed_chop_dispatch_keeps_wait_for_remote_ancestor(
+    tmp_path: Path,
+) -> None:
+    pytest.importorskip("sase_core_rs")
+    root = admission_dir(tmp_path)
+    write_unit_receipt(
+        root,
+        logical_id="unit-1",
+        fingerprint="fp-1",
+        identity="remote.first",
+        extra={"dispatch_target": {"host": "apollo"}},
+    )
+    metadata = {
+        "unit-1": wait_unit_metadata(
+            "unit-1", index=0, proposal_id="first", agent_name="planned.first"
+        ),
+        "unit-2": wait_unit_metadata(
+            "unit-2",
+            index=1,
+            proposal_id="second",
+            agent_name="planned.second",
+            wait_on="first",
+            wait_logical_id="unit-1",
+        ),
+    }
+    calls: list[tuple[str, dict[str, str]]] = []
+    dispatcher = make_axe_chop_agent_dispatcher(
+        {"unit_dispatch_metadata": metadata},
+        launch_agents_from_cwd_fn=capturing_launch(calls, "actual.second"),
+        bundle_dir=tmp_path,
+    )
+    assert dispatcher is not None
+
+    ok, _identity, _message, _results = dispatcher(
+        wait_unit("unit-2", identity="second"), "fp-2"
+    )
+
+    assert ok is True
+    assert len(calls) == 1
+    _, directives = extract_prompt_directives(calls[0][0])
+    assert directives.wait == ["remote.first"]
+
+
+def test_typed_chop_dispatch_places_wait_before_inline_gh_prose(
+    tmp_path: Path,
+) -> None:
+    pytest.importorskip("sase_core_rs")
+    root = admission_dir(tmp_path)
+    write_unit_receipt(
+        root,
+        logical_id="unit-1",
+        fingerprint="fp-1",
+        identity="actual.first",
+    )
+    metadata = {
+        "unit-1": wait_unit_metadata(
+            "unit-1", index=0, proposal_id="first", agent_name="planned.first"
+        ),
+        "unit-2": wait_unit_metadata(
+            "unit-2",
+            index=1,
+            proposal_id="second",
+            agent_name="planned.second",
+            wait_on="first",
+            wait_logical_id="unit-1",
+        ),
+    }
+    calls: list[tuple[str, dict[str, str]]] = []
+    dispatcher = make_axe_chop_agent_dispatcher(
+        {"unit_dispatch_metadata": metadata},
+        launch_agents_from_cwd_fn=capturing_launch(calls, "actual.second"),
+        bundle_dir=tmp_path,
+    )
+    assert dispatcher is not None
+
+    ok, _identity, _message, _results = dispatcher(
+        wait_unit(
+            "unit-2",
+            identity="second",
+            prompt="#gh:sase Can you help me split this file?",
+        ),
+        "fp-2",
+    )
+
+    assert ok is True
+    prompt = calls[0][0]
+    lines = prompt.splitlines()
+    tag_index = next(
+        index for index, line in enumerate(lines) if line.startswith("#git:sase")
+    )
+    assert lines[tag_index - 1] == "%wait:actual.first"
+    assert lines[tag_index].endswith("Can you help me split this file?")
+    _, directives = extract_prompt_directives(prompt)
+    assert directives.wait == ["actual.first"]

@@ -326,6 +326,15 @@ class AdmissionEngine(AdmissionConditionMixin):
                 )
             self.results.extend(spawned)
             self._reap_spawned_runners()
+            if not ok and extra.get("dependency_failed_before_dispatch") is True:
+                self._journal(
+                    logical_id,
+                    "skipped",
+                    fingerprint=fingerprint,
+                    message=message or "dependency_failed",
+                    extra=extra,
+                )
+                return "replan"
             if not ok and extra.get("cancelled_before_dispatch") is True:
                 self._journal(
                     logical_id,

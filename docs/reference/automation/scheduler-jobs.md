@@ -227,7 +227,12 @@ active `launched` state until every admitted unit reaches its own terminal state
 treats predicate skips as successful no-op outcomes rather than once-per duplicates or
 launcher errors. A structured proposal `wait_on` becomes both a typed admission-order
 edge and, for an admitted Agent unit, a restored named-agent `%wait` in the prompt AXE
-dispatches to the runner. If admission skips or condition-errors an intermediate
+dispatches to the runner. AXE checks a settled local predecessor before dispatch: if it
+failed or was dismissed, the dependent is skipped as `dependency_failed`, and later
+dependents cascade through the same failed ancestor. Succeeded predecessors keep their
+named `%wait`, preserving `wait_context` and `sase_var` output namespaces; if settlement
+is unavailable, the named wait remains in place. Remote predecessors retain the existing
+runner-level wait behavior. If admission skips or condition-errors an intermediate
 proposal, AXE relinks that runner wait to the nearest earlier proposal that actually
 launched; if no ancestor launched, it dispatches without a named wait. A batch with no
 active `%if`/`%proc` directive keeps using the plain launch path unchanged.
