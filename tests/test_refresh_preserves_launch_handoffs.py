@@ -18,9 +18,11 @@ import pytest
 from sase.agent.clan_membership import (
     AGENT_CLAN_FIELD,
     AGENT_CLAN_GENERATION_FIELD,
+    AGENT_CLAN_MEMBERS_FIELD,
     CLAN_MEMBERSHIP_ENV,
     ClanMembershipError,
     ClanMembershipPlan,
+    decode_clan_membership_plan,
     encode_clan_membership_plan,
     preserved_clan_membership_plan,
 )
@@ -143,7 +145,8 @@ def test_two_pass_replay_keeps_declared_member_identity(
     member_dir = _artifact_dir(sase_home, "20260921040404")
     member_dir.mkdir(parents=True)
     prompt = "%id:rc.final\n%clan(rc, tribe=research)\n%wait:other\nDo work"
-    plan = ClanMembershipPlan(clan_name="rc", generation=generation)
+    members = ("rc.cdx", "rc.final")
+    plan = ClanMembershipPlan(clan_name="rc", generation=generation, members=members)
     first = _extract(
         prompt,
         member_dir,
@@ -161,6 +164,8 @@ def test_two_pass_replay_keeps_declared_member_identity(
         second.meta[AGENT_CLAN_GENERATION_FIELD]
         == first.meta[AGENT_CLAN_GENERATION_FIELD]
     )
+    assert first.meta[AGENT_CLAN_MEMBERS_FIELD] == list(members)
+    assert second.meta[AGENT_CLAN_MEMBERS_FIELD] == list(members)
     assert second.meta.get("clan_tribe") == first.meta.get("clan_tribe")
     assert second.meta.get("wait_for") == first.meta.get("wait_for")
 
@@ -298,8 +303,28 @@ def test_preserved_clan_helper_rejects_missing_or_invalid_fields(
     assert preserved_clan_membership_plan(preserved) is None
 
 
-def test_preserved_clan_helper_returns_plan_for_valid_fields() -> None:
-    plan = preserved_clan_membership_plan(
-        {AGENT_CLAN_FIELD: "rc", AGENT_CLAN_GENERATION_FIELD: "G"}
+@pytest.mark.parametrize(
+    ("stored", "members"),
+    [
+        (None, ()),
+        ([], ()),
+        ("rc.plan", ()),
+        (["rc.final", 7], ()),
+        (["rc.final", ""], ()),
+        (["rc.final", "rc.plan"], ("rc.final", "rc.plan")),
+    ],
+)
+def test_clan_plan_ignores_a_missing_or_malformed_member_list(
+    stored: object, members: tuple[str, ...]
+) -> None:
+    fields = {AGENT_CLAN_FIELD: "rc", AGENT_CLAN_GENERATION_FIELD: "G"}
+    payload = {"clan_name": "rc", "generation": "G"}
+    if stored is not None:
+        fields[AGENT_CLAN_MEMBERS_FIELD] = stored  # type: ignore[assignment]
+        payload["members"] = stored  # type: ignore[assignment]
+    expected = ClanMembershipPlan(clan_name="rc", generation="G", members=members)
+    assert preserved_clan_membership_plan(fields) == expected
+    assert decode_clan_membership_plan(json.dumps(payload)) == expected
+    assert decode_clan_membership_plan(encode_clan_membership_plan(expected)) == (
+        expected
     )
-    assert plan == ClanMembershipPlan(clan_name="rc", generation="G")

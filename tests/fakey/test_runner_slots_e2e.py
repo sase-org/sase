@@ -250,7 +250,8 @@ def test_installed_research_swarm_quarter_weights_fill_one_fakey_capacity_unit(
             "installed sase-research-artifacts plugin still uses retired "
             "%wait(priority=...) syntax"
         )
-    swarm_has_linker = "%id(linker" in research_swarm.content
+    # The member name may follow a force-reuse prefix: `%id({{ reuse }}linker, …)`.
+    swarm_has_linker = "linker, clan=" in research_swarm.content
 
     # Plan against an empty provider-disable state instead of the developer's
     # real ~/.sase: a genuine codex/claude disable would otherwise drop swarm

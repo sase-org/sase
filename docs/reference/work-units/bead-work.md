@@ -87,11 +87,8 @@ The first matching rule determines the prompt.
 1. **A `bob` task with a `sase_block` field** uses that block, even with
    `mode=research`. The block can launch one worker or a group of agents (a swarm). An
    invalid block stops the launch.
-2. **A `bob` task with `mode=research` and no block** uses the `research_swarm` macro
-   from the `sase-research-artifacts` plugin. It receives the brief as fenced text. The
-   clan is `research.<slug>`, where `<slug>` is the task ID with dots replaced by
-   underscores. The lead is `research.<slug>.final`. `research_linker=true` also
-   requests `research.<slug>.linker`.
+2. **A `bob` task with `mode=research` and no block** is refused. Add a block that calls
+   a swarm macro, such as `#research_swarm`, and retry.
 3. **All other tasks** launch one worker named `<task-id>` with the project's task macro
    (by default `#bd/work_task:<task-id>`). The stored model takes precedence over the
    model for the task's size. Missing size means `small`.
@@ -106,6 +103,15 @@ inside a code fence stays text. Top-level separators and `%repeat` are invalid.
 SASE passes the task ID and a fenced brief to the macro. The macro defines the agent
 names and clan. A separate worker, `#plan`, or agent identity in the block is invalid.
 
+**Swarm owner.** One member owns the task: its assignee, and the only one with
+`SASE_BEAD_ID`. The macro chooses it by binding the bead in that member's `%id`. For
+`#research_swarm` on task `<slug>` (the ID with dots replaced by underscores), the owner
+is the lead, `research.<slug>.final`, or the planner, `research.<slug>.plan`, when
+`plan=true`. An epic the planner proposes then nests under the task, and an approved
+tale's coder inherits it. When a retry finds the task still assigned to the lead of an
+earlier planning swarm, it moves the task to the planner. If that lead, its linker, or
+its planner is still running, the retry launches nothing and keeps the assignment.
+
 **Single worker.** A block without a dispatch macro launches one worker named
 `<task-id>`. The block can supply a worker macro and select a model with `%model` or a
 macro. Missing choices use the standard task defaults. With or without a block, `large`
@@ -115,7 +121,7 @@ and `xlarge` single-worker tasks add `#plan` unless planning is already requeste
 launch checks which agents it can preserve and which names need cleanup. Destructive
 cleanup needs confirmation unless `--yes-to-all` is in effect. Before starting those
 agents, SASE saves `status=in_progress` and assigns the task to the worker or swarm
-lead. It publishes that checkpoint unless `--no-push` is set.
+owner. It publishes that checkpoint unless `--no-push` is set.
 
 If dispatch fails before any agent starts, SASE restores the previous status and
 assignee. After a partial launch it stops the agents it started and keeps the assignment

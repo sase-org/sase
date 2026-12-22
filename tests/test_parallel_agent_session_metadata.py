@@ -11,6 +11,7 @@ import pytest
 from sase.agent.clan_membership import (
     AGENT_CLAN_FIELD,
     AGENT_CLAN_GENERATION_FIELD,
+    AGENT_CLAN_MEMBERS_FIELD,
     CLAN_MEMBERSHIP_ENV,
     ClanMembershipError,
     ClanMembershipPlan,
@@ -102,6 +103,33 @@ def test_runner_writes_rootless_clan_metadata(
         assert "parent_timestamp" not in info.meta
     assert one.wait_identity_deps == []
     assert two.wait_identity_deps == []
+
+
+def test_runner_records_swarm_members_only_when_the_launcher_names_them(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sase_home = tmp_path / ".sase"
+    monkeypatch.setenv("SASE_HOME", str(sase_home))
+    runs = sase_home / "projects/sase/artifacts/ace-run"
+    members = ("root.one", "root.plan")
+    plan = ClanMembershipPlan("root", "20260716010101", members=members)
+
+    named = _extract_runner_metadata(
+        "%id(one, clan=root)\nWork",
+        artifacts_dir=runs / "20260716010101",
+        env={CLAN_MEMBERSHIP_ENV: encode_clan_membership_plan(plan)},
+    )
+    legacy = _extract_runner_metadata(
+        "%id(two, clan=root)\nWork",
+        artifacts_dir=runs / "20260716010202",
+        env={
+            CLAN_MEMBERSHIP_ENV: '{"clan_name": "root", "generation": "20260716010101"}'
+        },
+    )
+
+    assert named.meta[AGENT_CLAN_MEMBERS_FIELD] == list(members)
+    assert AGENT_CLAN_MEMBERS_FIELD not in legacy.meta
 
 
 def test_runner_writes_id_keyword_clan_metadata(

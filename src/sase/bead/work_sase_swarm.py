@@ -450,15 +450,17 @@ def _validated_plan(
         )
     if len(bound_names) != 1:
         raise SaseBlockCompileError(
-            f"Declared swarm for task {task_id} must bind exactly one lead to "
+            f"Declared swarm for task {task_id} must bind exactly one member to "
             f"the task bead (found {len(bound_names)})"
         )
-    lead_name = bound_names[0]
-    clan = clans[names.index(lead_name)]
-    if not clan or declared != [lead_name]:
+    # Any member may own the bead: a swarm binds its planner when it plans and
+    # its lead otherwise. The host only requires that the owner declares the clan.
+    owner_name = bound_names[0]
+    clan = clans[names.index(owner_name)]
+    if not clan or declared != [owner_name]:
         raise SaseBlockCompileError(
             f"Declared swarm for task {task_id} must declare one clan from its "
-            "bead-bound lead"
+            "bead-bound member"
         )
     if any(other != clan for other in clans) or any(
         not name.startswith(f"{clan}.") for name in names
@@ -483,7 +485,7 @@ def _validated_plan(
     )
     return ResearchPromptPlan(
         clan=clan,
-        lead_name=lead_name,
+        lead_name=owner_name,
         linker_name=linker_name,
         segments=tuple(segments),
         segment_names=tuple(names),

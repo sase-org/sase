@@ -19,6 +19,7 @@ def _launch_with_captured_spawns(
     segments: list[str],
     *,
     template_groups: list[str | None] | None = None,
+    swarm_macros: list[tuple[str, ...]] | None = None,
 ) -> list[dict[str, object]]:
     calls: list[dict[str, object]] = []
 
@@ -49,8 +50,22 @@ def _launch_with_captured_spawns(
             is_home_mode=True,
             vcs_ref=None,
             segment_template_groups=template_groups,
+            segment_swarm_macros=swarm_macros,
         )
     return calls
+
+
+def _membership_by_agent(
+    calls: list[dict[str, object]],
+) -> dict[str, dict[str, object]]:
+    payloads: dict[str, dict[str, object]] = {}
+    for call in calls:
+        env = call["extra_env"]
+        assert isinstance(env, dict)
+        payloads[str(env["SASE_AGENT_PLANNED_NAME"])] = json.loads(
+            str(env[CLAN_MEMBERSHIP_ENV])
+        )
+    return payloads
 
 
 def _persist_first_clan_member(
@@ -162,6 +177,94 @@ def test_research_swarm_style_launch_mixes_clan_and_standalone_tribe(
         False,
     ]
     assert [directive.tribe for directive in parsed] == [None, None, None, "research"]
+
+
+def test_declared_macro_swarm_names_every_member_to_its_first_member(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An early researcher sees the planner that declares the clan last."""
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
+    group = "macro:research_swarm:0"
+    payloads = _membership_by_agent(
+        _launch_with_captured_spawns(
+            [
+                "%id(cdx, clan=research.@)\nInvestigate",
+                "%id(final, clan=research.@)\n%wait:research.@.cdx\nLead",
+                "%clan(research.@, tribe=research) %id:research.@.plan\n"
+                "%wait:research.@.final\nPlan",
+            ],
+            template_groups=[group] * 3,
+            swarm_macros=[("research_swarm",)] * 3,
+        )
+    )
+
+    members = ["research.0.cdx", "research.0.final", "research.0.plan"]
+    assert list(payloads) == members
+    assert all(payload["members"] == members for payload in payloads.values())
+
+
+def test_two_macro_swarms_in_one_launch_name_only_their_own_members(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
+    payloads = _membership_by_agent(
+        _launch_with_captured_spawns(
+            [
+                "%id(cdx, clan=research.{@1})\nOne",
+                "%clan(research.{@1}) %id:research.{@1}.plan\nOne",
+                "%id(cdx, clan=research.{@2})\nTwo",
+                "%clan(research.{@2}) %id:research.{@2}.final\nTwo",
+            ],
+            template_groups=["macro:swarm:0"] * 2 + ["macro:swarm:1"] * 2,
+            swarm_macros=[("research_swarm",)] * 4,
+        )
+    )
+
+    planned = ["research.0.cdx", "research.0.plan"]
+    plain = ["research.1.cdx", "research.1.final"]
+    assert {name: payload["members"] for name, payload in payloads.items()} == {
+        **dict.fromkeys(planned, planned),
+        **dict.fromkeys(plain, plain),
+    }
+
+
+def test_partial_or_hand_written_clans_never_claim_a_full_member_list(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
+    # Members of a swarm that only joins a clan are not the whole clan.
+    joined = _membership_by_agent(
+        _launch_with_captured_spawns(
+            ["%id(one, clan=root)\nOne", "%id(two, clan=root)\nTwo"],
+            swarm_macros=[("joiners",)] * 2,
+        )
+    )
+    # A clan declared outside a macro swarm carries no list either.
+    written = _membership_by_agent(
+        _launch_with_captured_spawns(
+            ["%clan:hand %id:hand.one\nOne", "%id(two, clan=hand)\nTwo"],
+            swarm_macros=[(), ()],
+        )
+    )
+    # A hand-written segment that joins a new swarm's clan stays out of its list.
+    mixed = _membership_by_agent(
+        _launch_with_captured_spawns(
+            [
+                "%clan:mixed %id:mixed.final\nLead",
+                "%id(cdx, clan=mixed)\nInvestigate",
+                "%id(plan, clan=mixed)\nExtra",
+            ],
+            swarm_macros=[("research_swarm",), ("research_swarm",), ()],
+        )
+    )
+
+    for payload in (*joined.values(), *written.values(), mixed["mixed.plan"]):
+        assert "members" not in payload
+    assert mixed["mixed.final"]["members"] == ["mixed.final", "mixed.cdx"]
+    assert mixed["mixed.cdx"]["members"] == ["mixed.final", "mixed.cdx"]
 
 
 def test_repeated_template_clan_declaration_uses_new_member_generation(

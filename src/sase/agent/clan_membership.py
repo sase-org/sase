@@ -12,6 +12,7 @@ from typing import Any
 CLAN_MEMBERSHIP_ENV = "SASE_AGENT_CLAN_MEMBERSHIP"
 AGENT_CLAN_FIELD = "agent_clan"
 AGENT_CLAN_GENERATION_FIELD = "agent_clan_generation"
+AGENT_CLAN_MEMBERS_FIELD = "agent_clan_members"
 
 
 class ClanMembershipError(RuntimeError):
@@ -20,15 +21,35 @@ class ClanMembershipError(RuntimeError):
 
 @dataclass(frozen=True)
 class ClanMembershipPlan:
-    """Resolved clan identity delivered from the launcher to one runner."""
+    """Resolved clan identity delivered from the launcher to one runner.
+
+    ``members`` holds every member name that a macro swarm launched into the
+    clan it declared, so the first member to run knows which siblings exist.
+    It is empty whenever the launcher cannot name them all: joining an existing
+    clan, a clan declared outside a macro swarm, or an older launcher. Empty
+    means unknown, never "no other members".
+    """
 
     clan_name: str
     generation: str
+    members: tuple[str, ...] = ()
 
 
 def encode_clan_membership_plan(plan: ClanMembershipPlan) -> str:
     """Encode *plan* for ``SASE_AGENT_CLAN_MEMBERSHIP``."""
-    return json.dumps(asdict(plan), sort_keys=True)
+    payload = asdict(plan)
+    if not plan.members:
+        del payload["members"]
+    return json.dumps(payload, sort_keys=True)
+
+
+def clan_member_names(value: object) -> tuple[str, ...]:
+    """Read a stored member list, or ``()`` when it is absent or malformed."""
+    if not isinstance(value, (list, tuple)) or not all(
+        isinstance(name, str) and name for name in value
+    ):
+        return ()
+    return tuple(value)
 
 
 def consume_clan_membership_plan_from_env() -> ClanMembershipPlan | None:
@@ -56,7 +77,11 @@ def preserved_clan_membership_plan(
         or not generation
     ):
         return None
-    return ClanMembershipPlan(clan_name=clan_name, generation=generation)
+    return ClanMembershipPlan(
+        clan_name=clan_name,
+        generation=generation,
+        members=clan_member_names(preserved.get(AGENT_CLAN_MEMBERS_FIELD)),
+    )
 
 
 def resolve_or_create_clan_membership(
@@ -259,15 +284,21 @@ def decode_clan_membership_plan(raw: str) -> ClanMembershipPlan:
                 f"Invalid {CLAN_MEMBERSHIP_ENV} payload: missing {key}"
             )
         values[key] = value
-    return ClanMembershipPlan(**values)
+    return ClanMembershipPlan(
+        clan_name=values["clan_name"],
+        generation=values["generation"],
+        members=clan_member_names(data.get("members")),
+    )
 
 
 __all__ = [
     "AGENT_CLAN_FIELD",
     "AGENT_CLAN_GENERATION_FIELD",
+    "AGENT_CLAN_MEMBERS_FIELD",
     "CLAN_MEMBERSHIP_ENV",
     "ClanMembershipError",
     "ClanMembershipPlan",
+    "clan_member_names",
     "consume_clan_membership_plan_from_env",
     "declare_clan_membership",
     "decode_clan_membership_plan",

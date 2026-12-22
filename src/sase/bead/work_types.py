@@ -49,13 +49,32 @@ class EpicPlanError(ValueError):
 
 @dataclass(frozen=True)
 class ResearchPromptPlan:
-    """Expanded multi-segment declared-swarm prompt plan for one ``bob`` task."""
+    """Expanded multi-segment declared-swarm prompt plan for one ``bob`` task.
+
+    ``lead_name`` is the bead-bound member: the one that owns the task bead,
+    becomes its assignee, and declares the clan. That is the planner when the
+    swarm plans, so it is not always the ``.final`` lead researcher. The field
+    keeps its name because swarm plugins read it.
+    """
 
     clan: str
     lead_name: str
     linker_name: str | None
     segments: tuple[str, ...]
     segment_names: tuple[str, ...]
+
+    @property
+    def former_lead_name(self) -> str | None:
+        """The ``.final`` lead a planner-owned swarm took its bead over from.
+
+        Older macros bound a planning swarm's bead to its lead, so a retry can
+        find that name as the assignee. ``None`` unless the planner owns the
+        bead and both members are declared.
+        """
+        lead = f"{self.clan}.final"
+        if self.lead_name != f"{self.clan}.plan" or lead not in self.segment_names:
+            return None
+        return lead
 
     @property
     def query(self) -> str:

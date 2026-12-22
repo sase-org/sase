@@ -22,6 +22,10 @@ from sase.project_tags.catalog import ProjectTagCatalog, ProjectTagTarget
 from tests.test_bead.cli_work_helpers import FakeLaunchResult
 
 
+#: The input description of the first plugin whose planner owns the bead.
+_PLANNER_OWNED = "it is the planner"
+
+
 def _real_swarm() -> Any:
     from sase.macro.loader import get_all_macros
 
@@ -82,6 +86,18 @@ class _Named(FakeLaunchResult):
         self.agent_name = agent_name
 
 
+def _require_planner_owned_bead() -> None:
+    """Skip only for a plugin that documents the older lead-owned contract.
+
+    The check reads the installed macro's own ``bead_id`` description, never
+    the launch under test: a wrong owner there must fail, not skip.
+    """
+    bead_input = next(arg for arg in _real_swarm().inputs if arg.name == "bead_id")
+    described = " ".join((bead_input.description or "").split())
+    if _PLANNER_OWNED not in described:
+        pytest.skip("installed research_swarm predates planner-owned beads")
+
+
 def _without_force_reuse(text: str) -> str:
     return re.sub(r"%id\(!", "%id(", text)
 
@@ -91,6 +107,7 @@ def test_real_plugin_swarm_compiles_the_declared_clan_and_matches_launch(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    _require_planner_owned_bead()
     with BeadProject(project_dir) as proj:
         task = proj.create(
             "Compare options",
@@ -105,7 +122,7 @@ def test_real_plugin_swarm_compiles_the_declared_clan_and_matches_launch(
         proj.update(task.id, status=Status.READY.value)
         task_id = task.id
     clan = f"research.{task_id.replace('.', '_')}"
-    lead = f"{clan}.final"
+    owner = f"{clan}.plan"
 
     with BeadProject(project_dir) as proj:
         launch_task_bead_work(proj, task_id, dry_run=True, yes=True, no_push=True)
@@ -122,8 +139,8 @@ def test_real_plugin_swarm_compiles_the_declared_clan_and_matches_launch(
         result = launch_task_bead_work(
             proj, task_id, dry_run=False, yes=True, no_push=True
         )
-        assert result.launched and result.agent_name == lead
-        assert proj.show(task_id).assignee == lead
+        assert result.launched and result.agent_name == owner
+        assert proj.show(task_id).assignee == owner
     [call] = calls
 
     dry_segments = split_segments_protecting_fences(_without_force_reuse(dry_query))
@@ -137,6 +154,7 @@ def test_real_plugin_swarm_compiles_the_declared_clan_and_matches_launch(
         _, parsed = extract_prompt_directives(segment, strip_disabled_markers=False)
         names.append(parsed.name)
         assert parsed.clan == clan
+        assert parsed.clan_declared is (parsed.name == owner)
         if parsed.clan_declared:
             assert parsed.clan_summary == (
                 f"[bold]RESEARCH TASK {task_id}[/bold]\nCompare options"
@@ -144,13 +162,13 @@ def test_real_plugin_swarm_compiles_the_declared_clan_and_matches_launch(
             assert "```" not in parsed.clan_summary
             assert "quoted as data" not in parsed.clan_summary
             assert "Compare cold-start" not in parsed.clan_summary
-    assert lead in names
-    assert f"{clan}.linker" in names and f"{clan}.plan" in names
+    assert owner in names
+    assert f"{clan}.linker" in names and f"{clan}.final" in names
     assert call["expected_names"] == set(names)
 
     envs = call["segment_extra_env"]
     assert [SASE_BEAD_ID_ENV in env for env in envs].count(True) == 1
-    assert envs[names.index(lead)][SASE_BEAD_ID_ENV] == task_id
+    assert envs[names.index(owner)][SASE_BEAD_ID_ENV] == task_id
     assert all("SASE_COMMIT_EXPECTATION" not in env for env in envs)
     joined = "\n".join(live_segments)
     assert "Frame text" in joined and "$(echo literal)" in joined

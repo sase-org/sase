@@ -131,6 +131,38 @@ def empty_clan_prepass() -> _ClanPrepass:
     return _ClanPrepass({}, {}, {}, {}, {}, {}, {}, [])
 
 
+def _declared_swarm_segments(
+    member_indexes: Sequence[int],
+    *,
+    directives: Sequence[StaticClanDirective | None],
+    segment_swarm_macros: Sequence[Sequence[str]] | None,
+) -> tuple[int, ...]:
+    """Return the segments of the macro swarm that declares this clan, if any.
+
+    Only a swarm that declares its own clan has a complete member list. A
+    launch that joins an existing clan sees only its own joiners, so it gets
+    none.
+    """
+    if segment_swarm_macros is None:
+        return ()
+    declaring_macros = next(
+        (
+            segment_swarm_macros[index]
+            for index in member_indexes
+            if (directive := directives[index]) is not None and directive.declared
+        ),
+        (),
+    )
+    if not declaring_macros:
+        return ()
+    return tuple(
+        index
+        for index in member_indexes
+        if segment_swarm_macros[index]
+        and segment_swarm_macros[index][0] == declaring_macros[0]
+    )
+
+
 def prepare_clan_launches(
     *,
     segments: list[str],
@@ -141,6 +173,7 @@ def prepare_clan_launches(
     is_home_mode: bool,
     vcs_ref: tuple[str, str] | None,
     segment_template_groups: Sequence[str | None] | None,
+    segment_swarm_macros: Sequence[Sequence[str]] | None,
     preplanned_fanout_plans: Sequence[LaunchFanoutPlanWire | None] | None,
     default_bare_segments_to_home: bool,
     timestamp_allocator: LaunchTimestampBatchAllocator,
@@ -426,10 +459,26 @@ def prepare_clan_launches(
                 clan_name=clan_name,
                 generation=generation,
             )
-            payload = encode_clan_membership_plan(membership)
-            for index in members_by_resolved_clan[clan_name]:
-                membership_env_by_segment[index] = payload
-                membership_by_segment[index] = membership
+            member_indexes = members_by_resolved_clan[clan_name]
+            swarm_indexes = _declared_swarm_segments(
+                member_indexes,
+                directives=directives,
+                segment_swarm_macros=segment_swarm_macros,
+            )
+            swarm_membership = replace(
+                membership,
+                members=tuple(
+                    planned_names_by_slot[(index, slot.slot_index)]
+                    for index in swarm_indexes
+                    for slot in plans_by_segment[index].slots
+                ),
+            )
+            for index in member_indexes:
+                member_plan = swarm_membership if index in swarm_indexes else membership
+                membership_env_by_segment[index] = encode_clan_membership_plan(
+                    member_plan
+                )
+                membership_by_segment[index] = member_plan
     except Exception:
         from sase.agent.names import release_planned_registered_clan_name
 

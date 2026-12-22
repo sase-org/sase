@@ -146,6 +146,11 @@ def preserved_agent_metadata(artifacts_dir: str) -> dict[str, Any]:
         value = existing_meta.get(key)
         if isinstance(value, str) and value:
             preserved[key] = value
+    from sase.agent.clan_membership import AGENT_CLAN_MEMBERS_FIELD, clan_member_names
+
+    clan_members = clan_member_names(existing_meta.get(AGENT_CLAN_MEMBERS_FIELD))
+    if clan_members:
+        preserved[AGENT_CLAN_MEMBERS_FIELD] = list(clan_members)
     tab_value = existing_meta.get("agent_tab")
     if isinstance(tab_value, str) and tab_value:
         preserved["agent_tab"] = tab_value

@@ -123,10 +123,11 @@ def research_task_work_segment_env(
 ) -> tuple[dict[str, str], ...]:
     """Return launch environments for a multi-segment research-swarm task.
 
-    Only the ``.final`` lead segment binds ``SASE_BEAD_ID``; researcher and
-    linker segments stay unbound from the bead, and none of the research
-    agents stamp a project-checkout commit expectation (reports commit to the
-    ``research`` repository and register as explicit SASE artifacts).
+    Only the bead-bound member *lead_name* gets ``SASE_BEAD_ID``: the planner
+    when the swarm plans, otherwise the ``.final`` lead. Every other segment
+    stays unbound from the bead. No member stamps a project-checkout commit
+    expectation: reports commit to the ``research`` repository and register as
+    explicit SASE artifacts, and a planner's approved plan stamps its own coder.
     """
     envs: list[dict[str, str]] = []
     selected = None if launch_names is None else set(launch_names)

@@ -398,8 +398,9 @@ non-repeatable input of the indicated type. Boolean defaults must be boolean val
 or null.
 
 The macro body supplies the agents. Each expanded segment needs a unique, concrete
-`%id` in the same clan. Exactly one agent, the lead, declares the clan and binds the
-task bead. The clan must include a `.plan` or `.linker` member exactly when the
+`%id` in the same clan. Exactly one agent declares the clan and binds the task bead with
+`%id(..., bead=<id>)`. That agent owns the task, so bind the planner when `plan_arg` is
+on, and otherwise the agent that delivers the result. The clan must include a `.plan` or `.linker` member exactly when the
 corresponding control requests one.
 
 ## Related

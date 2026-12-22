@@ -10,7 +10,6 @@ from sase.bead._store_contention import (
     retry_bead_store_mutation,
 )
 from sase.bead.cli_work_cleanup import (
-    BeadWorkSlot,
     ForcedReuseCleanupError,
     prepare_selected_bead_work_force_reuse,
     preview_bead_work_launch_selection,
@@ -36,6 +35,12 @@ from sase.bead.cli_work_plan import (
     print_task_work_summary,
     render_blocked_launch_warning,
     render_task_cleanup_preview,
+)
+from sase.bead.cli_work_task_slots import (
+    former_owner_still_running,
+    live_former_delivery,
+    research_task_work_slots,
+    task_work_slots,
 )
 from sase.bead.model import IssueType, Status
 
@@ -75,56 +80,6 @@ class TaskWorkResult:
 
 class TaskBeadWorkError(RuntimeError):
     """A recoverable standalone task-bead launch failure."""
-
-
-def _task_work_slots(task_id: str, assignee: str) -> tuple[BeadWorkSlot, ...]:
-    slots = [
-        BeadWorkSlot(
-            slot_id=task_id,
-            owner_name=task_id,
-            expected_bead_id=task_id,
-            launch_name=task_id,
-        )
-    ]
-    if assignee and assignee != task_id:
-        slots.append(
-            BeadWorkSlot(
-                slot_id=task_id,
-                owner_name=assignee,
-                expected_bead_id=task_id,
-                launch_name=task_id,
-            )
-        )
-    return tuple(slots)
-
-
-def _research_task_work_slots(
-    task_id: str,
-    assignee: str,
-    research_plan: ResearchPromptPlan,
-) -> tuple[BeadWorkSlot, ...]:
-    slots = [
-        BeadWorkSlot(
-            slot_id=name,
-            owner_name=name,
-            expected_bead_id=task_id,
-            launch_name=name,
-            allowed_bead_assignees=(
-                () if name == research_plan.lead_name else (research_plan.lead_name,)
-            ),
-        )
-        for name in research_plan.segment_names
-    ]
-    if assignee and assignee not in research_plan.segment_names:
-        slots.append(
-            BeadWorkSlot(
-                slot_id=research_plan.lead_name,
-                owner_name=assignee,
-                expected_bead_id=task_id,
-                launch_name=research_plan.lead_name,
-            )
-        )
-    return tuple(slots)
 
 
 def _active_task_agent_name(
@@ -295,11 +250,11 @@ def launch_task_bead_work(
         print_task_work_summary(task_id, display_title, model=model)
     if research_plan is not None:
         claim_assignee = research_plan.lead_name
-        slots = _research_task_work_slots(task_id, issue.assignee, research_plan)
+        slots = research_task_work_slots(task_id, issue.assignee, research_plan)
         directive_names = set(research_plan.segment_names)
     else:
         claim_assignee = task_id
-        slots = _task_work_slots(task_id, issue.assignee)
+        slots = task_work_slots(task_id, issue.assignee)
         directive_names = {task_id}
     bead_assignees = {task_id: issue.assignee}
     try:
@@ -313,12 +268,15 @@ def launch_task_bead_work(
         raise TaskBeadWorkError(str(exc)) from exc
     assert preview.selection is not None
     selection = preview.selection
+    former_live = live_former_delivery(issue.assignee, research_plan, selection)
 
     if dry_run:
         render_task_cleanup_preview(task_id, preview)
         render_blocked_launch_warning(len(selection.blocked_targets))
+        if former_live:
+            print(former_owner_still_running(task_id, issue.assignee, former_live))
         print("\n--- Task prompt (dry run) ---")
-        if selection.has_launches:
+        if selection.has_launches and not former_live:
             dry_query = (
                 research_plan.prompt_for_launch_names(selection.launch_names)
                 if research_plan is not None
@@ -329,10 +287,14 @@ def launch_task_bead_work(
         print(dry_query)
         return TaskWorkResult(
             task_id=task_id,
-            agent_name=_active_task_agent_name(
-                claim_assignee,
-                selection.preserved_names,
-                is_research=research_plan is not None,
+            agent_name=(
+                issue.assignee
+                if former_live
+                else _active_task_agent_name(
+                    claim_assignee,
+                    selection.preserved_names,
+                    is_research=research_plan is not None,
+                )
             ),
             launch_state="dry_run",
         )
@@ -340,6 +302,14 @@ def launch_task_bead_work(
     if selection.blocked_targets:
         render_task_cleanup_preview(task_id, preview)
         raise TaskBeadWorkError(format_blocked_cleanup_error(selection.blocked_targets))
+
+    if former_live:
+        print(former_owner_still_running(task_id, issue.assignee, former_live))
+        return TaskWorkResult(
+            task_id=task_id,
+            agent_name=issue.assignee,
+            launch_state="already_running",
+        )
 
     if preview.has_destructive_targets:
         render_task_cleanup_preview(task_id, preview)
@@ -395,6 +365,15 @@ def launch_task_bead_work(
                 selection,
                 bead_assignees={task_id: issue.assignee},
             )
+            # A parked member can start between the preview and this rescan.
+            former_live = live_former_delivery(issue.assignee, research_plan, selection)
+            if former_live:
+                print(former_owner_still_running(task_id, issue.assignee, former_live))
+                return TaskWorkResult(
+                    task_id=task_id,
+                    agent_name=issue.assignee,
+                    launch_state="already_running",
+                )
             if not selection.has_launches:
                 agent_name = _active_task_agent_name(
                     claim_assignee,

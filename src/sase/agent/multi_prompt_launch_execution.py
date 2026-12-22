@@ -149,6 +149,7 @@ def spawn_segments_into(
             is_home_mode=is_home_mode,
             vcs_ref=vcs_ref,
             segment_template_groups=segment_template_groups,
+            segment_swarm_macros=segment_swarm_macros,
             preplanned_fanout_plans=preplanned_fanout_plans,
             default_bare_segments_to_home=default_bare_segments_to_home,
             timestamp_allocator=timestamp_allocator,

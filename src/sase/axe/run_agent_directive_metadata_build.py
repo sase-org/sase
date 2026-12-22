@@ -507,6 +507,7 @@ def _add_clan_metadata(
     from sase.agent.clan_membership import (
         AGENT_CLAN_FIELD,
         AGENT_CLAN_GENERATION_FIELD,
+        AGENT_CLAN_MEMBERS_FIELD,
         ClanMembershipError,
     )
 
@@ -523,5 +524,7 @@ def _add_clan_metadata(
         )
     agent_meta[AGENT_CLAN_FIELD] = clan_membership_plan.clan_name
     agent_meta[AGENT_CLAN_GENERATION_FIELD] = clan_membership_plan.generation
+    if clan_membership_plan.members:
+        agent_meta[AGENT_CLAN_MEMBERS_FIELD] = list(clan_membership_plan.members)
     if directives.clan_tribe:
         agent_meta["clan_tribe"] = directives.clan_tribe
