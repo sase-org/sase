@@ -30,8 +30,10 @@ from sase.llm_provider.commit_finalizer_types import DirtyRepo, DirtyState
 from sase.vcs_provider._hookspec import VCSHookSpec
 from sase.vcs_provider._plugin_manager import VCSPluginManager
 from sase.vcs_provider.plugins.bare_git import BareGitPlugin
+from sase.workflows.commit._workflow_resume_provenance import (
+    restamp_missing_footer_tags,
+)
 from sase.workflows.commit.checkpoint import CommitCheckpoint
-from sase.workflows.commit.workflow_resume import _restamp_missing_footer_tags
 
 from ._commit_finalizer_sibling_helpers import init_git_repo
 
@@ -112,7 +114,7 @@ def test_resume_restamped_footer_is_attributable_to_the_real_guard(
     )
     provider = _make_git_provider()
 
-    restamp_failure = _restamp_missing_footer_tags(provider, cp, "git")
+    restamp_failure = restamp_missing_footer_tags(provider, cp, "git")
 
     assert restamp_failure is None
     head_message = _run_git(repo, "log", "-1", "--format=%B").strip()
@@ -160,7 +162,7 @@ def test_resume_clears_stale_type_sdd_without_losing_body(
     )
     provider = _make_git_provider()
 
-    restamp_failure = _restamp_missing_footer_tags(provider, cp, "git")
+    restamp_failure = restamp_missing_footer_tags(provider, cp, "git")
 
     assert restamp_failure is None
     head_message = _run_git(repo, "log", "-1", "--format=%B").strip()

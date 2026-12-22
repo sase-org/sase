@@ -577,8 +577,8 @@ def test_adopt_rejects_conflicting_type_on_refreshed_scan(
     """The post-repair scan enforces the same conflicting-TYPE guard."""
 
     from sase.workflows.commit.checkpoint import CommitCheckpoint
-    from sase.workflows.commit.workflow_resume import (
-        _adopt_unpushed_head_if_owned,
+    from sase.workflows.commit._workflow_resume_adoption import (
+        adopt_unpushed_head_if_owned,
     )
 
     checkpoint_message = "fix: bug\n\nSASE_AGENT=test.agent"
@@ -596,11 +596,11 @@ def test_adopt_rejects_conflicting_type_on_refreshed_scan(
     head_missing = ("aaa", "tree", "fix: bug\n\nUpdated body, no footer.")
     refreshed = (("bbb", "tree", "fix: bug\n\nSASE_AGENT=test.agent\nSASE_TYPE=sdd"),)
     with patch(
-        "sase.workflows.commit.workflow_resume._unpushed_records_after_managed_baseline",
+        "sase.workflows.commit._workflow_resume_adoption.unpushed_records_after_managed_baseline",
         return_value=refreshed,
     ):
         assert (
-            _adopt_unpushed_head_if_owned(cp, provider, "git", (head_missing,)) is False
+            adopt_unpushed_head_if_owned(cp, provider, "git", (head_missing,)) is False
         )
 
 

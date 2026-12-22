@@ -3,29 +3,26 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from sase.llm_provider.commit_finalizer_git_status import (
-    UnpushedCommitScan,
-    git_changed_files,
-    scan_unpushed_commits,
-)
+from sase.llm_provider.commit_finalizer_git_status import git_changed_files
 from sase.llm_provider.commit_finalizer_remote_baseline import (
     RemoteBaselineMissing,
-    ensure_managed_remote_baseline,
     restore_managed_origin_best_effort,
 )
 from sase.output import print_status
 from sase.telemetry.metrics import VCS_OPERATIONS
+from sase.workflows.commit._workflow_resume_adoption import (
+    adopt_unpushed_head_if_owned,
+    unpushed_records_after_managed_baseline,
+)
+from sase.workflows.commit._workflow_resume_provenance import (
+    restamp_missing_footer_tags,
+)
 from sase.workflows.commit.checkpoint import (
     CommitCheckpoint,
     bind_checkpoint_persistence,
-)
-from sase.workflows.commit.runtime_tags import (
-    parse_trailing_commit_tag_values,
-    run_owned_commit_tags,
-    update_trailing_commit_tags,
 )
 from sase.workflows.commit.workflow_support import resolve_head_commit_sha
 from sase.workflows.commit.workflow_support import resolve_head_tree_id
@@ -89,7 +86,7 @@ def resume_commit_workflow(
         dirty_paths = git_changed_files(cp.cwd)
         if cp.no_commit_dispatched or not dirty_paths:
             try:
-                unpushed = _unpushed_records_after_managed_baseline(cp.cwd)
+                unpushed = unpushed_records_after_managed_baseline(cp.cwd)
             except RemoteBaselineMissing:
                 print_status(
                     f"Cannot resume commit: no remote baseline for {cp.cwd}",
@@ -102,7 +99,7 @@ def resume_commit_workflow(
                 ).inc()
                 return RunResult.FAILED
             if unpushed:
-                adopt = _adopt_unpushed_head_if_owned(
+                adopt = adopt_unpushed_head_if_owned(
                     cp, provider, provider_name, unpushed
                 )
                 if adopt is None:
@@ -143,7 +140,7 @@ def resume_commit_workflow(
         cp.method in ("create_commit", "create_pull_request")
         and "dispatch" not in cp.completed_steps
     ):
-        restamp_failure = _restamp_missing_footer_tags(provider, cp, provider_name)
+        restamp_failure = restamp_missing_footer_tags(provider, cp, provider_name)
         if restamp_failure is not None:
             return restamp_failure
         try:
@@ -293,257 +290,6 @@ def _normalize_checkpoint_bead_action(
     return True
 
 
-def _unpushed_scan_for_resume(cwd: str, *, fetch: bool = True) -> UnpushedCommitScan:
-    """Fetch and list unpushed commits; never raises.
-
-    ``remote_missing`` is distinct from an empty ahead-set so a lost origin
-    cannot look like "already upstream".
-    """
-
-    try:
-        return scan_unpushed_commits(cwd, fetch=fetch)
-    except Exception:
-        return UnpushedCommitScan(records=(), remote_tracking_ref=None)
-
-
-def _unpushed_records_after_managed_baseline(
-    cwd: str, *, fetch: bool = True
-) -> tuple[tuple[str, str, str], ...]:
-    """Return ahead-of-upstream records after restoring a managed origin.
-
-    A managed checkout that still has no tracking ref raises
-    :class:`RemoteBaselineMissing`. Unmanaged checkouts with no remote are
-    not ahead of anything, so the result is empty.
-    """
-
-    ensure_managed_remote_baseline(cwd)
-    return _unpushed_scan_for_resume(cwd, fetch=fetch).records
-
-
-def _tags_contain(
-    current: Mapping[str, object], expected: Mapping[str, object]
-) -> bool:
-    return all(current.get(key) == value for key, value in expected.items())
-
-
-def _format_unpushed_lines(
-    records: tuple[tuple[str, str, str], ...],
-) -> str:
-    lines: list[str] = []
-    for sha, _tree, message in records:
-        subject = (message.strip().splitlines() or [""])[0].strip() or "(no subject)"
-        short = sha[:12] if len(sha) >= 12 else sha
-        lines.append(f"  {short} {subject}")
-    return "\n".join(lines)
-
-
-def _tag_label(value: object) -> str:
-    label = getattr(value, "label", value)
-    return str(label or "").strip()
-
-
-def _is_new_style_tracked_checkpoint(cp: CommitCheckpoint) -> bool:
-    """Return True for `create_commit` checkpoints with `AGENT` and no `TYPE`.
-
-    Only these checkpoints get the stricter conflicting-provenance checks:
-    old checkpoints still carry `TYPE=stitch`, agent-less commits keep the
-    fallback marker, and PR checkpoints carry `PATCH` provenance of their own.
-    """
-    if cp.method != "create_commit":
-        return False
-    tags = parse_trailing_commit_tag_values(str(cp.payload.get("message") or ""))
-    return bool(_tag_label(tags.get("AGENT"))) and not _tag_label(tags.get("TYPE"))
-
-
-def _has_conflicting_type(message: str) -> bool:
-    """Return True when *message* carries an explicit non-`stitch` `TYPE`."""
-    tags = parse_trailing_commit_tag_values(message)
-    type_label = _tag_label(tags.get("TYPE"))
-    return bool(type_label) and type_label.casefold() != "stitch"
-
-
-def _has_unexpected_patch(message: str, checkpoint_message: str) -> bool:
-    """Return True for an untyped `PATCH` the checkpoint does not carry.
-
-    `append_pr_tags` sets `PATCH`, which `run_owned_commit_tags` omits, so
-    an older unpushed PR commit can otherwise pass the subset check. The
-    tag is read from the full footer without becoming a restamped key.
-    """
-    tags = parse_trailing_commit_tag_values(message)
-    if not _tag_label(tags.get("PATCH")) or _tag_label(tags.get("TYPE")):
-        return False
-    checkpoint_tags = parse_trailing_commit_tag_values(checkpoint_message)
-    return not _tag_label(checkpoint_tags.get("PATCH"))
-
-
-def _provenance_mismatch(
-    unpushed: tuple[tuple[str, str, str], ...],
-    example_sha: str,
-    example_subject: str,
-) -> None:
-    print_status(
-        "HEAD is ahead of its upstream with unpushed commits that do not "
-        f"carry this run's SASE provenance (for example {example_sha[:12]} {example_subject}). "
-        "Failing closed to avoid publishing foreign work. Unpushed commits:\n"
-        + _format_unpushed_lines(unpushed)
-        + "\nResolve manually and re-run sase stitch create --resume.",
-        "error",
-    )
-
-
-def _adopt_unpushed_head_if_owned(
-    cp: CommitCheckpoint,
-    provider: object,
-    provider_name: str,
-    unpushed: tuple[tuple[str, str, str], ...],
-) -> bool | None:
-    """Decide whether an ahead HEAD may be adopted as the dispatched commit.
-
-    Returns ``True`` to adopt, ``False`` for a provenance mismatch (caller
-    must fail closed and keep the checkpoint), and ``None`` when
-    ``_restamp_missing_footer_tags`` already failed and reported.
-    """
-
-    if cp.method not in ("create_commit", "create_pull_request"):
-        print_status(
-            "HEAD is ahead of its upstream with unpushed commits:\n"
-            + _format_unpushed_lines(unpushed)
-            + "\nThis stitch type cannot publish an unpushed HEAD. Resolve manually "
-            "and re-run sase stitch create --resume.",
-            "error",
-        )
-        return False
-    if "dispatch" in cp.completed_steps:
-        print_status(
-            "HEAD is ahead of its upstream with unpushed commits:\n"
-            + _format_unpushed_lines(unpushed)
-            + "\nThe checkpoint already records a dispatch. Resolve manually "
-            "and re-run sase stitch create --resume.",
-            "error",
-        )
-        return False
-    expected = run_owned_commit_tags(str(cp.payload.get("message") or ""))
-    if not expected:
-        print_status(
-            "HEAD is ahead of its upstream with unpushed commits:\n"
-            + _format_unpushed_lines(unpushed)
-            + "\nThe checkpoint carries no SASE provenance tags to verify ownership. "
-            "Failing closed to avoid publishing foreign work. Resolve manually "
-            "and re-run sase stitch create --resume.",
-            "error",
-        )
-        return False
-    checkpoint_message = str(cp.payload.get("message") or "")
-    strict = _is_new_style_tracked_checkpoint(cp)
-    # Unpushed records are oldest-first; HEAD is last. Every older commit must
-    # already carry this run's provenance — only HEAD may be repaired by restamp.
-    *older, head = unpushed
-    for sha, _tree, message in older:
-        if strict and (
-            _has_conflicting_type(message)
-            or _has_unexpected_patch(message, checkpoint_message)
-        ):
-            subject = (message.strip().splitlines() or [""])[0].strip()
-            _provenance_mismatch(unpushed, sha, subject)
-            return False
-        if not _tags_contain(run_owned_commit_tags(message), expected):
-            subject = (message.strip().splitlines() or [""])[0].strip()
-            print_status(
-                "HEAD is ahead of its upstream with unpushed commits that do not "
-                f"carry this run's SASE provenance (for example {sha[:12]} {subject}). "
-                "Failing closed to avoid publishing foreign work. Unpushed commits:\n"
-                + _format_unpushed_lines(unpushed)
-                + "\nResolve manually and re-run sase stitch create --resume.",
-                "error",
-            )
-            return False
-    _head_sha, _head_tree, head_message = head
-    if strict and _has_conflicting_type(head_message):
-        subject = (head_message.strip().splitlines() or [""])[0].strip()
-        _provenance_mismatch(unpushed, _head_sha, subject)
-        return False
-    head_tags = run_owned_commit_tags(head_message)
-    if _tags_contain(head_tags, expected):
-        return True
-    # A HEAD that already carries different run-owned tags is foreign work:
-    # fail closed without re-stamping over another run's provenance.
-    for key, value in expected.items():
-        if key in head_tags and head_tags.get(key) != value:
-            subject = (head_message.strip().splitlines() or [""])[0].strip()
-            print_status(
-                "HEAD is ahead of its upstream with unpushed commits that do not "
-                f"carry this run's SASE provenance (for example {_head_sha[:12]} {subject}). "
-                "Failing closed to avoid publishing foreign work. Unpushed commits:\n"
-                + _format_unpushed_lines(unpushed)
-                + "\nResolve manually and re-run sase stitch create --resume.",
-                "error",
-            )
-            return False
-    restamp_failure = _restamp_missing_footer_tags(provider, cp, provider_name)
-    if restamp_failure is not None:
-        return None
-    try:
-        refreshed = _unpushed_records_after_managed_baseline(cp.cwd, fetch=False)
-    except RemoteBaselineMissing:
-        print_status(
-            f"HEAD was re-stamped but no remote baseline remains for {cp.cwd}. "
-            "Resolve manually.",
-            "error",
-        )
-        VCS_OPERATIONS.labels(
-            provider=provider_name,
-            operation="commit_resume",
-            status="failed",
-        ).inc()
-        return False
-    if not refreshed:
-        print_status(
-            "HEAD was re-stamped but no unpushed commits remain. Resolve manually "
-            "and re-run sase stitch create --resume.",
-            "error",
-        )
-        return False
-    _new_sha, _new_tree, new_message = refreshed[-1]
-    if strict and _has_conflicting_type(new_message):
-        _provenance_mismatch(
-            refreshed,
-            _new_sha,
-            (new_message.strip().splitlines() or [""])[0].strip(),
-        )
-        return False
-    if not _tags_contain(run_owned_commit_tags(new_message), expected):
-        print_status(
-            "HEAD is ahead of its upstream with unpushed commits that do not "
-            "carry this run's SASE provenance, even after re-stamping. "
-            "Failing closed to avoid publishing foreign work. Unpushed commits:\n"
-            + _format_unpushed_lines(refreshed)
-            + "\nResolve manually and re-run sase stitch create --resume.",
-            "error",
-        )
-        return False
-    for sha, _tree, message in refreshed[:-1]:
-        if strict and (
-            _has_conflicting_type(message)
-            or _has_unexpected_patch(message, checkpoint_message)
-        ):
-            _provenance_mismatch(
-                refreshed,
-                sha,
-                (message.strip().splitlines() or [""])[0].strip(),
-            )
-            return False
-        if not _tags_contain(run_owned_commit_tags(message), expected):
-            print_status(
-                "HEAD is ahead of its upstream with unpushed commits that do not "
-                "carry this run's SASE provenance. Failing closed. Unpushed commits:\n"
-                + _format_unpushed_lines(refreshed)
-                + "\nResolve manually and re-run sase stitch create --resume.",
-                "error",
-            )
-            return False
-    return True
-
-
 def _finish_no_commit_resume(
     cp: CommitCheckpoint,
     checkpoint_delete: Callable[[], None],
@@ -580,120 +326,6 @@ def _finish_no_commit_resume(
         status="no_commit_needed",
     ).inc()
     return RunResult.OK
-
-
-def _restamp_missing_footer_tags(
-    provider: object, cp: CommitCheckpoint, provider_name: str
-) -> RunResult | None:
-    """Re-stamp HEAD's SASE_* footer tags dropped during conflict resolution.
-
-    Reaching here means HEAD's subject already matched the checkpointed
-    payload, which conflict resolution can pass even after rewriting the
-    message body and dropping its provenance tags — the dispatch response
-    that would otherwise carry them was also lost to ``CONFLICT``. Re-stamp
-    here, before ``finalize_commit`` pushes, so the run's own commit stays
-    attributable without touching the author's rewritten body. Returns a
-    terminal :class:`RunResult` when the resume must abort with HEAD left
-    unpushed and recoverable, or ``None`` to continue.
-    """
-    expected = run_owned_commit_tags(str(cp.payload.get("message") or ""))
-    if not expected:
-        return None
-
-    try:
-        ok, head_message = provider.get_description(  # type: ignore[attr-defined]
-            "HEAD", cp.cwd
-        )
-    except NotImplementedError:
-        return None
-    if not ok or head_message is None:
-        print_status(
-            "Could not read HEAD's commit message to verify SASE provenance "
-            "tags before resuming. HEAD is left unpushed and recoverable — "
-            "resolve manually and re-run sase stitch create --resume.",
-            "error",
-        )
-        VCS_OPERATIONS.labels(
-            provider=provider_name,
-            operation="commit_resume",
-            status="failed",
-        ).inc()
-        return RunResult.FAILED
-
-    current = run_owned_commit_tags(head_message)
-    missing = {
-        key: value for key, value in expected.items() if current.get(key) != value
-    }
-    needs_stale_type_removal = _is_new_style_tracked_checkpoint(
-        cp
-    ) and _has_conflicting_type(head_message)
-    if not missing and not needs_stale_type_removal:
-        return None
-
-    if needs_stale_type_removal:
-        # A stale automatic TYPE (e.g. SASE_TYPE=sdd) must be cleared, not
-        # replaced with stitch. `amend` would copy the deleted key back via
-        # `_inherit_footer_on_amend`, so use the full-message `reword` path.
-        # Ordinary missing-tag repairs below stay on `amend`.
-        new_message = update_trailing_commit_tags(
-            head_message, missing, remove_keys={"TYPE"}
-        )
-        try:
-            reword_ok, reword_err = provider.reword(  # type: ignore[attr-defined]
-                new_message, cp.cwd
-            )
-        except (NotImplementedError, AttributeError):
-            reword_ok, reword_err = (
-                False,
-                "reword is not supported by this VCS provider",
-            )
-        if not reword_ok:
-            print_status(
-                "Could not re-stamp SASE provenance tags onto HEAD before "
-                f"resuming: {reword_err}. HEAD is left unpushed and recoverable — "
-                "resolve manually and re-run sase stitch create --resume.",
-                "error",
-            )
-            VCS_OPERATIONS.labels(
-                provider=provider_name,
-                operation="commit_resume",
-                status="failed",
-            ).inc()
-            return RunResult.FAILED
-        print_status(
-            "Re-stamped SASE provenance tags onto HEAD after conflict "
-            "resolution dropped them.",
-            "info",
-        )
-        return None
-
-    new_message = update_trailing_commit_tags(head_message, missing)
-    try:
-        amend_ok, amend_err = provider.amend(  # type: ignore[attr-defined]
-            new_message, cp.cwd, no_upload=True
-        )
-    except NotImplementedError:
-        amend_ok, amend_err = False, "amend is not supported by this VCS provider"
-    if not amend_ok:
-        print_status(
-            "Could not re-stamp SASE provenance tags onto HEAD before "
-            f"resuming: {amend_err}. HEAD is left unpushed and recoverable — "
-            "resolve manually and re-run sase stitch create --resume.",
-            "error",
-        )
-        VCS_OPERATIONS.labels(
-            provider=provider_name,
-            operation="commit_resume",
-            status="failed",
-        ).inc()
-        return RunResult.FAILED
-
-    print_status(
-        "Re-stamped SASE provenance tags onto HEAD after conflict "
-        "resolution dropped them.",
-        "info",
-    )
-    return None
 
 
 def _get_head_subject(provider: object, cwd: str) -> str | None:
