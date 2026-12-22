@@ -7,7 +7,7 @@ agent history.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 import os
@@ -23,6 +23,7 @@ from sase.agent.names._registry_entries import (
     entry_belongs_to_artifact as _entry_belongs_to_artifact,
     entry_has_other_claim_owner as _entry_has_other_claim_owner,
     entry_has_other_owner as _entry_has_other_owner,
+    entry_owner_missing as _entry_owner_missing,
     owner_from_artifact_name as _owner_from_artifact_name,
 )
 from sase.agent.names._registry_mutation_support import RegistryMutationOperations
@@ -32,6 +33,7 @@ from sase.agent.names.registry_freshness import (
 )
 from sase.agent.names._registry_scan import (
     collect_artifact_entries as _collect_artifact_entries,
+    collect_changed_source_entries as _collect_changed_source_entries,
     collect_dismissed_bundle_entries as _collect_dismissed_bundle_entries,
     collect_inflight_claim_entries as _collect_inflight_claim_entries,
     collect_owner_namespace_entries as _collect_owner_namespace_entries,
@@ -40,6 +42,7 @@ from sase.agent.names._registry_scan import (
 )
 from sase.agent.names._registry_store import (
     INDEX_FILENAME,
+    SCAN_VERSION as _SCAN_VERSION,
     SCHEMA_VERSION,
     file_signature as _store_file_signature,
     read_registry as _store_read_registry,
@@ -357,6 +360,58 @@ def _load_registry_for_reservations() -> dict[str, Any]:
     """
     _reset_registry_scan_caches()
     return load_name_registry(trust_stale_proof_memo=False)
+
+
+# A registry is stamped with the sources present when it is *written*, but it
+# scanned them earlier, and a contended rebuild can take over a minute. Sources
+# this much older than the file are therefore re-read rather than trusted.
+_CHANGED_SOURCE_SLACK_NS = 600 * 1_000_000_000
+
+
+def reserved_spellings_of(names: Collection[str]) -> set[str]:
+    """Return the reserved stored spellings of *names*, without a full rebuild.
+
+    This is an allocation-grade answer for a few exact names. It reads the
+    registry file as it is now, so a new claim is visible at once. When the file
+    does not hold a name, only a source newer than the file could, so only those
+    are parsed. ``get_reserved_agent_names`` answers for every name instead, and
+    re-parses the whole archive whenever any source moved.
+
+    An answer that needs the full proof (an unreadable or outdated registry, or
+    an entry whose owner is gone) still takes it.
+    """
+    identity = AgentIdentitySnapshot.current()
+    spellings_by_name = {
+        name: set(current_owner_agent_name_lookup_candidates(name, identity))
+        for name in names
+    }
+    spellings = set().union(*spellings_by_name.values())
+    path = _registry_path()
+    try:
+        written_ns = path.stat().st_mtime_ns
+    except OSError:
+        return spellings & get_reserved_agent_names()
+    data = _read_registry(path)
+    if (
+        data is None
+        or data.get("_needs_rebuild") is True
+        or data.get("scan_version") != _SCAN_VERSION
+    ):
+        return spellings & get_reserved_agent_names()
+    stored = data["entries"]
+    reserved = {spelling for spelling in spellings if spelling in stored}
+    if any(
+        not isinstance(stored[spelling], dict) or _entry_owner_missing(stored[spelling])
+        for spelling in reserved
+    ):
+        return spellings & get_reserved_agent_names()
+    if all(reserved & group for group in spellings_by_name.values()):
+        return reserved
+    changed: dict[str, dict[str, Any]] = {}
+    _collect_changed_source_entries(
+        changed, identity, since_ns=written_ns - _CHANGED_SOURCE_SLACK_NS
+    )
+    return reserved | (spellings & changed.keys())
 
 
 def _load_registry_for_display() -> dict[str, Any]:

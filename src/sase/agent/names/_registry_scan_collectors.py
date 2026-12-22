@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+import os
 from pathlib import Path
 from typing import Any
 
@@ -305,37 +307,120 @@ def collect_dismissed_bundle_entries(
         if bundle is None:
             continue
         parsed_sources += 1
-        owner = bundle_owner(path, bundle)
-        clan = clan_from_payload(bundle)
-        agent_session = agent_session_from_payload(bundle)
-        names = owner_identity_names(bundle, bundle=True)
-        add_owner_clan(
-            entries,
-            _localize_clan(clan, bundle, identity),
-            owner,
-            bundle,
-            identity,
-        )
-        add_owner_agent_session(
-            entries,
-            _localize_optional_name(agent_session, bundle, identity),
-            owner,
-            bundle,
-            identity,
-        )
-        add_owner_names(
-            entries,
-            _localize_names(names, bundle, identity),
-            owner,
-            bundle,
-            identity,
-        )
+        _collect_single_bundle_entries(entries, path, bundle, identity)
     if timer is not None:
         timer.mark(
             "registry_bundle_source_counts",
             full_scans=1,
             parsed_source_files=parsed_sources,
         )
+
+
+def _collect_single_bundle_entries(
+    entries: dict[str, dict[str, Any]],
+    path: Path,
+    bundle: dict[str, Any],
+    identity: AgentIdentitySnapshot,
+) -> None:
+    """Derive all registry entries owned by one dismissed bundle."""
+    owner = bundle_owner(path, bundle)
+    clan = clan_from_payload(bundle)
+    agent_session = agent_session_from_payload(bundle)
+    names = owner_identity_names(bundle, bundle=True)
+    add_owner_clan(
+        entries,
+        _localize_clan(clan, bundle, identity),
+        owner,
+        bundle,
+        identity,
+    )
+    add_owner_agent_session(
+        entries,
+        _localize_optional_name(agent_session, bundle, identity),
+        owner,
+        bundle,
+        identity,
+    )
+    add_owner_names(
+        entries,
+        _localize_names(names, bundle, identity),
+        owner,
+        bundle,
+        identity,
+    )
+
+
+def collect_changed_source_entries(
+    entries: dict[str, dict[str, Any]],
+    identity: AgentIdentitySnapshot,
+    *,
+    since_ns: int,
+) -> None:
+    """Derive entries only from sources that changed at or after *since_ns*.
+
+    Every source is still stat'ed, but an unchanged one is never parsed. That
+    parse is nearly the whole cost of a rebuild, so this stays cheap on an
+    archive of any size.
+    """
+    projects_dir = sase_projects_dir()
+    for project_dir in _child_dirs(projects_dir):
+        for workflow_dir in _child_dirs(project_dir / "artifacts"):
+            for artifact_dir in iter_agent_artifact_dirs(
+                project_dir.name,
+                workflow_dir.name,
+                projects_root=projects_dir,
+            ):
+                try:
+                    if not _stat_changed_since(os.stat(artifact_dir), since_ns):
+                        continue
+                except OSError:
+                    continue
+                _collect_single_artifact_entries(
+                    entries,
+                    artifact_dir,
+                    project_dir=project_dir,
+                    workflow_dir=workflow_dir,
+                    # Dismissal sets only an entry's state, never its names.
+                    dismissed_suffixes=set(),
+                    identity=identity,
+                )
+    for path in _changed_bundle_files(sase_subdir("dismissed_bundles"), since_ns):
+        bundle = read_json_object(path)
+        if bundle is not None:
+            _collect_single_bundle_entries(entries, path, bundle, identity)
+    collect_owner_namespace_entries(entries, identity)
+
+
+def _child_dirs(parent: Path) -> list[Path]:
+    try:
+        return [path for path in parent.iterdir() if path.is_dir()]
+    except OSError:
+        return []
+
+
+def _stat_changed_since(stat: os.stat_result, since_ns: int) -> bool:
+    # ctime also catches a source moved into place with an old mtime.
+    return max(stat.st_mtime_ns, stat.st_ctime_ns) >= since_ns
+
+
+def _changed_bundle_files(directory: Path | str, since_ns: int) -> Iterator[Path]:
+    try:
+        with os.scandir(directory) as scan:
+            children = list(scan)
+    except OSError:
+        return
+    for child in children:
+        try:
+            if child.is_dir(follow_symlinks=False):
+                yield from _changed_bundle_files(child.path, since_ns)
+            elif (
+                child.name.endswith(".json")
+                and child.is_file()
+                and _stat_changed_since(child.stat(), since_ns)
+            ):
+                yield Path(child.path)
+        except OSError:
+            continue
 
 
 def collect_owner_namespace_entries(

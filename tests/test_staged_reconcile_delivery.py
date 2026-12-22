@@ -200,7 +200,10 @@ def test_sweep_delivers_the_same_recorded_child_once(
         == "terminal"
     )
     if kind == "pipe":
-        from sase.agent.escalation_ledger import incident_by_id
+        from sase.agent.escalation_ledger import (
+            incident_by_id,
+            list_duplicate_launch_replays,
+        )
         from sase.agent.escalation_lineage import read_escalation_lineage
 
         incident = incident_by_id("incident-detached-recovery")
@@ -208,3 +211,20 @@ def test_sweep_delivers_the_same_recorded_child_once(
         lineage = read_escalation_lineage(str(child))
         assert lineage is not None
         assert lineage.incident_id == "incident-detached-recovery"
+
+        # Housekeeping pages back to this handoff long after the escalation ended.
+        settle = (
+            {"event": "resolve"}
+            if receipt_present
+            else {"event": "forward", "category": "stranded", "reason": "again"}
+        )
+        apply_incident_event(
+            stamp_event({**settle, "incident_id": "incident-detached-recovery"})
+        )
+        finished = incident_by_id("incident-detached-recovery")
+        replays = list_duplicate_launch_replays()
+        third = reconcile_staged_handoffs()
+        assert third.already_adopted == 1 and not third.errors, third
+        assert incident_by_id("incident-detached-recovery") == finished
+        assert list_duplicate_launch_replays() == replays
+        assert len(calls) == 1

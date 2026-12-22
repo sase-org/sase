@@ -9,39 +9,50 @@ from sase.agent import _agent_session_attach_types as _types
 from sase.plan_chain import AGENT_SESSION_SEPARATOR
 
 
+def attach_scan_options(project_name: str) -> Any:
+    """Return the scan options every attach read shares."""
+    from sase.core.agent_scan_wire import AgentArtifactScanOptionsWire
+
+    return AgentArtifactScanOptionsWire(
+        only_workflow_dirs=("ace-run",),
+        include_prompt_step_markers=False,
+        include_raw_prompt_snippets=False,
+        only_projects=(project_name,),
+    )
+
+
+def attach_history_query(candidate_filter: dict[str, Any] | None = None) -> Any:
+    """Return the full-history index query, optionally narrowed by a filter."""
+    from sase.core.agent_scan_wire import AgentArtifactIndexQueryWire
+
+    return AgentArtifactIndexQueryWire(
+        include_active=True,
+        include_recent_completed=False,
+        include_full_history=True,
+        active_limit=None,
+        recent_completed_limit=None,
+        include_hidden=True,
+        candidate_filter=candidate_filter,
+    )
+
+
 def agent_session_snapshot(project_name: str) -> Any:
     from sase.core.agent_scan_facade import (
         default_agent_artifact_index_path,
         query_agent_artifact_index,
         scan_agent_artifacts,
     )
-    from sase.core.agent_scan_wire import (
-        AgentArtifactIndexQueryWire,
-        AgentArtifactScanOptionsWire,
-    )
     from sase.core.paths import sase_projects_dir
 
     projects_root = sase_projects_dir()
-    options = AgentArtifactScanOptionsWire(
-        only_workflow_dirs=("ace-run",),
-        include_prompt_step_markers=False,
-        include_raw_prompt_snippets=False,
-        only_projects=(project_name,),
-    )
+    options = attach_scan_options(project_name)
     index_path = default_agent_artifact_index_path()
     if index_path.is_file():
         try:
             return query_agent_artifact_index(
                 index_path,
                 projects_root,
-                AgentArtifactIndexQueryWire(
-                    include_active=True,
-                    include_recent_completed=False,
-                    include_full_history=True,
-                    active_limit=None,
-                    recent_completed_limit=None,
-                    include_hidden=True,
-                ),
+                attach_history_query(),
                 options,
             )
         except (OSError, RuntimeError, ValueError, ImportError, AttributeError):
@@ -113,14 +124,19 @@ def record_cl_name(record: Any) -> str | None:
 def dismissed_identity_dicts() -> list[dict[str, str | None]]:
     from sase.ace.dismissed_agents import load_dismissed_agents
 
-    return [
-        {
-            "agent_type": getattr(agent_type, "value", str(agent_type)),
-            "cl_name": cl_name,
-            "raw_suffix": raw_suffix,
-        }
-        for agent_type, cl_name, raw_suffix in load_dismissed_agents()
-    ]
+    return [dismissed_identity_dict(identity) for identity in load_dismissed_agents()]
+
+
+def dismissed_identity_dict(
+    identity: tuple[Any, str, str | None],
+) -> dict[str, str | None]:
+    """Project one dismissed identity to the core resolution wire."""
+    agent_type, cl_name, raw_suffix = identity
+    return {
+        "agent_type": getattr(agent_type, "value", str(agent_type)),
+        "cl_name": cl_name,
+        "raw_suffix": raw_suffix,
+    }
 
 
 def record_by_artifact_dir(records: list[Any]) -> dict[str, Any]:
@@ -416,8 +432,11 @@ def _candidate_is_dismissed(
 __all__ = [
     "agent_session_snapshot",
     "artifacts_timestamp_from_launch_timestamp",
+    "attach_history_query",
+    "attach_scan_options",
     "candidate_from_record",
     "candidate_from_sibling",
+    "dismissed_identity_dict",
     "dismissed_identity_dicts",
     "agent_session_base_from_record",
     "agent_session_sase_plan",

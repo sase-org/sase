@@ -126,6 +126,9 @@ def _resolve_attachable_strand_session(
         plan = resolve_agent_session_attach_plan(
             AgentSessionAttachDirective(parent=candidate, suffix=suffix),
             project_name=project,
+            # The suffix is already chosen, so the job never has to read the
+            # whole archive or rebuild the name registry inside its time limit.
+            exact_names_only=True,
         )
     except (AgentSessionAttachError, FileNotFoundError, KeyError):
         return None

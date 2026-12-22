@@ -66,6 +66,7 @@ def _resolve_agent_session_attach_plan(
     *,
     project_name: str,
     pending_agent_session_parents: list[AgentSessionAttachSibling] | None = None,
+    exact_names_only: bool = False,
 ) -> AgentSessionAttachLaunchPlan:
     return _resolution.resolve_agent_session_attach_plan(
         directive,
@@ -73,6 +74,7 @@ def _resolve_agent_session_attach_plan(
         pending_agent_session_parents=pending_agent_session_parents,
         agent_session_snapshot=agent_session_snapshot,
         dismissed_identity_dicts=dismissed_identity_dicts,
+        exact_names_only=exact_names_only,
     )
 
 

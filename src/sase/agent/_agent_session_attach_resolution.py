@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from collections.abc import Callable
+from collections.abc import Collection
 from typing import Any
 
 from sase.agent import _agent_session_attach_candidates as _candidates
 from sase.agent import _agent_session_attach_directives as _directives
 from sase.agent import _agent_session_attach_types as _types
+from sase.agent._agent_session_attach_reads import (
+    AgentSessionSnapshot,
+    DismissedIdentityDicts,
+    exact_name_reads,
+    full_history_reads,
+)
 from sase.plan_chain import AGENT_SESSION_SEPARATOR, canonical_plan_chain_suffix
-
-_AgentSessionSnapshot = Callable[[str], Any]
-_DismissedIdentityDicts = Callable[[], list[dict[str, str | None]]]
 
 # Mirrors sase-core's AGENT_SESSION_RESOLUTION_WIRE_SCHEMA_VERSION; core
 # rejects parent-resolution requests stamped with any other version.
@@ -25,27 +28,47 @@ def resolve_agent_session_attach_plan(
     *,
     project_name: str,
     pending_agent_session_parents: list[_types.AgentSessionAttachSibling] | None = None,
-    agent_session_snapshot: _AgentSessionSnapshot | None = None,
-    dismissed_identity_dicts: _DismissedIdentityDicts | None = None,
+    agent_session_snapshot: AgentSessionSnapshot | None = None,
+    dismissed_identity_dicts: DismissedIdentityDicts | None = None,
+    exact_names_only: bool = False,
 ) -> _types.AgentSessionAttachLaunchPlan:
+    """Resolve *directive* to a launch plan.
+
+    ``exact_names_only`` reads just the records and reservations the attach can
+    match. It applies only when the directive names its suffix, so a suffix
+    allocation and a ``code`` member, which inherits its session's plan, still
+    read the full history.
+    """
     snapshot_factory = agent_session_snapshot or _candidates.agent_session_snapshot
-    dismissed_factory = dismissed_identity_dicts or _candidates.dismissed_identity_dicts
-    snapshot = snapshot_factory(project_name)
+    if exact_names_only and _reads_exact_names(directive.suffix):
+        reads = exact_name_reads(project_name, agent_session_snapshot=snapshot_factory)
+    else:
+        reads = full_history_reads(
+            project_name,
+            agent_session_snapshot=snapshot_factory,
+            dismissed_identity_dicts=(
+                dismissed_identity_dicts or _candidates.dismissed_identity_dicts
+            ),
+        )
+    records = reads.records_named((directive.parent,))
     pending_siblings = tuple(pending_agent_session_parents or ())
     sibling_candidates = [
         _candidates.candidate_from_sibling(sibling)
         for sibling in pending_siblings
         if sibling.can_attach_parent
     ]
+    candidates = [
+        *[_candidates.candidate_from_record(record) for record in records],
+        *sibling_candidates,
+    ]
     request = {
         "schema_version": AGENT_SESSION_RESOLUTION_WIRE_SCHEMA_VERSION,
         "parent_name": directive.parent,
         "project_name": project_name,
-        "candidates": [
-            *[_candidates.candidate_from_record(record) for record in snapshot.records],
-            *sibling_candidates,
-        ],
-        "dismissed": dismissed_factory(),
+        "candidates": candidates,
+        "dismissed": reads.dismissed_for(
+            {str(candidate["raw_suffix"]) for candidate in candidates}
+        ),
     }
 
     binding = _candidates.resolve_binding()
@@ -67,7 +90,7 @@ def resolve_agent_session_attach_plan(
                 directive,
                 result,
                 project_name,
-                records=snapshot.records,
+                records=records,
             )
         )
 
@@ -79,7 +102,7 @@ def resolve_agent_session_attach_plan(
         )
     sibling_by_artifact_dir = _candidates.sibling_by_artifact_dir(pending_siblings)
     parent_sibling = sibling_by_artifact_dir.get(str(parent["artifact_dir"]))
-    parent_record = _candidates.record_by_artifact_dir(snapshot.records).get(
+    parent_record = _candidates.record_by_artifact_dir(records).get(
         parent["artifact_dir"]
     )
     if parent_record is None or parent_record.agent_meta is None:
@@ -101,7 +124,7 @@ def resolve_agent_session_attach_plan(
     role_suffix = _resolve_role_suffix(
         directive.suffix,
         parent_base,
-        snapshot.records,
+        records,
         pending_agent_session_parents=pending_agent_session_parents,
     )
     agent_name = f"{parent_base}{role_suffix}"
@@ -134,12 +157,21 @@ def resolve_agent_session_attach_plan(
             directive,
             parent_agent_session_role_suffix,
         )
+    member_names = (
+        (parent_agent_session_member_name, agent_name)
+        if parent_needs_rename
+        else (agent_name,)
+    )
+    member_records = reads.records_named(member_names)
+    reserved_names = reads.reserved_among(member_names)
+    if parent_needs_rename:
         _ensure_agent_session_name_available(
             parent_agent_session_member_name,
             directive,
-            snapshot.records,
+            member_records,
             pending_agent_session_parents=pending_agent_session_parents,
             member_kind="original session member",
+            reserved_names=reserved_names,
         )
     if agent_name == parent_agent_session_member_name:
         raise _types.AgentSessionAttachError(
@@ -150,8 +182,9 @@ def resolve_agent_session_attach_plan(
     _ensure_agent_session_name_available(
         agent_name,
         directive,
-        snapshot.records,
+        member_records,
         pending_agent_session_parents=pending_agent_session_parents,
+        reserved_names=reserved_names,
     )
     role = _agent_session_role(role_suffix, directive.suffix)
     if parent_sibling is not None:
@@ -207,11 +240,21 @@ def resolve_agent_session_attach_plan(
         parent_agent_clan_generation=parent_agent_clan_generation,
         parent_workspace_dir=parent_workspace_dir,
         parent_workspace_num=parent_workspace_num,
-        sase_plan=_candidates.agent_session_sase_plan(snapshot.records, parent_base)
+        sase_plan=_candidates.agent_session_sase_plan(records, parent_base)
         if role == "code"
         else None,
         model_alias_overrides=model_alias_overrides,
     )
+
+
+def _reads_exact_names(suffix_arg: str) -> bool:
+    """Return whether *suffix_arg* names one member that inherits no plan."""
+    if suffix_arg == "@" or (
+        suffix_arg.startswith(AGENT_SESSION_SEPARATOR) and suffix_arg.endswith("@")
+    ):
+        return False
+    role_suffix = _exact_role_suffix(suffix_arg)
+    return _agent_session_role(role_suffix, suffix_arg) != "code"
 
 
 def _read_parent_model_alias_overrides(artifacts_dir: str) -> dict[str, str]:
@@ -239,29 +282,30 @@ def _resolve_role_suffix(
     *,
     pending_agent_session_parents: list[_types.AgentSessionAttachSibling] | None = None,
 ) -> str:
-    known_suffixes = [
-        *_candidates.known_agent_session_suffixes(records, parent_base),
-        *_candidates.known_agent_session_suffixes_from_siblings(
-            pending_agent_session_parents or [],
-            parent_base,
-        ),
-    ]
+    template: str | None = None
     if suffix_arg == "@":
-        from sase.plan_chain import allocate_agent_session_child_suffix
+        template = f"{AGENT_SESSION_SEPARATOR}@"
+    elif suffix_arg.startswith(AGENT_SESSION_SEPARATOR) and suffix_arg.endswith("@"):
+        template = suffix_arg
+    if template is None:
+        return _exact_role_suffix(suffix_arg)
+    from sase.plan_chain import allocate_agent_session_child_suffix
 
-        return allocate_agent_session_child_suffix(
-            parent_base,
-            f"{AGENT_SESSION_SEPARATOR}@",
-            extra_reserved_suffixes=tuple(known_suffixes),
-        )
-    if suffix_arg.startswith(AGENT_SESSION_SEPARATOR) and suffix_arg.endswith("@"):
-        from sase.plan_chain import allocate_agent_session_child_suffix
+    return allocate_agent_session_child_suffix(
+        parent_base,
+        template,
+        extra_reserved_suffixes=(
+            *_candidates.known_agent_session_suffixes(records, parent_base),
+            *_candidates.known_agent_session_suffixes_from_siblings(
+                pending_agent_session_parents or [],
+                parent_base,
+            ),
+        ),
+    )
 
-        return allocate_agent_session_child_suffix(
-            parent_base,
-            suffix_arg,
-            extra_reserved_suffixes=tuple(known_suffixes),
-        )
+
+def _exact_role_suffix(suffix_arg: str) -> str:
+    """Return the member suffix for an argument that names one exactly."""
     canonical = canonical_plan_chain_suffix(suffix_arg)
     if canonical is not None:
         return canonical
@@ -316,10 +360,13 @@ def _ensure_agent_session_name_available(
     *,
     pending_agent_session_parents: list[_types.AgentSessionAttachSibling] | None = None,
     member_kind: str = "session member",
+    reserved_names: Collection[str] | None = None,
 ) -> None:
-    from sase.agent.names import get_reserved_agent_names
+    if reserved_names is None:
+        from sase.agent.names import get_reserved_agent_names
 
-    known_names = set(get_reserved_agent_names())
+        reserved_names = get_reserved_agent_names()
+    known_names = set(reserved_names)
     if records is not None:
         known_names.update(_candidates.known_agent_names(records))
     known_names.update(

@@ -479,47 +479,54 @@ def apply_incident_event(
 ) -> dict[str, Any]:
     """Apply *event* under the ledger lock and persist the resulting incident."""
     with file_lock(_lock_path()):
-        ledger = _read_ledger_unlocked()
-        incident_id = str(event.get("incident_id") or "")
-        if event.get("event") == "reserve" and isinstance(
-            event.get("episode_key"), Mapping
-        ):
-            budget = _episode_budget_unlocked(event["episode_key"], ledger)
-            existing_id = budget.get("existing_incident_id")
-            if (
-                isinstance(existing_id, str)
-                and existing_id
-                and existing_id != incident_id
-            ):
-                existing = _incident_from_ledger(ledger, existing_id)
-                if existing is not None:
-                    raise EpisodeAlreadyReserved(existing)
-        if current is None and incident_id:
-            for item in ledger["incidents"]:
-                if str(item.get("incident_id") or "") == incident_id:
-                    current = item
-                    break
-        request: dict[str, Any] = {
-            "schema_version": escalation_incident_wire_schema_version(),
-            "event": dict(event),
-        }
-        if current is not None:
-            request["current"] = dict(current)
-        result = apply_escalation_incident_transition(request)
-        incident = result.get("incident")
-        if not isinstance(incident, dict):
-            raise RuntimeError("sase_core_rs incident transition returned no incident")
-        _replace_incident(ledger, incident)
-        if event.get("event") == "launch" and result.get("replayed") is True:
-            ledger.setdefault("duplicate_launch_replays", []).append(
-                {
-                    "incident_id": incident_id,
-                    "trigger": incident.get("trigger"),
-                    "at": event.get("at") or now_rfc3339(),
-                }
-            )
-        _write_ledger_unlocked(ledger)
-        return dict(result)
+        return _apply_incident_event_unlocked(
+            _read_ledger_unlocked(), event, current=current
+        )
+
+
+def _apply_incident_event_unlocked(
+    ledger: dict[str, Any],
+    event: Mapping[str, Any],
+    *,
+    current: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Apply *event* to *ledger* and persist it; the caller holds the ledger lock."""
+    incident_id = str(event.get("incident_id") or "")
+    if event.get("event") == "reserve" and isinstance(
+        event.get("episode_key"), Mapping
+    ):
+        budget = _episode_budget_unlocked(event["episode_key"], ledger)
+        existing_id = budget.get("existing_incident_id")
+        if isinstance(existing_id, str) and existing_id and existing_id != incident_id:
+            existing = _incident_from_ledger(ledger, existing_id)
+            if existing is not None:
+                raise EpisodeAlreadyReserved(existing)
+    if current is None and incident_id:
+        for item in ledger["incidents"]:
+            if str(item.get("incident_id") or "") == incident_id:
+                current = item
+                break
+    request: dict[str, Any] = {
+        "schema_version": escalation_incident_wire_schema_version(),
+        "event": dict(event),
+    }
+    if current is not None:
+        request["current"] = dict(current)
+    result = apply_escalation_incident_transition(request)
+    incident = result.get("incident")
+    if not isinstance(incident, dict):
+        raise RuntimeError("sase_core_rs incident transition returned no incident")
+    _replace_incident(ledger, incident)
+    if event.get("event") == "launch" and result.get("replayed") is True:
+        ledger.setdefault("duplicate_launch_replays", []).append(
+            {
+                "incident_id": incident_id,
+                "trigger": incident.get("trigger"),
+                "at": event.get("at") or now_rfc3339(),
+            }
+        )
+    _write_ledger_unlocked(ledger)
+    return dict(result)
 
 
 def stamp_event(event: dict[str, Any]) -> dict[str, Any]:
@@ -607,21 +614,60 @@ def launch_incident(
     launch_identity: str,
     successor: str,
 ) -> dict[str, Any] | None:
-    """Move *incident_id* to ``launched`` with the successor identity."""
-    incident = incident_by_id(incident_id)
-    if incident is None:
+    """Move *incident_id* to ``launched`` with the successor identity.
+
+    Housekeeping re-delivers launches of old handoffs. When the incident already
+    ended and this exact launch is the one it recorded, the delivery is
+    redundant: the stored incident is returned as a replay and the ledger is left
+    alone. Any other launch goes to core, which rejects real conflicts.
+
+    The lookup, the replay check, and the transition share one ledger lock, so a
+    settlement that lands first is never overwritten by a stale launch.
+    """
+    wanted = incident_id.strip()
+    if not wanted:
         return None
-    return apply_incident_event(
-        stamp_event(
-            {
-                "event": "launch",
-                "incident_id": incident_id,
-                "staged_identity": staged_identity,
-                "launch_identity": launch_identity,
-                "successor": successor,
+    with file_lock(_lock_path()):
+        ledger = _read_ledger_unlocked()
+        incident = _incident_from_ledger(ledger, wanted)
+        if incident is None:
+            return None
+        if incident.get("state") in _TERMINAL_STATES and _recorded_launch_matches(
+            incident,
+            staged_identity=staged_identity,
+            launch_identity=launch_identity,
+        ):
+            return {
+                "schema_version": escalation_incident_wire_schema_version(),
+                "incident": incident,
+                "replayed": True,
             }
-        ),
-        current=incident,
+        return _apply_incident_event_unlocked(
+            ledger,
+            stamp_event(
+                {
+                    "event": "launch",
+                    "incident_id": wanted,
+                    "staged_identity": staged_identity,
+                    "launch_identity": launch_identity,
+                    "successor": successor,
+                }
+            ),
+            current=incident,
+        )
+
+
+def _recorded_launch_matches(
+    incident: Mapping[str, Any], *, staged_identity: str, launch_identity: str
+) -> bool:
+    """Return whether *incident* recorded this same nonempty launch."""
+    staged = staged_identity.strip()
+    launch = launch_identity.strip()
+    return bool(
+        staged
+        and launch
+        and str(incident.get("staged_identity") or "").strip() == staged
+        and str(incident.get("launch_identity") or "").strip() == launch
     )
 
 
