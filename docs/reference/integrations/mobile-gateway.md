@@ -241,6 +241,11 @@ is supported on Linux and macOS, where the store enforces owner-only `0700`/`060
 objects and rejects symlink, hard-link, wrong-owner, and attacker-writable containing
 paths. New pairing is unavailable on platforms without that owner isolation.
 
+`pair` tightens an owner-owned `<sase_home>/mobile_gateway` directory to `0700` when
+group or others can write to it. It never changes the state root or the directories
+above it: one that group or others can write is refused, and the error names the path to
+fix.
+
 A matching ID is consumed on the first finish attempt even when the code is wrong or
 expired. Existing paired-device bearer tokens stay valid across this upgrade; this
 change does not revoke them. Install the matching `sase-core` wheel and CLI, then
