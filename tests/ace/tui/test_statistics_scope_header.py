@@ -251,7 +251,7 @@ def test_scope_renderables_cover_range_group_project_and_status(
         project_display_snapshot=ProjectDisplaySnapshot({project_key: "widgets"})
     )
     monkeypatch.setattr(
-        "sase.ace.tui.modals.statistics_pane_rendering.project_accent",
+        "sase.ace.tui.modals._statistics_pane_rendering_scope.project_accent",
         lambda _key, **_kwargs: "#123456",
     )
     project_scope = pane._project_scope_text()

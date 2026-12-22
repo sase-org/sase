@@ -19,6 +19,11 @@ _PROJECT_METADATA_FLOW_FILES = (
     "src/sase/ace/tui/actions/_state_init_late.py",
     "src/sase/stats/loader.py",
     "src/sase/ace/tui/modals/statistics_pane_rendering.py",
+    "src/sase/ace/tui/modals/_statistics_pane_rendering_heading.py",
+    "src/sase/ace/tui/modals/_statistics_pane_rendering_hints.py",
+    "src/sase/ace/tui/modals/_statistics_pane_rendering_scope.py",
+    "src/sase/ace/tui/modals/_statistics_pane_rendering_shared.py",
+    "src/sase/ace/tui/modals/_statistics_pane_rendering_states.py",
     "src/sase/ace/tui/modals/statistics_pane_projects.py",
     "src/sase/ace/tui/modals/statistics_pane_views.py",
     "src/sase/ace/tui/modals/project_discovery.py",
@@ -149,6 +154,11 @@ def test_project_metadata_loaders_stay_at_reviewed_tui_worker_boundaries() -> No
 
 _PURE_TUI_RENDER_FILES = (
     "src/sase/ace/tui/modals/statistics_pane_rendering.py",
+    "src/sase/ace/tui/modals/_statistics_pane_rendering_heading.py",
+    "src/sase/ace/tui/modals/_statistics_pane_rendering_hints.py",
+    "src/sase/ace/tui/modals/_statistics_pane_rendering_scope.py",
+    "src/sase/ace/tui/modals/_statistics_pane_rendering_shared.py",
+    "src/sase/ace/tui/modals/_statistics_pane_rendering_states.py",
     "src/sase/ace/tui/modals/statistics_pane_projects.py",
     "src/sase/ace/tui/modals/statistics_pane_views.py",
     "src/sase/ace/tui/modals/prompt_stash_row.py",

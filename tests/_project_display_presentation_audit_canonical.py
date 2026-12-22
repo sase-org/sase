@@ -124,6 +124,11 @@ _CANONICAL_EXEMPTIONS = (
 _AUDITED_RENDERERS = (
     "src/sase/ace/display.py",
     "src/sase/ace/tui/modals/statistics_pane_rendering.py",
+    "src/sase/ace/tui/modals/_statistics_pane_rendering_heading.py",
+    "src/sase/ace/tui/modals/_statistics_pane_rendering_hints.py",
+    "src/sase/ace/tui/modals/_statistics_pane_rendering_scope.py",
+    "src/sase/ace/tui/modals/_statistics_pane_rendering_shared.py",
+    "src/sase/ace/tui/modals/_statistics_pane_rendering_states.py",
     "src/sase/ace/tui/modals/statistics_pane_projects.py",
     "src/sase/ace/tui/modals/statistics_pane_views.py",
     "src/sase/ace/tui/modals/project_select_modal.py",
