@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from sase.core.agent_artifact_paths import canonical_agent_artifact_path
+from sase.finalizers import _commit_expectation_member_turns as member_turns
 from sase.finalizers import commit_expectation_facts as facts_module
 from sase.finalizers import commit_expectation_publish as publish
 from sase.finalizers import commit_expectation_settlement as settlement
@@ -393,12 +394,12 @@ def test_gate_hook_never_raises(
 def test_gate_terminal_classification(
     meta: dict[str, Any], terminal: str, cause: str | None
 ) -> None:
-    assert settlement._gate_terminal(meta) == (terminal, cause)
+    assert member_turns._gate_terminal(meta) == (terminal, cause)
 
 
 def test_hijacked_gate_ends_the_chain() -> None:
     meta = {"role_suffix": "--gate-0", "gate_followup_outcome": "suppressed"}
-    assert settlement._gate_terminal(meta, hijacked=True) == (
+    assert member_turns._gate_terminal(meta, hijacked=True) == (
         "dead_chain",
         "--gate-0 hijacked",
     )

@@ -36,10 +36,10 @@ from sase.bead.model import PhaseSize
 from sase.bead.work import epic_work_segment_env
 from sase.bead.work_plan import EpicWorkPlan, _PhaseAssignment
 from sase.core.agent_artifact_paths import canonical_agent_artifact_path
+from sase.finalizers._commit_expectation_settle import settle_commit_expectation
 from sase.finalizers.commit_expectation_advisory import (
     build_commit_expectation_advisory,
 )
-from sase.finalizers.commit_expectation_settlement import _settle_commit_expectation
 from sase.gate_turn.followup import _coder_commit_expectation_env
 from sase.plan_gate_turn.followup import _record_commit_expectation_request
 from tests._axe_run_agent_exec_plan_followup_prompt_helpers import (
@@ -216,9 +216,9 @@ def test_two_opted_out_phases_settle_met_or_optional_none() -> None:
     committed = _turn("20261215100000", stamps[0], markers=[_marker()])
     clean = _turn("20261215100001", stamps[1])
 
-    met = _settle_commit_expectation(committed, terminal="settled")
+    met = settle_commit_expectation(committed, terminal="settled")
     assert met is not None and met.status == "met" and not met.loud
-    quiet = _settle_commit_expectation(clean, terminal="settled")
+    quiet = settle_commit_expectation(clean, terminal="settled")
     assert quiet is not None and quiet.status == "optional_none" and not quiet.loud
     assert (
         build_commit_expectation_advisory(clean, pending_commit_repo_kinds=()) is None

@@ -15,13 +15,13 @@ from sase.agent.names import NamedAgent
 from sase.agents import cli_show
 from sase.core.agent_artifact_paths import canonical_agent_artifact_path
 from sase.core.finalizer_run_view import FinalizerNodeView
-from sase.finalizers import commit_expectation_settlement as settlement
+from sase.finalizers import _commit_expectation_settle as settle_engine
+from sase.finalizers._commit_expectation_settle import settle_commit_expectation
 from sase.finalizers.cli import handle_final_status
 from sase.finalizers.cli_status import _render_status_pretty
 from sase.finalizers.commit_expectation_core import commit_expectation_status_from_dict
 from sase.finalizers.commit_expectation_settlement import (
     CommitExpectationRecord,
-    _settle_commit_expectation,
     read_commit_expectation_record,
 )
 from sase.finalizers.commit_expectation_surfaces import (
@@ -41,7 +41,7 @@ BLOCKED = "blocked: the migration needs sudo to install the system package"
 @pytest.fixture(autouse=True)
 def _no_sdd_beads_dir(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SASE_SDD_BEADS_DIR", raising=False)
-    monkeypatch.setattr(settlement, "_publish_settled_outcome", lambda _root: None)
+    monkeypatch.setattr(settle_engine, "_publish_settled_outcome", lambda _root: None)
 
 
 def _record(**wire: Any) -> CommitExpectationRecord:
@@ -146,7 +146,7 @@ def _unsettled_turn(timestamp: str = "20261215120000") -> Path:
         json.dumps({"name": "sase-7.2"}), encoding="utf-8"
     )
     (turn / "finalizer_plan.json").write_text("{}", encoding="utf-8")
-    assert _settle_commit_expectation(turn, terminal="settled") is None
+    assert settle_commit_expectation(turn, terminal="settled") is None
     return turn
 
 
@@ -165,7 +165,7 @@ def _blocked_turn(timestamp: str = "20261215120000") -> Path:
     }
     (turn / "agent_meta.json").write_text(json.dumps(meta), encoding="utf-8")
     (turn / "finalizer_plan.json").write_text("{}", encoding="utf-8")
-    status = _settle_commit_expectation(turn, terminal="settled")
+    status = settle_commit_expectation(turn, terminal="settled")
     assert status is not None and status.status == "explained"
     return turn
 

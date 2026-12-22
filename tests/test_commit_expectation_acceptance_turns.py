@@ -28,7 +28,7 @@ from sase.axe.commit_expectation_stamp import (
     relaunch_commit_expectation_env,
 )
 from sase.axe.run_agent_exec_attempts import snapshot_attempt
-from sase.finalizers import commit_expectation_settlement as settlement
+from sase.finalizers import _commit_expectation_settle as settle_engine
 from sase.finalizers.commit_expectation_settlement import (
     COMMIT_EXPECTATION_ERROR_FILENAME,
     COMMIT_EXPECTATION_STATUS_FILENAME,
@@ -302,7 +302,7 @@ def test_feature_errors_fall_back_with_a_diagnostic(
     def _boom(*_args: Any, **_kwargs: Any) -> Any:
         raise RuntimeError("core unavailable")
 
-    monkeypatch.setattr(settlement, "project_session_commit_status", _boom)
+    monkeypatch.setattr(settle_engine, "project_session_commit_status", _boom)
     monkeypatch.setattr(
         "sase.finalizers.commit_expectation_advisory.gather_assignment_facts", _boom
     )

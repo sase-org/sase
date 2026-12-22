@@ -10,6 +10,7 @@ import pytest
 
 from sase.core.agent_artifact_paths import canonical_agent_artifact_path
 from sase.finalizers import commit_expectation_publish as publish
+from sase.finalizers._commit_expectation_settle import settle_commit_expectation
 from sase.finalizers.commit_expectation_publish import (
     BEAD_NOTE_CHANNEL,
     NOTIFICATION_CHANNEL,
@@ -18,7 +19,6 @@ from sase.finalizers.commit_expectation_publish import (
 )
 from sase.finalizers.commit_expectation_settlement import (
     COMMIT_EXPECTATION_LEDGER_DIRNAME,
-    _settle_commit_expectation,
     claim_commit_expectation_publication,
     latest_commit_expectation_record,
     read_commit_expectation_record,
@@ -90,7 +90,7 @@ def _open_bead(bead_id: str, _dir: Path, _meta: Any) -> Any:
 def _settle(turn: Path, **kwargs: Any) -> Any:
     kwargs.setdefault("terminal", "settled")
     kwargs.setdefault("bead_reader", _open_bead)
-    return _settle_commit_expectation(turn, **kwargs)
+    return settle_commit_expectation(turn, **kwargs)
 
 
 def _ours() -> list[Any]:
