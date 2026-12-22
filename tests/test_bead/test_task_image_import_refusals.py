@@ -111,7 +111,7 @@ def test_policy_refusals_never_widen_or_leak_paths_or_bytes(
 
     # Secret scanner hit refuses without echoing bytes.
     monkeypatch.setattr(
-        "sase.bead.attachments.task_import.scan_cas_object",
+        "sase.bead.attachments._task_import_staging.scan_cas_object",
         lambda *_a, **_kw: {
             "outcome": "hit",
             "bytes_scanned": 16,

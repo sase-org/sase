@@ -252,7 +252,7 @@ def test_text_and_svg_require_clean_scan_before_cas(
     for rule, value in [("scan_hit", secret), ("clean_scan_required", "ordinary text")]:
         if rule == "clean_scan_required":
             monkeypatch.setattr(
-                "sase.bead.attachments.task_import.scan_cas_object",
+                "sase.bead.attachments._task_import_staging.scan_cas_object",
                 lambda *_a, **_kw: {
                     "outcome": "skipped",
                     "bytes_scanned": 0,

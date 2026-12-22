@@ -221,7 +221,7 @@ def test_agent_import_refuses_non_private_audience_before_cas(
     png = png_bytes(4, 4)
     digest = hashlib.sha256(png).hexdigest()
     monkeypatch.setattr(
-        "sase.bead.attachments.task_import.decide_audience",
+        "sase.bead.attachments._task_import_image.decide_audience",
         lambda _facts: {
             "outcome": "public",
             "rule": "forced_public",
