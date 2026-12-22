@@ -88,6 +88,7 @@ def _append_count_chip(text: Text, counts: TribeStatusCounts) -> None:
     chip = format_agent_count_chip(
         stopped=counts.stopped,
         running=counts.running,
+        monitoring=counts.monitoring,
         queued=counts.queued,
         waiting=counts.waiting,
         failed=counts.failed,

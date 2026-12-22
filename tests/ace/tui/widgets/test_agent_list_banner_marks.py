@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
+import pytest
+
 from sase.ace.tui.models.agent import Agent, AgentType
 from sase.ace.tui.models.agent_group_fold import AgentGroupFoldRegistry
 from sase.ace.tui.models.agent_groups import GroupRow, GroupingMode, build_agent_tree
@@ -142,3 +144,35 @@ def test_update_list_marks_collapsed_banner_partial() -> None:
     )
 
     assert list(widget._options)[0].prompt.plain.startswith("[~] ")
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_banner_render_key_tracks_monitor_state_under_one_status_word(
+    nested: bool,
+) -> None:
+    agent = _agent()
+    row = _agent(raw_suffix="20260623130000") if nested else agent
+    if nested:
+        agent.runtime_children = [row]
+    row.monitor_start_status = "RUNNING"
+    row.monitor_stop_status = "CHECKED"
+    row.monitor_state = "completed"
+    agents = [agent]
+    group = _first_group(agents)
+
+    def key() -> tuple[object, ...]:
+        return banner_render_key(
+            group,
+            agents,
+            width=48,
+            sequence=0,
+            selectable=True,
+            mode=GroupingMode.STANDARD,
+            tier_styles=(),
+            hint_char=None,
+        )
+
+    before = key()
+    row.monitor_state = "running"
+
+    assert key() != before

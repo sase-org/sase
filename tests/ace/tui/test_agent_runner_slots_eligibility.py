@@ -275,3 +275,22 @@ def test_runner_capacity_counts_only_live_rows_and_excludes_yielded_question() -
     )
 
     assert capacity == RunnerCapacitySnapshot(10, 1, 0, occupied_capacity=1.0)
+
+
+def test_fallback_occupancy_ignores_the_running_monitoring_split() -> None:
+    """Without a limit or snapshot, watching a monitor still occupies a slot."""
+    lane = _agent("lane", status="RUNNING")
+    waiter = _agent("waiter", wait_runners=0, slot_requested_at="2026-07-12T12:00:01Z")
+
+    def occupancy() -> tuple[int, list[bool]]:
+        capacity = refresh_runner_slot_context([lane, waiter])
+        return capacity.slots_in_use, [entry.parked for entry in capacity.queue]
+
+    before = occupancy()
+    lane.status = lane.monitor_start_status = "WATCHING CI"
+    lane.monitor_stop_status = "WATCHED CI"
+    lane.monitor_state = "running"
+    lane.status_bucket = "Running"
+
+    assert before == (1, [True])
+    assert occupancy() == before

@@ -73,6 +73,7 @@ class AgentPanelCounts:
     lane_count: int = 0
     asking: int = 0
     running: int = 0
+    monitoring: int = 0
     queued: int = 0
     waiting: int = 0
     failed: int = 0
@@ -111,6 +112,7 @@ def agent_panel_counts(
         lane_count=projected.total,
         asking=projected.stopped,
         running=projected.running,
+        monitoring=projected.monitoring,
         queued=projected.queued,
         waiting=projected.waiting,
         failed=projected.failed,
@@ -176,6 +178,7 @@ def agent_panel_border_title(
         chip = format_agent_count_chip(
             stopped=counts.asking,
             running=counts.running,
+            monitoring=counts.monitoring,
             queued=counts.queued,
             waiting=counts.waiting,
             failed=counts.failed,

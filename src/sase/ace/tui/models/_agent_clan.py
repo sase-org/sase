@@ -27,6 +27,7 @@ from .agent_session_members import (
     concrete_agent_statuses,
     current_agent_session_turn_row,
     is_sequential_agent_session_container,
+    row_is_monitoring,
 )
 from .agent_nodes import is_agents_tab_agent_node
 from .agent_time import wait_display_agent
@@ -49,11 +50,13 @@ class ClanStatusCounts:
     """Visible status counts for one clan's members.
 
     Queued counts refine the Waiting bucket and are excluded from waiting.
+    Monitoring counts refine the Running bucket and are excluded from running.
     """
 
     awaiting: int = 0
     failed: int = 0
     running: int = 0
+    monitoring: int = 0
     queued: int = 0
     waiting: int = 0
     unread: int = 0
@@ -62,11 +65,18 @@ class ClanStatusCounts:
 
 @dataclass(frozen=True, slots=True)
 class _AgentSummaryStatusCounts:
-    """Summary counts with queued rows excluded from the Waiting bucket."""
+    """Summary counts with queued rows excluded from the Waiting bucket.
+
+    ``monitoring`` rows are excluded from ``running``. ``in_flight`` keeps the
+    combined tally the runner-slot estimate reads, so splitting the displayed
+    counts cannot change queue behavior.
+    """
 
     total: int = 0
     stopped: int = 0
     running: int = 0
+    monitoring: int = 0
+    in_flight: int = 0
     queued: int = 0
     waiting: int = 0
     failed: int = 0
@@ -266,7 +276,8 @@ def clan_lone_stopped_member(agent: Agent) -> Agent | None:
 
     Matches the header's ``stopped`` count: a unique direct member counts
     when ``agent_status_bucket(member) == "Stopped"`` or
-    ``agent_is_asking(member.status)``. Nested clan containers are never
+    ``agent_is_asking(member.status)``, unless it is only monitoring under a
+    start label such as ``QUESTION``. Nested clan containers are never
     members, so this cannot recurse. Returns ``None`` for a non-clan row
     and when zero or two-or-more unique members need the user.
     """
@@ -278,7 +289,10 @@ def clan_lone_stopped_member(agent: Agent) -> Agent | None:
         if member.identity in seen:
             continue
         seen.add(member.identity)
-        if agent_status_bucket(member) == "Stopped" or agent_is_asking(member.status):
+        bucket = agent_status_bucket(member)
+        if row_is_monitoring(member, bucket):
+            continue
+        if bucket == "Stopped" or agent_is_asking(member.status):
             stopped.append(member)
             if len(stopped) > 1:
                 return None
@@ -317,9 +331,29 @@ def clan_running_members(agent: Agent) -> tuple[Agent, ...]:
     counts when ``agent_status_bucket(member)`` is in
     ``_CLAN_RUNNING_BUCKETS`` (``"Running"`` or ``"Starting"``), so a
     ``FINALIZING`` or ``RETRYING`` overlay still counts while its bucket
-    stays Running. Returns ``()`` for a non-clan row.
+    stays Running. Members only waiting on a live monitor belong to
+    :func:`clan_monitoring_members` instead. Returns ``()`` for a non-clan
+    row.
     """
-    return _clan_members_in_buckets(agent, _CLAN_RUNNING_BUCKETS)
+    return tuple(
+        member
+        for member in _clan_members_in_buckets(agent, _CLAN_RUNNING_BUCKETS)
+        if not row_is_monitoring(member, agent_status_bucket(member))
+    )
+
+
+def clan_monitoring_members(agent: Agent) -> tuple[Agent, ...]:
+    """Return the clan's unique monitoring members in ``clan_members()`` order.
+
+    Matches the clan row's ``M`` count chip: a unique direct clan member
+    counts when :func:`row_is_monitoring` holds for its effective bucket.
+    Returns ``()`` for a non-clan row.
+    """
+    return tuple(
+        member
+        for member in _clan_members_in_buckets(agent, ("Running",))
+        if row_is_monitoring(member, agent_status_bucket(member))
+    )
 
 
 def clan_stopped_members(agent: Agent) -> tuple[Agent, ...]:
@@ -410,7 +444,7 @@ def clan_member_counts(
     unread_ids: Collection[tuple[AgentType, str, str | None]] = (),
 ) -> ClanStatusCounts:
     """Count a clan container's loaded members by display bucket."""
-    awaiting = failed = running = queued = waiting = unread = done = 0
+    awaiting = failed = running = monitoring = queued = waiting = unread = done = 0
     seen: set[tuple[AgentType, str, str | None]] = set()
     for member in clan_members(agent):
         if member.identity in seen:
@@ -424,6 +458,8 @@ def clan_member_counts(
             awaiting += 1
         elif bucket == "Failed":
             failed += 1
+        elif row_is_monitoring(member, bucket):
+            monitoring += 1
         elif bucket in _CLAN_RUNNING_BUCKETS:
             running += 1
         elif bucket == QUEUED_STATUS_BUCKET:
@@ -436,6 +472,7 @@ def clan_member_counts(
         awaiting=awaiting,
         failed=failed,
         running=running,
+        monitoring=monitoring,
         queued=queued,
         waiting=waiting,
         unread=unread,
@@ -472,7 +509,8 @@ def sase_agent_status_counts(
 def _status_counts_for_projections(
     projected: Iterable[_ProjectedSummaryAgent],
 ) -> _AgentSummaryStatusCounts:
-    total = stopped = running = queued = waiting = failed = unread = done = 0
+    total = stopped = running = monitoring = in_flight = 0
+    queued = waiting = failed = unread = done = 0
     for projection in projected:
         projected_agent = projection.status.agent
         bucket = projection.status.bucket
@@ -481,7 +519,18 @@ def _status_counts_for_projections(
             queued += 1
         if projection.is_unread:
             unread += 1
-        if agent_is_asking(projected_agent.status) or bucket == "Stopped":
+        needs_user = agent_is_asking(projected_agent.status) or bucket == "Stopped"
+        counts_as_in_flight = not needs_user and (
+            (bucket == "Running" and projected_agent.status not in DISMISSABLE_STATUSES)
+            or (bucket == "Starting" and projection.projected_from_container)
+        )
+        if counts_as_in_flight:
+            in_flight += 1
+        # A live monitor may be named ``QUESTION`` or ``DONE``, so its explicit
+        # Running bucket decides before the raw status-word checks below.
+        if row_is_monitoring(projected_agent, bucket):
+            monitoring += 1
+        elif needs_user:
             stopped += 1
         elif bucket == "Failed":
             failed += 1
@@ -490,16 +539,14 @@ def _status_counts_for_projections(
         elif bucket == "Done":
             if not projection.is_unread:
                 done += 1
-        elif bucket == "Running" and (
-            projected_agent.status not in DISMISSABLE_STATUSES
-        ):
-            running += 1
-        elif bucket == "Starting" and projection.projected_from_container:
+        elif counts_as_in_flight:
             running += 1
     return _AgentSummaryStatusCounts(
         total=total,
         stopped=stopped,
         running=running,
+        monitoring=monitoring,
+        in_flight=in_flight,
         queued=queued,
         waiting=waiting,
         failed=failed,
@@ -652,6 +699,7 @@ __all__ = [
     "apply_clan_container_status",
     "clan_failed_members",
     "clan_lone_stopped_member",
+    "clan_monitoring_members",
     "clan_running_lane_rows",
     "clan_running_members",
     "clan_stopped_members",

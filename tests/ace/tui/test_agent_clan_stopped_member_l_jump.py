@@ -251,3 +251,68 @@ async def test_real_app_footer_and_l_jump_prefer_question_over_running(
         await wait_for_visual_idle(page)
 
         assert app._agents[app.current_idx].identity == target.identity
+
+
+def _watch(member: Agent) -> None:
+    member.status = member.monitor_start_status = "WATCHING CI"
+    member.monitor_stop_status = "WATCHED CI"
+    member.monitor_state = "running"
+    member.status_bucket = "Running"
+
+
+@pytest.mark.parametrize(
+    ("statuses", "winner", "label"),
+    [
+        (["DONE", "WATCH"], 1, "monitoring member"),
+        (["WATCH", "WATCH"], 0, "first monitoring member"),
+        # Chip order wins over list order: R comes before M.
+        (["WATCH", "RUNNING"], 1, "running member"),
+        (["WATCH", "FAILED"], 1, "failed member"),
+        (["WATCH", "QUESTION"], 1, "stopped member"),
+    ],
+)
+def test_clan_jump_names_monitoring_members_last(
+    statuses: list[str],
+    winner: int,
+    label: str,
+) -> None:
+    members = [make_agent(f"member-{i}", clan="research") for i in range(len(statuses))]
+    for member, status in zip(members, statuses, strict=True):
+        member.status = status
+        member.status_bucket = None
+        if status == "WATCH":
+            _watch(member)
+    complete = project_clan_tree(members)
+    container = next(agent for agent in complete if agent.is_clan_container)
+    app = ClanLJumpHarness(complete, container)
+
+    target = app._resolve_member_jump_target()
+
+    assert target is not None
+    assert target.label == label
+    app.action_expand_or_layout()
+    assert _selected(app).identity == members[winner].identity
+
+
+def test_second_l_enters_the_monitoring_members_lone_monitor() -> None:
+    session = make_agent("alpha", clan="research", session="alpha", role="root")
+    _watch(session)
+    session.stop_time = datetime(2026, 7, 18, 12, 5, 0)
+    monitor = make_agent("alpha--mon", clan="research", session="alpha", role="monitor")
+    _watch(monitor)
+    monitor.monitor_id = "m-lone"
+    monitor.parent_timestamp = session.raw_suffix
+    session.followup_agents = [monitor]
+    session.runtime_children = [monitor]
+    complete = project_clan_tree([session, monitor])
+    container = next(agent for agent in complete if agent.is_clan_container)
+    app = ClanLJumpHarness(complete, container)
+    target = app._resolve_member_jump_target()
+    assert target is not None
+    assert target.label == "monitoring member"
+
+    app.action_expand_or_layout()
+    assert _selected(app).identity == session.identity
+
+    app.action_expand_or_layout()
+    assert _selected(app).identity == monitor.identity

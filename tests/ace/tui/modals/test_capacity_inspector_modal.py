@@ -221,10 +221,12 @@ async def test_capacity_inspector_refresh_keeps_identity_then_falls_back_in_sect
                 ),
             ]
         )
-        modal.update_capacity_report(reduced, running_nodes=3)
+        modal.update_capacity_report(reduced, running_nodes=3, monitoring_nodes=8)
         options = modal.query_one("#capacity-inspector-options", OptionList)
         assert options.options[options.highlighted].id == "agent:/worker-c"
         assert modal.running_nodes == 3
+        assert modal.monitoring_nodes == 8
+        assert "3 running · 8 monitoring · " in modal._facts_text().plain
 
 
 async def test_capacity_inspector_detail_tracks_highlight_and_group_expansion_survives_refresh() -> (

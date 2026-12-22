@@ -4,13 +4,17 @@ from __future__ import annotations
 
 from rich.text import Text
 
+from sase.monitor_state import MONITOR_GLYPH_COLOR
+
 from .wait_status_presentation import WAIT_UNKNOWN_GLYPH, WAIT_UNKNOWN_GLYPH_STYLE
 
 AGENT_COUNT_CHIP_NEUTRAL_STYLE = "#AFAFAF"
 AGENT_COUNT_CHIP_QUEUED_STYLE = "bold #5F87FF"
+AGENT_COUNT_CHIP_MONITORING_STYLE = f"bold {MONITOR_GLYPH_COLOR}"
 AGENT_COUNT_CHIP_METRIC_STYLES: dict[str, str] = {
     "stopped": "bold #FFAF00",
     "running": "bold #00D7AF",
+    "monitoring": AGENT_COUNT_CHIP_MONITORING_STYLE,
     "queued": AGENT_COUNT_CHIP_QUEUED_STYLE,
     "waiting": "bold #AF87FF",
     "failed": "bold #FF5F5F",
@@ -20,6 +24,7 @@ AGENT_COUNT_CHIP_METRIC_STYLES: dict[str, str] = {
 AGENT_COUNT_CHIP_METRICS: tuple[tuple[str, str], ...] = (
     ("stopped", "S"),
     ("running", "R"),
+    ("monitoring", "M"),
     ("queued", "Q"),
     ("waiting", "W"),
     ("failed", "F"),
@@ -32,6 +37,7 @@ def format_agent_count_chip(
     *,
     stopped: int = 0,
     running: int = 0,
+    monitoring: int = 0,
     queued: int = 0,
     waiting: int = 0,
     failed: int = 0,
@@ -40,8 +46,8 @@ def format_agent_count_chip(
     unknown_wait: int = 0,
     chrome_style: str | None = None,
 ) -> Text:
-    """Return a zero-suppressing ``[S1 R2 W3?1 ...]`` Rich status chip."""
-    counts = (stopped, running, queued, waiting, failed, unread, done)
+    """Return a zero-suppressing ``[S1 R2 M1 W3?1 ...]`` Rich status chip."""
+    counts = (stopped, running, monitoring, queued, waiting, failed, unread, done)
     if not any(counts):
         return Text()
 

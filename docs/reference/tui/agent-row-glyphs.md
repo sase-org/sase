@@ -229,7 +229,7 @@ Every Running-bucket agent row and clan container carries a dim occupancy mark
 showing what its claim is charged right now — the same accounting the header
 gauge, `sase agent load`, and `sase agent list -j` read. Agent nodes show the
 mark beside the `wN`/`cN` queue badges; clan containers show it after the
-`[R/W/D]` count chip, summing `charged_weight` over the members' distinct
+`[R/M/W/D]` count chip, summing `charged_weight` over the members' distinct
 claims so the visible container marks add up to the gauge total. Collapsed
 clans keep the mark: the container aggregate covers hidden members.
 

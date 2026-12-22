@@ -6,11 +6,15 @@ from unittest.mock import patch
 
 from rich.text import Text
 
+from sase.monitor_state import MONITOR_GLYPH_COLOR
+
 from ._agent_info_panel_helpers import (
     DEFAULT_REFRESH_KEY,
     AgentInfoPanel,
+    collect_rich_text,
     collect_text,
     stable_state_kwargs,
+    style_for_plain_segment,
 )
 
 
@@ -157,3 +161,48 @@ def test_update_display_uses_layout_false() -> None:
 
     assert calls
     assert calls[-1]["layout"] is False
+
+
+def test_update_state_renders_monitoring_after_running_in_amber() -> None:
+    panel = AgentInfoPanel()
+    with patch.object(panel, "update"):
+        panel.update_state(
+            **stable_state_kwargs(
+                sase_agent_count=101,
+                running=3,
+                monitoring=8,
+                runner_queue_count=4,
+                waiting=24,
+            )
+        )  # type: ignore[arg-type]
+
+    text = collect_rich_text(panel)
+
+    assert text.plain.startswith(
+        "101 [3 running · 8 monitoring · 4 queued · 24 waiting]"
+    )
+    assert style_for_plain_segment(text, "8") == f"bold {MONITOR_GLYPH_COLOR}"
+    assert style_for_plain_segment(text, " monitoring") == "dim"
+
+
+def test_monitoring_only_roster_keeps_the_running_count_and_zero_is_omitted() -> None:
+    panel = AgentInfoPanel()
+    with patch.object(panel, "update"):
+        panel.update_agent_counts(0, 0, 0, 0, 0, 0, 8, monitoring=8)
+    assert collect_text(panel).startswith("8 [0 running · 8 monitoring]")
+
+    with patch.object(panel, "update"):
+        panel.update_agent_counts(0, 0, 2, 0, 0, 0, 2)
+    assert collect_text(panel).startswith("2 [2 running]")
+
+
+def test_update_state_repaints_when_only_monitoring_changes() -> None:
+    panel = AgentInfoPanel()
+    with patch.object(panel, "update"):
+        panel.update_state(**stable_state_kwargs(monitoring=1))  # type: ignore[arg-type]
+
+    with patch.object(panel, "update") as mock_update:
+        panel.update_state(**stable_state_kwargs(monitoring=2))  # type: ignore[arg-type]
+
+    mock_update.assert_called_once()
+    assert "2 monitoring" in mock_update.call_args.args[0].plain

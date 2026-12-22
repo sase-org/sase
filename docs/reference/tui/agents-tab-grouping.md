@@ -19,10 +19,10 @@ three-tier banner hierarchy depending on whether any agent in the panel targets 
 - **2-level layout** (no Patch anywhere in the panel): **project → name-root**.
 
 Banners are rendered between agent rows and carry a summary chip
-(`N agents · K running · M failed`). Workflow children inherit grouping identity from
-their parent agent so banners never appear between a parent and its workflow steps.
-Optional name-root and dotted-prefix banners appear only when they group at least two
-rows.
+(`N agents · K running · J monitoring · M failed`, zero counts omitted). Workflow
+children inherit grouping identity from their parent agent so banners never appear
+between a parent and its workflow steps. Optional name-root and dotted-prefix banners
+appear only when they group at least two rows.
 
 Labels such as L0, L1, and L2 describe a banner's nesting depth, not a shared fold
 setting. Every emitted grouping banner has its own binary expanded/collapsed state, kept
@@ -60,15 +60,16 @@ rows. The clan row's fold count and status chrome count those direct clan agent 
 once; nested session or workflow members do not inflate them. To reveal descendants
 within a session or workflow, move to that row and press `l` there. Pressing `l` on the
 clan row jumps to its first failed member in list order, else its first stopped member,
-else its first running member (see [Agent clans](../agents/agent-clans.md)). Lowercase
-`h` moves to the validated parent without changing fold state. Sequential session
-members use `--<suffix>` names and run one after another. Killing or dismissing a clan
-row cascades to the clan's live members; acting on one member leaves its siblings alone.
-Layered clan members sort by dependency wave and then launch order in every grouping
-mode; unresolved members trail. One-wave clans keep the clan-local status priority
-Failed, Stopped, Running, Queued, Waiting, Done, with Starting sharing Running's rank
-and launch recency ordering members in the same bucket. A session row moves as one unit
-with its follow-ups and workflow steps, preserving their adjacency and internal order.
+else its first running member, else its first monitoring member (see
+[Agent clans](../agents/agent-clans.md)). Lowercase `h` moves to the validated parent
+without changing fold state. Sequential session members use `--<suffix>` names and run
+one after another. Killing or dismissing a clan row cascades to the clan's live members;
+acting on one member leaves its siblings alone. Layered clan members sort by dependency
+wave and then launch order in every grouping mode; unresolved members trail. One-wave
+clans keep the clan-local status priority Failed, Stopped, Running, Queued, Waiting,
+Done, with Starting sharing Running's rank and launch recency ordering members in the
+same bucket. A session row moves as one unit with its follow-ups and workflow steps,
+preserving their adjacency and internal order.
 
 Layered clan rows add compact wave-state pips immediately after the count chip (and any
 unknown-wait marker): `✗` failed, `▲` needs you, `◐` in flight, `●` done, `○` not
@@ -87,16 +88,17 @@ status: its label and styling, including the `FINALIZING` word and the `RETRYING
 countdown, on both the clan row and the CLAN `Status:` line. For example, a session
 running a `TESTING` monitor makes the clan read `TESTING`, while a failed monitor with
 an authored stop label can read `TESTED [W1 F1 D9]` and still remain in the Failed
-group. The shared status bucket, precedence, and count chip are unchanged — a clan
-showing a running monitor's start label still counts as running there — while `BY_STATUS`
-grouping places such a clan under `Monitoring`; `TESTED` is only the
-authored turn label, not proof that verification passed. When the aggregate is `QUEUED`
-and exactly one direct member is queued, the clan row and CLAN `Status:` line also show
-that member's admission rank (`QUEUED #3/4`), plus the same `pN` / `held by` extras the
-member row shows. Two queued members stay generic `QUEUED` with no rank. The count chip
-remains concrete and independent, so `QUEUED #3/4 [Q1 D4]` keeps the rank next to the
-chip, and `QUEUED [Q3 W6]` reports three runner-slot waiters and six dependency, bead,
-or time waiters without merging the two categories.
+group. The shared status bucket and precedence are unchanged. The count chip counts each
+direct member, so a session only waiting on its monitor is `M` rather than `R`, and
+`BY_STATUS` grouping places a clan mirroring that lone member under `Monitoring`. A clan
+with both kinds of member stays under Running while its chip shows both letters.
+`TESTED` is only the authored turn label, not proof that verification passed. When the
+aggregate is `QUEUED` and exactly one direct member is queued, the clan row and CLAN
+`Status:` line also show that member's admission rank (`QUEUED #3/4`), plus the same
+`pN` / `held by` extras the member row shows. Two queued members stay generic `QUEUED`
+with no rank. The count chip remains concrete and independent, so `QUEUED #3/4 [Q1 D4]`
+keeps the rank next to the chip, and `QUEUED [Q3 W6]` reports three runner-slot waiters
+and six dependency, bead, or time waiters without merging the two categories.
 
 A clan row whose waiting members name unknown targets attaches an orange `?N`
 immediately after the waiting count inside its count chip, as in `QUEUED [Q1 W3?2]`. `N`
@@ -213,8 +215,9 @@ In `BY_STATUS` mode the L0 banner is the status bucket and L1 is the name-root, 
 same singleton-suppression rule as `STANDARD`. Status priority fixes the bucket order:
 Stopped, Failed, Running, Monitoring, Queued, Waiting, Done, Starting. `Monitoring`
 holds an agent node — or a clan row mirroring its lone monitoring member — whose row
-shows a running monitor's start label; header and summary counts still count it as
-running. Within each bucket,
+shows a running monitor's start label. Header, panel, clan, and banner counts use the
+same rule, so such a node counts as monitoring and not as running. `status:` queries and
+wait tokens still treat it as running. Within each bucket,
 standalone sase agents render before every visible name-root subgroup; `start_time`
 sorts agent nodes newest-first inside the standalone partition and subgroup units
 newest-first inside the subgroup partition. The same partitioning rule applies under a
@@ -237,11 +240,13 @@ In `BY_MACHINE` mode, local rows use the `here` L0 bucket and remote rows use th
 enrolled alias. Every machine is divided into the same priority-ordered status groups as
 `BY_STATUS` — including a `Monitoring` subgroup for rows showing a running monitor's
 start label — and every status banner remains visible even for a singleton because it
-communicates lifecycle state. Within a status group, standalone sase agents precede
-name-root/name-prefix groups and launch recency supplies the same deterministic
-ordering. A status change can therefore move a row between subgroups while keeping it
-under the same machine. As in the other nonstandard modes, project and Patch grouping
-levels disappear and this mode keeps an independent fold registry.
+communicates lifecycle state. A remote machine's own banner shows the running count its
+host reports, which still includes monitoring agents; its status subgroups split them.
+Within a status group, standalone sase agents precede name-root/name-prefix groups and
+launch recency supplies the same deterministic ordering. A status change can therefore
+move a row between subgroups while keeping it under the same machine. As in the other
+nonstandard modes, project and Patch grouping levels disappear and this mode keeps an
+independent fold registry.
 
 The active grouping strategy is also surfaced in the Agents tab header via an
 unbracketed `group: <label> (o)` element so the current session mode is always visible
@@ -274,9 +279,11 @@ fake value from visible rows; when only the occupied value is unknown it renders
 change when the Agents list is searched, folded, filtered by tribe/project, or focused
 on a remote machine tab. Rows from other enrolled machines never add to this machine's
 cap, although they still show their own machine's capacity and weight badges (described
-under **Queued** below). The visible running count and the global queued count remain in
-the status strip, for example `6 [6 running · 1 queued]` with `⌂athena cap 5/8` at the
-right: running counts Running-bucket nodes, while cap is reserved runner capacity.
+under **Queued** below). The visible running and monitoring counts and the global queued
+count remain in the status strip, for example `9 [6 running · 3 monitoring · 1 queued]`
+with `⌂athena cap 5/8` at the right: running counts agents doing work now, monitoring
+counts agents only waiting on a live monitor, and cap is reserved runner capacity. A
+monitoring agent can hold capacity or weigh nothing, so the counts need not add up.
 Serial sessions share one claim; `-w 0` waits hold 0. The chip shares the usage-window
 ten-step color gradient, keyed on free-capacity percent, so a given color means the same
 headroom in both places; at or over capacity it becomes the inverted red chip, exactly
@@ -285,8 +292,8 @@ the `cap` label (`cap 5/8`), never a bare `5/8`. Hovering the chip spells out he
 running-versus-cap, limit provenance, snapshot age, holders, and that `,l` opens the
 capacity inspector. A session's running monitor holds its session's claim even when the
 session row is under Done (see [Runner slots](../automation/monitors.md#runner-slots)).
-The running count keeps its stable green count style. A nonzero queue count is
-cornflower blue.
+The running count keeps its stable green count style. A nonzero monitoring count is the
+amber of the `⚙` gear, and a nonzero queue count is cornflower blue.
 
 ### Capacity inspector
 
@@ -319,13 +326,15 @@ keeps the full recorded provider, model, effort, and alias; holder details also 
 rider models.
 
 An optional status strip follows in the form
-`[S stopped · T starting · R running · W waiting · F failed · U unread · D done]`, with
-numeric counts in place of the letters and zero-count metrics omitted. These buckets
+`[R running · M monitoring · Q queued · S stopped · T starting · W waiting · F failed · U unread · D done]`, with
+numeric counts in place of the letters and zero-count metrics omitted, except `running`,
+which always shows. These buckets
 classify the same sase agents as the leading total, using a sequential session's
 normalized owner status instead of counting historical members separately. `stopped`
 counts agents paused for plan approval, questions, or workflow human-input steps;
 `starting` counts just-launched agents that have not yet surfaced as visible rows;
-`running` excludes queued, waiting, failed, and stopped agents; `waiting` contains
+`running` excludes monitoring, queued, waiting, failed, and stopped agents; `monitoring`
+counts agents whose row shows a live monitor's start label; `waiting` contains
 genuinely blocked dependency, bead, and time waits, while the status strip's `queued`
 count contains every live runner-capacity waiter; `failed` is terminal failed work;
 `unread` counts terminal sase agents that still need acknowledgement; and `done` is

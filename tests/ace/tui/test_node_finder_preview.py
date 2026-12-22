@@ -203,3 +203,20 @@ def test_preview_cache_hits_and_evicts() -> None:
     cache.put(two)
     assert cache.get(first.identity) is None
     assert cache.get(second.identity) is two
+
+
+def test_clan_preview_chip_splits_running_from_monitoring() -> None:
+    busy = make_agent("research.0", clan="research")
+    watcher = make_agent("research.1", clan="research")
+    watcher.status = watcher.monitor_start_status = "WATCHING CI"
+    watcher.monitor_stop_status = "WATCHED CI"
+    watcher.monitor_state = "running"
+    watcher.status_bucket = "Running"
+    clan = project_clan_tree([busy, watcher])[0]
+    row = _row(clan)
+
+    text = render_node_finder_preview(row, _snapshot(row), "").plain
+
+    assert "[R1 M1]" in text
+    # The member list keeps the words the rows actually show.
+    assert "1 watching ci" in text

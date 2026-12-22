@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from sase.ace.tui.actions.agents._display_panel_titles import agent_panel_counts
+from sase.ace.tui.actions.agents._display_panel_titles import (
+    agent_panel_border_title,
+    agent_panel_counts,
+)
 from sase.ace.tui.models._agent_tree import project_clan_tree
 from sase.ace.tui.models.agent import Agent
 from sase.ace.tui.models.agent_session_members import (
@@ -276,3 +279,20 @@ def test_panel_gate_lanes_match_sum_of_container_row_badges() -> None:
     )
     assert expected == (1, 1, 1)
     assert (counts.running_gates, counts.settled_gates, counts.failed_gates) == expected
+
+
+def test_panel_counts_split_monitoring_and_still_sum_to_the_lane_count() -> None:
+    watcher = _agent(name="watcher", suffix="watcher", status="WATCHING CI")
+    watcher.status_bucket = "Running"
+    watcher.monitor_start_status = "WATCHING CI"
+    watcher.monitor_stop_status = "WATCHED CI"
+    watcher.monitor_state = "running"
+    done = _agent(name="done", suffix="done", status="DONE")
+    busy = _agent(name="busy", suffix="busy", status="RUNNING")
+
+    counts = agent_panel_counts([watcher, done, busy], set())
+
+    assert (counts.running, counts.monitoring, counts.read) == (1, 1, 1)
+    assert sum(value for _name, value in counts.metric_items()) == counts.lane_count
+    title = agent_panel_border_title(None, counts.lane_count, counts=counts)
+    assert title.plain.endswith("· 3 [R1 M1 D1]")

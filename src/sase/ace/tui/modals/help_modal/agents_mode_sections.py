@@ -33,7 +33,7 @@ def mode_sections(km: KeymapRegistry) -> Sections:
                 ),
                 (
                     d(a.expand_or_layout),
-                    "Clan → failed, stopped, running",
+                    "Clan → F, S, R, then M",
                 ),
                 (
                     d(a.expand_or_layout),

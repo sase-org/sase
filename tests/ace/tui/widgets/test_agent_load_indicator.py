@@ -351,6 +351,10 @@ def test_tooltip_running_versus_cap_and_remote_note() -> None:
     )
     assert "6 running nodes · 5 hold capacity (5) · 1 holds 0" in tooltip
     assert _REMOTE_NOTE_SNIPPET in tooltip
+    split = _agent_load_tooltip(
+        8.0, 5.0, holders, source="authoritative", running_nodes=3, monitoring_nodes=8
+    )
+    assert "3 running nodes · 8 monitoring · 5 hold capacity (5) · 1 holds 0" in split
 
 
 _REMOTE_NOTE_SNIPPET = (
@@ -530,8 +534,27 @@ def test_tooltip_uses_shared_view_for_screenshot_shape() -> None:
         report=report,
     )
     assert "5 of 8 units in use · 3 headroom" in tooltip
-    assert "6 running nodes" in tooltip
+    assert "6 running nodes · " in tooltip
+    assert "monitoring" not in tooltip
     assert "hold capacity" in tooltip
+    unsplit = _agent_load_tooltip(
+        8.0,
+        5.0,
+        source="authoritative",
+        running_nodes=6,
+        monitoring_nodes=0,
+        report=report,
+    )
+    assert unsplit == tooltip
+    split = _agent_load_tooltip(
+        8.0,
+        5.0,
+        source="authoritative",
+        running_nodes=3,
+        monitoring_nodes=8,
+        report=report,
+    )
+    assert "3 running nodes · 8 monitoring · " in split
     assert "holds 0" in tooltip
     assert "ACE override" in tooltip
     assert ",l opens the capacity inspector" in tooltip
@@ -549,5 +572,6 @@ def test_help_reference_covers_cap_versus_running() -> None:
     assert "Capacity" in hay
     assert "cap N/M" in hay
     assert "This machine's runner capacity" in hay
-    assert "Running-bucket node count" in hay
+    assert "Agents doing work right now" in hay
+    assert "Agents waiting on a live monitor" in hay
     assert "Share one claim; waits hold 0" in hay

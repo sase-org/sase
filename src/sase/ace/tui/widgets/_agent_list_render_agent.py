@@ -247,6 +247,7 @@ def format_agent_option(
         clan_chip = format_agent_count_chip(
             stopped=visible_clan_counts.awaiting,
             running=visible_clan_counts.running,
+            monitoring=visible_clan_counts.monitoring,
             queued=visible_clan_counts.queued,
             waiting=visible_clan_counts.waiting,
             failed=visible_clan_counts.failed,

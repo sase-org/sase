@@ -93,6 +93,7 @@ def append_clan_identity_fields(
     chip = format_agent_count_chip(
         stopped=counts.awaiting,
         running=counts.running,
+        monitoring=counts.monitoring,
         queued=counts.queued,
         waiting=counts.waiting,
         failed=counts.failed,
@@ -148,6 +149,7 @@ def build_clan_compact_lines(
     chip = format_agent_count_chip(
         stopped=counts.awaiting,
         running=counts.running,
+        monitoring=counts.monitoring,
         queued=counts.queued,
         waiting=counts.waiting,
         failed=counts.failed,

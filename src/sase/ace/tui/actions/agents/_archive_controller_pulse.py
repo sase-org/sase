@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from ...models._agent_clan import sase_agent_status_counts
+from ...models._agent_tree import agent_is_tree_child
 from ...models.agent_archive_controller import (
     AgentsArchiveControllerState,
     ArchiveCorpusSnapshot,
@@ -85,12 +87,14 @@ def _pulse_from_header_metrics(owner: Any) -> ArchiveInboxPulse | None:
     if not callable(metrics):
         return None
     try:
-        unread, asking, running, waiting, _failed, _read, total, *_rest = metrics()
+        values = metrics()
+        unread, asking, running, waiting, _failed, _read, total, *_rest = values
     except Exception:
         return None
     return ArchiveInboxPulse(
         total=int(total),
         running=int(running),
+        monitoring=int(getattr(values, "monitoring", 0)),
         waiting=int(waiting),
         unread=int(unread),
         attention=int(asking),
@@ -98,21 +102,19 @@ def _pulse_from_header_metrics(owner: Any) -> ArchiveInboxPulse | None:
 
 
 def _pulse_from_roster(owner: Any) -> ArchiveInboxPulse:
-    agents = getattr(owner, "_agents", None) or ()
-    running = 0
-    waiting = 0
-    for agent in agents:
-        status = str(getattr(agent, "status", "") or "")
-        if status == "RUNNING":
-            running += 1
-        elif status == "WAITING":
-            waiting += 1
+    agents = tuple(getattr(owner, "_agents", None) or ())
+    # Count loaded roots with the header's projection: literal status words miss
+    # custom monitor labels, and child turns would count a session twice.
+    counts = sase_agent_status_counts(
+        (agent for agent in agents if not agent_is_tree_child(agent)), ()
+    )
     unread = len(getattr(owner, "_unread_completed_agent_ids", ()) or ())
     attention = int(getattr(owner, "_pending_attention_count", 0) or 0)
     return ArchiveInboxPulse(
-        total=len(tuple(agents)),
-        running=running,
-        waiting=waiting,
+        total=len(agents),
+        running=counts.running,
+        monitoring=counts.monitoring,
+        waiting=counts.waiting,
         unread=unread,
         attention=attention,
     )

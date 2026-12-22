@@ -618,3 +618,86 @@ def test_removed_identities_in_a_rebuilt_panel_need_no_in_place_removal() -> Non
 
     assert scope.keys == {"apple"}
     assert scope.rebuilt_removals == {done.identity}
+
+
+def _watching(agent: Agent) -> Agent:
+    """The same row, now only waiting on a live monitor labelled ``RUNNING``.
+
+    The label keeps the status word and bucket identical, so nothing but the
+    monitor fields says the row left the running count.
+    """
+    return replace(
+        agent,
+        status="RUNNING",
+        monitor_start_status="RUNNING",
+        monitor_stop_status="CHECKED",
+        monitor_state="running",
+    )
+
+
+def _banner_text(app: _DisplayDiffApp, key: str | None = None) -> str:
+    widget = app._widgets[_widget_sel(key)]
+    return "\n".join(
+        str(widget.get_option_at_index(row).prompt)
+        for row in sorted(widget._group_at_row)
+    )
+
+
+def test_standard_monitoring_change_repaints_only_its_panels_banner(
+    monkeypatch: Any,
+) -> None:
+    first = _agent("alpha", tribe=None, suffix="1")
+    second = _agent("beta", tribe=None, suffix="2")
+    other = _agent("gamma", tribe="epic", suffix="3")
+    app = _DisplayDiffApp([first, second, other], monkeypatch)
+    assert "2 agents · 2 running" in _banner_text(app)
+    app._agents_refresh_trace_records.clear()
+    epic_calls = app._widgets[_widget_sel("epic")].update_list_calls
+
+    _apply_roster(app, [first, second, other], [first, _watching(second), other])
+
+    assert "2 agents · 1 running · 1 monitoring" in _banner_text(app)
+    assert _panel_attributions(app) == [(_panel_id(None), "running_split_change")]
+    assert app.full_rebuilds == 0
+    assert app._widgets[_widget_sel("epic")].update_list_calls == epic_calls
+
+
+def test_folded_mixed_clan_change_repaints_the_banner_under_a_stable_status(
+    monkeypatch: Any,
+) -> None:
+    def clan(*, watching: bool) -> Agent:
+        members = [
+            _agent(f"research.{name}", tribe=None, suffix=name)
+            for name in ("one", "two", "three")
+        ]
+        for member in members:
+            member.agent_clan = "research"
+            member.agent_clan_generation = "20260718120000"
+        if watching:
+            members[2] = _watching(members[2])
+        return project_clan_tree(members)[0]
+
+    for build in (_DisplayDiffApp, _by_status_app):
+        before, after = clan(watching=False), clan(watching=True)
+        assert before.status == after.status == "RUNNING"
+        app = build([before], monkeypatch)
+        assert "3 running" in _banner_text(app)
+
+        _apply_roster(app, [before], [after])
+
+        assert "2 running · 1 monitoring" in _banner_text(app)
+        assert app.full_rebuilds == 0
+
+
+def test_monitoring_row_badge_only_change_stays_on_the_patch_path(
+    monkeypatch: Any,
+) -> None:
+    before = _watching(_agent("alpha", tribe=None, suffix="1"))
+    app = _DisplayDiffApp([before], monkeypatch)
+    app._agents_refresh_trace_records.clear()
+
+    _apply_roster(app, [before], [replace(before, activity="still watching")])
+
+    assert _panel_attributions(app) == []
+    assert "row_patch" in _display_costs(app)
+    assert app.full_rebuilds == 0

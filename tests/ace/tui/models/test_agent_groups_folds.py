@@ -522,3 +522,49 @@ def test_find_visible_ancestor_banner_returns_none_when_idx_unknown() -> None:
     registry.collapse(("repo",))
     entries = build_agent_tree([a], fold_registry=registry)
     assert find_visible_ancestor_banner(entries, target_agent_idx=42) is None
+
+
+def _watching(cl_name: str) -> Agent:
+    agent = _agent(cl_name=cl_name, status="WATCHING CI")
+    agent.status_bucket = "Running"
+    agent.monitor_start_status = "WATCHING CI"
+    agent.monitor_stop_status = "WATCHED CI"
+    agent.monitor_state = "running"
+    return agent
+
+
+def test_banner_summary_splits_monitoring_right_after_running() -> None:
+    agents = [
+        _agent(cl_name="a", status="RUNNING"),
+        _watching("b"),
+        _agent(cl_name="c", status="FAILED"),
+    ]
+    group = GroupRow(level=0, group_key=("proj",), agent_indices=(0, 1, 2))
+
+    text = banner_summary_text(compute_banner_summary(group, agents))
+    lone = GroupRow(level=0, group_key=("proj",), agent_indices=(1,))
+
+    assert text == "3 agents · 1 running · 1 monitoring · 1 failed"
+    assert (
+        banner_summary_text(compute_banner_summary(lone, agents))
+        == "1 agent · 1 monitoring"
+    )
+
+
+def test_remote_banner_keeps_the_host_count_and_its_subgroup_splits() -> None:
+    """Hosts report one combined running count; loaded rows still split."""
+    watcher = _watching("b")
+    watcher.fleet_origin_alias = "apollo"
+    root = GroupRow(level=0, group_key=("apollo",), agent_indices=(0,))
+    subgroup = GroupRow(level=1, group_key=("apollo", "Monitoring"), agent_indices=(0,))
+
+    def text(group: GroupRow) -> str:
+        return banner_summary_text(
+            compute_banner_summary(group, [watcher], mode=GroupingMode.BY_MACHINE)
+        )
+
+    assert text(root) == "1 agent · 1 monitoring"
+    watcher.fleet_host_running_count = 1
+    watcher.fleet_host_total_count = 1
+    assert text(root) == "1 agent · 1 running"
+    assert text(subgroup) == "1 agent · 1 monitoring"

@@ -265,3 +265,17 @@ def test_hint_cache_key_tracks_wave_and_member_render_signatures() -> None:
     baseline = agent_hint_render_cache_key(widget, container)
     container.runtime_children[-1].status = "RUNNING"
     assert agent_hint_render_cache_key(widget, container) != baseline
+
+
+def test_hint_cache_key_tracks_monitoring_under_one_status_word() -> None:
+    member = _member("first", "RUNNING", 0)
+    member.monitor_start_status = "RUNNING"
+    member.monitor_stop_status = "CHECKED"
+    member.monitor_state = "completed"
+    container = project_clan_tree([member])[0]
+    widget = SimpleNamespace()
+    before = agent_hint_render_cache_key(widget, container)
+
+    member.monitor_state = "running"
+
+    assert agent_hint_render_cache_key(widget, container) != before

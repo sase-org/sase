@@ -9,6 +9,7 @@ from sase.ace.tui.agent_count_chip import (
     format_agent_count_chip,
 )
 from sase.ace.tui.wait_status_presentation import WAIT_UNKNOWN_GLYPH_STYLE
+from sase.monitor_state import MONITOR_GLYPH_COLOR
 
 
 def _style_at(text: Text, position: int) -> str | None:
@@ -40,6 +41,7 @@ def test_agent_count_chip_uses_canonical_order_and_status_styles() -> None:
     chip = format_agent_count_chip(
         stopped=1,
         running=2,
+        monitoring=8,
         queued=33,
         waiting=3,
         failed=4,
@@ -47,10 +49,11 @@ def test_agent_count_chip_uses_canonical_order_and_status_styles() -> None:
         done=6,
     )
 
-    assert chip.plain == "[S1 R2 Q33 W3 F4 U5 D6]"
+    assert chip.plain == "[S1 R2 M8 Q33 W3 F4 U5 D6]"
     for token, metric in (
         ("S1", "stopped"),
         ("R2", "running"),
+        ("M8", "monitoring"),
         ("Q33", "queued"),
         ("W3", "waiting"),
         ("F4", "failed"),
@@ -74,6 +77,7 @@ def test_agent_count_chip_can_override_chrome_and_letter_styles() -> None:
     chip = format_agent_count_chip(
         stopped=1,
         running=2,
+        monitoring=8,
         queued=33,
         waiting=3,
         failed=4,
@@ -82,10 +86,11 @@ def test_agent_count_chip_can_override_chrome_and_letter_styles() -> None:
         chrome_style=chrome_style,
     )
 
-    assert chip.plain == "[S1 R2 Q33 W3 F4 U5 D6]"
+    assert chip.plain == "[S1 R2 M8 Q33 W3 F4 U5 D6]"
     for token, metric in (
         ("S1", "stopped"),
         ("R2", "running"),
+        ("M8", "monitoring"),
         ("Q33", "queued"),
         ("W3", "waiting"),
         ("F4", "failed"),
@@ -138,3 +143,9 @@ def test_agent_count_chip_uses_canonical_bright_pink_queue_style() -> None:
     assert _style_at(chip, 1) == AGENT_COUNT_CHIP_NEUTRAL_STYLE
     assert _style_at(chip, 2) == AGENT_COUNT_CHIP_QUEUED_STYLE
     assert _style_at(chip, 3) == AGENT_COUNT_CHIP_QUEUED_STYLE
+
+
+def test_agent_count_chip_uses_the_gear_amber_for_monitoring() -> None:
+    assert AGENT_COUNT_CHIP_METRIC_STYLES["monitoring"] == f"bold {MONITOR_GLYPH_COLOR}"
+    assert format_agent_count_chip(monitoring=2, done=11).plain == "[M2 D11]"
+    assert format_agent_count_chip(running=3, monitoring=0).plain == "[R3]"

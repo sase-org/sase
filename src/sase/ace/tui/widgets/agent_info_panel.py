@@ -10,7 +10,10 @@ from textual.widgets import Static
 
 from sase.bead.stranded_presentation import STRANDED_GLYPH, STRANDED_LEAF_STYLE
 
-from ..agent_count_chip import AGENT_COUNT_CHIP_QUEUED_STYLE
+from ..agent_count_chip import (
+    AGENT_COUNT_CHIP_MONITORING_STYLE,
+    AGENT_COUNT_CHIP_QUEUED_STYLE,
+)
 from ..keymaps import (
     KeymapRegistry,
     key_display_name,
@@ -44,6 +47,7 @@ class AgentInfoPanel(Static):
         self._asking_count = 0
         self._starting_count = 0
         self._running_count = 0
+        self._monitoring_count = 0
         self._waiting_count = 0
         self._failed_count = 0
         self._read_count = 0
@@ -132,6 +136,7 @@ class AgentInfoPanel(Static):
         total: int,
         *,
         starting: int = 0,
+        monitoring: int = 0,
         named_procs: int = 0,
         stranded_count: int = 0,
     ) -> None:
@@ -141,7 +146,9 @@ class AgentInfoPanel(Static):
             unread: Visible unread completed agent count.
             asking: Visible agent count paused for human input.
             starting: Visible pre-run agent count.
-            running: Visible active agent count, excluding waiting agents.
+            running: Visible active agent count, excluding waiting and
+                monitoring agents.
+            monitoring: Visible agent count only waiting on a live monitor.
             waiting: Visible waiting agent count.
             failed: Visible failed agent count.
             read: Visible completed agent count that has already been read.
@@ -151,6 +158,7 @@ class AgentInfoPanel(Static):
         self._asking_count = asking
         self._starting_count = starting
         self._running_count = running
+        self._monitoring_count = monitoring
         self._waiting_count = waiting
         self._failed_count = failed
         self._read_count = read
@@ -267,6 +275,7 @@ class AgentInfoPanel(Static):
         read: int,
         sase_agent_count: int,
         starting: int,
+        monitoring: int = 0,
         named_proc_count: int = 0,
         stranded_count: int = 0,
         countdown: int,
@@ -300,6 +309,7 @@ class AgentInfoPanel(Static):
             asking,
             starting,
             running,
+            monitoring,
             waiting,
             failed,
             read,
@@ -323,6 +333,7 @@ class AgentInfoPanel(Static):
             self._asking_count,
             self._starting_count,
             self._running_count,
+            self._monitoring_count,
             self._waiting_count,
             self._failed_count,
             self._read_count,
@@ -355,6 +366,7 @@ class AgentInfoPanel(Static):
             self._asking_count,
             self._starting_count,
             self._running_count,
+            self._monitoring_count,
             self._waiting_count,
             self._failed_count,
             self._read_count,
@@ -454,6 +466,14 @@ class AgentInfoPanel(Static):
         text.append(" [", style="dim")
         text.append(str(self._running_count), style=self._COUNT_STYLES["running"])
         text.append(" running", style="dim")
+
+        if self._monitoring_count > 0:
+            text.append(" · ", style="dim")
+            text.append(
+                str(self._monitoring_count),
+                style=AGENT_COUNT_CHIP_MONITORING_STYLE,
+            )
+            text.append(" monitoring", style="dim")
 
         if self._runner_queue_count > 0:
             text.append(" · ", style="dim")

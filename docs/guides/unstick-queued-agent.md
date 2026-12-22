@@ -17,7 +17,8 @@ with `held by …` waits on a hold; any other `QUEUED` row waits on runner capac
 ## 1. Clear a capacity wait
 
 Check the fleet cap in the Agents header (`⌂athena cap 5/8` means 5 of 8 capacity units
-are taken; `6 running` on the left is Running-bucket nodes) and pick one:
+are taken; `6 running` on the left counts agents, not units, and leaves out those shown
+as `monitoring`) and pick one:
 
 - Wait for a slot: waiters start in priority order as running agents finish, with no
   action needed.

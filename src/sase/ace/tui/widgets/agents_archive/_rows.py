@@ -248,12 +248,15 @@ def format_archive_item(item: ArchiveListItem, ctx: ArchiveRenderContext) -> Tex
 
 
 def format_pulse(pulse: ArchiveInboxPulse, *, selected: bool = False) -> Text:
-    """Render ``⌂ Inbox · N [R… W… U…] · M needs you`` (attention omitted at 0)."""
+    """Render ``⌂ Inbox · N [R… M… W… U…] · K needs you`` (attention omitted at 0)."""
     line = Text()
     line.append("⌂ Inbox", style="bold " + ("reverse " if selected else "") + "#AFAFAF")
     line.append(f" · {pulse.total}", style="bold #FFFFFF")
     chip = format_agent_count_chip(
-        running=pulse.running, waiting=pulse.waiting, unread=pulse.unread
+        running=pulse.running,
+        monitoring=pulse.monitoring,
+        waiting=pulse.waiting,
+        unread=pulse.unread,
     )
     if chip.cell_len:
         line.append(" ")

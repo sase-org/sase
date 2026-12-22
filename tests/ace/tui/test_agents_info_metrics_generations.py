@@ -8,6 +8,10 @@ from typing import Any
 import pytest
 
 from sase.ace.tui.actions.agents import _unread_bulk_scope as bulk_scope_mod
+from sase.ace.tui.actions.agents._archive_controller_pulse import (
+    _pulse_from_header_metrics,
+    _pulse_from_roster,
+)
 from sase.ace.tui.actions.agents._display_detail_info import AgentInfoDisplayMixin
 from sase.ace.tui.actions.agents._roster_generation import (
     notify_roster_status_mutation,
@@ -112,3 +116,45 @@ def test_metrics_reflects_unread_change_after_bump() -> None:
     owner._unread_completed_agent_ids.clear()
     bump_unread_set_generation(owner)
     assert owner._agent_info_metrics()[0] == 0
+
+
+def _watching_row(cl_name: str) -> Any:
+    row = agent(status="WATCHING CI", cl_name=cl_name)
+    row.status_bucket = "Running"
+    row.monitor_start_status = "WATCHING CI"
+    row.monitor_stop_status = "WATCHED CI"
+    row.monitor_state = "running"
+    return row
+
+
+def test_metrics_append_monitoring_without_moving_older_slots() -> None:
+    owner = _MetricsOwner([agent(status="RUNNING", cl_name="a"), _watching_row("b")])
+
+    metrics = owner._agent_info_metrics()
+
+    assert (metrics.running, metrics.monitoring) == (1, 1)
+    assert metrics[2] == metrics.running
+    assert metrics[6] == metrics.sase_agent_count == 2
+    assert metrics[-1] == metrics.monitoring
+
+
+def test_archive_pulse_splits_monitoring_from_metrics_and_from_the_roster() -> None:
+    session = _watching_row("session")
+    session.raw_suffix = "session"
+    turn = _watching_row("session--mon")
+    turn.raw_suffix = "session-mon"
+    turn.parent_timestamp = session.raw_suffix
+    turn.agent_session = session.agent_session = "session"
+    session.agent_session_role = "root"
+    turn.agent_session_role = "monitor"
+    turn.monitor_id = "m1"
+    session.runtime_children = session.followup_agents = [turn]
+    busy = agent(status="RUNNING", cl_name="busy")
+    owner = _MetricsOwner([busy, session])
+
+    header = _pulse_from_header_metrics(owner)
+    roster = _pulse_from_roster(SimpleNamespace(_agents=[busy, session, turn]))
+
+    assert header is not None
+    assert (header.running, header.monitoring) == (1, 1)
+    assert (roster.running, roster.monitoring) == (1, 1)

@@ -292,8 +292,9 @@ sase's TUI surfaces, identity colors apply only to an existing configured icon a
 `@tribe` name; they do not recolor free-form `@...` text or selection, fold, count,
 heading, and status chrome. Configured icons remain limited to surfaces that already
 show an icon. Each panel title can also show compact scoped metrics in the form
-`[S1 R2 W1 F1 U1 D3]`: `S` is stopped for human input, `R` is running, `W` is waiting to
-start, `F` is failed, `U` is unread terminal work, and `D` is done/read terminal work.
+`[S1 R2 M1 Q1 W1 F1 U1 D3]`: `S` is stopped for human input, `R` is running, `M` is
+monitoring (only waiting on a live monitor), `Q` is queued, `W` is waiting to start, `F`
+is failed, `U` is unread terminal work, and `D` is done/read terminal work.
 Zero-count metrics are omitted. The status metrics use the same sase-agent projection as
 the adjacent total and classify a sequential session once from its normalized owner
 status. The selected whole-panel `TRIBE` header uses that same projection, while its
@@ -303,6 +304,8 @@ letters use the focus accent; each numeric metric count retains its semantic sta
 color. The title can end with an amber `⚙N` badge for running monitors followed by a
 grey `⚙N` badge for finished ones, in that order, after the metric chip (or after the
 total when the chip is empty); the two counts partition the tribe's monitors exactly.
+`M` counts agents and `⚙N` counts monitor turns, so they can differ: a monitor still
+running under a session that already reads Done adds to `⚙N` but not to `M`.
 Each badge is fold- and collapse-independent — it still reports on a fully collapsed
 panel — and is omitted entirely when its own count is zero. Both badges keep their
 semantic hue on a selected panel while the brackets and metric letters take the focus
@@ -358,7 +361,8 @@ workflow/session owner, so a visible hidden leaf under an already fully expanded
 workflow is a no-op. The member/turn jump is the exception: `l` on a session whose only
 in-flight turn is a running monitor selects that monitor, and `l` on a failed session
 with nothing running selects its failed turn. On a clan, `l` selects the topmost failed
-member in list order, else the topmost stopped member, else the topmost running member.
+member in list order, else the topmost stopped member, else the topmost running member,
+else the topmost monitoring member.
 The jump never opens the member's session. Uppercase `H` is the structural mutation key.
 When the selected row owns an open workflow or sequential-session agent node, the first
 press retreats that agent node one fold level. From a visible hidden step that hides the

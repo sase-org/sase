@@ -592,3 +592,19 @@ def test_info_panel_parallel_root_without_loaded_members_falls_back_to_root() ->
 
     assert info_panel.position == (1, 2)
     assert info_panel.counts == (0, 0, 1, 0, 1, 0, 1, 3)
+
+
+def test_info_panel_older_target_keeps_the_combined_running_count() -> None:
+    """A target without a ``monitoring`` slot never loses monitoring agents."""
+    watcher = _agent(suffix="watcher", status="WATCHING CI")
+    watcher.status_bucket = "Running"
+    watcher.monitor_start_status = "WATCHING CI"
+    watcher.monitor_stop_status = "WATCHED CI"
+    watcher.monitor_state = "running"
+
+    info_panel = _run_info_panel(
+        _Bare([_agent(suffix="busy", status="RUNNING"), watcher])
+    )
+
+    assert info_panel.counts is not None
+    assert info_panel.counts[3] == 2

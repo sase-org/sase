@@ -19,6 +19,7 @@ __all__ = [
     "test_apply_fleet_projection_forced_remote_sources_repaint",
     "test_apply_fleet_projection_repaints_changed_row",
     "test_apply_fleet_projection_skips_unchanged_reproject",
+    "test_fleet_signature_tracks_monitor_state_under_one_status_word",
     "test_host_freshness_only_change_patches_rows_without_reprojecting",
     "test_local_roster_change_reprojects_tree",
     "test_revision_bump_reprojects_tree",
@@ -410,3 +411,15 @@ def test_local_roster_change_reprojects_tree(
         "fleet_refresh",
         "fleet_refresh",
     ]
+
+
+def test_fleet_signature_tracks_monitor_state_under_one_status_word() -> None:
+    row = _remote_row(status="RUNNING")
+    row.monitor_start_status = "RUNNING"
+    row.monitor_stop_status = "CHECKED"
+    row.monitor_state = "running"
+    before = fleet_projection_mod._fleet_row_signature(row)
+
+    row.monitor_state = "completed"
+
+    assert fleet_projection_mod._fleet_row_signature(row) != before

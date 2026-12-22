@@ -65,6 +65,7 @@ under Earlier; real labels always emit a banner, while the synthetic
 ``(no time)`` label only emits when 2+ agents share it.
 """
 
+from .._agent_session_lanes import row_displays_live_monitor
 from ._buckets import (
     MONITORING_STATUS_GROUP,
     NO_PATCH_LABEL,
@@ -76,7 +77,6 @@ from ._buckets import (
     _TERMINAL_STATUSES,
     date_bucket_for,
     date_subgroup_bucket_for,
-    row_displays_live_monitor,
     status_bucket_for,
 )
 from ._keys import (
@@ -90,6 +90,7 @@ from ._tree import (
     TreeEntry,
     banner_label,
     banner_label_for_group_key,
+    banner_running_split,
     banner_summary_text,
     build_agent_tree,
     compute_banner_summary,
@@ -121,6 +122,7 @@ __all__ = [
     "TreeEntry",
     "banner_label",
     "banner_label_for_group_key",
+    "banner_running_split",
     "banner_summary_text",
     "build_agent_tree",
     "compute_banner_summary",

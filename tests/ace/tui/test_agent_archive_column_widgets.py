@@ -314,6 +314,8 @@ def test_pulse_matches_spec_and_omits_zero_attention() -> None:
     text = format_pulse(pulse)
 
     assert text.plain == "⌂ Inbox · 12 [R3 W1 U2] · 2 needs you"
+    watching = format_pulse(ArchiveInboxPulse(total=9, running=1, monitoring=8))
+    assert watching.plain == "⌂ Inbox · 9 [R1 M8]"
     quiet = format_pulse(ArchiveInboxPulse(total=4, running=1, attention=0))
     assert quiet.plain == "⌂ Inbox · 4 [R1]"
     assert format_pulse(ArchiveInboxPulse()).plain == "⌂ Inbox · 0"

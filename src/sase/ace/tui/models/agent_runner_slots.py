@@ -610,7 +610,9 @@ def _lane_candidates(agents: list[Agent]) -> list[Agent]:
 def _display_running_lane_count(lane_candidates: list[Agent]) -> int:
     from ._agent_clan import sase_agent_status_counts
 
-    running_count = sase_agent_status_counts(lane_candidates, ()).running
+    # ``in_flight`` keeps monitoring lanes in the estimate: splitting them out
+    # of the displayed running count must not free a slot.
+    running_count = sase_agent_status_counts(lane_candidates, ()).in_flight
     running_count += sum(
         1
         for agent in lane_candidates

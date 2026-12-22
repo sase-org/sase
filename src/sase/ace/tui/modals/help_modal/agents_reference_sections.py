@@ -86,7 +86,11 @@ def reference_sections(km: KeymapRegistry) -> Sections:
                 ),
                 (
                     "running",
-                    "Running-bucket node count",
+                    "Agents doing work right now",
+                ),
+                (
+                    "monitoring",
+                    "Agents waiting on a live monitor",
                 ),
                 (
                     "serial / -w 0",

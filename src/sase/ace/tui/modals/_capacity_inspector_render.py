@@ -169,11 +169,14 @@ def render_facts(view: Any | None, *, width: int | None = None) -> Text:
     elif info is not None and info.configured is not None:
         parts.append(f"from config {format_capacity_number(info.configured)}")
     provenance = " · ".join(parts)
-    if view.running_line is None:
+    if view.running_nodes is None:
         return Text(provenance, style="dim")
     at_zero = len(view.zero_weight) + len(view.riders)
+    monitoring = (
+        f"{view.monitoring_nodes} monitoring · " if view.monitoring_nodes else ""
+    )
     running = (
-        f"{view.running_line.split(' running')[0]} running · "
+        f"{view.running_nodes} running · {monitoring}"
         f"{len(view.charged)} charged · {at_zero} at 0"
     )
     combined = cell_len(provenance) + 5 + cell_len(running)

@@ -1051,13 +1051,14 @@ ace:
       # from a selected panel, across every tribe panel.
       # l expands or enters a selected panel; on a clan row, l jumps to the
       # first failed member in list order, else the first stopped member,
-      # else the first running member, still stopping at the member session
-      # row. A second l there reaches its lone running monitor or failed
-      # turn. On a session whose only in-flight turn is a running monitor, l
-      # jumps to that monitor; l on a failed session row jumps to its failed
-      # turn. L hints the selected tribe's folds, and one key toggles one
-      # fold. Z toggles in-place deck zoom or isolates/restores a selected
-      # panel. Other tabs retain their fold behavior.)
+      # else the first running member, else the first monitoring member,
+      # still stopping at the member session row. A second l there reaches
+      # its lone running monitor or failed turn. On a session whose only
+      # in-flight turn is a running monitor, l jumps to that monitor; l on a
+      # failed session row jumps to its failed turn. L hints the selected
+      # tribe's folds, and one key toggles one fold. Z toggles in-place deck
+      # zoom or isolates/restores a selected panel. Other tabs retain their
+      # fold behavior.)
       hooks_or_collapse: "h"
       hooks_or_collapse_all: "H"
       expand_or_layout: "l"

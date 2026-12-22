@@ -550,6 +550,7 @@ def build_tribe_compact_lines(
     count_chip = format_agent_count_chip(
         stopped=snapshot.counts.stopped,
         running=snapshot.counts.running,
+        monitoring=snapshot.counts.monitoring,
         queued=snapshot.counts.queued,
         waiting=snapshot.counts.waiting,
         failed=snapshot.counts.failed,

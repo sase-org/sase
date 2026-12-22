@@ -230,6 +230,50 @@ def running_clan_runtime_agents() -> list[Agent]:
     )
 
 
+def running_and_monitoring_agents() -> list[Agent]:
+    """Return a mixed clan and standalone agents, some only watching a monitor.
+
+    Two agents do work and three only wait on a live monitor, so the header,
+    panel title, clan chip, and project banner each show both counts at once.
+    """
+    generation = "20261222090000"
+
+    def row(name: str, minute: int, *, clan: bool, watching: bool = False) -> Agent:
+        started = datetime(2026, 12, 22, 9, minute, 0)
+        agent = Agent(
+            agent_type=AgentType.RUNNING,
+            cl_name=f"visual-watch-{name}",
+            project_file="/workspace/sase/visual_project.sase",
+            status="WATCHING CI" if watching else "RUNNING",
+            start_time=started,
+            run_start_time=started,
+            raw_suffix=f"202612220900{minute:02d}-{name}",
+            agent_name=f"release.{name}" if clan else name,
+            agent_clan="release" if clan else None,
+            agent_clan_generation=generation if clan else None,
+            tribe="epic",
+            llm_provider="codex",
+            model="gpt-5",
+        )
+        if watching:
+            agent.status_bucket = "Running"
+            agent.monitor_start_status = "WATCHING CI"
+            agent.monitor_stop_status = "WATCHED CI"
+            agent.monitor_state = "running"
+        return agent
+
+    return sort_and_reorder(
+        [
+            row("build", 0, clan=True),
+            row("verify", 5, clan=True, watching=True),
+            row("publish", 10, clan=True, watching=True),
+            row("docs", 15, clan=False),
+            row("audit", 20, clan=False, watching=True),
+        ],
+        [],
+    )
+
+
 def epic_clan_agents(*, clan_summary: str | None = None) -> list[Agent]:
     generation = "20260717120000"
 

@@ -219,10 +219,11 @@ def _clan_jump_members(clan: Agent) -> tuple[str, tuple[Agent, ...]] | None:
     """Return the status word and members of the group ``l`` jumps into.
 
     The first non-empty group wins in the order failed, stopped, running,
-    which matches the one-wave clan member status priority.
+    monitoring, so the footer names the same group as the clan's count chip.
     """
     from ...models._agent_clan import (
         clan_failed_members,
+        clan_monitoring_members,
         clan_running_members,
         clan_stopped_members,
     )
@@ -236,6 +237,9 @@ def _clan_jump_members(clan: Agent) -> tuple[str, tuple[Agent, ...]] | None:
     running = clan_running_members(clan)
     if running:
         return "running", running
+    monitoring = clan_monitoring_members(clan)
+    if monitoring:
+        return "monitoring", monitoring
     return None
 
 
@@ -264,12 +268,13 @@ class AgentPanelClanFoldingMixin(AgentStructuralFoldingMixin):
         return candidates[0]
 
     def _resolve_member_jump_target(self) -> _MemberJumpTarget | None:
-        """Return the ``l`` jump target for a failed/stopped/running node.
+        """Return the ``l`` jump target for a failed/stopped/in-flight node.
 
         Applies on the Agents tab with no whole-panel focus and no grouping-
         banner focus. A clan targets its first failed member in list order,
-        else its first stopped member, else its first running member, even
-        when that member is a session whose only in-flight turn is a monitor.
+        else its first stopped member, else its first running member, else its
+        first monitoring member: a session whose only in-flight turn is a
+        monitor.
         A failed member wins while other members are still in flight. A clan
         jump never opens a member session; ``l`` on the session row then
         reaches its monitor or failed turn. Any other selected row jumps to
@@ -322,7 +327,7 @@ class AgentPanelClanFoldingMixin(AgentStructuralFoldingMixin):
             return None
 
     def _jump_to_member_row(self, member: Agent) -> bool:
-        """Reveal a failed/stopped/running member or turn row without a toast."""
+        """Reveal a failed/stopped/in-flight member or turn row without a toast."""
         reveal = getattr(self, "_try_reveal_agent_row", None)
         if not callable(reveal):
             return False

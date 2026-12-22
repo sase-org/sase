@@ -20,6 +20,7 @@ from ...models.agent import Agent
 from ...models.agent_session_members import (
     concrete_agent_session_turn_rows,
     agent_session_roster_container,
+    row_is_monitoring,
 )
 from ...models.agent_hoods import agent_owns_sase_agent
 from ...llm_calls.slow import slow_tool_call_threshold_ms_from_widget
@@ -101,6 +102,7 @@ def _member_status_signature(member: Agent) -> tuple[object, ...]:
         member.display_status,
         bucket,
         AGENT_STATUS_BUCKET_GLYPHS.get(bucket, ""),
+        row_is_monitoring(member, bucket),
     )
 
 

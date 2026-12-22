@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from inspect import signature
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from ...models._agent_clan import sase_agent_status_counts
 from ...models.agent_groups import GroupingMode
@@ -17,6 +17,21 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 _NEUTRAL_RUNNER_CAPACITY = RunnerCapacitySnapshot()
+
+
+class _AgentInfoMetrics(NamedTuple):
+    """Header status counts, with ``monitoring`` last to keep older indexes."""
+
+    unread: int
+    asking: int
+    running: int
+    waiting: int
+    failed: int
+    read: int
+    sase_agent_count: int
+    starting: int
+    named_procs: int
+    monitoring: int = 0
 
 
 class AgentInfoDisplayMixin:
@@ -39,7 +54,7 @@ class AgentInfoDisplayMixin:
         with tui_trace("agents.update_info_panel", agents=len(self._agents)):
             self._update_agents_info_panel_impl()
 
-    def _agent_info_metrics(self) -> tuple[int, int, int, int, int, int, int, int, int]:
+    def _agent_info_metrics(self) -> _AgentInfoMetrics:
         """Return cached sase-agent status and headline counts.
 
         The unread slot shares the bulk-ack predicate (see
@@ -107,16 +122,17 @@ class AgentInfoDisplayMixin:
         )
         starting_count = len(hidden_starting_agents)
         lane_total = projected.total + starting_count
-        metrics = (
-            unread_count,
-            projected.stopped,
-            projected.running,
-            projected.waiting,
-            projected.failed,
-            projected.done,
-            lane_total,
-            starting_count,
-            named_proc_count,
+        metrics = _AgentInfoMetrics(
+            unread=unread_count,
+            asking=projected.stopped,
+            running=projected.running,
+            waiting=projected.waiting,
+            failed=projected.failed,
+            read=projected.done,
+            sase_agent_count=lane_total,
+            starting=starting_count,
+            named_procs=named_proc_count,
+            monitoring=projected.monitoring,
         )
         self._agent_info_metrics_cache = (cache_key, metrics)
         return metrics
@@ -206,17 +222,7 @@ class AgentInfoDisplayMixin:
         position = (
             panel_index.non_child_position(self.current_idx) if self._agents else 0
         )
-        (
-            unread_count,
-            asking_count,
-            running_count,
-            waiting_count,
-            failed_count,
-            read_count,
-            sase_agent_count,
-            starting_count,
-            named_proc_count,
-        ) = self._agent_info_metrics()
+        metrics = self._agent_info_metrics()
         from ._grouping import _MODE_LABELS
 
         grouping_mode = _MODE_LABELS.get(
@@ -270,7 +276,8 @@ class AgentInfoDisplayMixin:
                 scan_current=getattr(runner_capacity, "scan_current", None),
                 limit_provenance=getattr(runner_capacity, "limit_provenance", None),
                 machine_label=machine_label,
-                running_nodes=running_count,
+                running_nodes=metrics.running,
+                monitoring_nodes=metrics.monitoring,
                 remote_tab=remote_tab,
                 known_occupied=getattr(
                     runner_capacity, "known_occupied_capacity", None
@@ -307,15 +314,16 @@ class AgentInfoDisplayMixin:
             update_state(
                 position=position,
                 total=selectable_total,
-                unread=unread_count,
-                asking=asking_count,
-                running=running_count,
-                waiting=waiting_count,
-                failed=failed_count,
-                read=read_count,
-                sase_agent_count=sase_agent_count,
-                starting=starting_count,
-                named_proc_count=named_proc_count,
+                unread=metrics.unread,
+                asking=metrics.asking,
+                running=metrics.running,
+                monitoring=metrics.monitoring,
+                waiting=metrics.waiting,
+                failed=metrics.failed,
+                read=metrics.read,
+                sase_agent_count=metrics.sase_agent_count,
+                starting=metrics.starting,
+                named_proc_count=metrics.named_procs,
                 stranded_count=surfaced_stranded_count(
                     getattr(self, "_agents_with_children", None) or self._agents,
                     self,
@@ -342,12 +350,19 @@ class AgentInfoDisplayMixin:
         )
         if callable(update_runner_queue_count):
             update_runner_queue_count(runner_capacity.queued_count)
-        update_count_kwargs: dict[str, int] = {"starting": starting_count}
+        update_count_kwargs: dict[str, int] = {"starting": metrics.starting}
         update_count_parameters = signature(
             agent_info_panel.update_agent_counts
         ).parameters
         if "named_procs" in update_count_parameters:
-            update_count_kwargs["named_procs"] = named_proc_count
+            update_count_kwargs["named_procs"] = metrics.named_procs
+        running_slot = metrics.running
+        if "monitoring" in update_count_parameters:
+            update_count_kwargs["monitoring"] = metrics.monitoring
+        else:
+            # An older target has one running slot, so it keeps the combined
+            # count rather than losing the monitoring agents.
+            running_slot += metrics.monitoring
         if "stranded_count" in update_count_parameters:
             from ...models.agent_stranded import surfaced_stranded_count
 
@@ -356,13 +371,13 @@ class AgentInfoDisplayMixin:
                 self,
             )
         agent_info_panel.update_agent_counts(
-            unread_count,
-            asking_count,
-            running_count,
-            waiting_count,
-            failed_count,
-            read_count,
-            sase_agent_count,
+            metrics.unread,
+            metrics.asking,
+            running_slot,
+            metrics.waiting,
+            metrics.failed,
+            metrics.read,
+            metrics.sase_agent_count,
             **update_count_kwargs,
         )
         agent_info_panel.update_countdown(

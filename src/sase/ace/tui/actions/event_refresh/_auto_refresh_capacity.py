@@ -342,9 +342,15 @@ class EventAutoRefreshCapacityMixin(EventAutoRefreshCapacityProbeMixin):
                 AgentLoadIndicator,
             )
             running_nodes = indicator.running_nodes
+            monitoring_nodes = indicator.monitoring_nodes
         except Exception:
             running_nodes = None
-        update(report, running_nodes=running_nodes)
+            monitoring_nodes = None
+        update(
+            report,
+            running_nodes=running_nodes,
+            monitoring_nodes=monitoring_nodes,
+        )
 
     def _record_capacity_gauge_telemetry(
         self,

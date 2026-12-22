@@ -183,6 +183,23 @@ def test_busy_facts_count_zero_weight_claims_and_riders() -> None:
     assert "\n" in wrapped.plain
 
 
+def test_facts_split_monitoring_and_wrap_at_narrow_width() -> None:
+    def facts(monitoring: int | None, **kwargs: int) -> str:
+        view = capacity_view(
+            busy_report(), running_nodes=3, monitoring_nodes=monitoring
+        )
+        return render_facts(view, **kwargs).plain
+
+    assert "3 running · 8 monitoring · 8 charged · 2 at 0" in facts(8)
+    assert facts(0) == facts(None)
+    assert "3 running · 8 charged · 2 at 0" in facts(0)
+    assert facts(8, width=60).splitlines()[1] == (
+        "3 running · 8 monitoring · 8 charged · 2 at 0"
+    )
+    provenance_only = capacity_view(busy_report())
+    assert "running" not in render_facts(provenance_only).plain
+
+
 def test_over_verdict_renders_title_and_detail_once() -> None:
     view = capacity_view(over_limit_report(), running_nodes=6)
     rendered = render_verdict(view)

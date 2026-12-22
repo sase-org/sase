@@ -4,15 +4,20 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+import pytest
+
 from sase.ace.tui.models._agent_clan import (
     ClanStatusCounts,
     sase_agent_status_counts,
     agent_summary_status_counts,
     clan_member_counts,
     clan_members,
+    clan_monitoring_members,
+    clan_running_members,
 )
 from sase.ace.tui.models._agent_tree import project_clan_tree
 from sase.ace.tui.models.agent import Agent, AgentType
+from sase.ace.tui.models.agent_groups import status_bucket_for
 from sase.ace.tui.models.agent_runner_slots import refresh_runner_slot_context
 
 _STARTED = datetime(2026, 7, 19, 9, 0, 0)
@@ -462,3 +467,154 @@ def test_queued_waiters_partition_waiting_counts() -> None:
             lanes.done,
         )
     ) == len(members)
+
+
+def _monitoring(
+    name: str,
+    *,
+    start: str = "WATCHING CI",
+    stop: str = "WATCHED CI",
+    status: str | None = None,
+    state: str | None = "running",
+    bucket: str | None = "Running",
+    clan: str | None = None,
+) -> Agent:
+    row = _agent(
+        name,
+        start if status is None else status,
+        role="solo",
+        clan=clan,
+        status_bucket=bucket,
+    )
+    row.monitor_start_status = start
+    row.monitor_stop_status = stop
+    row.monitor_state = state
+    return row
+
+
+def _session_mirroring_monitor(*, clan: str | None = None) -> list[Agent]:
+    """A session owner that mirrors the live monitor its last member started."""
+    owner = _monitoring("alpha--plan", clan=clan)
+    owner.agent_session_role = "root"
+    owner.role_suffix = "--plan"
+    owner.plan_chain_root = True
+    coder = _agent(
+        "alpha--code",
+        "DONE",
+        role="code",
+        parent_timestamp=owner.raw_suffix,
+        clan=clan,
+        stop_offset=5,
+    )
+    monitor = _agent(
+        "alpha--mon",
+        "WATCHING CI",
+        role="monitor",
+        parent_timestamp=coder.raw_suffix,
+        clan=clan,
+        status_bucket="Running",
+    )
+    monitor.monitor_id = "m-alpha"
+    monitor.monitor_state = "running"
+    monitor.monitor_start_status = "WATCHING CI"
+    monitor.monitor_stop_status = "WATCHED CI"
+    owner.followup_agents = [coder, monitor]
+    owner.runtime_children = [coder, monitor]
+    return [owner, coder, monitor]
+
+
+def test_monitoring_count_agrees_with_the_monitoring_group() -> None:
+    standalone = [
+        _agent("busy", "RUNNING", role="solo"),
+        _monitoring("watcher"),
+        _agent("finished", "DONE", role="solo"),
+        _agent("broken", "FAILED", role="solo"),
+    ]
+    clan_rows = [
+        _agent("research.busy", "RUNNING", role="solo", clan="research"),
+        _monitoring("research.watcher", clan="research"),
+        *_session_mirroring_monitor(clan="research"),
+    ]
+    container = project_clan_tree(clan_rows)[0]
+    nodes = [*standalone, *clan_members(container)]
+
+    # Folding only hides member rows, so both shapes must count the same nodes.
+    folded = sase_agent_status_counts((*standalone, container), ())
+    expanded = sase_agent_status_counts(
+        (*standalone, container, *clan_members(container)), ()
+    )
+
+    grouped = {
+        node.identity for node in nodes if status_bucket_for(node) == "Monitoring"
+    }
+    assert len(grouped) == 3
+    assert folded.monitoring == expanded.monitoring == len(grouped)
+    assert folded.running == expanded.running == 2
+    assert folded.total == expanded.total == len(nodes)
+    assert folded.in_flight == folded.running + folded.monitoring
+
+
+def test_monitoring_session_counts_its_owner_once_and_members_concretely() -> None:
+    owner, *_turns = _session_mirroring_monitor()
+
+    lanes = sase_agent_status_counts((owner,), ())
+    assert (lanes.total, lanes.running, lanes.monitoring) == (1, 0, 1)
+
+    # The concrete projection shows the finished turns behind the owner and
+    # never invents an agent for the monitor itself.
+    concrete = agent_summary_status_counts((owner,), ())
+    assert (concrete.running, concrete.monitoring) == (0, 0)
+    assert concrete.done == concrete.total
+
+
+def test_clan_chip_and_jump_groups_split_a_mixed_clan() -> None:
+    container = project_clan_tree(
+        [
+            _monitoring("research.watcher", clan="research"),
+            _agent("research.busy", "RUNNING", role="solo", clan="research"),
+            _agent("research.idle", "WAITING", role="solo", clan="research"),
+        ]
+    )[0]
+
+    counts = clan_member_counts(container)
+
+    assert counts == ClanStatusCounts(running=1, monitoring=1, waiting=1)
+    assert len(clan_running_members(container)) == counts.running
+    assert len(clan_monitoring_members(container)) == counts.monitoring
+
+
+@pytest.mark.parametrize(
+    ("row", "expected"),
+    [
+        (_monitoring("live"), (0, 1)),
+        (_monitoring("unreported", state=None), (0, 1)),
+        (_monitoring("custom", start="TESTING", stop="TESTED"), (0, 1)),
+        # Settling: the command finished but its follow-up is still launching.
+        (_monitoring("settling", state="completed"), (1, 0)),
+        (_monitoring("own-work", status="RUNNING"), (1, 0)),
+        (_monitoring("settled", status="WATCHED CI", state="completed"), (1, 0)),
+        (_monitoring("held", state="held", bucket="Failed"), (0, 0)),
+        (_monitoring("done-owner", status="DONE", bucket="Done"), (0, 0)),
+    ],
+    ids=lambda value: value.agent_name if isinstance(value, Agent) else None,
+)
+def test_monitoring_boundaries(row: Agent, expected: tuple[int, int]) -> None:
+    counts = sase_agent_status_counts((row,), ())
+
+    assert (counts.running, counts.monitoring) == expected
+
+
+@pytest.mark.parametrize("start", ["QUESTION", "DONE"])
+def test_live_monitor_label_that_reads_like_a_status_stays_monitoring(
+    start: str,
+) -> None:
+    row = _monitoring("collision", start=start, stop="FINISHED")
+    member = _monitoring("research.c", start=start, stop="FINISHED", clan="research")
+
+    counts = sase_agent_status_counts((row,), ())
+    clan = clan_member_counts(project_clan_tree([member])[0])
+
+    assert (counts.monitoring, counts.stopped, counts.done) == (1, 0, 0)
+    # The slot estimate keeps the eligibility it had before the split.
+    assert (counts.running, counts.in_flight) == (0, 0)
+    assert clan == ClanStatusCounts(monitoring=1)

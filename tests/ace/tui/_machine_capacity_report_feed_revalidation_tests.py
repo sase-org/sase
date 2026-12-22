@@ -354,9 +354,13 @@ async def test_inspector_open_forces_install_on_unchanged_visible(
 
     class _Screen:
         def update_capacity_report(
-            self, report: object, *, running_nodes: object = None
+            self,
+            report: object,
+            *,
+            running_nodes: object = None,
+            monitoring_nodes: object = None,
         ) -> None:
-            del report, running_nodes
+            del report, running_nodes, monitoring_nodes
 
     app.screen = _Screen()  # type: ignore[attr-defined]
     clock.advance(10.0)

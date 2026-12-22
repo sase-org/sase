@@ -235,6 +235,8 @@ def _running_tooltip_line(
     running_nodes: int | None,
     holders: tuple[Any, ...],
     occupied: float | None,
+    *,
+    monitoring_nodes: int | None = None,
 ) -> str | None:
     """Return the running-versus-cap line, or ``None`` when counts are unknown."""
     if running_nodes is None:
@@ -254,8 +256,9 @@ def _running_tooltip_line(
         and float(holder.weight) <= 0
     )
     occupied_text = _format_load_value(occupied)
+    monitoring = f" · {monitoring_nodes} monitoring" if monitoring_nodes else ""
     return (
-        f"{running_nodes} running nodes · {holding} hold capacity "
+        f"{running_nodes} running nodes{monitoring} · {holding} hold capacity "
         f"({occupied_text}) · {zero} holds 0"
     )
 
@@ -323,6 +326,7 @@ def _agent_load_tooltip(
     accounting_valid: bool | None = None,
     over_limit: bool | None = None,
     running_nodes: int | None = None,
+    monitoring_nodes: int | None = None,
     remote_tab: bool = False,
     known_occupied: float | None = None,
     diagnostics: tuple[str, ...] = (),
@@ -336,7 +340,11 @@ def _agent_load_tooltip(
         try:
             from sase.core.runner_slots import capacity_view
 
-            view = capacity_view(report, running_nodes=running_nodes)
+            view = capacity_view(
+                report,
+                running_nodes=running_nodes,
+                monitoring_nodes=monitoring_nodes,
+            )
         except Exception:
             view = None
     lines: list[str] = []
@@ -354,7 +362,9 @@ def _agent_load_tooltip(
             "holding capacity", f"hold capacity ({charged})"
         ).replace("holding 0", "holds 0")
     else:
-        running_line = _running_tooltip_line(running_nodes, holders, occupied)
+        running_line = _running_tooltip_line(
+            running_nodes, holders, occupied, monitoring_nodes=monitoring_nodes
+        )
     if running_line:
         lines.append(running_line)
     if view is not None:
@@ -416,6 +426,7 @@ class AgentLoadIndicator(Static):
         self._override_active = False
         self._override_warning = False
         self._running_nodes: int | None = None
+        self._monitoring_nodes: int | None = None
         self._remote_tab = False
         self._known_occupied: float | None = None
         self._diagnostics: tuple[str, ...] = ()
@@ -463,8 +474,13 @@ class AgentLoadIndicator(Static):
 
     @property
     def running_nodes(self) -> int | None:
-        """Return the Running-bucket count supplied by the Agents display."""
+        """Return the running count supplied by the Agents display."""
         return self._running_nodes
+
+    @property
+    def monitoring_nodes(self) -> int | None:
+        """Return the monitoring count supplied by the Agents display."""
+        return self._monitoring_nodes
 
     def on_click(self, event: events.Click) -> None:
         """Open the detailed capacity view from the machine's cap chip."""
@@ -490,6 +506,7 @@ class AgentLoadIndicator(Static):
         limit_provenance: Any | None = None,
         machine_label: str | None = None,
         running_nodes: int | None = None,
+        monitoring_nodes: int | None = None,
         remote_tab: bool = False,
         known_occupied: float | None = None,
         diagnostics: tuple[str, ...] = (),
@@ -537,6 +554,7 @@ class AgentLoadIndicator(Static):
             and override_active == self._override_active
             and override_warning == self._override_warning
             and running_nodes == self._running_nodes
+            and monitoring_nodes == self._monitoring_nodes
             and remote_tab == self._remote_tab
             and known_occupied == self._known_occupied
             and diagnostics == self._diagnostics
@@ -557,6 +575,7 @@ class AgentLoadIndicator(Static):
         self._override_active = override_active
         self._override_warning = override_warning
         self._running_nodes = running_nodes
+        self._monitoring_nodes = monitoring_nodes
         self._remote_tab = remote_tab
         self._known_occupied = known_occupied
         self._diagnostics = diagnostics
@@ -630,6 +649,7 @@ class AgentLoadIndicator(Static):
             accounting_valid=self._accounting_valid,
             over_limit=self._over_limit,
             running_nodes=self._running_nodes,
+            monitoring_nodes=self._monitoring_nodes,
             remote_tab=self._remote_tab,
             known_occupied=self._known_occupied,
             diagnostics=self._diagnostics,

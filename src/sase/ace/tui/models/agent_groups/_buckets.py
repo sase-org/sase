@@ -13,8 +13,8 @@ from sase.agent.status_buckets import (
 )
 from sase.gate_turn.state import gate_state_is_terminal
 from sase.monitor_state import monitor_state_is_terminal
-from sase.monitor_status import monitor_status_pair
 
+from .._agent_session_lanes import row_is_monitoring
 from ..agent import Agent
 from ..date_subgroups import (
     day_subgroup_label,
@@ -84,9 +84,10 @@ _STATUS_BUCKETS: tuple[str, ...] = (
     "Starting",
 )
 
-#: Grouping-only TUI label for rows displaying a running monitor's start
-#: label. Not a shared status bucket: query filters, counts, and integrations
-#: keep reading such rows as ``Running``.
+#: TUI label for rows displaying a running monitor's start label. Not a shared
+#: status bucket: query filters, wait tokens, and integrations keep reading such
+#: rows as ``Running``. The Agents-tab counts split them out with the same rule
+#: (:func:`row_is_monitoring`), so a count can never disagree with this group.
 MONITORING_STATUS_GROUP = "Monitoring"
 
 
@@ -195,28 +196,6 @@ def date_subgroup_sort_key(
     return (1, 0)
 
 
-def row_displays_live_monitor(agent: Agent) -> bool:
-    """Return whether *agent* currently shows a running monitor's start label.
-
-    Row-local: reads only the row's own ``status``, ``monitor_start_status``,
-    ``monitor_stop_status``, and ``monitor_state`` so per-row grouping
-    signatures stay cheap and consistent. Matches the same
-    status-equals-pair-start rule as ``monitor_status_presentation``: a live
-    monitor (non-terminal ``monitor_state``) whose ``status`` equals the
-    pair's start half. A missing or unknown ``monitor_state`` counts as live,
-    following the doctrine that a monitor that has not reported never reads
-    as finished.
-    """
-    start = agent.monitor_start_status
-    stop = agent.monitor_stop_status
-    if not start and not stop:
-        return False
-    if monitor_state_is_terminal(agent.monitor_state):
-        return False
-    pair = monitor_status_pair(start, stop)
-    return (agent.status or "").casefold() == pair.start.casefold()
-
-
 def status_bucket_for(agent: Agent) -> str:
     """Map ``agent.status`` to a status bucket.
 
@@ -226,10 +205,10 @@ def status_bucket_for(agent: Agent) -> str:
     ``Running`` (the agent is in flight from the user's perspective).
 
     Rows whose shared bucket is ``Running`` but which display a running
-    monitor's start label group under the grouping-only ``Monitoring`` label.
+    monitor's start label group under the TUI-only ``Monitoring`` label.
     """
     bucket = agent_status_bucket(agent)
-    if bucket == "Running" and row_displays_live_monitor(agent):
+    if row_is_monitoring(agent, bucket):
         return MONITORING_STATUS_GROUP
     return bucket
 

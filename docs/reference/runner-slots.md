@@ -16,8 +16,9 @@ turn, waiting only while the fleet is exactly full or over-committed). An author
 decision: occupied weighted load plus the candidate's own weight must fit within the
 authored positive-integer budget.
 
-sase's TUI Agents header splits two different counts: `6 running` on the left is
-Running-bucket nodes, while `⌂athena cap 5/8` on the right is this machine's reserved
+sase's TUI Agents header splits two different counts. On the left,
+`6 running · 3 monitoring` counts visible agents: those doing work now, then those only
+waiting on a live monitor. On the right, `⌂athena cap 5/8` is this machine's reserved
 runner capacity against `max_running_agents`. Serial sessions share one claim; `-w 0`
 wait monitors hold 0. Compact density keeps the `cap` label (`cap 5/8`) and never shows
 a bare `5/8`. The effective limit is an active machine-wide override from

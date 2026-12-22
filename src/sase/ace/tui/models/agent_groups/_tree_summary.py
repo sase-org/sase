@@ -22,6 +22,9 @@ class _BannerSummary:
     failed: int
     awaiting: int
     done: int = 0
+    # Rows waiting on a live monitor, excluded from ``running``. Always 0 for an
+    # authoritative remote banner: the host reports one combined running count.
+    monitoring: int = 0
     # Set for a remote-machine L0 banner sourced from the host's
     # authoritative counts rather than a recount of loaded rows. ``unknown``
     # is only displayed when the host supplied an explicit unknown count;
@@ -72,9 +75,22 @@ def compute_banner_summary(
     return _BannerSummary(
         count=projected.total,
         running=projected.running,
+        monitoring=projected.monitoring,
         failed=projected.failed,
         awaiting=projected.stopped,
     )
+
+
+def banner_running_split(agent: Agent) -> tuple[int, int]:
+    """Return the ``(running, monitoring)`` share *agent* adds to its banners.
+
+    Child rows add nothing: banners count top-level roots only, and a clan or
+    session root already speaks for the rows nested beneath it.
+    """
+    if agent_is_tree_child(agent):
+        return (0, 0)
+    counts = sase_agent_status_counts((agent,), ())
+    return (counts.running, counts.monitoring)
 
 
 def _authoritative_machine_summary(roots: list[Agent]) -> _BannerSummary | None:
@@ -154,7 +170,7 @@ def banner_label(group: GroupRow) -> str:
 
 
 def banner_summary_text(summary: _BannerSummary) -> str:
-    """Compact ``"N agents · 2 running · 1 failed"``-style label.
+    """Compact ``"N agents · 2 running · 1 monitoring · 1 failed"``-style label.
 
     An authoritative remote-machine summary uses only explicit host count
     evidence. It never renders ``unknown`` from a remainder because known
@@ -180,6 +196,8 @@ def banner_summary_text(summary: _BannerSummary) -> str:
     else:
         if summary.running:
             parts.append(f"{summary.running} running")
+        if summary.monitoring:
+            parts.append(f"{summary.monitoring} monitoring")
         if summary.failed:
             parts.append(f"{summary.failed} failed")
         if summary.awaiting:

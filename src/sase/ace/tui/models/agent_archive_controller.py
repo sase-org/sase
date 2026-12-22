@@ -68,6 +68,7 @@ class ArchiveInboxPulse:
 
     total: int = 0
     running: int = 0
+    monitoring: int = 0
     waiting: int = 0
     unread: int = 0
     attention: int = 0

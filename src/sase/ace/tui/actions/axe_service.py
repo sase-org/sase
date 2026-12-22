@@ -298,11 +298,13 @@ class AxeServiceMixin:
 
         report = getattr(self, "_machine_capacity_report", None)
         running_nodes: int | None = None
+        monitoring_nodes: int | None = None
         try:
             from ..widgets import AgentLoadIndicator
 
             indicator = self.query_one("#agent-load-indicator", AgentLoadIndicator)  # type: ignore[attr-defined]
             running_nodes = indicator.running_nodes
+            monitoring_nodes = indicator.monitoring_nodes
         except Exception:
             pass
 
@@ -314,6 +316,10 @@ class AxeServiceMixin:
             navigate_to_named_agent(self, result.name, artifact_dir=result.artifact_dir)
 
         self.push_screen(  # type: ignore[attr-defined]
-            CapacityInspectorModal(report, running_nodes=running_nodes),
+            CapacityInspectorModal(
+                report,
+                running_nodes=running_nodes,
+                monitoring_nodes=monitoring_nodes,
+            ),
             on_dismiss,
         )

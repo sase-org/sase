@@ -7,6 +7,7 @@ from typing import Any
 
 from ...models.agent_groups import (
     GroupingMode,
+    banner_running_split,
     machine_grouping_signature,
     status_bucket_for,
     status_grouping_signature,
@@ -28,6 +29,10 @@ class PaintedRowFacts:
     tribe: Any
     status_bucket: str
     clan_wave: tuple[int | None, int] | None
+    # A clan keeps one outer status while its members move between running and
+    # monitoring, so its banner share is snapshotted too. ``status_bucket``
+    # already tells the two apart for every other row.
+    clan_running_split: tuple[int, int] | None = None
 
 
 def painted_row_facts(agent: Any, grouping_mode: GroupingMode) -> PaintedRowFacts:
@@ -49,6 +54,11 @@ def painted_row_facts(agent: Any, grouping_mode: GroupingMode) -> PaintedRowFact
         tribe=getattr(agent, "tribe", None),
         status_bucket=status_bucket_for(agent),
         clan_wave=clan_wave,
+        clan_running_split=(
+            banner_running_split(agent)
+            if getattr(agent, "is_clan_container", False)
+            else None
+        ),
     )
 
 

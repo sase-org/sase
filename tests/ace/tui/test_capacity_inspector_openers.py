@@ -44,6 +44,7 @@ class _InspectorOpenerApp(LeaderModeMixin, AxeServiceMixin, App[None]):
             8,
             5,
             running_nodes=6,
+            monitoring_nodes=2,
             report=self._machine_capacity_report,
         )
 
@@ -71,7 +72,9 @@ async def test_capacity_inspector_opens_from_each_entry_point(opener: str) -> No
             execute_command(app, command)
         await pilot.pause()
 
-        assert isinstance(app.screen_stack[-1], CapacityInspectorModal)
+        modal = app.screen_stack[-1]
+        assert isinstance(modal, CapacityInspectorModal)
+        assert (modal.running_nodes, modal.monitoring_nodes) == (6, 2)
 
 
 async def test_inspector_selection_jumps_to_the_named_agent(

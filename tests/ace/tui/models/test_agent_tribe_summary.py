@@ -656,3 +656,34 @@ def test_real_failed_agent_still_fails_tribe() -> None:
 
     assert snapshot.status == "FAILED"
     assert snapshot.status_bucket == "Failed"
+
+
+def test_tribe_and_nested_clan_counts_split_monitoring() -> None:
+    watcher = _agent(
+        "research.watcher",
+        "WATCHING CI",
+        start_minute=0,
+        clan="research",
+        generation="gen-1",
+    )
+    watcher.status_bucket = "Running"
+    watcher.monitor_start_status = "WATCHING CI"
+    watcher.monitor_stop_status = "WATCHED CI"
+    watcher.monitor_state = "running"
+    busy = _agent(
+        "research.busy",
+        "RUNNING",
+        start_minute=1,
+        clan="research",
+        generation="gen-1",
+    )
+    container = project_clan_tree([watcher, busy])[0]
+
+    snapshot = build_agent_tribe_summary_snapshot(
+        "epic", [container], panel_collapsed=False, now=_NOW
+    )
+
+    assert (snapshot.counts.running, snapshot.counts.monitoring) == (1, 1)
+    nested = snapshot.units[0].status_counts
+    assert nested is not None
+    assert (nested.running, nested.monitoring) == (1, 1)

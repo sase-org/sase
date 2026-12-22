@@ -19,6 +19,7 @@ from tests.ace.tui.visual._ace_agents_png_snapshot_clan_fixtures import (
     failed_clan_incident_agents,
     multi_project_clan_agents,
     queued_clan_agents,
+    running_and_monitoring_agents,
     running_clan_runtime_agents,
     wave_clan_agents,
 )
@@ -95,6 +96,39 @@ async def test_queued_clan_counts_png_snapshot(
         )
 
 
+async def test_running_and_monitoring_counts_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pin_agents_visual_now(monkeypatch, datetime(2026, 12, 22, 9, 45, 0))
+    patch_startup_loaders(monkeypatch, agents=running_and_monitoring_agents())
+
+    async with AcePage(query='"visual"', patches=patches()) as page:
+        await wait_for_startup(page)
+        await page.press("shift+tab")
+        await page.expect_state("tab", "agents")
+        await page.expect_state("agent_count", 3)
+        await wait_for_visual_idle(page)
+
+        info = page.app.query_one("#agent-info-panel", AgentInfoPanel)
+        assert info._build_display_text().plain.startswith(
+            "5 [2 running · 3 monitoring]"
+        )
+        panel = page.app.query_one(f"#{panel_widget_id_for_key('epic')}", AgentList)
+        assert "· 5 [R2 M3]" in Text.from_markup(panel.border_title).plain
+        list_rows = "\n".join(
+            option.prompt.plain
+            for option in panel._options  # type: ignore[union-attr]
+        )
+        assert "[R1 M2]" in list_rows
+        assert "5 agents · 2 running · 3 monitoring" in list_rows
+        ace_png_visual.assert_page_png(
+            page,
+            "agents_running_and_monitoring_counts_120x40",
+            title="ACE running and monitoring counts",
+        )
+
+
 async def test_running_clan_runtime_png_snapshots(
     ace_png_visual: AcePngSnapshotFixture,
     monkeypatch: pytest.MonkeyPatch,
@@ -163,7 +197,7 @@ async def test_clan_tree_fold_levels_png_snapshots(
         assert_page_svg_contains(page, "@review")
         # The clan has three direct lanes (session, workflow, standalone), and
         # the status buckets retain the loaded concrete session member.
-        assert page.app._agent_info_metrics() == (0, 0, 1, 1, 0, 1, 3, 0, 0)
+        assert page.app._agent_info_metrics() == (0, 0, 1, 1, 0, 1, 3, 0, 0, 0)
         ace_png_visual.assert_page_png(
             page,
             "agents_clan_tree_collapsed_120x40",

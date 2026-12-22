@@ -14,7 +14,7 @@ from rich.text import Text
 
 from sase.procs.text_bounding import tail_text_by_lines_and_chars
 
-from ..models._agent_clan import ClanStatusCounts
+from ..models._agent_clan import clan_member_counts
 from ..models._agent_clan_sections import (
     clan_relative_label,
     clan_section_member_rows,
@@ -109,11 +109,10 @@ def _append_identity(
     if agent.is_clan_container:
         if clan_rows is None:
             clan_rows = clan_section_member_rows(agent)
-        counts = Counter(member.display_status for member in clan_rows)
         text.append_text(
             build_clan_compact_lines(
                 agent=agent,
-                counts=_clan_counts(counts),
+                counts=clan_member_counts(agent),
                 agent_count=len(clan_rows),
                 agent_session_count=sum(
                     1 for member in clan_rows if member.agent_session
@@ -127,21 +126,6 @@ def _append_identity(
     else:
         text.append_text(build_agent_compact_lines(agent=agent))
     text.append("\n")
-
-
-def _clan_counts(counts: Counter[str]) -> ClanStatusCounts:
-    """Map the in-memory display labels to the clan compact-line counts."""
-
-    normalized = Counter({status.title(): count for status, count in counts.items()})
-    return ClanStatusCounts(
-        awaiting=normalized["Stopped"],
-        running=normalized["Running"],
-        queued=normalized["Queued"],
-        waiting=normalized["Waiting"],
-        failed=normalized["Failed"],
-        unread=normalized["Unread"],
-        done=normalized["Done"],
-    )
 
 
 def _collapsed_fold_level() -> FoldLevel:

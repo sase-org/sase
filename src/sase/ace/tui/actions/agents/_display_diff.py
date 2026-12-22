@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 from ...models.agent import AgentType
 from ...models.agent_groups import (
     GroupingMode,
+    banner_running_split,
     rendered_group_keys,
     status_grouping_signature,
 )
@@ -30,6 +31,7 @@ PanelRebuildReason = Literal[
     "panel_membership_change",
     "status_membership_change",
     "workflow_tree_change",
+    "running_split_change",
 ]
 
 
@@ -326,6 +328,33 @@ def _by_status_membership_panel_keys(
     return keys
 
 
+def _running_split_panel_keys(
+    previous_agents: list[Agent],
+    next_agents: list[Agent],
+    *,
+    next_index: AgentPanelIndex,
+) -> set[PanelKey]:
+    """Panels holding a row whose running/monitoring share changed.
+
+    A row patch repaints the row and the panel title but not the banners above
+    it. An agent that starts or finishes monitoring can keep its group key (any
+    row under ``STANDARD``, or a clan whose outer status stays Running), so its
+    panel is named here to repaint those banners. Changes with no monitoring
+    agent on either side stay on the patch path.
+    """
+    next_position = {agent.identity: idx for idx, agent in enumerate(next_agents)}
+    keys: set[PanelKey] = set()
+    for previous in previous_agents:
+        next_idx = next_position.get(previous.identity)
+        if next_idx is None or next_agents[next_idx] is previous:
+            continue
+        before = banner_running_split(previous)
+        after = banner_running_split(next_agents[next_idx])
+        if before != after and (before[1] or after[1]):
+            keys.add(next_index.keys_per_agent[next_idx])
+    return keys
+
+
 def _is_workflow_shaped(agent: Agent) -> bool:
     return (
         agent.agent_type is AgentType.WORKFLOW
@@ -394,7 +423,7 @@ def panel_rebuild_scope(
 ) -> PanelRebuildScope:
     """Attribute each whole-roster rebuild predicate to the panels it concerns.
 
-    The three predicates used to answer "rebuild everything". Each now names
+    The whole-roster predicates used to answer "rebuild everything". Each names
     the panel keys whose own slice it fires for, so the apply rebuilds those
     panels and leaves every other one to the cheap patch path. A diff that
     changes nothing short-circuits to an empty scope.
@@ -429,6 +458,14 @@ def panel_rebuild_scope(
                 previous_agents,
                 next_agents,
                 previous_index=previous_index,
+                next_index=next_index,
+            ),
+        ),
+        (
+            "running_split_change",
+            _running_split_panel_keys(
+                previous_agents,
+                next_agents,
                 next_index=next_index,
             ),
         ),

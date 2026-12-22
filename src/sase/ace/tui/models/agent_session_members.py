@@ -17,7 +17,9 @@ from ._agent_session_lanes import (
     monitor_row_is_settled,
     monitor_row_lane_bucket,
     panel_turn_lane_counts,
+    row_displays_live_monitor,
     row_is_agent_session_turn,
+    row_is_monitoring,
     row_is_not_adopted_handoff,
     turn_lane_counts,
 )
@@ -60,7 +62,9 @@ __all__ = [
     "monitor_row_lane_bucket",
     "panel_turn_lane_counts",
     "root_represents_member",
+    "row_displays_live_monitor",
     "row_is_agent_session_turn",
+    "row_is_monitoring",
     "row_is_not_adopted_handoff",
     "turn_lane_counts",
 ]

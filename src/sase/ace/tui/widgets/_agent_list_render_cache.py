@@ -606,8 +606,9 @@ def banner_render_key(
     """Stable cache key for :func:`format_banner_option`.
 
     The chip portion of a banner reflects the agent set's status
-    distribution, so the key folds in a tuple of ``(identity, status)``
-    pairs for that group's agents. ``width`` and ``sequence`` are part
+    distribution, so the key folds in each group agent's identity, status,
+    bucket, and monitor state: a row can move between running and monitoring
+    without changing its status word or bucket. ``width`` and ``sequence`` are part
     of the key because they affect the rendered Option directly.
     """
     member_sig = tuple(
@@ -615,6 +616,9 @@ def banner_render_key(
             a.identity,
             a.status,
             a.status_bucket,
+            a.monitor_state,
+            a.monitor_start_status,
+            a.monitor_stop_status,
             a.fleet_host_running_count,
             a.fleet_host_total_count,
             a.fleet_host_waiting_count,
@@ -630,7 +634,17 @@ def banner_render_key(
             a.is_clan_container,
             a.tree_parent_key,
             a.tree_depth,
-            tuple((child.identity, child.status) for child in a.runtime_children),
+            tuple(
+                (
+                    child.identity,
+                    child.status,
+                    child.status_bucket,
+                    child.monitor_state,
+                    child.monitor_start_status,
+                    child.monitor_stop_status,
+                )
+                for child in a.runtime_children
+            ),
         )
         for a in agents
     )

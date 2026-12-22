@@ -24,6 +24,7 @@ def assemble_capacity_view(
     *,
     moment: float,
     running_nodes: int | None,
+    monitoring_nodes: int | None = None,
     riders: list[CapacityRiderRow],
     charged: tuple[CapacityHoldingRow, ...],
     zero_weight: tuple[CapacityHoldingRow, ...],
@@ -58,7 +59,9 @@ def assemble_capacity_view(
         headline=headline,
         limit_line=_limit_line(report.limit, limit, moment),
         snapshot_line=_snapshot_line(report, moment, len(diagnostics)),
-        running_line=_running_line(running_nodes, charged, zero_weight),
+        running_line=_running_line(
+            running_nodes, charged, zero_weight, monitoring_nodes=monitoring_nodes
+        ),
         over_limit_note=over_limit_note,
         riders=tuple(riders),
         total_charged=sum(row.charged_weight for row in charged),
@@ -87,6 +90,8 @@ def assemble_capacity_view(
         attention_groups=attention_groups,
         waiting_groups=waiting_groups,
         inactive_groups=inactive_groups,
+        running_nodes=running_nodes,
+        monitoring_nodes=monitoring_nodes,
     )
 
 
@@ -219,12 +224,16 @@ def _running_line(
     running_nodes: int | None,
     charged: tuple[CapacityHoldingRow, ...],
     zero_weight: tuple[CapacityHoldingRow, ...],
+    *,
+    monitoring_nodes: int | None = None,
 ) -> str | None:
     """Return the running-nodes summary, or ``None`` when the TUI omits it."""
     if running_nodes is None:
         return None
+    monitoring = f" · {monitoring_nodes} monitoring" if monitoring_nodes else ""
     return (
-        f"{running_nodes} running nodes · {len(charged)} holding capacity · "
+        f"{running_nodes} running nodes{monitoring} · "
+        f"{len(charged)} holding capacity · "
         f"{len(zero_weight)} holding 0"
     )
 

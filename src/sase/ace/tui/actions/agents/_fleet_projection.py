@@ -82,7 +82,8 @@ def _fleet_row_signature(agent: Agent) -> tuple[Any, ...]:
     """Return the structural signature of one fleet input row.
 
     Only hard structural facts join: identity and wire keys (membership and
-    order), rendered status, the owner-stamped ``fleet_revision`` /
+    order), rendered status, the monitor fields that split running from
+    monitoring under one status word, the owner-stamped ``fleet_revision`` /
     ``fleet_row_revision``, local follow state, pending attention, clan and
     tab placement, and dispatch-provisional status. Everything host-soft
     (freshness, observed time, cache age, counts, health, diagnostics) is
@@ -94,6 +95,9 @@ def _fleet_row_signature(agent: Agent) -> tuple[Any, ...]:
         getattr(agent, "fleet_exact_key", None),
         getattr(agent, "status", None),
         getattr(agent, "status_bucket", None),
+        getattr(agent, "monitor_state", None),
+        getattr(agent, "monitor_start_status", None),
+        getattr(agent, "monitor_stop_status", None),
         getattr(agent, "fleet_revision", None),
         _freeze_signature_value(getattr(agent, "fleet_row_revision", None)),
         bool(getattr(agent, "fleet_followed", False)),

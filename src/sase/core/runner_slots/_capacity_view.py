@@ -177,6 +177,10 @@ class MachineCapacityView:
     attention_groups: tuple[CapacityIdleGroup, ...] = ()
     waiting_groups: tuple[CapacityIdleGroup, ...] = ()
     inactive_groups: tuple[CapacityIdleGroup, ...] = ()
+    # Display-derived TUI counts, never inferred from claims. ``None`` when the
+    # caller (the CLI) supplies no visible roster.
+    running_nodes: int | None = None
+    monitoring_nodes: int | None = None
 
 
 def format_capacity_duration(seconds: float | None) -> str:
@@ -201,21 +205,23 @@ def capacity_view(
     report: object,
     *,
     running_nodes: int | None = None,
+    monitoring_nodes: int | None = None,
     now: float | None = None,
 ) -> MachineCapacityView:
     """Project *report* into typed display sections.
 
     *report* is a :class:`MachineCapacityReport` (duck-typed so tests can
-    pass doubles). *running_nodes* is the TUI's live Running-bucket count;
-    the CLI passes ``None`` and the running line is omitted. *now*
-    defaults to the report's ``computed_at`` so snapshot ages stay
-    deterministic.
+    pass doubles). *running_nodes* is the TUI's live running count and
+    *monitoring_nodes* the agents it splits out as waiting on a live monitor;
+    the CLI passes ``None`` and the running line is omitted. *now* defaults to
+    the report's ``computed_at`` so snapshot ages stay deterministic.
     """
     from ._capacity_view_rows import project_capacity_view
 
     return project_capacity_view(
         report,
         running_nodes=running_nodes,
+        monitoring_nodes=monitoring_nodes,
         now=now,
     )
 

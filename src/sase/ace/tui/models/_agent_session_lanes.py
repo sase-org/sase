@@ -12,6 +12,7 @@ from sase.monitor_state import (
     monitor_lane_status_bucket,
     monitor_state_is_terminal,
 )
+from sase.monitor_status import monitor_status_pair
 from .agent import Agent, AgentType
 
 #: Buckets that claim an agent process is still executing.
@@ -66,6 +67,40 @@ def monitor_row_is_settle_candidate(row: Agent) -> bool:
         and row.stop_time is None
         and row.pid is not None
     )
+
+
+def row_displays_live_monitor(agent: Agent) -> bool:
+    """Return whether *agent* currently shows a running monitor's start label.
+
+    Row-local: reads only the row's own ``status``, ``monitor_start_status``,
+    ``monitor_stop_status``, and ``monitor_state`` so per-row grouping
+    signatures stay cheap and consistent. Matches the same
+    status-equals-pair-start rule as ``monitor_status_presentation``: a live
+    monitor (non-terminal ``monitor_state``) whose ``status`` equals the
+    pair's start half. A missing or unknown ``monitor_state`` counts as live,
+    following the doctrine that a monitor that has not reported never reads
+    as finished.
+    """
+    start = agent.monitor_start_status
+    stop = agent.monitor_stop_status
+    if not start and not stop:
+        return False
+    if monitor_state_is_terminal(agent.monitor_state):
+        return False
+    pair = monitor_status_pair(start, stop)
+    return (agent.status or "").casefold() == pair.start.casefold()
+
+
+def row_is_monitoring(row: Agent, bucket: str) -> bool:
+    """Return whether *row* is only waiting on a live monitor.
+
+    *bucket* is the row's effective status bucket, which callers have already
+    computed. This is the one rule behind both the ``Monitoring`` status group
+    and every ``monitoring`` count, so the group and the counts always agree.
+    ``FINALIZING``, ``RETRYING``, and a finished command whose follow-up is
+    still launching do not display a live start label and stay running.
+    """
+    return bucket == "Running" and row_displays_live_monitor(row)
 
 
 def gate_row_is_settled(row: Agent) -> bool:

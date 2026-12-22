@@ -54,6 +54,7 @@ def tribe_roster_entries(
                     MemberRosterStatusCounts(
                         stopped=counts.stopped,
                         running=counts.running,
+                        monitoring=counts.monitoring,
                         queued=counts.queued,
                         waiting=counts.waiting,
                         failed=counts.failed,

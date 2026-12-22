@@ -6,6 +6,7 @@ from ._tree_rows import GroupRow, TreeEntry
 from ._tree_summary import (
     banner_label,
     banner_label_for_group_key,
+    banner_running_split,
     banner_summary_text,
     compute_banner_summary,
     find_visible_ancestor_banner,
@@ -16,6 +17,7 @@ __all__ = [
     "TreeEntry",
     "banner_label",
     "banner_label_for_group_key",
+    "banner_running_split",
     "banner_summary_text",
     "build_agent_tree",
     "compute_banner_summary",

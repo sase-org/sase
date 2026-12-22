@@ -27,7 +27,7 @@ def test_agents_help_describes_zoom_and_isolation_and_capital_h_collapsing() -> 
 
     assert ("l", "Expand fold / enter panel (❯)") in agent_pairs
     for jump_label in (
-        "Clan → failed, stopped, running",
+        "Clan → F, S, R, then M",
         "Session → monitor or failed turn",
     ):
         assert ("l", jump_label) in agent_pairs

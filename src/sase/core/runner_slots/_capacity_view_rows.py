@@ -99,6 +99,7 @@ def project_capacity_view(
     report: Any,
     *,
     running_nodes: int | None = None,
+    monitoring_nodes: int | None = None,
     now: float | None = None,
 ) -> MachineCapacityView:
     """Build the shared capacity view for *report*."""
@@ -154,6 +155,7 @@ def project_capacity_view(
         report,
         moment=moment,
         running_nodes=running_nodes,
+        monitoring_nodes=monitoring_nodes,
         riders=riders,
         charged=charged,
         zero_weight=zero_weight,

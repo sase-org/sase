@@ -121,11 +121,13 @@ class CapacityInspectorModal(
         report: Any | None,
         *,
         running_nodes: int | None,
+        monitoring_nodes: int | None = None,
         clock: Callable[[], float] | None = None,
     ) -> None:
         super().__init__()
         self._report = report
         self._running_nodes = running_nodes
+        self._monitoring_nodes = monitoring_nodes
         self._clock = time.time if clock is None else clock
         self._expanded_groups: set[str] = set()
         self._view: Any | None = None
@@ -145,6 +147,11 @@ class CapacityInspectorModal(
     def running_nodes(self) -> int | None:
         """Return the display-derived running node count."""
         return self._running_nodes
+
+    @property
+    def monitoring_nodes(self) -> int | None:
+        """Return the display-derived monitoring node count."""
+        return self._monitoring_nodes
 
     def compose(self) -> ComposeResult:
         with Container(id="capacity-inspector-container"):
@@ -186,10 +193,12 @@ class CapacityInspectorModal(
         report: Any,
         *,
         running_nodes: int | None,
+        monitoring_nodes: int | None = None,
     ) -> None:
         """Install a newly arrived report without re-reading capacity inputs."""
         self._report = report
         self._running_nodes = running_nodes
+        self._monitoring_nodes = monitoring_nodes
         self._project_view()
         self._refresh_widgets()
 
@@ -269,6 +278,7 @@ class CapacityInspectorModal(
             else capacity_view(
                 self._report,
                 running_nodes=self._running_nodes,
+                monitoring_nodes=self._monitoring_nodes,
             )
         )
 
