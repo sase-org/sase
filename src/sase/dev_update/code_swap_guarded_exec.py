@@ -1,14 +1,17 @@
 """Wait for the code-swap shared lock, then exec a command while holding it.
 
 This file is executed by filename, not with ``python -m``. That keeps the
-editable ``sase`` package out of the waiting process. Only the host-owned
-epic launcher uses this path; direct ``sase bead work`` waits and re-execs
-itself instead (``sase.agent.launch_swap_retry``).
+editable ``sase`` package out of the waiting process. Only host-owned
+launches use this path: epic launches, recoveries, and re-arms run
+``sase bead work``, and strand escalations run ``sase run``. Commands started
+directly wait and re-exec themselves instead (``sase.agent.launch_swap_retry``).
 
 The bootstrap owns the lock while waiting. Immediately before exec it
 publishes the held descriptor through ``SASE_CODE_SWAP_LOCK_FD`` for exactly
-one handoff into ``sase bead work``. The reader must consume that marker and
-restore close-on-exec; the marker must not survive into agent execution.
+one handoff into the exec'd command. Every command launched this way must
+consume that marker and restore close-on-exec before it spawns anything
+(``code_swap_lock.code_swap_reader_lock``). Otherwise a detached agent runner
+inherits the descriptor and blocks every code swap until it exits.
 """
 
 from __future__ import annotations

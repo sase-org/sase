@@ -4,14 +4,17 @@ import json
 import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import ExitStack
 from typing import Any
 
 from sase.agent.launch_swap_retry import (
     defer_launch_for_code_swap,
+    reexec_after_code_swap,
     retry_launch_after_code_swap,
     sase_cli_argv,
 )
 from sase.agent.launcher import launch_agents_from_cwd
+from sase.core.code_swap_epoch import code_swap_lock_handed_off, code_swap_since_boot
 from sase.history.prompt_store import PromptOrigin
 
 #: Process marker set on every monitor-supervised command.
@@ -98,8 +101,57 @@ def launch_query(query: str) -> None:
     waits for the swap and reruns in a fresh process before it records or
     reserves anything. A launch that then fails with swap-skew fallout
     retries once the same way (see :mod:`sase.agent.launch_swap_retry`).
+
+    A host-owned launch that the guarded-exec bootstrap handed its code-swap
+    lock keeps that lock until the launch ends, and never passes it on to the
+    agents it spawns.
     """
+    if code_swap_lock_handed_off():
+        _launch_query_with_handed_off_lock(query)
+        return
     defer_launch_for_code_swap(sase_cli_argv())
+    _launch_query(query, release_swap_lock=lambda: None)
+
+
+def _launch_query_with_handed_off_lock(query: str) -> None:
+    """Launch *query* under the lock the guarded-exec bootstrap handed over.
+
+    Adopting the lock consumes the handoff marker and restores close-on-exec,
+    so it must happen before any agent is spawned: a detached runner that
+    inherits the descriptor blocks every code swap until it exits.
+    """
+    from sase.dev_update.code_swap_lock import code_swap_reader_lock
+    from sase.ops.names import RUN_LAUNCH
+
+    with ExitStack() as held:
+        # The fixed command keeps the prompt out of the holder record.
+        lock = held.enter_context(
+            code_swap_reader_lock(op=RUN_LAUNCH, command=("sase", "run"))
+        )
+        if lock.acquired and not code_swap_since_boot():
+            _launch_query(query, release_swap_lock=held.close)
+            return
+    # The lock is released before waiting, so the retry never blocks the swap.
+    if lock.acquired:
+        reason = "a code swap completed after this command started"
+        advice = "Re-run this command."
+    else:
+        reason = "a code swap is in progress"
+        if lock.blocked_by:
+            reason = f"{reason}: {lock.blocked_by}"
+        advice = "Re-run this command once the swap finishes."
+    reexec_after_code_swap(sase_cli_argv(), reason=reason)
+    _emit_failed_launch_result(f"{reason}. No agent was started. {advice}")
+    sys.exit(1)
+
+
+def _launch_query(query: str, *, release_swap_lock: Callable[[], None]) -> None:
+    """Launch *query*; the caller already ruled out an overlapping code swap.
+
+    *release_swap_lock* drops the caller's code-swap lock, if it holds one. It
+    runs before a failed launch may wait for a swap, because waiting for a
+    writer while holding the lock that writer needs would deadlock.
+    """
     from sase.ops.cli import load_request
     from sase.ops.names import RUN_LAUNCH
 
@@ -388,11 +440,13 @@ def launch_query(query: str) -> None:
             message = roll_back_partial_launch(e)
             _emit_failed_launch_result(message)
             sys.exit(1)
+        release_swap_lock()
         if not force_reuse_applied:
             retry_launch_after_code_swap(e, sase_cli_argv())
         _emit_failed_launch_result(str(e))
         sys.exit(1)
     except Exception as e:
+        release_swap_lock()
         if not force_reuse_applied:
             retry_launch_after_code_swap(e, sase_cli_argv())
         _emit_failed_launch_result(_exception_summary(e))

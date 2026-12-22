@@ -219,6 +219,10 @@ matters:
   orchestration. It prints
   `sase: waiting for the source-tree swap to finish before launching` while queued.
 
+  Strand escalations launch `sase run` through the same bootstrap. That `sase run` holds
+  the lock only until its agents have started, so the escalation agent itself never
+  blocks an update. A plain `sase run` takes no lock.
+
 - **Advisory readers.** A long-lived agent runner registers as advisory for the lifetime
   of its execution loop. Advisory holders never take the shared lock, so they can never
   defer a swap and are never counted as blocking one. Instead, `sase update` and the

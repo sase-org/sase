@@ -1,7 +1,8 @@
 """Advisory lock protecting editable source-tree swaps.
 
 The lock prevents ``sase dev update`` from fast-forwarding and reinstalling the
-editable checkout while ``sase bead work`` is running from that same checkout.
+editable checkout while ``sase bead work``, or a host-owned ``sase run``
+launch, is running from that same checkout.
 
 Writers stay non-blocking for direct callers. A caller that passes a
 :class:`CodeSwapWait` (the TUI) polls with a bound and holds nothing while
@@ -11,18 +12,20 @@ Direct ``sase bead work`` never *works* across a swap: a process that has
 already imported editable SASE modules must not continue once a swap may have
 torn them. When the writer refuses it, or a swap completed after it started,
 it releases the lock, waits without doing work, and re-execs itself once
-(``sase.agent.launch_swap_retry``). Host-owned epic launches wait in
+(``sase.agent.launch_swap_retry``). Host-owned launches wait in
 ``code_swap_guarded_exec.py`` (executed by filename, not as a package
 import). The bootstrap owns the shared lock while waiting, then execs
-a fresh ``sase bead work`` and publishes the held descriptor for exactly one
-handoff. :func:`code_swap_reader_lock` adopts that descriptor, restores
-close-on-exec, and releases it when launch orchestration finishes. The handoff
-marker must not survive into agent execution.
+a fresh ``sase bead work`` (epic launches, recoveries, and re-arms) or
+``sase run`` (strand escalations) and publishes the held descriptor for exactly
+one handoff. :func:`code_swap_reader_lock` adopts that descriptor, restores
+close-on-exec, and releases it when launch orchestration finishes. Neither the
+marker nor the descriptor may survive into agent execution. A ``sase run``
+without the marker takes no lock.
 
 There is still a small residual race for unguarded readers: a process that
 starts while a swap is already in progress can import torn modules before it
-reaches this lock. The guarded epic-launch bootstrap is the re-exec path
-for that host-owned case.
+reaches this lock. The guarded bootstrap is the re-exec path for host-owned
+launches.
 
 Releasing the writer records the durable last-swap stamp
 (:mod:`sase.dev_update.code_swap_stamp`) so work that overlapped or closely
@@ -392,8 +395,10 @@ def guarded_exec_argv(command: Sequence[str]) -> list[str]:
     """Build argv that waits for the shared lock, then execs *command*.
 
     The returned process imports no editable SASE modules until the lock is
-    held. Direct ``sase bead work`` callers do not use this path: they take
-    :func:`code_swap_reader_lock` themselves and re-exec once across a swap.
+    held. *command* must adopt the handoff through :func:`code_swap_reader_lock`
+    before it spawns anything; ``sase bead work`` and ``sase run`` do. Direct
+    ``sase bead work`` callers do not use this path: they take that lock
+    themselves and re-exec once across a swap.
     """
     parts = [str(part) for part in command]
     if not parts or not parts[0]:

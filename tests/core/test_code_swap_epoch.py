@@ -49,6 +49,7 @@ def test_mirrored_names_match_the_dev_update_modules() -> None:
     )
     assert code_swap_epoch._GRACE_SECONDS == code_swap_stamp.CODE_SWAP_GRACE_SECONDS
     assert code_swap_epoch._ENV_DISABLE == code_swap_lock.ENV_DISABLE_CODE_SWAP_LOCK
+    assert code_swap_epoch._ENV_LOCK_FD == code_swap_lock._ENV_CODE_SWAP_LOCK_FD
 
 
 def test_no_swap_on_record_reads_as_nothing_in_play(sase_home: Path) -> None:

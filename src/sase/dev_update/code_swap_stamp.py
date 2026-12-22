@@ -51,6 +51,7 @@ _OP_DISPLAY_NAMES = {
     "bead.work": "sase bead work",
     "dev.update": "sase dev update",
     "agent.runner": "agent runner",
+    "run.launch": "sase run",
     "install.dev": "just install-dev",
     "install.pypi": "just install",
 }

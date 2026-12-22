@@ -18,6 +18,8 @@ This module answers that question cheaply and never raises:
 * :func:`long_lived_swap_guard` builds the predicate a long-lived process
   checks before it starts in-process work that imports lazily.
 * :func:`wait_for_code_swap_writer` polls until no writer holds the lock.
+* :func:`code_swap_lock_handed_off` reports whether the guarded-exec bootstrap
+  handed this process a held lock it has not adopted yet.
 
 It reads the writer holder payload in the code-swap lock file and the
 last-swap stamp directly. At module load it imports only the standard library
@@ -48,6 +50,8 @@ _STAMP_FILENAME = "code-swap-last.json"
 _GRACE_SECONDS = 120.0
 #: Mirrors ``code_swap_lock.ENV_DISABLE_CODE_SWAP_LOCK``.
 _ENV_DISABLE = "SASE_DISABLE_CODE_SWAP_LOCK"
+#: Mirrors ``code_swap_lock._ENV_CODE_SWAP_LOCK_FD``.
+_ENV_LOCK_FD = "SASE_CODE_SWAP_LOCK_FD"
 
 
 @dataclass(frozen=True)
@@ -102,6 +106,15 @@ def code_swap_writer_live() -> bool:
         return pid > 0 and _pid_alive(pid)
     except Exception:  # noqa: BLE001 - a probe must never break its caller
         return False
+
+
+def code_swap_lock_handed_off() -> bool:
+    """Whether a guarded-exec lock handoff is waiting to be adopted.
+
+    Only looks at the marker. ``code_swap_lock.code_swap_reader_lock``
+    validates and consumes it.
+    """
+    return _ENV_LOCK_FD in os.environ
 
 
 def code_swap_in_play(*, now: datetime | None = None) -> str | None:
@@ -251,6 +264,7 @@ def _pid_alive(pid: int) -> bool:
 
 __all__ = [
     "code_swap_in_play",
+    "code_swap_lock_handed_off",
     "code_swap_since_boot",
     "code_swap_writer_live",
     "current_swap_generation",
