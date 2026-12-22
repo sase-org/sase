@@ -215,7 +215,7 @@ def test_crash_beside_a_live_owner_notices_once(
 def test_failed_crash_notice_is_retried_on_the_next_pass(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from sase.scripts import sase_chop_epic_rearm as job
+    from sase.scripts import _epic_rearm_evaluate as rearm_evaluate
 
     epic = seed_rearm_epic(tmp_path, monkeypatch)
     crashed = write_slot(
@@ -227,14 +227,14 @@ def test_failed_crash_notice_is_retried_on_the_next_pass(
     )
     install_launches(monkeypatch)
     state_dir = tmp_path / "state"
-    real_post = job.post_crash_notice
+    real_post = rearm_evaluate.post_crash_notice
 
     def broken(*_args: object, **_kwargs: object) -> bool:
         raise OSError("notification store is read-only")
 
-    monkeypatch.setattr(job, "post_crash_notice", broken)
+    monkeypatch.setattr(rearm_evaluate, "post_crash_notice", broken)
     failed = arm_and_run(state_dir)
-    monkeypatch.setattr(job, "post_crash_notice", real_post)
+    monkeypatch.setattr(rearm_evaluate, "post_crash_notice", real_post)
     retried = run_pass(state_dir)
     quiet = run_pass(state_dir)
 

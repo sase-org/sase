@@ -22,6 +22,8 @@ from sase.bead.recovery_submit import (
 from sase.chops.sdk import ChopResultBuilder
 from sase.notifications.models import Notification
 from sase.notifications.store import load_notifications
+from sase.scripts import _epic_rearm_evaluate as rearm_evaluate
+from sase.scripts import _epic_rearm_submit as rearm_submit
 from sase.scripts import sase_chop_epic_rearm as job
 from tests.test_bead._epic_rearm_helpers import STARTED_EPOCH
 
@@ -101,10 +103,10 @@ def install_launches(
 ) -> FakeLaunches:
     """Fake claim submission, proc lookups, the activation read, and the clock."""
     fake = launches or FakeLaunches()
-    monkeypatch.setattr(job, "submit_rearm_launch", fake.submit)
-    monkeypatch.setattr(job, "get_proc", fake.get_proc)
+    monkeypatch.setattr(rearm_submit, "submit_rearm_launch", fake.submit)
+    monkeypatch.setattr(rearm_evaluate, "get_proc", fake.get_proc)
     monkeypatch.setattr(
-        job,
+        rearm_submit,
         "project_activation",
         lambda *_args, **_kwargs: activation or (object(), False, None),
     )

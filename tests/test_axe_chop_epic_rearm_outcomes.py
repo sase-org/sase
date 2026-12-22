@@ -14,7 +14,10 @@ from sase.bead.recovery_submit import OUTCOME_ABORTED, OUTCOME_CONSUMED
 from sase.chops.builtin import run_builtin_chop
 from sase.core.epic_rearm_facade import EpicRearmReport, EpicRearmVerdict
 from sase.notification_gates.durability import file_lock
+from sase.scripts import _epic_rearm_evaluate as rearm_evaluate
+from sase.scripts import _epic_rearm_outcomes as rearm_outcomes
 from sase.scripts import sase_chop_epic_rearm as job
+from sase.scripts._epic_rearm_pass import RearmPass
 from sase.scripts._epic_rearm_state import STATE_FILENAME, read_state, write_state
 from tests._axe_chop_wait_checks_helpers import (
     make_reboot_killed_epic_waiters,
@@ -40,18 +43,18 @@ def test_crash_between_submitting_and_noticing_posts_the_notice_once(
 ) -> None:
     epic, _phase_dir, _land_dir = make_reboot_killed_epic_waiters(tmp_path, monkeypatch)
     launches = install_launches(monkeypatch)
-    real_post = job.post_rearm_notice
+    real_post = rearm_outcomes.post_rearm_notice
 
     def crash(*_args: object, **_kwargs: object) -> bool:
         raise RuntimeError("notification store unavailable")
 
-    monkeypatch.setattr(job, "post_rearm_notice", crash)
+    monkeypatch.setattr(rearm_outcomes, "post_rearm_notice", crash)
     state_dir = tmp_path / "state"
     submitted = arm_and_run(state_dir)
     assert submitted.counters["submitted"] == 1
     assert rearm_notices() == []
 
-    monkeypatch.setattr(job, "post_rearm_notice", real_post)
+    monkeypatch.setattr(rearm_outcomes, "post_rearm_notice", real_post)
     noticed = run_pass(state_dir)
     quiet = run_pass(state_dir)
 
@@ -217,8 +220,8 @@ def test_projects_cut_off_by_the_budget_go_first_on_the_next_pass(
         )
         return EpicRearmReport(verdicts=(verdict,))
 
-    monkeypatch.setattr(job, "evaluate_rearm", evaluate)
-    monkeypatch.setattr(job._Pass, "out_of_time", lambda _self: expired["now"])
+    monkeypatch.setattr(rearm_evaluate, "evaluate_rearm", evaluate)
+    monkeypatch.setattr(RearmPass, "out_of_time", lambda _self: expired["now"])
     state_dir = tmp_path / "state"
     assert run_pass(state_dir).reason == "cutoff_armed"
 
