@@ -13,6 +13,7 @@ from packaging.version import InvalidVersion, Version
 
 from sase.core.paths import sase_home
 from sase.dev_update.command import DEV_UPDATE_BUILD_COMMAND_TIMEOUT_SECONDS
+from sase.dev_update.rust_tools import find_rust_tool, resolve_rust_rebuild_tools
 from sase.main.update_routing import dev_route, update_mode
 from sase.mode_switch.models import (
     DetectedMode,
@@ -30,7 +31,7 @@ from sase.mode_switch.repos import (
 )
 from sase.plugins.pypi_source import fetch_latest_version
 from sase.uv_tool.commands import build_reinstall_set
-from sase.uv_tool.detect import UvToolInstall
+from sase.uv_tool.detect import UvToolInstall, WhichFn
 from sase.uv_tool.errors import ReceiptError, UvToolError
 from sase.uv_tool.overrides import write_editable_overrides
 from sase.uv_tool.receipt import Requirement, ToolReceipt, load_receipt
@@ -47,7 +48,6 @@ from sase.version._utils import normalize_distribution_name
 
 InventoryFn = Callable[[], RuntimeVersionInventory]
 LatestFn = Callable[[str], str | None]
-WhichFn = Callable[[str], str | None]
 
 _CORE_DIST = "sase-core-rs"
 
@@ -133,9 +133,10 @@ _RUSTC_PRIORITY_ENV = "SASE_RUSTC_PRIORITY"
 _DEFAULT_RUST_DEV_PROFILE = "dev-update"
 
 
-def _rust_dev_install_env() -> dict[str, str]:
+def _rust_dev_install_env(path: str) -> dict[str, str]:
     profile = _rust_dev_profile()
     return {
+        "PATH": path,
         _RUST_DEV_PROFILE_ENV: profile,
         _RUSTC_PRIORITY_ENV: "high",
     }
@@ -186,9 +187,18 @@ def _plan_to_dev(
     )
     primary_req = Requirement(name=receipt.primary.name, editable=str(primary_path))
 
-    cargo_available = which_fn("cargo") is not None
     core_spec = repo_for_package(_CORE_DIST, catalog=catalog)
-    if cargo_available and core_spec is not None:
+    # Without cargo the build is optional and the published wheel stays. With
+    # cargo the rebuild is planned, so its other tools must exist before the
+    # switch touches a checkout or the receipt.
+    rust_tools = (
+        resolve_rust_rebuild_tools(which_fn)
+        if core_spec is not None and find_rust_tool("cargo", which_fn) is not None
+        else None
+    )
+    if rust_tools is not None and rust_tools.missing_reason is not None:
+        raise UvToolError(rust_tools.missing_reason)
+    if rust_tools is not None and core_spec is not None:
         core_path = _checkout_path(dev_root, core_spec)
         packages.append(
             _dev_package_row(
@@ -270,14 +280,14 @@ def _plan_to_dev(
         ),
     )
     commands = [*clone_or_fetch, uv_command]
-    if cargo_available and core_spec is not None:
+    if rust_tools is not None:
         commands.append(
             ModeSwitchCommand(
                 kind="rust_dev_install",
                 label="Rebuild Rust dev artifacts into the uv-tool venv",
-                command=("just", "rust-dev-install-uv-tool"),
+                command=rust_tools.command,
                 cwd=str(primary_path),
-                env=_rust_dev_install_env(),
+                env=_rust_dev_install_env(rust_tools.path),
                 timeout_seconds=DEV_UPDATE_BUILD_COMMAND_TIMEOUT_SECONDS,
             )
         )

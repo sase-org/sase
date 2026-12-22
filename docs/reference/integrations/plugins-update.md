@@ -170,8 +170,11 @@ requirements from the receipt and upgrades each one in place from git instead:
   are dirty, diverged, detached, ahead, or have no upstream are skipped with a printed
   reason instead of being touched.
 - Actionable checkouts are advanced with `git merge --ff-only`, then reconciled into the
-  environment — `uv tool install` for Python packages and `just rust-install-uv-tool`
-  for the Rust core (`sase-core-rs`).
+  environment — `uv tool install` for Python packages and
+  `just rust-dev-install-uv-tool` for the Rust core (`sase-core-rs`).
+- A Rust rebuild needs `just`, `uv`, and `cargo`. SASE looks on `PATH`, then in
+  `~/.cargo/bin`, so an update over non-login SSH (`ssh host 'sase update'`) finds them
+  too. If one is missing, the update fails before any checkout moves and names the tool.
 - A wheel-installed `sase-core-rs` is reconciled as managed work even though it is a
   transitive dependency rather than a top-level uv receipt requirement. Current or
   safely skipped editable checkouts stay visible in the plan but do not block that

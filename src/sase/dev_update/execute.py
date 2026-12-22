@@ -78,6 +78,18 @@ def execute_dev_update(
             )
         )
 
+    missing_tools_failure = _fail_missing_tools(plan, progress)
+    if missing_tools_failure is not None:
+        return finish(
+            failed_result(
+                plan,
+                missing_tools_failure,
+                commands,
+                changed=False,
+                rust_prebuild=rust_prebuild,
+            )
+        )
+
     deadline: float | None = None
     if wait is not None:
         deadline = clock() + wait.timeout_seconds
@@ -218,6 +230,23 @@ def execute_dev_update(
                 core_bindings_verified=core_bindings_verified,
             )
         )
+
+
+def _fail_missing_tools(plan: DevUpdatePlan, progress: UpdateProgress) -> str | None:
+    """Fail the first step whose tools are missing, before anything runs.
+
+    Reconcile steps run after the checkouts move, so discovering the problem
+    there would leave new Python code next to a stale Rust extension.
+    """
+    for index, step in enumerate(plan.reconcile_steps):
+        if not step.missing_tools:
+            continue
+        reason = step.reason or f"missing tools: {', '.join(step.missing_tools)}"
+        _declare_plan_steps(progress, plan)
+        progress.start(reconcile_step_id(index))
+        progress.finish(reconcile_step_id(index), "failed", detail=reason)
+        return reason
+    return None
 
 
 def _declare_plan_steps(progress: UpdateProgress, plan: DevUpdatePlan) -> None:

@@ -50,19 +50,25 @@ def make_mode_switch_preview(
         targets = ("dev", "pypi")
     else:
         targets = ("dev",)
-    try:
-        plans = tuple(
-            plan_mode_switch(
-                install,  # type: ignore[arg-type]
-                target_mode=target,
-                config=load_merged_config(),
-                inventory_fn=collect_runtime_version_inventory,
+    # A mixed install has two directions. One that cannot be planned (such as
+    # Dev without the Rust build tools) must not hide the other.
+    plans: list[SwitchPlan] = []
+    errors: list[str] = []
+    for target in targets:
+        try:
+            plans.append(
+                plan_mode_switch(
+                    install,  # type: ignore[arg-type]
+                    target_mode=target,
+                    config=load_merged_config(),
+                    inventory_fn=collect_runtime_version_inventory,
+                )
             )
-            for target in targets
-        )
-    except UvToolError as exc:
-        return ModeSwitchPreview(error=str(exc))
-    return ModeSwitchPreview(plans=plans)
+        except UvToolError as exc:
+            errors.append(str(exc))
+    return ModeSwitchPreview(
+        plans=tuple(plans), error="\n".join(dict.fromkeys(errors)) or None
+    )
 
 
 def _mode_switch_success_message(result: ModeSwitchResult, elapsed: float) -> str:
@@ -114,8 +120,11 @@ class ModeSwitchActionsMixin:
         if preview is None:
             return
         if preview.error is not None:
-            self._notify(preview.error, severity="error")
-            return
+            self._notify(
+                preview.error, severity="warning" if preview.plans else "error"
+            )
+            if not preview.plans:
+                return
         plans = tuple(plan for plan in preview.plans if plan.changed)
         if not plans:
             self._notify("Install mode is already current.")

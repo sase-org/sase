@@ -7,11 +7,14 @@ from pathlib import Path
 import pytest
 
 import sase.mode_switch.plan as plan_mod
+from sase.dev_update.command import run_dev_update_command
 from sase.mode_switch.models import SwitchPlan
 from sase.mode_switch.plan import plan_mode_switch
 from sase.uv_tool.detect import UvToolInstall
+from sase.uv_tool.errors import UvToolError
 from sase.version.inventory import RuntimeVersionInventory, VersionPackageRecord
 from sase.version._git import GitUpstreamStatus
+from tests.dev_update._rust_tools_helpers import install_tools, restricted_env
 
 _PYPI_RECEIPT = """
 [tool]
@@ -234,6 +237,7 @@ def test_plan_to_dev_rebuilds_core_with_dev_install_recipe(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("SASE_RUST_DEV_PROFILE", raising=False)
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
     plan = plan_mode_switch(
         _install(tmp_path, _PYPI_RECEIPT),
         target_mode="dev",
@@ -247,9 +251,10 @@ def test_plan_to_dev_rebuilds_core_with_dev_install_recipe(
     ]
     assert len(rust_commands) == 1
     rust_command = rust_commands[0]
-    assert rust_command.command == ("just", "rust-dev-install-uv-tool")
+    assert rust_command.command == ("/usr/bin/just", "rust-dev-install-uv-tool")
     assert rust_command.cwd == str(tmp_path / "dev" / "sase-org" / "sase")
     assert rust_command.env == {
+        "PATH": "/usr/bin:/bin",
         "SASE_RUST_DEV_PROFILE": "dev-update",
         "SASE_RUSTC_PRIORITY": "high",
     }
@@ -262,6 +267,7 @@ def test_plan_to_dev_rust_step_honors_configured_dev_profile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("SASE_RUST_DEV_PROFILE", "hand-tuned")
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
     plan = plan_mode_switch(
         _install(tmp_path, _PYPI_RECEIPT),
         target_mode="dev",
@@ -274,6 +280,7 @@ def test_plan_to_dev_rust_step_honors_configured_dev_profile(
         command for command in plan.commands if command.kind == "rust_dev_install"
     )
     assert rust_command.env == {
+        "PATH": "/usr/bin:/bin",
         "SASE_RUST_DEV_PROFILE": "hand-tuned",
         "SASE_RUSTC_PRIORITY": "high",
     }
@@ -465,3 +472,60 @@ def test_plan_to_dev_warns_about_legacy_flat_checkout(
         f"sase: existing checkout at {legacy_checkout} is no longer used "
         f"(new location: {tmp_path / 'dev' / 'sase-org' / 'sase'})" in plan.warnings
     )
+
+
+def _restricted_dev_plan(tmp_path: Path) -> SwitchPlan:
+    """Plan with the real ``shutil.which`` lookup."""
+    return plan_mode_switch(
+        _install(tmp_path, _PYPI_PRIMARY_RECEIPT),
+        target_mode="dev",
+        config={"update": {"dev_root": str(tmp_path / "dev")}},
+        inventory_fn=_inventory,
+    )
+
+
+def test_plan_to_dev_rebuilds_with_tools_only_in_cargo_bin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path_dir, cargo_bin = restricted_env(monkeypatch, tmp_path)
+    install_tools(path_dir, "git", "uv")
+    install_tools(cargo_bin, "just", "cargo")
+
+    plan = _restricted_dev_plan(tmp_path)
+
+    rust_command = plan.commands[-1]
+    assert rust_command.kind == "rust_dev_install"
+    assert rust_command.command == (
+        str(cargo_bin / "just"),
+        "rust-dev-install-uv-tool",
+    )
+    result = run_dev_update_command(
+        rust_command.command, cwd=tmp_path, env=rust_command.env, timeout=30
+    )
+    assert (result.returncode, result.stderr) == (0, "")
+    assert result.stdout.splitlines()[-1] == "nested just ran"
+
+
+@pytest.mark.parametrize("missing", ["just", "uv"])
+def test_plan_to_dev_refuses_planned_rebuild_with_missing_tool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
+    path_dir, cargo_bin = restricted_env(monkeypatch, tmp_path)
+    install_tools(path_dir, "git")
+    install_tools(cargo_bin, "cargo", *({"just", "uv"} - {missing}))
+
+    with pytest.raises(UvToolError, match=f"`{missing}` not found"):
+        _restricted_dev_plan(tmp_path)
+
+
+def test_plan_to_dev_keeps_published_wheel_without_cargo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path_dir, _cargo_bin = restricted_env(monkeypatch, tmp_path)
+    install_tools(path_dir, "git", "uv")
+
+    plan = _restricted_dev_plan(tmp_path)
+
+    assert "rust_dev_install" not in [command.kind for command in plan.commands]
+    core = next(pkg for pkg in plan.packages if pkg.name == "sase-core-rs")
+    assert core.repo_action == "stays-managed"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import pytest
@@ -106,6 +107,8 @@ def test_plan_dev_update_core_only_uses_rust_rebuild(
     tmp_path: Path,
 ) -> None:
     monkeypatch.delenv("SASE_RUST_DEV_PROFILE", raising=False)
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
     host_root = tmp_path / "sase"
     host_root.mkdir()
     (host_root / "pyproject.toml").write_text(
@@ -146,10 +149,17 @@ def test_plan_dev_update_core_only_uses_rust_rebuild(
         "dev-update",
     )
     assert plan.reconcile_steps[0].cwd == str(host_root)
-    assert plan.reconcile_steps[0].env == {"SASE_RUST_DEV_PROFILE": "dev-update"}
-    assert plan.reconcile_steps[1].command == ("just", "rust-dev-install-uv-tool")
+    assert plan.reconcile_steps[0].env == {
+        "PATH": "/usr/bin:/bin",
+        "SASE_RUST_DEV_PROFILE": "dev-update",
+    }
+    assert plan.reconcile_steps[1].command == (
+        "/usr/bin/just",
+        "rust-dev-install-uv-tool",
+    )
     assert plan.reconcile_steps[1].cwd == str(host_root)
     assert plan.reconcile_steps[1].env == {
+        "PATH": "/usr/bin:/bin",
         "SASE_RUST_DEV_PROFILE": "dev-update",
         "SASE_RUSTC_PRIORITY": "high",
     }
@@ -179,6 +189,8 @@ def test_plan_dev_update_threads_rust_dev_profile_override(
     tmp_path: Path,
 ) -> None:
     monkeypatch.setenv("SASE_RUST_DEV_PROFILE", "release")
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
     host_root = tmp_path / "sase"
     host_root.mkdir()
     (host_root / "pyproject.toml").write_text(
@@ -199,8 +211,12 @@ def test_plan_dev_update_threads_rust_dev_profile_override(
 
     plan = plan_dev_update([core], host_record=host, tool_python="/tool/bin/python")
 
-    assert plan.reconcile_steps[0].env == {"SASE_RUST_DEV_PROFILE": "release"}
+    assert plan.reconcile_steps[0].env == {
+        "PATH": "/usr/bin:/bin",
+        "SASE_RUST_DEV_PROFILE": "release",
+    }
     assert plan.reconcile_steps[1].env == {
+        "PATH": "/usr/bin:/bin",
         "SASE_RUST_DEV_PROFILE": "release",
         "SASE_RUSTC_PRIORITY": "high",
     }
@@ -276,7 +292,7 @@ def test_plan_dev_update_restores_stale_core_from_buildable_checkout(
         plan_mod, "classify_git_upstream", lambda _root: status(str(host_root))
     )
     monkeypatch.setattr(plan_mod, "probe_git_metadata_at_ref", probe)
-    monkeypatch.setattr(plan_mod.shutil, "which", lambda _name: "/usr/bin/cargo")
+    monkeypatch.setattr(shutil, "which", lambda _name: "/usr/bin/cargo")
     monkeypatch.delenv("SASE_CORE_DIR", raising=False)
 
     plan = plan_dev_update(
@@ -323,7 +339,7 @@ def test_plan_dev_update_stale_core_without_checkout_or_cargo_is_skipped(
     monkeypatch.setattr(plan_mod, "probe_git_metadata_at_ref", probe)
     monkeypatch.delenv("SASE_CORE_DIR", raising=False)
 
-    monkeypatch.setattr(plan_mod.shutil, "which", lambda _name: "/usr/bin/cargo")
+    monkeypatch.setattr(shutil, "which", lambda _name: "/usr/bin/cargo")
     no_checkout = plan_dev_update(
         [host], host_record=host, stale_core_record=stale_core
     )
@@ -334,7 +350,7 @@ def test_plan_dev_update_stale_core_without_checkout_or_cargo_is_skipped(
         '[workspace.package]\nversion = "0.5.0"\n',
         encoding="utf-8",
     )
-    monkeypatch.setattr(plan_mod.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
     no_cargo = plan_dev_update([host], host_record=host, stale_core_record=stale_core)
 
     for plan, expected in ((no_checkout, "no local"), (no_cargo, "cargo is not")):

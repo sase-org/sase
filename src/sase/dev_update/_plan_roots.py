@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 from collections import OrderedDict
 from collections.abc import Collection
@@ -19,6 +18,7 @@ from sase.dev_update.progress import (
     check_child_id,
     root_display_names,
 )
+from sase.dev_update.rust_tools import find_rust_tool
 from sase.update_progress import StepSpec, StepStatus, UpdateProgress
 from sase.version._display import derive_display_version
 from sase.version._git import (
@@ -258,7 +258,7 @@ def _stale_core_plan(
             "installed sase-core-rs is a published wheel and no local "
             "sase-core checkout is available to rebuild the editable build",
         )
-    if shutil.which("cargo") is None:
+    if find_rust_tool("cargo") is None:
         return _skipped(
             stale_core_record,
             "installed sase-core-rs is a published wheel and cargo is not "

@@ -11,6 +11,7 @@ from packaging.requirements import InvalidRequirement, Requirement
 
 from sase.dev_update.command import DEV_UPDATE_BUILD_COMMAND_TIMEOUT_SECONDS
 from sase.dev_update.models import DevReconcileStep
+from sase.dev_update.rust_tools import resolve_rust_rebuild_tools
 from sase.version._models import CORE_DISTRIBUTION_NAME, VersionPackageRecord
 from sase.version._utils import normalize_distribution_name
 from sase.uv_tool.commands import build_install
@@ -87,12 +88,14 @@ def reconcile_steps(
                 )
 
     if rebuild_core:
+        tools = resolve_rust_rebuild_tools()
         steps.append(
             _rust_prebuild_install_step(
                 host_record,
                 actionable_records=actionable_records,
                 editable_core_record=editable_core_record,
                 tool_python=tool_python,
+                path=tools.path,
             )
         )
         if host_record.source_root:
@@ -100,10 +103,12 @@ def reconcile_steps(
                 DevReconcileStep(
                     kind="rust_dev_install",
                     label="Rebuild Rust dev artifacts into the uv-tool venv",
-                    command=("just", "rust-dev-install-uv-tool"),
+                    command=tools.command,
                     cwd=host_record.source_root,
-                    env=_rust_dev_install_env(),
+                    reason=tools.missing_reason,
+                    env=_rust_dev_install_env(tools.path),
                     timeout_seconds=DEV_UPDATE_BUILD_COMMAND_TIMEOUT_SECONDS,
+                    missing_tools=tools.missing,
                 )
             )
         else:
@@ -143,9 +148,10 @@ def reconcile_steps(
     return tuple(steps)
 
 
-def _rust_dev_install_env() -> dict[str, str]:
+def _rust_dev_install_env(path: str) -> dict[str, str]:
     profile = _rust_dev_profile()
     return {
+        "PATH": path,
         _RUST_DEV_PROFILE_ENV: profile,
         _RUSTC_PRIORITY_ENV: "high",
     }
@@ -161,6 +167,7 @@ def _rust_prebuild_install_step(
     actionable_records: list[VersionPackageRecord],
     editable_core_record: VersionPackageRecord | None,
     tool_python: str | None,
+    path: str,
 ) -> DevReconcileStep:
     python = tool_python or sys.executable
     host_root = host_record.source_root
@@ -203,7 +210,9 @@ def _rust_prebuild_install_step(
             profile,
         ),
         cwd=host_root,
-        env={_RUST_DEV_PROFILE_ENV: profile},
+        # The cache key includes `rustc --version`, so a PATH without the
+        # toolchain turns every usable prebuild into a miss.
+        env={"PATH": path, _RUST_DEV_PROFILE_ENV: profile},
     )
 
 

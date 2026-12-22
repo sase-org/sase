@@ -129,6 +129,8 @@ class DevReconcileStep:
     ``env`` is an overlay applied by the executor over the parent environment.
     ``timeout_seconds`` overrides the runner's default deadline for steps whose
     work is minutes-scale (a Rust rebuild) rather than seconds-scale.
+    ``missing_tools`` names executables the step needs but the planner could
+    not find; the executor refuses such a plan before it moves any checkout.
     """
 
     kind: DevReconcileStepKind
@@ -142,6 +144,7 @@ class DevReconcileStep:
     repair_cwd: str | None = None
     repair_label: str | None = None
     repair_reason: str | None = None
+    missing_tools: tuple[str, ...] = ()
 
     @property
     def available(self) -> bool:
