@@ -19,7 +19,7 @@ update command is required.
 
 ```yaml
 chat_install:
-  timeout_seconds: 900
+  timeout_seconds: 1800
   restart_attempts: 3
 ```
 

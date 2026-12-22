@@ -5,12 +5,14 @@ import json
 import os
 import subprocess
 import sys
+from importlib.resources import files
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from pytest import MonkeyPatch
 
+from sase.config.loading import load_default_config
 from sase.integrations import chat_install
 from sase.integrations._chat_install_cli import main as chat_install_cli_main
 from sase.integrations.chat_install import (
@@ -20,6 +22,7 @@ from sase.integrations.chat_install import (
     _run_worker,
     start_chat_install_worker,
 )
+from sase.main.update_handler_wait import CLI_CODE_SWAP_WAIT_TIMEOUT_SECONDS
 
 
 def _scheduler_snapshot(
@@ -52,6 +55,13 @@ def test__load_chat_install_config_normalizes_remaining_values() -> None:
             timeout_seconds=12,
             restart_attempts=2,
         )
+
+
+def test_default_timeout_leaves_room_for_the_update_after_its_wait() -> None:
+    default = _ChatInstallConfig().timeout_seconds
+
+    assert load_default_config(files)["chat_install"]["timeout_seconds"] == default
+    assert default >= CLI_CODE_SWAP_WAIT_TIMEOUT_SECONDS + 1200
 
 
 def test_start_worker_reports_existing_lock(tmp_path: Path) -> None:

@@ -26,7 +26,11 @@ def register_update_parser(subparsers: argparse._SubParsersAction) -> None:
             "set without changing anything. Use `-t|--to dev|pypi` to switch "
             "between editable development checkouts and published PyPI wheels. "
             "Switching to dev fast-forwards clean existing checkouts to their "
-            "configured upstream before reinstalling editables."
+            "configured upstream before reinstalling editables.\n"
+            "\n"
+            "An editable update waits up to 10 minutes for a running launch, such "
+            "as `sase bead work`, to finish before it changes any checkout. After "
+            "that it defers and exits 1 with nothing changed."
         ),
         epilog=(
             "examples:\n"

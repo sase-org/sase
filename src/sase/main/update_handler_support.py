@@ -12,6 +12,7 @@ from rich.console import Console
 
 from sase.completion.install import CompletionRefreshReport
 from sase.dev_update import DevUpdatePlan, DevUpdateResult
+from sase.dev_update.code_swap_lock import CodeSwapWait
 from sase.dev_update.models import DevCommandRunner, OutputSink
 from sase.dev_update.progress import is_active_progress
 from sase.main.update_types import (
@@ -105,6 +106,7 @@ def call_execute_dev_update(
     run: DevCommandRunner,
     clock: ClockFn | None = None,
     progress: UpdateProgress = NULL_PROGRESS,
+    wait: CodeSwapWait | None = None,
 ) -> DevUpdateResult:
     """Run the dev-update backend, forwarding progress when it is observed."""
     kwargs: dict[str, Any] = {}
@@ -114,6 +116,8 @@ def call_execute_dev_update(
     # existing execute fakes keep working unchanged.
     if is_active_progress(progress) and _callable_accepts_keyword(fn, "progress"):
         kwargs["progress"] = progress
+    if wait is not None and _callable_accepts_keyword(fn, "wait"):
+        kwargs["wait"] = wait
     return fn(plan, run=run, **kwargs)
 
 

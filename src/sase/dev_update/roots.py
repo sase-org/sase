@@ -68,8 +68,15 @@ def preflight_actionable_roots(
     commands: list[DevExecutedCommand],
     clock: Callable[[], float],
     progress: UpdateProgress = NULL_PROGRESS,
+    *,
+    allow_current: bool = False,
 ) -> str | None:
-    """Verify every actionable root is safe and ready to fast-forward."""
+    """Verify every actionable root is safe and ready to fast-forward.
+
+    ``allow_current`` accepts a clean root already level with its upstream.
+    After a code-swap wait that means another update finished the job, so the
+    fast-forward becomes a no-op instead of a failure.
+    """
     for root in roots:
         step_id = merge_child_id(root.git_root)
         progress.start(step_id, detail="checking…")
@@ -131,7 +138,7 @@ def preflight_actionable_roots(
             failure = f"{root.git_root}: checkout is ahead of upstream"
             progress.finish(step_id, "failed", detail=failure)
             return failure
-        if behind <= 0:
+        if behind <= 0 and not allow_current:
             failure = f"{root.git_root}: already current"
             progress.finish(step_id, "failed", detail=failure)
             return failure
@@ -144,13 +151,19 @@ def merge_actionable_roots(
     commands: list[DevExecutedCommand],
     clock: Callable[[], float],
     progress: UpdateProgress = NULL_PROGRESS,
+    *,
+    allow_current: bool = False,
 ) -> tuple[
     str | None,
     bool,
     dict[str, RepoDiffStat | None],
     dict[str, RepoCommitLog | None],
 ]:
-    """Fast-forward roots and capture best-effort change summaries."""
+    """Fast-forward roots and capture best-effort change summaries.
+
+    ``allow_current`` matches :func:`preflight_actionable_roots`: a root that
+    did not move is reported as already current.
+    """
     merged_any = False
     root_diffstats: dict[str, RepoDiffStat | None] = {}
     root_commits: dict[str, RepoCommitLog | None] = {}
@@ -210,12 +223,15 @@ def merge_actionable_roots(
             step_id,
             limit=DEV_UPDATE_COMMIT_LOG_CAPTURE_LIMIT,
         )
-        detail = format_merge_detail(
-            old_head,
-            new_head,
-            root_commits[root.git_root],
-            root_diffstats[root.git_root],
-        )
+        if allow_current and old_head is not None and old_head == new_head:
+            detail: str | None = "already current"
+        else:
+            detail = format_merge_detail(
+                old_head,
+                new_head,
+                root_commits[root.git_root],
+                root_diffstats[root.git_root],
+            )
         progress.finish(
             step_id,
             "done",

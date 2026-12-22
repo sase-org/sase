@@ -199,14 +199,34 @@ matters:
 
 - **Blocking readers.** `sase bead work` takes a shared lock for its whole run. While it
   holds one, `sase update` cannot take the exclusive lock its editable swap needs, so
-  the update stops before touching anything. Each actionable editable package is
-  reported with status `failed` and a reason that begins `deferred:`, and the command
-  exits non-zero without having changed anything — re-run it later rather than treating
-  it as a broken checkout:
+  the update waits up to 10 minutes for it. The live timeline shows
+  `waiting for <holder>` on the `Fast-forward checkouts` step. Plain, quiet, and JSON
+  output print one line per holder to stderr instead:
 
   ```text
-  deferred: <holder> is running against this checkout; re-run `sase update` when it finishes
+  sase: waiting up to 10m for <holder> to finish before updating
   ```
+
+  If another update brought the checkouts up to date during the wait, the fast-forward
+  is a no-op and the reconcile steps still run. If the wait runs out, the update defers
+  with nothing changed. The summary reads `Dev update deferred · nothing changed`, and
+  each actionable editable package gives the reason:
+
+  ```text
+  deferred: <holder> was still running against this checkout after waiting 10m; re-run the update when it finishes
+  ```
+
+  Re-run it later rather than treating it as a broken checkout. Scripts see exit code 1,
+  package status `failed`, a reason that begins `deferred:`, and `deferred: true` in the
+  `dev` object of the JSON payload. Ctrl-C during the wait exits 130 with nothing
+  changed.
+
+  `<holder>` comes from the holder's own record: a launch, or another update such as
+  `sase dev update (pid N)`. On Linux, a process that holds the lock without a record is
+  looked up through `/proc` and named as `agent runner <agent name> (pid N)`, or by its
+  program and script names and pid. Its other arguments are never shown, because they
+  can contain a prompt. When nothing can be found, and on macOS, the holder reads
+  `an unidentified process`.
 
   TUI updates (`,U`, `,E`, and the Admin Center Updates tab) show a wait notice instead,
   then wait up to 30 minutes in their background proc for blocking readers such as an
@@ -236,14 +256,14 @@ matters:
   with, so a swap that briefly hides plugin metadata does not break its post-turn VCS or
   LLM lookups. When this happens the runner logs a warning naming the missing plugins.
 
-`sase update` stays fail-fast. The TUI writer polls with a bound from a background
-worker, so it never stalls the UI and never holds the lock while waiting. The
-approved-epic bootstrap can wait safely because it has not imported the editable package
-yet, and a direct `sase bead work` waits only after giving up the lock and before doing
-any work. Set `SASE_DISABLE_CODE_SWAP_LOCK=1` to bypass the mechanism entirely (both the
-barrier and the warning). A reader that starts while a swap is already underway can
-import torn modules before it reaches the lock. `sase bead work` closes that race by
-rerunning when a swap completed after it started.
+Both waits poll with a bound and never hold the lock while waiting. The TUI polls from a
+background worker, so it never stalls the UI. The approved-epic bootstrap can wait
+safely because it has not imported the editable package yet, and a direct
+`sase bead work` waits only after giving up the lock and before doing any work. Set
+`SASE_DISABLE_CODE_SWAP_LOCK=1` to bypass the mechanism entirely (both the barrier and
+the warning). A reader that starts while a swap is already underway can import torn
+modules before it reaches the lock. `sase bead work` closes that race by rerunning when
+a swap completed after it started.
 
 Every writer records `~/.sase/locks/code-swap-last.json` as it releases the lock, even
 when its swap failed. The record holds the writer's `op`, `started_at`, `completed_at`,

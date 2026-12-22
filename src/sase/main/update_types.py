@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from sase.dev_update import DevUpdatePlan, DevUpdateResult
+from sase.dev_update.code_swap_lock import CodeSwapWait
 from sase.dev_update.models import DevCommandRunner, OutputSink
 from sase.update_progress import NULL_PROGRESS, UpdateProgress
 from sase.uv_tool.detect import NotUvToolInstall, UvToolInstall
@@ -72,6 +73,7 @@ class ExecuteDevFn(Protocol):
         run: DevCommandRunner,
         clock: ClockFn = ...,
         progress: UpdateProgress = NULL_PROGRESS,
+        wait: CodeSwapWait | None = None,
     ) -> DevUpdateResult: ...
 
 

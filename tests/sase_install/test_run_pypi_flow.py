@@ -146,6 +146,7 @@ def test_lock_contention_times_out_naming_holder(
 
 
 def test_lock_path_and_holder_match_sase(tmp_path: Path, monkeypatch: Any) -> None:
+    from sase.dev_update import code_swap_blocker
     from sase.dev_update import code_swap_lock as sase_lock
 
     harness = Harness(tmp_path, monkeypatch)
@@ -162,7 +163,7 @@ def test_lock_path_and_holder_match_sase(tmp_path: Path, monkeypatch: Any) -> No
         "started_at": "2026-10-09T00:00:00+00:00",
         "blocking": True,
     }
-    assert install_run.format_holder(shared) == sase_lock._format_holder(shared)
+    assert install_run.format_holder(shared) == code_swap_blocker.format_holder(shared)
     assert (
         install_run.format_holder({**shared, "op": "install.pypi"})
         == "just install (pid 7); running `sase dev update`; "

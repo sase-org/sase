@@ -4201,7 +4201,7 @@
         "timeout_seconds": {
           "type": "integer",
           "description": "Maximum runtime for `sase update --json` before returning exit code 124.",
-          "default": 900,
+          "default": 1800,
           "minimum": 1
         },
         "restart_attempts": {

@@ -89,13 +89,16 @@ def render_dev_update_result(
 
     When ``timeline_shown`` is true the live timeline already displayed each
     step's commands and durations, so the redundant executed-commands table
-    and slowest line are omitted (deduplicated summary).
+    and slowest line are omitted (deduplicated summary). A deferred result is
+    a warning, not a breakage, even though its outcomes count as failed.
     """
     if quiet:
         console.print(_dev_quiet_line(result, elapsed, failed=failed))
         return
 
-    body: list[RenderableType] = [_dev_outcomes_table(result.outcomes)]
+    body: list[RenderableType] = [
+        _dev_outcomes_table(result.outcomes, deferred=result.deferred)
+    ]
     reconcile = tuple(
         cmd for cmd in result.commands if not cmd.label.startswith("git ")
     )
@@ -113,12 +116,11 @@ def render_dev_update_result(
         body.append(restart_hint)
     body.append(Text(""))
     body.append(_dev_summary_line(result, elapsed, failed=failed))
+    border_style = "cyan"
+    if failed:
+        border_style = "yellow" if result.deferred else "red"
     console.print(
-        Panel(
-            Group(*body),
-            title="SASE Dev Update",
-            border_style="red" if failed else "cyan",
-        )
+        Panel(Group(*body), title="SASE Dev Update", border_style=border_style)
     )
 
 
@@ -178,7 +180,10 @@ def _planned_table_for_dev_panel(packages: tuple[PlannedPackage, ...]) -> Table:
     return table
 
 
-def _dev_outcomes_table(outcomes: tuple[DevUpdateOutcome, ...]) -> Table:
+def _dev_outcomes_table(
+    outcomes: tuple[DevUpdateOutcome, ...], *, deferred: bool
+) -> Table:
+    failed_style = "yellow" if deferred else "red"
     table = Table(show_header=False, box=None, pad_edge=False, padding=(0, 2))
     table.add_column(no_wrap=True)
     table.add_column(style="bold", no_wrap=True)
@@ -186,10 +191,13 @@ def _dev_outcomes_table(outcomes: tuple[DevUpdateOutcome, ...]) -> Table:
     table.add_column()
     for outcome in outcomes:
         table.add_row(
-            _dev_outcome_glyph(outcome),
+            _dev_outcome_glyph(outcome, deferred=deferred),
             Text(outcome.record.name),
             _dev_outcome_version_cell(outcome),
-            Text(outcome.reason, style="red" if outcome.status == "failed" else "dim"),
+            Text(
+                outcome.reason,
+                style=failed_style if outcome.status == "failed" else "dim",
+            ),
         )
     return table
 
@@ -220,11 +228,11 @@ def _dev_plan_glyph(package: DevUpdatePackagePlan) -> Text:
     return Text("·", style="dim")
 
 
-def _dev_outcome_glyph(outcome: DevUpdateOutcome) -> Text:
+def _dev_outcome_glyph(outcome: DevUpdateOutcome, *, deferred: bool) -> Text:
     if outcome.status == "updated":
         return Text("✓", style="green")
     if outcome.status == "failed":
-        return Text("✗", style="red")
+        return Text("⚠", style="yellow") if deferred else Text("✗", style="red")
     return Text("·", style="dim")
 
 
@@ -283,6 +291,8 @@ def _auto_restart_hint_line() -> Text | None:
 
 
 def _dev_summary_line(result: DevUpdateResult, elapsed: float, *, failed: bool) -> Text:
+    if result.deferred:
+        return Text("Dev update deferred · nothing changed", style="yellow")
     counts = dev_counts(result)
     updated = counts["updated"]
     skipped = counts["skipped"]

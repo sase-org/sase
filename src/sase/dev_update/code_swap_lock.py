@@ -5,8 +5,10 @@ editable checkout while ``sase bead work``, or a host-owned ``sase run``
 launch, is running from that same checkout.
 
 Writers stay non-blocking for direct callers. A caller that passes a
-:class:`CodeSwapWait` (the TUI) polls with a bound and holds nothing while
-waiting.
+:class:`CodeSwapWait` (the TUI for 30 minutes, ``sase update`` for 10) polls
+with a bound and holds nothing while waiting. A refused writer names what
+blocks it from the holder records, or through ``/proc`` when there is none
+(:mod:`sase.dev_update.code_swap_blocker`).
 
 Direct ``sase bead work`` never *works* across a swap: a process that has
 already imported editable SASE modules must not continue once a swap may have
@@ -42,7 +44,6 @@ import fcntl
 import json
 import logging
 import os
-import shlex
 import sys
 import time
 from pathlib import Path
@@ -50,10 +51,12 @@ from typing import Any
 
 from sase.ace.hooks.processes import is_process_running
 from sase.core.paths import sase_subdir
-from sase.dev_update.code_swap_stamp import (
-    display_code_swap_op,
-    record_last_code_swap,
+from sase.dev_update.code_swap_blocker import (
+    describe_unrecorded_holder,
+    format_holder,
+    format_reader_holders,
 )
+from sase.dev_update.code_swap_stamp import record_last_code_swap
 
 _logger = logging.getLogger(__name__)
 
@@ -215,7 +218,7 @@ def code_swap_writer_lock(
             if not _try_lock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB):
                 yield _CodeSwapLockResult(
                     acquired=False,
-                    blocked_by=_format_reader_holders(_live_reader_holders()),
+                    blocked_by=_writer_blocked_by(),
                 )
                 return
 
@@ -269,7 +272,7 @@ def code_swap_writer_lock(
                 last_blocked = legacy_blocked_by
                 _note(legacy_blocked_by)
             else:
-                blocked = _format_reader_holders(_live_reader_holders())
+                blocked = _writer_blocked_by()
                 waited = True
                 last_blocked = blocked
                 _note(blocked)
@@ -347,7 +350,7 @@ def code_swap_readers_active() -> str | None:
     holders = _live_reader_holders()
     if not holders:
         return None
-    return _format_reader_holders(holders)
+    return format_reader_holders(holders)
 
 
 def code_swap_writer_holder() -> str | None:
@@ -432,6 +435,16 @@ def code_swap_lock_path() -> Path:
     return sase_subdir("locks") / CODE_SWAP_LOCK_FILENAME
 
 
+def _writer_blocked_by() -> str:
+    """Name what refused the exclusive lock, best evidence first."""
+    readers = _live_reader_holders()
+    if readers:
+        return format_reader_holders(readers)
+    return code_swap_writer_holder() or describe_unrecorded_holder(
+        code_swap_lock_path(), _holders_dir()
+    )
+
+
 def _legacy_lock_paths() -> tuple[Path, ...]:
     locks_dir = sase_subdir("locks")
     return tuple(locks_dir / name for name in _LEGACY_LOCK_FILENAMES)
@@ -448,7 +461,7 @@ def _legacy_reader_blocked_by() -> str | None:
             continue
         try:
             if not _try_lock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB):
-                return _format_reader_holders(holders)
+                return format_reader_holders(holders)
             _unlock(fd)
         finally:
             os.close(fd)
@@ -667,35 +680,4 @@ def _holder_pid(holder: dict[str, Any]) -> int | None:
 def _format_writer_holder(holder: dict[str, Any] | None) -> str:
     if holder is None:
         return "the active source-tree swap did not record its identity"
-    return _format_holder(holder)
-
-
-def _format_reader_holders(holders: tuple[dict[str, Any], ...]) -> str:
-    if not holders:
-        return "one or more active readers did not record their identity"
-    first = _format_holder(holders[0])
-    if len(holders) == 1:
-        return first
-    return f"{first} and {len(holders) - 1} more reader(s)"
-
-
-def _format_holder(holder: dict[str, Any]) -> str:
-    op = display_code_swap_op(str(holder.get("op") or "sase process"))
-    pid = holder.get("pid", "unknown")
-    started = holder.get("started_at")
-    command = _format_command(holder.get("command"))
-    pieces = [f"{op} (pid {pid})"]
-    if command:
-        pieces.append(f"running `{command}`")
-    if started:
-        pieces.append(f"started {started}")
-    return "; ".join(pieces)
-
-
-def _format_command(raw: object) -> str:
-    if not isinstance(raw, list) or not raw:
-        return ""
-    command = shlex.join(str(part) for part in raw)
-    if len(command) <= 160:
-        return command
-    return f"{command[:157]}..."
+    return format_holder(holder)

@@ -122,7 +122,7 @@ class UpdateLogSink:
         extra = ""
         if title is not None:
             extra += f" {title}"
-        if detail is not None:
+        if detail:
             extra += f" — {detail}"
         self._write(f"[{_utc_now().isoformat()}] START {id}{extra}\n")
 

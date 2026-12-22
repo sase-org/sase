@@ -244,7 +244,11 @@ class DevRustPrebuildResult:
 
 @dataclass(frozen=True)
 class DevUpdateResult:
-    """Complete editable-install update result."""
+    """Complete editable-install update result.
+
+    ``deferred`` marks a run that stopped at the code-swap lock with nothing
+    changed. Its outcomes still have status ``failed``.
+    """
 
     changed: bool
     outcomes: tuple[DevUpdateOutcome, ...]
@@ -252,3 +256,4 @@ class DevUpdateResult:
     duration_seconds: float = 0.0
     rust_prebuild: DevRustPrebuildResult = field(default_factory=DevRustPrebuildResult)
     core_bindings_verified: bool | None = None
+    deferred: bool = False

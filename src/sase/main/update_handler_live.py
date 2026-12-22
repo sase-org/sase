@@ -44,6 +44,7 @@ from sase.main.update_handler_support import (
     session_log_path as _log_path_str,
     tool_python,
 )
+from sase.main.update_handler_wait import CodeSwapWaitFactory, cli_code_swap_wait
 from sase.main.update_json import combined_result_json
 from sase.main.update_render import render_dev_update_result
 from sase.main.update_restart import (
@@ -338,6 +339,7 @@ def handle_live_update(
     refresh_completions_fn: Callable[[], CompletionRefreshReport] | None = None,
     verbose: bool = False,
     progress_session_factory: ProgressSessionFactory | None = None,
+    code_swap_wait_fn: CodeSwapWaitFactory = cli_code_swap_wait,
 ) -> int:
     """Run the live update flow inside a progress session; return exit code."""
     factory = progress_session_factory or _default_progress_session
@@ -380,6 +382,7 @@ def handle_live_update(
                 version_fn=version_fn,
                 clock=clock,
                 refresh_completions_fn=refresh_completions_fn,
+                code_swap_wait_fn=code_swap_wait_fn,
                 run_ref=run_ref,
             )
         except KeyboardInterrupt:
@@ -419,6 +422,7 @@ def _run_live_update(
     version_fn: VersionFn,
     clock: ClockFn,
     refresh_completions_fn: Callable[[], CompletionRefreshReport] | None,
+    code_swap_wait_fn: CodeSwapWaitFactory,
     run_ref: _RunRef,
 ) -> int:
     progress = session.progress
@@ -459,6 +463,8 @@ def _run_live_update(
             dev_plan,
             run=run_dev_update_fn,
             progress=progress,
+            # Only the live timeline shows a running step's detail.
+            wait=code_swap_wait_fn(None if session.kind == "live" else err),
         )
         run_ref.result = dev_result
         if not dev_update_succeeded(dev_result):

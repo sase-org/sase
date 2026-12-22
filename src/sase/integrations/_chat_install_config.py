@@ -13,11 +13,11 @@ def load_chat_install_config(merged_config: object) -> ChatInstallConfig:
     if not isinstance(raw, dict):
         raw = {}
 
-    timeout_seconds = raw.get("timeout_seconds", 900)
+    timeout_seconds = raw.get("timeout_seconds", 1800)
     restart_attempts = raw.get("restart_attempts", 3)
 
     return ChatInstallConfig(
-        timeout_seconds=_positive_int(timeout_seconds, 900),
+        timeout_seconds=_positive_int(timeout_seconds, 1800),
         restart_attempts=_positive_int(restart_attempts, 3),
     )
 

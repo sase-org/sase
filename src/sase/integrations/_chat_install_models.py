@@ -16,7 +16,7 @@ JobStatus = Literal["running", "succeeded", "failed", "not_found"]
 
 @dataclass(frozen=True)
 class ChatInstallConfig:
-    timeout_seconds: int = 900
+    timeout_seconds: int = 1800
     restart_attempts: int = 3
 
 

@@ -35,6 +35,7 @@ from sase.main.update_handler_live import (
 )
 from sase.main.update_handler_mode_switch import handle_mode_switch
 from sase.main.update_handler_support import fail_update
+from sase.main.update_handler_wait import CodeSwapWaitFactory, cli_code_swap_wait
 from sase.main.update_routing import installed_version
 from sase.main.update_types import (
     UPDATE_JSON_SCHEMA_VERSION,
@@ -74,6 +75,7 @@ def handle_update_command(
     config_fn: Callable[[], dict[str, Any]] = load_merged_config,
     refresh_completions_fn: Callable[[], CompletionRefreshReport] | None = None,
     progress_session_factory: ProgressSessionFactory | None = None,
+    code_swap_wait_fn: CodeSwapWaitFactory = cli_code_swap_wait,
 ) -> int:
     """Run ``sase update``; return the process exit code."""
     as_json = bool(getattr(args, "json", False))
@@ -141,6 +143,7 @@ def handle_update_command(
         refresh_completions_fn=refresh_completions_fn,
         verbose=verbose,
         progress_session_factory=progress_session_factory,
+        code_swap_wait_fn=code_swap_wait_fn,
     )
 
 

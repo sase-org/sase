@@ -45,8 +45,11 @@ from sase.update_progress import StepSpec, UpdateProgress
 __all__ = [
     "DEV_UPDATE_COMMAND_TIMEOUT_SECONDS",
     "execute_dev_update",
+    "format_wait_duration",
     "run_dev_update_command",
 ]
+
+_DEFERRED_ROOT_DETAIL = "deferred · not updated"
 
 
 def execute_dev_update(
@@ -64,6 +67,24 @@ def execute_dev_update(
 
     def finish(result: DevUpdateResult) -> DevUpdateResult:
         return replace(result, duration_seconds=max(0.0, clock() - start))
+
+    def defer(reason: str) -> DevUpdateResult:
+        """Stop at the code-swap lock: a warning with nothing changed."""
+        for root in plan.actionable_roots:
+            progress.finish(
+                merge_child_id(root.git_root), "skipped", detail=_DEFERRED_ROOT_DETAIL
+            )
+        progress.finish(MERGE_STEP_ID, "warned", detail=reason)
+        return finish(
+            failed_result(
+                plan,
+                reason,
+                commands,
+                changed=False,
+                rust_prebuild=rust_prebuild,
+                deferred=True,
+            )
+        )
 
     # Reconcile steps can exist without actionable checkouts (for example a
     # dev install restoring the editable sase-core-rs build over a published
@@ -90,31 +111,27 @@ def execute_dev_update(
             )
         )
 
+    _declare_plan_steps(progress, plan)
+    progress.start(MERGE_STEP_ID)
+
     deadline: float | None = None
+    waited = False
     if wait is not None:
-        deadline = clock() + wait.timeout_seconds
+        wait = _wait_with_step_detail(wait, progress)
+        # The deadline is compared against the policy's own clock.
+        deadline = wait.clock() + wait.timeout_seconds
         readers: CodeSwapReadersWaitResult = wait_for_code_swap_readers(
             wait, deadline=deadline
         )
         if not readers.cleared:
             if readers.cancelled:
-                reason = _code_swap_cancelled_reason(readers.blocked_by)
-            else:
-                reason = _code_swap_timeout_reason(
-                    readers.blocked_by, wait.timeout_seconds
-                )
-            return finish(
-                failed_result(
-                    plan,
-                    reason,
-                    commands,
-                    changed=False,
-                    rust_prebuild=rust_prebuild,
-                )
+                return defer(_code_swap_cancelled_reason(readers.blocked_by))
+            return defer(
+                _code_swap_timeout_reason(readers.blocked_by, wait.timeout_seconds)
             )
-
-    _declare_plan_steps(progress, plan)
-    progress.start(MERGE_STEP_ID)
+        if readers.blocked_by is not None:
+            waited = True
+            progress.start(MERGE_STEP_ID, detail="")
 
     fetch_failure = fetch_actionable_roots(
         plan.actionable_roots, run, commands, clock, progress
@@ -132,7 +149,7 @@ def execute_dev_update(
         )
 
     preflight_failure = preflight_actionable_roots(
-        plan.actionable_roots, run, commands, clock, progress
+        plan.actionable_roots, run, commands, clock, progress, allow_current=waited
     )
     if preflight_failure is not None:
         progress.finish(MERGE_STEP_ID, "failed", detail=preflight_failure)
@@ -149,27 +166,22 @@ def execute_dev_update(
     with code_swap_writer_lock(wait=wait, deadline=deadline) as lock:
         if not lock.acquired:
             if wait is None or lock.wait_stop not in ("timeout", "cancelled"):
-                reason = _code_swap_deferred_reason(lock.blocked_by)
-            elif lock.wait_stop == "cancelled":
-                reason = _code_swap_cancelled_reason(lock.blocked_by)
-            else:
-                timeout = wait.timeout_seconds if wait is not None else 0.0
-                reason = _code_swap_timeout_reason(lock.blocked_by, timeout)
-            # Finishing the parent marks its still-running children skipped,
-            # and the deferral itself is a warning, not a failure.
-            progress.finish(MERGE_STEP_ID, "warned", detail=reason)
-            return finish(
-                failed_result(
-                    plan,
-                    reason,
-                    commands,
-                    changed=False,
-                    rust_prebuild=rust_prebuild,
-                )
+                return defer(_code_swap_deferred_reason(lock.blocked_by))
+            if lock.wait_stop == "cancelled":
+                return defer(_code_swap_cancelled_reason(lock.blocked_by))
+            return defer(
+                _code_swap_timeout_reason(lock.blocked_by, wait.timeout_seconds)
             )
-        if wait is not None and lock.waited:
+        if lock.waited:
+            waited = True
+            progress.start(MERGE_STEP_ID, detail="")
             revalidate = preflight_actionable_roots(
-                plan.actionable_roots, run, commands, clock, progress
+                plan.actionable_roots,
+                run,
+                commands,
+                clock,
+                progress,
+                allow_current=True,
             )
             if revalidate is not None:
                 progress.finish(MERGE_STEP_ID, "failed", detail=revalidate)
@@ -189,7 +201,12 @@ def execute_dev_update(
             root_diffstats,
             root_commits,
         ) = merge_actionable_roots(
-            plan.actionable_roots, run, commands, clock, progress
+            plan.actionable_roots,
+            run,
+            commands,
+            clock,
+            progress,
+            allow_current=waited,
         )
         if merge_failure is not None:
             progress.finish(MERGE_STEP_ID, "failed", detail=merge_failure)
@@ -277,6 +294,20 @@ def _declare_plan_steps(progress: UpdateProgress, plan: DevUpdatePlan) -> None:
     )
 
 
+def _wait_with_step_detail(
+    wait: CodeSwapWait, progress: UpdateProgress
+) -> CodeSwapWait:
+    """Show each blocker on the merge step, then tell the caller's own hook."""
+    notify = wait.on_wait
+
+    def on_wait(blocked_by: str) -> None:
+        progress.start(MERGE_STEP_ID, detail=f"waiting for {blocked_by}")
+        if notify is not None:
+            notify(blocked_by)
+
+    return replace(wait, on_wait=on_wait)
+
+
 def _code_swap_deferred_reason(blocked_by: str | None) -> str:
     detail = blocked_by or "a running sase process"
     return (
@@ -285,7 +316,8 @@ def _code_swap_deferred_reason(blocked_by: str | None) -> str:
     )
 
 
-def _format_wait_duration(seconds: float) -> str:
+def format_wait_duration(seconds: float) -> str:
+    """Format a wait limit compactly, such as ``10m`` or ``30s``."""
     if seconds >= 3600 and seconds % 3600 == 0:
         return f"{int(seconds // 3600)}h"
     if seconds >= 60 and seconds % 60 == 0:
@@ -299,7 +331,7 @@ def _code_swap_timeout_reason(blocked_by: str | None, timeout_seconds: float) ->
     holder = blocked_by or "a running sase process"
     return (
         f"deferred: {holder} was still running against this checkout "
-        f"after waiting {_format_wait_duration(timeout_seconds)}; "
+        f"after waiting {format_wait_duration(timeout_seconds)}; "
         "re-run the update when it finishes"
     )
 

@@ -49,6 +49,7 @@ def failed_result(
     *,
     changed: bool,
     rust_prebuild: DevRustPrebuildResult | None = None,
+    deferred: bool = False,
 ) -> DevUpdateResult:
     """Build a failed execution result while retaining skipped outcomes."""
     rust_prebuild = rust_prebuild or DevRustPrebuildResult()
@@ -69,6 +70,7 @@ def failed_result(
         outcomes=tuple(outcomes),
         commands=tuple(commands),
         rust_prebuild=rust_prebuild,
+        deferred=deferred,
     )
 
 
