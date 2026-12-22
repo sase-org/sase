@@ -28,13 +28,13 @@ from sase.bead.attachments import (
 from sase.bead.attachments.audience import write_audience_metadata
 from sase.bead.attachments.outbox import read_outbox
 
-from .test_task_image_import import (
-    _assert_safe_error_text,
-    _isolated_attachment_caches as _isolated_attachment_caches,
-    _png_bytes,
-    _provenance,
-    _remote_ls_tree,
-    _setup_destination_project,
+from tests.test_bead._task_image_import_helpers import (
+    assert_safe_error_text,
+    isolated_attachment_caches,  # noqa: F401 (registers the autouse fixture)
+    png_bytes,
+    provenance,
+    remote_ls_tree,
+    setup_destination_project,
 )
 
 
@@ -82,10 +82,10 @@ _TEXT = "A clean clip with a snowman \u2603\n".encode()
 def test_mirror_descriptor(
     tmp_path: Path, name: str, kind: str, mime: str, data: bytes
 ) -> None:
-    setup = _setup_destination_project(tmp_path)
+    setup = setup_destination_project(tmp_path)
     prepared = prepare_task_attachment_import(
         setup["origin"],
-        _provenance(destination="public", candidate_name=name),
+        provenance(destination="public", candidate_name=name),
         io.BytesIO(data),
         expected_kind=kind,
     )
@@ -96,7 +96,7 @@ def test_mirror_descriptor(
     assert prepared.width is prepared.height is None
     assert "image" not in prepared.wire
     assert prepared.object_path.read_bytes() == data
-    assert _remote_ls_tree(setup["public_remote"]) == []
+    assert remote_ls_tree(setup["public_remote"]) == []
 
 
 @pytest.mark.parametrize("agent", [False, True])
@@ -104,7 +104,7 @@ def test_mirror_descriptor(
 def test_mirror_upload_confirms_only_the_selected_remote(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, agent: bool, public: bool
 ) -> None:
-    setup = _setup_destination_project(tmp_path)
+    setup = setup_destination_project(tmp_path)
     prepare = prepare_task_attachment_import
     if agent:
         monkeypatch.setenv("SASE_AGENT_NAME", "mirror-claim")
@@ -112,7 +112,7 @@ def test_mirror_upload_confirms_only_the_selected_remote(
     destination = "public" if public else "private"
     prepared = prepare(
         setup["origin"],
-        _provenance(destination=destination, candidate_name="video-1.mp4"),
+        provenance(destination=destination, candidate_name="video-1.mp4"),
         io.BytesIO(_MP4),
         expected_kind="video",
     )
@@ -127,18 +127,18 @@ def test_mirror_upload_confirms_only_the_selected_remote(
     assert uploaded.wire == prepared.wire
     path = f"files/objects/sha256/{digest[:2]}/{digest}" + (".mp4" if public else "")
     remote = setup[f"{destination}_remote"]
-    assert path in _remote_ls_tree(remote)
+    assert path in remote_ls_tree(remote)
     assert subprocess.check_output(["git", "show", f"main:{path}"], cwd=remote) == _MP4
-    assert _remote_ls_tree(setup["private_remote" if public else "public_remote"]) == []
+    assert remote_ls_tree(setup["private_remote" if public else "public_remote"]) == []
     assert not read_outbox("destproj")
 
 
 def test_agent_identity_and_raster_dimensions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    setup = _setup_destination_project(tmp_path)
-    source = _provenance(destination="private", owner_authorized=False, caller="host")
-    png = _png_bytes()
+    setup = setup_destination_project(tmp_path)
+    source = provenance(destination="private", owner_authorized=False, caller="host")
+    png = png_bytes()
     with pytest.raises(TaskImagePolicyError) as exc:
         prepare_task_attachment_import(
             setup["origin"], source, io.BytesIO(png), expected_kind="image"
@@ -190,17 +190,17 @@ def test_agent_identity_and_raster_dimensions(
 def test_invalid_media_never_enters_shared_cas(
     tmp_path: Path, name: str, kind: str, data: bytes
 ) -> None:
-    setup = _setup_destination_project(tmp_path)
+    setup = setup_destination_project(tmp_path)
     with pytest.raises(TaskImageValidationError) as exc:
         prepare_task_attachment_import(
             setup["origin"],
-            _provenance(
+            provenance(
                 destination="public", candidate_name=name, source_path=tmp_path / name
             ),
             io.BytesIO(data),
             expected_kind=kind,
         )
-    _assert_safe_error_text(str(exc.value), name, str(tmp_path), repr(data))
+    assert_safe_error_text(str(exc.value), name, str(tmp_path), repr(data))
     assert not LocalAttachmentStore().has(hashlib.sha256(data).hexdigest())
 
 
@@ -219,34 +219,34 @@ def test_invalid_media_never_enters_shared_cas(
 def test_public_refusal_never_falls_back(
     tmp_path: Path, params: dict[str, Any], rule: str
 ) -> None:
-    setup = _setup_destination_project(
+    setup = setup_destination_project(
         tmp_path, public_max_bytes=len(_MP4) - 1, sensitive_patterns=("*/hidden/*",)
     )
     params = {"destination": "public", **params}
     with pytest.raises(TaskImagePolicyError) as exc:
         prepare_agent_task_attachment_import(
             setup["origin"],
-            _provenance(**params),
+            provenance(**params),
             io.BytesIO(_MP4),
             expected_kind="video",
         )
     assert exc.value.rule == rule
-    _assert_safe_error_text(
+    assert_safe_error_text(
         str(exc.value), str(tmp_path), "hidden", "file.mp4", "sample"
     )
     assert not LocalAttachmentStore().has(hashlib.sha256(_MP4).hexdigest())
-    assert not _remote_ls_tree(setup["public_remote"])
-    assert not _remote_ls_tree(setup["private_remote"])
+    assert not remote_ls_tree(setup["public_remote"])
+    assert not remote_ls_tree(setup["private_remote"])
 
 
 @pytest.mark.parametrize("svg", [False, True])
 def test_text_and_svg_require_clean_scan_before_cas(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, svg: bool
 ) -> None:
-    setup = _setup_destination_project(tmp_path)
+    setup = setup_destination_project(tmp_path)
     secret = "synthetic-test-credential-only"
     monkeypatch.setenv("EXAMPLE_SECRET", secret)
-    source = _provenance(
+    source = provenance(
         destination="public", candidate_name="hidden.svg" if svg else "hidden.txt"
     )
     for rule, value in [("scan_hit", secret), ("clean_scan_required", "ordinary text")]:
@@ -268,9 +268,9 @@ def test_text_and_svg_require_clean_scan_before_cas(
                 expected_kind="image" if svg else "text",
             )
         assert exc.value.rule == rule
-        _assert_safe_error_text(str(exc.value), value, "hidden", str(tmp_path))
+        assert_safe_error_text(str(exc.value), value, "hidden", str(tmp_path))
         assert not LocalAttachmentStore().has(hashlib.sha256(data).hexdigest())
-    assert not _remote_ls_tree(setup["public_remote"])
+    assert not remote_ls_tree(setup["public_remote"])
 
 
 @pytest.mark.parametrize(
@@ -280,7 +280,7 @@ def test_text_and_svg_require_clean_scan_before_cas(
 def test_reimport_cannot_widen_a_previous_refusal(
     tmp_path: Path, rule: str, reason: str
 ) -> None:
-    setup = _setup_destination_project(tmp_path)
+    setup = setup_destination_project(tmp_path)
     digest = hashlib.sha256(_MP4).hexdigest()
     write_audience_metadata(sha256=digest, rule=rule, reason=reason, explicit=True)
     for prepare in (
@@ -289,7 +289,7 @@ def test_reimport_cannot_widen_a_previous_refusal(
     ):
         prepare(
             setup["origin"],
-            _provenance(destination="private"),
+            provenance(destination="private"),
             io.BytesIO(_MP4),
             expected_kind="video",
         )
@@ -298,7 +298,7 @@ def test_reimport_cannot_widen_a_previous_refusal(
         with pytest.raises(TaskImagePolicyError) as exc:
             prepare(
                 setup["origin"],
-                _provenance(destination="public"),
+                provenance(destination="public"),
                 io.BytesIO(_MP4),
                 expected_kind="video",
             )
@@ -308,10 +308,10 @@ def test_reimport_cannot_widen_a_previous_refusal(
 def test_no_local_only_or_queued_fallback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    setup = _setup_destination_project(tmp_path)
+    setup = setup_destination_project(tmp_path)
     prepared = prepare_task_attachment_import(
         setup["origin"],
-        _provenance(destination="public"),
+        provenance(destination="public"),
         io.BytesIO(_MP4),
         expected_kind="video",
     )
@@ -319,14 +319,14 @@ def test_no_local_only_or_queued_fallback(
     with pytest.raises(TaskImageUploadError):
         upload_prepared_task_attachment(prepared)
     assert not read_outbox("destproj")
-    assert not _remote_ls_tree(setup["public_remote"])
+    assert not remote_ls_tree(setup["public_remote"])
 
 
 def test_transfer_errors_are_redacted_and_descriptor_changes_refuse(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    setup = _setup_destination_project(tmp_path)
-    source = _provenance(destination="public", candidate_name="hidden.mp4")
+    setup = setup_destination_project(tmp_path)
+    source = provenance(destination="public", candidate_name="hidden.mp4")
 
     def fail(*args: Any, **kwargs: Any) -> None:
         raise OSError(f"{tmp_path}/hidden.mp4 contains private bytes")
@@ -345,36 +345,34 @@ def test_transfer_errors_are_redacted_and_descriptor_changes_refuse(
     with pytest.raises(TaskImageUploadError) as remote_error:
         upload_prepared_task_attachment(prepared)
     for error in (stream_error.value, remote_error.value):
-        _assert_safe_error_text(
-            str(error), str(tmp_path), "hidden.mp4", "private bytes"
-        )
+        assert_safe_error_text(str(error), str(tmp_path), "hidden.mp4", "private bytes")
         assert error.__suppress_context__
 
     prepared.wire["sha256"] = "a" * 64
     with pytest.raises(TaskImageValidationError):
         upload_prepared_task_attachment(prepared)
-    assert not _remote_ls_tree(setup["public_remote"])
+    assert not remote_ls_tree(setup["public_remote"])
 
 
 def test_unavailable_public_store_is_a_hold(tmp_path: Path) -> None:
-    setup = _setup_destination_project(tmp_path, public_disabled=True)
+    setup = setup_destination_project(tmp_path, public_disabled=True)
     with pytest.raises(TaskImageStoreError):
         prepare_task_attachment_import(
             setup["origin"],
-            _provenance(destination="public"),
+            provenance(destination="public"),
             io.BytesIO(_MP4),
             expected_kind="video",
         )
-    assert not _remote_ls_tree(setup["private_remote"])
+    assert not remote_ls_tree(setup["private_remote"])
 
 
 def test_legacy_entrypoints_still_require_decoded_images(tmp_path: Path) -> None:
-    setup = _setup_destination_project(tmp_path)
+    setup = setup_destination_project(tmp_path)
     for prepare in (prepare_task_image_import, prepare_agent_task_image_import):
         for content in (_SVG, _container(b"heic"), _MP4):
             with pytest.raises(TaskImageValidationError):
                 prepare(
                     setup["origin"],
-                    _provenance(destination="private"),
+                    provenance(destination="private"),
                     io.BytesIO(content),
                 )
