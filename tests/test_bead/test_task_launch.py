@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -161,7 +161,64 @@ def test_submit_task_launch_task_submits_via_leased_checkout(
     assert request.project == "sase"
     assert request.session_id is None
     assert request.tags == ("task", "launch")
+    assert request.proc_id is None
     assert submit_via_lease.call_args.args[1] is lease
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_before_submit_gates_the_planned_proc_after_the_lease(
+    tmp_path: Path, refused: bool
+) -> None:
+    proc = SimpleNamespace(proc_id="unused")
+    lease = _fake_lease(tmp_path)
+    events: list[str] = []
+    planned: list[str] = []
+
+    def _acquire(*_args: object, **_kwargs: object) -> OperationalLease:
+        events.append("lease")
+        return lease
+
+    def _before_submit(proc_id: str) -> None:
+        events.append("callback")
+        planned.append(proc_id)
+        if refused:
+            raise ValueError("admission is paused")
+
+    def _submit(*_args: object) -> SimpleNamespace:
+        events.append("submit")
+        return proc
+
+    with (
+        patch("sase.procs.procs_dir", return_value=tmp_path / "tasks"),
+        patch("sase.procs.read_procs", return_value=[]),
+        patch("sase.bead.task_launch._task_launch_blockers", return_value=[]),
+        patch(
+            "sase.workspace_provider.lease.acquire_operational_lease",
+            side_effect=_acquire,
+        ),
+        patch("sase.workspace_provider.lease.release_operational_lease") as release,
+        patch(
+            "sase.workspace_provider.lease.submit_via_lease", side_effect=_submit
+        ) as submit_via_lease,
+    ):
+        if refused:
+            with pytest.raises(ValueError, match="admission is paused"):
+                submit_task_launch_for_project(
+                    "sase", "sase-42", before_submit=_before_submit
+                )
+        else:
+            submitted = submit_task_launch_for_project(
+                "sase", "sase-42", before_submit=_before_submit
+            )
+            assert submitted is proc
+
+    if refused:
+        assert events == ["lease", "callback"]
+        release.assert_called_once_with(lease)
+        return
+    assert events == ["lease", "callback", "submit"]
+    release.assert_not_called()
+    assert [submit_via_lease.call_args.args[0].proc_id] == planned
 
 
 def test_submit_task_launch_task_deduplicates_active_bead_id(
@@ -173,6 +230,7 @@ def test_submit_task_launch_task_deduplicates_active_bead_id(
         cwd=str(tmp_path),
         tags=["launch", "task"],
     )
+    before_submit = Mock()
     with (
         patch("sase.procs.procs_dir", return_value=tmp_path / "tasks"),
         patch("sase.procs.read_procs", return_value=[existing]) as read_tasks,
@@ -182,9 +240,11 @@ def test_submit_task_launch_task_deduplicates_active_bead_id(
             "sase-42",
             project="sase",
             feedback="New feedback must not duplicate the launch.",
+            before_submit=before_submit,
         )
 
     assert submitted is existing
+    before_submit.assert_not_called()
     assert read_tasks.call_args.kwargs == {
         "status": frozenset({"pending", "running", "settling"}),
         "kind": {"command", "detached"},
@@ -365,4 +425,5 @@ def test_submit_task_launch_for_project_passes_project_through() -> None:
         project="sase",
         feedback="Focus the fix",
         origin="ace",
+        before_submit=None,
     )

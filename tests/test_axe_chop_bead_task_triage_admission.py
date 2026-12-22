@@ -2,11 +2,13 @@
 
 The flag off leaves the tick byte-for-byte unchanged. The flag on admits
 granted beads end to end with fake submitters, holds each predicate, never
-resubmits across crashes, and proves launches before retiring grants.
+resubmits a launch that may have started, and proves launches before retiring
+grants.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -356,7 +358,10 @@ def test_unknown_submit_stops_tick_and_never_retries_reserved_request(
             raise RuntimeError("journal unavailable after submit")
         return real_status()
 
-    def _record_then_lose_reply(project: str, bead_id: str) -> Any:
+    def _record_then_lose_reply(
+        project: str, bead_id: str, before_submit: Callable[[str], None]
+    ) -> Any:
+        before_submit("proc-lost")
         _admission_stubs.submitted.append((project, bead_id))
         raise RuntimeError("submit reply lost")
 
@@ -373,7 +378,7 @@ def test_unknown_submit_stops_tick_and_never_retries_reserved_request(
     monkeypatch.setattr(
         admission,
         "_submit_task_launch",
-        lambda project, bead_id: (
+        lambda project, bead_id, _before_submit: (
             _admission_stubs.submitted.append((project, bead_id))
             or SimpleNamespace(proc_id="proc-recovery")
         ),
@@ -399,7 +404,10 @@ def test_lost_submit_reply_consumes_tick_cap(
     _fresh_report()
     monkeypatch.setattr(bead_config, "get_approved_launch_tick_cap", lambda: 1)
 
-    def _record_then_lose_reply(project: str, bead_id: str) -> Any:
+    def _record_then_lose_reply(
+        project: str, bead_id: str, before_submit: Callable[[str], None]
+    ) -> Any:
+        before_submit("proc-lost")
         _admission_stubs.submitted.append((project, bead_id))
         raise RuntimeError("reply lost")
 
@@ -456,35 +464,48 @@ def test_dry_run_surfaces_failed_fact_scan(_admission_stubs) -> None:
         admission.collect_dry_run_input([(_PROJECT, Path("/unused"))])
 
 
-def test_crash_between_reserve_and_submit_never_resubmits(
+def test_crash_between_reserve_and_submit_resumes_exactly_once(
     gate_home: Path,
     monkeypatch: pytest.MonkeyPatch,
     _admission_stubs,
 ) -> None:
+    import sase.bead.config as bead_config
+
     _admission_stubs.issues.append(_open_task())
     patch_project(monkeypatch, gate_home, [])
+    # The interrupted launch already paid for the only slot of the day.
+    monkeypatch.setattr(bead_config, "get_approved_launch_daily_cap", lambda: 1)
     _grant()
     _fresh_report()
 
-    def _boom(_project: str, _bead_id: str) -> Any:
+    def _boom(
+        _project: str, _bead_id: str, _before_submit: Callable[[str], None]
+    ) -> Any:
         raise RuntimeError("submitter exploded")
 
-    monkeypatch.setattr(admission, "_submit_task_launch", _boom)
-    with override_flags(approved_launch=True):
+    with monkeypatch.context() as patch, override_flags(approved_launch=True):
+        patch.setattr(admission, "_submit_task_launch", _boom)
         crashed = _run(gate_home)
 
     assert _admission_stubs.submitted == []
     reservation = api.reservation(_PROJECT, "req-1")
     assert reservation is not None
     assert reservation["state"] == "reserved"
+    assert reservation["submit_phase"] == "preparing"
     assert "admitted" not in crashed.counters
 
     with override_flags(approved_launch=True):
+        resumed = _run(gate_home)
         rerun = _run(gate_home)
 
-    assert _admission_stubs.submitted == []
-    assert rerun.counters.get("admission_held") == 1
-    assert api.reservation(_PROJECT, "req-1")["state"] == "reserved"
+    assert _admission_stubs.submitted == [(_PROJECT, _BEAD)]
+    assert resumed.counters.get("admitted") == 1
+    assert "admitted" not in rerun.counters
+    reservation = api.reservation(_PROJECT, "req-1")
+    assert reservation is not None
+    assert reservation["state"] == "submitted"
+    assert reservation["proc_id"] == "proc-1"
+    assert sum(row["count"] for row in api.status()["daily_counts"]) == 1
 
 
 def test_crash_between_submit_and_ack_never_resubmits(
@@ -511,7 +532,11 @@ def test_crash_between_submit_and_ack_never_resubmits(
         _run(gate_home)
 
     assert len(_admission_stubs.submitted) == 1
-    assert api.reservation(_PROJECT, "req-1")["state"] == "reserved"
+    reservation = api.reservation(_PROJECT, "req-1")
+    assert reservation is not None
+    assert reservation["state"] == "reserved"
+    assert reservation["submit_phase"] == "submitting"
+    assert reservation["proc_id"] == "proc-1"
 
     with override_flags(approved_launch=True):
         rerun = _run(gate_home)
@@ -732,7 +757,9 @@ def test_blocked_submit_releases_instead_of_wedging(
     _grant()
     _fresh_report()
 
-    def _blocked(_project: str, _bead_id: str) -> Any:
+    def _blocked(
+        _project: str, _bead_id: str, _before_submit: Callable[[str], None]
+    ) -> Any:
         raise TaskLaunchBlocked(_bead_id, ["sase-task.9"])
 
     monkeypatch.setattr(admission, "_submit_task_launch", _blocked)

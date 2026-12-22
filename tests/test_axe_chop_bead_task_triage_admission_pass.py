@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call
@@ -245,10 +246,12 @@ def test_budget_reached_during_submit_finishes_ack_and_defers_only_next_start(
     monkeypatch.setattr(admission, "monotonic", lambda: now)
     submit = admission._submit_task_launch
 
-    def _slow_submit(project: str, bead_id: str) -> SimpleNamespace:
+    def _slow_submit(
+        project: str, bead_id: str, before_submit: Callable[[str], None]
+    ) -> SimpleNamespace:
         nonlocal now
         now += 45.0
-        return submit(project, bead_id)
+        return submit(project, bead_id, before_submit)
 
     monkeypatch.setattr(admission, "_submit_task_launch", _slow_submit)
     with override_flags(approved_launch=True):

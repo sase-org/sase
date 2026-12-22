@@ -20,9 +20,10 @@ Approved launch is [off by default](#kill-switches) and lets the scheduler start
   [worker returns](bead-cli-records.md#sase-bead-return-id) await review. Even a manual
   grant needs a current report matching its `via` value.
 - **Reservation.** Before submitting work, the scheduler reserves the combination of
-  project and request ID. An acknowledgement records the
-  [SASE proc](../glossary.md#proc) ID. If submission is uncertain, the reservation
-  prevents an automatic retry.
+  project and request ID. Just before it submits, it records the planned
+  [SASE proc](../glossary.md#proc) ID. The reservation therefore shows whether a submit
+  may have happened: one that never reached that point can
+  [resume](#interrupted-launches), and any other prevents an automatic retry.
 
 These records live in `approved_launch.sqlite` under the local SASE state directory.
 Other hosts receive no grants through bead synchronization. Editing a bead cannot
@@ -45,8 +46,9 @@ its limit. **Retirement** ends consideration of that grant.
 | The report is missing, future-dated, or older than `report_max_age` | Hold with `source unknown`                                                        |
 | The source reports `off` or `tripped`                               | Hold with `source paused` or `source tripped`                                     |
 | Unreviewed returns reach `unreviewed_hold`                          | Hold with `review backlog`                                                        |
-| The daily limit is reached                                          | Hold with `daily cap reached`                                                     |
+| The daily limit is reached, unless this grant can resume            | Hold with `daily cap reached`                                                     |
 | The limit for this pass is reached                                  | Defer with `tick cap reached`                                                     |
+| An interrupted launch [can resume](#interrupted-launches)           | Finish the launch with its existing reservation                                   |
 | A launch is proven or its reservation was released                  | Retire                                                                            |
 | A reservation exists without proof of launch                        | Hold with `launch unproven`                                                       |
 | All checks pass                                                     | Reserve and submit the task                                                       |
@@ -59,6 +61,23 @@ prior `launched` state or a live worker on retirement, an outstanding reservatio
 released when the grant retires, while historical `released` reservations stay
 `released`. For an `open` bead, a live agent working on it or a genuine completion
 marker confirms the launch.
+
+## Interrupted launches
+
+An update, a reboot, or a timeout can stop the scheduler after it reserves a launch and
+before it submits one. Until the submit, the reservation records that none was
+attempted.
+
+A later pass finishes such a launch on its own if the reservation is at most 15 minutes
+old and nothing proves the task already started. Every earlier check still applies, so a
+pause or a new blocker holds it. Resuming reuses the reservation and does not count
+toward the daily limit again. If preparation fails again, the next pass retries within
+the same 15 minutes.
+
+Otherwise the grant holds with `launch unproven` until the launch is proven or you
+[resolve](#cli) it. That covers a launch stopped at or after its submit, a reservation
+older than 15 minutes, and one recorded before SASE tracked submit progress. SASE never
+submits these again on its own.
 
 ## Latency
 
@@ -118,8 +137,10 @@ The `sase.bead.approved_launch` module exposes the same journal to integrations.
 - `grant(project, bead_id, *, request_id, generation, via, by=None)` and
   `revoke(project, request_id)` manage grants.
 - `report_source(via, *, intake, unreviewed)` updates the source's report.
-- `reservation(project, request_id)` and `status()` read journal state, and
-  `build_evaluation_input(...)`, `issue_to_evaluator_dict(issue)`, and
+- `reservation(project, request_id)` and `status()` read journal state. While a
+  reservation is `reserved`, its `submit_phase` is `preparing` before a submit is
+  attempted and `submitting` from then on. Older rows omit it.
+- `build_evaluation_input(...)`, `issue_to_evaluator_dict(issue)`, and
   `evaluate(evaluation_input, *, now_unix=None)` run read-only admission evaluation
   without mutating the journal.
 - `launch_proc_status(project, bead_id, proc_id)` inspects the exact task-launch proc

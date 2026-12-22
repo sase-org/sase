@@ -5,19 +5,28 @@ the ``approved_launch`` beta flag is on. With the flag off this step does
 nothing, so the existing TaskTriage behavior is unchanged.
 
 For each granted bead in journal order the core evaluator decides admit,
-hold, defer, or retire. Admits reserve ``(project, request_id)``
-idempotently, submit through ``submit_task_launch_task``, and record the
-proc acknowledgement. A crash between reserve and submit, or between submit
-and the acknowledgement, never resubmits: the reservation stays reserved
-until a later pass proves the launch (a live agent names the bead, the bead
-is in progress, or a done marker exists) or a human resolves it. A submit
-that fails before any proc exists releases the reservation so the next pass
-retires the grant instead of wedging on an unproven hold.
+hold, defer, or retire. An admitted launch passes four durable steps:
+
+1. Reserve ``(project, request_id)`` idempotently; the row says ``preparing``.
+2. Lease and prepare a checkout.
+3. Record the planned proc ID; the row says ``submitting``.
+4. Submit that proc and record the acknowledgement.
+
+A crash before step 3 provably submitted nothing, so the evaluator admits the
+reservation again as ``submit_resumable`` for a bounded time and a later pass
+finishes the launch. That is safe because the TaskTriage lock is held for the
+whole pass: the interrupted submitter is gone before another pass starts.
+
+From step 3 on, a proc may exist, so the launch is never submitted again. The
+reservation stays reserved until a later pass proves the launch (a live agent
+names the bead, the bead is in progress, or a done marker exists) or a human
+resolves it. A launch refused for an open blocker releases its reservation, so
+the next pass retires the grant instead of wedging on an unproven hold.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, Any
@@ -38,6 +47,7 @@ from sase.bead.approved_launch import (
 from sase.core.rust import require_rust_binding
 
 _ACTIVE_GRANT_STATES = ("granted", "admitted")
+_SUBMIT_RESUMABLE = "submit_resumable"
 _ADMISSION_PASS_BUDGET_SECONDS = 45.0
 
 
@@ -86,10 +96,14 @@ def _launch_fact_records(projects: tuple[str, ...]) -> list[AgentArtifactRecordW
     return scan_agent_artifacts(sase_projects_dir(), options).records
 
 
-def _submit_task_launch(project: str, bead_id: str) -> Any:
+def _submit_task_launch(
+    project: str, bead_id: str, before_submit: Callable[[str], None]
+) -> Any:
     from sase.bead.task_launch import submit_task_launch_for_project
 
-    return submit_task_launch_for_project(project, bead_id, origin="api")
+    return submit_task_launch_for_project(
+        project, bead_id, origin="api", before_submit=before_submit
+    )
 
 
 def _reserve(
@@ -104,6 +118,17 @@ def _reserve(
         now_unix,
     )
     return payload
+
+
+def _mark_submitting(project: str, request_id: str, proc_id: str) -> None:
+    """Record the imminent submit; raise unless that one submit is allowed."""
+    binding = require_rust_binding("approved_launch_mark_submitting")
+    binding(
+        str(approved_launch_journal_path()),
+        project,
+        request_id,
+        proc_id,
+    )
 
 
 def _mark_submitted(project: str, request_id: str, proc_id: str, now_unix: int) -> None:
@@ -221,7 +246,7 @@ def run_approved_launch_admission(
             return _counters(admitted, held, deferred, retired)
         key = (str(target.get("project")), str(target.get("request_id")))
         attempted.add(key)
-        outcome = _apply_admit(log, target, snapshot)
+        outcome = _apply_admit(log, target, by_key[key], snapshot)
         if outcome == "confirmed":
             admitted += 1
         if outcome in ("confirmed", "uncertain"):
@@ -396,7 +421,7 @@ def _eligible_admits(
     snapshot: dict[str, Any],
     attempted: set[tuple[str, str]],
 ) -> Iterator[dict[str, Any]]:
-    """Yield unattempted, unreserved admits in journal order."""
+    """Yield unattempted admits, new or resumable, in journal order."""
     for grant in grants:
         key = (str(grant.get("project")), str(grant.get("request_id")))
         decision = by_key.get(key)
@@ -404,43 +429,72 @@ def _eligible_admits(
             decision is not None
             and decision.get("verdict") == "admit"
             and key not in attempted
-            and not _already_reserved(snapshot, key[0], key[1])
+            and _may_submit(decision, snapshot, key[0], key[1])
         ):
             yield grant
 
 
-def _apply_admit(log: Any, grant: dict[str, Any], snapshot: dict[str, Any]) -> str:
-    """Reserve and submit once; return confirmed, uncertain, blocked, or stop."""
+def _may_submit(
+    decision: dict[str, Any], snapshot: dict[str, Any], project: str, request_id: str
+) -> bool:
+    """Return whether an admit is new, or resumes a launch that never submitted.
+
+    Any other existing reservation is left alone until proof or a human.
+    """
+    return decision.get("reason_code") == _SUBMIT_RESUMABLE or not _already_reserved(
+        snapshot, project, request_id
+    )
+
+
+def _apply_admit(
+    log: Any,
+    grant: dict[str, Any],
+    decision: dict[str, Any],
+    snapshot: dict[str, Any],
+) -> str:
+    """Reserve or resume, then submit once.
+
+    Returns confirmed, uncertain, blocked, or stop.
+    """
     from sase.bead.task_launch import TaskLaunchBlocked
 
     project = str(grant.get("project"))
     request_id = str(grant.get("request_id"))
     bead_id = str(grant.get("bead_id"))
     now_unix = current_time_unix()
-    if _already_reserved(snapshot, project, request_id):
+    if not _may_submit(decision, snapshot, project, request_id):
         return "stop"
     try:
+        # Replaying an existing reservation returns it without a new debit.
         reservation = _reserve(project, request_id, bead_id, now_unix)
-        created = True
-    except Exception as exc:  # noqa: BLE001 - a concurrent pass may hold it.
-        if _already_reserved(snapshot, project, request_id):
-            log.warning(
-                f"[bead_task_triage] approved launch {bead_id} already "
-                f"reserved; leaving it for proof."
-            )
-            return "stop"
+    except Exception as exc:  # noqa: BLE001 - an unreserved launch never submits.
         log.warning(
             f"[bead_task_triage] approved launch could not reserve {bead_id}: {exc}"
         )
         return "stop"
-    if reservation.get("state") != "reserved":
+    if (
+        reservation.get("state") != "reserved"
+        or reservation.get("submit_phase") != "preparing"
+    ):
         log.warning(
             f"[bead_task_triage] approved launch {bead_id} reservation was "
-            "already settled; leaving it for proof."
+            "already submitted or settled; leaving it for proof."
         )
         return "stop"
+    if decision.get("reason_code") == _SUBMIT_RESUMABLE:
+        log.info(
+            f"[bead_task_triage] approved launch resuming {bead_id}: "
+            "an earlier pass stopped before submitting it"
+        )
+    marked = False
+
+    def _before_submit(proc_id: str) -> None:
+        nonlocal marked
+        _mark_submitting(project, request_id, proc_id)
+        marked = True
+
     try:
-        proc = _submit_task_launch(project, bead_id)
+        proc = _submit_task_launch(project, bead_id, _before_submit)
     except TaskLaunchBlocked as exc:
         # The blocker check runs before any proc exists, so nothing was
         # submitted: release the reservation and let the next pass retire
@@ -448,9 +502,17 @@ def _apply_admit(log: Any, grant: dict[str, Any], snapshot: dict[str, Any]) -> s
         log.warning(
             f"[bead_task_triage] approved launch submit refused for {bead_id}: {exc}"
         )
-        _release_after_known_failure(log, project, request_id, created)
+        _release_after_known_failure(log, project, request_id)
         return "blocked"
     except Exception as exc:  # noqa: BLE001 - unknown ack stays reserved.
+        if not marked:
+            # Nothing was submitted, and the reservation still says so. End
+            # the pass: a failed lease or journal may affect every grant.
+            log.warning(
+                f"[bead_task_triage] approved launch did not submit {bead_id}; "
+                f"a later pass may resume it: {exc}"
+            )
+            return "stop"
         # Unknown submit outcome (a proc may exist): fail closed and leave
         # the reservation reserved. The next pass proves it or a human
         # resolves it; nothing is ever submitted twice.
@@ -478,16 +540,12 @@ def _already_reserved(snapshot: dict[str, Any], project: str, request_id: str) -
     )
 
 
-def _release_after_known_failure(
-    log: Any, project: str, request_id: str, created: bool
-) -> None:
+def _release_after_known_failure(log: Any, project: str, request_id: str) -> None:
     """Release a reservation no submit ever consumed.
 
     The grant retires on the next pass so the bridge can grant again under
     a new request; a failed submit never wedges on an unproven hold.
     """
-    if not created:
-        return
     binding = require_rust_binding("approved_launch_release")
     try:
         binding(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -59,9 +60,13 @@ def _admission_stubs_fixture(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace
     monkeypatch.setattr(agent_scan_facade, "scan_agent_artifacts", scan)
     monkeypatch.setattr(work_liveness, "is_process_alive", lambda *_: True)
 
-    def _fake_submit(project: str, bead_id: str) -> Any:
+    def _fake_submit(
+        project: str, bead_id: str, before_submit: Callable[[str], None]
+    ) -> Any:
+        proc_id = f"proc-{len(submitted) + 1}"
+        before_submit(proc_id)
         submitted.append((project, bead_id))
-        return SimpleNamespace(proc_id=f"proc-{len(submitted)}")
+        return SimpleNamespace(proc_id=proc_id)
 
     monkeypatch.setattr(admission, "_submit_task_launch", _fake_submit)
     return SimpleNamespace(

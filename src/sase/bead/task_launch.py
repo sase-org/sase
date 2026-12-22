@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -126,13 +126,22 @@ def submit_task_launch_task(
     project: str,
     feedback: str | None = None,
     origin: TaskLaunchOrigin = "api",
+    before_submit: Callable[[str], None] | None = None,
 ) -> Proc:
-    """Submit or reuse one task-bead launch through a leased checkout."""
+    """Submit or reuse one task-bead launch through a leased checkout.
+
+    *before_submit* runs once the lease is ready, immediately before the
+    submit, with the ID the new proc will carry. If it raises, the lease is
+    released and nothing is submitted. It does not run when an active launch
+    is reused.
+    """
     from sase.logs._bounded import log_file_lock
     from sase.procs import procs_dir
+    from sase.procs.ids import new_proc_id
     from sase.procs.request import ProcSubmitRequest
     from sase.workspace_provider.lease import (
         acquire_operational_lease,
+        release_operational_lease,
         submit_via_lease,
     )
 
@@ -147,12 +156,21 @@ def submit_task_launch_task(
             workflow=_TASK_LAUNCH_LEASE_WORKFLOW,
             holder=f"task-launch:{task_id}",
         )
+        proc_id: str | None = None
+        if before_submit is not None:
+            proc_id = new_proc_id()
+            try:
+                before_submit(proc_id)
+            except BaseException:
+                release_operational_lease(lease)
+                raise
         return submit_via_lease(
             ProcSubmitRequest(
                 argv=_build_task_launch_argv(task_id, feedback=feedback),
                 label=f"Task launch · {task_id}",
                 cwd=str(lease.checkout_dir),
                 origin=origin,
+                proc_id=proc_id,
                 project=project,
                 session_id=None,
                 tags=_TASK_LAUNCH_TAGS,
@@ -167,13 +185,18 @@ def submit_task_launch_for_project(
     *,
     feedback: str | None = None,
     origin: TaskLaunchOrigin | None = None,
+    before_submit: Callable[[str], None] | None = None,
 ) -> Proc:
-    """Submit or reuse *project*'s task launch through a leased checkout."""
+    """Submit or reuse *project*'s task launch through a leased checkout.
+
+    See :func:`submit_task_launch_task` for *before_submit*.
+    """
     return submit_task_launch_task(
         bead_id,
         project=project,
         feedback=feedback,
         origin=origin or "api",
+        before_submit=before_submit,
     )
 
 
