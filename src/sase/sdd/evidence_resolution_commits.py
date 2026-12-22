@@ -7,7 +7,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from sase._git_remote import github_commit_url
 from sase.repo_inventory import RepoRecord
-from sase.sdd.evidence_resolution_git import EvidenceGitRunner
+from sase.sdd.evidence_resolution_git import (
+    EvidenceGitRunner,
+    UncertainGitProbe,
+    run_checked_git,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +33,7 @@ def check_project_commit(
     remaining_timeout: Callable[[], float],
     fetched_repos: set[Path],
     failed_fetches: set[Path],
+    defer: list | None = None,
 ) -> CommitCheck:
     """Find one locally present commit and determine whether origin contains it."""
     if inventory_error:
@@ -48,6 +53,7 @@ def check_project_commit(
 
     hits: list[CommitCheck] = []
     uncertain = False
+    deferred = False
     for record in records:
         root = Path(record.path)
         remote = record.remote_url
@@ -55,55 +61,100 @@ def check_project_commit(
             if github_commit_url(remote or "", provider=None, sha=sha):
                 uncertain = True
             continue
-        if not remote:
-            origin = git_runner(
-                root,
-                ["remote", "get-url", "origin"],
-                op="artifact.resolve.commit_remote",
-                remaining_timeout=remaining_timeout,
-            )
-            remote = origin.stdout.strip() if origin.returncode == 0 else None
-        local = _local_commit(root, sha, git_runner, remaining_timeout)
+        try:
+            if not remote:
+                origin = run_checked_git(
+                    git_runner,
+                    root,
+                    ["remote", "get-url", "origin"],
+                    op="artifact.resolve.commit_remote",
+                    remaining_timeout=remaining_timeout,
+                )
+                remote = origin.stdout.strip() if origin.returncode == 0 else None
+            local = _local_commit(root, sha, git_runner, remaining_timeout)
+        except UncertainGitProbe:
+            uncertain = True
+            continue
         if local is None and remote:
             if root in failed_fetches:
                 uncertain = True
                 continue
             if root not in fetched_repos:
+                if defer is not None:
+                    defer.append(
+                        ("commit", root, ("fetch", "--no-tags", "origin"), project_key)
+                    )
+                    deferred = True
+                    continue
                 fetched_repos.add(root)
-                fetched = git_runner(
+                try:
+                    fetched = run_checked_git(
+                        git_runner,
+                        root,
+                        ["fetch", "--no-tags", "origin"],
+                        network=True,
+                        op="artifact.resolve.commit_fetch",
+                        remaining_timeout=remaining_timeout,
+                    )
+                except UncertainGitProbe:
+                    failed_fetches.add(root)
+                    uncertain = True
+                    continue
+                if fetched.returncode != 0:
+                    failed_fetches.add(root)
+                    uncertain = True
+                    continue
+                try:
+                    local = _local_commit(root, sha, git_runner, remaining_timeout)
+                except UncertainGitProbe:
+                    uncertain = True
+                    continue
+        if local is None:
+            continue
+
+        try:
+            url = github_commit_url(remote or "", provider=None, sha=local)
+            contained = _remote_contains(root, local, git_runner, remaining_timeout)
+        except UncertainGitProbe:
+            uncertain = True
+            continue
+        if not contained and remote and root not in fetched_repos:
+            if defer is not None:
+                defer.append(
+                    ("commit", root, ("fetch", "--no-tags", "origin"), project_key)
+                )
+                deferred = True
+                continue
+            fetched_repos.add(root)
+            try:
+                fetched = run_checked_git(
+                    git_runner,
                     root,
                     ["fetch", "--no-tags", "origin"],
                     network=True,
                     op="artifact.resolve.commit_fetch",
                     remaining_timeout=remaining_timeout,
                 )
-                if fetched.returncode != 0:
-                    failed_fetches.add(root)
-                    uncertain = True
-                    continue
-            local = _local_commit(root, sha, git_runner, remaining_timeout)
-        if local is None:
-            continue
-
-        url = github_commit_url(remote or "", provider=None, sha=local)
-        contained = _remote_contains(root, local, git_runner, remaining_timeout)
-        if not contained and remote and root not in fetched_repos:
-            fetched_repos.add(root)
-            fetched = git_runner(
-                root,
-                ["fetch", "--no-tags", "origin"],
-                network=True,
-                op="artifact.resolve.commit_fetch",
-                remaining_timeout=remaining_timeout,
-            )
+            except UncertainGitProbe:
+                failed_fetches.add(root)
+                uncertain = True
+                continue
             if fetched.returncode != 0:
                 failed_fetches.add(root)
                 uncertain = True
                 if url is not None:
                     hits.append(CommitCheck("unverified", local, url, "fetch_failed"))
                 continue
-            contained = _remote_contains(root, local, git_runner, remaining_timeout)
+            try:
+                contained = _remote_contains(root, local, git_runner, remaining_timeout)
+            except UncertainGitProbe:
+                uncertain = True
+                continue
         if not contained:
+            # A locally present commit that origin does not contain is a real
+            # negative for this repo, but only when the repo was checked at a
+            # fresh tip. Inline fetches above already refreshed stale clones;
+            # deferred runs re-check after the parallel fetch.
             if url is not None:
                 hits.append(CommitCheck("unverified", local, url, "not_remote"))
             continue
@@ -116,6 +167,8 @@ def check_project_commit(
         return CommitCheck("ambiguous", reason="ambiguous")
     if hits:
         return hits[0]
+    if deferred:
+        return CommitCheck("unverified", reason="stale_tip")
     return CommitCheck(
         "unverified" if uncertain else "missing",
         reason="remote_unavailable" if uncertain else "absent",
@@ -128,7 +181,8 @@ def _local_commit(
     git_runner: EvidenceGitRunner,
     remaining_timeout: Callable[[], float],
 ) -> str | None:
-    result = git_runner(
+    result = run_checked_git(
+        git_runner,
         repo,
         ["rev-parse", "--verify", f"{sha}^{{commit}}"],
         op="artifact.resolve.commit_local",
@@ -145,7 +199,8 @@ def _remote_contains(
     git_runner: EvidenceGitRunner,
     remaining_timeout: Callable[[], float],
 ) -> bool:
-    result = git_runner(
+    result = run_checked_git(
+        git_runner,
         repo,
         [
             "for-each-ref",

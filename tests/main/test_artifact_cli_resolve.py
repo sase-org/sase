@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import time
 from dataclasses import dataclass
 from pathlib import Path
 import subprocess
 from types import SimpleNamespace
+
+from sase.sdd._git_config import SddGitCommandTimeout
 
 from sase.artifact_cli.resolve import handle_resolve
 from sase.main.parser import create_parser
@@ -365,3 +368,364 @@ def test_resolve_cli_parser_and_json_dispatch(
 
     assert handle_resolve(args) == 0
     assert '"schema_version": 1' in capsys.readouterr().out
+
+
+def _clone_without_origin_head(clone: Path) -> None:
+    _git(clone, "remote", "set-head", "origin", "-d")
+    probe = subprocess.run(
+        ["git", "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
+        cwd=clone,
+        capture_output=True,
+        text=True,
+    )
+    assert probe.returncode != 0
+    tip = subprocess.run(
+        ["git", "rev-parse", "--verify", "refs/remotes/origin/main^{commit}"],
+        cwd=clone,
+        capture_output=True,
+        text=True,
+    )
+    assert tip.returncode == 0
+
+
+def test_resolve_links_document_without_origin_head(tmp_path: Path) -> None:
+    remote, clone, sha = _remote_and_clone(tmp_path, with_document=True)
+    _clone_without_origin_head(clone)
+    project = _Project("demo", "Demo", tmp_path)
+    resolver = _resolver({"demo": project}, {"demo": _sidecar_store(clone, remote)})
+    item = resolver.resolve("demo", ["research:2026/report.md"])["items"][0]
+    assert item["status"] == "linked", item
+    assert item["revision"] == sha
+    assert item["pinned"] is True
+
+
+def test_resolve_missing_absent_path_without_origin_head(tmp_path: Path) -> None:
+    remote, clone, _sha = _remote_and_clone(tmp_path, with_document=True)
+    _clone_without_origin_head(clone)
+    project = _Project("demo", "Demo", tmp_path)
+    resolver = _resolver({"demo": project}, {"demo": _sidecar_store(clone, remote)})
+    item = resolver.resolve("demo", ["research:2026/definitely-not-here.md"])["items"][
+        0
+    ]
+    assert item["status"] == "missing", item
+    assert item["reason"] == "absent"
+
+
+def test_resolve_unverified_without_usable_origin_branch(tmp_path: Path) -> None:
+    remote, clone, _sha = _remote_and_clone(tmp_path, with_document=True)
+    _git(clone, "remote", "set-head", "origin", "-d")
+    for ref in subprocess.run(
+        ["git", "for-each-ref", "--format=%(refname)", "refs/remotes/origin"],
+        cwd=clone,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines():
+        ref = ref.strip()
+        if ref:
+            _git(clone, "update-ref", "-d", ref)
+    project = _Project("demo", "Demo", tmp_path)
+    resolver = _resolver({"demo": project}, {"demo": _sidecar_store(clone, remote)})
+    item = resolver.resolve("demo", ["research:2026/report.md"])["items"][0]
+    assert item["status"] == "unverified", item
+    assert item["reason"] == "no_remote_tip"
+
+
+def test_resolve_budget_exhausted_is_unverified(tmp_path: Path) -> None:
+    remote, clone, sha = _remote_and_clone(tmp_path, with_document=True)
+
+    def exhausted(
+        cwd: Path, args: list[str], *, network: bool = False, **kwargs: object
+    ):
+        return subprocess.CompletedProcess(args, 128, "", "budget exhausted")
+
+    project = _Project("demo", "Demo", tmp_path)
+    resolver = _resolver(
+        {"demo": project},
+        {"demo": _sidecar_store(clone, remote)},
+        inventories={
+            "demo": (
+                RepoRecord(
+                    name="demo",
+                    kind="linked",
+                    project="Demo",
+                    project_key="demo",
+                    path=str(clone),
+                    exists=True,
+                    auto_clone=False,
+                    description=None,
+                    source="test",
+                    env_name=None,
+                    remote_url="https://github.com/example/demo.git",
+                ),
+            )
+        },
+        git_runner=exhausted,
+    )
+    doc = resolver.resolve("demo", ["research:2026/report.md"])["items"][0]
+    assert doc["status"] == "unverified", doc
+    commit = resolver.resolve("demo", [sha])["items"][0]
+    assert commit["status"] == "unverified", commit
+    assert commit["url"] is None
+
+
+def test_resolve_timeout_is_unverified(tmp_path: Path) -> None:
+    remote, clone, sha = _remote_and_clone(tmp_path, with_document=True)
+
+    def raises(cwd: Path, args: list[str], *, network: bool = False, **kwargs: object):
+        raise SddGitCommandTimeout("timed out")
+
+    project = _Project("demo", "Demo", tmp_path)
+    resolver = _resolver(
+        {"demo": project},
+        {"demo": _sidecar_store(clone, remote)},
+        inventories={
+            "demo": (
+                RepoRecord(
+                    name="demo",
+                    kind="linked",
+                    project="Demo",
+                    project_key="demo",
+                    path=str(clone),
+                    exists=True,
+                    auto_clone=False,
+                    description=None,
+                    source="test",
+                    env_name=None,
+                    remote_url="https://github.com/example/demo.git",
+                ),
+            )
+        },
+        git_runner=raises,
+    )
+    doc = resolver.resolve("demo", ["research:2026/report.md"])["items"][0]
+    assert doc["status"] == "unverified", doc
+    commit = resolver.resolve("demo", [sha])["items"][0]
+    assert commit["status"] == "unverified", commit
+    assert commit["url"] is None
+
+
+def test_resolve_pushed_commit_with_no_network_call(tmp_path: Path) -> None:
+    other_root = tmp_path / "other"
+    other_root.mkdir()
+    _remote, clone, sha = _remote_and_clone(other_root, with_document=False)
+    network_calls: list[tuple[Path, list[str]]] = []
+
+    def counting(
+        cwd: Path, args: list[str], *, network: bool = False, **kwargs: object
+    ):
+        if network:
+            network_calls.append((Path(cwd), list(args)))
+        return _git_runner(cwd, args, network=network, **kwargs)
+
+    demo = _Project("demo", "Demo", tmp_path / "demo")
+    other = _Project("other", "Other", tmp_path / "other-ws")
+    record = RepoRecord(
+        name="other",
+        kind="linked",
+        project="Other",
+        project_key="other",
+        path=str(clone),
+        exists=True,
+        auto_clone=False,
+        description=None,
+        source="test",
+        env_name=None,
+        remote_url="https://github.com/example/other.git",
+    )
+    resolver = _resolver(
+        {"demo": demo, "other": other},
+        {},
+        inventories={"demo": (), "other": (record,)},
+        git_runner=counting,
+    )
+    item = resolver.resolve("demo", [sha])["items"][0]
+    assert item["status"] == "linked_other", item
+    assert item["project"] == "other"
+    assert network_calls == []
+
+
+def test_resolve_same_repo_two_projects_collapses_to_one(tmp_path: Path) -> None:
+    base = tmp_path / "base"
+    base.mkdir()
+    _remote, first_clone, sha = _remote_and_clone(base, with_document=False)
+    second_clone = tmp_path / "second-clone"
+    subprocess.run(
+        ["git", "clone", str(_remote), str(second_clone)],
+        check=True,
+        capture_output=True,
+    )
+    remote_url = "https://github.com/example/shared.git"
+    demo = _Project("demo", "Demo", tmp_path / "demo")
+    first = _Project("aaa", "AAA", tmp_path / "aaa-ws")
+    second = _Project("zzz", "ZZZ", tmp_path / "zzz-ws")
+    first_record = RepoRecord(
+        name="shared",
+        kind="primary",
+        project="AAA",
+        project_key="aaa",
+        path=str(first_clone),
+        exists=True,
+        auto_clone=False,
+        description=None,
+        source="test",
+        env_name=None,
+        remote_url=remote_url,
+    )
+    second_record = RepoRecord(
+        name="shared",
+        kind="linked",
+        project="ZZZ",
+        project_key="zzz",
+        path=str(second_clone),
+        exists=True,
+        auto_clone=False,
+        description=None,
+        source="test",
+        env_name=None,
+        remote_url=remote_url,
+    )
+    resolver = _resolver(
+        {"demo": demo, "aaa": first, "zzz": second},
+        {},
+        inventories={"demo": (), "aaa": (first_record,), "zzz": (second_record,)},
+    )
+    item = resolver.resolve("demo", [sha])["items"][0]
+    assert item["status"] == "linked_other", item
+    assert item["project"] == "aaa"
+
+
+def test_resolve_two_different_remotes_stays_ambiguous(tmp_path: Path) -> None:
+    work = tmp_path / "work"
+    subprocess.run(
+        ["git", "init", "--initial-branch=main", str(work)],
+        check=True,
+        capture_output=True,
+    )
+    _git(work, "config", "user.name", "Evidence Test")
+    _git(work, "config", "user.email", "evidence@example.invalid")
+    (work / "README.md").write_text("base\n", encoding="utf-8")
+    _git(work, "add", ".")
+    _git(work, "commit", "-m", "Initial")
+    sha = _git(work, "rev-parse", "HEAD")
+    remotes = []
+    clones = []
+    for name in ("one", "two"):
+        remote = tmp_path / f"{name}.git"
+        subprocess.run(
+            ["git", "init", "--bare", "--initial-branch=main", str(remote)],
+            check=True,
+            capture_output=True,
+        )
+        _git(work, "remote", "add", name, str(remote))
+        _git(work, "push", name, "main")
+        clone = tmp_path / f"{name}-clone"
+        subprocess.run(
+            ["git", "clone", str(remote), str(clone)],
+            check=True,
+            capture_output=True,
+        )
+        remotes.append(remote)
+        clones.append(clone)
+    demo = _Project("demo", "Demo", tmp_path / "demo")
+    first = _Project("first", "First", tmp_path / "first-ws")
+    second = _Project("second", "Second", tmp_path / "second-ws")
+    records = {}
+    for key, clone, host in (
+        ("first", clones[0], "one"),
+        ("second", clones[1], "two"),
+    ):
+        records[key] = (
+            RepoRecord(
+                name=host,
+                kind="linked",
+                project=key.title(),
+                project_key=key,
+                path=str(clone),
+                exists=True,
+                auto_clone=False,
+                description=None,
+                source="test",
+                env_name=None,
+                remote_url=f"https://github.com/example/{host}.git",
+            ),
+        )
+    records["demo"] = ()
+    resolver = _resolver(
+        {"demo": demo, "first": first, "second": second},
+        {},
+        inventories=records,
+    )
+    item = resolver.resolve("demo", [sha])["items"][0]
+    assert item["status"] == "missing", item
+    assert item["reason"] == "ambiguous"
+
+
+def test_resolve_bead_after_slow_commit_is_still_linked(tmp_path: Path) -> None:
+    remote, clone, sha = _remote_and_clone(tmp_path, with_document=False)
+    record = RepoRecord(
+        name="demo",
+        kind="linked",
+        project="Demo",
+        project_key="demo",
+        path=str(clone),
+        exists=True,
+        auto_clone=False,
+        description=None,
+        source="test",
+        env_name=None,
+        remote_url="https://github.com/example/demo.git",
+    )
+    project = _Project("demo", "Demo", tmp_path)
+
+    def slow(cwd: Path, args: list[str], *, network: bool = False, **kwargs: object):
+        op = kwargs.get("op", "")
+        if op == "artifact.resolve.commit_local":
+            time.sleep(
+                0.2
+            )  # sase-test-wait: simulate slow commit probe so the bead resolves after it
+        return _git_runner(cwd, args, network=network, **kwargs)
+
+    resolver = _resolver(
+        {"demo": project},
+        {},
+        inventories={"demo": (record,)},
+        git_runner=slow,
+    )
+    items = resolver.resolve("demo", [sha, "bead:some-bead"])["items"]
+    assert items[0]["status"] == "linked", items[0]
+    assert items[1]["status"] == "unverified", items[1]
+    assert items[1]["reason"] == "no_hosted_url"
+
+
+def test_resolve_fetches_each_clone_at_most_once(tmp_path: Path) -> None:
+    remote, clone, _old = _remote_and_clone(tmp_path, with_document=True)
+    work = tmp_path / "work"
+    (work / "2026").mkdir(exist_ok=True)
+    for name in ("one.md", "two.md"):
+        (work / "2026" / name).write_text("new\n", encoding="utf-8")
+    _git(work, "add", ".")
+    _git(work, "commit", "-m", "Add two")
+    _git(work, "push", "origin", "main")
+    fetches: list[Path] = []
+    orig = _git_runner
+
+    def counting(
+        cwd: Path, args: list[str], *, network: bool = False, **kwargs: object
+    ):
+        if network and args[:2] == ["fetch", "--no-tags"]:
+            fetches.append(Path(cwd))
+        return orig(cwd, args, network=network, **kwargs)
+
+    project = _Project("demo", "Demo", tmp_path)
+    resolver = _resolver(
+        {"demo": project},
+        {"demo": _sidecar_store(clone, remote)},
+        git_runner=counting,
+    )
+    result = resolver.resolve("demo", ["research:2026/one.md", "research:2026/two.md"])[
+        "items"
+    ]
+    assert [item["status"] for item in result] == ["linked", "linked"]
+    assert sorted({str(p) for p in fetches}) == [str(clone)]
+    assert len(fetches) == 1

@@ -7,7 +7,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from sase._git_remote import github_blob_url
-from sase.sdd.evidence_resolution_git import EvidenceGitRunner
+from sase.sdd.evidence_resolution_git import (
+    EvidenceGitRunner,
+    UncertainGitProbe,
+    run_checked_git,
+)
 from sase.sdd._store_types import SddStore
 
 
@@ -50,8 +54,40 @@ def check_document(
     remaining_timeout: Callable[[], float],
     fetched_clones: set[Path],
     failed_clones: set[Path],
+    defer: list | None = None,
+    project_key: str | None = None,
 ) -> DocumentCheck:
     """Verify one document at a remote-tracking default-branch tip."""
+    try:
+        return _check_document_inner(
+            store,
+            kind,
+            path,
+            current_url=current_url,
+            git_runner=git_runner,
+            remaining_timeout=remaining_timeout,
+            fetched_clones=fetched_clones,
+            failed_clones=failed_clones,
+            defer=defer,
+            project_key=project_key,
+        )
+    except UncertainGitProbe:
+        return DocumentCheck("unverified", url=current_url, reason="remote_unavailable")
+
+
+def _check_document_inner(
+    store: SddStore | None,
+    kind: str,
+    path: str,
+    *,
+    current_url: str | None,
+    git_runner: EvidenceGitRunner,
+    remaining_timeout: Callable[[], float],
+    fetched_clones: set[Path],
+    failed_clones: set[Path],
+    defer: list | None,
+    project_key: str | None,
+) -> DocumentCheck:
     if store is None:
         return DocumentCheck("unverified", reason="no_clone")
     remote_info = document_store_for_kind(store, kind)
@@ -81,14 +117,26 @@ def check_document(
     if clone in failed_clones:
         return DocumentCheck("unverified", url=current_url, reason="fetch_failed")
     if clone not in fetched_clones:
+        if defer is not None:
+            defer.append(
+                ("doc", clone, ("fetch", "--no-tags", "origin", branch), project_key)
+            )
+            return DocumentCheck("unverified", url=current_url, reason="stale_tip")
         fetched_clones.add(clone)
-        fetched = git_runner(
-            clone,
-            ["fetch", "--no-tags", "origin", branch],
-            network=True,
-            op="artifact.resolve.document_fetch",
-            remaining_timeout=remaining_timeout,
-        )
+        try:
+            fetched = run_checked_git(
+                git_runner,
+                clone,
+                ["fetch", "--no-tags", "origin", branch],
+                network=True,
+                op="artifact.resolve.document_fetch",
+                remaining_timeout=remaining_timeout,
+            )
+        except UncertainGitProbe:
+            failed_clones.add(clone)
+            return DocumentCheck(
+                "unverified", url=current_url, reason="remote_unavailable"
+            )
         if fetched.returncode != 0:
             failed_clones.add(clone)
             return DocumentCheck("unverified", url=current_url, reason="fetch_failed")
@@ -120,20 +168,68 @@ def _default_tracking_tip(
     *,
     remaining_timeout: Callable[[], float],
 ) -> tuple[str, str] | None:
-    symbolic = git_runner(
+    prefix = "refs/remotes/origin/"
+    symbolic = run_checked_git(
+        git_runner,
         repo,
         ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
         op="artifact.resolve.default_branch",
         remaining_timeout=remaining_timeout,
     )
-    ref = symbolic.stdout.strip()
-    prefix = "refs/remotes/origin/"
-    if symbolic.returncode != 0 or not ref.startswith(prefix):
+    if symbolic.returncode == 0:
+        ref = symbolic.stdout.strip()
+        if ref.startswith(prefix):
+            branch = ref.removeprefix(prefix)
+            if branch:
+                result = run_checked_git(
+                    git_runner,
+                    repo,
+                    ["rev-parse", "--verify", f"{ref}^{{commit}}"],
+                    op="artifact.resolve.document_tip",
+                    remaining_timeout=remaining_timeout,
+                )
+                if result.returncode == 0:
+                    sha = result.stdout.strip().lower()
+                    if sha:
+                        return branch, sha
+    for branch in ("main", "master"):
+        ref = f"{prefix}{branch}"
+        result = run_checked_git(
+            git_runner,
+            repo,
+            ["rev-parse", "--verify", f"{ref}^{{commit}}"],
+            op="artifact.resolve.document_tip",
+            remaining_timeout=remaining_timeout,
+        )
+        if result.returncode == 0:
+            sha = result.stdout.strip().lower()
+            if sha:
+                return branch, sha
+    listing = run_checked_git(
+        git_runner,
+        repo,
+        ["for-each-ref", "--format=%(refname:short)", "refs/remotes/origin"],
+        op="artifact.resolve.default_branch_list",
+        remaining_timeout=remaining_timeout,
+    )
+    if listing.returncode != 0:
         return None
-    branch = ref.removeprefix(prefix)
-    if not branch:
+    branches: list[str] = []
+    for line in listing.stdout.splitlines():
+        name = line.strip()
+        if not name or name == "origin/HEAD" or "->" in name:
+            continue
+        if not name.startswith("origin/"):
+            continue
+        short = name.removeprefix("origin/")
+        if short and short not in branches:
+            branches.append(short)
+    if len(branches) != 1:
         return None
-    result = git_runner(
+    branch = branches[0]
+    ref = f"{prefix}{branch}"
+    result = run_checked_git(
+        git_runner,
         repo,
         ["rev-parse", "--verify", f"{ref}^{{commit}}"],
         op="artifact.resolve.document_tip",
@@ -141,7 +237,10 @@ def _default_tracking_tip(
     )
     if result.returncode != 0:
         return None
-    return branch, result.stdout.strip().lower()
+    sha = result.stdout.strip().lower()
+    if not sha:
+        return None
+    return branch, sha
 
 
 def _path_at_tip(
@@ -152,7 +251,8 @@ def _path_at_tip(
     *,
     remaining_timeout: Callable[[], float],
 ) -> bool:
-    result = git_runner(
+    result = run_checked_git(
+        git_runner,
         repo,
         ["cat-file", "-e", f"{tip}:{path}"],
         op="artifact.resolve.document_path",
