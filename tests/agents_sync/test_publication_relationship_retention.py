@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from sase.agents_sync._publication_replay_recovery_apply import (
+from sase.agents_sync._publication_replay_recovery_merge import (
     _merge_optional_identity,
     _merge_relationship_rows,
 )

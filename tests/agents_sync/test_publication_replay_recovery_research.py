@@ -453,7 +453,7 @@ def test_apply_replays_cross_owner_external_global_name_relationship(
 
 
 def test_merge_relationship_rows_refuses_conflicting_target_owner() -> None:
-    from sase.agents_sync._publication_replay_recovery_apply import (
+    from sase.agents_sync._publication_replay_recovery_merge import (
         _merge_relationship_rows,
     )
 

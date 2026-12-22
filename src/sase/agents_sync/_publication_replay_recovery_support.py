@@ -42,6 +42,12 @@ def file_bytes(path: Path) -> bytes | None:
     return path.read_bytes()
 
 
+def optional_text(value: object) -> str | None:
+    if isinstance(value, str) and value:
+        return value
+    return None
+
+
 def git_optional_bytes(
     repo: Path, git_runner: GitBytesRunner, args: list[str], op: str
 ) -> bytes | None:
