@@ -81,24 +81,29 @@ model turn. A plain monitor profile carries no completion authority. See
 [Prepared host completion](../automation/monitors.md#prepared-host-completion).
 
 The built-in `builtin@commit` provider checks the main workspace, configured linked Git
-worktrees, and repositories opened through `/sase_repo`. `sase final context` also
-carries an advisory `unscanned_writes` list naming dirty run-written files in checkouts
-outside that scan, with a per-entry fix; it never changes requirements, obligations, or
-digests. Repairs use a repository name from the current project or an unambiguous
-`gh:owner/repo` reference when available. Otherwise they ask the agent to open the
-owning repository and relocate or discard the file. A checkout's presence on disk alone
-does not mean the selected commit finalizer scans it. For a run whose launch expects a
-commit (a coder, phase worker, or task worker), a clean tree with no qualifying commit
-so far adds a sibling `commit_expectation` advisory. It reports `status`, `satisfied`,
-`why`, and the next `action`. While unsatisfied it also carries a fix-or-gate `ladder`
-ending in a typed [`NO_COMMIT_REASON`](../agents/output-variables.md#no-commit-reason).
-Like `unscanned_writes`, it never changes requirements, obligations, or digests, and it
-is absent once a commit is pending or landed. Dirty enforced repositories become
+worktrees, and repositories opened through `/sase_repo` in the run's own workspace. A
+checkout
+[opened from another workspace](../agents/workspaces.md#opens-from-another-workspace) is
+read-only for the run and never becomes an obligation. `sase final context` also carries
+an advisory `unscanned_writes` list naming dirty run-written files in checkouts outside
+that scan, with a per-entry fix; it never changes requirements, obligations, or digests.
+Repairs use a repository name from the current project or an unambiguous `gh:owner/repo`
+reference when available. Otherwise they ask the agent to open the owning repository and
+relocate or discard the file. A checkout's presence on disk alone does not mean the
+selected commit finalizer scans it. For a run whose launch expects a commit (a coder,
+phase worker, or task worker), a clean tree with no qualifying commit so far adds a
+sibling `commit_expectation` advisory. It reports `status`, `satisfied`, `why`, and the
+next `action`. While unsatisfied it also carries a fix-or-gate `ladder` ending in a
+typed [`NO_COMMIT_REASON`](../agents/output-variables.md#no-commit-reason). Like
+`unscanned_writes`, it never changes requirements, obligations, or digests, and it is
+absent once a commit is pending or landed. Dirty enforced repositories become
 declaration obligations; each repository must receive exactly one `commit` decision with
 a Conventional Commit message, and `commit` is the only legal repository action. Typed
 deferrals can name explicit paths that must not be committed, using the adjudicated
 reasons `protected_paths`, `foreign_work`, `unsafe_content`, or
-`belongs_to_another_turn`.
+`belongs_to_another_turn`. When the host could not capture a baseline as the run opened
+a repository, it reports `provenance_unknown` for those paths and rejects `foreign_work`
+and `belongs_to_another_turn`, because it cannot verify who changed them.
 
 Commit decisions dispatch through `sase stitch create` sequentially, preserve protected
 pre-existing dirt, write stitch evidence, stop on the first conflict for repair/resume,

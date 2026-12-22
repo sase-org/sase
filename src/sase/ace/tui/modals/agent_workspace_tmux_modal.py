@@ -5,6 +5,7 @@ When the selected Agents-tab row has a visible ``WORKSPACES`` lane in
 immediately opening the agent's own workspace. It offers one ``CURRENT`` option
 for the agent's own project / Patch workspace plus one ``LINKED`` option
 for every unique repository the agent context opened through ``sase repo open``.
+A checkout from another workspace names that workspace and is marked read-only.
 
 ``m`` marks or unmarks the highlighted target and advances. ``Enter`` opens
 every marked target in display order, or the highlighted target when nothing is
@@ -40,6 +41,7 @@ _COLOR_PRIMARY = "bold #FFAFD7"
 _COLOR_PROJECT = "dim #D7AFD7"
 _COLOR_PATH = "dim #D7AFD7"
 _COLOR_REASON = "dim #D7D7AF"
+_COLOR_OBSERVED = "italic #D7D7AF"
 _COLOR_ROLE = "italic #AF87FF"
 _COLOR_MARKED = "bold #A6E3A1"
 
@@ -70,6 +72,7 @@ class AgentWorkspaceTmuxChoice:
     workspace_dir: str | None = None
     reason: str = ""
     agent_label: str | None = None
+    observed_badge: str = ""
 
 
 @dataclass(frozen=True)
@@ -111,14 +114,15 @@ def _linked_window_name(event: OpenedWorkspaceDisplayEvent) -> str:
     """Return the tmux window name for a linked workspace event.
 
     Prefers the workspace directory basename (e.g. ``sase-core_12``) so sibling
-    workspaces stay distinguishable on disk, falling back to the repo name.
+    workspaces stay distinguishable on disk, falling back to the repo name. An
+    observed checkout adds its workspace number: opening reuses a window with a
+    matching name, and every workspace's clone of a repo has the same basename.
     """
     workspace_dir = (event.workspace_dir or "").rstrip("/")
-    if workspace_dir:
-        basename = Path(workspace_dir).name
-        if basename:
-            return basename
-    return event.name
+    name = (Path(workspace_dir).name if workspace_dir else "") or event.name
+    if event.observed and event.workspace_num is not None:
+        return f"{name}_{event.workspace_num}"
+    return name
 
 
 def build_agent_workspace_tmux_choices(
@@ -165,6 +169,7 @@ def build_agent_workspace_tmux_choices(
                 workspace_dir=workspace_dir,
                 reason=event.reason,
                 agent_label=event.agent_label,
+                observed_badge=event.observed_badge,
             )
         )
     return choices
@@ -205,6 +210,9 @@ def _agent_workspace_tmux_option_text(
             _short_text(choice.project_name, max_len=_MAX_PROJECT_LEN),
             style=_COLOR_PROJECT,
         )
+
+    if choice.observed_badge:
+        text.append(f"  {choice.observed_badge}", style=_COLOR_OBSERVED)
 
     if choice.workspace_dir:
         text.append(f"  {_PATH_CONNECTOR} ")

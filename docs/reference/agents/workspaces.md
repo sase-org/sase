@@ -187,7 +187,9 @@ shorthand). Run it from a managed checkout to infer both the host project and wo
 or pass `-p/--project` and `-w/--workspace` explicitly. Successful opens print the
 prepared path, write the agent artifact markers used by sase's TUI and the commit
 finalizer, and append the project's durable repo-open audit event. Agents use this
-surface through `/sase_repo` and treat the printed path as authoritative.
+surface through `/sase_repo` and treat the printed path as authoritative. An agent run
+can open a checkout in another workspace, but only
+[for reading](#opens-from-another-workspace).
 
 For repository and workspace commands, `-p/--project` accepts a registered project's
 display name, alias, or directory key (the internal identifier used for its project
@@ -555,6 +557,23 @@ reported as a warning so any work already there remains visible.
 When the opened repo has an `AGENTS.md`, stderr names it to read first; if the repo also
 has `sase/memory/`, a second line gives the `sase memory read` command for its reference
 notes. Opening your own checkout prints no hint.
+
+<a id="opens-from-another-workspace"></a> An agent run owes commits only for checkouts
+in its own workspace. When `-w` or `-p` selects a linked, sidecar, or external clone in
+a different workspace, the open is _observed_: the path is printed and audited as usual,
+but the run does not own the checkout. The primary checkout counts as a different
+workspace for a run in a numbered one.
+
+- `builtin@commit` never asks the run to commit changes it finds there, and workspace
+  retention ignores the checkout.
+- Stderr names both workspaces. When the same reference opens the right repository from
+  the run's workspace, it also gives that command.
+- The run's artifact markers record the open in `observed_repo_workspaces.json`, apart
+  from the opens it owns. sase's TUI lists it as read-only and shows none of its changes
+  as the agent's.
+
+Hidden sidecars such as `agents` use one machine-level path for every workspace, so
+within the run's own project `-w` never makes them observed.
 
 | Open argument / flag | Description                                                                             |
 | -------------------- | --------------------------------------------------------------------------------------- |

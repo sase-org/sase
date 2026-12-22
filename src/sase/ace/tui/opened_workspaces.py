@@ -6,6 +6,11 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from sase._observed_repo_markers import (
+    OBSERVED_REPOS_FILENAME,
+    ObservedRepoRecord,
+    observed_repo_records,
+)
 from sase.ace.tui.models.agent import Agent
 from sase.linked_repos import (
     OPENED_LINKED_FILENAME,
@@ -20,7 +25,11 @@ _MIN_REREAD_INTERVAL_S = 0.5
 
 @dataclass(frozen=True)
 class OpenedWorkspaceDisplayEvent:
-    """An opened repository workspace paired with an optional session role."""
+    """An opened repository workspace paired with an optional session role.
+
+    ``observed`` marks a checkout in another workspace: the agent may read it but
+    owns none of its changes. ``workspace_num`` is known only for those.
+    """
 
     name: str
     workspace_dir: str
@@ -28,11 +37,28 @@ class OpenedWorkspaceDisplayEvent:
     opened_at: str
     agent_label: str | None = None
     kind: OpenedRepoKind = "linked"
+    observed: bool = False
+    workspace_num: int | None = None
+
+    @property
+    def observed_badge(self) -> str:
+        """Short label naming an observed checkout's workspace, else empty.
+
+        Clones of one repo share a basename in every workspace, so a shortened
+        path alone cannot tell two of them apart.
+        """
+        if not self.observed:
+            return ""
+        num = self.workspace_num
+        workspace = "primary" if num is None or num <= 1 else f"#{num}"
+        return f"{workspace} read-only"
 
 
 @dataclass
 class _OpenedWorkspacesCacheEntry:
     events: tuple[OpenedWorkspaceDisplayEvent, ...]
+    # Capped separately so observations can never displace an owned checkout.
+    owned_events: tuple[OpenedWorkspaceDisplayEvent, ...]
     marker_mtime_ns: tuple[int, ...]
     last_read_monotonic: float
 
@@ -57,12 +83,13 @@ def _artifact_root(agent: Agent) -> Path | None:
     return Path(artifacts_dir).expanduser().resolve(strict=False)
 
 
-def _marker_mtimes(artifact_root: Path | None) -> tuple[int, int]:
+def _marker_mtimes(artifact_root: Path | None) -> tuple[int, int, int]:
     if artifact_root is None:
-        return (0, 0)
+        return (0, 0, 0)
     return (
         _stat_mtime_ns(artifact_root / OPENED_LINKED_FILENAME),
         _stat_mtime_ns(artifact_root / OPENED_SIBLINGS_FILENAME),
+        _stat_mtime_ns(artifact_root / OBSERVED_REPOS_FILENAME),
     )
 
 
@@ -84,6 +111,67 @@ def _event_from_record(
     )
 
 
+def _event_from_observed_record(
+    record: ObservedRepoRecord,
+    *,
+    agent_label: str | None,
+) -> OpenedWorkspaceDisplayEvent:
+    return OpenedWorkspaceDisplayEvent(
+        name=record.name,
+        workspace_dir=record.workspace_dir,
+        reason=record.reason,
+        opened_at=record.opened_at,
+        agent_label=agent_label,
+        kind=record.kind,
+        observed=True,
+        workspace_num=record.workspace_num,
+    )
+
+
+def _events_for_artifact_root(
+    artifact_root: Path,
+    *,
+    agent_label: str | None,
+) -> list[OpenedWorkspaceDisplayEvent]:
+    """Return every owned and observed open recorded under *artifact_root*."""
+    events = [
+        event
+        for record in opened_repo_records(artifact_root).values()
+        if (event := _event_from_record(record, agent_label=agent_label)) is not None
+    ]
+    events.extend(
+        _event_from_observed_record(record, agent_label=agent_label)
+        for record in observed_repo_records(artifact_root).values()
+    )
+    return events
+
+
+def _cache_entry(
+    events: list[OpenedWorkspaceDisplayEvent],
+    *,
+    marker_mtime_ns: tuple[int, ...],
+    now: float,
+) -> _OpenedWorkspacesCacheEntry:
+    ordered = _sort_events(events)
+    return _OpenedWorkspacesCacheEntry(
+        events=ordered[:MAX_KEPT_OPENED_WORKSPACES],
+        owned_events=tuple(event for event in ordered if not event.observed)[
+            :MAX_KEPT_OPENED_WORKSPACES
+        ],
+        marker_mtime_ns=marker_mtime_ns,
+        last_read_monotonic=now,
+    )
+
+
+def _select_events(
+    entry: _OpenedWorkspacesCacheEntry,
+    *,
+    limit: int,
+    include_observed: bool,
+) -> tuple[OpenedWorkspaceDisplayEvent, ...]:
+    return (entry.events if include_observed else entry.owned_events)[:limit]
+
+
 def _sort_events(
     events: list[OpenedWorkspaceDisplayEvent],
 ) -> tuple[OpenedWorkspaceDisplayEvent, ...]:
@@ -97,7 +185,10 @@ def _sort_events(
 
 
 def _load_opened_workspaces_for_agent(
-    agent: Agent, *, limit: int = MAX_KEPT_OPENED_WORKSPACES
+    agent: Agent,
+    *,
+    limit: int = MAX_KEPT_OPENED_WORKSPACES,
+    include_observed: bool = True,
 ) -> tuple[OpenedWorkspaceDisplayEvent, ...]:
     """Return repository workspaces opened by ``agent``, newest first.
 
@@ -117,27 +208,30 @@ def _load_opened_workspaces_for_agent(
     if cached is not None:
         recent = (now - cached.last_read_monotonic) < _MIN_REREAD_INTERVAL_S
         if recent or current_mtime == cached.marker_mtime_ns:
-            return cached.events[:limit]
+            return _select_events(
+                cached, limit=limit, include_observed=include_observed
+            )
 
-    events: list[OpenedWorkspaceDisplayEvent] = []
-    for record in opened_repo_records(artifact_root).values():
-        event = _event_from_record(record, agent_label=None)
-        if event is not None:
-            events.append(event)
-
-    capped = _sort_events(events)[:MAX_KEPT_OPENED_WORKSPACES]
-    _opened_workspaces_cache[key] = _OpenedWorkspacesCacheEntry(
-        events=capped,
+    entry = _cache_entry(
+        _events_for_artifact_root(artifact_root, agent_label=None),
         marker_mtime_ns=current_mtime,
-        last_read_monotonic=now,
+        now=now,
     )
-    return capped[:limit]
+    _opened_workspaces_cache[key] = entry
+    return _select_events(entry, limit=limit, include_observed=include_observed)
 
 
 def load_opened_workspaces_for_agent_context(
-    agent: Agent, *, limit: int = MAX_KEPT_OPENED_WORKSPACES
+    agent: Agent,
+    *,
+    limit: int = MAX_KEPT_OPENED_WORKSPACES,
+    include_observed: bool = True,
 ) -> tuple[OpenedWorkspaceDisplayEvent, ...]:
-    """Return opened linked-workspace events for an agent-session context."""
+    """Return opened linked-workspace events for an agent-session context.
+
+    ``include_observed=False`` keeps only checkouts the agent owns, and applies
+    *limit* after dropping the rest.
+    """
 
     from sase.ace.tui.agent_context_members import (
         build_context_members,
@@ -146,7 +240,9 @@ def load_opened_workspaces_for_agent_context(
 
     members = build_context_members(agent)
     if len(members) <= 1:
-        return _load_opened_workspaces_for_agent(agent, limit=limit)
+        return _load_opened_workspaces_for_agent(
+            agent, limit=limit, include_observed=include_observed
+        )
 
     now = time.monotonic()
     key = context_cache_key(members)
@@ -164,27 +260,24 @@ def load_opened_workspaces_for_agent_context(
     if cached is not None:
         recent = (now - cached.last_read_monotonic) < _MIN_REREAD_INTERVAL_S
         if recent or current_mtime == cached.marker_mtime_ns:
-            return cached.events[:limit]
+            return _select_events(
+                cached, limit=limit, include_observed=include_observed
+            )
 
     events: list[OpenedWorkspaceDisplayEvent] = []
-    seen: set[tuple[str, str]] = set()
+    seen: set[tuple[str, str, str]] = set()
     for member in members:
         if not member.artifacts_dir:
             continue
         artifact_root = Path(member.artifacts_dir).expanduser().resolve(strict=False)
-        for name, record in opened_repo_records(artifact_root).items():
-            dedupe_key = (member.cache_key, name)
+        for event in _events_for_artifact_root(artifact_root, agent_label=member.label):
+            # One member can open the same repo in several workspaces.
+            dedupe_key = (member.cache_key, event.name, event.workspace_dir)
             if dedupe_key in seen:
                 continue
             seen.add(dedupe_key)
-            event = _event_from_record(record, agent_label=member.label)
-            if event is not None:
-                events.append(event)
+            events.append(event)
 
-    capped = _sort_events(events)[:MAX_KEPT_OPENED_WORKSPACES]
-    _opened_workspaces_context_cache[key] = _OpenedWorkspacesCacheEntry(
-        events=capped,
-        marker_mtime_ns=current_mtime,
-        last_read_monotonic=now,
-    )
-    return capped[:limit]
+    entry = _cache_entry(events, marker_mtime_ns=current_mtime, now=now)
+    _opened_workspaces_context_cache[key] = entry
+    return _select_events(entry, limit=limit, include_observed=include_observed)

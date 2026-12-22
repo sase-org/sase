@@ -7,6 +7,7 @@ from rich.text import Text
 
 from sase.ace.patch.models import DeltaEntry, DeltaLineStats
 from sase.ace.tui.models.fold_state import FoldLevel
+from sase.ace.tui.opened_workspaces import OpenedWorkspaceDisplayEvent
 from sase.ace.tui.widgets.prompt_panel._agent_bead_section import BEAD_SECTION_ID
 from sase.ace.tui.widgets.prompt_panel._agent_context import (
     append_agent_context_section,
@@ -290,3 +291,28 @@ def test_workspace_lane_overflow_shows_earliest_open() -> None:
     assert "repo-1" not in plain
     assert "repo-0" not in plain
     assert "+ 2 more · 14:20 earliest\n" in plain
+
+
+def test_observed_workspace_rows_name_their_workspace_and_are_read_only() -> None:
+    text = Text()
+    base = "/home/u/.local/state/sase/workspaces/acme/demo/demo_{}/sase/repos/linked"
+    events = tuple(
+        OpenedWorkspaceDisplayEvent(
+            name="capture",
+            workspace_dir=f"{base.format(num)}/capture",
+            reason="study",
+            opened_at=f"2026-06-14T14:{num}:08+00:00",
+            observed=num != 11,
+            workspace_num=num if num != 11 else None,
+        )
+        for num in (19, 18, 11)
+    )
+
+    append_agent_context_section(text, opened_workspaces=events)
+
+    rows = [line for line in text.plain.splitlines() if "→" in line]
+    assert [row.split("→ ")[1] for row in rows] == [
+        "…/capture · #19 read-only",
+        "…/capture · #18 read-only",
+        "…/capture",
+    ]

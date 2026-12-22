@@ -8,9 +8,15 @@ from pathlib import Path
 
 import pytest
 
+from sase._observed_repo_markers import (
+    OBSERVED_REPOS_FILENAME,
+    ObservedRepoRecord,
+    record_observed_repo,
+)
 from sase.ace.tui import opened_workspaces as opened_workspaces_module
 from sase.ace.tui.models.agent import Agent, AgentType
 from sase.ace.tui.opened_workspaces import (
+    MAX_KEPT_OPENED_WORKSPACES,
     _load_opened_workspaces_for_agent,
     load_opened_workspaces_for_agent_context,
 )
@@ -282,3 +288,118 @@ def test_external_workspace_records_preserve_kind(
     assert [(event.name, event.kind) for event in events] == [
         ("gh:pallets/click", "external")
     ]
+
+
+def _observe(
+    artifacts_dir: Path, workspace_dir: Path, num: int, *, minute: int = 10
+) -> None:
+    record_observed_repo(
+        artifacts_dir,
+        ObservedRepoRecord(
+            name="sase-core",
+            kind="linked",
+            workspace_dir=str(workspace_dir),
+            workspace_num=num,
+            run_workspace_num=11,
+            reason=f"study workspace {num}",
+            opened_at=f"2026-06-20T14:{minute:02d}:00+00:00",
+        ),
+    )
+
+
+def _session(tmp_path: Path, artifacts_dir: Path, *, members: int) -> Agent:
+    root = _make_agent(
+        artifacts_dir=artifacts_dir,
+        agent_name="alpha--plan",
+        workspace_dir=tmp_path,
+        raw_suffix="20260620-140000-plan",
+        role_suffix=PLAN_CHAIN_PLAN_SUFFIX,
+    )
+    if members > 1:
+        coder_dir = tmp_path / "coder-artifacts"
+        coder_dir.mkdir()
+        root.followup_agents = [
+            _make_agent(
+                artifacts_dir=coder_dir,
+                agent_name="alpha--code",
+                workspace_dir=tmp_path,
+                raw_suffix="20260620-140000-code",
+                role_suffix=PLAN_CHAIN_CODER_SUFFIX,
+            )
+        ]
+    return root
+
+
+@pytest.mark.parametrize("members", [1, 2])
+def test_observed_opens_survive_beside_an_owned_open_of_the_same_repo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, members: int
+) -> None:
+    artifacts_dir = tmp_path / "artifacts"
+    own = tmp_path / "demo_11" / "sase-core"
+    _record(
+        monkeypatch,
+        artifacts_dir,
+        name="sase-core",
+        workspace_dir=own,
+        reason="edit core",
+        opened_at="2026-06-20T14:00:00+00:00",
+    )
+    foreign = {num: tmp_path / f"demo_{num}" / "sase-core" for num in (18, 19)}
+    for num, path in foreign.items():
+        _observe(artifacts_dir, path, num, minute=num)
+    agent = _session(tmp_path, artifacts_dir, members=members)
+
+    events = load_opened_workspaces_for_agent_context(agent)
+    owned = load_opened_workspaces_for_agent_context(agent, include_observed=False)
+
+    assert [
+        (event.workspace_dir, event.observed, event.observed_badge) for event in events
+    ] == [
+        (str(foreign[19]), True, "#19 read-only"),
+        (str(foreign[18]), True, "#18 read-only"),
+        (str(own), False, ""),
+    ]
+    assert [event.workspace_dir for event in owned] == [str(own)]
+
+
+@pytest.mark.parametrize("members", [1, 2])
+def test_cache_invalidates_when_only_the_observed_marker_changes(
+    tmp_path: Path, members: int
+) -> None:
+    artifacts_dir = tmp_path / "artifacts"
+    artifacts_dir.mkdir()
+    agent = _session(tmp_path, artifacts_dir, members=members)
+    assert load_opened_workspaces_for_agent_context(agent) == ()
+
+    _observe(artifacts_dir, tmp_path / "demo_0" / "sase-core", 0)
+    assert (artifacts_dir / OBSERVED_REPOS_FILENAME).is_file()
+    for cache in (
+        opened_workspaces_module._opened_workspaces_cache,
+        opened_workspaces_module._opened_workspaces_context_cache,
+    ):
+        for entry in cache.values():
+            entry.last_read_monotonic = 0.0
+
+    [event] = load_opened_workspaces_for_agent_context(agent)
+    assert event.observed_badge == "primary read-only"
+
+
+def test_observed_opens_never_displace_an_owned_open_at_the_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    artifacts_dir = tmp_path / "artifacts"
+    _record(
+        monkeypatch,
+        artifacts_dir,
+        name="sase-core",
+        workspace_dir=tmp_path / "own",
+        reason="edit core",
+        opened_at="2026-06-20T13:00:00+00:00",
+    )
+    for num in range(20, 20 + MAX_KEPT_OPENED_WORKSPACES):
+        _observe(artifacts_dir, tmp_path / f"demo_{num}", num)
+    agent = _session(tmp_path, artifacts_dir, members=1)
+
+    assert all(event.observed for event in _load_opened_workspaces_for_agent(agent))
+    [owned] = _load_opened_workspaces_for_agent(agent, limit=1, include_observed=False)
+    assert owned.workspace_dir == str(tmp_path / "own")

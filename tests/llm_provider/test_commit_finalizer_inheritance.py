@@ -13,8 +13,14 @@ from sase._linked_repo_markers import (
     opened_external_repo_records,
     opened_linked_repo_records,
     opened_repo_records,
+    record_opened_linked_repo,
     record_opened_external_repo,
     merge_opened_repo_records,
+)
+from sase._observed_repo_markers import (
+    ObservedRepoRecord,
+    observed_repo_records,
+    record_observed_repo,
 )
 from sase.llm_provider.commit_finalizer_baseline import (
     FINALIZER_BASELINE_FILENAME,
@@ -179,6 +185,46 @@ def test_inheritance_recovers_only_canonical_opened_repo_baselines(
     )
     assert len(events) == 1
     assert events[0].repo == "recoverable"
+
+
+def test_inheritance_transfers_the_owned_checkout_alone(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workspace = init_live_repo(tmp_path / "demo_11")
+    own = init_live_repo(workspace / "sase" / "repos" / "linked" / "core")
+    foreign = init_live_repo(
+        tmp_path / "demo_19" / "sase" / "repos" / "linked" / "core"
+    )
+    parent = tmp_path / "parent"
+    monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(parent))
+    record_observed_repo(
+        parent,
+        ObservedRepoRecord(
+            name="core",
+            kind="linked",
+            workspace_dir=str(foreign),
+            workspace_num=19,
+            run_workspace_num=11,
+        ),
+    )
+    record_opened_linked_repo("core", str(own), reason="edit core")
+    monkeypatch.setattr(
+        "sase.repo_open_log._repo_open_log_path",
+        lambda _project: tmp_path / "repo_opens.jsonl",
+    )
+
+    child = tmp_path / "child"
+    assert _inherit(parent, child, workspace, workspace_num=11)
+
+    for filename in (OPENED_LINKED_FILENAME, OPENED_SIBLINGS_FILENAME):
+        content = (child / filename).read_text(encoding="utf-8")
+        assert str(own) in content
+        assert str(foreign) not in content
+    records = load_finalizer_baseline_records(child)
+    assert records is not None
+    assert [record.path for record in records] == [str(own)]
+    assert observed_repo_records(child) == {}
 
 
 def test_inheritance_reads_legacy_markers_and_merges_child_records(

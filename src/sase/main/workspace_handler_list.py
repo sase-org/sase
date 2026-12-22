@@ -8,7 +8,6 @@ import json
 import os
 import sys
 from collections.abc import Callable
-from datetime import UTC, datetime
 from pathlib import Path
 import time
 from typing import Literal, Protocol
@@ -26,6 +25,7 @@ from sase.workspace_provider.inventory import (
 from sase.workspace_provider.store import WorkspaceStore
 from sase.workspace_provider.utils import ensure_workspace_checkout
 
+from ._repo_open_markers import open_host_project, record_opened_checkout
 from .workspace_handler_context import ConfigLoader, ProjectContext
 
 ProjectResolver = Callable[[str | None], ProjectContext]
@@ -442,13 +442,13 @@ def prepare_opened_checkout(
                 return None
 
         if ctx.is_sibling or _is_configured_linked_repo(ctx.project_name):
-            from sase.linked_repos import record_opened_linked_repo
-
-            record_opened_linked_repo(
-                ctx.project_name,
-                path,
+            record_opened_checkout(
+                ctx,
+                name=ctx.project_name,
+                kind="linked",
+                path=path,
+                workspace_num=workspace_num,
                 reason=reason,
-                opened_at=datetime.now(tz=UTC).isoformat(),
             )
     return path
 
@@ -491,7 +491,7 @@ def _legacy_repo_open_identity(
         return ctx.project_name, repo, "primary"
 
     host_primary = ctx.linked_host_primary_workspace_dir
-    project = _legacy_host_project(ctx, host_primary=host_primary)
+    project = open_host_project(ctx)
     repo_kind: RepoKind = "linked"
     if host_primary:
         from sase.linked_repos import sdd_sidecar_clone_dirname
@@ -499,27 +499,6 @@ def _legacy_repo_open_identity(
         if sdd_sidecar_clone_dirname(host_primary, ctx.project_name) is not None:
             repo_kind = "sidecar"
     return project, ctx.project_name, repo_kind
-
-
-def _legacy_host_project(
-    ctx: ProjectContext,
-    *,
-    host_primary: str | None,
-) -> str:
-    from sase.bead.project_name import infer_project_name_from_cwd
-
-    if host_primary:
-        inferred = infer_project_name_from_cwd(host_primary)
-        if inferred:
-            return inferred
-
-    spec_project = Path(ctx.project_file).parent.name.strip()
-    if spec_project and spec_project != ctx.project_name:
-        return spec_project
-    inferred = infer_project_name_from_cwd()
-    if inferred and inferred != ctx.project_name:
-        return inferred
-    return spec_project or ctx.project_name
 
 
 def _is_configured_linked_repo(project_name: str) -> bool:

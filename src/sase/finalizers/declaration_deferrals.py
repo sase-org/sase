@@ -5,13 +5,14 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from sase.core.finalizer_wire import (
     FINALIZER_DEFERRAL_REASONS,
     FinalizerContextWire,
     FinalizerPlanWire,
 )
+from sase.finalizers.baseline_capture_failures import baseline_capture_failures
 from sase.finalizers.commit_validation import protected_baseline_paths
 from sase.finalizers.declaration_manifest import (
     CommitDeferralDecision,
@@ -82,6 +83,7 @@ def adjudicate_commit_deferrals(
         if obligation.kind == "repository"
     }
     baseline = load_dirty_baseline(root)
+    capture_failures = baseline_capture_failures(root, baseline)
     written_paths = written_paths_from_tool_calls(root)
 
     accepted: list[_AcceptedCommitDeferral] = []
@@ -105,6 +107,7 @@ def adjudicate_commit_deferrals(
                     ),
                     root=root,
                     baseline=baseline,
+                    capture_failures=capture_failures,
                     written_paths=written_paths,
                 )
             )
@@ -181,6 +184,7 @@ def _adjudicate_decision_with_telemetry(
     repo_display_name: str,
     root: Path,
     baseline: DirtyBaseline | None,
+    capture_failures: Mapping[str, str],
     written_paths: tuple[str, ...],
 ) -> _AcceptedCommitDeferral:
     reason_label = (
@@ -197,6 +201,7 @@ def _adjudicate_decision_with_telemetry(
             repo_display_name=repo_display_name,
             root=root,
             baseline=baseline,
+            capture_failures=capture_failures,
             written_paths=written_paths,
         )
     except FinalizerDeclarationError:
@@ -233,6 +238,7 @@ def _adjudicate_decision(
     repo_display_name: str,
     root: Path,
     baseline: DirtyBaseline | None,
+    capture_failures: Mapping[str, str],
     written_paths: tuple[str, ...],
 ) -> _AcceptedCommitDeferral:
     reason = decision.deferral.reason
@@ -253,10 +259,21 @@ def _adjudicate_decision(
             written_paths=written_paths,
             named_paths=paths,
         )
-        baseline_owned = _baseline_owned_paths(
-            baseline=baseline,
-            repo_path=record.path,
-            paths=paths,
+        capture_error = capture_failures.get(normalize_path(record.path))
+        if capture_error is not None and not direct_writes:
+            _reject_unverifiable_ownership(
+                decision,
+                repo_display_name=repo_display_name,
+                capture_error=capture_error,
+            )
+        baseline_owned = (
+            _baseline_owned_paths(
+                baseline=baseline,
+                repo_path=record.path,
+                paths=paths,
+            )
+            if capture_error is None
+            else ()
         )
         counter_paths = tuple(sorted(set(direct_writes) | set(baseline_owned)))
         if counter_paths:
@@ -346,6 +363,27 @@ def _reject_run_owned_paths(
         f"rejected: host evidence attributes {_path_list(counter_paths)} to this "
         f"run; {'; '.join(details)}. Submit a conventional commit message for "
         "this repository instead.",
+        code="commit_deferral_rejected",
+    )
+
+
+def _reject_unverifiable_ownership(
+    decision: CommitDeferralDecision,
+    *,
+    repo_display_name: str,
+    capture_error: str,
+) -> NoReturn:
+    """Refuse an ownership claim the host has no baseline to check.
+
+    Missing write/edit tool calls do not prove the claim: a shell command can
+    change a file without leaving one.
+    """
+    raise FinalizerDeclarationError(
+        f"commit deferral for {repo_display_name} ({decision.deferral.reason}) was "
+        "rejected: capturing a baseline failed when this run opened the checkout "
+        f"({capture_error}), so the host cannot verify who changed "
+        f"{_path_list(tuple(decision.deferral.paths))}. Inspect the diff, then "
+        "submit a conventional commit message for this repository instead.",
         code="commit_deferral_rejected",
     )
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from sase._linked_repo_markers import OPENED_LINKED_FILENAME
 from sase.core.finalizer_wire import (
     FINALIZER_WIRE_SCHEMA_VERSION,
     FinalizerContextWire,
@@ -169,6 +170,119 @@ def test_missing_baseline_labels_provenance_unknown_and_hedges(tmp_path: Path) -
     assert f"- `{_NEW_PATH}` — provenance unknown" in brief
     assert "cannot rule out pre-existing dirt" in brief
     assert "this run's own work" not in brief
+
+
+def _record_failed_capture(artifacts: Path, repo: Path) -> None:
+    (artifacts / OPENED_LINKED_FILENAME).write_text(
+        json.dumps(
+            {
+                "schema_version": 3,
+                "linked_repos": [
+                    {
+                        "name": "core",
+                        "workspace_dir": str(repo),
+                        "kind": "linked",
+                        "baseline_error": "OSError: disk full",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def _baseline_entry(
+    repo: Path, fingerprints: dict[str, list[str]] | None = None
+) -> dict[str, object]:
+    return {
+        "repo_id": f"linked:{repo.name}",
+        "path": normalize_path(str(repo)),
+        "kind": "linked",
+        "name": repo.name,
+        "scope": "run_start",
+        "fingerprints": fingerprints or {},
+    }
+
+
+def test_failed_capture_is_not_called_this_runs_work(tmp_path: Path) -> None:
+    artifacts = tmp_path / "artifacts"
+    repo = tmp_path / "core"
+    artifacts.mkdir()
+    repo.mkdir()
+    _write_host(artifacts, repo_path=str(repo))
+    # A baseline for some other checkout must not vouch for this one.
+    _write_baseline(artifacts, [_baseline_entry(tmp_path / "beads")])
+    _record_failed_capture(artifacts, repo)
+
+    brief = build_recovery_evidence(
+        context=_publication(artifacts, display_name="linked:core"),
+        original_prompt="do the work",
+        response_text="I edited the files.",
+        artifacts_dir=str(artifacts),
+    )
+
+    assert f"- `{_NEW_PATH}` — provenance unknown" in brief
+    assert "Capturing a baseline failed when this run opened `linked:core`" in brief
+    assert "this run's own work" not in brief
+
+
+def test_covering_baseline_wins_over_a_stale_capture_error(tmp_path: Path) -> None:
+    artifacts = tmp_path / "artifacts"
+    repo = tmp_path / "core"
+    artifacts.mkdir()
+    repo.mkdir()
+    _write_host(artifacts, repo_path=str(repo))
+    _write_baseline(artifacts, [_baseline_entry(repo)])
+    _record_failed_capture(artifacts, repo)
+
+    brief = build_recovery_evidence(
+        context=_publication(artifacts),
+        original_prompt="do the work",
+        response_text="I edited the files.",
+        artifacts_dir=str(artifacts),
+    )
+
+    assert f"- `{_NEW_PATH}` — new since run start" in brief
+    assert "this run's own work" in brief
+    assert "Capturing a baseline failed" not in brief
+
+
+def test_failed_capture_leaves_other_repositories_attributed(tmp_path: Path) -> None:
+    artifacts = tmp_path / "artifacts"
+    main, core = tmp_path / "main", tmp_path / "core"
+    for directory in (artifacts, main, core):
+        directory.mkdir()
+    _write_baseline(artifacts, [_baseline_entry(main)])
+    _record_failed_capture(artifacts, core)
+    publication = _publication(artifacts, paths=(_NEW_PATH,))
+    publication.context.obligations.append(
+        FinalizerObligationWire(
+            obligation_id="repo-core",
+            kind="repository",
+            display_name="linked:core",
+            paths=[_CHANGED_PATH],
+        )
+    )
+    write_host_repository_file(
+        artifacts / FINAL_CONTEXT_HOST_FILENAME,
+        context_digest="digest-1",
+        records=(
+            HostRepositoryRecord(_OBLIGATION_ID, "main", "main", str(main)),
+            HostRepositoryRecord("repo-core", "sibling", "core", str(core)),
+        ),
+    )
+
+    brief = build_recovery_evidence(
+        context=publication,
+        original_prompt="do the work",
+        response_text="I edited the files.",
+        artifacts_dir=str(artifacts),
+    )
+
+    assert f"- `{_NEW_PATH}` — new since run start" in brief
+    assert f"- `{_CHANGED_PATH}` — provenance unknown" in brief
+    assert "failed when this run opened `linked:core`, so" in brief
+    assert "For every other repository listed above: " in brief
 
 
 def test_oversized_prompt_and_response_are_truncated(tmp_path: Path) -> None:

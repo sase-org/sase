@@ -216,7 +216,10 @@ def _eligible_linked_workspace_candidates(
             load_opened_workspaces_for_agent_context,
         )
 
-        opened_events = load_opened_workspaces_for_agent_context(agent)
+        # An observed checkout's changes belong to another agent.
+        opened_events = load_opened_workspaces_for_agent_context(
+            agent, include_observed=False
+        )
     except Exception:
         opened_events = ()
 

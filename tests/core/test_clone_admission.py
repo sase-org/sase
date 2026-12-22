@@ -141,7 +141,7 @@ def _contender(
             admission, "statvfs", return_value=SimpleNamespace(f_bavail=12, f_frsize=1)
         ),
         patch("sase.main.repo_open_external.list_project_records", return_value=[]),
-        patch("sase.main.repo_open_external.record_opened_external_repo"),
+        patch("sase.main.repo_open_external.record_opened_checkout"),
         patch(
             "sase.main.repo_open_external.get_external_repo_schemes",
             return_value={"gh"},

@@ -134,7 +134,9 @@ When `t` opens the **Tmux Workspace** chooser, a displayed selector key opens th
 target immediately, even if other rows are already marked. `m` marks or unmarks the
 highlighted row and advances to the next (wrapping around). `Enter` opens every marked
 target in the chooser's displayed order, or only the highlighted row when nothing is
-marked. `q` / `Esc` cancel without opening anything.
+marked. `q` / `Esc` cancel without opening anything. A checkout the agent only observed
+in [another workspace](../agents/workspaces.md#opens-from-another-workspace) names that
+workspace and is marked `read-only`, both here and in the WORKSPACES lane.
 
 On Artifacts and Services, `r` still runs a Patch workflow or an Axe job/bgcmd, and `R`
 still opens the [Refresh panel](#refresh-panel). Only the Agents tab swaps those keys.

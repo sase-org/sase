@@ -15,6 +15,7 @@ from ._agent_context_common import (
     COLOR_TRUNCATION,
     COLOR_WORKSPACE_GLYPH,
     COLOR_WORKSPACE_NAME,
+    COLOR_WORKSPACE_OBSERVED,
     COLOR_WORKSPACE_PATH,
     COLOR_WORKSPACE_SUBHEADER,
     EXTERNAL_REPO_GLYPH,
@@ -99,6 +100,8 @@ def append_agent_opened_workspaces_section(
                 f"  {WORKSPACE_PATH_CONNECTOR} {path_display}",
                 style=COLOR_WORKSPACE_PATH,
             )
+        if event.observed_badge:
+            text.append(f" · {event.observed_badge}", style=COLOR_WORKSPACE_OBSERVED)
         text.append("\n")
         append_context_reason(text, event.reason, indent=reason_indent)
 

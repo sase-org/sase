@@ -124,6 +124,32 @@ def test_build_choices_window_name_falls_back_to_repo_name() -> None:
     assert [c.kind for c in choices] == ["current"]
 
 
+def test_observed_choices_are_read_only_and_get_distinct_windows() -> None:
+    events = tuple(
+        OpenedWorkspaceDisplayEvent(
+            name="sase-core",
+            workspace_dir=f"/w/demo_{num}/sase/repos/linked/sase-core",
+            reason="",
+            opened_at="2026-06-14T14:24:08+00:00",
+            observed=num != 11,
+            workspace_num=num if num != 11 else None,
+        )
+        for num in (19, 18, 11)
+    )
+
+    _current, first, second, own = build_agent_workspace_tmux_choices(_agent(), events)
+
+    # Opening reuses a tmux window by name, so equal names would open one clone.
+    assert [choice.window_name for choice in (first, second, own)] == [
+        "sase-core_19",
+        "sase-core_18",
+        "sase-core",
+    ]
+    assert "#19 read-only" in _agent_workspace_tmux_option_text("b", first).plain
+    assert "#18 read-only" in _agent_workspace_tmux_option_text("c", second).plain
+    assert "read-only" not in _agent_workspace_tmux_option_text("d", own).plain
+
+
 def test_option_text_includes_type_label_path_and_reason() -> None:
     choices = _choices()
     current = _agent_workspace_tmux_option_text("a", choices[0]).plain

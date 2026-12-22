@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from sase._observed_repo_markers import ObservedRepoRecord, record_observed_repo
 from sase.ace.patch.models import DeltaEntry, DeltaLineStats
 from sase.ace.tui.models.agent import Agent, AgentType, LinkedRepoMetadata
 from sase.ace.tui.widgets.prompt_panel._agent_display_parts import (
@@ -566,3 +567,32 @@ def test_selected_agent_cache_evicts_least_recently_used_not_oldest(
     assert hot_agent.identity in linked_deltas_mod._selected_agent_linked_delta_cache
     assert hot_agent.identity in linked_deltas_mod._selected_agent_cache_monotonic
     assert len(linked_deltas_mod._selected_agent_linked_delta_cache) <= cache_max
+
+
+def test_observed_workspace_changes_are_not_the_agents_deltas(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    artifacts_dir = tmp_path / "artifacts"
+    own = tmp_path / "demo_11" / "sase-core"
+    foreign = tmp_path / "demo_19" / "sase-core"
+    for directory in (artifacts_dir, own, foreign):
+        directory.mkdir(parents=True)
+    monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(artifacts_dir))
+    record_opened_linked_repo("sase-core", str(own))
+    record_observed_repo(
+        artifacts_dir,
+        ObservedRepoRecord(
+            name="sase-core",
+            kind="linked",
+            workspace_dir=str(foreign),
+            workspace_num=19,
+            run_workspace_num=11,
+        ),
+    )
+    agent = _agent()
+    agent.artifacts_dir = str(artifacts_dir)
+
+    candidates = linked_deltas_mod._eligible_linked_workspace_candidates(agent)
+
+    assert [candidate.workspace_dir for candidate in candidates] == [str(own)]

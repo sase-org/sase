@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable
 import contextlib
 from dataclasses import dataclass
-from datetime import UTC, datetime
 import os
 from pathlib import Path
 import shutil
@@ -24,7 +23,8 @@ from sase.external_repos import (
     external_repo_clone_parts_from_name,
     parse_external_repo_ref,
 )
-from sase.linked_repos import external_repo_clone_dir, record_opened_external_repo
+from sase.linked_repos import external_repo_clone_dir
+from sase.main._repo_open_markers import record_opened_checkout
 from sase.main.repo_handler_common import (
     external_checkout_matches,
     record_belongs_to_host_project,
@@ -159,11 +159,13 @@ def open_external_repo(
             dest_dir=path,
             project_source_dir=target.project_source_dir,
         )
-    record_opened_external_repo(
-        target.canonical_name,
-        path,
+    record_opened_checkout(
+        host_ctx,
+        name=target.canonical_name,
+        kind="external",
+        path=path,
+        workspace_num=workspace_num,
         reason=reason,
-        opened_at=datetime.now(tz=UTC).isoformat(),
     )
     return _ExternalRepoOpenResult(target.canonical_name, path)
 

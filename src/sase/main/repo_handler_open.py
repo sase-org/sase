@@ -20,6 +20,7 @@ from sase.repo_inventory import (
 from sase.repo_open_log import append_repo_open_event, build_repo_open_event
 from sase.workspace_provider.store import WorkspaceStore
 
+from ._repo_open_markers import is_observed_checkout
 from .repo_handler_common import (
     InventoryCollector,
     MarkerFinder,
@@ -204,6 +205,9 @@ def handle_open_command(
         repo=repo,
         host_ctx=host_ctx,
         path=path,
+        observed=is_observed_checkout(
+            target_ctx, kind="linked", path=path, workspace_num=workspace_num
+        ),
     )
     _maybe_print_agents_hint(
         path,
@@ -231,23 +235,32 @@ def _print_linked_redirect_notice(
     repo: RepoRecord,
     host_ctx: ProjectContext,
     path: str,
+    observed: bool,
 ) -> None:
+    """Explain an automatic redirect to the configured linked checkout.
+
+    An observed checkout already has its own note, which owns the advice about
+    edits and about what to open instead.
+    """
     if repo.kind != "linked" or resolution.match_reason not in _LINKED_REDIRECT_REASONS:
         return
     reason = _linked_redirect_reason_text(resolution.match_reason)
+    purpose = " so edits and repo tracking use the project's linked repo"
     suggestion = f'sase repo open {shlex.quote(repo.name)} -r "<reason>"'
+    advice = f" Next time, use `{suggestion}`."
     print(
         f"Info: {resolution.requested!r} matches linked repo {repo.name!r} "
         f"in project {host_ctx.project_name!r}. Opened its configured checkout "
-        f"at {path} so edits and repo tracking use the project's linked repo; "
-        f"{reason}. Next time, use `{suggestion}`.",
+        f"at {path}{'' if observed else purpose}; "
+        f"{reason}.{'' if observed else advice}",
         file=sys.stderr,
     )
     if resolution.external_collision_paths:
         collision_paths = ", ".join(resolution.external_collision_paths)
         print(
             "Warning: An external checkout of this repo also exists at "
-            f"{collision_paths}. It was left untouched. Continue in the linked "
+            f"{collision_paths}. It was left untouched. "
+            f"{'Read from' if observed else 'Continue in'} the linked "
             "checkout printed on stdout; any work in the external copy remains there.",
             file=sys.stderr,
         )

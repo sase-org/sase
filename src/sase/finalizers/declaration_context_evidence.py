@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -11,6 +11,7 @@ from sase.core.finalizer_wire import (
     FinalizerContextWire,
     FinalizerObligationWire,
 )
+from sase.finalizers.baseline_capture_failures import baseline_capture_failures
 from sase.finalizers.commit_validation import protected_baseline_paths
 from sase.finalizers.declaration_recovery_evidence import (
     MAX_PATHS_PER_REPO,
@@ -85,6 +86,7 @@ def build_commit_declaration_context(
 
     records_by_id = {record.obligation_id: record for record in host_records}
     baseline = load_dirty_baseline(root)
+    uncaptured = baseline_capture_failures(root, baseline)
     written_paths = written_paths_from_tool_calls(root)
     payload: dict[str, Any] = {
         "rule": COMMIT_DECLARATION_RULE,
@@ -107,6 +109,7 @@ def build_commit_declaration_context(
                 record=records_by_id.get(obligation.obligation_id),
                 root=root,
                 baseline=baseline,
+                uncaptured=uncaptured,
                 written_paths=written_paths,
             )
             for obligation in context.obligations
@@ -226,6 +229,7 @@ def _repository_evidence(
     record: HostRepositoryRecord | None,
     root: Path,
     baseline: DirtyBaseline | None,
+    uncaptured: Collection[str],
     written_paths: tuple[str, ...],
 ) -> dict[str, Any]:
     paths = tuple(obligation.paths)
@@ -243,6 +247,7 @@ def _repository_evidence(
         repo_path=record.path if record is not None else None,
         paths=paths,
         baseline=baseline,
+        uncaptured=uncaptured,
     )
     already_dirty = tuple(
         path for path in paths if provenance.get(path) == _PROVENANCE_ALREADY_DIRTY
@@ -285,10 +290,14 @@ def _path_provenance_by_path(
     repo_path: str | None,
     paths: tuple[str, ...],
     baseline: DirtyBaseline | None,
+    uncaptured: Collection[str],
 ) -> dict[str, str]:
     if baseline is None or repo_path is None:
         return dict.fromkeys(paths, _PROVENANCE_UNKNOWN)
-    fingerprints = baseline.get(normalize_path(repo_path))
+    normalized_repo = normalize_path(repo_path)
+    if normalized_repo in uncaptured:
+        return dict.fromkeys(paths, _PROVENANCE_UNKNOWN)
+    fingerprints = baseline.get(normalized_repo)
     if fingerprints is None:
         return dict.fromkeys(paths, _PROVENANCE_NEW)
 

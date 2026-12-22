@@ -7,12 +7,13 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from sase.finalizers.baseline_capture_failures import baseline_capture_failures
 from sase.finalizers.declaration_store import load_accepted_host_repositories
 from sase.llm_provider.commit_finalizer_baseline import load_dirty_baseline
 from sase.llm_provider.commit_finalizer_git import normalize_path
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Collection, Mapping
 
     from sase.core.finalizer_wire import FinalizerObligationWire
     from sase.finalizers.declaration import FinalContextPublication
@@ -41,6 +42,11 @@ _HEDGED_STATEMENT = (
     "No run-start baseline was captured, so the host cannot rule out "
     "pre-existing dirt. Inspect the diff before deciding."
 )
+_UNCAPTURED_STATEMENT = (
+    "Capturing a baseline failed when this run opened {repos}, so the host "
+    "cannot rule out pre-existing dirt there. Inspect the diff before deciding."
+)
+_OTHER_REPOS_HEADING = "For every other repository listed above: "
 
 
 def build_recovery_evidence(
@@ -79,6 +85,7 @@ def _build_recovery_evidence_body(
 ) -> str:
     root = _artifacts_root(artifacts_dir)
     baseline = load_dirty_baseline(root) if root is not None else None
+    uncaptured = baseline_capture_failures(root, baseline)
     host_paths = _host_paths_by_obligation(root)
     sections: list[str] = []
 
@@ -105,9 +112,17 @@ def _build_recovery_evidence_body(
                 repo_obligations,
                 host_paths=host_paths,
                 baseline=baseline,
+                uncaptured=uncaptured,
             )
         )
-        sections.append(_provenance_section(baseline is not None))
+        sections.append(
+            _provenance_section(
+                repo_obligations,
+                host_paths=host_paths,
+                baseline_available=baseline is not None,
+                uncaptured=uncaptured,
+            )
+        )
 
     written_section = _written_files_section(root)
     if written_section is not None:
@@ -174,6 +189,7 @@ def _paths_section(
     *,
     host_paths: dict[str, str],
     baseline: DirtyBaseline | None,
+    uncaptured: Collection[str],
 ) -> str:
     blocks: list[str] = ["## Uncommitted paths the host is asking you to decide about"]
     for obligation in obligations:
@@ -184,6 +200,7 @@ def _paths_section(
                 repo_path=repo_path,
                 rel_path=rel_path,
                 baseline=baseline,
+                uncaptured=uncaptured,
             )
             for rel_path in obligation.paths
         ]
@@ -197,10 +214,14 @@ def _path_provenance(
     repo_path: str | None,
     rel_path: str,
     baseline: DirtyBaseline | None,
+    uncaptured: Collection[str],
 ) -> str:
     if baseline is None or repo_path is None:
         return _LABEL_UNKNOWN
-    fingerprints = baseline.get(normalize_path(repo_path))
+    normalized_repo = normalize_path(repo_path)
+    if normalized_repo in uncaptured:
+        return _LABEL_UNKNOWN
+    fingerprints = baseline.get(normalized_repo)
     if fingerprints is None:
         return _LABEL_NEW
     if rel_path in fingerprints:
@@ -213,8 +234,30 @@ def _render_capped_path_lines(paths: list[str], labels: list[str]) -> str:
     return _cap_lines(lines, MAX_PATHS_PER_REPO)
 
 
-def _provenance_section(baseline_available: bool) -> str:
-    statement = _OWN_WORK_STATEMENT if baseline_available else _HEDGED_STATEMENT
+def _provenance_section(
+    obligations: tuple[FinalizerObligationWire, ...],
+    *,
+    host_paths: dict[str, str],
+    baseline_available: bool,
+    uncaptured: Collection[str],
+) -> str:
+    """State whose changes the listed paths are, only as far as evidence goes."""
+    unverified = [
+        obligation.display_name or obligation.obligation_id
+        for obligation in obligations
+        if (repo_path := host_paths.get(obligation.obligation_id)) is not None
+        and normalize_path(repo_path) in uncaptured
+    ]
+    if not baseline_available:
+        statement = _HEDGED_STATEMENT
+    elif not unverified:
+        statement = _OWN_WORK_STATEMENT
+    else:
+        statement = _UNCAPTURED_STATEMENT.format(
+            repos=", ".join(f"`{name}`" for name in unverified)
+        )
+        if len(unverified) < len(obligations):
+            statement += "\n\n" + _OTHER_REPOS_HEADING + _OWN_WORK_STATEMENT
     return "## How the host knows whose changes these are\n\n" + statement
 
 
