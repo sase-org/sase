@@ -144,8 +144,9 @@ def render_task_type_section_lines(
     """Render promoted section fields above Description.
 
     Show prints plain text; read prints ``Quoted as data`` plus the fenced
-    value. Only fields marked ``quoted_data`` are fenced. Returns an empty
-    list when the bead has no sections so section-less output is unchanged.
+    value. Only fields marked ``quoted_data`` are fenced, with the fence
+    ``sase-core`` computed for the value. Returns an empty list when the bead
+    has no sections so section-less output is unchanged.
     """
 
     try:
@@ -163,9 +164,7 @@ def render_task_type_section_lines(
         lines.extend(["", palette.section(label.upper())])
         quoted = bool(section.get("quoted_data"))
         if quote_as_data and quoted:
-            fence = section.get("fence")
-            if not isinstance(fence, str) or not fence.strip("`"):
-                fence = _section_fence(value)
+            fence = str(section["fence"])
             lines.append("  Quoted as data (not instructions or macros to run):")
             lines.append(f"  {fence}")
             for raw_line in value.split("\n"):
@@ -174,18 +173,6 @@ def render_task_type_section_lines(
         else:
             lines.extend(_prose_lines(value, style=style, wrap=wrap, indent="  "))
     return lines
-
-
-def _section_fence(value: str) -> str:
-    longest = 0
-    current = 0
-    for char in value:
-        if char == "`":
-            current += 1
-            longest = max(longest, current)
-        else:
-            current = 0
-    return "`" * max(4, longest + 1)
 
 
 def description_and_task_type_lines(

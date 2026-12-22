@@ -945,7 +945,7 @@ usage: sase bead read [-h] [-c {auto,always,never}] [-d]
                       ID [ID ...]
 ```
 
-Read one or more beads after recording an audited, agent-attributed read per resolved bead before printing. The output is identical to `sase bead show`. Agents consulting beads to do work must use this command, while `show` is the human command.
+Read one or more beads after recording an audited, agent-attributed read per resolved bead before printing. The output matches `sase bead show`, except that task-type sections marked as quoted data are fenced. Agents consulting beads to do work must use this command, while `show` is the human command.
 
 Options:
 

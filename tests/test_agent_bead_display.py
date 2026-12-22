@@ -11,6 +11,7 @@ from sase.agent.bead_display import (
     derive_agent_bead_id_from_name,
     format_agent_bead_display_for_name,
 )
+from tests._task_type_section_helpers import install_section_task_type, section_issue
 
 
 def test_dotted_non_bead_agent_name_is_not_a_bead() -> None:
@@ -68,6 +69,37 @@ def test_require_existing_confirms_via_lookup_even_without_description(
             "sase-x.3", include_description=False, require_existing=True
         )
         == "sase-x.3"
+    )
+
+
+@pytest.mark.parametrize(
+    ("agent_name", "fields", "expected"),
+    [
+        ("alpha-bob", {"bob_task": "Do it"}, "alpha-bob - Fix the cache"),
+        (
+            "alpha-bob.land",
+            {"bob_task": "Do it"},
+            "alpha-bob - Land epic: Fix the cache",
+        ),
+        ("alpha-bob", {}, "alpha-bob - Never edit vault files."),
+    ],
+    ids=["sections-show-title", "land-agent", "no-sections-show-description"],
+)
+def test_section_bearing_bead_shows_its_title_not_its_worker_rules(
+    monkeypatch: pytest.MonkeyPatch,
+    agent_name: str,
+    fields: dict[str, str],
+    expected: str,
+) -> None:
+    install_section_task_type(monkeypatch)
+    monkeypatch.setattr(
+        "sase.agent.bead_display.lookup_bead_issue",
+        lambda bead_id, **_: section_issue(id=bead_id, task_type_fields=fields),
+    )
+
+    assert (
+        format_agent_bead_display_for_name(agent_name, include_description=True)
+        == expected
     )
 
 

@@ -215,10 +215,12 @@ that starts with `-` needs the `--` separator, such as
 `sase bead search --regex -- '-x'`. Current indexed fields include ID, title,
 description, the filing reason (`creation_reason`), notes, design/plan path, artifact
 references, external issue reference, owner, assignee, model, phase/task size, Patch
-name/bug ID, status, type, and tier; timestamps are not searched. Compact output prints
-a field-labeled snippet for matches outside the title and description when the renderer
-has that field's text. A match that hits only `creation_reason` still returns the bead,
-and `--format json` lists `creation_reason` in `matched_fields`, but the compact snippet
+name/bug ID, status, type, tier, and typed field values (`task_type_fields`); timestamps
+are not searched. The `sase_block` field and fields whose names end in `_digest` are
+excluded from typed field search. Compact output prints a field-labeled snippet for
+matches outside the title, description, and typed fields when the renderer has that
+field's text. A match that hits only `creation_reason` still returns the bead, and
+`--format json` lists `creation_reason` in `matched_fields`, but the compact snippet
 line for that field is omitted. Unlike `sase bead list`, search includes `open`,
 `claimed`, `ready`, `snoozed`, `in_progress`, and `closed` beads by default, so it is
 the quickest way to recover older context.
@@ -226,8 +228,10 @@ the quickest way to recover older context.
 Compact output prints each matching bead with the same type/status/size gutter as
 `sase bead list`, followed by a short snippet. For multi-line fields such as
 descriptions or notes, the snippet uses the line that matched the query when possible
-instead of always showing the first line. JSON output exposes the exact `matched_fields`
-list for each result.
+instead of always showing the first line. When typed fields match and the description
+does not, the snippet shows the matching typed-field line, preferring one that is not
+just the bead's title. JSON output exposes the exact `matched_fields` list for each
+result.
 
 ```bash
 sase bead search auth

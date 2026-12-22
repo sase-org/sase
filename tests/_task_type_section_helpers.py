@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import replace
 from typing import Any
 
@@ -62,17 +63,31 @@ _SECTION_SPEC: dict[str, Any] = {
 }
 
 
-def install_section_task_type(monkeypatch: pytest.MonkeyPatch) -> None:
+def install_section_task_type(
+    monkeypatch: pytest.MonkeyPatch, *, unquoted_fields: Collection[str] = ()
+) -> None:
     """Add the section-bearing type to the live catalog for one test.
+
+    Fields named in *unquoted_fields* keep their section role but are declared
+    without ``quoted_data``.
 
     The registry memo is patched rather than reset so that undoing the patch
     also restores the catalog other tests see.
     """
 
     live = task_type_registry.assemble_task_type_registry()
+    spec = {
+        **_SECTION_SPEC,
+        "fields": [
+            {key: value for key, value in field.items() if key != "quoted_data"}
+            if field["name"] in unquoted_fields
+            else field
+            for field in _SECTION_SPEC["fields"]
+        ],
+    }
     record = TaskTypeRecord(
         task_type=SECTION_TASK_TYPE,
-        spec=_SECTION_SPEC,
+        spec=spec,
         digest="0" * 64,
         provenance=TaskTypeProvenance(
             source="plugin", name="bob", package="sase-bob", version="1.0.0"

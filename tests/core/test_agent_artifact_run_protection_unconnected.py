@@ -27,6 +27,7 @@ from sase.core.agent_artifact_run_retention import (
 from sase.core.agent_artifact_run_trash_ops import purge_ace_run_trash
 from sase.core._sidecar_protection_label import unavailable_sidecar_label
 from sase.sdd.store import write_sdd_store_record
+from tests._task_type_section_helpers import section_issue
 from tests.main.repo_init_handler_helpers import _mark_managed_project
 
 
@@ -245,6 +246,33 @@ def test_unmanaged_project_with_live_beads_clone_is_scanned(
         snapshot.protected_dirs
     )
     assert snapshot.non_closed_bead_ids_by_project == {"proj": frozenset({"sase-open"})}
+
+
+def test_agent_named_only_in_a_typed_field_is_protected(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase.core.agent_artifact_run_protection import _collect_bead_issue_refs
+
+    issue = section_issue(
+        task_type_fields={"bob_task": "Continue from agent:keeper.", "sase_block": ""}
+    )
+    monkeypatch.setattr(protection.rust_beads, "list_issues", lambda _root: [issue])
+    agent_names: set[str] = set()
+    unavailable: set[str] = set()
+
+    non_closed = _collect_bead_issue_refs(
+        tmp_path,
+        dirs=set(),
+        agent_names=agent_names,
+        timestamps=set(),
+        scanned=set(),
+        unavailable=unavailable,
+    )
+
+    assert agent_names == {"keeper"}
+    assert unavailable == set()
+    assert non_closed == frozenset({issue.id})
 
 
 def test_plan_with_only_unmanaged_project_is_not_protection_unavailable(
