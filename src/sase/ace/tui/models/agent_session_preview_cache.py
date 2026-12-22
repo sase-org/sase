@@ -24,14 +24,14 @@ from threading import RLock
 from time import monotonic
 from typing import Final, Literal, cast
 
-from sase.agent.bead_display import BeadIssueLookupSession
+from sase.agent.bead_display import BeadIssueLookupSession, normalize_bead_text
 from sase.agent_session_plan_preview import (
     AgentSessionPlanPreview,
     agent_session_plan_preview_from_bead,
     agent_session_plan_preview_from_plan,
 )
 
-from ._agent_associated_plan_types import AgentPlanEnrichment
+from ._agent_associated_plan_types import AgentPlanEnrichment, BeadSummary
 from .agent import Agent
 from .agent_associated_plan import resolve_agent_plan_enrichment
 from .agent_session_members import concrete_agent_session_member_rows
@@ -272,12 +272,19 @@ def _preview_from_enrichment(
             title=bead.title,
             parent_title=bead.epic_title,
             size=bead.size,
-            description=bead.description,
+            description=_bead_preview_description(bead),
         )
         if not preview.is_empty:
             return preview
 
     return None
+
+
+def _bead_preview_description(bead: BeadSummary) -> str | None:
+    """Return one line of the request itself, not the worker rules below it."""
+    if bead.sections:
+        return normalize_bead_text("\n".join(bead.sections[0].lines))
+    return normalize_bead_text(bead.description)
 
 
 __all__ = [

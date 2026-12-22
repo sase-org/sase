@@ -27,6 +27,11 @@ from ...models.agent_associated_plan import BeadSummary
 from ...models.fold_scale import FoldScale, fold_scale_position
 from ...models.fold_state import FoldLevel
 from ._artifact_files import append_artifact_file_path
+from ._agent_bead_section_value import (
+    BEAD_FOLD_HINT,
+    BeadSectionValue,
+    bead_section_is_foldable,
+)
 from ._agent_context_common import (
     COLOR_BEAD_PRIMARY,
     COLOR_BEAD_SUBHEADER,
@@ -42,7 +47,6 @@ from ._fold_language import append_fold_glyph
 BEAD_SECTION_ID = "bead"
 BEAD_SECTION_LABEL = "BEAD"
 BEAD_SECTION_MAX_WIDTH = 80
-BEAD_FOLD_HINT = "zz to show"
 _BEAD_FIELD_LABELS = (
     "Phase Title",
     "Flag Title",
@@ -58,8 +62,11 @@ _BEAD_FIELD_LABELS = (
     "+1 Evidence",
     "Created",
 )
-BEAD_FIELD_LABEL_WIDTH = cell_len(f"  {max(_BEAD_FIELD_LABELS, key=len)}: ")
+_LABEL_CHROME_WIDTH = cell_len("  : ")
+BEAD_FIELD_LABEL_WIDTH = _LABEL_CHROME_WIDTH + max(map(cell_len, _BEAD_FIELD_LABELS))
 BEAD_PLAN_STATE_STYLE = "dim italic #FF8787"
+
+type _BeadRow = tuple[str, Text | BeadSectionValue]
 
 
 class _BeadDetail(IntEnum):
@@ -76,13 +83,23 @@ def bead_detail_level(level: FoldLevel, scale: FoldScale) -> _BeadDetail:
 
 
 def bead_summary_has_foldable_rows(summary: BeadSummary) -> bool:
-    """Return whether ``summary`` has BEAD log rows that can fold."""
-    section = ResponsiveBeadSection(summary)
-    return any(_value_is_foldable(value) for _label, value in section._foldable_rows())
+    """Return whether ``summary`` has BEAD rows that the resting level folds."""
+    if any(map(bead_section_is_foldable, summary.sections)):
+        return True
+    return any(
+        _value_is_foldable(value)
+        for value in ResponsiveBeadSection(summary)._foldable_values()
+    )
 
 
 def _value_is_foldable(value: Text) -> bool:
     return len(value.plain.splitlines()) > 1
+
+
+def _padded_label(label: str, width: int) -> str:
+    """Right-align ``label`` in a column of ``width`` cells."""
+    padding = max(0, width - _LABEL_CHROME_WIDTH - cell_len(label))
+    return f"  {' ' * padding}{label}: "
 
 
 @dataclass(slots=True)
@@ -98,9 +115,11 @@ class ResponsiveBeadSection:
     def logical_text(self) -> Text:
         """Return the unwrapped styled lane used by header inspection."""
         text = self._lane_header()
-        for label, value in self._rows():
+        for label, value in self._rows(self._longest_label_width()):
             text.append(label, style=COLOR_SUMMARY)
-            text.append_text(value)
+            text.append_text(
+                value.logical_text if isinstance(value, BeadSectionValue) else value
+            )
             text.append("\n")
         return text
 
@@ -112,12 +131,21 @@ class ResponsiveBeadSection:
         if self.include_header:
             yield self._lane_header()
         width = min(options.max_width, BEAD_SECTION_MAX_WIDTH)
+        # A plugin label may be longer than every built-in one. Widen for it, but
+        # fold it rather than let it squeeze the values out of a narrow panel.
+        longest_label = self._longest_label_width()
+        label_width = min(longest_label, max(BEAD_FIELD_LABEL_WIDTH, width // 2))
         table = Table.grid(padding=0)
-        table.add_column(width=BEAD_FIELD_LABEL_WIDTH, no_wrap=True)
+        table.add_column(
+            width=label_width,
+            no_wrap=label_width == longest_label,
+            overflow="fold",
+        )
         table.add_column(overflow="fold")
-        for label, value in self._rows():
-            value.overflow = "fold"
-            value.no_wrap = False
+        for label, value in self._rows(label_width):
+            if isinstance(value, Text):
+                value.overflow = "fold"
+                value.no_wrap = False
             table.add_row(Text(label, style=COLOR_SUMMARY), value)
         yield from console.render(table, options.update_width(width))
 
@@ -151,73 +179,97 @@ class ResponsiveBeadSection:
         )
         return text
 
-    def _rows(self) -> tuple[tuple[str, Text], ...]:
+    def _rows(self, label_width: int) -> tuple[_BeadRow, ...]:
+        return tuple(
+            (_padded_label(label, label_width), value)
+            for label, value in self._fields()
+        )
+
+    def _fields(self) -> tuple[_BeadRow, ...]:
         if self._is_flag_summary():
-            rows = [
-                (self._label("Flag Title"), self._bead_title_value()),
-                (self._label("Description"), self._description_value()),
-                (self._label("Flag Key"), self._flag_key_value()),
-                (self._label("Remove By"), self._flag_removal_value()),
-                (self._label("Task Type"), self._task_type_value()),
-            ]
-            if self.summary.notes and self.summary.notes.strip():
-                rows.append(
-                    (self._label("Notes"), self._foldable_value(self._notes_value()))
-                )
-            rows.append((self._label("Created"), self._created_value()))
-            return tuple(rows)
+            return (
+                ("Flag Title", self._bead_title_value()),
+                *self._section_fields(),
+                *self._description_fields(),
+                ("Flag Key", self._flag_key_value()),
+                ("Remove By", self._flag_removal_value()),
+                ("Task Type", self._task_type_value()),
+                *self._notes_fields(),
+                ("Created", self._created_value()),
+            )
         if self.summary.bead_type == "task":
-            rows = [
-                (self._label("Task Title"), self._bead_title_value()),
-                (self._label("Description"), self._description_value()),
+            fields: list[_BeadRow] = [
+                ("Task Title", self._bead_title_value()),
+                *self._section_fields(),
+                *self._description_fields(),
+                *self._notes_fields(),
             ]
-            if self.summary.notes and self.summary.notes.strip():
-                rows.append(
-                    (self._label("Notes"), self._foldable_value(self._notes_value()))
-                )
             if self.summary.size is not None:
-                rows.append((self._label("Size"), self._size_value()))
-            rows.append((self._label("Task Type"), self._task_type_value()))
+                fields.append(("Size", self._size_value()))
+            fields.append(("Task Type", self._task_type_value()))
             if self.summary.plus_one_count:
-                rows.append((self._label("+1 Reports"), self._plus_one_count_value()))
-                rows.append(
+                fields.append(("+1 Reports", self._plus_one_count_value()))
+                fields.append(
                     (
-                        self._label("+1 Evidence"),
+                        "+1 Evidence",
                         self._foldable_value(self._plus_one_evidence_value()),
                     )
                 )
-            rows.append((self._label("Created"), self._created_value()))
-            return tuple(rows)
-        rows = [
-            (self._label("Phase Title"), self._bead_title_value()),
-            (self._label("Description"), self._description_value()),
-        ]
-        if self.summary.notes and self.summary.notes.strip():
-            rows.append(
-                (self._label("Notes"), self._foldable_value(self._notes_value()))
-            )
-        rows.extend(
-            [
-                (self._label("Size"), self._size_value()),
-                (self._label("Epic Plan"), self._plan_value()),
-                (self._label("Epic Title"), self._title_value()),
-            ]
+            fields.append(("Created", self._created_value()))
+            return tuple(fields)
+        return (
+            ("Phase Title", self._bead_title_value()),
+            *self._description_fields(),
+            *self._notes_fields(),
+            ("Size", self._size_value()),
+            ("Epic Plan", self._plan_value()),
+            ("Epic Title", self._title_value()),
+            ("Created", self._created_value()),
         )
-        rows.append((self._label("Created"), self._created_value()))
-        return tuple(rows)
 
-    @staticmethod
-    def _label(label: str) -> str:
-        field_width = BEAD_FIELD_LABEL_WIDTH - cell_len("  : ")
-        return f"  {label:>{field_width}}: "
+    def _section_fields(self) -> tuple[_BeadRow, ...]:
+        """Return the promoted request rows that lead the lane."""
+        digest = self.detail is _BeadDetail.DIGEST
+        return tuple(
+            (section.label, BeadSectionValue(section, digest=digest))
+            for section in self.summary.sections
+        )
 
-    def _foldable_rows(self) -> tuple[tuple[str, Text], ...]:
-        rows: list[tuple[str, Text]] = []
-        if self.summary.notes and self.summary.notes.strip():
-            rows.append((self._label("Notes"), self._notes_value()))
+    def _description_fields(self) -> tuple[_BeadRow, ...]:
+        """Return the Description row, demoted when a section holds the request."""
+        if not self.summary.sections:
+            return (("Description", self._description_value()),)
+        if not self.summary.description:
+            return ()
+        return (("Description", self._foldable_value(self._description_value())),)
+
+    def _notes_fields(self) -> tuple[_BeadRow, ...]:
+        if not self._has_notes():
+            return ()
+        return (("Notes", self._foldable_value(self._notes_value())),)
+
+    def _has_notes(self) -> bool:
+        return bool(self.summary.notes and self.summary.notes.strip())
+
+    def _longest_label_width(self) -> int:
+        longest_section = max(
+            (
+                _LABEL_CHROME_WIDTH + cell_len(item.label)
+                for item in self.summary.sections
+            ),
+            default=0,
+        )
+        return max(BEAD_FIELD_LABEL_WIDTH, longest_section)
+
+    def _foldable_values(self) -> tuple[Text, ...]:
+        values: list[Text] = []
+        if self.summary.sections and self.summary.description:
+            values.append(self._description_value())
+        if self._has_notes():
+            values.append(self._notes_value())
         if self.summary.bead_type == "task" and self.summary.plus_one_count:
-            rows.append((self._label("+1 Evidence"), self._plus_one_evidence_value()))
-        return tuple(rows)
+            values.append(self._plus_one_evidence_value())
+        return tuple(values)
 
     def _foldable_value(self, value: Text) -> Text:
         """Return ``value`` or its one-line folded digest for this detail tier."""
@@ -225,8 +277,9 @@ class ResponsiveBeadSection:
             return value
 
         lines = value.plain.splitlines()
-        # Fold the unbounded append-only logs, never identity fields. Single authored
-        # lines stay inline even when they wrap visually, preserving lossless content.
+        # Fold the unbounded append-only logs, and a Description that sits below a
+        # promoted section, never identity fields. Single authored lines stay inline
+        # even when they wrap visually, preserving lossless content.
         if len(lines) <= 1:
             return value
 

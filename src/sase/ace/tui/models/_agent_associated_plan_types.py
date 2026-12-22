@@ -31,6 +31,15 @@ PlanFileSignature = tuple[int, int]
 
 
 @dataclass(frozen=True, slots=True)
+class BeadSectionSummary:
+    """One promoted task-type field, resolved off-thread for rendering."""
+
+    label: str
+    lines: tuple[str, ...]
+    accent_color: str
+
+
+@dataclass(frozen=True, slots=True)
 class BeadSummary:
     """Immutable type-aware bead metadata consumed by the BEAD lane."""
 
@@ -51,6 +60,7 @@ class BeadSummary:
     flag_remove_by_date: str | None = None
     flag_remove_by_release: str | None = None
     task_type: str = ""
+    sections: tuple[BeadSectionSummary, ...] = ()
 
     @property
     def plus_one_count(self) -> int:

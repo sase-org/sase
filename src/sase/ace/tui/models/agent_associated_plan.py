@@ -40,6 +40,7 @@ from ._agent_associated_plan_phase import (
     resolve_phase_plan_enrichment as _resolve_phase_plan_enrichment,
     unavailable_phase_bead as _unavailable_phase_bead,
 )
+from ._agent_associated_plan_sections import resolve_bead_sections
 from ._agent_associated_plan_summary import (
     build_associated_plan_summary as _build_associated_plan_summary,
     direct_plan_reference as _direct_plan_reference,
@@ -54,6 +55,7 @@ from ._agent_associated_plan_types import (
     AssociatedPlanSummary as AssociatedPlanSummary,
     AssociatedPlanTier as AssociatedPlanTier,
     AuthoredPlanTier as AuthoredPlanTier,
+    BeadSectionSummary as BeadSectionSummary,
     BeadSummary as BeadSummary,
     AgentPlanEnrichment as _AgentPlanEnrichment,
     _InitialAgentPlanRole,
@@ -645,7 +647,7 @@ def _plan_free_bead_summary(issue: Issue) -> BeadSummary:
     return BeadSummary(
         id=issue.id,
         phase_title=normalize_bead_text(issue.title) or None,
-        description=normalize_bead_text(issue.description) or None,
+        description=_normalize_bead_notes(issue.description),
         actual_plan_path=None,
         display_plan_path=None,
         plan_exists=False,
@@ -660,6 +662,7 @@ def _plan_free_bead_summary(issue: Issue) -> BeadSummary:
         flag_remove_by_date=None if fields is None else fields.remove_by_date,
         flag_remove_by_release=None if fields is None else fields.remove_by_release,
         task_type=issue.task_type,
+        sections=resolve_bead_sections(issue),
     )
 
 

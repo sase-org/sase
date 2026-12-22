@@ -238,11 +238,20 @@ from that preserved position.
   sizes, and out-of-range phase ordinals also show a quiet `unavailable` size. Modern
   explicit phase metadata avoids bead-store reads. The parent goal, dependencies, and
   peer phases are never rendered, and the parent plan does not become a generic
-  artifact. For a task worker, the fields are `Task Title`, `Description`, optional
-  `Notes`, `Size`, optional `+1 Reports` / `+1 Evidence`, and `Created`. A multi-line
-  `Notes` value (both bead types) or `+1 Evidence` value (task only) collapses to a
-  one-line `N lines (zz to show)` digest at metadata fold level 1 and renders in full at
-  levels 2-3; single-line values never fold.
+  artifact. For a task worker, the fields are `Task Title`, any task-type sections,
+  `Description`, optional `Notes`, `Size`, `Task Type`, optional `+1 Reports` /
+  `+1 Evidence`, and `Created`. Task and flag descriptions keep their authored line
+  breaks. A multi-line `Notes` value (both bead types) or `+1 Evidence` value (task
+  only) collapses to a one-line `N lines (zz to show)` digest at metadata fold level 1
+  and renders in full at levels 2-3; single-line values never fold.
+
+  A section is a task-type field with the
+  [`section` role](../../contribute/plugin-api.md), such as `Bob Task` on a `bob` bead.
+  Each one renders under its own label behind a `│` rail in the type's accent color. A
+  first line that repeats the task title exactly is left out. At fold level 1 a section
+  shows its first 12 lines and then `+N more lines (zz to show)`, and a multi-line
+  `Description` folds to the same digest as `Notes`. Levels 2-3 and the `V` pager show
+  everything. An empty `Description` is omitted when the bead has sections.
 - **SASE CONTEXT / PLAN**: Shown for the epic-authoring planner, epic lander, and task
   workers with a distinct authored plan when direct metadata or a confirmed legacy epic
   association resolves a plan. Phase workers deliberately omit the parent epic lane; no
