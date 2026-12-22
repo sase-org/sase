@@ -11,6 +11,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -538,6 +539,29 @@ def test_stage_needs_nothing_but_the_standard_library() -> None:
 
 
 _WIDTH = FULL_CI_SHARD_COUNTS["3.12"]
+
+
+def test_shard_coverage_ignores_temporary_sase_packages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rebase import tests load a second package named sase in-process."""
+    from coverage import Coverage
+
+    monkeypatch.chdir(tmp_path)
+    source = tmp_path / "src/sase/parts.py"
+    other = tmp_path / "repo/src/sase/chain0.py"
+    for module in (source, other):
+        module.parent.mkdir(parents=True)
+        module.write_text("value = 1\n")
+
+    cov = Coverage(data_file=None, config_file=str(ROOT / "pyproject.toml"))
+    with cov.collect():
+        runpy.run_path(str(source), run_name="sase.parts")
+        runpy.run_path(str(other), run_name="sase.chain0")
+
+    data = cov.get_data()
+    assert data.lines(str(source)) == [1]
+    assert str(other) not in data.measured_files()
 
 
 def _branchy_module(*, cold_lines: int) -> str:

@@ -369,7 +369,8 @@ markers = [
 
 # --- Coverage ---
 [tool.coverage.run]
-source_pkgs = ["sase"]
+# Import checks also load temporary packages named sase.
+source = ["src/sase"]
 branch = true
 parallel = true
 omit = [
