@@ -75,6 +75,7 @@ GATE_EXEMPTION_ENV_VARS: tuple[str, ...] = (
 # themselves.
 AMBIENT_MODE_ENV_VARS: tuple[str, ...] = (
     "SASE_TEST_SELECTION_HEALTH_DISABLED",
+    "SASE_FULL_CI_SHARD_DIR",
     "SASE_TEST_SHARD",
     "SASE_CONTENTION_ACTIVE",
 )

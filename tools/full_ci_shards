@@ -1,0 +1,737 @@
+#!/usr/bin/env python3
+"""Stage one Full CI test shard, or merge one Python version's shards.
+
+Full CI splits each Python version's suite across several ``test-shard`` jobs
+and keeps one ``test (<version>)`` job as that version's verdict. This tool is
+both ends of that handoff:
+
+``stage``
+    Runs in every shard, even a red one. Collects the selected files, the
+    pytest session, and the version's extra data into one directory to upload.
+    Stdlib-only, so it still reports when dependency setup failed.
+
+``merge``
+    Runs in ``test (<version>)``. Works out which shards must exist from
+    ``FULL_CI_SHARD_COUNTS`` and which files each must have run from a fresh
+    discovery, then compares the downloads against that. Anything absent,
+    duplicated, stale, or altered fails the job and leaves no session report,
+    so the evidence writer records explicit invalid evidence. A complete set
+    becomes one session report, red if any shard was red.
+
+Python 3.12 shards also carry branch-coverage databases, which are combined
+before the threshold is applied once. Python 3.14 shards carry per-file
+durations, which become the ``shard-timings`` table only when all are complete.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+from typing import Any
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from tests._test_selection_timings import (  # noqa: E402
+    TIMINGS_SCHEMA,
+    recording_paths,
+)
+from tests._test_shards import (  # noqa: E402
+    DEFAULT_TIMINGS_PATH,
+    FULL_CI_FILES_KIND,
+    FULL_CI_FILES_NAME,
+    FULL_CI_SHARD_COUNTS,
+    FULL_CI_SHARD_SCHEMA,
+    assign_shards,
+    discover_nonvisual_test_files,
+    load_shard_timings,
+)
+
+
+# `tests/_pytest_qualify_evidence.py` writes these. Repeated rather than
+# imported because that module imports pytest, which `stage` cannot rely on.
+SESSION_KIND = "pytest_session"
+SESSION_SCHEMA_VERSION = 1
+
+RECORD_KIND = "full_ci_shard"
+RECORD_NAME = "shard.json"
+SESSION_NAME = "session.json"
+TIMINGS_NAME = "timings.json"
+COVERAGE_PYTHON = "3.12"
+TIMINGS_PYTHON = "3.14"
+COVERAGE_FAIL_UNDER = 50
+SOURCE_PACKAGE = Path("src") / "sase"
+COUNT_KEYS = ("collected", "passed", "failed", "errors", "skipped")
+#: pytest exits 0 or 1 only after every collected test has run.
+COMPLETE_EXIT_STATUSES = frozenset({0, 1})
+FRESH_RUN_GUIDANCE = (
+    "start a fresh Full CI run for the same commit; a partial rerun cannot "
+    "supply the shards it did not repeat"
+)
+
+
+class ShardInputError(RuntimeError):
+    """A staged shard file is missing or cannot be trusted."""
+
+
+@dataclass(frozen=True)
+class Identity:
+    """What every shard of one merge must agree on."""
+
+    checked_out_sha: str
+    run_id: int
+    attempt: int
+    python_version: str
+    installed_core_version: str
+
+
+@dataclass(frozen=True)
+class Shard:
+    """One downloaded shard whose identity and file list have been checked."""
+
+    index: int
+    directory: Path
+    files: tuple[str, ...]
+    outcome: str
+
+
+def coverage_name(index: int) -> str:
+    """A visible name: artifact uploads skip dotfiles such as ``.coverage``."""
+    return f"coverage-{COVERAGE_PYTHON}-shard-{index}.sqlite"
+
+
+def _read_object(path: Path) -> dict[str, Any]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError as error:
+        raise ShardInputError(f"{path.name} is missing") from error
+    except (OSError, ValueError) as error:
+        raise ShardInputError(f"{path.name} is unreadable: {error}") from error
+    if not isinstance(payload, dict):
+        raise ShardInputError(f"{path.name} is not a JSON object")
+    return payload
+
+
+def _write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+
+
+def _is_count(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _examples(values: Sequence[str]) -> str:
+    shown = ", ".join(values[:3])
+    return f"{shown}, ..." if len(values) > 3 else shown
+
+
+# --------------------------------------------------------------------------
+# stage
+# --------------------------------------------------------------------------
+
+
+def stage(args: argparse.Namespace) -> int:
+    """Fill ``--shard-dir``; nonzero when a required input never appeared."""
+    directory: Path = args.shard_dir
+    directory.mkdir(parents=True, exist_ok=True)
+    problems: list[str] = []
+
+    def copy(source: Path, name: str) -> None:
+        try:
+            shutil.copyfile(source, directory / name)
+        except OSError as error:
+            problems.append(f"cannot stage {name}: {error}")
+
+    if not (directory / FULL_CI_FILES_NAME).is_file():
+        problems.append(f"{FULL_CI_FILES_NAME} was never written; no tests started")
+    copy(args.session_report, SESSION_NAME)
+    if args.python_version == COVERAGE_PYTHON:
+        copy(args.coverage_file, coverage_name(args.shard))
+    if args.python_version == TIMINGS_PYTHON:
+        recordings = recording_paths(args.timings_dir)
+        if len(recordings) == 1:
+            copy(recordings[0], TIMINGS_NAME)
+        else:
+            problems.append(
+                f"expected one timing recording in {args.timings_dir}, "
+                f"found {len(recordings)}"
+            )
+    _write_json(
+        directory / RECORD_NAME,
+        {
+            "schema": FULL_CI_SHARD_SCHEMA,
+            "kind": RECORD_KIND,
+            "checked_out_sha": args.checked_out_sha,
+            "run_id": args.run_id,
+            "attempt": args.attempt,
+            "python_version": args.python_version,
+            "actual_python_version": args.actual_python_version,
+            "shard": args.shard,
+            "shards": args.shards,
+            "installed_core_version": args.installed_core_version,
+            "outcome": args.outcome,
+        },
+    )
+    for problem in problems:
+        print(f"::error::shard {args.shard}/{args.shards}: {problem}")
+    return 1 if problems else 0
+
+
+# --------------------------------------------------------------------------
+# merge: the shard set
+# --------------------------------------------------------------------------
+
+
+def expected_partitions(python_version: str) -> list[tuple[str, ...]]:
+    """Each shard's files, recomputed from this checkout."""
+    bins = assign_shards(
+        discover_nonvisual_test_files(REPO_ROOT),
+        FULL_CI_SHARD_COUNTS[python_version],
+        load_shard_timings(REPO_ROOT / DEFAULT_TIMINGS_PATH),
+    )
+    return [shard_bin.files for shard_bin in bins]
+
+
+def _load_shard(
+    directory: Path, identity: Identity, partitions: Sequence[tuple[str, ...]]
+) -> Shard:
+    record = _read_object(directory / RECORD_NAME)
+    expected: dict[str, object] = {
+        "schema": FULL_CI_SHARD_SCHEMA,
+        "kind": RECORD_KIND,
+        "checked_out_sha": identity.checked_out_sha,
+        "run_id": identity.run_id,
+        "attempt": identity.attempt,
+        "python_version": identity.python_version,
+        "actual_python_version": identity.python_version,
+        "shards": len(partitions),
+        "installed_core_version": identity.installed_core_version,
+    }
+    for key, wanted in expected.items():
+        if record.get(key) != wanted:
+            raise ShardInputError(f"{key} is {record.get(key)!r}, expected {wanted!r}")
+    index = record.get("shard")
+    if (
+        not isinstance(index, int)
+        or isinstance(index, bool)
+        or not 1 <= index <= len(partitions)
+    ):
+        raise ShardInputError(f"shard {index!r} is not in 1..{len(partitions)}")
+
+    selection = _read_object(directory / FULL_CI_FILES_NAME)
+    mode = "cov" if identity.python_version == COVERAGE_PYTHON else "fast"
+    wanted_selection = {
+        "schema": FULL_CI_SHARD_SCHEMA,
+        "kind": FULL_CI_FILES_KIND,
+        "mode": mode,
+        "shard": index,
+        "shards": len(partitions),
+    }
+    for key, wanted in wanted_selection.items():
+        if selection.get(key) != wanted:
+            raise ShardInputError(
+                f"{FULL_CI_FILES_NAME} {key} is {selection.get(key)!r}, "
+                f"expected {wanted!r}"
+            )
+    files = selection.get("files")
+    if not isinstance(files, list) or not all(isinstance(item, str) for item in files):
+        raise ShardInputError(f"{FULL_CI_FILES_NAME} has no usable file list")
+    # The partitions are disjoint and exhaustive, so matching each one exactly
+    # is what rules out an omitted or repeated file across the whole set.
+    planned = partitions[index - 1]
+    if sorted(files) != sorted(planned):
+        missing = sorted(set(planned) - set(files))
+        extra = sorted(set(files) - set(planned))
+        raise ShardInputError(
+            f"ran {len(files)} file(s) instead of its planned {len(planned)}; "
+            f"missing {len(missing)} ({_examples(missing)}), "
+            f"unplanned {len(extra)} ({_examples(extra)})"
+        )
+    return Shard(
+        index=index,
+        directory=directory,
+        files=planned,
+        outcome=str(record.get("outcome") or ""),
+    )
+
+
+def load_shards(
+    artifacts: Path, identity: Identity, partitions: Sequence[tuple[str, ...]]
+) -> tuple[list[Shard], list[str]]:
+    """The trusted shards, and every reason the set is not the planned one."""
+    shards: dict[int, Shard] = {}
+    problems: list[str] = []
+    entries = sorted(artifacts.iterdir()) if artifacts.is_dir() else []
+    for entry in entries:
+        try:
+            if not entry.is_dir():
+                raise ShardInputError("is not a shard directory")
+            shard = _load_shard(entry, identity, partitions)
+        except ShardInputError as error:
+            problems.append(f"{entry.name}: {error}")
+            continue
+        if shard.index in shards:
+            problems.append(
+                f"{entry.name}: duplicates shard {shard.index} from "
+                f"{shards[shard.index].directory.name}"
+            )
+            continue
+        shards[shard.index] = shard
+    absent = [
+        str(index) for index in range(1, len(partitions) + 1) if index not in shards
+    ]
+    if absent:
+        problems.append(
+            f"no usable report for shard(s) {', '.join(absent)} of "
+            f"{len(partitions)} in attempt {identity.attempt}; {FRESH_RUN_GUIDANCE}"
+        )
+    return [shards[index] for index in sorted(shards)], problems
+
+
+# --------------------------------------------------------------------------
+# merge: pytest sessions
+# --------------------------------------------------------------------------
+
+
+def load_session(shard: Shard) -> dict[str, Any]:
+    """One shard's session report, refused unless it is self-consistent.
+
+    A red session is a valid report. A session that contradicts itself, or the
+    outcome of the step that produced it, describes no run at all.
+    """
+    session = _read_object(shard.directory / SESSION_NAME)
+    if (
+        session.get("kind") != SESSION_KIND
+        or session.get("schema_version") != SESSION_SCHEMA_VERSION
+    ):
+        raise ShardInputError(f"{SESSION_NAME} is not a pytest session report")
+    for key in (*COUNT_KEYS, "exit_status"):
+        if not _is_count(session.get(key)):
+            raise ShardInputError(f"{SESSION_NAME} {key} is {session.get(key)!r}")
+    if not isinstance(session.get("collection_failed"), bool):
+        raise ShardInputError(f"{SESSION_NAME} collection_failed is not a boolean")
+    for key in ("first_failing_node_ids", "flaky_lines"):
+        lines = session.get(key)
+        if not isinstance(lines, list) or not all(isinstance(x, str) for x in lines):
+            raise ShardInputError(f"{SESSION_NAME} {key} is not a list of strings")
+    counted = sum(session[key] for key in COUNT_KEYS[1:])
+    if counted != session["collected"]:
+        raise ShardInputError(
+            f"{SESSION_NAME} counts {counted} outcomes for "
+            f"{session['collected']} collected tests"
+        )
+    passed = session["exit_status"] == 0
+    if passed and (
+        session["collected"] == 0
+        or session["failed"]
+        or session["errors"]
+        or session["collection_failed"]
+    ):
+        raise ShardInputError(f"{SESSION_NAME} exits 0 but does not describe a pass")
+    if passed != (shard.outcome == "success"):
+        raise ShardInputError(
+            f"{SESSION_NAME} exits {session['exit_status']} but its test step "
+            f"concluded {shard.outcome!r}"
+        )
+    return session
+
+
+def merge_sessions(sessions: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Sum complete, validated sessions into one report of the same shape.
+
+    The highest exit status wins: pytest's codes above 1 mean the run itself
+    broke, which must not read as ordinary test failures from another shard.
+    """
+    merged: dict[str, Any] = {
+        "schema_version": SESSION_SCHEMA_VERSION,
+        "kind": SESSION_KIND,
+        "collection_failed": any(item["collection_failed"] for item in sessions),
+        "exit_status": max(item["exit_status"] for item in sessions),
+    }
+    for key in COUNT_KEYS:
+        merged[key] = sum(item[key] for item in sessions)
+    for key in ("first_failing_node_ids", "flaky_lines"):
+        merged[key] = list(
+            dict.fromkeys(line for item in sessions for line in item[key])
+        )
+    return merged
+
+
+# --------------------------------------------------------------------------
+# merge: coverage
+# --------------------------------------------------------------------------
+
+
+def _coverage_arcs(path: Path) -> dict[str, set[tuple[int, int]]]:
+    """Every measured file's branch arcs, or a refusal naming the defect."""
+    from coverage import CoverageData
+    from coverage.exceptions import CoverageException
+
+    data = CoverageData(basename=str(path))
+    try:
+        data.read()
+        measured = sorted(data.measured_files())
+        arcs = {name: set(data.arcs(name) or ()) for name in measured}
+        has_arcs = data.has_arcs()
+    except (CoverageException, sqlite3.Error) as error:
+        raise ShardInputError(f"coverage database is unreadable: {error}") from error
+    finally:
+        data.close()
+    if not measured:
+        raise ShardInputError("coverage database measured no files")
+    if not has_arcs or not any(arcs.values()):
+        raise ShardInputError("coverage database has no branch data")
+    source = REPO_ROOT / SOURCE_PACKAGE
+    outside = [name for name in measured if not Path(name).is_relative_to(source)]
+    if outside:
+        raise ShardInputError(
+            f"coverage database measured {len(outside)} file(s) outside "
+            f"{SOURCE_PACKAGE}: {_examples(outside)}"
+        )
+    return arcs
+
+
+def _coverage(*commands: Sequence[str]) -> list[int]:
+    """Run ``coverage`` commands side by side; print each one's output whole."""
+    environment = {
+        key: value for key, value in os.environ.items() if key != "COVERAGE_FILE"
+    }
+
+    def run(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "coverage", *command],
+            cwd=REPO_ROOT,
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+
+    with ThreadPoolExecutor(max_workers=len(commands)) as pool:
+        results = list(pool.map(run, commands))
+    for result in results:
+        print(result.stdout, end="", flush=True)
+    return [result.returncode for result in results]
+
+
+def merge_coverage(shards: Sequence[Shard]) -> list[str]:
+    """Combine every shard's database, report once, and apply the threshold.
+
+    ``coverage combine`` warns and carries on past a file it cannot use, so the
+    inputs are checked first and the union is compared with them afterwards.
+    """
+    problems: list[str] = []
+    with tempfile.TemporaryDirectory(prefix="full-ci-coverage-") as scratch:
+        clean = Path(scratch)
+        union: dict[str, set[tuple[int, int]]] = {}
+        copies: dict[str, Path] = {}
+        for shard in shards:
+            source = shard.directory / coverage_name(shard.index)
+            try:
+                if not source.is_file():
+                    raise ShardInputError("coverage database is missing")
+                digest = hashlib.sha256(source.read_bytes()).hexdigest()
+                if digest in copies:
+                    raise ShardInputError("coverage database repeats another shard's")
+                copy = clean / source.name
+                shutil.copyfile(source, copy)
+                copies[digest] = copy
+                for name, arcs in _coverage_arcs(copy).items():
+                    union.setdefault(name, set()).update(arcs)
+            except ShardInputError as error:
+                problems.append(f"shard {shard.index}: {error}")
+        if problems:
+            return problems
+
+        combined = clean / "combined.sqlite"
+        data_file = f"--data-file={combined}"
+        if any(_coverage(["combine", "--keep", data_file, *map(str, copies.values())])):
+            return ["coverage combine failed"]
+        try:
+            if _coverage_arcs(combined) != union:
+                return ["combined coverage does not match the union of its shards"]
+        except ShardInputError as error:
+            return [f"combined {error}"]
+        # Each takes one to two minutes over the whole tree and only reads the
+        # database, and the 3.12 verdict waits for all three.
+        html, xml, threshold = _coverage(
+            ["html", data_file],
+            ["xml", data_file],
+            [
+                "report",
+                data_file,
+                "--show-missing",
+                "--skip-covered",
+                f"--fail-under={COVERAGE_FAIL_UNDER}",
+            ],
+        )
+        for report, failed in (("html", html), ("xml", xml)):
+            if failed:
+                problems.append(f"coverage {report} failed")
+        if threshold:
+            problems.append(
+                f"combined coverage is below {COVERAGE_FAIL_UNDER}% or could not "
+                "be reported"
+            )
+    return problems
+
+
+# --------------------------------------------------------------------------
+# merge: timings
+# --------------------------------------------------------------------------
+
+
+def load_recording(shard: Shard) -> tuple[dict[str, float], str]:
+    """One shard's raw per-file seconds and the runner that measured them."""
+    payload = _read_object(shard.directory / TIMINGS_NAME)
+    if payload.get("schema") != TIMINGS_SCHEMA:
+        raise ShardInputError(f"{TIMINGS_NAME} has schema {payload.get('schema')!r}")
+    raw = payload.get("durations")
+    if not isinstance(raw, dict) or not raw or payload.get("file_count") != len(raw):
+        raise ShardInputError(f"{TIMINGS_NAME} has no complete duration map")
+    durations: dict[str, float] = {}
+    for path, seconds in raw.items():
+        if (
+            isinstance(seconds, bool)
+            or not isinstance(seconds, int | float)
+            or not math.isfinite(seconds)
+            or seconds < 0
+        ):
+            raise ShardInputError(f"{TIMINGS_NAME} records {seconds!r} for {path}")
+        durations[path] = float(seconds)
+    unplanned = sorted(set(durations) - set(shard.files))
+    if unplanned:
+        raise ShardInputError(
+            f"{TIMINGS_NAME} times {len(unplanned)} file(s) this shard was not "
+            f"given: {_examples(unplanned)}"
+        )
+    return durations, str(payload.get("host") or "unknown")
+
+
+def write_timings_table(
+    shards: Sequence[Shard], sessions: Sequence[Mapping[str, Any]], output: Path
+) -> None:
+    """Fold every shard's raw recording into one table, or write nothing.
+
+    The recordings come from different runners, so they are joined here, by
+    shard, rather than through the host-filtered local store.
+    """
+    durations: dict[str, float] = {}
+    hosts: list[str] = []
+    for shard, session in zip(shards, sessions, strict=True):
+        if (
+            session["exit_status"] not in COMPLETE_EXIT_STATUSES
+            or session["collection_failed"]
+        ):
+            raise ShardInputError(f"shard {shard.index} did not finish its tests")
+        measured, host = load_recording(shard)
+        durations.update(measured)
+        hosts.append(host)
+    refresh = _load_refresh_tool()
+    payload = refresh.payload_from_durations(
+        durations, host="+".join(sorted(set(hosts))), repo_root=REPO_ROOT
+    )
+    _write_json(output, payload)
+    print(f"Wrote timings for {payload['measured_file_count']} files to {output}")
+
+
+def _load_refresh_tool() -> Any:
+    path = Path(__file__).resolve().parent / "refresh_shard_timings"
+    loader = SourceFileLoader("full_ci_refresh_shard_timings", str(path))
+    spec = spec_from_loader(loader.name, loader)
+    if spec is None:
+        raise ShardInputError(f"cannot load {path}")
+    module = module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+# --------------------------------------------------------------------------
+# merge
+# --------------------------------------------------------------------------
+
+
+def merge(args: argparse.Namespace) -> int:
+    """Turn one version's downloads into its verdict; zero only when green."""
+    outputs = (args.invalid_reason_out, args.session_out, args.timings_out)
+    for stale in outputs:
+        if stale is not None:
+            stale.unlink(missing_ok=True)
+    identity = Identity(
+        checked_out_sha=args.checked_out_sha,
+        run_id=args.run_id,
+        attempt=args.attempt,
+        python_version=args.python_version,
+        installed_core_version=args.installed_core_version,
+    )
+    invalid = [
+        f"this job cannot name its own {name}"
+        for name, value in (
+            ("commit", identity.checked_out_sha),
+            ("sase-core-rs version", identity.installed_core_version),
+        )
+        if not value
+    ]
+    partitions = expected_partitions(identity.python_version)
+    shards, set_problems = load_shards(args.artifacts, identity, partitions)
+    invalid.extend(set_problems)
+
+    sessions: list[dict[str, Any]] = []
+    for shard in shards:
+        try:
+            session = load_session(shard)
+        except ShardInputError as error:
+            invalid.append(f"shard {shard.index}: {error}")
+            continue
+        sessions.append(session)
+        counts = ", ".join(f"{session[key]} {key}" for key in COUNT_KEYS)
+        print(
+            f"shard {shard.index}/{len(partitions)}: {len(shard.files)} files, "
+            f"{counts}, exit {session['exit_status']} ({shard.outcome})"
+        )
+        for node_id in session["first_failing_node_ids"]:
+            print(f"  failed: {node_id}")
+        for line in session["flaky_lines"]:
+            print(f"  {line}")
+
+    # Reported even beside invalid sessions, as long as the set is whole.
+    coverage: list[str] = []
+    if identity.python_version == COVERAGE_PYTHON and not set_problems:
+        coverage = merge_coverage(shards)
+
+    if invalid:
+        for problem in (*invalid, *coverage):
+            print(f"::error::Python {identity.python_version}: {problem}")
+        reason = "Full CI shards cannot be merged: " + "; ".join(invalid)
+        args.invalid_reason_out.parent.mkdir(parents=True, exist_ok=True)
+        args.invalid_reason_out.write_text(reason + "\n", encoding="utf-8")
+        return 1
+
+    merged = merge_sessions(sessions)
+    if coverage:
+        # What pytest-cov does to an unsharded run that misses its threshold.
+        merged["exit_status"] = max(1, merged["exit_status"])
+    _write_json(args.session_out, merged)
+    if args.timings_out is not None and identity.python_version == TIMINGS_PYTHON:
+        try:
+            write_timings_table(shards, sessions, args.timings_out)
+        except (OSError, RuntimeError) as error:
+            # A cost model never turns a green run red; it is just not published.
+            print(f"::warning::shard timings not published: {error}")
+
+    counts = ", ".join(f"{merged[key]} {key}" for key in COUNT_KEYS)
+    print(f"Python {identity.python_version}: {counts}, exit {merged['exit_status']}")
+    for problem in coverage:
+        print(f"::error::Python {identity.python_version}: {problem}")
+    if merged["exit_status"]:
+        print(f"::error::Python {identity.python_version}: the merged suite is red")
+        return 1
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    shared = argparse.ArgumentParser(add_help=False)
+    shared.add_argument("--attempt", type=int, required=True, help="run attempt")
+    shared.add_argument(
+        "--checked-out-sha", required=True, help="commit the tests ran against"
+    )
+    shared.add_argument(
+        "--installed-core-version", required=True, help="installed sase-core-rs version"
+    )
+    shared.add_argument(
+        "--python-version",
+        choices=sorted(FULL_CI_SHARD_COUNTS),
+        required=True,
+        help="Python version this shard set belongs to",
+    )
+    shared.add_argument("--run-id", type=int, required=True, help="workflow run ID")
+
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    merging = commands.add_parser(
+        "merge", parents=[shared], help="check and combine one version's shards"
+    )
+    merging.add_argument(
+        "--artifacts", type=Path, required=True, help="one directory per shard"
+    )
+    merging.add_argument(
+        "--invalid-reason-out",
+        type=Path,
+        required=True,
+        help="written instead of the session when the shards cannot be merged",
+    )
+    merging.add_argument(
+        "--session-out", type=Path, required=True, help="merged pytest session"
+    )
+    merging.add_argument(
+        "--timings-out",
+        type=Path,
+        default=None,
+        help=f"Python {TIMINGS_PYTHON} only: where to write a complete timing table",
+    )
+    merging.set_defaults(handler=merge)
+
+    staging = commands.add_parser(
+        "stage", parents=[shared], help="gather one shard's files for upload"
+    )
+    staging.add_argument(
+        "--actual-python-version", required=True, help="interpreter found in .venv"
+    )
+    staging.add_argument(
+        "--coverage-file",
+        type=Path,
+        default=REPO_ROOT / ".coverage",
+        help=f"Python {COVERAGE_PYTHON} only: branch database to stage",
+    )
+    staging.add_argument("--outcome", required=True, help="the test step's outcome")
+    staging.add_argument(
+        "--session-report", type=Path, required=True, help="pytest session JSON"
+    )
+    staging.add_argument("--shard", type=int, required=True, help="1-based index")
+    staging.add_argument(
+        "--shard-dir",
+        type=Path,
+        required=True,
+        help=f"directory to upload; run_pytest already wrote {FULL_CI_FILES_NAME} here",
+    )
+    staging.add_argument("--shards", type=int, required=True, help="shard count")
+    staging.add_argument(
+        "--timings-dir",
+        type=Path,
+        required=True,
+        help=f"Python {TIMINGS_PYTHON} only: directory holding the outer recording",
+    )
+    staging.set_defaults(handler=stage)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    status: int = args.handler(args)
+    return status
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

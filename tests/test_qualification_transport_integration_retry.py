@@ -50,6 +50,8 @@ def test_failed_only_retry_stays_green(
         job_row("test (3.12)", 202, conclusion="failure"),
         job_row("test (3.13)", 203),
         job_row("test (3.14)", 204),
+        # Full CI's shard matrix: always skipped here, never part of a verdict.
+        job_row("test-shard", 205, conclusion="skipped"),
     ]
     first_sessions = {
         "test (3.12)": session_report(tmp_path, "red-312", failed=1),

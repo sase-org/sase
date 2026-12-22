@@ -749,6 +749,34 @@ drop a file from all of them — so `SASE_TEST_SHARD` is deliberately supported 
 `just test`'s `fast` mode and refuses an explicit test selector alongside it: sharding
 answers "which slice of everything," not "which subset."
 
+#### Full CI shards
+
+`full.yml` uses the same splitter to shorten its slowest legs. Its `test-shard` jobs run
+Python 3.12 (with coverage) in four shards and 3.13 and 3.14 in two each, reusing the
+one core wheel. `test (3.12)`, `test (3.13)` and `test (3.14)` then merge their shards
+and stay the only verdict for each version. Pull requests and release qualification
+still run those three jobs unsharded: a shard feeding all three would make a failed-only
+retry rerun green blockers, which qualification rejects.
+
+`SASE_FULL_CI_SHARD_DIR` is what admits a coverage shard. It also leaves the visual
+suites out of the split, records the selected files, refuses any extra pytest argument,
+and is removed from the environment before pytest starts, along with the shard and
+timing settings. `tools/full_ci_shards` does the rest:
+
+- `stage` runs in every shard, red ones included, and gathers its files, session, and
+  coverage database or timings for upload.
+- `merge` recomputes the expected shards and files from the checkout. A missing,
+  duplicated, stale, or altered shard fails the job and leaves invalid evidence, never a
+  smaller pass. The 50% coverage threshold applies once, to the combined branches.
+
+A partial rerun of Full CI fails closed because the shards that were not repeated belong
+to the earlier attempt. Start a fresh run for the same commit instead; see
+[Waiting for one commit](release-train.md#waiting-for-one-commit). The shard counts live
+in `FULL_CI_SHARD_COUNTS` in `tests/_test_shards.py`, and a contract test holds the
+workflow matrix to them.
+
+#### The shard timing table
+
 `tests/shard_timings.json` is generated from this host's local per-test-file duration
 recordings (the same store [Per-test-file timings](#per-test-file-timings) describes),
 because a fresh CI runner has no local history of its own. `tools/refresh_shard_timings`
@@ -773,10 +801,12 @@ table are unbalanced by more than 10% of their mean — every failure points bac
 `just refresh-shard-timings`.
 
 The table also has a CI freshness path so it cannot silently decay after those
-thresholds. Full CI's 3.14 `just test` leg publishes the folded table as the
-`shard-timings` artifact; a weekly `shard-timings-ratchet.yml` workflow copies that
-artifact into `tests/shard_timings.json` when the proposed table would change the gate's
-file split, or when the committed `generated_at` is older than 14 days, and opens a PR.
+thresholds. On master, Full CI joins the raw recordings of both 3.14 shards, applies the
+same calculation once, and publishes the result as the `shard-timings` artifact. It
+publishes nothing unless both shards finished their tests. A weekly
+`shard-timings-ratchet.yml` workflow copies that artifact into
+`tests/shard_timings.json` when the proposed table would change the gate's file split,
+or when the committed `generated_at` is older than 14 days, and opens a PR.
 `just refresh-shard-timings --from-payload PATH --check --assignment` is the same
 comparison the ratchet runs.
 

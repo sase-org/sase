@@ -100,7 +100,9 @@ def test_rust_core_is_built_once_and_shared_with_source_based_jobs() -> None:
 
     for job_name in CORE_ARTIFACT_CONSUMER_JOBS:
         job = jobs[job_name]
-        assert job["needs"] == ["prepare", "build-core"]
+        # `test` also waits for the shards it merges in Full CI.
+        extra = ["test-shard"] if job_name == "test" else []
+        assert job["needs"] == ["prepare", "build-core", *extra]
         assert any(
             step.get("uses") == "./.github/actions/setup-sase" for step in job["steps"]
         )

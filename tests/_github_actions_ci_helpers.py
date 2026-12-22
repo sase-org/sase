@@ -22,6 +22,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 CORE_ARTIFACT_CONSUMER_JOBS = (
     "lint",
     "test",
+    "test-shard",
     "visual-test",
     "ace-page-group-isolation",
     "perf-floors",
@@ -102,6 +103,30 @@ def _load_setup_sase_action() -> dict[str, Any]:
 
 def _workflow_triggers(workflow: dict[str, Any]) -> dict[str, Any]:
     return workflow["on" if "on" in workflow else True]
+
+
+def expression_holds(expression: str, context: dict[str, object]) -> bool:
+    """Evaluate a workflow ``if:`` for one scenario.
+
+    Handles only what these workflows use: ``&&``, ``||``, ``!``, comparisons,
+    string literals, and status functions. ``context`` names each value the
+    way the workflow does (``inputs.caller-job``, ``cancelled()``), and an
+    unlisted name fails the test instead of defaulting to empty.
+    """
+    pieces: list[str] = []
+    values: dict[str, object] = {}
+    for token in re.findall(
+        r"'[^']*'|&&|\|\||[!=]=|!|\(\)|[()]|[\w.-]+(?:\(\))?", expression
+    ):
+        if token in {"&&", "||", "!"}:
+            pieces.append({"&&": "and", "||": "or", "!": "not"}[token])
+        elif token[0] == "'" or token in {"==", "!=", "(", ")"}:
+            pieces.append(token)
+        else:
+            name = f"value_{len(values)}"
+            values[name] = context[token]
+            pieces.append(name)
+    return bool(eval(" ".join(pieces), {"__builtins__": {}}, values))
 
 
 def _job_run_text(job: dict[str, Any]) -> str:

@@ -31,6 +31,14 @@ def test_setup_sase_action_installs_downloaded_core_artifacts() -> None:
     assert '"$lsp_dest" --version' in install_script
 
 
+def test_setup_sase_action_creates_the_venv_with_the_requested_python() -> None:
+    """`uv venv` alone takes any interpreter that satisfies requires-python."""
+    steps = _load_setup_sase_action()["runs"]["steps"]
+    install = next(step for step in steps if step.get("name") == "Install dependencies")
+
+    assert install["env"]["UV_PYTHON"] == "${{ inputs.python-version }}"
+
+
 def test_setup_sase_action_exports_wheel_for_the_whole_job() -> None:
     """Later `just` recipes must still see the wheel build-core produced.
 

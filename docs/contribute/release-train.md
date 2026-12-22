@@ -328,6 +328,75 @@ Master gate and Full CI evidence, blocking-job evidence, and missing evidence. I
 the JSON verdict: a successfully generated report exits `0` even when its verdict is
 false. This inspection does not publish or promote a candidate.
 
+### Waiting for one commit
+
+`release_green` needs a successful Master Gate run, a successful Full CI run, and every
+blocking check in the inventory, all for the same SHA. The release exercise is one of
+those checks and comes from `release.yml`, so a green Full CI alone leaves
+`release_green` false. Two other questions have their own answers: `ci_watch` asks
+whether _some_ recent Full CI run is green, and a sealed candidate is judged by
+[Qualify](#qualify) against the published core.
+
+A manual Full CI run counts exactly like a scheduled one for the commit it tested, so
+there is no need to wait for the next scheduled run. To wait for one commit:
+
+1. Pin the full SHA once and keep it, however far master moves:
+
+   ```bash
+   sha="$(git rev-parse origin/master)"
+   gh run list --repo sase-org/sase --workflow full.yml --limit 100 \
+     --json databaseId,event,headSha,status,conclusion,url \
+     --jq ".[] | select(.headSha == \"$sha\")"
+   ```
+
+   If a run for it succeeded, go to step 4. If one is queued or in progress, set
+   `run_id` to it and go to step 3.
+
+2. Otherwise dispatch one on a branch or tag that points at the pin. GitHub tests the
+   commit the ref names when it receives the request, so check the ref first:
+
+   ```bash
+   ref=master
+   test "$(gh api "repos/sase-org/sase/commits/$ref" --jq .sha)" = "$sha" &&
+     run_id="$(gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10' \
+       repos/sase-org/sase/actions/workflows/full.yml/dispatches \
+       -f ref="$ref" --jq .workflow_run_id)"
+   ```
+
+   If master has moved, use a stable ref that still points at the pin. If none exists,
+   ask a maintainer or the authorized host to create one. Never move a release tag, and
+   never switch to the new tip.
+
+3. Confirm the run is the one you meant, then wait for it through `/sase_monitor`:
+
+   ```bash
+   gh api "repos/sase-org/sase/actions/runs/$run_id" \
+     --jq '[.path, .event, .head_sha, .status, .conclusion, .html_url] | @tsv'
+   gh run watch "$run_id" --repo sase-org/sase --exit-status
+   ```
+
+   The path must be `.github/workflows/full.yml` and `head_sha` must equal the pin,
+   before and after the wait. Full CI runs one at a time and keeps only the newest
+   queued run, so a later one can replace yours while it waits. If yours was cancelled,
+   start again from step 1 with the same SHA.
+
+4. Read the verdict and the jobs behind it:
+
+   ```bash
+   .venv/bin/python tools/release_metrics green "$sha"
+   gh run view "$run_id" --repo sase-org/sase --json conclusion,jobs \
+     --jq '.conclusion, (.jobs[] | [.conclusion, .name] | @tsv)'
+   ```
+
+   Read the JSON, not the exit code. `evidence.full_ci` lists the green Full CI runs for
+   the SHA, and `missing` names what `release_green` still lacks.
+
+If a `test (3.x)` job is red, its log names the failing shard and tests. Do not rerun
+only the failed jobs: the merge needs every shard from one attempt, so dispatch a fresh
+run for the same SHA.
+
+### Daily metrics block
+
 The steward's report carries a fresh metrics block once a day: the 09:00 UTC ticks run
 `tools/release_metrics` and append its Markdown under a `Release metrics` heading in the
 same step summary. The block is informational only; it never gates the train.

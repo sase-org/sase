@@ -46,6 +46,9 @@ runs:
       env:
         CORE_ARTIFACT_DIR: ${{ runner.temp }}/sase-core-wheel
         INSTALL_RECIPE: ${{ inputs.install-recipe }}
+        # Without this `uv venv` picks any interpreter that satisfies
+        # requires-python, which need not be the one installed above.
+        UV_PYTHON: ${{ inputs.python-version }}
       run: |
         mapfile -t wheels < <(find "$CORE_ARTIFACT_DIR" -type f -name '*.whl' -print | sort)
         if [[ ${#wheels[@]} -ne 1 ]]; then

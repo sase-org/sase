@@ -14,8 +14,9 @@ the table is consumed.
 Two freshness paths keep the table from silently decaying:
 
 * Local recordings, via ``just refresh-shard-timings`` (and ``--check``).
-* Full CI's 3.14 fast leg publishes the same payload as the ``shard-timings``
-  artifact; ``shard-timings-ratchet.yml`` copies it into the tree when the
+* Full CI's 3.14 shards publish the same payload, folded once from their
+  combined recordings, as the ``shard-timings`` artifact;
+  ``shard-timings-ratchet.yml`` copies it into the tree when the
   assignment would actually change, the committed table is older than
   ``--max-age``, or the discovered test-file count has drifted beyond the
   configured threshold.
@@ -158,15 +159,39 @@ def build_shard_timings(
             f"no recorded timing data in {directory}; run `just test` or "
             "`just check-full` at least once before refreshing"
         )
+    return payload_from_durations(
+        table.durations,
+        host=recording_host() if host is None else host,
+        limit=limit,
+        now=now,
+        repo_root=repo_root,
+        source=str(directory),
+    )
 
+
+def payload_from_durations(
+    durations: Mapping[str, float],
+    *,
+    host: str,
+    limit: int = DEFAULT_LIMIT,
+    now: datetime | None = None,
+    repo_root: Path | None = None,
+    source: str = "the given recordings",
+) -> dict[str, Any]:
+    """Apply the committed-table calculation to raw per-file seconds.
+
+    ``tools/full_ci_shards`` calls this with the union of several runners' raw
+    maps. It has to be the raw union: a mean of two already-folded tables would
+    weigh each shard's ``default_duration`` wrongly.
+    """
     root = repo_root or REPO_ROOT
     current_files = set(discover_test_files(root))
     current_durations = {
-        path: seconds for path, seconds in table.durations.items() if path in current_files
+        path: seconds for path, seconds in durations.items() if path in current_files
     }
     if not current_durations:
         raise ShardTimingsRefreshError(
-            f"no recorded timing data in {directory} for current test files; "
+            f"no recorded timing data in {source} for current test files; "
             "run `just test` or `just check-full` at least once before refreshing"
         )
 
@@ -185,7 +210,7 @@ def build_shard_timings(
     return {
         "schema": SHARD_TIMINGS_SCHEMA,
         "generated_at": stamp.astimezone(UTC).isoformat(),
-        "host": recording_host() if host is None else host,
+        "host": host,
         "measured_file_count": len(current_durations),
         "default_duration": round(default_duration, 4),
         "durations": {path: round(seconds, 1) for path, seconds in retained},

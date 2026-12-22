@@ -7,13 +7,17 @@ import yaml
 
 from tests._github_actions_ci_helpers import CORE_ARTIFACT_CONSUMER_JOBS
 from tests._github_actions_ci_helpers import REPO_ROOT
+from tests._github_actions_ci_helpers import expression_holds
 from tests._github_actions_ci_helpers import job_run_text
 from tests._github_actions_ci_helpers import load_ci_workflow
 from tests._github_actions_ci_helpers import load_telemetry_workflow
 from tests._test_selection_contexts import ARTIFACT_PREFIX
+from tests._test_shards import FULL_CI_SHARD_COUNTS
 from tests._test_shards import SHARD_TIMINGS_ARTIFACT_NAME
 
 pytestmark = pytest.mark.contract
+
+_CALLERS = ("", "qualify-ci", "full")
 
 
 def test_redundant_lanes_are_consolidated_without_dropping_commands() -> None:
@@ -81,7 +85,9 @@ def test_test_job_only_collects_coverage_on_3_12_leg() -> None:
     coverage_step = next(
         step for step in steps if step.get("name") == "Run tests (coverage leg)"
     )
-    assert coverage_step["if"] == "matrix.python-version == '3.12'"
+    assert coverage_step["if"] == (
+        "inputs.caller-job != 'full' && matrix.python-version == '3.12'"
+    )
     assert coverage_step["run"] == "just test-cov"
 
     plain_step = next(
@@ -89,20 +95,188 @@ def test_test_job_only_collects_coverage_on_3_12_leg() -> None:
         for step in steps
         if step.get("name") == "Run tests" and step.get("run") == "just test"
     )
-    assert (
-        plain_step["if"]
-        == "matrix.python-version == '3.13' || matrix.python-version == '3.14'"
+    assert plain_step["if"] == (
+        "inputs.caller-job != 'full' && (matrix.python-version == '3.13' "
+        "|| matrix.python-version == '3.14')"
     )
     assert not any("test-cost" in str(step.get("run", "")) for step in steps)
+
+
+@pytest.mark.parametrize("caller", _CALLERS)
+@pytest.mark.parametrize("version", sorted(FULL_CI_SHARD_COUNTS))
+def test_each_caller_runs_the_suite_once_per_version(caller: str, version: str) -> None:
+    """Unsharded in `test`, or sharded and merged: never both, never neither."""
+    jobs = load_ci_workflow()["jobs"]
+    context: dict[str, object] = {
+        "inputs.caller-job": caller,
+        "matrix.python-version": version,
+        "always()": True,
+    }
+
+    def commands(job_name: str) -> list[str]:
+        return [
+            step["run"]
+            for step in jobs[job_name]["steps"]
+            if str(step.get("run", "")).startswith("just test")
+            and expression_holds(step["if"], context)
+        ]
+
+    recipe = "just test-cov" if version == "3.12" else "just test"
+    sharded = expression_holds(jobs["test-shard"]["if"], context)
+    merges = [
+        step
+        for step in jobs["test"]["steps"]
+        if step.get("name") in {"Download shard reports", "Merge shard reports"}
+        and expression_holds(step["if"], context)
+    ]
+    assert sharded is (caller == "full")
+    assert commands("test") == ([] if sharded else [recipe])
+    assert commands("test-shard") == [recipe]
+    assert len(merges) == (2 if sharded else 0)
+
+
+@pytest.mark.parametrize(
+    ("caller", "prepare", "build", "shards", "cancelled", "runs"),
+    [
+        # Every caller but Full CI skips the matrix and needs only its setup.
+        ("", "success", "success", "skipped", False, True),
+        ("qualify-ci", "success", "success", "skipped", False, True),
+        ("", "failure", "skipped", "skipped", False, False),
+        ("qualify-ci", "success", "failure", "skipped", False, False),
+        # Full CI always reaches the merge, which is what turns a failed or
+        # skipped matrix into a red verdict instead of a skipped one.
+        ("full", "success", "success", "success", False, True),
+        ("full", "success", "success", "failure", False, True),
+        ("full", "success", "failure", "skipped", False, True),
+        # A cancelled run stays cancelled whoever called it.
+        ("", "success", "success", "skipped", True, False),
+        ("full", "success", "success", "cancelled", True, False),
+    ],
+)
+def test_test_job_handles_the_skipped_shard_matrix(
+    caller: str, prepare: str, build: str, shards: str, cancelled: bool, runs: bool
+) -> None:
+    job = load_ci_workflow()["jobs"]["test"]
+
+    assert job["needs"] == ["prepare", "build-core", "test-shard"]
+    context: dict[str, object] = {
+        "inputs.caller-job": caller,
+        "needs.prepare.result": prepare,
+        "needs.build-core.result": build,
+        "needs.test-shard.result": shards,
+        "cancelled()": cancelled,
+    }
+    assert expression_holds(job["if"], context) is runs
+
+
+def test_shard_matrix_matches_the_planned_widths() -> None:
+    job = load_ci_workflow()["jobs"]["test-shard"]
+
+    assert job["timeout-minutes"] == 75
+    assert job["strategy"]["fail-fast"] is False
+    assert job["strategy"]["matrix"] == {
+        "include": [
+            {"python-version": version, "shard": index, "shards": count}
+            for version, count in sorted(FULL_CI_SHARD_COUNTS.items())
+            for index in range(1, count + 1)
+        ]
+    }
+    # No `name`: `test-shard (3.12, 1, 4)` can never match `test (3.12)`.
+    assert "name" not in job
+    # Reusable workflows reject the runner context at job level.
+    assert "env" not in job
+
+
+def test_shard_job_sets_up_runs_and_reports_one_shard() -> None:
+    job = load_ci_workflow()["jobs"]["test-shard"]
+    steps = {step.get("name", step.get("uses")): step for step in job["steps"]}
+
+    setup = steps["Install dependencies"]["with"]
+    assert setup["python-version"] == "${{ matrix.python-version }}"
+    assert "sys.version_info" in steps["Verify Python interpreter"]["run"]
+
+    session = (
+        "${{ runner.temp }}/full-ci-session-"
+        "${{ matrix.python-version }}-${{ matrix.shard }}.json"
+    )
+    common = {
+        "PYTEST_ADDOPTS": "-p tests._pytest_qualify_evidence",
+        "SASE_FULL_CI_SHARD_DIR": "${{ runner.temp }}/full-ci-shard",
+        "SASE_QUALIFY_EVIDENCE_PATH": session,
+        "SASE_TEST_SHARD": "${{ matrix.shard }}/${{ matrix.shards }}",
+    }
+    assert steps["Run test shard (coverage leg)"]["env"] == common
+    assert steps["Run test shard"]["env"] == {
+        **common,
+        "SASE_TEST_SELECTION_TIMINGS_DIR": "${{ runner.temp }}/full-ci-timings",
+    }
+
+    # A red shard still reports, from the system Python if setup failed.
+    stage = steps["Stage shard report"]
+    assert stage["if"] == "always()"
+    assert "python3 tools/full_ci_shards stage" in stage["run"]
+    assert "steps.tests-cov.outcome" in stage["env"]["OUTCOME"]
+    assert "steps.tests.outcome" in stage["env"]["OUTCOME"]
+    upload = steps["Upload shard report"]
+    assert upload["if"] == "always()"
+    assert upload["with"]["if-no-files-found"] == "error"
+    assert "continue-on-error" not in upload
+    assert not any("continue-on-error" in step for step in job["steps"])
+
+
+def test_merge_reads_only_this_attempts_artifacts_for_its_version() -> None:
+    jobs = load_ci_workflow()["jobs"]
+    upload = next(
+        step
+        for step in jobs["test-shard"]["steps"]
+        if step.get("name") == "Upload shard report"
+    )
+    steps = {step.get("name"): step for step in jobs["test"]["steps"]}
+    download = steps["Download shard reports"]["with"]
+
+    name = upload["with"]["name"]
+    assert name == (
+        "full-ci-shard-${{ matrix.python-version }}-${{ matrix.shard }}"
+        "-attempt-${{ github.run_attempt }}"
+    )
+    # The release collector claims everything under `qualify-evidence-*`.
+    assert not name.startswith("qualify-evidence-")
+    assert download["pattern"] == name.replace("${{ matrix.shard }}", "*")
+    assert "merge-multiple" not in download
+
+    merge = steps["Merge shard reports"]
+    assert "continue-on-error" not in merge
+    assert "tools/full_ci_shards merge" in merge["run"]
+    assert '--session-out "$RUNNER_TEMP/qualify-session.json"' in merge["run"]
+    evidence = steps["Write qualification evidence"]["run"]
+    assert "qualify-invalid-reason.txt" in merge["run"]
+    assert '--invalid-reason "$(cat "$RUNNER_TEMP/qualify-invalid-reason.txt"' in (
+        evidence
+    )
+
+
+def test_coverage_uploads_once_after_a_green_leg() -> None:
+    jobs = load_ci_workflow()["jobs"]
+    uploads = [
+        (job_name, step)
+        for job_name, job in jobs.items()
+        for step in job.get("steps", [])
+        if str(step.get("uses", "")).startswith("codecov/")
+    ]
+
+    assert [job_name for job_name, _ in uploads] == ["test"]
+    step = uploads[0][1]
+    assert step["if"] == "matrix.python-version == '3.12'"
+    assert step["with"] == {"files": "coverage.xml", "fail_ci_if_error": False}
 
 
 def test_test_job_publishes_shard_timings_from_the_master_fast_leg() -> None:
     """The master gate's balance table has to come from CI, not a laptop.
 
-    Full CI's 3.14 `just test` leg is the same command the gate shards, so its
-    per-file recordings are the right source. Master-only because a per-PR
-    table would jitter the split on every push; `always()` so a red suite
-    still publishes whatever it measured.
+    Full CI's 3.14 legs run the command the gate shards, so their per-file
+    recordings are the right source. Master-only because a per-PR table would
+    jitter the split on every push; `always()` so a red suite still publishes.
+    In Full CI the merge writes the table, and only from a complete shard set.
     """
     steps = load_ci_workflow()["jobs"]["test"]["steps"]
     master_fast = (
@@ -113,9 +287,20 @@ def test_test_job_publishes_shard_timings_from_the_master_fast_leg() -> None:
     build_step = next(
         step for step in steps if step.get("name") == "Build shard timings table"
     )
-    assert build_step["if"] == master_fast
+    assert build_step["if"] == master_fast.replace(
+        "always() &&", "always() && inputs.caller-job != 'full' &&"
+    )
     assert "tools/refresh_shard_timings" in build_step["run"]
     assert "--output" in build_step["run"]
+
+    merge_step = next(
+        step for step in steps if step.get("name") == "Merge shard reports"
+    )
+    assert '[ "$GITHUB_REF" = "refs/heads/master" ]' in merge_step["run"]
+    assert (
+        '--timings-out "$RUNNER_TEMP/shard-timings/shard_timings.json"'
+        in merge_step["run"]
+    )
 
     upload_step = next(
         step for step in steps if step.get("name") == "Upload shard timings"
@@ -126,6 +311,7 @@ def test_test_job_publishes_shard_timings_from_the_master_fast_leg() -> None:
     assert upload_step["with"]["path"] == (
         "${{ runner.temp }}/shard-timings/shard_timings.json"
     )
+    assert upload_step["with"]["retention-days"] == 14
 
 
 def test_contexts_job_publishes_the_per_test_database_on_master_only() -> None:

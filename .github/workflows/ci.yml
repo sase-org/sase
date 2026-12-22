@@ -26,7 +26,7 @@ on:
         required: false
         default: 'candidate-build'
       caller-job:
-        description: Reusable caller scope for qualification job identity (for example qualify-ci). Empty keeps inputless source callers on best-effort lookup.
+        description: Reusable caller scope for qualification job identity (qualify-ci or full). 'full' also shards the test suite. Empty keeps inputless source callers on best-effort lookup.
         type: string
         required: false
         default: ''
@@ -356,10 +356,113 @@ jobs:
           just docs-pdf-check
           just docs-deploy-artifact-check
 
-  # Test matrix runs every shipped operation through the Rust binding.
-  # Coverage is collected from the 3.12 leg.
-  test:
+  # Full CI only: the same suite `test` runs, split so no version waits for one
+  # serial leg. PRs and release qualification stay unsharded. A shard feeding
+  # three release blockers would make a failed-only retry rerun green ones,
+  # which the release evaluator rejects.
+  test-shard:
+    if: inputs.caller-job == 'full'
     needs: [prepare, build-core]
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        # Widths must match FULL_CI_SHARD_COUNTS in tests/_test_shards.py.
+        include:
+          - {python-version: "3.12", shard: 1, shards: 4}
+          - {python-version: "3.12", shard: 2, shards: 4}
+          - {python-version: "3.12", shard: 3, shards: 4}
+          - {python-version: "3.12", shard: 4, shards: 4}
+          - {python-version: "3.13", shard: 1, shards: 2}
+          - {python-version: "3.13", shard: 2, shards: 2}
+          - {python-version: "3.14", shard: 1, shards: 2}
+          - {python-version: "3.14", shard: 2, shards: 2}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Install dependencies
+        uses: ./.github/actions/setup-sase
+        with:
+          python-version: ${{ matrix.python-version }}
+          expected-core-version: ${{ needs.prepare.outputs.expected-core-version }}
+      - name: Verify Python interpreter
+        id: interpreter
+        env:
+          EXPECTED_PYTHON: ${{ matrix.python-version }}
+        run: |
+          set -euo pipefail
+          actual="$(.venv/bin/python -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
+          echo "version=$actual" >> "$GITHUB_OUTPUT"
+          if [ "$actual" != "$EXPECTED_PYTHON" ]; then
+            echo "::error::.venv runs Python $actual, expected $EXPECTED_PYTHON"
+            exit 1
+          fi
+      - name: Run test shard (coverage leg)
+        id: tests-cov
+        if: matrix.python-version == '3.12'
+        env:
+          PYTEST_ADDOPTS: -p tests._pytest_qualify_evidence
+          SASE_FULL_CI_SHARD_DIR: ${{ runner.temp }}/full-ci-shard
+          SASE_QUALIFY_EVIDENCE_PATH: ${{ runner.temp }}/full-ci-session-${{ matrix.python-version }}-${{ matrix.shard }}.json
+          SASE_TEST_SHARD: ${{ matrix.shard }}/${{ matrix.shards }}
+        run: just test-cov
+      - name: Run test shard
+        id: tests
+        if: matrix.python-version == '3.13' || matrix.python-version == '3.14'
+        env:
+          PYTEST_ADDOPTS: -p tests._pytest_qualify_evidence
+          SASE_FULL_CI_SHARD_DIR: ${{ runner.temp }}/full-ci-shard
+          SASE_QUALIFY_EVIDENCE_PATH: ${{ runner.temp }}/full-ci-session-${{ matrix.python-version }}-${{ matrix.shard }}.json
+          SASE_TEST_SELECTION_TIMINGS_DIR: ${{ runner.temp }}/full-ci-timings
+          SASE_TEST_SHARD: ${{ matrix.shard }}/${{ matrix.shards }}
+        run: just test
+      # System python3: a shard whose setup failed still has to say so.
+      - name: Stage shard report
+        if: always()
+        env:
+          OUTCOME: ${{ matrix.python-version == '3.12' && steps.tests-cov.outcome || steps.tests.outcome }}
+        run: |
+          set -euo pipefail
+          installed=""
+          if [ -x .venv/bin/python ]; then
+            installed="$(.venv/bin/python -c 'import importlib.metadata as m; print(m.version("sase-core-rs"))' || true)"
+          fi
+          python3 tools/full_ci_shards stage \
+            --actual-python-version "${{ steps.interpreter.outputs.version }}" \
+            --attempt "$GITHUB_RUN_ATTEMPT" \
+            --checked-out-sha "$(git rev-parse HEAD)" \
+            --installed-core-version "$installed" \
+            --outcome "$OUTCOME" \
+            --python-version "${{ matrix.python-version }}" \
+            --run-id "$GITHUB_RUN_ID" \
+            --session-report "$RUNNER_TEMP/full-ci-session-${{ matrix.python-version }}-${{ matrix.shard }}.json" \
+            --shard "${{ matrix.shard }}" \
+            --shard-dir "$RUNNER_TEMP/full-ci-shard" \
+            --shards "${{ matrix.shards }}" \
+            --timings-dir "$RUNNER_TEMP/full-ci-timings"
+      - name: Upload shard report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-ci-shard-${{ matrix.python-version }}-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/full-ci-shard/
+          if-no-files-found: error
+          retention-days: 14
+
+  # Test matrix runs every shipped operation through the Rust binding.
+  # Coverage is collected from the 3.12 leg. In Full CI each leg merges its
+  # `test-shard` reports instead of running the suite, so `test (3.x)` stays
+  # the one verdict per version whoever the caller is.
+  test:
+    needs: [prepare, build-core, test-shard]
+    # `test-shard` is skipped for every caller but Full CI, and a skipped
+    # dependency would skip this job too without a status function. Full CI
+    # merges even after a failed or skipped shard: the merge is what reports it.
+    if: >-
+      !cancelled() && (inputs.caller-job == 'full' ||
+      (needs.prepare.result == 'success' && needs.build-core.result == 'success'))
     runs-on: ubuntu-latest
     # 120, not 90: the 3.12 coverage leg already takes 74-79 of a 90-minute
     # ceiling, and it must not become the fourth permanent Full CI timeout.
@@ -379,8 +482,34 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           expected-core-version: ${{ needs.prepare.outputs.expected-core-version }}
+      # Only this attempt's artifacts: a partial rerun must not borrow an older
+      # attempt's shards. Each one lands in its own directory.
+      - name: Download shard reports
+        if: always() && inputs.caller-job == 'full'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: full-ci-shard-${{ matrix.python-version }}-*-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/full-ci-shards
+      - name: Merge shard reports
+        if: always() && inputs.caller-job == 'full'
+        run: |
+          set -euo pipefail
+          timings=()
+          if [ "$GITHUB_REF" = "refs/heads/master" ]; then
+            timings=(--timings-out "$RUNNER_TEMP/shard-timings/shard_timings.json")
+          fi
+          .venv/bin/python tools/full_ci_shards merge \
+            --artifacts "$RUNNER_TEMP/full-ci-shards" \
+            --attempt "$GITHUB_RUN_ATTEMPT" \
+            --checked-out-sha "$(git rev-parse HEAD)" \
+            --installed-core-version "$(.venv/bin/python -c 'import importlib.metadata as m; print(m.version("sase-core-rs"))')" \
+            --invalid-reason-out "$RUNNER_TEMP/qualify-invalid-reason.txt" \
+            --python-version "${{ matrix.python-version }}" \
+            --run-id "$GITHUB_RUN_ID" \
+            --session-out "$RUNNER_TEMP/qualify-session.json" \
+            "${timings[@]}"
       - name: Run tests (coverage leg)
-        if: matrix.python-version == '3.12'
+        if: inputs.caller-job != 'full' && matrix.python-version == '3.12'
         env:
           PYTEST_ADDOPTS: -p tests._pytest_qualify_evidence
           # Job-level env cannot use the runner context in a reusable
@@ -389,13 +518,15 @@ jobs:
           SASE_QUALIFY_EVIDENCE_PATH: ${{ runner.temp }}/qualify-session.json
         run: just test-cov
       - name: Run tests
-        if: matrix.python-version == '3.13' || matrix.python-version == '3.14'
+        if: inputs.caller-job != 'full' && (matrix.python-version == '3.13' || matrix.python-version == '3.14')
         env:
           PYTEST_ADDOPTS: -p tests._pytest_qualify_evidence
           SASE_QUALIFY_EVIDENCE_PATH: ${{ runner.temp }}/qualify-session.json
         run: just test
+      # Full CI's table comes from the merge above, which writes one only when
+      # every shard's recording is complete.
       - name: Build shard timings table
-        if: always() && matrix.python-version == '3.14' && github.ref == 'refs/heads/master'
+        if: always() && inputs.caller-job != 'full' && matrix.python-version == '3.14' && github.ref == 'refs/heads/master'
         continue-on-error: true
         run: |
           set -euo pipefail
@@ -438,6 +569,7 @@ jobs:
             --kind pytest \
             --out "$RUNNER_TEMP/qualify-evidence/qualify-evidence-test-${{ matrix.python-version }}.json" \
             --session-report "$RUNNER_TEMP/qualify-session.json" \
+            --invalid-reason "$(cat "$RUNNER_TEMP/qualify-invalid-reason.txt" 2>/dev/null || true)" \
             --inventory .github/release-qualification.json \
             --inventory-digest "${{ needs.prepare.outputs.inventory-digest }}" \
             --candidate-id "${{ needs.prepare.outputs.candidate-id }}" \

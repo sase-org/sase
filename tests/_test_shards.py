@@ -1,4 +1,4 @@
-"""Deterministic whole-suite pytest sharding for the per-SHA master gate.
+"""Deterministic whole-suite pytest sharding for the master gate and Full CI.
 
 Diff-scoped selection (:mod:`tests._test_selection`) answers "which tests does
 this change plausibly touch"; this module answers a different question for a
@@ -35,7 +35,8 @@ The shape of the model:
   ideal split without needing to solve packing exactly, and — unlike a hash
   or round-robin split — it does not need the table to be complete or even
   present to produce a reasonable balance. The master gate's shard count is
-  :data:`DEFAULT_SHARD_COUNT`.
+  :data:`DEFAULT_SHARD_COUNT`; Full CI's, per Python version, are
+  :data:`FULL_CI_SHARD_COUNTS`.
 """
 
 from __future__ import annotations
@@ -65,6 +66,30 @@ DEFAULT_TIMINGS_PATH = Path("tests") / "shard_timings.json"
 #: critical path (core-wheel plus the slowest shard) can land inside the
 #: 8-minute p50 wall without crossing the 60 job-minute ceiling.
 DEFAULT_SHARD_COUNT = 8
+
+#: Set only by Full CI's ``test-shard`` jobs, to the directory that receives
+#: this shard's selected file list. It is what admits a sharded *coverage* run:
+#: a shard's percentage means nothing alone, so a coverage shard is legal only
+#: where something downstream is committed to combining the whole set.
+FULL_CI_SHARD_DIR_ENV = "SASE_FULL_CI_SHARD_DIR"
+
+#: The selected-file record ``tools/run_pytest`` writes into that directory.
+FULL_CI_FILES_NAME = "files.json"
+FULL_CI_FILES_KIND = "full_ci_shard_files"
+FULL_CI_SHARD_SCHEMA = 1
+
+#: How many shards Full CI splits each Python version into. The ``test-shard``
+#: matrix in ``.github/workflows/ci.yml`` must match (a contract test compares
+#: them), and ``tools/full_ci_shards merge`` derives the shard set it demands
+#: from here, never from what happened to be uploaded.
+FULL_CI_SHARD_COUNTS: Mapping[str, int] = {"3.12": 4, "3.13": 2, "3.14": 2}
+
+#: The PNG snapshot suites. They need the pinned renderer stack and run in
+#: their own job, so every non-visual lane leaves them out before collection.
+VISUAL_TEST_PATHS = (
+    "tests/ace/tui/visual",
+    "tests/pager/visual",
+)
 
 #: Artifact name Full CI publishes and the shard-timings ratchet consumes.
 SHARD_TIMINGS_ARTIFACT_NAME = "shard-timings"
@@ -138,6 +163,37 @@ def discover_test_files(repo_root: Path) -> list[str]:
             continue
         discovered.append(relative.as_posix())
     return sorted(discovered)
+
+
+def discover_nonvisual_test_files(repo_root: Path) -> list[str]:
+    """:func:`discover_test_files` without the PNG snapshot suites.
+
+    ``--ignore`` cannot do this for a sharded run: a file named explicitly on
+    the pytest command line is collected even inside an ignored directory.
+    """
+    return [
+        path
+        for path in discover_test_files(repo_root)
+        if not any(path.startswith(f"{visual}/") for visual in VISUAL_TEST_PATHS)
+    ]
+
+
+def write_full_ci_files(
+    directory: Path, spec: ShardSpec, files: Sequence[str], *, mode: str
+) -> Path:
+    """Record exactly which files a Full CI shard is about to run."""
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / FULL_CI_FILES_NAME
+    payload = {
+        "schema": FULL_CI_SHARD_SCHEMA,
+        "kind": FULL_CI_FILES_KIND,
+        "mode": mode,
+        "shard": spec.index,
+        "shards": spec.count,
+        "files": list(files),
+    }
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return path
 
 
 @dataclass(frozen=True)

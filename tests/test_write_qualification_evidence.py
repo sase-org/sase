@@ -291,6 +291,32 @@ def test_scoped_identity_resolves_full_caller_prefix_across_pages(
     assert (job_id, error) == (103, "")
 
 
+@pytest.mark.parametrize(("caller", "job_id"), [("full", 201), ("qualify-ci", 301)])
+def test_each_caller_binds_its_own_aggregate_test_job(
+    tool: ModuleType, monkeypatch: pytest.MonkeyPatch, caller: str, job_id: int
+) -> None:
+    """Shards and the other caller's job never stand in for a version's verdict."""
+    names = {
+        201: "full / test (3.12)",
+        202: "full / test-shard (3.12, 1, 4)",
+        301: "qualify-ci / test (3.12)",
+        302: "qualify-ci / test-shard",
+    }
+    _install_jobs_transport(
+        monkeypatch,
+        [{"total_count": 4, "jobs": [{"id": k, "name": v} for k, v in names.items()]}],
+    )
+
+    assert tool.resolve_job_id(
+        explicit=None,
+        job_name="test (3.12)",
+        caller_job=caller,
+        run_id=700,
+        attempt=1,
+        strict=True,
+    ) == (job_id, "")
+
+
 def test_scoped_identity_rejects_wrong_caller_and_suffix_bait(
     tool: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:

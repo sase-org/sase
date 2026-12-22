@@ -45,6 +45,24 @@ from tests._github_actions_ci_workflow_lanes import (
     test_test_job_only_collects_coverage_on_3_12_leg,
 )
 from tests._github_actions_ci_workflow_lanes import (
+    test_each_caller_runs_the_suite_once_per_version,
+)
+from tests._github_actions_ci_workflow_lanes import (
+    test_test_job_handles_the_skipped_shard_matrix,
+)
+from tests._github_actions_ci_workflow_lanes import (
+    test_shard_matrix_matches_the_planned_widths,
+)
+from tests._github_actions_ci_workflow_lanes import (
+    test_shard_job_sets_up_runs_and_reports_one_shard,
+)
+from tests._github_actions_ci_workflow_lanes import (
+    test_merge_reads_only_this_attempts_artifacts_for_its_version,
+)
+from tests._github_actions_ci_workflow_lanes import (
+    test_coverage_uploads_once_after_a_green_leg,
+)
+from tests._github_actions_ci_workflow_lanes import (
     test_test_job_publishes_shard_timings_from_the_master_fast_leg,
 )
 from tests._github_actions_ci_workflow_lanes import (
@@ -117,6 +135,12 @@ __all__ = [
     "test_redundant_lanes_are_consolidated_without_dropping_commands",
     "test_test_job_timeout_allows_slow_3_12_leg",
     "test_test_job_only_collects_coverage_on_3_12_leg",
+    "test_each_caller_runs_the_suite_once_per_version",
+    "test_test_job_handles_the_skipped_shard_matrix",
+    "test_shard_matrix_matches_the_planned_widths",
+    "test_shard_job_sets_up_runs_and_reports_one_shard",
+    "test_merge_reads_only_this_attempts_artifacts_for_its_version",
+    "test_coverage_uploads_once_after_a_green_leg",
     "test_test_job_publishes_shard_timings_from_the_master_fast_leg",
     "test_contexts_job_publishes_the_per_test_database_on_master_only",
     "test_contexts_job_does_not_slow_the_per_pr_coverage_leg",

@@ -33,6 +33,9 @@ def test_full_ci_triggers_and_calls_the_reusable_ci_workflow() -> None:
     assert workflow["jobs"] == {
         "full": {
             "uses": "./.github/workflows/ci.yml",
+            # Both triggers share this one call, so both take the sharded path.
+            # No `ref` or core input: the run tests its own SHA from source.
+            "with": {"caller-job": "full"},
             "secrets": "inherit",
         }
     }
@@ -99,6 +102,7 @@ def test_heavy_lane_jobs_are_defined_once_in_the_reusable_workflow() -> None:
     heavy_jobs = {
         "build-core",
         "test",
+        "test-shard",
         "visual-test",
         "ace-page-group-isolation",
         "perf-floors",

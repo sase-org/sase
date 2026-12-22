@@ -72,19 +72,24 @@ from tests._test_selection_report import (  # noqa: E402
 )
 from tests._test_shards import (  # noqa: E402
     DEFAULT_TIMINGS_PATH,
+    FULL_CI_SHARD_DIR_ENV,
     SHARD_ENV,
+    VISUAL_TEST_PATHS,
     ShardError,
     ShardSpec,
     assign_shards,
+    discover_nonvisual_test_files,
     discover_test_files,
     format_shard_summary,
     load_shard_timings,
     parse_shard_spec,
     shard_files,
+    write_full_ci_files,
 )
 from tests._test_cost import cost_directory  # noqa: E402
 from tests._test_cost_plugin import TEST_COST_RECORD_ENV  # noqa: E402
 from tests._test_selection_timings import (  # noqa: E402
+    TIMINGS_DIR_ENV,
     timings_directory,
     timings_enabled,
 )
@@ -113,10 +118,6 @@ PYTEST_ENV_UNSET_KEYS = (
 FAST_MARKER_EXPRESSION = "not slow and not visual"
 SLOW_MARKER_EXPRESSION = "slow"
 VISUAL_MARKER_EXPRESSION = "visual"
-VISUAL_TEST_PATHS = (
-    "tests/ace/tui/visual",
-    "tests/pager/visual",
-)
 TERMINAL_SMOKE_MARKER_EXPRESSION = "terminal_smoke"
 # `scoped` is serial by default: `-n 1` makes `_xdist_worker_count` return
 # None, so no suite-gate path runs at all and the run never queues for tokens.
@@ -185,6 +186,12 @@ CONTENTION_ARTIFACT_DIRECTORY = Path(".pytest_cache") / "sase-contention"
 #: Modes that run the whole fast suite, and whose failures are therefore
 #: evidence about what a scoped run should not have skipped.
 FULL_LANE_MODES = frozenset({"fast", "cov", CONTEXTS_MODE})
+#: The two lanes Full CI shards: `just test` and `just test-cov`.
+FULL_CI_SHARD_MODES = frozenset({"fast", "cov"})
+#: Settings that describe one Full CI shard and nothing below it. The suite
+#: launches pytest and `tools/run_pytest` itself, so an inherited value would
+#: shard a nested run or drop its timings beside the outer recording.
+FULL_CI_SHARD_ENV_KEYS = (SHARD_ENV, FULL_CI_SHARD_DIR_ENV, TIMINGS_DIR_ENV)
 #: Modes whose failures land in the selection-health store. The cost lane runs
 #: the same node set as `fast` and is what `just check-full` runs, so its
 #: failures are exactly the false-negative evidence the health report grades;
@@ -369,12 +376,17 @@ def _pytest_command(
     worker_count: int = 1,
     distribution_mode: str | None = None,
     serial: bool | None = None,
+    defer_coverage_reports: bool = False,
 ) -> list[str]:
     """Build the pytest command line.
 
     ``serial`` overrides what the mode would imply, and exists for the one
     caller that knows better than the mode does: a scoped run the middle gear
     won a lease for is parallel even though ``scoped`` is in `SERIAL_MODES`.
+
+    ``defer_coverage_reports`` makes a ``cov`` run leave only its database: a
+    Full CI shard covers part of the suite, so its reports and the threshold
+    belong to the job that combines every shard.
     """
     command = [
         sys.executable,
@@ -414,6 +426,12 @@ def _pytest_command(
                 FAST_MARKER_EXPRESSION,
                 "--cov=src/sase",
                 "--cov-branch",
+            ]
+        )
+        command.extend(
+            ["--cov-report="]
+            if defer_coverage_reports
+            else [
                 "--cov-report=term-missing:skip-covered",
                 "--cov-report=html",
                 "--cov-report=xml",
@@ -1105,19 +1123,55 @@ def _pytest_args_contain_selector(args: list[str]) -> bool:
     return False
 
 
+def _full_ci_shard_directory(mode: str, pytest_args: list[str]) -> Path | None:
+    """Where a Full CI shard records its selection, or ``None`` for any other run.
+
+    Checked before mode handling, so a lane Full CI never shards is refused
+    rather than run unsharded. Extra pytest arguments are refused too: the
+    recorded file list is evidence that those files ran, and a ``-k`` or
+    ``--deselect`` would quietly make it false.
+    """
+    raw_value = os.environ.get(FULL_CI_SHARD_DIR_ENV, "").strip()
+    if not raw_value:
+        return None
+    if mode not in FULL_CI_SHARD_MODES:
+        accepted = ", ".join(sorted(FULL_CI_SHARD_MODES))
+        raise pytest.UsageError(
+            f"{FULL_CI_SHARD_DIR_ENV} is only supported in these modes: "
+            f"{accepted}; got mode={mode!r}"
+        )
+    if not os.environ.get(SHARD_ENV, "").strip():
+        raise pytest.UsageError(f"{FULL_CI_SHARD_DIR_ENV} requires {SHARD_ENV}")
+    if pytest_args:
+        raise pytest.UsageError(
+            f"{FULL_CI_SHARD_DIR_ENV} runs its shard exactly and does not accept "
+            "extra pytest args"
+        )
+    return Path(raw_value).expanduser().resolve()
+
+
+def _consume_full_ci_shard_environment() -> None:
+    for key in FULL_CI_SHARD_ENV_KEYS:
+        os.environ.pop(key, None)
+
+
 def _apply_shard_mode(
-    mode: str, pytest_args: list[str]
+    mode: str, pytest_args: list[str], *, full_ci_directory: Path | None = None
 ) -> tuple[list[str], ShardSpec | None]:
     """Append this invocation's shard files to ``pytest_args``, if sharded.
 
     Read only after normal mode and selector resolution, so an unset or
     empty ``SASE_TEST_SHARD`` preserves every existing caller's arguments and
-    behavior exactly -- the master gate is the only caller that sets it.
+    behavior exactly -- only the master gate and Full CI's shards set it.
+
+    A Full CI shard differs in two ways: coverage mode is allowed, and the
+    split covers the non-visual files alone, with the selection written to
+    ``full_ci_directory`` for `tools/full_ci_shards` to check.
     """
     raw_value = os.environ.get(SHARD_ENV, "")
     if not raw_value.strip():
         return pytest_args, None
-    if mode != "fast":
+    if mode != "fast" and full_ci_directory is None:
         raise pytest.UsageError(
             f"{SHARD_ENV} is only supported in fast mode; got mode={mode!r}"
         )
@@ -1128,11 +1182,24 @@ def _apply_shard_mode(
         )
     try:
         spec = parse_shard_spec(raw_value.strip())
-        files = discover_test_files(REPO_ROOT)
+        discover = (
+            discover_test_files
+            if full_ci_directory is None
+            else discover_nonvisual_test_files
+        )
+        files = discover(REPO_ROOT)
         table = load_shard_timings(REPO_ROOT / DEFAULT_TIMINGS_PATH)
         shard = shard_files(files, spec, table)
     except ShardError as error:
         raise pytest.UsageError(f"{SHARD_ENV}: {error}") from error
+    if full_ci_directory is not None:
+        try:
+            write_full_ci_files(full_ci_directory, spec, shard.files, mode=mode)
+        except OSError as error:
+            raise pytest.UsageError(
+                f"cannot record the shard's files in {FULL_CI_SHARD_DIR_ENV} "
+                f"directory {full_ci_directory}: {error}"
+            ) from error
     print(format_shard_summary(spec, shard, total_files=len(files)), file=sys.stderr)
     return [*pytest_args, *shard.files], spec
 
@@ -1242,14 +1309,7 @@ def _contention_shards(
     """
     if _pytest_args_contain_selector(args) or os.environ.get(PYTEST_DIST_ENV):
         return None
-    files = [
-        path
-        for path in discover_test_files(REPO_ROOT)
-        if not any(
-            path == visual or path.startswith(f"{visual}/")
-            for visual in VISUAL_TEST_PATHS
-        )
-    ]
+    files = discover_nonvisual_test_files(REPO_ROOT)
     try:
         bins = assign_shards(
             files, worker_count, load_shard_timings(REPO_ROOT / DEFAULT_TIMINGS_PATH)
@@ -1494,6 +1554,7 @@ def main(argv: list[str] | None = None) -> int:
     escalated_from: str | None = None
     manifest_path = _scoped_manifest_path()
     try:
+        full_ci_directory = _full_ci_shard_directory(mode, pytest_args)
         pytest_args = _apply_ace_page_group_isolation_mode(mode, pytest_args)
         if mode == CONTENTION_MODE:
             # Never reaches the gate paths below: the soak is ungoverned by
@@ -1572,7 +1633,9 @@ def main(argv: list[str] | None = None) -> int:
                     selected_files=len(selection.selected or ()),
                 )
 
-        pytest_args, shard_spec = _apply_shard_mode(mode, pytest_args)
+        pytest_args, shard_spec = _apply_shard_mode(
+            mode, pytest_args, full_ci_directory=full_ci_directory
+        )
         # A shard is partial evidence about the whole suite: recording it as
         # a full-lane failure would poison the selection-health store with
         # false negatives for every file another shard covers. Timing
@@ -1613,6 +1676,7 @@ def main(argv: list[str] | None = None) -> int:
             worker_count=worker_count,
             distribution_mode=distribution_mode,
             serial=serial,
+            defer_coverage_reports=full_ci_directory is not None,
         )
 
         _prepare_pytest_tmpdir()
@@ -1622,6 +1686,9 @@ def main(argv: list[str] | None = None) -> int:
             _arm_timings_recorder(mode, worker_count=worker_count)
         if cost_args:
             _arm_test_cost_recorder(mode, worker_count=worker_count)
+        if full_ci_directory is not None:
+            # After arming: the recorder's request already names its directory.
+            _consume_full_ci_shard_environment()
         os.chdir(REPO_ROOT)
         if scoped_manifest is not None:
             if scoped_worker_count is None:

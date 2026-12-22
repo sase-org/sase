@@ -17,4 +17,9 @@ permissions:
 jobs:
   full:
     uses: ./.github/workflows/ci.yml
+    with:
+      # Selects the sharded test path and scopes evidence to `full / ...` for
+      # scheduled and dispatched runs alike. The event cannot: a release
+      # dispatch is a manual event too. No `ref`, so the run tests its own SHA.
+      caller-job: full
     secrets: inherit
