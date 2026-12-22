@@ -14,6 +14,11 @@ from rich.text import Text
 from sase.integrations.provider_badges import provider_emoji_badge
 from sase.integrations.provider_palette import provider_name_style
 from sase.stats.render.context import RenderContext
+from sase.stats.render.usage_burn import (
+    burn_detail_lines,
+    burned_text,
+    usage_query_ts,
+)
 from sase.stats.render.usage_charts import (
     usage_band_chart,
     usage_left_style,
@@ -99,10 +104,10 @@ def _header(
     provider_id: str,
     focused: Mapping[str, Any] | None,
     *,
-    ctx: RenderContext | None = None,
+    ctx: RenderContext,
 ) -> Panel:
     details = Text()
-    badge = provider_emoji_badge(provider_id) if (ctx is None or ctx.unicode) else None
+    badge = provider_emoji_badge(provider_id) if ctx.unicode else None
     if badge:
         details.append(f"{badge} ")
     details.append(provider_id, style=provider_name_style(provider_id))
@@ -143,19 +148,14 @@ def _header(
                 f" · Low in range: {usage_left_text(100.0 - low)}",
                 style=usage_left_style(low),
             )
-        pace = _mapping(focused.get("pace"))
-        classification = (
-            pace.get("state") or pace.get("classification") or pace.get("kind")
-        )
-        if classification:
-            details.append(f"\nPace: {classification}")
-            if pace.get("pp_per_day") is not None:
-                details.append(f" · {float(pace['pp_per_day']):.1f} pp/day")
-            if pace.get("projected_exhaustion_ts"):
-                details.append(
-                    " · projected exhaustion "
-                    f"{_format_ts(pace.get('projected_exhaustion_ts'), ctx, view.timezone)}"
-                )
+        for line in burn_detail_lines(
+            focused,
+            now_ts=usage_query_ts(view, ctx),
+            format_ts=lambda value: _format_ts(value, ctx, view.timezone),
+            unicode=ctx.unicode,
+        ):
+            details.append("\n")
+            details.append_text(line)
     coverage = view.coverage
     if not coverage.get("store_exists"):
         details.append("\nHistory starts with the next observation", style="yellow")
@@ -178,7 +178,7 @@ def _windows_table(
     table.add_column("Window")
     table.add_column("Now left", justify="right", no_wrap=True)
     table.add_column("Low", justify="right", no_wrap=True)
-    table.add_column("Burn", justify="right", no_wrap=True)
+    table.add_column("Burned", justify="right", no_wrap=True)
     table.add_column("Resets", justify="right")
     table.add_column("Samples", justify="right")
     for window in windows:
@@ -210,7 +210,7 @@ def _windows_table(
             style=usage_left_style(low) if low is not None else "dim",
         )
         low_cell.stylize(row_meta)
-        burn_cell = Text(f"{float(stats.get('burned_pp') or 0):.1f} pp", style=row_meta)
+        burned_cell = Text(burned_text(stats.get("burned_pp")), style=row_meta)
         resets_cell = Text(str(stats.get("reset_count", 0)), style=row_meta)
         samples_cell = Text(
             str(stats.get("sampled_bins", stats.get("sample_count", "—"))),
@@ -220,7 +220,7 @@ def _windows_table(
             label,
             now_cell,
             low_cell,
-            burn_cell,
+            burned_cell,
             resets_cell,
             samples_cell,
         )
@@ -338,7 +338,7 @@ def _cycle_ledger(
             else str(cycle.get("reset_kind") or "completed")
         )
         peak = _number(cycle.get("peak_used_percent"))
-        detail = f"{float(cycle.get('burned_pp') or 0):.1f} pp burned"
+        detail = f"{burned_text(cycle.get('burned_pp'))} burned"
         if cycle.get("first_exhausted_ts"):
             detail += " · cap hit"
         elif cycle.get("actual_reset_ts"):

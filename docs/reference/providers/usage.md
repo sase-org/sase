@@ -160,6 +160,43 @@ keeping snapshot writes and routing-disable checks isolated from SQLite failures
   and are never summed or averaged; trend charts plot peak `% used` while `Left` and
   `Low` indicators report `% left`.
 
+#### Burn Rates And Outlook
+
+The `Burn rate` column answers how fast each window is being used and whether it will
+last. `N%/day` means that at the average rate of that period, N% of the whole allowance
+is used per day.
+
+- **Burn:** usage counts only when it rises above its highest point since the last
+  reset, so sources that disagree by a point add nothing. `Burned` totals can pass 100%
+  because they span resets.
+- **Periods:** the standard periods are 1h, 6h, 24h, 7d, and 30d, plus the selected
+  range itself. A standard period appears when it is at most two thirds of the range,
+  and the longest four are kept. A range that starts before the raw samples do is
+  shortened to them, so `-r 7d` can end in `4d`. Hourly rollups feed range totals but
+  never rates.
+- **`~`:** a rough rate, measured from less than 2% of burn. Most providers report whole
+  percentages, so one step in an hour already reads as `~24%/day`.
+- **`—`:** no two readings lie close enough to both ends of the period, each within a
+  quarter of its length.
+
+The first line of the cell is the outlook, tested in this order:
+
+| Outlook          | Meaning                                                                  |
+| ---------------- | ------------------------------------------------------------------------ |
+| `used up`        | The window is 100% used, or the provider rejects requests.               |
+| `idle 8h`        | Nothing burned for 6 hours, or for 1 hour in windows shorter than a day. |
+| `empty in 3.4d`  | The projected rate empties the window before its reset.                  |
+| `lasts to reset` | The projected rate does not.                                             |
+| `—`              | There is no current balance or no measured rate to project from.         |
+
+The projection uses the longest shown period up to 36 hours, normally 24h so that it
+averages day and night. Windows shorter than a day use their shortest period. The
+sustainable rate is what is left divided by the days until the reset: rates up to it are
+green, rates up to 1.5 times it are amber, and faster rates are red. Drilldown spells
+out the projection, its dates, and the sustainable rate.
+
+A range that ended in the past shows only its own average, with no outlook.
+
 ## Usage-Limit Auto-Disable
 
 Usage-limit auto-disable classifies provider errors that mean an account or plan limit

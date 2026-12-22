@@ -7,6 +7,13 @@ from typing import Any
 
 from sase.stats.render._markdown_shared import md_cell, md_table
 from sase.stats.render.context import RenderContext
+from sase.stats.render.usage_burn import (
+    burn_detail_lines,
+    burn_rates_line,
+    burn_verdict_text,
+    burned_text,
+    usage_query_ts,
+)
 from sase.stats.render.usage_charts import usage_sparkline
 from sase.stats.usage.models import UsageStatsView
 
@@ -57,6 +64,7 @@ def _overview(view: UsageStatsView, ctx: RenderContext) -> list[str]:
         )
     )
     lines.extend(["", "## Providers", ""])
+    now_ts = usage_query_ts(view, ctx)
     trend_rows: list[str] = []
     rows: list[list[str]] = []
     for provider in view.providers:
@@ -70,15 +78,6 @@ def _overview(view: UsageStatsView, ctx: RenderContext) -> list[str]:
             stats = _mapping(window.get("range_stats"))
             remaining = _number(current.get("remaining_percent"))
             peak = _number(stats.get("peak_used_percent"))
-            pace = _mapping(window.get("pace"))
-            pace_text = str(
-                pace.get("state")
-                or pace.get("classification")
-                or pace.get("kind")
-                or "—"
-            )
-            if pace.get("pp_per_day") is not None:
-                pace_text += f" · {float(pace['pp_per_day']):.1f} pp/day"
             disabled = " · disabled" if provider_id in view.disables else ""
             rows.append(
                 [
@@ -86,8 +85,9 @@ def _overview(view: UsageStatsView, ctx: RenderContext) -> list[str]:
                     str(window.get("label") or window.get("key") or "—"),
                     _format_percent(remaining),
                     _format_percent(100 - peak if peak is not None else None),
-                    f"{float(stats.get('burned_pp') or 0):.1f} pp",
-                    pace_text,
+                    burned_text(stats.get("burned_pp")),
+                    burn_rates_line(window, unicode=ctx.unicode).plain,
+                    burn_verdict_text(window, now_ts=now_ts, unicode=ctx.unicode),
                 ]
             )
             trend = usage_sparkline(window, ctx, provider=provider_id).plain
@@ -96,7 +96,18 @@ def _overview(view: UsageStatsView, ctx: RenderContext) -> list[str]:
             )
     if rows:
         lines.extend(
-            md_table(["Provider", "Window", "Left now", "Low", "Burn", "Pace"], rows)
+            md_table(
+                [
+                    "Provider",
+                    "Window",
+                    "Left now",
+                    "Low",
+                    "Burned",
+                    "Burn rate",
+                    "Outlook",
+                ],
+                rows,
+            )
         )
         lines.extend(
             [
@@ -113,7 +124,8 @@ def _overview(view: UsageStatsView, ctx: RenderContext) -> list[str]:
     lines.extend(
         [
             "",
-            "Legend: peak % used (0% floor → 100% cap); Left/Low are remaining capacity; overlapping windows are independent.",
+            "Legend: peak % used (0% floor → 100% cap); Left/Low are remaining capacity; overlapping windows are independent. "
+            "Burned is a share of one full allowance; Burn rate is the share used per day at each period's average (~ rough, under 2% seen).",
         ]
     )
     return lines
@@ -161,12 +173,12 @@ def _drilldown(view: UsageStatsView, ctx: RenderContext) -> list[str]:
                 + str(window.get("label") or window.get("key") or "—"),
                 _format_percent(remaining),
                 _format_percent(low),
-                f"{float(stats.get('burned_pp') or 0):.1f} pp",
+                burned_text(stats.get("burned_pp")),
                 str(stats.get("reset_count", 0)),
             ]
         )
     if rows:
-        lines.extend(md_table(["Window", "Left now", "Low", "Burn", "Resets"], rows))
+        lines.extend(md_table(["Window", "Left now", "Low", "Burned", "Resets"], rows))
     if focused:
         lines.extend(
             [
@@ -180,6 +192,16 @@ def _drilldown(view: UsageStatsView, ctx: RenderContext) -> list[str]:
             usage_sparkline(focused, ctx, variant="120", provider=provider_id).plain
         )
         lines.extend(["```", ""])
+        lines.extend(
+            f"- {line.plain}"
+            for line in burn_detail_lines(
+                focused,
+                now_ts=usage_query_ts(view, ctx),
+                format_ts=lambda value: _format_ts_markdown(value, ctx),
+                unicode=ctx.unicode,
+            )
+        )
+        lines.append("")
         lines.extend(_cycle_lines(focused, ctx))
     else:
         lines.extend(
@@ -307,7 +329,7 @@ def _cycle_lines(window: Mapping[str, Any], ctx: RenderContext) -> list[str]:
                     cycle.get("cycle_start_ts") or cycle.get("start_ts"), ctx
                 ),
                 _format_used_1dp(_number(cycle.get("peak_used_percent"))),
-                f"{float(cycle.get('burned_pp') or 0):.1f} pp burned",
+                f"{burned_text(cycle.get('burned_pp'))} burned",
             ]
         )
     if rows:
@@ -392,7 +414,7 @@ def _left_value(item: Mapping[str, Any], key: str) -> str:
 
 def _burn_value(item: Mapping[str, Any]) -> str:
     return (
-        f"{float(item.get('burned_pp') or 0):.1f} pp · {float(item.get('window_equivalents') or 0):.2f} windows · {item.get('provider')} {item.get('window_key')}"
+        f"{burned_text(item.get('burned_pp'))} burned · {item.get('provider')} {item.get('window_key')}"
         if item
         else "—"
     )

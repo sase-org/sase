@@ -195,12 +195,14 @@ providers (matching [`sase stats usage`](../cli/stats.md#sase-stats-usage); see
 [Provider usage](../providers/usage.md#allowance-history-statistics)). Overview shows
 four KPI cards (`Tightest Now`, `Low in Range`, `Fastest Burn`, `Coverage & Events`),
 aligned peak `% used` (`0%` floor to `100%` cap) trend charts, `Left` and `Low` `% left`
-badges, and `[disabled]` markers for routing-disabled providers; overlapping windows
-stay independent. Press `g` on Overview to cycle `Weekly Windows` (with low
+badges, a `Burn rate` column with an outlook and one rate per period (see
+[Burn rates and outlook](../providers/usage.md#burn-rates-and-outlook)), and
+`[disabled]` markers for routing-disabled providers; overlapping windows stay
+independent. Press `g` on Overview to cycle `Weekly Windows` (with low
 secondary-window chips), `Session Windows`, and `All Windows` in-memory, `j` / `k` (or
 arrows) to move across providers, and `Enter` or click a row to open provider Drilldown
 (defaulting to the lowest in-range window, or the headline window on ties). Drilldown
-adds an 8-row hero chart, a clickable Windows table (`j` / `k` switches windows), a
+adds the focused window's rates, projection, and sustainable rate, an 8-row hero chart, a clickable Windows table (`j` / `k` switches windows), a
 Reset Cycles & Low Incidents ledger, and a Local activity correlation panel; press
 `Backspace` to return to Overview. Usage is subscription-level, so the `Project` chip
 stays visible as **not applied** while preserving the project filter for other views.

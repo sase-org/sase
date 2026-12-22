@@ -15,6 +15,7 @@ from sase.integrations.provider_badges import provider_emoji_badge
 from sase.integrations.provider_palette import provider_name_style
 from sase.stats.render.context import RenderContext
 from sase.stats.render.primitives import format_duration
+from sase.stats.render.usage_burn import burn_cell, burned_text, usage_query_ts
 from sase.stats.render.usage_charts import (
     usage_band_chart,
     usage_left_style,
@@ -135,7 +136,7 @@ def _left_color(item: Mapping[str, Any], key: str) -> str:
 def _burn_kpi(item: Mapping[str, Any]) -> str:
     if not item:
         return "—"
-    return f"{float(item.get('burned_pp') or 0):.1f} pp · {float(item.get('window_equivalents') or 0):.2f} windows"
+    return f"{burned_text(item.get('burned_pp'))} burned"
 
 
 def _scope(item: Mapping[str, Any]) -> str:
@@ -173,7 +174,8 @@ def _provider_table(
     table.add_column("Left now", justify="right", no_wrap=True)
     table.add_column("Trend", overflow="crop")
     table.add_column("Low", justify="right", no_wrap=True)
-    table.add_column("Pace / status", overflow="fold")
+    table.add_column("Burn rate", no_wrap=True)
+    now_ts = usage_query_ts(view, ctx)
     for provider_id, provider, window in rows:
         is_selected = selected_provider is not None and provider_id == selected_provider
         row_meta = Style.from_meta({"usage_provider": provider_id})
@@ -200,14 +202,6 @@ def _provider_table(
         left = usage_left_text(used) if used is not None else "—"
         low_used = _numeric(stats.get("peak_used_percent"))
         low = usage_left_text(low_used) if low_used is not None else "—"
-        pace = _mapping(window.get("pace"))
-        pace_label = str(
-            pace.get("state") or pace.get("classification") or pace.get("kind") or ""
-        )
-        if pace.get("pp_per_day") is not None:
-            pace_label += f" · {float(pace['pp_per_day']):.1f} pp/d"
-        if not pace_label:
-            pace_label = "history only" if provider.get("has_history") else "live only"
         window_cell = Text(
             str(window.get("label") or window.get("key") or "—"),
             style=row_meta,
@@ -232,14 +226,20 @@ def _provider_table(
             style=usage_left_style(100.0 - low_used) if low_used is not None else "dim",
         )
         low_cell.stylize(row_meta)
-        pace_cell = Text(pace_label, style=row_meta)
+        rate_cell = burn_cell(
+            window,
+            now_ts=now_ts,
+            fallback="history only" if provider.get("has_history") else "live only",
+            unicode=ctx.unicode,
+        )
+        rate_cell.stylize(row_meta)
         table.add_row(
             name,
             window_cell,
             left_cell,
             chart_cell,
             low_cell,
-            pace_cell,
+            rate_cell,
         )
         secondary = _secondary_chips(provider, window, group)
         if secondary:
@@ -327,7 +327,10 @@ def _legend(ctx: RenderContext) -> Text:
     bullet = "·" if ctx.unicode else "|"
     return Text(
         f"% used (0% floor {arrow} 100% cap) {bullet} Left/Low are remaining capacity "
-        f"{bullet} gaps are missing samples {bullet} windows remain independent",
+        f"{bullet} gaps are missing samples {bullet} windows remain independent "
+        f"{bullet} Burn rate: share of the allowance used per day at each period's "
+        f"average {bullet} ~ rough (under 2% seen) {bullet} amber or red empties "
+        "before reset",
         style="dim",
     )
 

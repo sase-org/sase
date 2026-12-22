@@ -218,11 +218,15 @@ USAGE_REPORT_LEGENDS: tuple[MetricLegend, ...] = (
     ),
     MetricLegend(
         "Burn",
-        "burned percentage points plus window equivalents per window; overlapping windows never merge percentages",
+        "allowance used inside the range as a share of one full allowance, so resets can push it past 100%; overlapping windows never merge percentages",
     ),
     MetricLegend(
-        "Pace",
-        "single active-cycle linear burn rate, classified idle, flat, depleting, exhausted, or insufficient",
+        "Burn rate",
+        "share of the whole allowance used per day at each period's average; ~ marks a rough rate from under 2% of burn",
+    ),
+    MetricLegend(
+        "Outlook",
+        "whether what is left lasts until the reset at the recent rate: used up, idle, empty in a given time, or lasts to reset",
     ),
     MetricLegend(
         "Resets",
@@ -485,8 +489,11 @@ STATISTICS_VIEW_SPECS: tuple[StatisticsViewSpec, ...] = (
     StatisticsViewSpec(
         "usage",
         "Usage",
-        ("Track subscription allowance windows, burn pace, low incidents, and resets."),
-        "Track allowance windows, burn pace, and resets.",
+        (
+            "Track subscription allowance windows, burn rates, low incidents, "
+            "and resets."
+        ),
+        "Track allowance windows, burn rates, and resets.",
         glyph="▣",
         keywords=(
             "allowance",

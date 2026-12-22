@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from sase.stats.ranges import StatsRange
 from sase.stats.usage.models import UsageStatsQuery, UsageStatsView
 from tests.ace.tui.visual._ace_config_center_statistics_fixtures import (
@@ -12,6 +14,7 @@ from tests.ace.tui.visual._ace_config_center_statistics_fixtures import (
     _WIDGETS_KEY,
 )
 from tests.stats._project_render_fixtures import MACHINE
+from tests.stats._usage_render_fixtures import usage_burn
 
 
 def _variant_payload(bins: list[dict[str, object]]) -> dict[str, object]:
@@ -34,6 +37,7 @@ def _usage_window(
     period_kind: str = "weekly",
     weekly_all: bool = False,
     headline: bool = False,
+    burn_state: str = "lasts",
     pace_kind: str = "depleting",
     pp_per_day: float | None = 14.2,
     cycles: list[dict[str, object]] | None = None,
@@ -118,6 +122,11 @@ def _usage_window(
         "cycles": [] if cold_start else (cycles or []),
         "low_neighbours": [] if cold_start else (low_neighbours or []),
         "pace": pace,
+        "burn": (
+            usage_burn("unknown", now_ts=_STATISTICS_NOW, rates=())
+            if cold_start
+            else usage_burn(burn_state, now_ts=_STATISTICS_NOW)
+        ),
     }
 
 
@@ -163,6 +172,7 @@ def populated_usage_stats(
                 weekly_all=True,
                 headline=True,
                 pp_per_day=6.4,
+                burn_state="idle",
                 cold_start=cold_start,
             ),
             _usage_window(
@@ -191,6 +201,7 @@ def populated_usage_stats(
                 ),
                 period_kind="session",
                 pp_per_day=18.4,
+                burn_state="used_up",
                 cold_start=cold_start,
             ),
             _usage_window(
@@ -287,6 +298,7 @@ def populated_usage_stats(
                 weekly_all=True,
                 headline=True,
                 pp_per_day=19.3,
+                burn_state="runs_out",
                 cold_start=cold_start,
                 cycles=[
                     {
@@ -358,6 +370,7 @@ def populated_usage_stats(
                 ),
                 period_kind="session",
                 pp_per_day=15.7,
+                burn_state="lasts",
                 cold_start=cold_start,
             ),
         ],
@@ -438,6 +451,7 @@ def populated_usage_stats(
                 weekly_all=True,
                 headline=True,
                 pp_per_day=2.6,
+                burn_state="unknown",
                 cold_start=cold_start,
             ),
             _usage_window(
@@ -545,7 +559,7 @@ def populated_usage_stats(
             },
         },
         machine=MACHINE,
-        generated_at="2024-07-08T18:20:00-04:00",
+        generated_at=datetime.fromtimestamp(_STATISTICS_NOW, UTC).isoformat(),
         timezone="America/New_York",
         group_by="weekly",
         drilldown_provider=drilldown_provider,

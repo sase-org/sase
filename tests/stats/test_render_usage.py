@@ -98,14 +98,9 @@ def test_rich_overview_and_drilldown_render_at_width_breakpoints() -> None:
             console.print(render_usage_stats(view, render_context(width)))
             rendered = output.getvalue()
             assert "claude" in rendered
-            # Real Rust pace.state renders instead of a blank classification.
-            # Narrow tables wrap the Pace cell, so check the prefix there.
-            if view.drilldown_provider is None:
-                assert "depl" in rendered
-                if width >= 80:
-                    assert "depleting" in rendered
-            else:
-                assert "depleting" in rendered
+            # The verdict and the first rate survive even the narrowest table.
+            assert "empty in 3.4d" in rendered
+            assert "~24%/day" in rendered
             _assert_firacode_safe(rendered)
     assert "Local Activity" in output.getvalue()
 
@@ -161,7 +156,10 @@ def test_markdown_has_tables_trend_fence_and_drilldown_context() -> None:
     assert "| Provider | Window |" in overview
     assert "```text" in overview
     assert "overlapping windows are independent" in overview
-    assert "depleting" in overview
+    assert "| Burned | Burn rate | Outlook |" in overview
+    assert "1h ~24%/day · 6h 16%/day · 24h 19%/day · 4d 9.1%/day" in overview
+    assert "| empty in 3.4d |" in overview
+    assert "50% burned · claude weekly" in overview
     drilldown = render_usage_stats_markdown(usage_view(drilldown=True), **common)
     assert "Local activity (correlation, not billing)" in drilldown
     assert "Reset cycles and low incidents" in drilldown
@@ -170,6 +168,11 @@ def test_markdown_has_tables_trend_fence_and_drilldown_context() -> None:
     assert "99.5%" in drilldown or "100.0%" in drilldown
     assert "1700004000" not in drilldown
     assert "input" in drilldown
+    assert "- Burn rate: 1h ~24%/day · 6h 16%/day" in drilldown
+    assert (
+        "- Outlook: at the 24h rate, empty in 3.4d (2026-01-04 09:36 UTC)" in drilldown
+    )
+    assert "- Sustainable: up to 14%/day lasts until the reset" in drilldown
 
 
 def _assert_firacode_safe(text: str) -> None:

@@ -109,7 +109,16 @@ def test_registry_defaults_follow_decisions() -> None:
     assert USAGE_REPORT_GROUPINGS == ("weekly", "session", "all")
     assert USAGE_GROUP_ORDER == ("weekly", "session", "all")
     terms = {legend.term for legend in USAGE_REPORT_LEGENDS}
-    assert {"Peak used", "Left", "Burn", "Pace", "Resets", "Coverage"} <= terms
+    assert {
+        "Peak used",
+        "Left",
+        "Burn",
+        "Burn rate",
+        "Outlook",
+        "Resets",
+        "Coverage",
+    } <= terms
+    assert "Pace" not in terms
     copy = " ".join(legend.meaning for legend in USAGE_REPORT_LEGENDS)
     assert "% used" in copy
     assert "0% floor" in copy
@@ -502,13 +511,16 @@ def test_usage_end_to_end_rust_to_renderer(
         now=base + 3600.0,
     )
 
+    # The exclusive end and the clock sit just after the last sample, so the
+    # range is live and both rates and an outlook are supported.
+    now = base + 3601.0
     query_range = StatsRange(
         start_ts=int(base - 86400.0),
-        end_ts=int(base + 7200.0),
+        end_ts=int(now),
         label="test",
         display_label="Last 7 days",
     )
-    overview = load_usage_stats(UsageStatsQuery(range=query_range))
+    overview = load_usage_stats(UsageStatsQuery(range=query_range), now=now)
     assert overview.providers
     provider = next(
         item for item in overview.providers if item.get("provider") == "claude"
@@ -522,13 +534,20 @@ def test_usage_end_to_end_rust_to_renderer(
     assert isinstance(variants, dict)
     assert isinstance(variants.get("120"), dict)
     assert isinstance(variants["120"].get("bins"), list)
+    # JSON consumers keep the older single-cycle pace beside the burn rates.
     pace = window.get("pace", {})
     assert isinstance(pace.get("state"), str) and pace["state"]
+    burn = window["burn"]
+    assert [rate["period_seconds"] for rate in burn["rates"]] == [3601.0]
+    assert burn["rates"][0]["percent_per_day"] == pytest.approx(79.6 * 24)
+    assert burn["rates"][0]["coarse"] is False
+    assert burn["outlook"]["state"] == "runs_out"
+    assert burn["outlook"]["projected_exhaustion_ts"] > now
     assert overview.warn_percent == 75.0
     assert overview.critical_percent == 90.0
 
     drilldown = load_usage_stats(
-        UsageStatsQuery(range=query_range, drilldown_provider="claude")
+        UsageStatsQuery(range=query_range, drilldown_provider="claude"), now=now
     )
     assert drilldown.drilldown_provider == "claude"
 
@@ -540,7 +559,9 @@ def test_usage_end_to_end_rust_to_renderer(
         )
         console.print(render_usage_stats(view, ctx))
         rendered = output.getvalue()
-        assert pace["state"] in rendered
+        assert "1,910%/day" in rendered
+        assert "empty in <1m" in rendered
+        assert pace["state"] not in rendered
         assert "1700000000.0" not in rendered
         assert "↻" not in rendered
         assert all(not 0x2800 <= ord(ch) < 0x2900 for ch in rendered)
@@ -560,6 +581,7 @@ def test_usage_end_to_end_rust_to_renderer(
         ctx=ctx,
     )
     assert "99.6%" in markdown
+    assert "1h 1,910%/day" in markdown
     assert "1700000000" not in markdown
 
     envelope = usage_stats_envelope(drilldown)

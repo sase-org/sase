@@ -24,6 +24,7 @@ from tests.ace.tui._plugins_browser_pane_helpers import (
     _patch_catalog,
     _patch_other_panes,
 )
+from tests.stats._usage_render_fixtures import usage_burn
 from tests.ace.tui._statistics_pane_helpers import (
     NOW as _NOW,
     open_statistics as _open_statistics,
@@ -82,6 +83,7 @@ def _window(
         "cycles": [],
         "low_neighbours": [],
         "pace": {"classification": "depleting", "pp_per_day": 8.0},
+        "burn": usage_burn("lasts" if period_kind == "weekly" else "runs_out"),
     }
 
 
@@ -388,9 +390,16 @@ async def test_usage_in_memory_navigation_drilldown_click_and_resize(
         assert "Local activity on athena (correlation, not billing)" in drill_plain
         assert "widgets" in drill_plain
 
-        # j/k in Drilldown switches focused window in-memory with zero reloads.
+        # j/k in Drilldown switches focused window in-memory with zero reloads,
+        # and the burn story follows the focused window.
+        assert "24h 19%/day" in drill_plain
+        assert "empty in 3.4d" in drill_plain
         await page.press("j")
         assert pane._usage_focused_window == "weekly"
+        weekly_plain = _render_plain(pane._usage_renderable(pane._last_result))
+        assert "24h 11%/day" in weekly_plain
+        assert "24h 19%/day" not in weekly_plain
+        assert "43% left at the reset" in weekly_plain
         await page.press("k")
         assert pane._usage_focused_window == "session"
         assert len(calls) == drill_calls

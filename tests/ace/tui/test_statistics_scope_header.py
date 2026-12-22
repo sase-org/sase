@@ -91,8 +91,11 @@ _REVIEWED_COPY: dict[str, tuple[str, str, str]] = {
     ),
     "usage": (
         "Usage",
-        ("Track subscription allowance windows, burn pace, low incidents, and resets."),
-        "Track allowance windows, burn pace, and resets.",
+        (
+            "Track subscription allowance windows, burn rates, low incidents, "
+            "and resets."
+        ),
+        "Track allowance windows, burn rates, and resets.",
     ),
 }
 
