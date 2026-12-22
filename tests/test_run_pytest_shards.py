@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import ModuleType
@@ -375,15 +376,19 @@ def _collected_nodes(command: list[str], repo: Path) -> set[str]:
     environment = {
         key: value for key, value in os.environ.items() if key != "PYTEST_ADDOPTS"
     }
-    result = subprocess.run(
-        [*serial, "--collect-only", "-q", "-p", "no:cacheprovider"],
-        cwd=repo,
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=60,
-    )
+    # The 3.12 commands measure coverage. Collectors run side by side in one repo,
+    # so with the default `.coverage` one can read another's half-written database.
+    with tempfile.TemporaryDirectory() as coverage_dir:
+        environment["COVERAGE_FILE"] = str(Path(coverage_dir) / ".coverage")
+        result = subprocess.run(
+            [*serial, "--collect-only", "-q", "-p", "no:cacheprovider"],
+            cwd=repo,
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
     # 5: every test in this shard's files is excluded by the marker expression.
     assert result.returncode in {0, 5}, result.stdout + result.stderr
     return {line for line in result.stdout.splitlines() if "::" in line}
