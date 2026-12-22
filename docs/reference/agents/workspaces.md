@@ -552,6 +552,10 @@ path; stderr explains the redirect and suggests the configured linked name for n
 time. If a previous external checkout of the same repo exists, it is left untouched and
 reported as a warning so any work already there remains visible.
 
+When the opened repo has an `AGENTS.md`, stderr names it to read first; if the repo also
+has `sase/memory/`, a second line gives the `sase memory read` command for its reference
+notes. Opening your own checkout prints no hint.
+
 | Open argument / flag | Description                                                                             |
 | -------------------- | --------------------------------------------------------------------------------------- |
 | `REPO`               | Inventory name, registered project name, `gh:owner/repo`, `owner/repo`, or record path. |

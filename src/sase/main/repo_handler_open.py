@@ -152,7 +152,12 @@ def handle_open_command(
             path=external.path,
             reason=reason,
         )
-        _maybe_print_agents_hint(external.path, host_ctx=host_ctx)
+        _maybe_print_agents_hint(
+            external.path,
+            repo_name=external.canonical_name,
+            repo_kind="external",
+            host_ctx=host_ctx,
+        )
         print(external.path)
         return 0
 
@@ -200,7 +205,12 @@ def handle_open_command(
         host_ctx=host_ctx,
         path=path,
     )
-    _maybe_print_agents_hint(path, host_ctx=host_ctx)
+    _maybe_print_agents_hint(
+        path,
+        repo_name=repo.name,
+        repo_kind=repo.kind,
+        host_ctx=host_ctx,
+    )
     print(path)
     return 0
 
@@ -243,25 +253,97 @@ def _print_linked_redirect_notice(
         )
 
 
-def _maybe_print_agents_hint(path: str, *, host_ctx: ProjectContext) -> None:
-    """Name an opened repo's AGENTS.md when one exists.
+def _maybe_print_agents_hint(
+    path: str,
+    *,
+    repo_name: str,
+    repo_kind: RepoKind,
+    host_ctx: ProjectContext,
+) -> None:
+    """Name an opened repo's AGENTS.md, and how to read its reference memory.
 
     Stdout stays exactly the path; the hint goes to stderr so scripts that
-    capture stdout keep working. The caller's own checkout root gets no hint.
+    capture stdout keep working. The caller's own checkout gets no hint: its
+    instructions already arrived at launch.
     """
+    root = Path(path)
     try:
-        if Path(path).resolve(strict=False) == Path(
-            host_ctx.primary_workspace_dir
-        ).resolve(strict=False):
+        if _is_own_checkout(root, repo_kind=repo_kind, host_ctx=host_ctx):
             return
+        if not (root / "AGENTS.md").is_file():
+            return
+        has_memory = _has_project_memory(root)
     except OSError:
         return
-    if (Path(path) / "AGENTS.md").is_file():
-        print(
-            f"Read {path}/AGENTS.md before working in this repo; "
-            "it is not loaded automatically from here.",
-            file=sys.stderr,
-        )
+
+    print(
+        f"Read {path}/AGENTS.md now, before reading or editing other files. "
+        "It may not be loaded automatically.",
+        file=sys.stderr,
+    )
+    if not has_memory:
+        return
+    project_name = _verified_memory_project(repo_name, root)
+    if project_name is not None:
+        label = project_name
+        command = f'sase memory read -p {shlex.quote(project_name)} <note> -r "<why>"'
+    else:
+        label = repo_name
+        command = f'(cd {shlex.quote(path)} && sase memory read <note> -r "<why>")'
+    print(f"For {label}'s reference notes, run `{command}`.", file=sys.stderr)
+
+
+def _is_own_checkout(
+    root: Path, *, repo_kind: RepoKind, host_ctx: ProjectContext
+) -> bool:
+    """Whether *root* is the host's primary checkout or the caller's own clone.
+
+    The working-directory test applies only to ``primary`` opens, so a linked
+    checkout keeps its hint even when the command runs from inside it.
+    """
+    resolved = root.resolve(strict=False)
+    if resolved == Path(host_ctx.primary_workspace_dir).resolve(strict=False):
+        return True
+    return repo_kind == "primary" and Path.cwd().resolve(strict=False).is_relative_to(
+        resolved
+    )
+
+
+def _has_project_memory(root: Path) -> bool:
+    """Whether *root* has canonical memory, ignoring a legacy ``memory/``.
+
+    Unrelated repos can have a top-level ``memory/`` that SASE does not own.
+    """
+    from sase.memory.paths import CANONICAL_MEMORY_RELATIVE_ROOT
+
+    return (root / CANONICAL_MEMORY_RELATIVE_ROOT).is_dir()
+
+
+def _verified_memory_project(repo_name: str, opened_root: Path) -> str | None:
+    """Return the ``sase memory read -p`` name for *opened_root*, if verified.
+
+    ``-p`` resolves only enabled registered projects and accepts an
+    ``owner/repo`` ref by basename, so a resolved name counts only when its
+    checkout has memory and shares the opened checkout's origin. Any failure
+    means "not verified": a hint must never fail an open.
+    """
+    from sase._git_remote import git_remotes_match
+    from sase._git_worktree import worktree_origin
+    from sase.memory.cli_common import resolve_memory_cli_project
+
+    try:
+        project = resolve_memory_cli_project(repo_name)
+        if project is None or not _has_project_memory(project.project_root):
+            return None
+        opened_origin = worktree_origin(opened_root)
+        project_origin = worktree_origin(project.project_root)
+        if opened_origin is None or project_origin is None:
+            return None
+        if not git_remotes_match(opened_origin, project_origin):
+            return None
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return project.project_name
 
 
 def _linked_redirect_reason_text(match_reason: str | None) -> str:

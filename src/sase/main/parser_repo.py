@@ -181,6 +181,9 @@ def register_repo_parser(subparsers: argparse._SubParsersAction) -> None:
             "path. Opening a registered SASE project also provisions that "
             "project's own plans sidecar inside the external checkout for "
             "validation, without synchronizing an existing matching clone. "
+            "For checkouts other than your own, stderr names the repo's "
+            "AGENTS.md when present and adds a command for reading its "
+            "reference memory when sase/memory/ exists too. "
             "The workspace defaults to the checkout that contains the "
             "current directory."
         ),

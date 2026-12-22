@@ -121,6 +121,17 @@ def test_sase_repo_skill_description_covers_web_fetches() -> None:
     assert "GitHub API" in description
 
 
+def test_repo_and_memory_skills_teach_reading_an_opened_projects_memory() -> None:
+    """An opened project's instructions are read first, and its notes via ``-p``."""
+    skills_dir = get_sase_package_skills_dir()
+    repo_body = (skills_dir / "sase_repo.md").read_text(encoding="utf-8")
+    memory_body = (skills_dir / "sase_memory_read.md").read_text(encoding="utf-8")
+
+    assert "before reading or editing" in collapse_whitespace(repo_body)
+    for body in (repo_body, memory_body):
+        assert "sase memory read -p" in collapse_whitespace(body)
+
+
 @pytest.mark.parametrize("skill_name", ["sase_git_commit"])
 def test_commit_skill_sources_do_not_reference_legacy_bead_flag(
     skill_name: str,
