@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from sase.ace.tui.actions.agents._folding import AgentFoldingMixin
 from sase.ace.tui.actions.navigation._node_jump import NodeJumpNavigationMixin
 from sase.ace.tui.models._agent_tree import agent_fold_key, project_clan_tree
 from sase.ace.tui.models.agent import Agent
@@ -58,6 +59,38 @@ class ClanJumpHarness(NodeJumpNavigationMixin, JumpHarness):
 
     def refresh_link_rail(self) -> None:
         pass
+
+
+class ClanLJumpHarness(AgentFoldingMixin, ClanJumpHarness):
+    """Folding dispatcher over the production-shaped member-jump harness."""
+
+    def __init__(self, complete: list[Any], container: Any) -> None:
+        self._panel_focus: Any = None
+        super().__init__(complete, container)
+        # Keep the container selected after the base refilter.
+        self.current_idx = next(
+            index
+            for index, agent in enumerate(self._agents)
+            if agent.identity == container.identity
+        )
+
+    def _resolve_focused_panel(self) -> Any:
+        return self._panel_focus
+
+
+def make_clan_l_jump_app(
+    statuses: list[str],
+) -> tuple[ClanLJumpHarness, Agent, list[Agent]]:
+    """Return a harness on a collapsed clan with one member per status."""
+    members: list[Agent] = []
+    for index, status in enumerate(statuses):
+        member = make_agent(f"member-{index}", clan="research")
+        member.status = status
+        member.status_bucket = None
+        members.append(member)
+    complete = project_clan_tree(members)
+    container = next(agent for agent in complete if agent.is_clan_container)
+    return ClanLJumpHarness(complete, container), container, members
 
 
 def collapsed_clan(

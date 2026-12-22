@@ -287,6 +287,29 @@ def clan_lone_stopped_member(agent: Agent) -> Agent | None:
     return stopped[0]
 
 
+def _clan_members_in_buckets(
+    agent: Agent,
+    buckets: Collection[str],
+) -> tuple[Agent, ...]:
+    """Return the clan's unique members whose status bucket is in ``buckets``.
+
+    Uses the same effective buckets as :func:`clan_member_counts`. The first
+    occurrence of each identity in ``clan_members()`` order decides whether
+    that member qualifies. Returns ``()`` for a non-clan row.
+    """
+    if not agent.is_clan_container:
+        return ()
+    matches: list[Agent] = []
+    seen: set[tuple[AgentType, str, str | None]] = set()
+    for member in clan_members(agent):
+        if member.identity in seen:
+            continue
+        seen.add(member.identity)
+        if agent_status_bucket(member) in buckets:
+            matches.append(member)
+    return tuple(matches)
+
+
 def clan_running_members(agent: Agent) -> tuple[Agent, ...]:
     """Return the clan's unique running members in ``clan_members()`` order.
 
@@ -296,48 +319,28 @@ def clan_running_members(agent: Agent) -> tuple[Agent, ...]:
     ``FINALIZING`` or ``RETRYING`` overlay still counts while its bucket
     stays Running. Returns ``()`` for a non-clan row.
     """
-    if not agent.is_clan_container:
-        return ()
-    running: list[Agent] = []
-    seen: set[tuple[AgentType, str, str | None]] = set()
-    for member in clan_members(agent):
-        if member.identity in seen:
-            continue
-        seen.add(member.identity)
-        if agent_status_bucket(member) in _CLAN_RUNNING_BUCKETS:
-            running.append(member)
-    return tuple(running)
+    return _clan_members_in_buckets(agent, _CLAN_RUNNING_BUCKETS)
+
+
+def clan_stopped_members(agent: Agent) -> tuple[Agent, ...]:
+    """Return the clan's unique stopped members in ``clan_members()`` order.
+
+    Matches the clan row's ``S`` count chip: a unique direct clan member
+    counts when ``agent_status_bucket(member) == "Stopped"``. Unlike
+    :func:`clan_lone_stopped_member`, an asking status outside that bucket
+    does not count. Returns ``()`` for a non-clan row.
+    """
+    return _clan_members_in_buckets(agent, ("Stopped",))
 
 
 def clan_failed_members(agent: Agent) -> tuple[Agent, ...]:
-    """Return the clan's unique failed members when nothing is running.
+    """Return the clan's unique failed members in ``clan_members()`` order.
 
-    Matches the clan row's ``F`` chip: a unique direct clan member counts
-    when ``agent_status_bucket(member) == "Failed"``. Returns ``()`` for a
-    non-clan row, when no unique members failed, and when any member is
-    still running: its bucket is in ``_CLAN_RUNNING_BUCKETS``
-    (``"Running"`` or ``"Starting"``), its own row is in flight, or it owns
-    an in-flight session turn (the same test ``clan_running_lane_rows``
-    uses). Waiting, queued, asking/plan-review, and done members do not
-    block the jump.
+    Matches the clan row's ``F`` count chip: a unique direct clan member
+    counts when ``agent_status_bucket(member) == "Failed"``, whatever the
+    other members are doing. Returns ``()`` for a non-clan row.
     """
-    if not agent.is_clan_container:
-        return ()
-    failed: list[Agent] = []
-    seen: set[tuple[AgentType, str, str | None]] = set()
-    for member in clan_members(agent):
-        if member.identity in seen:
-            continue
-        seen.add(member.identity)
-        if (
-            agent_status_bucket(member) in _CLAN_RUNNING_BUCKETS
-            or agent_row_is_in_flight(member)
-            or current_agent_session_turn_row(member) is not None
-        ):
-            return ()
-        if agent_status_bucket(member) == "Failed":
-            failed.append(member)
-    return tuple(failed)
+    return _clan_members_in_buckets(agent, ("Failed",))
 
 
 def clan_running_lane_rows(agent: Agent) -> tuple[Agent, ...]:
@@ -651,6 +654,7 @@ __all__ = [
     "clan_lone_stopped_member",
     "clan_running_lane_rows",
     "clan_running_members",
+    "clan_stopped_members",
     "clan_member_status_priority",
     "clan_member_counts",
     "clan_members",

@@ -217,13 +217,14 @@ its `@tribe` labels follow the name. A real multi-member session root ends with 
 azure container `<name>`, while its concrete member rows retain their exact `--<suffix>`
 names. Plain agent annotations and a lone plan proposer with only its display-only
 planner child remain gold. Press `l` once on a collapsed clan to reveal its direct
-members. When exactly one direct member is running (the row shows `R1`), `l` on the clan
-row selects that member. With several running members (`R2`+), `l` selects the topmost
-running member row in the clan's list order (wave order for layered clans). The clan
-jump stops at that member even when it is a session, and only the clan fold opens.
+members. When a direct member is failed, stopped, or running, `l` on the clan row also
+selects one, in that order of priority: a failed member (the row shows `F`), else a
+stopped member that needs you (`S`), else a running member (`R`). A failed member wins
+even while other members are still running. With several members in the winning group,
+`l` selects the topmost one in the clan's list order (wave order for layered clans). The
+clan jump stops at that member even when it is a session, and only the clan fold opens.
 Pressing `l` again on the session selects its lone running monitor or failed turn. It
-expands first if needed, like any member jump. With no running member, `l` selects the
-first failed member in that same list order. Otherwise, `l` only reveals the members.
+expands first if needed, like any member jump. Otherwise, `l` only reveals the members.
 Every Agents-tab jump also reaches a member row hidden only by a collapsed clan, and the
 jump expands only the folds on the member's path. Examples include the Node Finder `"`,
 notification jumps, the capacity inspector, the runners modal, `agent:` links, and `,j`

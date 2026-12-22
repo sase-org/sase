@@ -26,7 +26,12 @@ def test_agents_help_describes_zoom_and_isolation_and_capital_h_collapsing() -> 
     }
 
     assert ("l", "Expand fold / enter panel (❯)") in agent_pairs
-    assert ("l", "Clan/session: jump to first running/failed node") in agent_pairs
+    for jump_label in (
+        "Clan → failed, stopped, running",
+        "Session → monitor or failed turn",
+    ):
+        assert ("l", jump_label) in agent_pairs
+        assert len(jump_label) <= 32
     assert ("h", "Up: workflow/session/clan/tribe") in agent_pairs
     assert ("h", "Collapse selected panel") in agent_pairs
     assert ("H", "Panel: collapse fold by hint key") in agent_pairs

@@ -15,6 +15,7 @@ from sase.ace.tui.models._agent_clan import (
     clan_members,
     clan_running_lane_rows,
     clan_running_members,
+    clan_stopped_members,
 )
 from sase.ace.tui.models.agent import Agent, AgentType
 
@@ -432,22 +433,23 @@ def test_clan_failed_members_returns_both_in_clan_members_order() -> None:
     assert clan_failed_members(container) == (members[0], members[1])
 
 
-def test_clan_failed_members_returns_empty_next_to_running() -> None:
+def test_clan_failed_members_returned_next_to_running() -> None:
     for running_status in ("RUNNING", "STARTING"):
-        container, _ = _failed_clan(["FAILED", running_status, "DONE"])
+        container, members = _failed_clan([running_status, "FAILED", "DONE"])
 
-        assert clan_failed_members(container) == ()
+        assert clan_failed_members(container) == (members[1],)
 
 
-def test_clan_failed_members_returns_empty_next_to_in_flight_done() -> None:
+def test_clan_failed_members_returned_next_to_in_flight_done() -> None:
     container = _agent("research", "FAILED", suffix=None)
     container.is_clan_container = True
     failed = _agent("research.one", "FAILED", suffix="one")
     masked = _agent("research.two", "RUNNING", suffix="two")
     masked.status_bucket = "Done"
     container.runtime_children = [failed, masked]
+    assert clan_running_lane_rows(container) == (masked,)
 
-    assert clan_failed_members(container) == ()
+    assert clan_failed_members(container) == (failed,)
 
 
 def test_clan_failed_members_returns_empty_for_non_clan_and_zero_failed() -> None:
@@ -467,6 +469,48 @@ def test_clan_failed_members_deduplicates_identity() -> None:
     container.runtime_children = [member, member]
 
     assert clan_failed_members(container) == (member,)
+
+
+def test_clan_stopped_members_returns_empty_for_non_clan_row() -> None:
+    assert clan_stopped_members(_agent("solo", "QUESTION", suffix="solo")) == ()
+
+
+def test_clan_stopped_members_match_awaiting_count_in_clan_members_order() -> None:
+    for statuses, stopped_indexes in (
+        (["DONE", "WAITING", "RUNNING", "FAILED"], ()),
+        (["DONE", "QUESTION", "WAITING"], (1,)),
+        (["RUNNING", "PLAN", "FAILED", "QUESTION"], (1, 3)),
+        # The literal STOPPED status is a settled row in the Done bucket.
+        (["STOPPED", "QUESTION"], (1,)),
+    ):
+        container, members = _failed_clan(statuses)
+
+        stopped = clan_stopped_members(container)
+
+        assert stopped == tuple(members[index] for index in stopped_indexes)
+        assert len(stopped) == clan_member_counts(container).awaiting
+
+
+def test_clan_stopped_members_respects_bucket_override() -> None:
+    container, (gated, planning) = _failed_clan(["Needs a look", "PLAN"])
+    gated.status_bucket = "Stopped"
+    planning.status_bucket = "Running"
+
+    assert clan_stopped_members(container) == (gated,)
+    assert clan_running_members(container) == (planning,)
+    counts = clan_member_counts(container)
+    assert (counts.awaiting, counts.running) == (1, 1)
+
+
+def test_clan_stopped_members_first_identity_occurrence_decides() -> None:
+    container, (stopped, _done) = _failed_clan(["QUESTION", "DONE"])
+    later_duplicate = _agent("research.0", "RUNNING", suffix="0")
+    assert later_duplicate.identity == stopped.identity
+    container.runtime_children = [stopped, stopped, later_duplicate]
+
+    assert clan_stopped_members(container) == (stopped,)
+    assert clan_running_members(container) == ()
+    assert clan_member_counts(container).awaiting == 1
 
 
 def test_cleanup_cascades_from_container_but_not_from_member() -> None:

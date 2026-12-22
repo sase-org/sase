@@ -4,47 +4,12 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from sase.ace.tui.actions.agents._folding import AgentFoldingMixin
 from sase.ace.tui.models._agent_tree import agent_fold_key
 from sase.ace.tui.models.fold_state import FoldLevel
-from tests.ace.tui._agent_jump_clan_helpers import ClanJumpHarness
-from tests.ace.tui._member_jump_navigation_helpers import make_agent
-
-
-class ClanLJumpHarness(AgentFoldingMixin, ClanJumpHarness):
-    """Folding dispatcher over the production-shaped member-jump harness."""
-
-    def __init__(self, complete, container) -> None:  # type: ignore[no-untyped-def]
-        self._panel_focus = None
-        super().__init__(complete, container)
-        # Keep the container selected after the base refilter.
-        self.current_idx = next(
-            index
-            for index, agent in enumerate(self._agents)
-            if agent.identity == container.identity
-        )
-
-    def _resolve_focused_panel(self):  # type: ignore[no-untyped-def]
-        return self._panel_focus
-
-
-def _make_clan(
-    statuses: list[str],
-    *,
-    harness_cls: type[ClanLJumpHarness] = ClanLJumpHarness,
-) -> tuple[ClanLJumpHarness, object, list[object]]:
-    members = []
-    for index, status in enumerate(statuses):
-        member = make_agent(f"member-{index}", clan="research")
-        member.status = status
-        member.status_bucket = None
-        members.append(member)
-    from sase.ace.tui.models._agent_tree import project_clan_tree
-
-    complete = project_clan_tree(members)
-    container = next(agent for agent in complete if agent.is_clan_container)
-    app = harness_cls(complete, container)
-    return app, container, members
+from tests.ace.tui._agent_jump_clan_helpers import (
+    ClanLJumpHarness,
+    make_clan_l_jump_app,
+)
 
 
 def _clan_key(container) -> str:  # type: ignore[no-untyped-def]
@@ -58,7 +23,7 @@ def _selected(app):  # type: ignore[no-untyped-def]
 
 
 def test_collapsed_clan_with_one_running_jumps_to_member() -> None:
-    app, container, _ = _make_clan(["RUNNING", "DONE", "WAITING"])
+    app, container, _ = make_clan_l_jump_app(["RUNNING", "DONE", "WAITING"])
     key = _clan_key(container)
     assert app._fold_manager.get(key) is FoldLevel.COLLAPSED
     anchors_before = len(app._entry_jump_agents_anchor_stack)
@@ -77,7 +42,7 @@ def test_collapsed_clan_with_one_running_jumps_to_member() -> None:
 
 
 def test_expanded_clan_with_one_running_selects_member_without_fold_change() -> None:
-    app, container, _ = _make_clan(["RUNNING", "DONE", "WAITING"])
+    app, container, _ = make_clan_l_jump_app(["RUNNING", "DONE", "WAITING"])
     key = _clan_key(container)
     app._fold_manager.expand(key)
     app._refilter_agents()
@@ -103,7 +68,7 @@ def test_expanded_clan_with_one_running_selects_member_without_fold_change() -> 
 
 
 def test_two_running_collapsed_jumps_to_first_running() -> None:
-    app, container, _ = _make_clan(["RUNNING", "RUNNING", "DONE"])
+    app, container, _ = make_clan_l_jump_app(["RUNNING", "RUNNING", "DONE"])
     key = _clan_key(container)
     anchors_before = len(app._entry_jump_agents_anchor_stack)
 
@@ -121,7 +86,7 @@ def test_two_running_collapsed_jumps_to_first_running() -> None:
 
 
 def test_two_running_expanded_selects_first_without_fold_change() -> None:
-    app, container, _ = _make_clan(["RUNNING", "STARTING", "DONE"])
+    app, container, _ = make_clan_l_jump_app(["RUNNING", "STARTING", "DONE"])
     key = _clan_key(container)
     app._fold_manager.expand(key)
     app._refilter_agents()
@@ -146,9 +111,10 @@ def test_two_running_expanded_selects_first_without_fold_change() -> None:
     assert app.notifications == []
 
 
-def test_zero_running_keeps_today_behavior() -> None:
-    app, container, _ = _make_clan(["DONE", "WAITING", "QUESTION"])
+def test_clan_without_jump_target_only_opens_its_fold() -> None:
+    app, container, _ = make_clan_l_jump_app(["DONE", "WAITING"])
     key = _clan_key(container)
+    assert app._resolve_member_jump_target() is None
 
     app.action_expand_or_layout()
     assert app._fold_manager.get(key) is not FoldLevel.COLLAPSED
@@ -198,7 +164,7 @@ def test_layered_clan_jumps_to_first_running_in_display_order() -> None:
 
 
 def test_reveal_failure_with_several_running_uses_next_projection_member() -> None:
-    app, _container, _ = _make_clan(["RUNNING", "RUNNING", "DONE"])
+    app, _container, _ = make_clan_l_jump_app(["RUNNING", "RUNNING", "DONE"])
     first_running = next(
         agent
         for agent in app._agents_with_children
@@ -224,19 +190,19 @@ def test_reveal_failure_with_several_running_uses_next_projection_member() -> No
 
 
 def test_resolver_label_for_running_members() -> None:
-    app, _, _ = _make_clan(["RUNNING", "DONE"])
+    app, _, _ = make_clan_l_jump_app(["RUNNING", "DONE"])
     lone = app._resolve_member_jump_target()
     assert lone is not None
     assert lone.label == "running member"
 
-    app, _, _ = _make_clan(["RUNNING", "RUNNING", "DONE"])
+    app, _, _ = make_clan_l_jump_app(["RUNNING", "RUNNING", "DONE"])
     many = app._resolve_member_jump_target()
     assert many is not None
     assert many.label == "first running member"
 
 
 def test_reveal_failure_falls_back_without_toast() -> None:
-    app, container, _ = _make_clan(["RUNNING", "DONE"])
+    app, container, _ = make_clan_l_jump_app(["RUNNING", "DONE"])
     key = _clan_key(container)
     running = next(
         agent
@@ -260,7 +226,7 @@ def test_reveal_failure_falls_back_without_toast() -> None:
 
 
 def test_whole_panel_focus_keeps_existing_branch() -> None:
-    app, container, _ = _make_clan(["RUNNING", "DONE"])
+    app, container, _ = make_clan_l_jump_app(["RUNNING", "DONE"])
     key = _clan_key(container)
     app._panel_focus = SimpleNamespace(collapsed=False, panel_key=None)
     anchors_before = len(app._entry_jump_agents_anchor_stack)
@@ -273,7 +239,7 @@ def test_whole_panel_focus_keeps_existing_branch() -> None:
 
 
 def test_banner_focus_keeps_existing_branch() -> None:
-    app, container, _ = _make_clan(["RUNNING", "DONE"])
+    app, container, _ = make_clan_l_jump_app(["RUNNING", "DONE"])
     key = _clan_key(container)
     app._current_group_key = ("research",)
     anchors_before = len(app._entry_jump_agents_anchor_stack)

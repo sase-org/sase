@@ -59,17 +59,16 @@ row, press `l` once to reveal its direct agents, session rows, and visible workf
 rows. The clan row's fold count and status chrome count those direct clan agent nodes
 once; nested session or workflow members do not inflate them. To reveal descendants
 within a session or workflow, move to that row and press `l` there. Pressing `l` on the
-clan row jumps to its first running member in list order, or, when there is no running
-member, to its first failed member (see
-[Agent clans](../agents/agent-clans.md)). Lowercase `h` moves to the validated parent
-without changing fold state. Sequential session members use `--<suffix>` names and run
-one after another. Killing or dismissing a clan row cascades to the clan's live members;
-acting on one member leaves its siblings alone. Layered clan members sort by dependency
-wave and then launch order in every grouping mode; unresolved members trail. One-wave
-clans keep the clan-local status priority Failed, Stopped, Running, Queued, Waiting,
-Done, with Starting sharing Running's rank and launch recency ordering members in the
-same bucket. A session row moves as one unit with its follow-ups and workflow steps,
-preserving their adjacency and internal order.
+clan row jumps to its first failed member in list order, else its first stopped member,
+else its first running member (see [Agent clans](../agents/agent-clans.md)). Lowercase
+`h` moves to the validated parent without changing fold state. Sequential session
+members use `--<suffix>` names and run one after another. Killing or dismissing a clan
+row cascades to the clan's live members; acting on one member leaves its siblings alone.
+Layered clan members sort by dependency wave and then launch order in every grouping
+mode; unresolved members trail. One-wave clans keep the clan-local status priority
+Failed, Stopped, Running, Queued, Waiting, Done, with Starting sharing Running's rank
+and launch recency ordering members in the same bucket. A session row moves as one unit
+with its follow-ups and workflow steps, preserving their adjacency and internal order.
 
 Layered clan rows add compact wave-state pips immediately after the count chip (and any
 unknown-wait marker): `✗` failed, `▲` needs you, `◐` in flight, `●` done, `○` not

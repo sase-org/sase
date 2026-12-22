@@ -33,7 +33,11 @@ def mode_sections(km: KeymapRegistry) -> Sections:
                 ),
                 (
                     d(a.expand_or_layout),
-                    "Clan/session: jump to first running/failed node",
+                    "Clan → failed, stopped, running",
+                ),
+                (
+                    d(a.expand_or_layout),
+                    "Session → monitor or failed turn",
                 ),
                 (
                     d(a.hooks_or_collapse),

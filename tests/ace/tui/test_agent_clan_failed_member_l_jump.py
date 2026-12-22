@@ -4,48 +4,15 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sase.ace.tui.actions.agents._folding import AgentFoldingMixin
 from sase.ace.tui.models._agent_tree import agent_fold_key, project_clan_tree
 from sase.ace.tui.models.fold_state import FoldLevel
-from tests.ace.tui._agent_jump_clan_helpers import ClanJumpHarness
+from tests.ace.tui._agent_jump_clan_helpers import (
+    ClanLJumpHarness,
+    make_clan_l_jump_app,
+)
 from tests.ace.tui._member_jump_navigation_helpers import make_agent
 
 _STOPPED = datetime(2026, 7, 18, 12, 5, 0)
-
-
-class ClanLJumpHarness(AgentFoldingMixin, ClanJumpHarness):
-    """Folding dispatcher over the production-shaped member-jump harness."""
-
-    def __init__(self, complete, container) -> None:  # type: ignore[no-untyped-def]
-        self._panel_focus = None
-        super().__init__(complete, container)
-        self.current_idx = next(
-            index
-            for index, agent in enumerate(self._agents)
-            if agent.identity == container.identity
-        )
-
-    def _resolve_focused_panel(self):  # type: ignore[no-untyped-def]
-        return self._panel_focus
-
-
-def _make_clan(
-    statuses: list[str],
-    *,
-    harness_cls: type[ClanLJumpHarness] = ClanLJumpHarness,
-) -> tuple[ClanLJumpHarness, object, list[object]]:
-    members = []
-    for index, status in enumerate(statuses):
-        member = make_agent(f"member-{index}", clan="research")
-        member.status = status
-        member.status_bucket = None
-        members.append(member)
-    from sase.ace.tui.models._agent_tree import project_clan_tree
-
-    complete = project_clan_tree(members)
-    container = next(agent for agent in complete if agent.is_clan_container)
-    app = harness_cls(complete, container)
-    return app, container, members
 
 
 def _make_failed_session(*, clan: str | None = None):  # type: ignore[no-untyped-def]
@@ -74,7 +41,7 @@ def _selected(app):  # type: ignore[no-untyped-def]
 
 
 def test_collapsed_clan_with_one_failed_jumps_to_member() -> None:
-    app, container, _ = _make_clan(["FAILED", "DONE", "WAITING"])
+    app, container, _ = make_clan_l_jump_app(["FAILED", "DONE", "WAITING"])
     key = _clan_key(container)
     assert app._fold_manager.get(key) is FoldLevel.COLLAPSED
     anchors_before = len(app._entry_jump_agents_anchor_stack)
@@ -93,7 +60,7 @@ def test_collapsed_clan_with_one_failed_jumps_to_member() -> None:
 
 
 def test_expanded_clan_with_one_failed_selects_without_fold_change() -> None:
-    app, container, _ = _make_clan(["FAILED", "DONE", "WAITING"])
+    app, container, _ = make_clan_l_jump_app(["FAILED", "DONE", "WAITING"])
     key = _clan_key(container)
     app._fold_manager.expand(key)
     app._refilter_agents()
@@ -118,26 +85,26 @@ def test_expanded_clan_with_one_failed_selects_without_fold_change() -> None:
     assert app.notifications == []
 
 
-def test_running_member_wins_over_failed_member() -> None:
-    app, container, _ = _make_clan(["FAILED", "RUNNING", "DONE"])
+def test_failed_member_wins_over_running_member() -> None:
+    app, container, _ = make_clan_l_jump_app(["RUNNING", "FAILED", "DONE"])
     key = _clan_key(container)
     anchors_before = len(app._entry_jump_agents_anchor_stack)
 
     app.action_expand_or_layout()
 
-    running = next(
+    failed = next(
         agent
         for agent in app._agents_with_children
-        if not agent.is_clan_container and agent.status == "RUNNING"
+        if not agent.is_clan_container and agent.status == "FAILED"
     )
-    assert _selected(app).identity == running.identity
+    assert _selected(app).identity == failed.identity
     assert app._fold_manager.get(key) is not FoldLevel.COLLAPSED
     assert len(app._entry_jump_agents_anchor_stack) == anchors_before + 1
     assert app.notifications == []
 
 
 def test_two_failed_jumps_to_first_failed_member() -> None:
-    app, container, _ = _make_clan(["FAILED", "FAILED", "DONE"])
+    app, container, _ = make_clan_l_jump_app(["FAILED", "FAILED", "DONE"])
     key = _clan_key(container)
     anchors_before = len(app._entry_jump_agents_anchor_stack)
 
@@ -155,12 +122,12 @@ def test_two_failed_jumps_to_first_failed_member() -> None:
 
 
 def test_resolver_label_for_failed_members() -> None:
-    app, _, _ = _make_clan(["FAILED", "DONE"])
+    app, _, _ = make_clan_l_jump_app(["FAILED", "DONE"])
     lone = app._resolve_member_jump_target()
     assert lone is not None
     assert lone.label == "failed member"
 
-    app, _, _ = _make_clan(["FAILED", "FAILED", "DONE"])
+    app, _, _ = make_clan_l_jump_app(["FAILED", "FAILED", "DONE"])
     many = app._resolve_member_jump_target()
     assert many is not None
     assert many.label == "first failed member"

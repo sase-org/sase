@@ -355,27 +355,28 @@ cursor lands on the neighboring visible row.
 
 Lowercase `l` only advances a real fold owned by the selected row or its immediate
 workflow/session owner, so a visible hidden leaf under an already fully expanded
-workflow is a no-op. The running-member/monitor jump is the exception: `l` on a session
-whose only in-flight turn is a running monitor selects that monitor, and `l` on a failed
-session with nothing running selects its failed turn. On a clan with one running member, `l` selects it; with several running members, `l`
-selects the topmost running member in list order. With no running member, `l` selects
-the first failed member. The jump never opens the member's session. Uppercase `H` is the structural mutation key. When the selected row
-owns an open workflow or sequential-session agent node, the first press retreats that
-agent node one fold level. From a visible hidden step that hides the selected row,
-selection re-anchors to the agent-node owner. After the selected agent node is
-collapsed, later presses fully collapse every remaining open agent node in the next
-grouping scope, then only the open canonical clan enclosing the selected row. With that
-now-collapsed clan container still selected, another press collapses every remaining
-open canonical clan in the group; only a later press collapses the grouping banner. A
-banner, already-collapsed agent node, or already-collapsed clan selection proceeds
-directly to that remaining-agent-node or group-wide clan sweep. LLM Calls detail still
-takes priority. On a selected expanded whole panel, `H` hints every currently expanded
-agent node, clan, and top-level grouping banner in that panel — the same `L` hint
-affordance restricted to collapsible targets — and fully collapses whichever one you
-pick; it never expands and never touches the panel itself, which stays lowercase `h`'s
-job. A panel with nothing expanded warns without arming hint mode; an already collapsed
-panel keeps the usual already-collapsed notification. The merged layout has no
-whole-panel focus and keeps the row-focused group scope across the merged roster.
+workflow is a no-op. The member/turn jump is the exception: `l` on a session whose only
+in-flight turn is a running monitor selects that monitor, and `l` on a failed session
+with nothing running selects its failed turn. On a clan, `l` selects the topmost failed
+member in list order, else the topmost stopped member, else the topmost running member.
+The jump never opens the member's session. Uppercase `H` is the structural mutation key.
+When the selected row owns an open workflow or sequential-session agent node, the first
+press retreats that agent node one fold level. From a visible hidden step that hides the
+selected row, selection re-anchors to the agent-node owner. After the selected agent
+node is collapsed, later presses fully collapse every remaining open agent node in the
+next grouping scope, then only the open canonical clan enclosing the selected row. With
+that now-collapsed clan container still selected, another press collapses every
+remaining open canonical clan in the group; only a later press collapses the grouping
+banner. A banner, already-collapsed agent node, or already-collapsed clan selection
+proceeds directly to that remaining-agent-node or group-wide clan sweep. LLM Calls
+detail still takes priority. On a selected expanded whole panel, `H` hints every
+currently expanded agent node, clan, and top-level grouping banner in that panel — the
+same `L` hint affordance restricted to collapsible targets — and fully collapses
+whichever one you pick; it never expands and never touches the panel itself, which stays
+lowercase `h`'s job. A panel with nothing expanded warns without arming hint mode; an
+already collapsed panel keeps the usual already-collapsed notification. The merged
+layout has no whole-panel focus and keeps the row-focused group scope across the merged
+roster.
 
 Press `Z` with a whole tribe panel selected to zoom that tribe's Summary card in place.
 Press `=` to isolate the focused tribe panel: it keeps that panel expanded and collapses

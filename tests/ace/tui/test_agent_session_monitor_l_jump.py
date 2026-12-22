@@ -4,30 +4,13 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sase.ace.tui.actions.agents._folding import AgentFoldingMixin
 from sase.ace.tui.models._agent_tree import agent_fold_key, project_clan_tree
 from sase.ace.tui.models.fold_state import FoldLevel
 from tests.ace.tui._agent_fold_transition_helpers import make_sequential_agent_session
-from tests.ace.tui._agent_jump_clan_helpers import ClanJumpHarness
+from tests.ace.tui._agent_jump_clan_helpers import ClanLJumpHarness
 from tests.ace.tui._member_jump_navigation_helpers import make_agent
 
 _STOPPED = datetime(2026, 7, 18, 12, 5, 0)
-
-
-class ClanLJumpHarness(AgentFoldingMixin, ClanJumpHarness):
-    """Folding dispatcher over the production-shaped member-jump harness."""
-
-    def __init__(self, complete, container) -> None:  # type: ignore[no-untyped-def]
-        self._panel_focus = None
-        super().__init__(complete, container)
-        self.current_idx = next(
-            index
-            for index, agent in enumerate(self._agents)
-            if agent.identity == container.identity
-        )
-
-    def _resolve_focused_panel(self):  # type: ignore[no-untyped-def]
-        return self._panel_focus
 
 
 def _selected(app):  # type: ignore[no-untyped-def]
