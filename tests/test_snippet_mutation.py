@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 from pathlib import Path
 
 import pytest
@@ -218,7 +219,7 @@ def test_partial_chezmoi_apply_failure_surfaces_source_saved(
 ) -> None:
     config_path = _install_project(tmp_path, monkeypatch, "snippets: {}\n")
     monkeypatch.setattr(
-        "sase.snippet.mutation.apply_snipstop_upsert",
+        "sase.snippet._mutation_upsert.apply_snipstop_upsert",
         lambda **_k: SnipstopMutationApplyResult(
             read_path=str(config_path),
             write_path=str(config_path),
@@ -401,19 +402,18 @@ def test_implicit_scope_uses_composed_body_and_honors_override(
 def test_write_rejects_change_since_plan(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str
 ) -> None:
-    from sase.snippet import mutation
-
     config = _install_project(tmp_path, monkeypatch, "snippets:\n  demo: initial\n")
     original_digest = snipstop_content_digest(config.read_bytes())
     other_edit = "snippets:\n  demo: concurrent\n"
     name = f"apply_snipstop_{operation}"
-    apply = getattr(mutation, name)
+    owner = importlib.import_module(f"sase.snippet._mutation_{operation}")
+    apply = getattr(owner, name)
 
     def edit_before_apply(**kwargs):
         config.write_text(other_edit)
         return apply(**kwargs)
 
-    monkeypatch.setattr(mutation, name, edit_before_apply)
+    monkeypatch.setattr(owner, name, edit_before_apply)
     with pytest.raises(SnippetConflictError) as conflict:
         if operation == "upsert":
             update_snippet("demo", "demo", "replacement")
