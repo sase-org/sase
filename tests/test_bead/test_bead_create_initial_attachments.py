@@ -12,7 +12,7 @@ import pytest
 from sase.bead.attachments.lifecycle import roster_for_issue
 from sase.bead.model import IssueType
 from sase.bead.project import BeadProject
-from sase.core import bead_mutation_facade
+from sase.core import _bead_mutation_crud, _bead_mutation_shared, bead_mutation_facade
 
 
 def _sample_wire(
@@ -144,11 +144,9 @@ def test_facade_refuses_incompatible_binding_before_bead_create(
             return _record_create
         raise AssertionError(f"unexpected binding {name}")
 
-    monkeypatch.setattr(bead_mutation_facade, "optional_rust_binding", _fake_optional)
-    monkeypatch.setattr(bead_mutation_facade, "require_rust_binding", _fake_require)
-    monkeypatch.setattr(
-        bead_mutation_facade, "_guard_bead_store_write", lambda *a: None
-    )
+    monkeypatch.setattr(_bead_mutation_crud, "optional_rust_binding", _fake_optional)
+    monkeypatch.setattr(_bead_mutation_crud, "require_rust_binding", _fake_require)
+    monkeypatch.setattr(_bead_mutation_crud, "guard_bead_store_write", lambda *a: None)
 
     assert not bead_mutation_facade.bead_create_supports_initial_attachments()
 
@@ -165,7 +163,7 @@ def test_facade_refuses_incompatible_binding_before_bead_create(
     assert called == []
 
     # Missing probe also refuses before touching the store when attachments exist.
-    monkeypatch.setattr(bead_mutation_facade, "optional_rust_binding", lambda _n: None)
+    monkeypatch.setattr(_bead_mutation_crud, "optional_rust_binding", lambda _n: None)
     with pytest.raises(bead_mutation_facade.IncompatibleBeadCreateBindingError):
         bead_mutation_facade.create(
             tmp_path,
@@ -184,7 +182,7 @@ def test_facade_refuses_incompatible_binding_before_bead_create(
         "bead_create_supports_initial_attachments",
         lambda: False,
     )
-    monkeypatch.setattr(bead_mutation_facade, "optional_rust_binding", _fake_optional)
+    monkeypatch.setattr(_bead_mutation_crud, "optional_rust_binding", _fake_optional)
     from sase.bead.project import BeadProject
 
     fake_proj = BeadProject.__new__(BeadProject)
@@ -202,7 +200,7 @@ def test_facade_refuses_incompatible_binding_before_bead_create(
 
     # Omitted/empty attachments stay compatible even against older bindings.
     monkeypatch.setattr(
-        bead_mutation_facade,
+        _bead_mutation_shared,
         "issue_from_dict",
         lambda wire: wire,
     )

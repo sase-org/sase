@@ -13,6 +13,7 @@ import pytest
 
 from sase.bead.model import IssueType, Status
 from sase.bead.project import BeadProject
+from sase.core import _bead_mutation_crud, _bead_mutation_links
 from sase.core import bead_mutation_facade as rust_beads
 from tests.test_core_facade._bead_mutation_helpers import init_store
 
@@ -327,7 +328,7 @@ def test_set_link_projections_refuses_unsandboxed_pytest_store_before_binding(
     def fail_binding(_name: str):
         raise AssertionError("unsafe bead write reached Rust binding")
 
-    monkeypatch.setattr(rust_beads, "require_rust_binding", fail_binding)
+    monkeypatch.setattr(_bead_mutation_links, "require_rust_binding", fail_binding)
     monkeypatch.setenv("PYTEST_CURRENT_TEST", "mutation facade write guard")
     monkeypatch.setenv("SASE_PYTEST_SANDBOX_DIR", str(sandbox))
 
@@ -350,7 +351,7 @@ def test_mutation_facade_refuses_unsandboxed_pytest_store_before_binding(
     def fail_binding(_name: str):
         raise AssertionError("unsafe bead write reached Rust binding")
 
-    monkeypatch.setattr(rust_beads, "require_rust_binding", fail_binding)
+    monkeypatch.setattr(_bead_mutation_crud, "require_rust_binding", fail_binding)
     monkeypatch.setenv("PYTEST_CURRENT_TEST", "mutation facade write guard")
     monkeypatch.setenv("SASE_PYTEST_SANDBOX_DIR", str(sandbox))
 
