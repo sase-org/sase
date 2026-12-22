@@ -1,8 +1,10 @@
 """Shared helpers for monitor wait-dependency tests.
 
-Public aliases (``monitor_handoff_agent_session``,
-``write_completed_workflow_state``) let split test modules share these
-builders without importing ``_``-prefixed names across files.
+Public aliases (``agent_session_fork_source``, ``identity_dep``,
+``monitor_handoff_agent_session``, ``update_meta``,
+``write_completed_workflow_state``, ``write_monitor_done``) let split test
+modules share these builders without importing ``_``-prefixed names across
+files.
 """
 
 from __future__ import annotations
@@ -211,6 +213,13 @@ def monitor_handoff_agent_session(
 def write_completed_workflow_state(artifact_dir: Path) -> None:
     """Public alias for split test modules (see module docstring)."""
     _write_completed_workflow_state(artifact_dir)
+
+
+# Public aliases for split test modules (see module docstring).
+agent_session_fork_source = _agent_session_fork_source
+identity_dep = _identity_dep
+update_meta = _update_meta
+write_monitor_done = _write_monitor_done
 
 
 def write_receiver_launch_receipt(
