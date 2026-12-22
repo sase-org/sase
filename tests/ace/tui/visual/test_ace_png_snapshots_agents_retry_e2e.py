@@ -11,9 +11,19 @@ import pytest
 
 from sase.ace.testing import AcePage
 from sase.axe import runner_utils
+from sase.ace.tui.actions.agents._loading_disk_viewport import (
+    current_agents_history_query_key,
+)
 from sase.ace.tui.widgets import AgentDetail
+from sase.ace.tui.widgets.prompt_panel._agent_display_header_summary import (
+    ALL_DETAIL_CONTEXT_LANES,
+    cache_detail_header_summary,
+    get_cached_detail_header_summary,
+)
+from sase.ace.tui.widgets.prompt_panel._agent_display_state import DetailHeaderSummary
 from tests.ace.tui.visual._ace_agents_png_snapshot_helpers import (
     assert_page_svg_contains,
+    page_svg_text,
 )
 from tests.ace.tui.visual._ace_png_snapshot_helpers import (
     patches,
@@ -152,6 +162,16 @@ async def test_real_loader_plan_agent_session_retry_countdown_png_snapshot(
     patch_startup_loaders(monkeypatch, use_real_agent_loader=True)
 
     async with AcePage(query='"retry-session"', patches=patches()) as page:
+        # Settle the roster and the header summary before the session is first
+        # painted. The fixture has no artifact index, so startup applies a
+        # bounded fallback scan, and tests do not run the countdown that would
+        # complete it. A first paint with pending lanes also has to scroll to
+        # land on Reply, and a late scroll event can leave Context selected.
+        await wait_for_startup(page)
+        page.app._load_agents(full_history=True, source="visual_retry_roster")
+        prompt_panel = page.app.query_one("#agent-prompt-panel")
+        summary = DetailHeaderSummary(ready_lanes=ALL_DETAIL_CONTEXT_LANES)
+        cache_detail_header_summary(prompt_panel, page.app._agents[0], summary)
         await _open_agents_tab(page, agent_count=1)
 
         loaded = page.app._agents[0]
@@ -165,10 +185,25 @@ async def test_real_loader_plan_agent_session_retry_countdown_png_snapshot(
         panel = detail.deck_area.panel(0)
         await wait_for_state(
             page,
-            lambda: panel.main_view.active_card_id == "reply",
-            description="Main deck selects Reply as its active card",
+            lambda: (
+                page.app._agents_roster_complete_query_key
+                == current_agents_history_query_key(page.app)
+                and not detail._main_deck_document.partial
+                and detail._main_deck_document.subject == detail.metadata_identity
+                and panel.main_view.active_card_id == "reply"
+            ),
+            description="complete roster and current Main document on Reply",
         )
         await wait_for_visual_idle(page)
+        selected = page.app._get_selected_agent()
+        assert selected is not None and selected.identity == loaded.identity
+        painted = get_cached_detail_header_summary(prompt_panel, selected)
+        assert painted is not None
+        assert painted.ready_lanes == ALL_DETAIL_CONTEXT_LANES
+        frame = page_svg_text(page)
+        assert "resolving…" not in frame
+        assert "loading agents" not in frame
+        assert panel.main_view.active_card_id == "reply"
         assert_page_svg_contains(page, "RETRYING (9s)")
         assert_page_svg_contains(page, "↻ 2/3")
         assert_page_svg_contains(page, "2/3")
