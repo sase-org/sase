@@ -426,13 +426,13 @@ def test_missing_or_stale_contract_fails_before_any_direct_worker(
 ) -> None:
     stale = _swarm_macro(task_dispatch=None)
     monkeypatch.setattr(
-        "sase.bead.work_sase_block._effective_macro_catalog",
+        "sase.bead.work_sase_block.effective_macro_catalog",
         lambda project: {"deep_dive": stale},
     )
     with pytest.raises(SaseBlockCompileError, match="missing or stale"):
         compile_sase_block_task_prompt(_task("#deep_dive"), vcs_context=_vcs())
     monkeypatch.setattr(
-        "sase.bead.work_sase_block._effective_macro_catalog", lambda project: {}
+        "sase.bead.work_sase_block.effective_macro_catalog", lambda project: {}
     )
     with pytest.raises(SaseBlockCompileError, match="not available"):
         compile_sase_block_task_prompt(_task("#deep_dive"), vcs_context=_vcs())
