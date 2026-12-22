@@ -681,9 +681,7 @@ def test_resolve_bead_after_slow_commit_is_still_linked(tmp_path: Path) -> None:
     def slow(cwd: Path, args: list[str], *, network: bool = False, **kwargs: object):
         op = kwargs.get("op", "")
         if op == "artifact.resolve.commit_local":
-            time.sleep(
-                0.2
-            )  # sase-test-wait: simulate slow commit probe so the bead resolves after it
+            time.sleep(0.2)  # sase-test-wait: the bead must resolve after this probe
         return _git_runner(cwd, args, network=network, **kwargs)
 
     resolver = _resolver(

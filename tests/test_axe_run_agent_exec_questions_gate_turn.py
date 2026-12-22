@@ -239,10 +239,6 @@ def test_staged_questions_gated_keeps_real_response_and_skips_synthetic_chat(
         "sase.main.plan_approve_handler.is_auto_approve_active", lambda: False
     )
     captured: dict[str, Any] = {}
-    monkeypatch.setattr(
-        "sase.history.chat.save_chat_history",
-        lambda **kw: captured.update(kw) or "/fake/chat",
-    )
     gate_calls: list[dict[str, Any]] = []
 
     def fake_handle_gate_marker(
@@ -255,12 +251,19 @@ def test_staged_questions_gated_keeps_real_response_and_skips_synthetic_chat(
         "sase.axe.run_agent_exec_gate.handle_gate_marker", fake_handle_gate_marker
     )
 
-    outcome = questions_mod.handle_staged_questions_marker(
-        {"questions": _questions()},
-        ctx,
-        state,
-        provider_response="The model's actual final response.",
-    )
+    # ``patch_plan_deps`` already mocks this target. The shared ``monkeypatch``
+    # undoes after it, which would put that mock back for the rest of the worker.
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            "sase.history.chat.save_chat_history",
+            lambda **kw: captured.update(kw) or "/fake/chat",
+        )
+        outcome = questions_mod.handle_staged_questions_marker(
+            {"questions": _questions()},
+            ctx,
+            state,
+            provider_response="The model's actual final response.",
+        )
 
     assert outcome == "gated"
     assert captured["response"] == "The model's actual final response."
