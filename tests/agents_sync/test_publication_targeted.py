@@ -308,9 +308,11 @@ def test_targeted_shares_validation_within_transaction(
     monkeypatch.setattr(validation, "read_hood_snapshot", counting)
     monkeypatch.setattr(validation, "decode_hood_snapshot", counting_decode)
     monkeypatch.setattr(snapshot_io, "decode_hood_snapshot", counting_decode)
-    import sase.agents_sync.publication_planning as planning
+    import sase.agents_sync._publication_planning_targeted as planning_targeted
 
-    monkeypatch.setattr(planning, "read_hood_snapshot", counting, raising=False)
+    monkeypatch.setattr(
+        planning_targeted, "read_hood_snapshot", counting, raising=False
+    )
 
     shared_cache_path = tmp_path / "shared-summary-cache.json"
     outside_cache_path = tmp_path / "outside-summary-cache.json"

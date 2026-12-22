@@ -9,11 +9,11 @@ import pytest
 
 from sase._interruptions import PublicationDrainTimedOut
 from sase.agents_sync import (
-    publication_planning,
     publication_repair,
     publication_validation,
     v2_snapshot_io,
 )
+from sase.agents_sync._publication_planning_cache import targeted_cache_for
 from sase.agents_sync._publication_state_repair_payload import plan_state_payload
 from sase.agents_sync._publication_state_repair_types import (
     ResolvedWindow,
@@ -668,7 +668,7 @@ def test_changed_snapshot_and_changed_digest_never_serve_stale_cache(
         plan_targeted_hoods(target, repo, inv_v1, ("foo",), OWNER)
         old_cache = {
             key: item.snapshot
-            for key, item in publication_planning._targeted_cache_for(repo).items()  # type: ignore[union-attr]
+            for key, item in targeted_cache_for(repo).items()  # type: ignore[union-attr]
         }
 
         # Mutate BOTH work/snapshot.json AND manifest.json to v2.

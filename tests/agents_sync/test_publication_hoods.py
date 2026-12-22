@@ -509,7 +509,7 @@ def test_targeted_migration_apply_limit_is_repository_scoped(
 def test_warm_research_cache_is_evicted_when_split_is_planned(
     tmp_path: Path,
 ) -> None:
-    from sase.agents_sync import publication_planning as planning
+    from sase.agents_sync import _publication_planning_cache as planning_cache
 
     target = _target(tmp_path)
     repo = target.sidecar_path
@@ -543,8 +543,8 @@ def test_warm_research_cache_is_evicted_when_split_is_planned(
 
     with shared_targeted_planning():
         plan_targeted_hoods(target, repo, inventory, ("foo",), OWNER)
-        snapshot_cache = planning._TARGETED_SNAPSHOT_CACHE[cache_key]
-        roster_cache = planning._TARGETED_ROSTER_CACHE[cache_key]
+        snapshot_cache = planning_cache._TARGETED_SNAPSHOT_CACHE[cache_key]
+        roster_cache = planning_cache._TARGETED_ROSTER_CACHE[cache_key]
         assert (OWNER.username, OWNER.machine_name, "research") in snapshot_cache
         assert any(key[4] == "research" for key in roster_cache)
 
@@ -588,7 +588,7 @@ def test_failed_split_apply_replans_from_disk_without_stale_root_cache(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from sase.agents_sync import publication_planning as planning, v2_io
+    from sase.agents_sync import _publication_planning_cache as planning_cache, v2_io
 
     target = _target(tmp_path)
     repo = target.sidecar_path
@@ -630,7 +630,7 @@ def test_failed_split_apply_replans_from_disk_without_stale_root_cache(
             OWNER.username,
             OWNER.machine_name,
             "research",
-        ) in planning._TARGETED_SNAPSHOT_CACHE[cache_key]
+        ) in planning_cache._TARGETED_SNAPSHOT_CACHE[cache_key]
         real_write = v2_io.atomic_write_bytes
         calls = 0
 
@@ -658,7 +658,7 @@ def test_failed_split_apply_replans_from_disk_without_stale_root_cache(
         assert _snapshot_path(repo, "research").read_bytes() == original_root
         assert all(
             key[2] not in {"research", "research.alpha", "research.beta"}
-            for key in planning._TARGETED_SNAPSHOT_CACHE[cache_key]
+            for key in planning_cache._TARGETED_SNAPSHOT_CACHE[cache_key]
             if key[:2] == (OWNER.username, OWNER.machine_name)
         )
         result = publish_agent_hood(
