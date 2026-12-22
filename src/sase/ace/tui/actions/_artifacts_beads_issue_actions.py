@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import Any, Literal
 
 from sase.ace.tui.actions.clipboard import schedule_copy_delivery
+from sase.task_types import render_task_type_sections_markdown
 from sase.vcs_provider import IssueWire
 
 from ..widgets._prompt_preview_target import PreviewPayload
@@ -168,7 +169,9 @@ class ArtifactsBeadsIssueActionsMixin(ArtifactsBeadsIssueMutationActionsMixin):
             number=0,
             title=row.issue.title,
             state="open",
-            body=row.issue.description,
+            body=(
+                render_task_type_sections_markdown(row.issue) or row.issue.description
+            ),
         )
 
         def dismissed(result: IssueEditResult | None) -> None:

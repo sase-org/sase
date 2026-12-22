@@ -14,7 +14,7 @@ from textual.widgets import Button, Input, Label, Select, TextArea
 from sase.bead.model import Issue, IssueType, PhaseSize, Status
 from sase.bead_type_presentation import bead_type_presentation
 from sase.task_type_presentation import task_type_presentation
-from sase.task_types import issue_task_type_slug
+from sase.task_types import issue_task_type_slug, render_task_type_sections
 
 
 @dataclass(frozen=True, init=False)
@@ -119,6 +119,15 @@ class BeadEditorModal(ModalScreen[BeadEditorResult | None]):
             )
             with VerticalScroll(classes="bead-modal-fields"):
                 yield from self._text_field("Title", "title", issue.title)
+                for section in render_task_type_sections(issue):
+                    yield Label(
+                        Text(f"{section['label']} (immutable)"),
+                        classes="bead-modal-label",
+                    )
+                    yield Label(
+                        Text(section["value"].strip("\n")),
+                        classes="bead-modal-section-value",
+                    )
                 yield Label("Description", classes="bead-modal-label")
                 yield TextArea(issue.description, id="bead-editor-description")
                 statuses = [Status.OPEN, Status.IN_PROGRESS, Status.CLOSED]

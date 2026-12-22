@@ -60,7 +60,9 @@ threshold. For untyped or unregistered tasks,
 the threshold, the task stays visible in `sase bead ready`, but the next scan cancels
 its pending triage gate and dismisses the notification.
 
-The preview shows the task title, description, and notes.
+The preview shows the task title, description, and notes. When the task type declares
+[section fields](../../contribute/plugin-api.md#task-type-plugins), each one appears
+under its own heading above the description. Snooze previews do the same.
 
 - **Launch** (default) reuses an active launch for this task. Otherwise it checks for
   blockers and submits a [proc](../glossary.md#proc) running

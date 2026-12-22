@@ -37,6 +37,11 @@ between `**Owner:**` and `**Assignee:**`. It links to the creator's hosted
 agents-sidecar page when one resolves and otherwise renders as inline code with no link;
 a bead with no recorded creator omits the fact entirely.
 
+When a task type declares
+[section fields](../../contribute/plugin-api.md#task-type-plugins), the page shows each
+one under its own heading above `## Description`. Long values are truncated like other
+page prose.
+
 ```bash
 sase bead pages refresh                 # dry run; writes nothing
 sase bead pages refresh --write         # write changed pages and commit one beads-sidecar batch

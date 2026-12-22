@@ -12,7 +12,7 @@ from sase.bead.note_presentation import bead_note_search_text
 from sase.bead.plus_one_presentation import plus_one_evidence_search_text
 from sase.bead.reopen_presentation import close_history_search_text
 from sase.bug_links import normalize_external_ref
-from sase.task_types import issue_task_type_slug
+from sase.task_types import issue_task_type_slug, task_type_fields_search_text
 
 from .beads_data import BeadsSnapshot, ProjectBead
 from .beads_data_models import ExternalIssueLink
@@ -149,6 +149,7 @@ def _record(
             issue.id,
             issue.title,
             issue.description,
+            task_type_fields_search_text(issue),
             bead_note_search_text(issue.notes),
             issue.design,
             *issue.refs,

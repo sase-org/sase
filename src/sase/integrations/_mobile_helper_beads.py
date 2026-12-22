@@ -13,6 +13,7 @@ from sase.bead.store_locator import (
     canonical_beads_dir_for_project,
     open_bead_project_for_beads_dir,
 )
+from sase.task_types import render_task_type_sections
 
 from ._mobile_helper_common import (
     GATEWAY_WIRE_SCHEMA_VERSION,
@@ -298,6 +299,7 @@ def _bead_detail_wire(
         if dependency.depends_on_id == issue.id
     )
     children = sorted(row.id for row in all_issues if row.parent_id == issue.id)
+    sections = render_task_type_sections(issue)
     return {
         "summary": _bead_summary_wire(
             issue,
@@ -308,7 +310,14 @@ def _bead_detail_wire(
         "description": issue.description or None,
         "notes": issue.notes_text or None,
         "model": issue.model or None,
-        "task_type_fields": dict(issue.task_type_fields) or None,
+        # The gateway decodes these into a plain map and list that reject
+        # ``null``, so an empty value is omitted rather than sent as one.
+        **(
+            {"task_type_fields": dict(issue.task_type_fields)}
+            if issue.task_type_fields
+            else {}
+        ),
+        **({"task_type_sections": sections} if sections else {}),
         "design_path_display": _issue_plan_path(
             issue,
             issue_by_id,

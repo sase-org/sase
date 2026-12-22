@@ -12,6 +12,7 @@ from tests._mobile_helper_bridge_helpers import (
     seed_bead_project,
     seed_known_projects,
 )
+from tests._task_type_section_helpers import install_section_task_type
 
 
 def test_beads_list_bridge_lists_known_project_beads(
@@ -277,6 +278,48 @@ def test_beads_show_bridge_returns_task_type_and_fields(
         "node_id": "tests/foo.py::test_bar",
         "evidence": "Failed once, passed on rerun.",
     }
+
+
+def test_beads_show_bridge_returns_sections_and_omits_empty_typed_fields(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The gateway rejects ``null`` here, so an untyped bead sends no key."""
+    install_section_task_type(monkeypatch)
+    alpha_root = tmp_path / "alpha"
+    alpha_dir, epic, _, _ = seed_bead_project(alpha_root)
+    with BeadProject(alpha_root) as project:
+        task = project.create(
+            "Fix the cache",
+            IssueType.TASK,
+            size="small",
+            task_type="bob",
+            task_type_fields={"bob_task": "Do it\n```\ncode\n```"},
+        )
+    seed_known_projects(tmp_path, {"alpha": alpha_dir})
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
+
+    def show(bead_id: str) -> dict[str, object]:
+        code, data, stderr = run_bridge(
+            {"schema_version": 1, "project": "alpha", "bead_id": bead_id},
+            "beads-show",
+        )
+        assert (code, stderr) == (0, "")
+        return data["bead"]  # type: ignore[return-value]
+
+    assert show(task.id)["task_type_sections"] == [
+        {
+            "field": "bob_task",
+            "label": "Bob Task",
+            "value": "Do it\n```\ncode\n```",
+            "quoted_data": True,
+            "fence": "````",
+            "glyph": "◈",
+            "accent_color": "#D7AFFF",
+        }
+    ]
+    untyped = show(epic.id)
+    assert "task_type_sections" not in untyped
+    assert "task_type_fields" not in untyped
 
 
 def test_beads_show_bridge_returns_stored_references_it_cannot_resolve(

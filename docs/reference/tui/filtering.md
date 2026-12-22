@@ -175,8 +175,9 @@ thresholds. Other bead types have no due state, so a positive `due:` term hides 
 matches issue state, reference, relation, or project, with completion for `none`,
 `open`, `closed`, `stale`, `drift`, `mirrored`, and `referenced`; `label:` matches
 cached provider labels. Free text also searches cached external issue title, body, URL,
-and labels alongside the bead id, title, description, notes, design, references, and
-ownership metadata.
+and labels alongside the bead id, title, description, typed field values, notes, design,
+references, and ownership metadata. As in `sase bead search`, typed values exclude
+`sase_block` and fields whose names end in `_digest`.
 
 A leading unquoted `-` excludes a match. Stitches can exclude repositories, authors,
 origins, types, commit SHAs, and subject text. Plans can exclude `kind:`, `status:`,

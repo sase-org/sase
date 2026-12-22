@@ -16,15 +16,27 @@ from sase.bead.reopen_presentation import (
     close_record_label,
     close_record_reopened_label,
 )
-from sase.task_types import TASK_TYPE_BODY_SEPARATOR, render_task_type_display_block
+from sase.task_types import (
+    TASK_TYPE_BODY_SEPARATOR,
+    render_task_type_display_block,
+    render_task_type_sections_markdown,
+)
 
 
 def description_markdown(issue: Issue) -> list[str]:
-    """Render the stored description plus the appended task-type body."""
+    """Render promoted sections, the description, then the task-type body.
+
+    A bead with sections and nothing else to say omits the Description
+    heading instead of showing its placeholder.
+    """
 
     description = issue.description or ""
     body = render_task_type_display_block(issue)
-    lines = ["## Description", ""]
+    sections = render_task_type_sections_markdown(issue)
+    lines = [sections, ""] if sections else []
+    if sections and not (description.strip() or body):
+        return [sections]
+    lines.extend(["## Description", ""])
     if description:
         lines.append(description)
         if body:

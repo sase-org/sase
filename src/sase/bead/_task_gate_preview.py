@@ -39,7 +39,11 @@ from sase.task_type_gate_presentation import (
     TaskTypeGateDisplay,
     task_type_gate_markdown_fact,
 )
-from sase.task_types import TASK_TYPE_BODY_SEPARATOR, render_task_type_display_block
+from sase.task_types import (
+    TASK_TYPE_BODY_SEPARATOR,
+    render_task_type_display_block,
+    render_task_type_sections_markdown,
+)
 
 _MAX_GATE_TITLE_LENGTH = 120
 
@@ -86,7 +90,10 @@ def render_task_triage_preview(
 
     The ``**Task type:**`` metadata fact sits with Size and References, above
     Description, so it is outside the marker-delimited region kind validation
-    uses to recover the agent-authored description and notes. The typed body
+    uses to recover the agent-authored description and notes. Promoted
+    sections sit there too: they are rebuilt from the payload's typed fields,
+    so text inside them that looks like a ``## Description`` or ``## Notes``
+    heading is never mistaken for the real one. The typed body
     block renders after Notes rather than directly below Description: anything
     placed between those two fields must itself be a pure function of
     ``(task_type, task_type_fields)`` alone -- which the block already is, but
@@ -96,7 +103,10 @@ def render_task_triage_preview(
     marker-delimited region entirely.
     """
     description_text = description.strip() or "_No description._"
-    type_body = _task_type_body(task_type, task_type_fields or {})
+    typed_issue = _typed_preview_issue(task_type, task_type_fields or {})
+    sections = render_task_type_sections_markdown(typed_issue)
+    sections_text = f"{sections}\n\n" if sections else ""
+    type_body = render_task_type_display_block(typed_issue)
     type_section = f"\n\n{TASK_TYPE_BODY_SEPARATOR}\n\n{type_body}" if type_body else ""
     notes_text = notes.strip()
     notes_section = f"\n\n## Notes\n\n{notes_text}" if notes_text else ""
@@ -126,6 +136,7 @@ def render_task_triage_preview(
         f"{created}"
         f"{metadata}"
         f"{close_history_section}"
+        f"{sections_text}"
         f"## Description\n\n{description_text}"
         f"{notes_section}\n"
         f"{type_section}"
@@ -133,11 +144,9 @@ def render_task_triage_preview(
     )
 
 
-def _task_type_body(task_type: str, task_type_fields: Mapping[str, str]) -> str:
-    """Render the typed body block a gate preview shows below Description."""
-    if not task_type:
-        return ""
-    preview_issue = Issue(
+def _typed_preview_issue(task_type: str, task_type_fields: Mapping[str, str]) -> Issue:
+    """Return a stand-in bead carrying only the gate payload's typed fields."""
+    return Issue(
         "preview",
         "",
         status=Status.OPEN,
@@ -145,7 +154,6 @@ def _task_type_body(task_type: str, task_type_fields: Mapping[str, str]) -> str:
         task_type=task_type,
         task_type_fields=dict(task_type_fields),
     )
-    return render_task_type_display_block(preview_issue)
 
 
 def task_triage_presentation_note(

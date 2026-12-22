@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from sase.bead.model import Issue
 from sase.cli_file_values import CliFileValueError, read_at_path_value
 from sase.core.rust import require_rust_binding
 from sase.task_types._snapshot import task_type_snapshot_entry as _snapshot_entry
@@ -177,6 +178,21 @@ def issue_matches_task_types(task_type: str, wanted: Sequence[str]) -> bool:
     return any(current == item.casefold() for item in wanted if item)
 
 
+def task_type_fields_search_text(issue: Issue) -> str:
+    """Join a bead's searchable typed values, one per line.
+
+    Mirrors the ``task_type_fields`` search field in ``sase-core``: launch
+    recipes (``sase_block``) and ``*_digest`` keys are excluded because they
+    match short queries without telling the reader anything.
+    """
+
+    return "\n".join(
+        value
+        for key, value in issue.task_type_fields.items()
+        if value.strip() and key != "sase_block" and not key.endswith("_digest")
+    )
+
+
 def _split_field_assignment(raw: str) -> tuple[str, str]:
     if _FIELD_ASSIGNMENT_SEP not in raw:
         raise TaskTypeCreateError(f"--field expects k=v, got {raw!r}")
@@ -283,4 +299,5 @@ __all__ = [
     "resolve_created_task_type",
     "resolve_field_value",
     "task_type_field_problems",
+    "task_type_fields_search_text",
 ]

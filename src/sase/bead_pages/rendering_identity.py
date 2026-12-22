@@ -38,7 +38,9 @@ from sase.task_type_presentation import task_type_presentation
 from sase.task_types import (
     TASK_TYPE_BODY_SEPARATOR,
     issue_task_type_slug,
+    preserve_markdown_line_breaks,
     render_task_type_display_block,
+    render_task_type_sections,
 )
 from sase.sdd.plan_refs import PLAN_REFERENCE_KIND, PLAN_REFERENCE_PREFIX
 
@@ -181,6 +183,11 @@ def render_prose_sections(
         else page_attachment_entries(issue, None)
     )
     lines: list[str] = []
+    for section in render_task_type_sections(issue):
+        # Bounding escapes top-level fences and headings before it can cut
+        # one in half, so a truncated section never swallows what follows.
+        value = preserve_markdown_line_breaks(_bounded_prose(section["value"]))
+        lines.extend(["", f"## {md_escape(section['label'])}", "", value])
     description = issue.description
     body = render_task_type_display_block(issue)
     if description.strip() or body:

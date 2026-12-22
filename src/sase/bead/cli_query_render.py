@@ -46,6 +46,7 @@ from sase.bead_type_presentation import (
 from sase.core import time as core_time
 from sase.phase_size_presentation import PHASE_SIZE_TOKEN_WIDTH, phase_size_cli_token
 from sase.task_type_presentation import task_type_cli_cell
+from sase.task_types import task_type_fields_search_text
 
 
 def row_badges(issue: Issue, *, use_color: bool = False) -> str:
@@ -332,22 +333,9 @@ def invalid_search_regex_message(exc: ValueError) -> str | None:
     return None
 
 
-def _task_type_fields_search_text(issue: Issue) -> str:
-    """Join prose typed field values, excluding sase_block and *_digest keys."""
-
-    parts: list[str] = []
-    for key, value in (issue.task_type_fields or {}).items():
-        if not value or not value.strip():
-            continue
-        if key == "sase_block" or key.endswith("_digest"):
-            continue
-        parts.append(value)
-    return "\n".join(parts)
-
-
 def search_field_value(issue: Issue, field: str) -> str:
     if field == "task_type_fields":
-        return _task_type_fields_search_text(issue)
+        return task_type_fields_search_text(issue)
     fields = flag_fields(issue)
     values = {
         "id": issue.id,

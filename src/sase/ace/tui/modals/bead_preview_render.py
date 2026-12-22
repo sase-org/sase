@@ -32,6 +32,11 @@ from sase.macro.highlight_theme import derive_argument_color
 from sase.phase_size_presentation import PHASE_SIZE_ACCENTS, phase_size_chip
 from sase.plan_tier_presentation import normalize_plan_tier_value
 from sase.task_type_presentation import task_type_chip
+from sase.task_types import (
+    TASK_TYPE_BODY_SEPARATOR,
+    render_task_type_display_block,
+    render_task_type_sections_markdown,
+)
 
 from sase.ace.tui.models.bead_preview import BeadPreview
 
@@ -318,8 +323,23 @@ def build_bead_meta(
 
 
 def bead_description_markdown(issue: Issue) -> str:
-    """Return description Markdown, or empty when the body should stay dim."""
-    return (issue.description or "").strip()
+    """Return the card's body Markdown, or empty when it should stay dim.
+
+    Promoted sections lead, and only then does the description need its own
+    heading to be told apart from them.
+    """
+    prose = f"\n\n{TASK_TYPE_BODY_SEPARATOR}\n\n".join(
+        part
+        for part in (
+            (issue.description or "").strip(),
+            render_task_type_display_block(issue).strip(),
+        )
+        if part
+    )
+    sections = render_task_type_sections_markdown(issue)
+    if not sections:
+        return prose
+    return f"{sections}\n\n## Description\n\n{prose}" if prose else sections
 
 
 def _build_bead_progress_meter(

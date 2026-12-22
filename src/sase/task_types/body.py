@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -12,6 +13,9 @@ from sase.task_types.registry import get_task_type_registry
 
 TASK_TYPE_BODY_SEPARATOR = "---"
 _UNKNOWN_TYPE_HEADER = "Task type: {slug} (not installed on this machine)"
+
+#: A code fence line, optionally nested inside list items or block quotes.
+_FENCE_LINE_RE = re.compile(r"^(?:\s|>|[-*+]\s|\d+[.)]\s)*(`{3,}|~{3,})(.*)$")
 
 
 def render_task_type_display_block(
@@ -109,8 +113,8 @@ def render_task_type_sections_markdown(
     """Return ``## <Label>`` blocks for a bead's sections.
 
     Shared helper for detail surfaces: each section emits ``## <Label>``
-    plus the exact stored value with its single line breaks preserved.
-    Returns an empty string when the bead has no sections.
+    plus the stored value, with its single line breaks kept as Markdown hard
+    breaks. Returns an empty string when the bead has no sections.
     """
 
     sections = render_task_type_sections(issue, registry=registry)
@@ -120,8 +124,32 @@ def render_task_type_sections_markdown(
     for section in sections:
         label = str(section.get("label") or section.get("field") or "")
         value = str(section.get("value") or "").strip("\n")
-        blocks.append(f"## {label}\n\n{value}" if value else f"## {label}")
+        blocks.append(f"## {label}\n\n{preserve_markdown_line_breaks(value)}")
     return "\n\n".join(blocks)
+
+
+def preserve_markdown_line_breaks(text: str) -> str:
+    """Return *text* with single line breaks written as Markdown hard breaks.
+
+    Markdown folds a lone newline into a space, which would run a task's
+    locator, metadata, and prose lines together. Two trailing spaces keep each
+    break; lines inside code fences are left untouched.
+    """
+
+    lines = text.split("\n")
+    rendered: list[str] = []
+    fence = ""
+    for line, following in zip(lines, [*lines[1:], ""], strict=True):
+        match = _FENCE_LINE_RE.match(line)
+        if fence:
+            if match and match[1].startswith(fence) and not match[2].strip():
+                fence = ""
+        elif match and not (match[1][0] == "`" and "`" in match[2]):
+            fence = match[1]
+        elif line.strip() and following.strip():
+            line = f"{line.rstrip()}  "
+        rendered.append(line)
+    return "\n".join(rendered)
 
 
 def _degraded_unknown_block(slug: str, values: Mapping[str, str]) -> str:
@@ -156,6 +184,7 @@ def _backtick_fence(value: str) -> str:
 
 __all__ = [
     "TASK_TYPE_BODY_SEPARATOR",
+    "preserve_markdown_line_breaks",
     "render_task_type_display_block",
     "render_task_type_sections",
     "render_task_type_sections_markdown",

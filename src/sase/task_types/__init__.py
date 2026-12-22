@@ -4,6 +4,7 @@ from ._builtin import BuiltinTaskTypes
 from ._hookspec import TaskTypeHookSpec, hookimpl, hookspec
 from .body import (
     TASK_TYPE_BODY_SEPARATOR,
+    preserve_markdown_line_breaks,
     render_task_type_display_block,
     render_task_type_sections,
     render_task_type_sections_markdown,
@@ -21,6 +22,7 @@ from .fields import (
     parse_field_args,
     required_task_type_field_names,
     resolve_created_task_type,
+    task_type_fields_search_text,
 )
 from .registry import (
     TASK_TYPE_ENTRY_POINT_GROUP,
@@ -69,6 +71,7 @@ __all__ = [
     "issue_matches_task_types",
     "issue_task_type_slug",
     "parse_field_args",
+    "preserve_markdown_line_breaks",
     "render_task_type_display_block",
     "render_task_type_sections",
     "render_task_type_sections_markdown",
@@ -76,6 +79,7 @@ __all__ = [
     "required_task_type_field_names",
     "reset_task_type_registry_cache",
     "resolve_created_task_type",
+    "task_type_fields_search_text",
     "task_type_snapshot_entry",
     "validate_task_type_spec",
 ]
