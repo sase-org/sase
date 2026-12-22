@@ -155,7 +155,7 @@ def notify_epic_launch_failure(
         logger.warning("Failed to send epic-launch error notification", exc_info=True)
 
 
-def epic_launch_is_host_owned(plan_result: Any) -> bool:
+def _epic_launch_is_host_owned(plan_result: Any) -> bool:
     """Return whether the approval response handed the epic launch to the host."""
     return (
         plan_result.action == "epic"
@@ -178,7 +178,7 @@ def record_epic_store_failure(
     A host-owned launch continues independently when planner-side SDD
     publication fails. A planner-owned launch instead reports a launch failure.
     """
-    if epic_launch_is_host_owned(plan_result):
+    if _epic_launch_is_host_owned(plan_result):
         update_meta(
             state.current_artifacts_dir,
             "sdd_publication_error",

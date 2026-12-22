@@ -258,7 +258,7 @@ def test_combined_tale_approval_to_coder_link_lifecycle(
         )
         stack.enter_context(
             patch(
-                "sase.axe.run_agent_exec_plan_accept.get_embedded_workflow_refs",
+                "sase.axe._run_agent_exec_plan_accept_coder.get_embedded_workflow_refs",
                 return_value="",
             )
         )

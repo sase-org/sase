@@ -10,25 +10,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from sase.axe.commit_expectation_plan import tale_commit_expectation_request
-from sase.axe.commit_expectation_stamp import COMMIT_EXPECTATION_REQUEST_FIELD
+from sase.axe._run_agent_exec_plan_accept_archive import (
+    PlanArchiveProtocolError,
+    validate_current_archive_protocol,
+    validate_saved_plan_path,
+)
+from sase.axe._run_agent_exec_plan_accept_coder import build_coder_successor_request
 from sase.axe.run_agent_exec_names import exec_turn_name
 from sase.axe.run_agent_exec_plan import record_workflow_metadata
-from sase.axe.run_agent_exec_plan_accept_models import (
-    FollowupModel as _FollowupModel,
-    custom_coder_prompt_model as _custom_coder_prompt_model,
-    plan_followup_base_meta as _plan_followup_base_meta,
-    resolve_followup_model as _resolve_followup_model,
-    resolve_model_alias_provenance as _resolve_model_alias_provenance,
-    resolve_model_meta as _resolve_model_meta,
-)
 
 # Re-exported so successor model-meta writers honor accept-module test doubles.
-from sase.axe.agent_meta import (
-    live_plan_successor_meta,
-    plan_successor_auto_relationships,
-    write_agent_meta_atomic,
-)
+from sase.axe.agent_meta import write_agent_meta_atomic
 from sase.axe.run_agent_successor import (
     SuccessorRequest,
     continue_as_successor,
@@ -36,19 +28,14 @@ from sase.axe.run_agent_successor import (
 )
 from sase.axe.run_agent_exec_plan_accept_sdd import (
     accepted_plan_action_for_meta as _accepted_plan_action_for_meta,
-    epic_launch_is_host_owned as _epic_launch_is_host_owned,
     notify_epic_launch_failure as _notify_epic_launch_failure,
     publish_planner_prompt_archive as _publish_planner_prompt_archive,
     record_epic_store_failure,
     require_usable_sdd_store as _require_usable_sdd_store,
     store_failure_detail as _store_failure_detail,
 )
-from sase.axe.run_agent_exec_plan_artifacts import (
-    get_embedded_workflow_refs,
-    store_followup_prompt_artifact,
-)
+from sase.axe.run_agent_exec_plan_artifacts import store_followup_prompt_artifact
 from sase.axe.run_agent_exec_plan_sdd import (
-    build_saved_plan_ref,
     commit_sdd_files_for_exec_plan,
     plan_tier_for_action,
 )
@@ -62,8 +49,6 @@ from sase.axe.run_agent_helpers import (
 from sase.core.agent_artifact_index_lifecycle import (
     update_agent_artifact_index_for_marker_mutation,
 )
-from sase.plan_chain import PLAN_CHAIN_CODER_SUFFIX
-from sase.sdd.plan_decision_handoff import EpicDecisionContext
 
 if TYPE_CHECKING:
     from sase.axe.run_agent_exec import AgentExecContext, LoopState
@@ -73,151 +58,12 @@ logger = logging.getLogger(__name__)
 _store_followup_prompt_artifact = store_followup_prompt_artifact
 
 
-class _PlanArchiveProtocolError(RuntimeError):
-    """Raised when a current approval response cannot identify its archive."""
-
-
 @dataclass(frozen=True)
 class _AcceptedPlanPreparation:
     """Prepared accepted-plan outcome before any in-process successor spawn."""
 
     outcome: str | None = None
     successor: SuccessorRequest | None = None
-
-
-def _wait_name_tuple(value: object) -> tuple[str, ...]:
-    """Return *value* when it is a sequence of non-empty strings; otherwise ``()``."""
-    if not isinstance(value, (list, tuple)):
-        return ()
-    names: list[str] = []
-    for item in value:
-        if not isinstance(item, str) or not item:
-            return ()
-        names.append(item)
-    return tuple(names)
-
-
-def _audience_for_inherited(inherited: EpicDecisionContext | None) -> str:
-    """Return the coder-block audience for an optional epic inheritance."""
-    return "epic_phase" if inherited is not None else "tale_coder"
-
-
-def _reviewer_decisions_block(
-    plan_result: Any, followup_plan_file: object, artifacts_dir: object
-) -> str:
-    """Render the host-written Reviewer decisions block for a coder prompt.
-
-    Reads the stamped durable plan; phase coders additionally inherit their
-    epic's accepted sheet. Fails open to ``""`` so a decision failure can
-    never block a coder launch.
-
-    The block quotes planner-authored frontmatter text, so it must reach the
-    coder literally: it is wrapped in a disabled region so project tags,
-    macro refs, directives, and file refs inside an ``ask`` are never
-    expanded.
-    """
-    try:
-        from sase.macro._disabled_regions import wrap_disabled_region
-        from sase.sdd.plan_decision_handoff import (
-            coder_decisions_block,
-            epic_decision_context,
-        )
-    except Exception:
-        return ""
-    try:
-        inherited = epic_decision_context(str(artifacts_dir or ""))
-    except Exception:
-        inherited = None
-    audience = _audience_for_inherited(inherited)
-    candidates: list[str] = []
-    saved = getattr(plan_result, "saved_plan_path", None)
-    if isinstance(saved, str) and saved.strip():
-        candidates.append(saved.strip())
-    for candidate in (followup_plan_file, getattr(plan_result, "plan_file", None)):
-        if candidate is not None and str(candidate).strip():
-            candidates.append(str(candidate))
-    for candidate in candidates:
-        try:
-            block = coder_decisions_block(
-                candidate, audience=audience, inherited=inherited
-            )
-        except Exception:
-            continue
-        if block.strip():
-            return f"\n\n{wrap_disabled_region(block)}"
-    return ""
-
-
-def _validate_current_archive_protocol(
-    plan_result: Any,
-    published_plan_path: Path | None,
-) -> str | None:
-    if plan_result.action == "epic" or not plan_result.commit_plan:
-        return None
-    protocol = getattr(plan_result, "plan_archive_protocol", None)
-    if protocol == "host_v2":
-        return _validate_host_v2_archive_ref(plan_result)
-    if protocol != "host_v1":
-        return None
-    owner = getattr(plan_result, "plan_archive_owner", None)
-    state = getattr(plan_result, "plan_archive_state", None)
-    if owner != "host" or state != "archived" or published_plan_path is None:
-        raise _PlanArchiveProtocolError(
-            "current plan approval response committed the plan but did not "
-            "publish a verified host-owned saved_plan_path"
-        )
-    return None
-
-
-def _validate_host_v2_archive_ref(plan_result: Any) -> str:
-    owner = getattr(plan_result, "plan_archive_owner", None)
-    state = getattr(plan_result, "plan_archive_state", None)
-    raw_ref = getattr(plan_result, "plan_archive_ref", None)
-    if owner != "host" or state != "archived":
-        raise _PlanArchiveProtocolError(
-            "current plan approval response committed the plan but did not "
-            "publish a verified host-owned plan_archive_ref"
-        )
-    if not isinstance(raw_ref, str) or not raw_ref.strip():
-        raise _PlanArchiveProtocolError(
-            "current plan approval response committed the plan but did not "
-            "publish a non-empty plan_archive_ref"
-        )
-    archive_ref = raw_ref.strip()
-    try:
-        from sase.sdd.plan_refs import PLAN_REFERENCE_KIND, parse_plan_reference
-
-        parsed = parse_plan_reference(archive_ref)
-    except Exception as exc:
-        raise _PlanArchiveProtocolError(
-            f"plan_archive_ref is not a valid canonical plan reference: {archive_ref}"
-        ) from exc
-    if (
-        parsed.kind != PLAN_REFERENCE_KIND
-        or parsed.legacy
-        or parsed.rendered != archive_ref
-    ):
-        raise _PlanArchiveProtocolError(
-            f"plan_archive_ref is not a canonical non-legacy plan reference: "
-            f"{archive_ref}"
-        )
-    return parsed.rendered
-
-
-def _validate_saved_plan_path(saved_plan_path: Path, sdd_store: Any) -> Path:
-    path = saved_plan_path.expanduser().resolve(strict=False)
-    if not path.is_file():
-        raise _PlanArchiveProtocolError(
-            f"saved_plan_path does not exist: {saved_plan_path}"
-        )
-    plans_root = sdd_store.kind_root("plans").expanduser().resolve(strict=False)
-    try:
-        path.relative_to(plans_root)
-    except ValueError as exc:
-        raise _PlanArchiveProtocolError(
-            f"saved_plan_path is outside the resolved plans store: {saved_plan_path}"
-        ) from exc
-    return path
 
 
 def _commit_sdd_files(
@@ -343,7 +189,7 @@ def prepare_accepted_plan_successor(
         if isinstance(raw_saved_plan, str) and raw_saved_plan.strip()
         else None
     )
-    host_archive_ref = _validate_current_archive_protocol(
+    host_archive_ref = validate_current_archive_protocol(
         plan_result,
         published_plan_path,
     )
@@ -364,7 +210,7 @@ def prepare_accepted_plan_successor(
         sdd_sidecar_storage = sdd_store.is_sidecar_storage
         sdd_dir = sdd_store.sdd_dir
         if published_plan_path is not None and host_archive_ref is None:
-            published_plan_path = _validate_saved_plan_path(
+            published_plan_path = validate_saved_plan_path(
                 published_plan_path,
                 sdd_store,
             )
@@ -446,7 +292,7 @@ def prepare_accepted_plan_successor(
         from sase.sdd._repository_transaction import SddRepositoryHealthError
         from sase.sdd._store_types import SddMaterializationError
 
-        if isinstance(exc, _PlanArchiveProtocolError):
+        if isinstance(exc, PlanArchiveProtocolError):
             raise
         if is_epic and isinstance(
             exc, (SddMaterializationError, SddRepositoryHealthError)
@@ -568,127 +414,19 @@ def prepare_accepted_plan_successor(
             )
         return _AcceptedPlanPreparation(outcome="epic_approved")
 
-    # VCS workflow tag prefix for coder follow-up agents
-    vcs_prefix = ctx.vcs_tag or ""
-
-    # Reconstruct non-VCS embedded workflow refs (e.g. #propose,
-    # #commit) to append after the main prompt so their post-steps
-    # run after the follow-up agent.
-    embedded_refs = get_embedded_workflow_refs(state.current_artifacts_dir, ctx.vcs_tag)
-
-    followup_plan_file = (
-        sdd_plan_path
-        if plan_committed and sdd_plan_path and host_archive_ref is None
-        else Path(plan_result.plan_file)
-    )
-    custom_prompt_model = _custom_coder_prompt_model(plan_result.coder_prompt)
-    if custom_prompt_model is not None:
-        custom_model, custom_model_alias = custom_prompt_model
-        custom_model_alias_trail, custom_model_alias_origin = (
-            _resolve_model_alias_provenance(custom_model)
-        )
-        followup_model = _FollowupModel(
-            model_prefix="",
-            meta=_resolve_model_meta(custom_model),
-            model_alias=custom_model_alias,
-            model_alias_trail=custom_model_alias_trail,
-            model_alias_origin=custom_model_alias_origin,
-        )
-    else:
-        # Decide the coder follow-up model: an explicit picker model wins; otherwise
-        # route through the handoff tale's size-derived phase-worker alias.
-        followup_model = _resolve_followup_model(
+    return _AcceptedPlanPreparation(
+        successor=build_coder_successor_request(
             plan_result,
             ctx,
-            followup_plan_file=followup_plan_file,
-        )
-    model_prefix = followup_model.model_prefix
-    # Seed the coder from the planner's live auto state: an ``A`` toggle made
-    # while the planner ran reaches the coder. Under ``inherit_mode`` a
-    # ``%auto:tale`` planner's coder keeps ``:tale``.
-    seeded_meta = live_plan_successor_meta(state.current_artifacts_dir, ctx.agent_meta)
-    followup_base_meta = _plan_followup_base_meta(seeded_meta)
-
-    # Point SASE_PLAN at the committed in-repo plan file only when the approval
-    # committed that file. No-commit approvals must hand off the archived plan
-    # because VCS workflow pre-steps may stash local SDD files.
-    if plan_committed and sdd_plan_path and host_archive_ref is None:
-        os.environ["SASE_PLAN"] = str(sdd_plan_path)
-    else:
-        os.environ["SASE_PLAN"] = plan_result.plan_file
-
-    coder_extra = ""
-    if plan_result.coder_prompt:
-        coder_extra = f"\n\nAdditional instructions:\n{plan_result.coder_prompt}"
-
-    if host_archive_ref is not None:
-        coder_plan_ref = host_archive_ref
-    elif plan_committed:
-        coder_plan_ref = build_saved_plan_ref(
+            state,
+            source_plan_agent_name=source_plan_agent_name,
+            host_archive_ref=host_archive_ref,
+            plan_committed=plan_committed,
             sdd_plan_path=sdd_plan_path,
+            sdd_plan_meta=sdd_plan_meta,
             sdd_dir=sdd_dir,
-            workspace_dir=ctx.workspace_dir,
             sdd_in_tree=sdd_in_tree,
             sdd_sidecar_storage=sdd_sidecar_storage,
-            fallback_plan_file=plan_result.plan_file,
-        )
-    else:
-        coder_plan_ref = plan_result.plan_file
-
-    # The coder starts with a fresh context window; the approved plan file is
-    # the hand-off artifact. It does not inherit the planner's chat.
-    decisions_block = _reviewer_decisions_block(
-        plan_result, followup_plan_file, state.current_artifacts_dir
-    )
-    successor_prompt = (
-        f"{model_prefix}{vcs_prefix}"
-        f"@{coder_plan_ref}\n\n"
-        "The above plan has been reviewed and approved. "
-        f"Implement it now.{decisions_block}{coder_extra}\n{embedded_refs}"
-    )
-    wait_agents = _wait_name_tuple(getattr(plan_result, "wait_agents", ()))
-    wait_beads = _wait_name_tuple(getattr(plan_result, "wait_beads", ()))
-    wait_hoods = _wait_name_tuple(getattr(plan_result, "wait_hoods", ()))
-    wait_turn_agents = _wait_name_tuple(getattr(plan_result, "wait_turn_agents", ()))
-    if wait_agents or wait_beads or wait_hoods:
-        from sase.macro.directive_edit import PromptWaitDirective, set_prompt_wait
-
-        successor_prompt = set_prompt_wait(
-            successor_prompt,
-            PromptWaitDirective(
-                agents=wait_agents,
-                beads=wait_beads,
-                hoods=wait_hoods,
-                turn_target_agents=wait_turn_agents,
-            ),
-        )
-    return _AcceptedPlanPreparation(
-        successor=SuccessorRequest(
-            base_meta=followup_base_meta,
-            prompt=successor_prompt,
-            suffix=PLAN_CHAIN_CODER_SUFFIX,
-            relationships={
-                "plan_path": plan_result.plan_file,
-                "sdd_prompt_path": str(state.sdd_spec_path)
-                if state.sdd_spec_path
-                else None,
-                "sdd_plan_path": sdd_plan_meta,
-                "plan_archive_ref": host_archive_ref,
-                "plan_committed": plan_committed,
-                "patch_name": ctx.cl_name,
-                "changespec_name": ctx.cl_name,
-                "source_plan_agent_name": source_plan_agent_name,
-                # Only the approved tale's ``expect_commit: false`` makes the
-                # coder's commit expectation optional (``None`` otherwise).
-                COMMIT_EXPECTATION_REQUEST_FIELD: tale_commit_expectation_request(
-                    followup_plan_file, plan_ref=coder_plan_ref
-                ),
-                # Persist the live ``auto_approve_*`` keys verbatim: the
-                # follow-up allowlist copies only ``approve`` from base_meta.
-                **plan_successor_auto_relationships(seeded_meta),
-            },
-            prompt_artifact_label="Full coder prompt",
-            model=followup_model,
         )
     )
 

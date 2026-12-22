@@ -9,6 +9,8 @@ import pytest
 from tests._staged_handoff_adoption import handle_plan_marker
 from sase.axe import run_agent_exec_plan_accept as accept_mod
 from sase.axe.run_agent_exec_plan_accept import _accepted_plan_action_for_meta
+from sase.axe.run_agent_exec_plan_accept_models import resolve_followup_model
+from sase.axe.run_agent_successor import FollowupModel
 from sase.llm_provider._plan_utils import PlanApprovalResult
 from sase.macro._exceptions import DirectiveError
 from tests._axe_run_agent_exec_plan_helpers import (
@@ -250,7 +252,7 @@ class TestPlanFollowupMetadata:
             "sase.llm_provider.registry.resolve_model_provider",
             return_value=("codex", "gpt-6.2-sol"),
         ):
-            followup = accept_mod._resolve_followup_model(
+            followup = resolve_followup_model(
                 approval,
                 ctx,
                 followup_plan_file=plan_file,
@@ -294,7 +296,7 @@ class TestPlanFollowupMetadata:
         ):
             accept_mod._write_followup_model_meta(
                 state,
-                accept_mod._FollowupModel(
+                FollowupModel(
                     model_prefix="%model:@small\n",
                     meta=("codex", "gpt-6.2-sol"),
                     model_alias="small",
@@ -344,7 +346,7 @@ class TestPlanFollowupMetadata:
         ):
             accept_mod._write_followup_model_meta(
                 state,
-                accept_mod._FollowupModel(
+                FollowupModel(
                     model_prefix="%model:claude/opus\n",
                     meta=("claude", "opus"),
                     model_alias_origin="none",

@@ -154,7 +154,7 @@ def test_reviewer_block_helper_prefers_archived_copy(tmp_path: Path) -> None:
     plan_result = SimpleNamespace(
         saved_plan_path=str(archived), plan_file=str(plan_path)
     )
-    from sase.axe.run_agent_exec_plan_accept import _reviewer_decisions_block
+    from sase.axe._run_agent_exec_plan_accept_coder import _reviewer_decisions_block
 
     block = _reviewer_decisions_block(plan_result, plan_path, tmp_path)
     assert block.startswith(
@@ -187,7 +187,7 @@ def test_reviewer_block_keeps_ask_literal(tmp_path: Path) -> None:
     from types import SimpleNamespace as _NS
     from unittest.mock import patch as _patch
 
-    from sase.axe.run_agent_exec_plan_accept import _reviewer_decisions_block
+    from sase.axe._run_agent_exec_plan_accept_coder import _reviewer_decisions_block
     from sase.macro._disabled_regions import strip_disabled_region_markers
     from sase.macro.directives import extract_prompt_directives
     from sase.project_accents import PROJECT_ACCENTS
@@ -248,7 +248,7 @@ def test_reviewer_block_keeps_ask_literal(tmp_path: Path) -> None:
 
 def test_reviewer_block_helper_fails_open(tmp_path: Path) -> None:
     plan_result = SimpleNamespace(saved_plan_path=None, plan_file="/nope.md")
-    from sase.axe.run_agent_exec_plan_accept import _reviewer_decisions_block
+    from sase.axe._run_agent_exec_plan_accept_coder import _reviewer_decisions_block
 
     assert _reviewer_decisions_block(plan_result, "/nope.md", tmp_path) == ""
 
