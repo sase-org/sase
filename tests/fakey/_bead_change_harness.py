@@ -27,6 +27,7 @@ from sase.agent.launch_types import AgentLaunchResult
 from sase.bead.model import BeadTier, IssueType
 from sase.bead.project import BEADS_DIRNAME_ROOT, BeadProject
 from sase.core.agent_artifact_paths import iter_agent_artifact_dirs
+from sase.env_contracts import SASE_HOST_PATH_SNAPSHOT_ENV
 from sase.sdd.store import ensure_beads_sidecar_clone, write_sdd_store_record
 from tests._load_tolerant import LOAD_TOLERANT_TIMEOUT
 from tests.fakey._agent_hijack_canary_harness import CanaryHarness, _git
@@ -43,8 +44,6 @@ _SCRIPTED_MODEL = """\
 import json, os, pathlib, subprocess, sys, time
 
 root = pathlib.Path({root!r})
-# The runner puts the machine's own ``sase`` first. Test this checkout's.
-os.environ["PATH"] = {bin!r} + os.pathsep + os.environ["PATH"]
 prompt = sys.stdin.read()
 number = 1
 while True:
@@ -159,6 +158,12 @@ class BeadChangeHarness(CanaryHarness):
         enforcement: str | None = None,
     ) -> None:
         """*commits* runs the commit finalizer; *holds* one the test releases."""
+        # The host runs ``sase`` by name too, for example to check the bead a
+        # declaration closes. A CI machine has none on its PATH, and any other
+        # would test the installed one. Launches put the snapshot first.
+        checkout_bin = str(Path(sys.executable).parent)
+        monkeypatch.setenv("PATH", os.pathsep.join((checkout_bin, os.environ["PATH"])))
+        monkeypatch.delenv(SASE_HOST_PATH_SNAPSHOT_ENV, raising=False)
         super().__init__(tmp_path, monkeypatch)
         self.launched = False
         self._holds: list[str] = []
@@ -171,7 +176,6 @@ class BeadChangeHarness(CanaryHarness):
             _SCRIPTED_MODEL.format(
                 python=sys.executable,
                 root=str(self.turns),
-                bin=str(Path(sys.executable).parent),
                 fakey=str(Path(sys.executable).with_name("fakey")),
                 timeout=LOAD_TOLERANT_TIMEOUT,
             ),
