@@ -24,6 +24,7 @@ from sase.core.bead_changes_facade import (
     update_session_record,
 )
 from sase.core.rust import require_rust_binding
+from sase.core.time import get_timezone
 from sase.llm_provider import _claude_bead_change_hook as hook
 from sase.main import bead_change_reminder as command_reminder
 
@@ -77,6 +78,8 @@ def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> RunHook:
             input=raw,
             env={
                 **os.environ,
+                # The suite pins its timezone inside this process only.
+                "TZ": str(get_timezone()),
                 "SASE_AGENT_TURN_SESSION": SESSION,
                 "SASE_BEAD_ID": BEAD,
                 **env,
