@@ -12,6 +12,7 @@ from pathlib import Path
 from sase.core.agent_identity_facade import (
     AgentIdentitySnapshot,
     globalize_owned_agent_name,
+    normalize_owned_agent_name,
 )
 from sase.core.bead_changes_facade import (
     BeadChanges,
@@ -107,6 +108,11 @@ def change_session_id(agent_name: str) -> str:
     from sase.sase_agent import sase_agent_ref_for_turn
 
     return sase_agent_ref_for_turn(agent_name, _local_identity()).global_name
+
+
+def change_session_name(session_id: str) -> str:
+    """Return the name this machine shows for the agent behind *session_id*."""
+    return normalize_owned_agent_name(session_id, _local_identity())
 
 
 @contextmanager
@@ -259,6 +265,7 @@ __all__ = [
     "BeadChangeSession",
     "agent_turn_session_env",
     "change_session_id",
+    "change_session_name",
     "current_change_session",
     "own_event_ids",
     "owning_beads_dir",

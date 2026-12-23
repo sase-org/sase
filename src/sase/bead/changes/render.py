@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime
 
 from sase.core import time as core_time
 from sase.core.bead_changes_facade import BeadChange
@@ -21,9 +20,8 @@ def render_change_lines(
     The lines never quote the note or field text. A person's own edits name
     nobody, because the reader expects them from the user.
     """
-    now = core_time.local_now()
     rows = [
-        (_summary(change), _time_label(change.timestamp, now)) for change in changes
+        (_summary(change), change_time_label(change.timestamp)) for change in changes
     ]
     width = max((len(summary) for summary, _ in rows), default=0)
     return [f"{indent}{summary:<{width}}   {time}".rstrip() for summary, time in rows]
@@ -78,30 +76,33 @@ def _summary(change: BeadChange) -> str:
             return f"{glyph} {change.kind} by {who}{also}"
         case _:
             # A newer core may add kinds; say what is known.
-            return f"~ {_printable(change.kind).replace('_', ' ')}{by_other}"
+            return f"~ {printable(change.kind).replace('_', ' ')}{by_other}"
 
 
 def _writer(change: BeadChange) -> str:
     if change.origin in {"human", "bridge"}:
         return "the user"
-    return _printable(change.actor) or "another agent"
+    return printable(change.actor) or "another agent"
 
 
-def _printable(name: str) -> str:
+def printable(name: str) -> str:
     """Keep a stored name from restyling the terminal it is printed on."""
     return "".join(char for char in name if char.isprintable())[:_MAX_NAME_CHARS]
 
 
-def _time_label(timestamp: str, now: datetime) -> str:
+def change_time_label(timestamp: str) -> str:
+    """Return the clock time, with the date in front when it was not today."""
     moment = core_time.parse_local(timestamp)
     if moment is None:
         return ""
-    today = moment.date() == now.date()
+    today = moment.date() == core_time.local_now().date()
     return moment.strftime("%H:%M" if today else "%Y-%m-%d %H:%M")
 
 
 __all__ = [
     "change_read_command",
+    "change_time_label",
+    "printable",
     "render_change_lines",
     "render_change_notice",
     "render_short_change_notice",

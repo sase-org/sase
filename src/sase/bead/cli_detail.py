@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from sase.artifact_ref_models import ArtifactRefContext
+from sase.bead.changes.delivery import BeadDelivery
 from sase.bead.cli_detail_context import (
     artifact_reference_context,
     design_paths_are_relative,
@@ -43,6 +44,7 @@ def render_issue_detail(
     wrap: int | None = None,
     images_mode: str = "never",
     quote_sections_as_data: bool = False,
+    delivery: BeadDelivery | None = None,
 ) -> str:
     """Render the established human-readable bead detail block.
 
@@ -64,6 +66,7 @@ def render_issue_detail(
         present_creator=present_agent_name,
         images_mode=images_mode,
         quote_sections_as_data=quote_sections_as_data,
+        delivery=delivery,
     )
 
 

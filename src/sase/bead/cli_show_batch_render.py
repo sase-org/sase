@@ -257,6 +257,7 @@ def _show_batch_sections(
                 wrap=wrap,
                 images_mode=images_mode,
                 quote_sections_as_data=quote_sections_as_data,
+                delivery=entry.delivery,
             )
         if entry.changes_since_read:
             heading = DetailPalette.for_style(style).section(

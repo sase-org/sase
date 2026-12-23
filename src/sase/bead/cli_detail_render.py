@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from sase.artifact_ref_models import ArtifactRefContext
+from sase.bead.changes.delivery import BeadDelivery
 from sase.bead.cli_common import status_icon
 from sase.bead.cli_dep_render import ANSI_BOLD_BLUE
 from sase.bead.cli_detail_decisions import (
@@ -19,6 +20,7 @@ from sase.bead.cli_detail_sections import (
     lineage_kind,
     phase_size_field,
     render_artifact_link_section_lines,
+    render_bead_edit_lines,
     render_bead_note_lines,
     render_close_history_lines,
     render_creation_reason_lines,
@@ -64,6 +66,7 @@ def render_issue_detail(
     present_creator: Callable[[str], str],
     images_mode: str = "never",
     quote_sections_as_data: bool = False,
+    delivery: BeadDelivery | None = None,
 ) -> str:
     """Render the established human-readable bead detail block."""
     issue = detail.issue
@@ -323,9 +326,15 @@ def render_issue_detail(
     description_lines = description_and_task_type_lines(issue, style=style, wrap=wrap)
     if description_lines:
         lines.extend(["", palette.section("DESCRIPTION"), *description_lines])
+    lines.extend(render_bead_edit_lines(delivery, palette=palette))
     lines.extend(
         render_bead_note_lines(
-            issue, palette=palette, style=style, wrap=wrap, images_mode=images_mode
+            issue,
+            palette=palette,
+            style=style,
+            wrap=wrap,
+            images_mode=images_mode,
+            delivery=delivery,
         )
     )
     if issue.plus_one_evidence:

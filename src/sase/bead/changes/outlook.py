@@ -1,0 +1,359 @@
+"""What happens next to a change a person just made to a bead.
+
+:func:`watch_person_changes` runs before the write and the watch's ``replies``
+after it, so a reply covers only what that command changed. Only a change some
+agent has to read gets one.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Literal
+
+from sase.bead.changes.origin import resolve_bead_event_origin
+from sase.bead.changes.render import printable
+from sase.bead.changes.session import (
+    OTHER_AGENTS_MUST_READ,
+    change_session_id,
+    change_session_name,
+)
+from sase.bead.model import Issue, Status
+from sase.core.bead_changes_facade import (
+    BeadSessionRecord,
+    list_session_records,
+    query_bead_changes,
+)
+
+if TYPE_CHECKING:
+    from sase.core.agent_scan_wire import AgentArtifactRecordWire
+    from sase.monitor.models import MonitorRecord
+
+_logger = logging.getLogger(__name__)
+
+_WORKED_STATUSES = frozenset({Status.CLAIMED, Status.IN_PROGRESS})
+_ENDED_STATES = frozenset({"finished", "none"})
+
+
+@dataclass(frozen=True)
+class _AgentOutlook:
+    """What one agent on a bead is doing, and so when it can see a change."""
+
+    state: Literal[
+        "working",
+        "monitoring",
+        "asking",  # Waiting for a person's answer.
+        "starting",  # Queued, starting up, or between two turns.
+        "finished",
+        "elsewhere",  # On another machine.
+        "none",
+    ]
+    agent: str = ""
+    tracked: bool = True
+    """Whether SASE records what this agent reads. If not, nothing reminds it."""
+
+    monitor: MonitorRecord | None = None
+    """The running monitor of a ``monitoring`` agent."""
+
+    machine: str = ""
+    """Where an ``elsewhere`` agent runs, when that is known."""
+
+
+@dataclass(frozen=True)
+class PersonChangeWatch:
+    """The events each bead had before a person's command changed it."""
+
+    beads_dir: Path
+    known: Mapping[str, tuple[str, ...]]
+
+    def replies(self, issues: Iterable[Issue]) -> list[str]:
+        """Return what happens next, one line per agent.
+
+        *issues* are the beads the command wrote. One the watch did not start
+        with was closed or reopened along with a bead the person named.
+        """
+        try:
+            unique = {issue.id: issue for issue in issues}
+            changed = [issue for issue in unique.values() if self._changed(issue.id)]
+            outlooks = bead_agent_outlooks(changed) if changed else None
+        except Exception as exc:  # noqa: BLE001 - the change itself is saved.
+            _logger.warning("Could not tell who sees a bead change: %s", exc)
+            return []
+        return [] if outlooks is None else _render_outlooks(outlooks)
+
+    def _changed(self, bead_id: str) -> bool:
+        known = self.known.get(bead_id)
+        if known is None:
+            return True
+        found = query_bead_changes(
+            self.beads_dir,
+            bead_id,
+            seen_ids=known,
+            other_agents=OTHER_AGENTS_MUST_READ,
+        )
+        return bool(found.changes)
+
+
+def watch_person_changes(
+    beads_dir: Path, bead_ids: Iterable[str]
+) -> PersonChangeWatch | None:
+    """Note what *bead_ids* hold now, or return ``None`` unless a person writes.
+
+    A store inside the project's own repository gets no replies: its changes
+    reach an agent only with the project's commits.
+    """
+    from sase.bead._sync_diagnostics import is_in_tree_beads_dir
+
+    try:
+        if resolve_bead_event_origin() != "human" or is_in_tree_beads_dir(beads_dir):
+            return None
+        return PersonChangeWatch(
+            beads_dir,
+            {
+                bead_id: query_bead_changes(
+                    beads_dir, bead_id, other_agents=OTHER_AGENTS_MUST_READ
+                ).event_ids
+                for bead_id in dict.fromkeys(bead_ids)
+            },
+        )
+    except Exception as exc:  # noqa: BLE001 - the write reports its own errors.
+        _logger.warning("Could not watch a bead change: %s", exc)
+        return None
+
+
+def print_replies(watch: PersonChangeWatch | None, issues: Iterable[Issue]) -> None:
+    """Print what happens next to the changes *watch* covers."""
+    if watch is not None:
+        for line in watch.replies(issues):
+            print(line)
+
+
+def _render_outlooks(outlooks: Mapping[str, Sequence[_AgentOutlook]]) -> list[str]:
+    """Return one sentence per agent, for one bead or several."""
+    if len(outlooks) == 1:
+        (agents,) = outlooks.values()
+        several = len(agents) > 1
+        return [
+            _sentence(f"Agent {item.agent}" if several else "Its agent", item)
+            for item in agents
+        ]
+    lines = [
+        _sentence(f"The agent on {bead_id}", item)
+        for bead_id, agents in outlooks.items()
+        for item in agents
+        if item.state not in _ENDED_STATES
+    ]
+    return lines or ["No agent is running on these beads."]
+
+
+def _sentence(subject: str, outlook: _AgentOutlook) -> str:
+    untracked = "but SASE is not tracking what it reads, so it may not see this"
+    match outlook.state:
+        case "working" if outlook.tracked:
+            return f"{subject} will see this after its next sase command."
+        case "working":
+            return f"{subject} is running, {untracked}."
+        case "monitoring":
+            next_step = (
+                "and will see this when that finishes" if outlook.tracked else untracked
+            )
+            separator = " " if outlook.tracked else ", "
+            waiting = f"is waiting on a monitor ({_monitor_label(outlook.monitor)})"
+            return f"{subject} {waiting}{separator}{next_step}."
+        case "asking":
+            return (
+                f"{subject} is waiting for an answer from you "
+                "and will see this when it continues."
+            )
+        case "starting":
+            return f"{subject} will see this when its next turn starts."
+        case "finished":
+            return f"{subject} has already finished and will not see this."
+        case "elsewhere" if outlook.machine:
+            return (
+                f"{subject} runs on {outlook.machine} "
+                "and will see this after that machine syncs its beads."
+            )
+        case "elsewhere":
+            return (
+                f"{subject} is not on this machine. If it runs on another one, "
+                "it will see this after that machine syncs its beads."
+            )
+        case _:
+            return "No agent is running on this bead."
+
+
+def _monitor_label(monitor: MonitorRecord | None) -> str:
+    from sase.bead_time_presentation import bead_age_label
+
+    if monitor is None:
+        return "unknown command"
+    label = printable(monitor.label)
+    age = "" if monitor.started_at is None else bead_age_label(monitor.started_at)
+    if not age:
+        return label
+    return f"{label}, just started" if age == "now" else f"{label}, {age} so far"
+
+
+def bead_agent_outlooks(
+    issues: Sequence[Issue],
+) -> dict[str, tuple[_AgentOutlook, ...]] | None:
+    """Return the agents on each bead and what each is doing.
+
+    The assigned agent comes first. Agents that ended are left out while
+    another one is active; a bead always has at least one entry. ``None`` means
+    this machine's agent index cannot say.
+    """
+    records = {
+        issue.id: {
+            change_session_name(record.session_id): record
+            for record in list_session_records(issue.id)
+        }
+        for issue in issues
+    }
+    names = {
+        issue.id: tuple(dict.fromkeys((*_assigned_agent(issue), *records[issue.id])))
+        for issue in issues
+    }
+    members = _session_members({name for found in names.values() for name in found})
+    if members is None:
+        return None
+    outlooks = {}
+    for issue in issues:
+        found = [
+            _agent_outlook(issue, name, members[name], records[issue.id].get(name))
+            for name in names[issue.id]
+        ]
+        active = [item for item in found if item.state not in _ENDED_STATES]
+        ended = [item for item in found if item.state == "finished"]
+        outlooks[issue.id] = tuple(active or ended[:1] or [_AgentOutlook("none")])
+    return outlooks
+
+
+def _assigned_agent(issue: Issue) -> tuple[str, ...]:
+    assignee = issue.assignee.strip()
+    if not assignee or "@" in assignee:
+        return ()
+    return (change_session_name(change_session_id(assignee)),)
+
+
+def _session_members(
+    names: set[str],
+) -> dict[str, list[AgentArtifactRecordWire]] | None:
+    """Return every recorded turn of each session, oldest first."""
+    if not names:
+        return {}
+    from sase.bead._stranded_facts_snapshot import record_matches_assignee
+    from sase.core.agent_scan_facade import (
+        default_agent_artifact_index_path,
+        query_agent_artifact_index_bounded,
+    )
+    from sase.core.agent_scan_wire import (
+        AgentArtifactIndexQueryWire,
+        AgentArtifactScanOptionsWire,
+    )
+    from sase.core.paths import sase_projects_dir
+
+    index = default_agent_artifact_index_path()
+    if not index.is_file():
+        return None
+    scan = query_agent_artifact_index_bounded(
+        index,
+        sase_projects_dir(),
+        AgentArtifactIndexQueryWire(
+            recent_completed_limit=None,
+            include_hidden=True,
+            candidate_filter={
+                "kind": "any",
+                "filters": [
+                    {"kind": "equals", "field": field, "value": name}
+                    for name in sorted(names)
+                    for field in ("agent_session", "agent_name")
+                ],
+            },
+        ),
+        AgentArtifactScanOptionsWire(
+            only_workflow_dirs=("ace-run",),
+            include_prompt_step_markers=False,
+            include_raw_prompt_snippets=False,
+        ),
+    )
+    if scan is None:
+        return None
+    ordered = sorted(scan.records, key=lambda member: member.timestamp)
+    return {
+        name: [member for member in ordered if record_matches_assignee(member, name)]
+        for name in names
+    }
+
+
+def _agent_outlook(
+    issue: Issue,
+    name: str,
+    members: Sequence[AgentArtifactRecordWire],
+    record: BeadSessionRecord | None,
+) -> _AgentOutlook:
+    from sase.agent._running_listing_common import record_is_live
+    from sase.bead._stranded_facts_members import member_facts, record_is_remote
+    from sase.monitor.models import MonitorRecord, is_monitor_member_record
+
+    tracked = record is not None and record.baseline is not None
+    turns = [turn for turn in members if _may_work_on(turn, issue.id)]
+    if not turns:
+        # Only an agent this machine never ran leaves no trace at all.
+        worked = issue.status in _WORKED_STATUSES and record is None
+        return _AgentOutlook("elsewhere" if worked else "none", name)
+
+    for turn in reversed(turns):
+        if turn.has_done_marker:
+            continue
+        if record_is_remote(turn):
+            meta = turn.agent_meta
+            machine = (meta.source_machine if meta is not None else None) or ""
+            return _AgentOutlook("elsewhere", name, machine=printable(machine))
+        if is_monitor_member_record(turn):
+            monitor = MonitorRecord.from_record(turn)
+            if monitor.monitor_state == "running" and record_is_live(turn):
+                return _AgentOutlook("monitoring", name, tracked, monitor)
+            if monitor.monitor_state == "staged":
+                return _AgentOutlook("starting", name, tracked)
+            continue
+        facts = member_facts(turn)
+        if not facts["process_live"]:
+            continue
+        if facts["turn_kind"] == "gate" or facts["lifecycle"] == "asking":
+            return _AgentOutlook("asking", name, tracked)
+        if facts["lifecycle"] in {"waiting", "queued", "starting"}:
+            return _AgentOutlook("starting", name, tracked)
+        if facts["staged_handoff"]:
+            # It is handing over to a monitor, a gate or another turn.
+            return _AgentOutlook("starting", name, tracked)
+        if (record is not None and record.has_cutoff) or facts["finalizing"]:
+            return _AgentOutlook("finished", name, tracked)
+        return _AgentOutlook("working", name, tracked)
+
+    last = member_facts(turns[-1])
+    if (
+        last["handoff_inflight"]
+        or last["recovery_in_flight"]
+        or (last["followup_pending"] and not last["followup_outcome"])
+        or (last["staged_handoff"] and not last["staged_delivered"])
+    ):
+        return _AgentOutlook("starting", name, tracked)
+    return _AgentOutlook("finished" if last["lifecycle"] == "done" else "none", name)
+
+
+def _may_work_on(turn: AgentArtifactRecordWire, bead_id: str) -> bool:
+    """Return whether *turn* works on the bead; some turns name no bead."""
+    meta = turn.agent_meta
+    return meta is not None and meta.bead_id in {None, "", bead_id}
+
+
+__all__ = [
+    "PersonChangeWatch",
+    "bead_agent_outlooks",
+    "print_replies",
+    "watch_person_changes",
+]

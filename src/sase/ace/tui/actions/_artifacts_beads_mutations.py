@@ -161,7 +161,11 @@ class ArtifactsBeadsMutationActionsMixin(ArtifactsBeadsCommonMixin):
             manifest: list[dict[str, Any]] | None,
             echo_rows: list[str],
         ) -> None:
-            """Append authoring output from the worker thread."""
+            """Append authoring output from the worker thread.
+
+            The toast waits for the write. It mirrors the CLI reply: each
+            attachment's audience, then when the bead's agent sees the note.
+            """
 
             def mutate(project: Any) -> Issue:
                 return project.append_note(
@@ -182,19 +186,6 @@ class ArtifactsBeadsMutationActionsMixin(ArtifactsBeadsCommonMixin):
                 attachment_wires=(manifest or None),
                 attachment_echo_rows=echo_rows,
             )
-            # Success toast mirrors the CLI write echo, including each
-            # attachment's audience and its local reason; the typed text
-            # was already dismissed, so this is the only confirmation.
-            if echo_rows:
-                self.notify(  # type: ignore[attr-defined]
-                    f"Added note to {bead_id}\n" + "\n".join(echo_rows),
-                    severity="information",
-                )
-            else:
-                self.notify(  # type: ignore[attr-defined]
-                    f"Added note to {bead_id}",
-                    severity="information",
-                )
 
         def open_note_modal(
             typed: str,

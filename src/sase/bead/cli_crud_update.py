@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sase.bead._project_mutations_shared import combine_mutation_outcomes
+from sase.bead.changes.outlook import print_replies, watch_person_changes
 from sase.bead.cli_common import (
     auto_commit_bead_store,
     bead_store_mutation,
@@ -229,6 +230,7 @@ def handle_bead_update(args: argparse.Namespace) -> None:
         bead_context=bead_context,
     ) as mutation:
         proj = mutation.project
+        watch = watch_person_changes(proj.beads_dir, issue_ids)
         fields: dict[str, Any] = {}
         if args.status:
             fields["status"] = args.status
@@ -436,3 +438,4 @@ def handle_bead_update(args: argparse.Namespace) -> None:
         changed_ids=changed_ids,
         reopened_ancestors=reopened_ancestors,
     )
+    print_replies(watch, [*issues, *reopened_ancestors])

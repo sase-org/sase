@@ -155,6 +155,7 @@ class ArtifactsBeadsPane(
         # key decides whether the store needs re-reading (sase-1h8.6).
         self._request_load(force=False)
         self._schedule_stranded_refresh()
+        self._delivery_loader().refresh()
 
     def on_explicit_refresh(self) -> None:
         self._request_load(force=True)

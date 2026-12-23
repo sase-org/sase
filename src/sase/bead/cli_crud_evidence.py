@@ -11,6 +11,7 @@ from rich.console import Console
 from rich.markup import escape
 
 from sase.agent.identity import current_instant, resolve_observation_window_start
+from sase.bead.changes.outlook import print_replies, watch_person_changes
 from sase.bead.cli_common import (
     auto_commit_bead_store,
     bead_store_mutation,
@@ -231,6 +232,7 @@ def handle_bead_note(args: argparse.Namespace) -> None:
         auto_commit_bead_store,
         bead_context=bead_context,
     ) as mutation:
+        watch = watch_person_changes(mutation.project.beads_dir, [issue_id])
         try:
             author = args.author
             if author is None:
@@ -323,6 +325,7 @@ def handle_bead_note(args: argparse.Namespace) -> None:
         print(f"Note #{remove_ordinal} removed: {issue.id} — {issue.title}")
     else:
         print(f"Noted: {issue.id} — {issue.title}")
+    print_replies(watch, [issue])
 
 
 def _audience_from_args(args: object) -> tuple[str, bool]:

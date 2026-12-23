@@ -8,6 +8,7 @@ from typing import Any, cast
 
 import sase
 from sase.artifact_ref_models import ArtifactRefContext
+from sase.bead.changes.delivery import BeadDelivery
 from sase.bead.cli_detail_links import BeadLinkView, uses_label
 from sase.bead.cli_detail_prose import highlight_prose
 from sase.bead.cli_detail_style import DetailPalette, DetailStyle
@@ -337,6 +338,7 @@ def render_bead_note_lines(
     style: DetailStyle,
     wrap: int | None,
     images_mode: str = "never",
+    delivery: BeadDelivery | None = None,
 ) -> list[str]:
     """Render one timestamped, attributed block for each note record."""
 
@@ -349,9 +351,13 @@ def render_bead_note_lines(
     for ordinal, note in enumerate(issue.notes, start=1):
         if ordinal > 1:
             lines.append("")
-        lines.append(
-            f"  {palette.accent(bead_note_label(note, ordinal, relative=True), NOTE_CLI_STYLE)}"
-        )
+        label = bead_note_label(note, ordinal, relative=True)
+        steps = None if delivery is None else delivery.note_steps(note)
+        if steps is not None:
+            label += steps.suffix
+        lines.append(f"  {palette.accent(label, NOTE_CLI_STYLE)}")
+        if steps is not None:
+            lines.extend(f"     {palette.label(line)}" for line in steps.lines)
         if note.attachments:
             from sase.bead.attachment_presentation import (
                 attachment_descriptor,
@@ -397,6 +403,17 @@ def render_bead_note_lines(
                 _prose_lines(note.text, style=style, wrap=wrap, indent="     ")
             )
     return lines
+
+
+def render_bead_edit_lines(
+    delivery: BeadDelivery | None, *, palette: DetailPalette
+) -> list[str]:
+    """Render how far each change got that no note shows."""
+    lines: list[str] = []
+    for summary, steps in [] if delivery is None else delivery.edits():
+        lines.append(f"  {summary}{steps.suffix}")
+        lines.extend(f"      {palette.label(line)}" for line in steps.lines)
+    return ["", palette.section("CHANGES"), *lines] if lines else []
 
 
 def render_plus_one_evidence_lines(

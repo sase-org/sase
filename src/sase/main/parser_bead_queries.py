@@ -490,7 +490,15 @@ def register_bead_show_parser(
             "  sase bead show sase-64 --style rich --color always\n"
             "  sase bead show sase-64 --wrap auto\n"
             "  sase bead show sase-64 -i kitty\n"
-            f"  sase bead show sase-tt{EXPANSION_SUFFIX}"
+            f"  sase bead show sase-tt{EXPANSION_SUFFIX}\n"
+            "\n"
+            "How far each note and edit got with the agent on the bead:\n"
+            "  Saved       Stored, but not shown to the agent yet\n"
+            "  Shown       SASE told the agent that the bead changed\n"
+            "  Read 18:26  SASE displayed the change to the agent then; that\n"
+            "              does not mean the agent agreed with it\n"
+            "  Too late    It came after the agent started to finish\n"
+            "A bead worked on another machine only ever shows Saved."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -519,7 +527,8 @@ def register_bead_read_parser(
             "Read one or more beads after recording an audited, "
             "agent-attributed read per resolved bead before printing. The "
             "output matches `sase bead show`, except that task-type sections "
-            "marked as quoted data are fenced. Agents consulting beads to do "
+            "marked as quoted data are fenced and notes do not say how far "
+            "they got. Agents consulting beads to do "
             "work must use this command, while `show` is the human command."
         ),
         epilog=(

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from rich.console import RenderableType
 from rich.text import Text
 
@@ -35,8 +37,6 @@ from .beads_detail_body import (
     close_history_markdown as _close_history_markdown,
     description_markdown as _description_markdown,
     flag_markdown as _flag_markdown,
-    note_markdown as _note_markdown,
-    plus_one_evidence_markdown as _plus_one_evidence_markdown,
 )
 from .beads_detail_external import (
     external_issue_inline as _external_issue_inline,
@@ -59,6 +59,9 @@ from .beads_detail_properties import (
     snooze_text as _snooze_text,
     status_chip as _status_chip,
 )
+
+if TYPE_CHECKING:
+    from sase.bead.changes.delivery import BeadDelivery
 
 
 def bead_properties_header(
@@ -161,8 +164,15 @@ def bead_body_markdown(
     *,
     registry: KeymapRegistry | None = None,
     external_links: tuple[ExternalIssueLink, ...] = (),
+    delivery: BeadDelivery | None = None,
 ) -> str:
-    """Render the pending-triage callout, description, then notes."""
+    """Render the pending-triage callout, description, changes, then notes."""
+    from .beads_note_body import (
+        edit_markdown,
+        note_markdown,
+        plus_one_evidence_markdown,
+    )
+
     lines: list[str] = []
     if triage is not None:
         launch_key = (
@@ -184,8 +194,9 @@ def bead_body_markdown(
     lines.extend(_flag_markdown(issue))
     lines.extend(_external_issue_markdown(issue, external_links))
     lines.extend(_description_markdown(issue))
-    lines.extend(_plus_one_evidence_markdown(issue))
-    lines.extend(_note_markdown(issue))
+    lines.extend(plus_one_evidence_markdown(issue))
+    lines.extend(edit_markdown(delivery))
+    lines.extend(note_markdown(issue, delivery))
     return "\n".join(lines)
 
 
@@ -196,6 +207,7 @@ def bead_preview_markdown(
     project: str,
     registry: KeymapRegistry | None = None,
     external_links: tuple[ExternalIssueLink, ...] = (),
+    delivery: BeadDelivery | None = None,
 ) -> str:
     triage = (
         None if snapshot is None else snapshot.triage_gates.get((project, issue.id))
@@ -262,6 +274,7 @@ def bead_preview_markdown(
                 triage,
                 registry=registry,
                 external_links=external_links,
+                delivery=delivery,
             ),
         ]
     )

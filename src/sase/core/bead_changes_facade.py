@@ -73,6 +73,8 @@ class BeadChanges:
 class BeadSessionRecord:
     """What one agent session has seen of one bead."""
 
+    session_id: str
+
     baseline: frozenset[str] | None
     """Events that existed when the session started; ``None`` until seeded."""
 
@@ -192,6 +194,7 @@ def _record_from_wire(payload: Mapping[str, Any]) -> BeadSessionRecord:
     baseline = payload.get("baseline")
     cutoff = payload.get("cutoff")
     return BeadSessionRecord(
+        session_id=str(payload["session_id"]),
         baseline=None if baseline is None else frozenset(baseline["event_ids"]),
         read_at=dict(payload["read"]),
         written=frozenset(payload["written"]),

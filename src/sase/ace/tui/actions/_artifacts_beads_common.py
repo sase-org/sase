@@ -156,9 +156,16 @@ class ArtifactsBeadsCommonMixin:
                 require_mutation_commit_message,
             )
 
+            watch = None
             with bead_store_mutation(
                 auto_commit_bead_store, cwd=Path(workspace)
             ) as store_mutation:
+                if commit_operation == "note":
+                    from sase.bead.changes.outlook import watch_person_changes
+
+                    watch = watch_person_changes(
+                        store_mutation.project.beads_dir, [row.issue.id]
+                    )
                 queued_wires = list(attachment_wires or [])
                 queue_state = _plan_note_attachment_upload(
                     queued_wires,
@@ -199,7 +206,10 @@ class ArtifactsBeadsCommonMixin:
                     row.issue.id,
                     reason=settle_triage_reason,
                 )
-            return TrackedProcResult(True, success_message, payload)
+            message = [success_message, *(attachment_echo_rows or ())]
+            if watch is not None:
+                message += watch.replies([row.issue])
+            return TrackedProcResult(True, "\n".join(message), payload)
 
         self._submit_beads_task(
             pane,
@@ -210,6 +220,7 @@ class ArtifactsBeadsCommonMixin:
             workspace=workspace,
             task=task,
             refresh_notifications=settle_triage_reason is not None,
+            announce=commit_operation == "note",
         )
 
     def _submit_beads_task(
@@ -223,9 +234,18 @@ class ArtifactsBeadsCommonMixin:
         workspace: str,
         task: Callable[..., Any],
         refresh_notifications: bool = False,
+        announce: bool = False,
     ) -> None:
-        def completed(_completion: Any) -> None:
+        def completed(completion: Any) -> None:
             pane.request_explicit_refresh()
+            if announce:
+                self.notify(  # type: ignore[attr-defined]
+                    completion.message
+                    if completion.success
+                    else f"{display_name} failed: {completion.message}",
+                    severity="information" if completion.success else "error",
+                    markup=False,
+                )
             if refresh_notifications:
                 refresh = getattr(self, "_refresh_notification_count", None)
                 if callable(refresh):

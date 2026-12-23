@@ -13,6 +13,7 @@ from sase.bead.mutation_commit import (
 )
 
 if TYPE_CHECKING:
+    from sase.bead.changes.outlook import PersonChangeWatch
     from sase.bead.operation_context import BeadOperationContext
 
 _BEADS_DIRNAME = "sdd/beads"
@@ -168,6 +169,14 @@ def execute_bead_cli(argv: list[str], *, materialize: bool = False) -> int | Non
             read_only=context.read_only,
         )
 
+    watch = None
+    if argv[0] == "update" and context.bead_context is not None:
+        from sase.bead.changes.outlook import watch_person_changes
+
+        watch = watch_person_changes(
+            context.write_beads_dir, context.bead_context.resolved_ids
+        )
+
     try:
         from sase.core.rust import require_rust_binding
 
@@ -211,6 +220,8 @@ def execute_bead_cli(argv: list[str], *, materialize: bool = False) -> int | Non
     # success output; the publication diagnostic is the whole answer.
     if stdout and published:
         sys.stdout.write(stdout)
+        if watch is not None and isinstance(mutation_summary, dict):
+            _print_replies(watch, outcome_bead_ids(mutation_summary))
     if stderr:
         sys.stderr.write(stderr)
 
@@ -225,6 +236,18 @@ def execute_bead_cli(argv: list[str], *, materialize: bool = False) -> int | Non
     if not published:
         return exit_code or 1
     return exit_code
+
+
+def _print_replies(watch: PersonChangeWatch, bead_ids: list[str]) -> None:
+    """Print what happens next to the beads a person just updated."""
+    from sase.bead.changes.outlook import print_replies
+    from sase.core.bead_read_facade import show
+
+    try:
+        issues = [show(watch.beads_dir, bead_id) for bead_id in bead_ids]
+    except Exception:  # noqa: BLE001 - the update itself already succeeded.
+        return
+    print_replies(watch, issues)
 
 
 def _is_agent_write() -> bool:

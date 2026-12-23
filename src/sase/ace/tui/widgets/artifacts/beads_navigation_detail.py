@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from textual.containers import Vertical as _MixinBase
 
     from .beads_data_models import ExternalIssueLink
+    from .beads_delivery import BeadDeliveryLoader
 else:
     _MixinBase = object
 
@@ -34,8 +35,12 @@ class BeadsNavigationDetailMixin(_MixinBase):
     _snapshot: BeadsSnapshot | None
     _registry: KeymapRegistry
     _conditional_footer_signature: tuple[tuple[str, str], ...] | None
+    _delivery: BeadDeliveryLoader | None = None
 
     if TYPE_CHECKING:
+
+        @property
+        def artifacts_active(self) -> bool: ...
 
         def selected_row(self) -> BeadRow | None: ...
 
@@ -148,6 +153,7 @@ class BeadsNavigationDetailMixin(_MixinBase):
                 project=row.project,
                 registry=self._registry,
                 external_links=self.external_links_for_row(row),
+                delivery=self._delivery_loader().known(row),
             ),
             lexer="markdown",
             title=f"{issue.id} · {issue.title}",
@@ -189,20 +195,33 @@ class BeadsNavigationDetailMixin(_MixinBase):
                 external_links=self.external_links_for_row(row),
             )
         )
+        self.show_detail_body(row)
+        self._delivery_loader().refresh()
+        self.refresh_relation_panel()
+
+    def show_detail_body(self, row: BeadRow) -> None:
+        """Render the description, changes and notes of *row*."""
         triage = (
             None
             if self._snapshot is None
             else self._snapshot.triage_gates.get((row.project, row.issue.id))
         )
-        body.update(
+        self.query_one("#beads-detail", Markdown).update(
             bead_body_markdown(
                 row.issue,
                 triage,
                 registry=self._registry,
                 external_links=self.external_links_for_row(row),
+                delivery=self._delivery_loader().known(row),
             )
         )
-        self.refresh_relation_panel()
+
+    def _delivery_loader(self) -> BeadDeliveryLoader:
+        if self._delivery is None:
+            from .beads_delivery import BeadDeliveryLoader
+
+            self._delivery = BeadDeliveryLoader(self)
+        return self._delivery
 
     def _project_name(self, project: str) -> str:
         if self._snapshot is None:

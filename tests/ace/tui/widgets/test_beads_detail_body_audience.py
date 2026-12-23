@@ -7,7 +7,7 @@ descriptor's visibility.
 
 from __future__ import annotations
 
-from sase.ace.tui.widgets.artifacts.beads_detail_body import (
+from sase.ace.tui.widgets.artifacts.beads_note_body import (
     note_markdown,
     plus_one_evidence_markdown,
 )

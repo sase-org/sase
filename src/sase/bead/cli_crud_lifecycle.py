@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from sase.bead.changes.outlook import print_replies, watch_person_changes
 from sase.bead.cli_common import (
     auto_commit_bead_store,
     bead_store_mutation,
@@ -42,6 +43,7 @@ from sase.cli_file_values import (
 
 if TYPE_CHECKING:
     from sase.bead.attachments.authoring import AuthoredNoteAttachments
+    from sase.bead.changes.outlook import PersonChangeWatch
     from sase.bead.operation_context import BeadOperationContext
 
 
@@ -59,6 +61,7 @@ def handle_bead_open(args: argparse.Namespace) -> None:
         auto_commit_bead_store,
         bead_context=bead_context,
     ) as mutation:
+        watch = watch_person_changes(mutation.project.beads_dir, [issue_id])
         try:
             author = resolve_mutation_author(mutation.project)
             issue, reopened_ancestors = mutation.project.open(issue_id, author=author)
@@ -85,6 +88,7 @@ def handle_bead_open(args: argparse.Namespace) -> None:
     print(f"○ Opened: {issue.id} — {issue.title}")
     for ancestor in reopened_ancestors:
         print(f"○ Reopened ancestor: {ancestor.id} — {ancestor.title}")
+    print_replies(watch, [issue, *reopened_ancestors])
 
 
 def _resolve_close_ids(
@@ -261,9 +265,11 @@ def handle_bead_close(args: argparse.Namespace) -> None:
     placement_key: str | None = None
     placement_require = False
     placement_wires: list[dict[str, Any]] = []
+    watch: PersonChangeWatch | None = None
+    no_push = getattr(args, "no_push", False)
     with bead_store_mutation(
         auto_commit_bead_store,
-        no_push=getattr(args, "no_push", False),
+        no_push=no_push,
         bead_context=bead_context,
     ) as mutation:
         try:
@@ -319,6 +325,9 @@ def handle_bead_close(args: argparse.Namespace) -> None:
                         bead_context=bead_context,
                     )
                     placement_wires = list(note_attachments)
+            if not no_push:
+                # Until a later push, no agent can learn about the close.
+                watch = watch_person_changes(mutation.project.beads_dir, resolved_ids)
             closed = mutation.project.close(
                 resolved_ids,
                 reason=reason,
@@ -393,6 +402,7 @@ def handle_bead_close(args: argparse.Namespace) -> None:
         noted_ids=noted_ids,
         cascade_closed_ids=cascade_closed_ids,
     )
+    print_replies(watch, closed)
 
 
 def _settle_close_task_gates(

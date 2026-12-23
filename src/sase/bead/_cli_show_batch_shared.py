@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sase.artifact_ref_models import ArtifactRefContext
+from sase.bead.changes.delivery import BeadDelivery
 from sase.bead.cli_detail_resolution import IssueDetail
 from sase.bead.cli_show_router import RoutedShowStore
 from sase.bead.model import Issue
@@ -40,6 +41,9 @@ class ShowEntry:
     origin: BeadStoreOrigin | None
     changes_since_read: tuple[BeadChange, ...] | None = None
     """What changed since the reading agent last looked; ``None`` when untracked."""
+
+    delivery: BeadDelivery | None = None
+    """How far each change got with its agents, for a person looking at the bead."""
 
 
 @dataclass(frozen=True)

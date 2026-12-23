@@ -8,7 +8,9 @@ import shlex
 import sys
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from typing import Any
+from dataclasses import replace
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from sase.agent.names._registry import name_registry_load_session
 from sase.bead.bead_views import SASE_BEAD_SKIP_VIEW_LOG
@@ -38,6 +40,9 @@ from sase.main.parser_bead_common import resolve_wrap_width
 from sase.cli_pager import PagerMode, page_or_print, resolve_pager_mode
 from sase.markdown_width import markdown_print_width
 from sase.repo_inventory import repo_inventory_session
+
+if TYPE_CHECKING:
+    from sase.bead._cli_show_batch_shared import ShowBatch
 
 
 def handle_bead_show(args: argparse.Namespace) -> None:
@@ -184,6 +189,8 @@ def _run_bead_view_inner(
                 change_read,
                 local_beads_dir=getattr(view, "beads_dir", None),
             )
+        if is_show and args.format == "full":
+            batch = _with_delivery(batch, getattr(view, "beads_dir", None))
         quote_sections_as_data = audited_reason is not None
         if args.format == "full":
             document = build_show_batch_document(
@@ -243,6 +250,19 @@ def _run_bead_view_inner(
         print(f"Error: {message}", file=sys.stderr)
     if batch.failures:
         sys.exit(1)
+
+
+def _with_delivery(batch: ShowBatch, local_beads_dir: Path | None) -> ShowBatch:
+    """Attach how far each change got, for the person who may have made it."""
+    from sase.bead.changes.delivery import load_bead_delivery
+
+    entries = []
+    for entry in batch.entries:
+        beads_dir = local_beads_dir if entry.origin is None else entry.origin.beads_dir
+        if beads_dir is not None:
+            entry = replace(entry, delivery=load_bead_delivery(beads_dir, entry.issue))
+        entries.append(entry)
+    return replace(batch, entries=tuple(entries))
 
 
 def _stdout_was_written() -> bool:

@@ -20,9 +20,12 @@ def test_beads_pane_tick_does_not_force_and_explicit_forces() -> None:
     pane = SimpleNamespace(
         _request_load=lambda *, force: calls.append(force),
         _schedule_stranded_refresh=Mock(),
+        _delivery_loader=Mock(),
     )
 
     ArtifactsBeadsPane.on_refresh(pane)
+    # No bead changes when an agent reads one, so every tick looks again.
+    pane._delivery_loader().refresh.assert_called_once_with()
     ArtifactsBeadsPane.on_explicit_refresh(pane)
 
     assert calls == [False, True]
