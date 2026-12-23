@@ -13824,7 +13824,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "a68b155db79099ec",
+            "description_digest": "ee2f0848607e5fb4",
             "hidden": false,
             "mutex_groups": [
               [
@@ -13849,6 +13849,22 @@
                 ],
                 "takes_value": false,
                 "value_hint": null
+              },
+              {
+                "choices": null,
+                "default": null,
+                "dest": "answer_digest",
+                "hidden": false,
+                "kind": null,
+                "metavar": "DIGEST",
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-a",
+                  "--answer-digest"
+                ],
+                "takes_value": true,
+                "value_hint": "text"
               },
               {
                 "choices": null,

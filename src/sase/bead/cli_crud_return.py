@@ -42,6 +42,7 @@ def handle_bead_return(args: argparse.Namespace) -> None:
                 verify=args.verify,
                 evidence=evidence,
                 no_evidence=no_evidence,
+                answer_digest=getattr(args, "answer_digest", None),
             )
         except KeyError:
             print(f"Error: issue not found: {issue.id}", file=sys.stderr)

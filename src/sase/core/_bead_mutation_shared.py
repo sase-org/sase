@@ -15,20 +15,37 @@ from sase.bead.project import AlreadyReadyError, NotAPlanError
 from sase.core.bead_wire import issue_from_dict
 from sase.core.state_write_guard import assert_bead_store_write_sandboxed
 
+BEAD_CLOSE_REQUIRES_ANSWER_CODE = "close_requires_answer"
 BEAD_CLOSE_REQUIRES_RETURN_CODE = "close_requires_return"
 
 
-class CloseRequiresReturnError(ValueError):
+class DoneCloseRefusedError(ValueError):
+    """A ``done`` close refused for something the bead still lacks.
+
+    The caller has a step to take, so CLI surfaces print the message and
+    exit 2. Carries the resolved bead ID.
+    """
+
+    def __init__(self, bead_id: str, message: str) -> None:
+        super().__init__(message)
+        self.bead_id = bead_id
+
+
+class CloseRequiresAnswerError(DoneCloseRefusedError):
+    """A ``done`` close refused for a missing answer receipt.
+
+    The message is the core's sentence without its error code. It points at
+    the answer command in the bead's description.
+    """
+
+
+class CloseRequiresReturnError(DoneCloseRefusedError):
     """A ``done`` close refused for a missing bead return.
 
     Raised by :func:`call_issue_operation` when the Rust core refuses with
     ``close_requires_return``. Carries the resolved bead ID and the core's
     teaching remedy verbatim so CLI surfaces exit 2 without matching prose.
     """
-
-    def __init__(self, bead_id: str, message: str) -> None:
-        super().__init__(message)
-        self.bead_id = bead_id
 
 
 def guard_bead_store_write(beads_dir: Path | str, operation: str) -> None:
@@ -64,13 +81,18 @@ def call_bead_mutation(
 def call_issue_operation(binding: Any, *args: Any, **kwargs: Any) -> dict[str, Any]:
     try:
         return dict(binding(*args, **kwargs))
-    except CloseRequiresReturnError:
+    except DoneCloseRefusedError:
         raise
     except ValueError as exc:
         message = str(exc)
+        if f"{BEAD_CLOSE_REQUIRES_ANSWER_CODE}: " in message:
+            sentence = message.split(f"{BEAD_CLOSE_REQUIRES_ANSWER_CODE}: ", 1)[1]
+            raise CloseRequiresAnswerError(
+                _refused_done_close_bead_id(sentence), sentence
+            ) from exc
         if BEAD_CLOSE_REQUIRES_RETURN_CODE in message:
             raise CloseRequiresReturnError(
-                _close_requires_return_bead_id(message), message
+                _refused_done_close_bead_id(message), message
             ) from exc
         if "Note not found:" in message:
             note_id = message.rsplit("Note not found:", 1)[-1].strip()
@@ -87,10 +109,10 @@ def call_issue_operation(binding: Any, *args: Any, **kwargs: Any) -> dict[str, A
         raise
 
 
-def _close_requires_return_bead_id(message: str) -> str:
-    """Extract the refused bead ID from a ``close_requires_return`` message.
+def _refused_done_close_bead_id(message: str) -> str:
+    """Extract the refused bead ID from a done-close refusal.
 
-    The core remedy names the bead as ``cannot done-close <id> without``; fall
+    Every core remedy names the bead as ``cannot done-close <id> without``; fall
     back to the raw message when that shape is absent so callers never lose
     the teaching text.
     """

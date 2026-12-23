@@ -279,6 +279,17 @@ descendant as `done` rolls up and closes the task parent automatically (unless w
 for a missing return). When assigned work is finished, record a return before closing —
 see the worker example in [`sase bead return`](bead-cli-records.md#sase-bead-return-id).
 
+<a id="required-answers"></a>
+
+A single bead can also require an answer. Whoever creates it passes
+`close_requires_answer=True` to `project.create(...)` and puts the command that writes
+the answer in the description. The bead then refuses a `done` close until its return
+carries an answer receipt: the `sha256:` digest of the answer, never its text. A
+`partial` or `declined` return closes without a receipt, because "I could not find out"
+is an honest result. The exemptions above apply here too, and a delegated close without
+an answer is withheld with a note. Like the other stamps, this one never changes after
+create.
+
 <a id="status-lifecycle"></a> Moved to
 [Bead lifecycles](bead-lifecycles.md#status-lifecycle). <a id="flag-bead-lifecycle"></a>
 Moved to [Bead lifecycles](bead-lifecycles.md#flag-bead-lifecycle).

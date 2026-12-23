@@ -59,6 +59,7 @@ def _show_result(
     *,
     facts_schema_version: int | None = 1,
     close_requires_return: bool = False,
+    close_requires_answer: bool = False,
     return_record: dict[str, object] | None = None,
     bead_id: str = "B-123",
 ) -> "subprocess.CompletedProcess[bytes]":
@@ -70,6 +71,8 @@ def _show_result(
     }
     if close_requires_return:
         issue["close_requires_return"] = True
+    if close_requires_answer:
+        issue["close_requires_answer"] = True
     if return_record is not None:
         issue["return"] = return_record
     payload: dict[str, object] = {"issue": issue}
@@ -340,6 +343,45 @@ class TestBeadActionPreflight:
         message, level = print_status.call_args.args
         assert level == "info"
         assert "will be closed" in message
+
+    @pytest.mark.parametrize(
+        ("changes", "allowed"),
+        [
+            ({}, False),
+            ({"answer_digest": "sha256:" + "a" * 64}, True),
+            ({"outcome": "partial"}, True),
+            ({"outcome": "declined"}, True),
+        ],
+    )
+    def test_close_preflight_needs_an_answer_receipt(
+        self, tmp_path: Path, changes: dict[str, object], allowed: bool
+    ) -> None:
+        payload = {"message": "fix: bug", "bead_id": "B-123", "bead_action": "close"}
+        with (
+            patch(
+                "sase.workflows.commit.bead_hooks.subprocess.run",
+                return_value=_show_result(
+                    "in_progress",
+                    close_requires_return=True,
+                    close_requires_answer=True,
+                    return_record={**_return_record(), **changes},
+                ),
+            ),
+            patch(_BEAD_REPO_ROOT_TARGET, return_value=str(tmp_path)),
+            patch.dict("os.environ", {"SASE_ACTIVE_PROJECT_DIR": str(tmp_path)}),
+            patch("sase.workflows.commit.bead_hooks.print_status") as print_status,
+        ):
+            assert (
+                validate_bead_action_before_commit(
+                    payload, str(tmp_path), method="create_commit"
+                )
+                is allowed
+            )
+
+        message, level = print_status.call_args.args
+        assert level == ("info" if allowed else "error")
+        if not allowed:
+            assert "cannot done-close B-123 without an answer" in message
 
 
 class TestCloseAssignedBeadAfterCommit:

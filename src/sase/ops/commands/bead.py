@@ -45,7 +45,7 @@ def _run_apply_status(
         bead_store_mutation,
         resolve_bead_operation_context,
     )
-    from sase.core.bead_mutation_facade import CloseRequiresReturnError
+    from sase.core.bead_mutation_facade import DoneCloseRefusedError
 
     bead_context = None
     bead_id = args.bead_id
@@ -74,7 +74,7 @@ def _run_apply_status(
     with mutation_context as mutation:
         try:
             updated = mutation.project.update(bead_id, status=args.status)
-        except CloseRequiresReturnError as exc:
+        except DoneCloseRefusedError as exc:
             # apply-status runs through the same locked mutation as
             # `sase bead update`; surface the shared refusal with exit 2.
             return OperationCommandResult(

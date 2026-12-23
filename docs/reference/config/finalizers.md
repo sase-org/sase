@@ -123,12 +123,13 @@ When a run has an assigned bead (`SASE_BEAD_ID`), every repository decision need
   cannot close a bead.
 
 For `close`, both `sase final submit` and `sase final prepare` check the live bead. If
-it [requires a return](../work-units/beads.md#per-type-triage-bar), the worker must
-[record the return](../work-units/bead-cli-records.md#sase-bead-return-id) before
-submitting or preparing the decision. This check also applies to an already closed bead,
-which needs no further close once validation passes. An unreadable bead record blocks
-`close`. The host checks again when executing or resuming the stitch. A manifest cannot
-supply `return_required` or `return_present`.
+it [requires a return](../work-units/beads.md#per-type-triage-bar) or
+[an answer](../work-units/beads.md#required-answers), the worker must
+[record it](../work-units/bead-cli-records.md#sase-bead-return-id) before submitting or
+preparing the decision. This check also applies to an already closed bead, which needs
+no further close once validation passes. An unreadable bead record blocks `close`. The
+host checks again when executing or resuming the stitch. A manifest cannot supply
+`return_required`, `return_present`, `answer_required`, or `answer_present`.
 
 See
 [Explicit bead action](../../contribute/commit-workflow-orchestrator.md#explicit-bead-action)

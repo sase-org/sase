@@ -172,13 +172,15 @@ every child of that phase is closed. This upward cascade continues only through 
 parents and never auto-closes a parent plan/epic; the parent land agent retains that
 responsibility. Removing a child epic does not trigger the cascade, so its phase stays
 open and can be scheduled again on retry. A stamped parent whose auto-close is withheld
-for a missing return stays open with an explanatory note instead.
+for a missing return or answer stays open with an explanatory note instead.
 
 A stamped bead refuses a `done` close without a stored return: `sase bead close` and
 `sase bead update --status closed` (including `apply-status` and atomic batches) exit 2
 with the `sase bead return` remedy and write nothing. When assigned work is finished,
 record a return before closing — see the worker example in
-[`sase bead return`](#sase-bead-return-id).
+[`sase bead return`](#sase-bead-return-id). A bead that
+[requires an answer](beads.md#required-answers) is refused the same way until it is
+answered, and the refusal points to the answer command in its description.
 
 When a close changes the store, SASE commits it and then publishes it according to
 `sdd.push_after_commit` (default: `async`), followed by the
@@ -352,6 +354,11 @@ return. On a task that [requires a return](beads.md#per-type-triage-bar), closin
 `done` checks for a stored return of any outcome. A close note alone is insufficient.
 This includes [closure through a commit](../config/finalizers.md#assigned-beads).
 Closing as `canceled` or `superseded` does not require a return.
+
+`--answer-digest` adds the receipt that a bead which
+[requires an answer](beads.md#required-answers) needs. The answer command in the bead's
+description normally records it for you. A later return without a receipt keeps the
+earlier one, so a land agent's return does not erase it.
 
 See [`sase bead return`](../cli/bead.md#sase-bead-return) for field limits.
 

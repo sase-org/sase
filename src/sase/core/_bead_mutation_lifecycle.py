@@ -66,13 +66,15 @@ def record_return(
     verify: str,
     evidence: list[str] | tuple[str, ...] = (),
     no_evidence: str | None = None,
+    answer_digest: str | None = None,
     recorded_by: str | None = None,
     run: str | None = None,
     now: str | None = None,
 ) -> tuple[Issue, dict[str, Any]]:
     """Record (or replace) a bead return on an open bead.
 
-    Recording never changes status. Core stamps ``recorded_at``.
+    Recording never changes status. Core stamps ``recorded_at``, and keeps
+    the replaced return's answer receipt when *answer_digest* is omitted.
     """
     guard_bead_store_write(beads_dir, "record_return")
     binding = require_rust_binding("bead_record_return")
@@ -84,6 +86,8 @@ def record_return(
     }
     if no_evidence is not None:
         request["no_evidence"] = no_evidence
+    if answer_digest is not None:
+        request["answer_digest"] = answer_digest
     if recorded_by is not None:
         request["recorded_by"] = recorded_by
     if run is not None:

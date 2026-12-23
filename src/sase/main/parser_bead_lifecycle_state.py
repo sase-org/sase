@@ -288,9 +288,10 @@ def register_bead_return_parser(
         description=(
             "Record what the worker did on an open or in-progress bead. "
             "Recording never changes status. A later return on the same open "
-            "bead replaces the stored record. Once the bead closes, the "
-            "return is immutable. Return text and evidence have the same "
-            "audience as the bead."
+            "bead replaces the stored record but keeps its answer receipt "
+            "unless it brings a new one. Once the bead closes, the return is "
+            "immutable. Return text and evidence have the same audience as "
+            "the bead."
         ),
         epilog=(
             "Examples:\n"
@@ -305,6 +306,17 @@ def register_bead_return_parser(
         "id",
         metavar="ID",
         help="Full or shorthand issue ID to record a return on",
+    )
+    parser.add_argument(
+        "-a",
+        "--answer-digest",
+        metavar="DIGEST",
+        dest="answer_digest",
+        help=(
+            "Receipt for a bead that requires an answer: sha256: and the 64 "
+            "lowercase hex digits of the answer's digest, never its text. "
+            "The answer command in the bead's description normally sets it"
+        ),
     )
     evidence_group = parser.add_mutually_exclusive_group(required=True)
     evidence_group.add_argument(

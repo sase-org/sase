@@ -170,6 +170,7 @@ def issue_from_dict(data: dict[str, Any]) -> Issue:
         ),
         expect_commit=data.get("expect_commit") is not False,
         close_requires_return=bool(data.get("close_requires_return", False)),
+        close_requires_answer=bool(data.get("close_requires_answer", False)),
         close_on_delegated_child=bool(data.get("close_on_delegated_child", False)),
         return_record=return_from_dict(data.get("return")),
         dependencies=[

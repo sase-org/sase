@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
@@ -294,6 +295,9 @@ class CloseRecord:
             self.close_provenance.validate()
 
 
+_ANSWER_DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}")
+
+
 @dataclass(frozen=True)
 class BeadReturn:
     """What the worker did, how to verify it, and where the evidence lives.
@@ -311,6 +315,9 @@ class BeadReturn:
     recorded_at: str
     evidence: tuple[str, ...] = ()
     no_evidence: str | None = None
+    # Answer receipt: a ``sha256:`` digest of an answer kept somewhere else,
+    # never its text.
+    answer_digest: str | None = None
     run: str | None = None
     schema_version: int = BEAD_RETURN_WIRE_SCHEMA_VERSION
 
@@ -332,6 +339,13 @@ class BeadReturn:
             raise ValueError(
                 "bead return needs exactly one of evidence (1-12 refs) or "
                 "no_evidence (a reason)"
+            )
+        if self.answer_digest is not None and not _ANSWER_DIGEST_RE.fullmatch(
+            self.answer_digest
+        ):
+            raise ValueError(
+                "bead return answer_digest must be sha256: followed by 64 "
+                "lowercase hex digits; send a digest of the answer, never its text"
             )
         if not self.recorded_by.strip():
             raise ValueError("bead return recorded_by cannot be empty or blank")
@@ -446,6 +460,7 @@ class Issue:
     # Close-policy stamps from create. Default false; omitted on the wire
     # when false so older fixtures keep their bytes.
     close_requires_return: bool = False
+    close_requires_answer: bool = False
     close_on_delegated_child: bool = False
     return_record: BeadReturn | None = None
 

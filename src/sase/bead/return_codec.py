@@ -39,6 +39,7 @@ def return_from_dict(value: object) -> BeadReturn | None:
         if reference is not None
     )
     no_evidence = value.get("no_evidence")
+    answer_digest = value.get("answer_digest")
     run = value.get("run")
     schema_version = value.get("schema_version", BEAD_RETURN_WIRE_SCHEMA_VERSION)
     try:
@@ -52,6 +53,7 @@ def return_from_dict(value: object) -> BeadReturn | None:
         verify="" if value.get("verify") is None else str(value["verify"]),
         evidence=evidence,
         no_evidence=None if no_evidence is None else str(no_evidence),
+        answer_digest=None if answer_digest is None else str(answer_digest),
         recorded_by=(
             "" if value.get("recorded_by") is None else str(value["recorded_by"])
         ),
@@ -74,6 +76,8 @@ def return_to_wire_dict(record: BeadReturn) -> dict[str, Any]:
         payload["evidence"] = list(record.evidence)
     if record.no_evidence is not None:
         payload["no_evidence"] = record.no_evidence
+    if record.answer_digest is not None:
+        payload["answer_digest"] = record.answer_digest
     payload["recorded_by"] = record.recorded_by
     payload["recorded_at"] = record.recorded_at
     if record.run is not None:

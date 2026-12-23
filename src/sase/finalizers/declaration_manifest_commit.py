@@ -349,6 +349,12 @@ _COMMIT_DECISION_KEYS = {
     "commit_method",
     "legacy_do_not_close_bead",
 }
+_HOST_CLOSE_FACT_KEYS = {
+    "answer_present",
+    "answer_required",
+    "return_present",
+    "return_required",
+}
 _BEAD_DECISION_KEYS = {
     "repo_id",
     "commit_method",
@@ -488,10 +494,10 @@ def _validate_commit_bead_decision(
 ) -> None:
     """Validate the bead-specific part of a commit decision with live facts."""
 
-    if {"return_required", "return_present"} & set(decision):
+    if _HOST_CLOSE_FACT_KEYS & set(decision):
         raise FinalizerDeclarationError(
-            "return_required and return_present are host facts and cannot be "
-            "supplied in a commit decision",
+            f"{', '.join(sorted(_HOST_CLOSE_FACT_KEYS))} are host facts and "
+            "cannot be supplied in a commit decision",
             code="commit_bead_action_invalid",
         )
     assigned = _context_assigned_bead(context)
@@ -521,13 +527,7 @@ def _validate_commit_bead_decision(
             assigned.primary_repo_obligation_id,
             host_records,
         )
-        bead_decision.update(
-            {
-                "bead_status": close_facts.bead_status,
-                "return_required": close_facts.return_required,
-                "return_present": close_facts.return_present,
-            }
-        )
+        bead_decision.update(close_facts.policy_fields())
     try:
         validate_finalizer_bead_decision(context, bead_decision)
     except ValueError as exc:

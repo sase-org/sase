@@ -44,6 +44,25 @@ class BeadCloseFacts:
     bead_status: str
     return_required: bool
     return_present: bool
+    answer_required: bool = False
+    answer_present: bool = False
+
+    def policy_fields(self) -> dict[str, object]:
+        """Return these facts as core bead-action policy fields.
+
+        The answer facts are sent only for a bead that requires an answer:
+        a core that predates them refuses unknown fields.
+        """
+
+        fields: dict[str, object] = {
+            "bead_status": self.bead_status,
+            "return_required": self.return_required,
+            "return_present": self.return_present,
+        }
+        if self.answer_required:
+            fields["answer_required"] = True
+            fields["answer_present"] = self.answer_present
+        return fields
 
 
 class BeadActionPolicyError(RuntimeError):
@@ -211,14 +230,7 @@ def _bead_action_decision(
     if "bead_action" in payload:
         request["bead_action"] = bead_action
     if bead_action == "close":
-        close_facts = bead_close_facts(bead_id, cwd)
-        request.update(
-            {
-                "bead_status": close_facts.bead_status,
-                "return_required": close_facts.return_required,
-                "return_present": close_facts.return_present,
-            }
-        )
+        request.update(bead_close_facts(bead_id, cwd).policy_fields())
     return decide_bead_action(request)
 
 
@@ -254,7 +266,8 @@ def bead_close_facts(bead_id: str, cwd: str) -> BeadCloseFacts:
     if not isinstance(issue, dict):
         return _unreadable_close_facts()
     return_required = issue.get("close_requires_return", False)
-    if not isinstance(return_required, bool):
+    answer_required = issue.get("close_requires_answer", False)
+    if not isinstance(return_required, bool) or not isinstance(answer_required, bool):
         return _unreadable_close_facts()
     raw_return = issue.get("return")
     if raw_return is not None and not _valid_return_fact(raw_return):
@@ -263,6 +276,20 @@ def bead_close_facts(bead_id: str, cwd: str) -> BeadCloseFacts:
         _status_fact(issue),
         return_required,
         raw_return is not None,
+        answer_required=answer_required,
+        answer_present=_answers_or_reports_no_answer(raw_return),
+    )
+
+
+def _answers_or_reports_no_answer(value: object) -> bool:
+    """Return whether a stored return satisfies an answer requirement.
+
+    A ``partial`` or ``declined`` return needs no receipt: it says that no
+    answer was found. Core applies the same rule when the bead closes.
+    """
+
+    return isinstance(value, dict) and (
+        value.get("answer_digest") is not None or value.get("outcome") != "done"
     )
 
 

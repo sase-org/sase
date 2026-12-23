@@ -56,13 +56,17 @@ from sase.core._bead_mutation_links import (
 )
 from sase.core._bead_mutation_shared import (
     BEAD_CLOSE_REQUIRES_RETURN_CODE,
+    CloseRequiresAnswerError,
     CloseRequiresReturnError,
+    DoneCloseRefusedError,
 )
 
 __all__ = [
     "BEAD_CLOSE_REQUIRES_RETURN_CODE",
     "BEAD_CREATE_WIRE_SCHEMA_VERSION",
+    "CloseRequiresAnswerError",
     "CloseRequiresReturnError",
+    "DoneCloseRefusedError",
     "IncompatibleBeadCreateBindingError",
     "add_dependency",
     "add_link",

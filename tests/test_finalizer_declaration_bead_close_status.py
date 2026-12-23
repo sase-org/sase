@@ -352,6 +352,31 @@ def test_stamped_task_submit_refuses_then_accepts_reason_return(
     assert attempt_records(tmp_path)[-1]["accepted"] is True
 
 
+def test_submit_refuses_a_close_that_lacks_a_required_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prepare_dirty_declaration(monkeypatch, tmp_path)
+    monkeypatch.setenv("SASE_BEAD_ID", "sase-zq.1")
+    publication = publish_final_context()
+    facts = {"answer_present": False}
+    monkeypatch.setattr(
+        "sase.finalizers.declaration_manifest_commit._assigned_bead_close_facts",
+        lambda _bead_id, _cwd: BeadCloseFacts(
+            "in_progress", True, True, answer_required=True, **facts
+        ),
+    )
+    manifest = _close_manifest(publication)
+
+    with pytest.raises(FinalizerDeclarationError) as exc_info:
+        submit_final_manifest(manifest)
+    assert exc_info.value.code == "commit_bead_action_invalid"
+    assert "cannot done-close sase-zq.1 without an answer" in str(exc_info.value)
+
+    facts["answer_present"] = True
+    submit_final_manifest(manifest)
+    assert attempt_records(tmp_path)[-1]["accepted"] is True
+
+
 def test_stamped_task_submit_rejects_injected_return_facts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

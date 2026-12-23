@@ -145,6 +145,7 @@ def test_return_parser_help_lists_sorted_short_flags() -> None:
     # version: 3.12 prints "-e REF, --evidence REF" where 3.13+ prints
     # "-e, --evidence REF". Accept both so Master Gate (3.12) stays green.
     options = (
+        ("-a", "--answer-digest", "DIGEST"),
         ("-e", "--evidence", "REF"),
         ("-n", "--no-evidence", "REASON"),
         ("-o", "--outcome", "OUTCOME"),

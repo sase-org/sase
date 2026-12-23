@@ -57,12 +57,18 @@ class BeadProjectMutationCrudMixin:
         task_type_fields: dict[str, str] | None = None,
         creation_reason: str | None = None,
         expect_commit: bool | None = None,
+        close_requires_answer: bool | None = None,
     ) -> Issue:
         """Create a new issue.
 
         If *parent_id* is provided the new issue ID is hierarchical:
         ``<parent_id>.<N>`` where *N* is the next available integer.
         Otherwise the global counter-based ID generator is used.
+
+        *close_requires_answer* makes a ``done`` close need an answer
+        receipt on the bead's return. Whoever sets it must put the command
+        that writes the answer in *description*, because the refusal points
+        there.
         """
         from sase.core import bead_mutation_facade as rust_beads
         from sase.core.bead_mutation_facade import (
@@ -122,6 +128,7 @@ class BeadProjectMutationCrudMixin:
             creation_reason=creation_reason,
             expect_commit=expect_commit,
             close_requires_return=close_requires_return,
+            close_requires_answer=close_requires_answer,
             close_on_delegated_child=close_on_delegated_child,
             now=self._current_time(),
         )

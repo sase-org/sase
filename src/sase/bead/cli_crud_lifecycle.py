@@ -345,12 +345,12 @@ def handle_bead_close(args: argparse.Namespace) -> None:
             print(f"Error: {exc}", file=sys.stderr)
             sys.exit(1)
         except ValueError as exc:
-            from sase.core.bead_mutation_facade import CloseRequiresReturnError
+            from sase.core.bead_mutation_facade import DoneCloseRefusedError
 
             # The direct close path shares the Rust refusal with the fast
             # `update` dispatcher (which maps it to usage_error/exit 2); the
             # argparse path must exit 2 here as well without matching prose.
-            if isinstance(exc, CloseRequiresReturnError):
+            if isinstance(exc, DoneCloseRefusedError):
                 print(f"Error: {exc}", file=sys.stderr)
                 sys.exit(2)
             print(f"Error: {exc}", file=sys.stderr)

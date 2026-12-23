@@ -90,6 +90,7 @@ def create(
     creation_reason: str | None = None,
     expect_commit: bool | None = None,
     close_requires_return: bool | None = None,
+    close_requires_answer: bool | None = None,
     close_on_delegated_child: bool | None = None,
     now: str | None = None,
 ) -> tuple[Issue, dict[str, Any]]:
@@ -148,6 +149,7 @@ def create(
             # Only an explicit True stamps close policies; None (every
             # released client) and False keep the legacy default.
             **({} if not close_requires_return else {"close_requires_return": True}),
+            **({} if not close_requires_answer else {"close_requires_answer": True}),
             **(
                 {}
                 if not close_on_delegated_child

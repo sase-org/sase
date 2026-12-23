@@ -35,13 +35,16 @@ class BeadProjectMutationReturnMixin:
         verify: str,
         evidence: Sequence[str] = (),
         no_evidence: str | None = None,
+        answer_digest: str | None = None,
     ) -> Issue:
         """Record (or replace) a return on an open bead.
 
         Actor and run come from the same agent identity and host-run
         provenance used for closes. Outside a run, the store owner (or the
         local user) is the actor and ``run`` is omitted. Core stamps
-        ``recorded_at``. Recording never changes status.
+        ``recorded_at``. Recording never changes status. *answer_digest* is
+        the receipt for a bead that requires an answer; leaving it out keeps
+        the receipt of the return this one replaces.
         """
         from sase.agent.identity import discover_agent_identity
         from sase.bead.close_provenance import host_run_close_provenance
@@ -67,6 +70,7 @@ class BeadProjectMutationReturnMixin:
             verify=verify,
             evidence=list(evidence),
             no_evidence=no_evidence,
+            answer_digest=answer_digest,
             recorded_by=recorded_by,
             run=run,
             now=self._current_time(),

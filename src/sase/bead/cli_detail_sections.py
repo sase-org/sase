@@ -256,6 +256,8 @@ def render_return_lines(
         lines.extend(
             _prose_lines(record.no_evidence, style=style, wrap=wrap, indent="    ")
         )
+    if record.answer_digest is not None:
+        lines.append(f"  {palette.label('Answer:')} {record.answer_digest}")
     lines.append(
         f"  {palette.label('Recorded by:')} {record.recorded_by} "
         f"{palette.separator('·')} {bead_instant_label(record.recorded_at)}"

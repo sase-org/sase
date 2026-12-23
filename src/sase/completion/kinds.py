@@ -300,6 +300,7 @@ _VALUE_HINT_TABLE: Final[dict[str, str]] = dict.fromkeys(
         "alias",
         "aliases",
         "answer",
+        "answer_digest",
         "approval",
         "area",
         "args",

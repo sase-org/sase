@@ -1079,22 +1079,23 @@ Options:
 ## `sase bead return`
 
 ```text
-usage: sase bead return [-h] ID (-e REF | -n REASON) -o OUTCOME -s TEXT
-                        -v TEXT
+usage: sase bead return [-h] ID [-a DIGEST] (-e REF | -n REASON) -o OUTCOME
+                        -s TEXT -v TEXT
 ```
 
-Record what the worker did on an open or in-progress bead. Recording never changes status. A later return on the same open bead replaces the stored record. Once the bead closes, the return is immutable. Return text and evidence have the same audience as the bead.
+Record what the worker did on an open or in-progress bead. Recording never changes status. A later return on the same open bead replaces the stored record but keeps its answer receipt unless it brings a new one. Once the bead closes, the return is immutable. Return text and evidence have the same audience as the bead.
 
 Options:
 
-| Option                              | Description                                                                                             | Default |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------- | ------- |
-| `-e REF`, `--evidence REF`          | Evidence ref (commit SHA, SASE ref, or https URL); repeatable, 1-12 refs of at most 200 characters each | —       |
-| `-h`, `--help`                      | show this help message and exit                                                                         | —       |
-| `-n REASON`, `--no-evidence REASON` | Why there is no evidence (nonblank, at most 160 characters)                                             | —       |
-| `-o OUTCOME`, `--outcome OUTCOME`   | Work outcome: done, partial, or declined (required; choices: `declined`, `done`, `partial`)             | —       |
-| `-s TEXT`, `--summary TEXT`         | What was done (nonblank, at most 160 characters) (required)                                             | —       |
-| `-v TEXT`, `--verify TEXT`          | How to check the work (nonblank, at most 240 characters) (required)                                     | —       |
+| Option                                | Description                                                                                                                                                                               | Default |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `-a DIGEST`, `--answer-digest DIGEST` | Receipt for a bead that requires an answer: sha256: and the 64 lowercase hex digits of the answer's digest, never its text. The answer command in the bead's description normally sets it | —       |
+| `-e REF`, `--evidence REF`            | Evidence ref (commit SHA, SASE ref, or https URL); repeatable, 1-12 refs of at most 200 characters each                                                                                   | —       |
+| `-h`, `--help`                        | show this help message and exit                                                                                                                                                           | —       |
+| `-n REASON`, `--no-evidence REASON`   | Why there is no evidence (nonblank, at most 160 characters)                                                                                                                               | —       |
+| `-o OUTCOME`, `--outcome OUTCOME`     | Work outcome: done, partial, or declined (required; choices: `declined`, `done`, `partial`)                                                                                               | —       |
+| `-s TEXT`, `--summary TEXT`           | What was done (nonblank, at most 160 characters) (required)                                                                                                                               | —       |
+| `-v TEXT`, `--verify TEXT`            | How to check the work (nonblank, at most 240 characters) (required)                                                                                                                       | —       |
 
 Arguments:
 
