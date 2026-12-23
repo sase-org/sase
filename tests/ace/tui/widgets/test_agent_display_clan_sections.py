@@ -168,7 +168,8 @@ def test_clan_sections_honor_all_three_fold_contracts() -> None:
     assert "0 attempts" in full
     assert "Second error detail" in full
     assert "ValueError: broken" in full
-    assert "    findings:\n      - file: src/a.py\n        severity: high\n" in full
+    assert "  report:\n    findings · 1 item\n      • file: src/a.py\n" in full
+    assert "        severity: high\n" in full
     assert "    passed: true\n" in full
     assert "    ratio: 2.5\n" in full
     assert "    summary: summary line\n" in full
@@ -194,7 +195,7 @@ def test_clan_structured_variable_previews_and_lines_have_kind_styles() -> None:
     assert style_at(expanded, expanded.plain.index("{findings:")) == "dim"
     assert style_at(full, full.plain.index("true")) == "italic #AFAFAF"
     assert style_at(full, full.plain.index("2.5")) == "#FFAF5F"
-    assert style_at(full, full.plain.index("summary line")) == "#5FD75F"
+    assert style_at(full, full.plain.index("summary line")) == "#D7D7AF"
 
 
 def test_exhaustive_shared_level_clamps_to_fully_expanded_clan() -> None:
@@ -211,7 +212,8 @@ def test_exhaustive_shared_level_clamps_to_fully_expanded_clan() -> None:
         fold_level=FoldLevel.EXHAUSTIVE,
     )
 
-    assert exhaustive == full
+    assert exhaustive.plain == full.plain
+    assert exhaustive.spans == full.spans
     assert "Fold: 3/3\n" in exhaustive.plain
 
 

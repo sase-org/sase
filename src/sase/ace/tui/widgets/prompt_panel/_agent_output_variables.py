@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from rich.text import Text
 
@@ -17,12 +18,13 @@ from ...models.fold_state import FoldLevel
 from ._agent_context_common import (
     COLOR_ROLE,
     COLOR_SUMMARY,
-    ROLE_COLUMN_WIDTH,
     count_phrase,
     format_role_column,
 )
 from ._helpers import append_major_section_divider, append_section_heading
-from ._output_variable_rich import append_var_value_lines
+
+if TYPE_CHECKING:
+    from ._output_variable_layout import VariableBlockRange
 
 _COLOR_HEADER = "bold #D7AF5F underline"
 
@@ -37,9 +39,14 @@ def append_agent_output_variables_section(
     text: Text,
     agent: Agent,
     *,
+    ranges: list[VariableBlockRange],
     fold_level: FoldLevel | None = None,
 ) -> None:
-    """Append output variables for the selected agent agent_session."""
+    """Append output variables for the selected agent agent_session.
+
+    Each variable's place in ``text`` is added to ``ranges`` so the header can
+    draw it at the width it is given.
+    """
     contributors = _output_variable_contributors(agent)
     if not contributors:
         return
@@ -70,16 +77,26 @@ def append_agent_output_variables_section(
             )
         append_section_heading(text, heading, section_id="output-variables")
 
-    if len(contributors) == 1:
-        _append_flat_variables(text, contributors[0].output_variables)
-        return
+    # Use-site import: the layout stays out of the TUI startup closure
+    # (see test_tui_app_import_stays_under_startup_budget).
+    from ._output_variable_layout import (
+        append_variable_block,
+        build_variable_block,
+    )
 
+    show_roles = len(contributors) > 1
     for contributor in contributors:
-        _append_attributed_variables(
-            text,
-            role_label=contributor.label,
-            output_variables=contributor.output_variables,
+        label = (
+            Text.assemble((format_role_column(contributor.label), COLOR_ROLE))
+            if show_roles
+            else None
         )
+        for name, value in sorted(contributor.output_variables.items()):
+            append_variable_block(
+                text,
+                build_variable_block(value, name=name, label=label),
+                ranges,
+            )
 
 
 def _output_variable_contributors(agent: Agent) -> list[_OutputVariableContributor]:
@@ -120,28 +137,3 @@ def _normalize_loaded_artifacts_dir(value: str | None) -> str | None:
         return os.path.normcase(os.path.abspath(os.path.expanduser(value)))
     except (OSError, ValueError):
         return value
-
-
-def _append_flat_variables(
-    text: Text,
-    output_variables: Mapping[str, VarValue],
-) -> None:
-    for key in sorted(output_variables):
-        append_var_value_lines(text, output_variables[key], key=key)
-
-
-def _append_attributed_variables(
-    text: Text,
-    *,
-    role_label: str,
-    output_variables: Mapping[str, VarValue],
-) -> None:
-    continuation_prefix = " " * ROLE_COLUMN_WIDTH
-    for key in sorted(output_variables):
-        append_var_value_lines(
-            text,
-            output_variables[key],
-            key=key,
-            first_prefix=Text(format_role_column(role_label), style=COLOR_ROLE),
-            continuation_prefix=continuation_prefix,
-        )

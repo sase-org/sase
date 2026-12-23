@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
+from typing import TYPE_CHECKING
 
 from rich.syntax import Syntax
 from rich.text import Text
@@ -19,7 +21,10 @@ from ._agent_display_state import HeaderHintState
 from ._container_hint_text import container_text_with_file_hints
 from ._fold_language import append_fold_glyph, fold_count_style
 from ._helpers import append_major_section_divider, append_section_heading
-from ._hint_caps import HintContentBudget
+from ._hint_caps import HintContentBudget, bound_hint_content
+
+if TYPE_CHECKING:
+    from ._output_variable_layout import HintAnnotator
 
 _TRIAGE_ENTRY_LIMIT = 8
 _CLAN_SECTION_HEADING_STYLE = "bold #D7AF5F underline"
@@ -91,7 +96,7 @@ def append_triage_line(
         except Exception:
             pass
     text.append_text(
-        text_with_member_hints(
+        _text_with_member_hints(
             body_text,
             member_identity=member_identity,
             hint_state=hint_state,
@@ -128,7 +133,7 @@ def append_full_body(
             body_text.append(line or " ", style=style)
             body_text.append("\n")
     text.append_text(
-        text_with_member_hints(
+        _text_with_member_hints(
             body_text,
             member_identity=member_identity,
             hint_state=hint_state,
@@ -190,7 +195,7 @@ def append_traceback(
         traceback_text.append_text(line)
         traceback_text.append("\n")
     text.append_text(
-        text_with_member_hints(
+        _text_with_member_hints(
             traceback_text,
             member_identity=member_identity,
             hint_state=hint_state,
@@ -200,7 +205,7 @@ def append_traceback(
     )
 
 
-def text_with_member_hints(
+def _text_with_member_hints(
     content: Text,
     *,
     member_identity: ClanAgentIdentity | None,
@@ -217,6 +222,33 @@ def text_with_member_hints(
         workspace_dir=member_hint_workspace(member_identity, content.plain),
         budget=hint_budget,
     )
+
+
+def member_hint_annotator(
+    *,
+    member_identity: ClanAgentIdentity,
+    hint_state: HeaderHintState | None,
+    hint_budget: HintContentBudget | None,
+    member_hint_workspace: ClanMemberHintWorkspace | None,
+) -> HintAnnotator | None:
+    """Return an annotator that rejects a piece rather than cut it short."""
+    if hint_state is None or member_hint_workspace is None:
+        return None
+
+    def annotate(piece: Text) -> Text | None:
+        # Probe a copy: a rejected piece is never scanned, so it costs nothing.
+        probe = replace(hint_budget) if hint_budget is not None else None
+        if bound_hint_content(piece.plain, budget=probe).notice is not None:
+            return None
+        return _text_with_member_hints(
+            piece,
+            member_identity=member_identity,
+            hint_state=hint_state,
+            hint_budget=hint_budget,
+            member_hint_workspace=member_hint_workspace,
+        )
+
+    return annotate
 
 
 def append_more_tail(text: Text, total: int, shown: int) -> None:

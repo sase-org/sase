@@ -19,6 +19,7 @@ from ._agent_wait_section import ResponsiveWaitSection
 if TYPE_CHECKING:
     from ._identity_header import IdentityHeader
     from ._member_roster import MemberJumpMap
+    from ._output_variable_layout import VariableBlock
 
 type ResponsiveHeaderSection = (
     ResponsiveAgentPageSection
@@ -28,6 +29,7 @@ type ResponsiveHeaderSection = (
     | ResponsiveTurnSection
     | ResponsiveSlowToolCallsSection
     | ResponsiveWaitSection
+    | VariableBlock
 )
 
 
@@ -136,15 +138,18 @@ class AgentHeaderRenderable:
         _console: Console,
         _options: ConsoleOptions,
     ) -> RenderResult:
-        cursor = 0
-        for start, end, section in self._sections:
-            prefix = self._text[cursor:start]
-            prefix.end = ""
-            yield prefix
+        # Slicing per section would rescan every span of the document each time.
+        pieces = self._text.divide(
+            offset for start, end, _section in self._sections for offset in (start, end)
+        )
+        for index, (_start, _end, section) in enumerate(self._sections):
+            prefix = pieces[2 * index]
+            if prefix:
+                prefix.end = ""
+                yield prefix
             yield section
-            cursor = end
 
-        suffix = self._text[cursor:]
+        suffix = pieces[-1]
         suffix.end = self._text.end
         yield suffix
 

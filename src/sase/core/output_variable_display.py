@@ -95,7 +95,7 @@ def _append_value_lines(
     bullet: bool,
     key: str | None,
 ) -> None:
-    display_key = _format_key(key) if key is not None else None
+    display_key = format_var_key(key) if key is not None else None
     if isinstance(value, str):
         if "\n" in value:
             lines.append(
@@ -267,7 +267,7 @@ def _format_inline_unbounded(value: VarValue) -> str:
     return (
         "{"
         + ", ".join(
-            f"{_format_key(key)}: {_format_inline_unbounded(value[key])}"
+            f"{format_var_key(key)}: {_format_inline_unbounded(value[key])}"
             for key in sorted(value)
         )
         + "}"
@@ -280,7 +280,8 @@ def _format_string(value: str) -> str:
     return value
 
 
-def _format_key(value: str) -> str:
+def format_var_key(value: str) -> str:
+    """Return a map key as shown in display text, quoted when ambiguous."""
     if "\n" in value or ": " in value or " #" in value or _string_needs_quotes(value):
         return json.dumps(value, ensure_ascii=False)
     return value
@@ -312,6 +313,7 @@ def _truncate(value: str, *, max_chars: int) -> str:
 
 __all__ = [
     "VarLine",
+    "format_var_key",
     "format_var_value_block",
     "format_var_value_inline",
     "format_var_value_lines",

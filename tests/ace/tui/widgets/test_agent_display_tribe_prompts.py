@@ -8,6 +8,9 @@ from rich.text import Text
 
 from sase.ace.tui.models.agent_tribe_summary import build_agent_tribe_summary_snapshot
 from sase.ace.tui.models.fold_state import FoldLevel
+from sase.ace.tui.widgets.prompt_panel._agent_display_header_renderable import (
+    AgentHeaderRenderable,
+)
 from sase.ace.tui.widgets.prompt_panel._agent_display_tribe import (
     build_tribe_detail_text,
 )
@@ -119,7 +122,7 @@ def _render(
     *,
     level: FoldLevel = FoldLevel.COLLAPSED,
     overrides: dict[str, FoldLevel] | None = None,
-) -> Text:
+) -> Text | AgentHeaderRenderable:
     tribe = make_tribe_snapshot()
     published: list[Any] = []
     detail = build_tribe_detail_text(
@@ -129,7 +132,6 @@ def _render(
         section_fold_overrides=overrides or {},
         member_jump_map_publisher=published.append,
     )
-    assert isinstance(detail, Text)
     return detail
 
 

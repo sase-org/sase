@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from rich.syntax import Syntax
@@ -18,7 +18,11 @@ from ._agent_display_agent_session import (
     effective_agent_session_fold_level,
 )
 from ._agent_display_header_context import HeaderContextSections
-from ._agent_display_header_renderable import AgentHeader, AgentHeaderRenderable
+from ._agent_display_header_renderable import (
+    AgentHeader,
+    AgentHeaderRenderable,
+    ResponsiveHeaderSection,
+)
 from ._agent_display_state import DetailHeaderSummary, HeaderHintState
 from ._agent_page_section import (
     AGENT_PAGE_SECTION_ID,
@@ -29,7 +33,11 @@ from ._agent_turn_section import TURN_SECTION_ID, ResponsiveTurnSection
 from ._agent_slow_tools_detail import ResponsiveSlowToolCallsSection
 from ._agent_wait_section import WAIT_SECTION_ID, ResponsiveWaitSection
 from ._helpers import append_section_heading
-from ._identity_header import IdentityHeader, strip_leading_document_chrome
+from ._identity_header import (
+    IdentityHeader,
+    shift_document_ranges,
+    strip_leading_document_chrome,
+)
 from ._identity_header_compact import build_agent_compact_lines
 
 if TYPE_CHECKING:
@@ -37,6 +45,7 @@ if TYPE_CHECKING:
     from ...models.agent_runner_slots import RunnerCapacitySnapshot
     from ...models.sase_agent_neighbors import SaseAgentNeighborProjection
     from ._member_roster import MemberJumpMap
+    from ._output_variable_layout import VariableBlockRange
     from sase.core.agent_models import AgentModelSummary
 
 
@@ -47,6 +56,7 @@ def finish_header_text(
     identity_text: Text,
     identity_ranges: dict[str, tuple[int, int]],
     responsive_ranges: dict[str, tuple[int, int]],
+    variable_ranges: Sequence[VariableBlockRange],
     page_section: ResponsiveAgentPageSection | None,
     wait_section: ResponsiveWaitSection | None,
     turn_section: ResponsiveTurnSection | None,
@@ -157,6 +167,7 @@ def finish_header_text(
             context_sections.plan,
             context_sections.slow_tools,
             context_sections.bead_touches,
+            shift_document_ranges(variable_ranges, removed_chars),
         )
         carrier = AgentHeaderRenderable(
             body_text,
@@ -185,6 +196,7 @@ def finish_header_text(
         context_sections.plan,
         context_sections.slow_tools,
         context_sections.bead_touches,
+        variable_ranges,
     )
     if responsive_sections:
         return AgentHeaderRenderable(header_text, responsive_sections), error_tb_syntax
@@ -200,34 +212,12 @@ def _assemble_responsive_sections(
     plan_section: ResponsivePlanSection | None,
     slow_tool_section: ResponsiveSlowToolCallsSection | None,
     bead_touches_section: ResponsiveBeadTouchesSection | None,
-) -> tuple[
-    tuple[
-        int,
-        int,
-        ResponsiveAgentPageSection
-        | ResponsiveBeadSection
-        | ResponsiveBeadTouchesSection
-        | ResponsiveTurnSection
-        | ResponsivePlanSection
-        | ResponsiveSlowToolCallsSection
-        | ResponsiveWaitSection,
-    ],
-    ...,
-]:
+    variable_ranges: Sequence[VariableBlockRange] = (),
+) -> tuple[tuple[int, int, ResponsiveHeaderSection], ...]:
     """Order responsive ranges and sections into a renderable section map."""
-    responsive_sections: list[
-        tuple[
-            int,
-            int,
-            ResponsiveAgentPageSection
-            | ResponsiveBeadSection
-            | ResponsiveBeadTouchesSection
-            | ResponsiveTurnSection
-            | ResponsivePlanSection
-            | ResponsiveSlowToolCallsSection
-            | ResponsiveWaitSection,
-        ]
-    ] = []
+    responsive_sections: list[tuple[int, int, ResponsiveHeaderSection]] = [
+        *variable_ranges
+    ]
     if page_section is not None and AGENT_PAGE_SECTION_ID in responsive_ranges:
         start, end = responsive_ranges[AGENT_PAGE_SECTION_ID]
         responsive_sections.append((start, end, page_section))

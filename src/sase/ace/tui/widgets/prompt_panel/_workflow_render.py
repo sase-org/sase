@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from datetime import datetime as DateTime
+from typing import TYPE_CHECKING
 
 from rich.console import Group, RenderableType
 from rich.syntax import Syntax
@@ -35,6 +36,9 @@ from ._helpers import (
 from ._identity_header import IdentityHeader, WORKFLOW_IDENTITY_COLOR
 from ._workflow_steps import format_workflow_steps_rich
 from ._workflow_types import WorkflowDetailSnapshot
+
+if TYPE_CHECKING:
+    from ._output_variable_layout import VariableBlockRange
 
 WORKFLOW_STATUS_STYLES: dict[str, str] = {
     "RUNNING": "#87D7FF",
@@ -178,15 +182,26 @@ def build_workflow_detail_renderable(
 
     # Meta fields aggregated from all step outputs
     meta_fields = snapshot.meta_fields
+    variable_ranges: list[VariableBlockRange] = []
     if meta_fields:
         body_text.append("\n")
         append_section_heading(
             body_text,
             WORKFLOW_VARIABLES_SECTION_LABEL,
         )
+        # Use-site import: the layout stays out of the TUI startup closure
+        # (see test_tui_app_import_stays_under_startup_budget).
+        from ._output_variable_layout import (
+            append_variable_block,
+            build_variable_block,
+        )
+
         for name, value in meta_fields:
-            body_text.append(f"{name}: ", style="bold #87D7FF")
-            body_text.append(f"{value}\n", style="#5FD75F")
+            append_variable_block(
+                body_text,
+                build_variable_block(value, name=name, quote_literals=False),
+                variable_ranges,
+            )
 
     # Inputs (if available)
     inputs = snapshot.inputs
@@ -238,7 +253,13 @@ def build_workflow_detail_renderable(
             expanded=identity_text,
             compact=build_workflow_compact_lines(agent=agent),
         )
-        renderables = [AgentHeaderRenderable(body_text, (), identity_header=identity)]
+        renderables = [
+            AgentHeaderRenderable(
+                body_text, tuple(variable_ranges), identity_header=identity
+            )
+        ]
+    elif variable_ranges:
+        renderables = [AgentHeaderRenderable(header_text, tuple(variable_ranges))]
     else:
         renderables = [header_text]
     if error_tb_syntax:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Collection
+from typing import TYPE_CHECKING
 
 from rich.syntax import Syntax
 from rich.text import Text
@@ -36,7 +37,10 @@ from ._agent_tribe_aggregation import (
     TribeSlowToolEntry,
     TribeTextEntry,
 )
-from ._output_variable_rich import append_var_value_lines, var_value_style
+from ._output_variable_rich import var_value_style
+
+if TYPE_CHECKING:
+    from ._output_variable_layout import VariableBlockRange
 
 
 def append_attention(
@@ -112,6 +116,7 @@ def append_variables(
     title: str,
     section_id: str,
     level: FoldLevel,
+    ranges: list[VariableBlockRange],
 ) -> None:
     if not entries:
         return
@@ -137,18 +142,23 @@ def append_variables(
         append_more_tail(text, len(entries), TRIAGE_LIMIT)
         return
     shown = entries if level is FoldLevel.EXHAUSTIVE else entries[:TRIAGE_LIMIT]
+    # Use-site import: the layout stays out of the TUI startup closure
+    # (see test_tui_app_import_stays_under_startup_budget).
+    from ._output_variable_layout import (
+        append_variable_block,
+        build_variable_block,
+    )
+
     grouped: dict[str, list[ClanVariableEntry]] = defaultdict(list)
     for entry in shown:
         grouped[entry.member_label].append(entry)
     for member_label, member_entries in grouped.items():
         text.append(f"{member_label}\n", style="bold #D75FFF")
         for entry in member_entries:
-            text.append(f"  {entry.name}\n", style="bold #87D7FF")
-            append_var_value_lines(
+            append_variable_block(
                 text,
-                entry.value,
-                first_prefix=Text("    ", style="dim"),
-                continuation_prefix="    ",
+                build_variable_block(entry.value, name=entry.name, indent=2),
+                ranges,
             )
     append_more_tail(text, len(entries), len(shown))
 

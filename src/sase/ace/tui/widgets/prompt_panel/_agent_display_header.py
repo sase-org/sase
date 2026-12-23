@@ -66,6 +66,7 @@ if TYPE_CHECKING:
     from ...models.sase_agent_neighbors import SaseAgentNeighborProjection
     from ...models.agent_runner_slots import RunnerCapacitySnapshot
     from ._member_roster import MemberJumpMap
+    from ._output_variable_layout import VariableBlockRange
 
 
 def build_header_text(
@@ -203,6 +204,7 @@ def build_header_text(
     queue_selection = runner_queue_selection(agent, runner_capacity)
 
     responsive_ranges: dict[str, tuple[int, int]] = {}
+    variable_ranges: list[VariableBlockRange] = []
     kind_label = ""
     kind_accent = ""
     identity_text = Text()
@@ -378,6 +380,7 @@ def build_header_text(
     append_agent_output_variables_section(
         header_text,
         agent,
+        ranges=variable_ranges,
         fold_level=(
             effective_agent_session_fold_level(
                 "output-variables",
@@ -410,9 +413,19 @@ def build_header_text(
                 WORKFLOW_VARIABLES_SECTION_LABEL,
             )
         if not agent_session_fold_enabled or meta_level != FoldLevel.COLLAPSED:
+            # Use-site import: the layout stays out of the TUI startup closure
+            # (see test_tui_app_import_stays_under_startup_budget).
+            from ._output_variable_layout import (
+                append_variable_block,
+                build_variable_block,
+            )
+
             for name, value in meta_fields:
-                header_text.append(f"{name}: ", style="bold #87D7FF")
-                header_text.append(f"{value}\n", style="#5FD75F")
+                append_variable_block(
+                    header_text,
+                    build_variable_block(value, name=name, quote_literals=False),
+                    variable_ranges,
+                )
 
     neighbors_map = None
     if lane_neighbors is not None:
@@ -488,6 +501,7 @@ def build_header_text(
         identity_text=identity_text,
         identity_ranges=identity_ranges,
         responsive_ranges=responsive_ranges,
+        variable_ranges=variable_ranges,
         page_section=page_section,
         wait_section=wait_section,
         turn_section=turn_section,

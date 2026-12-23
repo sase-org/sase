@@ -264,7 +264,8 @@ def test_tribe_levels_have_distinct_glance_triage_inspect_and_forensics_jobs() -
     assert "ws 8" not in members
     assert "Second error detail" in members
     assert "ValueError: broken" not in members
-    assert "    findings:\n      - file: src/a.py\n        severity: high\n" in members
+    assert "  report:\n    findings · 1 item\n      • file: src/a.py\n" in members
+    assert "        severity: high\n" in members
     assert "    passed: true\n" in members
     assert "    ratio: 2.5\n" in members
     assert "    summary: summary line\n" in members
@@ -291,4 +292,4 @@ def test_tribe_structured_variable_lines_have_per_kind_styles() -> None:
 
     assert style_at("true") == "italic #AFAFAF"
     assert style_at("2.5") == "#FFAF5F"
-    assert style_at("summary line") == "#5FD75F"
+    assert style_at("summary line") == "#D7D7AF"

@@ -49,9 +49,9 @@ shell keeps them intact, for example `sase var get '<build>' --format json`. Use
 `--project PROJECT` to disambiguate repeated names across projects, where `PROJECT` may
 be a display name or alias and may be repeated. `--hidden` includes hidden indexed
 agents. An agent with no variables is an empty success; an unknown name is an error.
-`--format pretty` renders the same readable block form used in sase's TUI, while
-`--format json` emits the variable map as compact machine-readable JSON. Snapshot mode
-rejects selector-only `--format raw` / `jsonl` and an explicit `--limit`.
+`--format pretty` prints an indented YAML-shaped block, while `--format json` emits the
+variable map as compact machine-readable JSON. Snapshot mode rejects selector-only
+`--format raw` / `jsonl` and an explicit `--limit`.
 
 `sase var list` is historical discovery. It groups indexed output variables by key,
 orders keys by most-recent occurrence, and shows each key's distinct typed values plus
@@ -169,6 +169,28 @@ chain. `STOP` affects only repeat-chain continuation; ordinary `%wait` consumers
 as a normal variable. See
 [Repeat Directive](../macros/directive-composition.md#repeat-directive) in the macro
 reference for the full cascade semantics.
+
+## How values look in the TUI {#tui-layout}
+
+sase's TUI lays each value out as it draws it and never changes the stored value. The
+same rules cover `OUTPUT VARIABLES` and `WORKFLOW VARIABLES` on agents, sessions,
+workflows, clans, and tribes:
+
+- **Prose:** a string with whitespace between words wraps at 80 cells, or at the panel
+  edge if that is closer. It is shown exactly as written.
+- **Literals:** any other string, such as a path, ref, or status word, may use the whole
+  panel width. In `OUTPUT VARIABLES`, quotes mark a string that could be read as another
+  type, so the string `"true"` differs from the boolean `true`.
+- **Placement:** a value sits beside its key when it fits. Otherwise it starts on the
+  next row, indented two cells.
+- **Lists and maps:** a list shows its item count and one `•` per item. Wrapped text
+  lines up under the item's first character. Empty values show as `[]` and `{}`.
+- **Multi-line strings:** these start beneath their key and keep their own line breaks.
+  Numbered and bulleted lines get a hanging indent, and fenced code wraps only at the
+  panel edge.
+
+Narrow panels drop indentation before they squeeze the text. The middle fold level of
+clans and tribes still shows one-line previews.
 
 ## Reserved `NO_COMMIT_REASON` {#no-commit-reason}
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -163,6 +163,17 @@ def find_member_roster(content: object) -> Text | None:
     return carrier.member_roster if carrier is not None else None
 
 
+def shift_document_ranges[T](
+    ranges: Iterable[tuple[int, int, T]],
+    removed_chars: int,
+) -> tuple[tuple[int, int, T], ...]:
+    """Move ranges back by the count ``strip_leading_document_chrome`` returned."""
+    return tuple(
+        (max(0, start - removed_chars), max(0, end - removed_chars), item)
+        for start, end, item in ranges
+    )
+
+
 def strip_leading_document_chrome(text: Text) -> tuple[Text, int]:
     """Strip blank lines plus one light divider from the body start."""
     plain = text.plain
@@ -197,5 +208,6 @@ __all__ = [
     "find_member_jump_map",
     "find_member_roster",
     "identity_kind_for_agent",
+    "shift_document_ranges",
     "strip_leading_document_chrome",
 ]

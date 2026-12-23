@@ -12,13 +12,16 @@ from rich.text import Text
 
 from ...models.agent_associated_plan import BeadSectionSummary
 from ._agent_context_common import COLOR_TRUNCATION, count_phrase
+from ._hanging_text import (
+    advance_fence,
+    expanded_tabs,
+    list_marker_length,
+    wrap_hanging_text,
+)
 
 BEAD_FOLD_HINT = "zz to show"
 BEAD_SECTION_DIGEST_LINES = 12
 _RAIL = "│ "
-_TAB_CELLS = 4
-# Below this many cells a hanging indent costs more room than it is worth.
-_MIN_HANGING_CELLS = 12
 
 _METADATA_LINE_RE = re.compile(r"[A-Z][a-z]+: \S")
 _METADATA_KEY_RE = re.compile(r"(?:^| · )(?P<key>[A-Z][a-z]+:)(?= )")
@@ -27,8 +30,6 @@ _LOCATOR_LINE_RE = re.compile(
 )
 _HEADING_RE = re.compile(r"[A-Z][a-z]+(?: [a-z]+){0,3}:$")
 _RETIRED_HEADING_RE = re.compile(r"Retired\b")
-_FENCE_RE = re.compile(r"\s*(?P<ticks>`{3,})(?P<info>[^`]*)$")
-_LIST_MARKER_RE = re.compile(r"\s*(?:\d+(?:\.\d+)*\. |[-*] )(?:\[.\] )?")
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,12 +113,8 @@ def _tinted_lines(
     for line in lines:
         text = Text(line)
         base_style = "dim" if retired else ""
-        if fence is not None or (match := _FENCE_RE.match(line)):
-            if fence is None:
-                assert match is not None
-                fence = match["ticks"]
-            elif _closes_fence(line, fence):
-                fence = None
+        fenced, fence = advance_fence(line, fence)
+        if fenced:
             text.stylize(base_style)
             yield _SectionLine(text, literal=True)
             preamble = after_blank = False
@@ -136,11 +133,6 @@ def _tinted_lines(
         yield _SectionLine(text)
 
 
-def _closes_fence(line: str, fence: str) -> bool:
-    stripped = line.strip()
-    return set(stripped) == {"`"} and len(stripped) >= len(fence)
-
-
 def _tint_metadata(text: Text, *, accent_color: str) -> None:
     if match := _LOCATOR_LINE_RE.match(text.plain):
         text.stylize("dim", *match.span("key"))
@@ -153,20 +145,6 @@ def _tint_metadata(text: Text, *, accent_color: str) -> None:
 
 def _wrap_line(line: _SectionLine, console: Console, width: int) -> Iterator[Text]:
     """Wrap one authored line, aligning list continuations with their text."""
-    text = line.text
-    if "\t" in text.plain:
-        text = text.copy()
-        text.expand_tabs(_TAB_CELLS)
-    if cell_len(text.plain) <= width:
-        yield text
-        return
-    marker = None if line.literal else _LIST_MARKER_RE.match(text.plain)
-    hang = marker.end() if marker is not None else 0
-    if not hang or width - hang < _MIN_HANGING_CELLS:
-        yield from text.wrap(console, width, overflow="fold")
-        return
-    head, body = text.divide([hang])
-    for index, wrapped in enumerate(
-        body.wrap(console, width - hang, overflow="fold"),
-    ):
-        yield (Text(" " * hang) if index else head).append_text(wrapped)
+    text = expanded_tabs(line.text)
+    hang = 0 if line.literal else list_marker_length(text.plain)
+    yield from wrap_hanging_text(text, console, width, hang=hang)

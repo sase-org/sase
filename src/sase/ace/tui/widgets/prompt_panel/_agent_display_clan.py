@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from rich.text import Text
 
@@ -53,7 +54,11 @@ from ._file_path_hints import has_file_path, resolve_agent_workspace_dir
 from ._fold_language import append_scanning_tail
 from ._helpers import append_kind_header
 from ._hint_caps import HintContentBudget
-from ._identity_header import IdentityHeader, strip_leading_document_chrome
+from ._identity_header import (
+    IdentityHeader,
+    shift_document_ranges,
+    strip_leading_document_chrome,
+)
 from ._agent_display_header_renderable import AgentHeaderRenderable
 from ._member_roster import (
     MemberJumpMap,
@@ -61,6 +66,9 @@ from ._member_roster import (
     append_member_roster,
     merged_member_jump_map,
 )
+
+if TYPE_CHECKING:
+    from ._output_variable_layout import VariableBlockRange
 
 _DISK_SECTION_IDS: dict[str, ClanDiskSection] = {
     "replies": "replies",
@@ -305,6 +313,7 @@ def build_clan_detail_text(
             member_hint_workspace=member_hint_workspace,
         )
 
+    variable_ranges: list[VariableBlockRange] = []
     output_variables = snapshot.in_memory.output_variables
     if output_variables:
         append_variables_section(
@@ -317,6 +326,7 @@ def build_clan_detail_text(
                 fold_level,
                 overrides,
             ),
+            ranges=variable_ranges,
             hint_state=hint_state,
             hint_budget=hint_budget,
             member_hint_workspace=member_hint_workspace,
@@ -334,6 +344,7 @@ def build_clan_detail_text(
                 fold_level,
                 overrides,
             ),
+            ranges=variable_ranges,
             hint_state=hint_state,
             hint_budget=hint_budget,
             member_hint_workspace=member_hint_workspace,
@@ -419,10 +430,10 @@ def build_clan_detail_text(
     ):
         append_scanning_tail(body)
     if detach_identity:
-        stripped_body, _ = strip_leading_document_chrome(body)
+        stripped_body, removed_chars = strip_leading_document_chrome(body)
         carrier = AgentHeaderRenderable(
             stripped_body,
-            (),
+            shift_document_ranges(variable_ranges, removed_chars),
             identity_header=IdentityHeader(
                 kind_label="CLAN",
                 accent=_CLAN_IDENTITY_COLOR,
@@ -445,6 +456,8 @@ def build_clan_detail_text(
             )
             carrier.with_member_jump_map(jump_map, roster=roster)
         return carrier
+    if variable_ranges:
+        return AgentHeaderRenderable(body, tuple(variable_ranges))
     return body
 
 

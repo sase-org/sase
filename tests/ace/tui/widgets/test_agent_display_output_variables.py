@@ -103,7 +103,7 @@ def test_output_variables_section_orders_before_artifacts_and_workflow_variables
     plain = header.plain
 
     assert "OUTPUT VARIABLES\n" in plain
-    assert "a_notes: |\n  line one\n  line two\n" in plain
+    assert "a_notes:\n  line one\n  line two\n" in plain
     assert "z_status: ok\n" in plain
     assert plain.index("a_notes:") < plain.index("z_status:")
     assert plain.index("OUTPUT VARIABLES\n") < plain.index("Files:\n")
@@ -183,24 +183,27 @@ def test_structured_output_variables_render_canonical_lines_and_kind_styles() ->
     assert (
         "cfg:\n"
         "  enabled: true\n"
-        "  limits:\n"
-        "    - 3\n"
-        "    - null\n"
-        "  targets:\n"
-        "    - file: src/a.py\n"
+        "  limits · 2 items\n"
+        "    • 3\n"
+        "    • null\n"
+        "  targets · 2 items\n"
+        "    • file: src/a.py\n"
         "      severity: high\n"
-        "    - file: src/b.py\n"
+        "    • file: src/b.py\n"
         "      severity: low\n"
         "empty_list: []\n"
         "empty_map: {}\n"
         "ratio: 2.5\n"
         "status: ok\n"
     ) in plain
-    assert _style_at(header, "enabled", start=section_start) == "bold #87D7FF"
+    assert _style_at(header, "cfg", start=section_start) == "bold #87D7FF"
+    assert _style_at(header, "enabled", start=section_start) == "#87D7FF"
     assert _style_at(header, "true", start=section_start) == "italic #AFAFAF"
-    assert _style_at(header, "3", start=section_start) == "#FFAF5F"
+    assert _style_at(header, "• 3", start=section_start) == "#5FAFD7"
+    assert _style_at(header, "· 2 items", start=section_start) == "dim"
+    assert _style_at(header, "3\n", start=section_start) == "#FFAF5F"
     assert _style_at(header, "null", start=section_start) == "italic #AFAFAF"
-    assert _style_at(header, "-", start=section_start) == "dim"
+    assert _style_at(header, "[]", start=section_start) == "dim"
     assert _style_at(header, "ok", start=section_start) == "#5FD75F"
 
 
@@ -355,7 +358,7 @@ def test_output_variables_multiline_value_aligns_under_role_gutter(
 
     header, _ = build_header_text(root, cheap=True)
 
-    assert "coder  notes: |\n         line one\n         line two\n" in header.plain
+    assert "coder  notes:\n         line one\n         line two\n" in header.plain
 
 
 def test_attributed_structured_variables_keep_role_gutter_at_every_depth(
@@ -387,12 +390,12 @@ def test_attributed_structured_variables_keep_role_gutter_at_every_depth(
 
     assert (
         "coder  cfg:\n"
-        "         flags:\n"
-        "           - true\n"
-        "           - false\n"
-        "         targets:\n"
-        "           - file: a\n"
-        "           - file: b\n"
+        "         flags · 2 items\n"
+        "           • true\n"
+        "           • false\n"
+        "         targets · 2 items\n"
+        "           • file: a\n"
+        "           • file: b\n"
     ) in header.plain
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING
 
 from rich.text import Text
 
@@ -42,6 +43,9 @@ from ._agent_tribe_aggregation import (
 )
 from ._fold_language import append_scanning_tail
 from ._member_roster import MemberJumpMap, append_member_roster
+
+if TYPE_CHECKING:
+    from ._output_variable_layout import VariableBlockRange
 
 
 def tribe_enrichment_sections_for_fold_state(
@@ -97,6 +101,7 @@ def build_tribe_detail_text(
 ) -> Text | AgentHeaderRenderable:
     """Build a fold-aware tribe document without filesystem access."""
     overrides = section_fold_overrides or {}
+    variable_ranges: list[VariableBlockRange] = []
     if detach_identity:
         identity_text = Text()
         append_tribe_identity(identity_text, snapshot, fold_level)
@@ -113,6 +118,7 @@ def build_tribe_detail_text(
                 fold_level,
                 overrides,
                 member_jump_map_publisher,
+                variable_ranges,
                 roster_text=tribe_roster_text,
             )
         if cheap and not body.plain.strip():
@@ -126,7 +132,9 @@ def build_tribe_detail_text(
                 fold_level=fold_level,
             ),
         )
-        carrier = AgentHeaderRenderable(body, (), identity_header=identity)
+        carrier = AgentHeaderRenderable(
+            body, tuple(variable_ranges), identity_header=identity
+        )
         if tribe_jump_map is not None and (
             tribe_jump_map.targets or tribe_jump_map.sections
         ):
@@ -151,7 +159,10 @@ def build_tribe_detail_text(
         fold_level,
         overrides,
         member_jump_map_publisher,
+        variable_ranges,
     )
+    if variable_ranges:
+        return AgentHeaderRenderable(text, tuple(variable_ranges))
     return text
 
 
@@ -162,6 +173,7 @@ def _append_tribe_body(
     fold_level: FoldLevel,
     overrides: Mapping[str, FoldLevel],
     member_jump_map_publisher: Callable[[MemberJumpMap], None] | None,
+    variable_ranges: list[VariableBlockRange],
     roster_text: Text | None = None,
 ) -> MemberJumpMap:
     """Append the scrolling tribe sections after the identity header."""
@@ -222,6 +234,7 @@ def _append_tribe_body(
         title="OUTPUT VARIABLES",
         section_id=SECTIONS.output_variables,
         level=effective_level(SECTIONS.output_variables, fold_level, overrides),
+        ranges=variable_ranges,
     )
     append_variables(
         text,
@@ -229,6 +242,7 @@ def _append_tribe_body(
         title="WORKFLOW VARIABLES",
         section_id=SECTIONS.workflow_variables,
         level=effective_level(SECTIONS.workflow_variables, fold_level, overrides),
+        ranges=variable_ranges,
     )
     append_replies(
         text,

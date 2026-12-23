@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from typing import TYPE_CHECKING
 
 from rich.text import Text
 
@@ -23,12 +24,15 @@ from ._agent_display_clan_sections_common import (
     append_traceback,
     append_triage_line,
     humanize_prompt_body,
-    text_with_member_hints,
+    member_hint_annotator,
     _TRIAGE_ENTRY_LIMIT,
 )
 from ._agent_display_state import HeaderHintState
 from ._hint_caps import HintContentBudget
-from ._output_variable_rich import append_var_value_lines, var_value_style
+from ._output_variable_rich import var_value_style
+
+if TYPE_CHECKING:
+    from ._output_variable_layout import VariableBlockRange
 
 # Member prompt bodies render tagified and accent-colored like every other
 # AGENT RAW PROMPT surface (D5/D6). Replies stay plain prose.
@@ -97,6 +101,7 @@ def append_variables_section(
     title: str,
     section_id: str,
     level: FoldLevel,
+    ranges: list[VariableBlockRange],
     hint_state: HeaderHintState | None = None,
     hint_budget: HintContentBudget | None = None,
     member_hint_workspace: ClanMemberHintWorkspace | None = None,
@@ -127,28 +132,33 @@ def append_variables_section(
             )
         append_more_tail(text, len(entries), _TRIAGE_ENTRY_LIMIT)
         return
+    # Use-site import: the layout stays out of the TUI startup closure
+    # (see test_tui_app_import_stays_under_startup_budget).
+    from ._output_variable_layout import (
+        append_variable_block,
+        build_variable_block,
+    )
+
     grouped: dict[str, list[ClanVariableEntry]] = defaultdict(list)
     for entry in entries:
         grouped[entry.member_label].append(entry)
     for member_label, member_entries in grouped.items():
         append_member_subheading(text, member_label)
         for entry in member_entries:
-            text.append(f"  {entry.name}\n", style="bold #87D7FF")
-            value_text = Text()
-            append_var_value_lines(
-                value_text,
-                entry.value,
-                first_prefix=Text("    ", style="dim"),
-                continuation_prefix="    ",
-            )
-            text.append_text(
-                text_with_member_hints(
-                    value_text,
-                    member_identity=entry.member_identity,
-                    hint_state=hint_state,
-                    hint_budget=hint_budget,
-                    member_hint_workspace=member_hint_workspace,
-                )
+            append_variable_block(
+                text,
+                build_variable_block(
+                    entry.value,
+                    name=entry.name,
+                    indent=2,
+                    annotate=member_hint_annotator(
+                        member_identity=entry.member_identity,
+                        hint_state=hint_state,
+                        hint_budget=hint_budget,
+                        member_hint_workspace=member_hint_workspace,
+                    ),
+                ),
+                ranges,
             )
 
 
