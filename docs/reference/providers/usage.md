@@ -157,8 +157,44 @@ keeping snapshot writes and routing-disable checks isolated from SQLite failures
   snapshot, and render live `Now` values on cold start without creating a database or
   probing providers.
 - **Independent windows:** Overlapping allowance windows remain independent percentages
-  and are never summed or averaged; trend charts plot peak `% used` while `Left` and
-  `Low` indicators report `% left`.
+  and are never summed or averaged. The charts, `Left`, and `Low` all report `% left`.
+
+#### Reading The Chart
+
+Each chart shows what is left of one allowance over time and continues it as a forecast
+to the next reset. Overview draws one chart per window on a shared time axis. Drilldown
+draws the focused window larger, with a `0%` to `100%` scale.
+
+| Mark                        | Meaning                                                           |
+| --------------------------- | ----------------------------------------------------------------- |
+| Fill in the provider color  | What was left. The fill is darker while the window is idle.       |
+| Dark green, amber, red fill | Forecast, in the color of the [outlook](#burn-rates-and-outlook). |
+| `░` red hatching            | Empty: nothing is left until the reset.                           |
+| `┊` dashed line             | A reset, past or upcoming.                                        |
+| `│` bright line             | Now.                                                              |
+| `·` dot on the floor        | Missing samples for more than 15 minutes.                         |
+| `▔` line along the top      | A full allowance.                                                 |
+| `─` thin line (Drilldown)   | Safe pace: steady use that would just last until the reset.       |
+| Blank                       | Before the first sample, or nothing is forecast.                  |
+
+Without color, forecast fill is `▒`. Without Unicode, the marks are `#` for what was
+left, `+` for the forecast, `x` for empty, `:` for a reset, `|` for now, and `.` for
+missing samples.
+
+- **Axis:** starts at the range start or the first sample, whichever is later. It ends
+  at the last reset or run-out that falls within one range length after now, so `-r 24h`
+  leaves out a reset that is three days away. Labels use the SASE timezone.
+- **Past columns:** each shows the lowest level it contains, so a short lockout stays
+  visible. The column before now is the live reading. A reset that changed the level by
+  less than one point is not drawn. When resets are too close together to draw, a count
+  such as `23 resets` replaces the lines.
+- **Forecast:** a straight line from the live reading to what the outlook projects,
+  either the moment the window is empty or what is left at the reset. The safe pace
+  appears only when the window runs out first.
+- **Not forecast:** idle windows, windows without a measured rate, anything after the
+  next reset, and ranges that ended in the past.
+- **Markdown:** `-f markdown` lists the same windows with the past only, as one line of
+  buckets per window. The `Outlook` column states the forecast.
 
 #### Burn Rates And Outlook
 

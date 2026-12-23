@@ -25,124 +25,56 @@ from sase.stats.render.usage_timeline import (
 )
 
 _SPARK = "▁▂▃▄▅▆▇█"
-_ASCII_SPARK = "_.:-=+*#"
-
-
-def _usage_chart_variant(ctx: RenderContext) -> str:
-    """Choose Rust's pre-binned variant from the available terminal width."""
-    if ctx.width >= 120:
-        return "120"
-    if ctx.width >= 80:
-        return "60"
-    if ctx.width >= 60:
-        return "30"
-    return "15"
-
-
-_VARIANT_ORDER: tuple[str, ...] = ("120", "60", "30", "15")
-
-
-def _unwrap_variant_bins(selected: object) -> list[dict[str, Any]] | None:
-    """Unwrap one pre-binned variant payload into its bin list."""
-    if isinstance(selected, Mapping):
-        inner = selected.get("bins")
-        if isinstance(inner, list):
-            return [dict(item) for item in inner if isinstance(item, Mapping)]
-        return None
-    if isinstance(selected, list):
-        return [dict(item) for item in selected if isinstance(item, Mapping)]
-    return None
-
-
-def _variant_bins(window: Mapping[str, Any], variant: str) -> list[dict[str, Any]]:
-    """Return the unwrapped bin list for one variant, or [] when absent."""
-    variants = window.get("bin_variants")
-    if isinstance(variants, Mapping):
-        unwrapped = _unwrap_variant_bins(variants.get(variant))
-        if unwrapped is not None:
-            return unwrapped
-    return []
-
-
-def _choose_variant(
-    window: Mapping[str, Any],
-    target_width: int,
-    explicit: str | None = None,
-) -> str:
-    """Pick the widest pre-binned variant whose bins fit in *target_width*."""
-    if explicit is not None:
-        return explicit
-    try:
-        budget = max(1, int(target_width))
-    except Exception:
-        return _usage_chart_variant_fallback()
-    for variant in _VARIANT_ORDER:
-        bins = _variant_bins(window, variant)
-        if bins and len(bins) <= budget:
-            return variant
-    # Fall back to the coarsest variant so the latest buckets still render.
-    return "15"
-
-
-def _usage_chart_variant_fallback() -> str:
-    return "15"
-
-
-def _bins(window: Mapping[str, Any], variant: str) -> list[dict[str, Any]]:
-    variants = window.get("bin_variants")
-    if isinstance(variants, Mapping):
-        unwrapped = _unwrap_variant_bins(variants.get(variant))
-        if unwrapped is not None:
-            return unwrapped
-    fallback = window.get("bins")
-    if isinstance(fallback, Mapping):
-        inner = _unwrap_variant_bins(fallback)
-        if inner is not None:
-            return inner
-    if isinstance(fallback, list):
-        return [dict(item) for item in fallback if isinstance(item, Mapping)]
-    return []
+# Eight heights that cannot be mistaken for the ASCII gap, reset, or empty mark.
+_ASCII_SPARK = "_-~=+*%#"
 
 
 def usage_sparkline(
-    window: Mapping[str, Any],
-    ctx: RenderContext,
-    *,
-    variant: str | None = None,
-    max_width: int | None = None,
-    provider: str | None = None,
-    critical_percent: float | None = None,
-) -> Text:
-    """Render peak percent used as a compact, null-aware trend strip."""
-    target = max_width if max_width is not None else ctx.width
-    chosen = _choose_variant(window, target, explicit=variant)
-    # When the window carries no pre-binned variants, fall back to width tiers.
-    if not _variant_bins(window, chosen) and variant is None:
-        chosen = _usage_chart_variant(ctx)
-    bins = _bins(window, chosen)
+    window: Mapping[str, Any], ctx: RenderContext, *, max_width: int
+) -> str:
+    """Return the lowest percent left in each time bucket as one line of text.
+
+    One row has no room for resets or a forecast, so it covers the past only.
+    The result is empty when no bucket holds a reading.
+    """
+    marks = _marks(ctx)
     ramp = _SPARK if ctx.unicode else _ASCII_SPARK
-    text = Text()
-    color = provider_bar_style(provider)
-    _critical_override = _number(critical_percent)
-    critical: float = (
-        _critical_override
-        if _critical_override is not None
-        else (_number(window.get("critical_percent")) or 90.0)
-    )
-    for bucket in bins:
-        value = _number(bucket.get("peak_used_percent"))
-        if value is None:
-            text.append("·" if ctx.unicode else ".", style="dim")
-            continue
-        level = max(
-            0, min(len(ramp) - 1, math.ceil(max(0.0, min(value, 100.0)) / 100 * 7))
-        )
-        glyph = ramp[level]
-        if value >= critical:
-            text.append(glyph, style="bold #FF5F5F")
+    strip = ""
+    for bucket in _strip_buckets(window, max_width):
+        peak = _number(bucket.get("peak_used_percent"))
+        if peak is None:
+            strip += " " if bucket.get("pre_history") else marks.gap
+        elif bucket.get("exhausted") or peak >= 100.0:
+            strip += marks.empty
         else:
-            text.append(glyph, style=color)
-    return text
+            strip += ramp[_bar_steps(100.0 - peak, rows=1) - 1]
+    return strip if strip.strip(f" {marks.gap}") else ""
+
+
+def usage_sparkline_caption(ctx: RenderContext) -> str:
+    """Explain a strip and its marks in one Markdown line."""
+    marks = _marks(ctx)
+    return (
+        "Lowest % left in each time bucket, oldest first "
+        f"(`{marks.empty}` empty, `{marks.gap}` no samples):"
+    )
+
+
+def _strip_buckets(window: Mapping[str, Any], max_width: int) -> list[Any]:
+    """Return the finest bucket grid from the core that fits in *max_width*."""
+    variants = window.get("bin_variants")
+    grids = [window.get("bins")]
+    if isinstance(variants, Mapping):
+        grids.extend(
+            variant.get("bins")
+            for variant in variants.values()
+            if isinstance(variant, Mapping)
+        )
+    sampled = [grid for grid in grids if isinstance(grid, list) and grid]
+    fitting = [grid for grid in sampled if len(grid) <= max_width]
+    if fitting:
+        return max(fitting, key=len)
+    return min(sampled, key=len, default=[])
 
 
 def usage_axis_lines(axis: UsageTimeAxis, ctx: RenderContext) -> tuple[Text, Text]:
@@ -318,12 +250,17 @@ def _column_cells(
 def _bar(left: float, full: str, ctx: RenderContext, *, rows: int) -> str:
     """Return the filled cells of one bar, floor first, never quite empty."""
     steps = len(_SPARK)
-    level = math.floor(left / 100.0 * rows * steps + 0.5)
-    level = max(1, min(rows * steps, level))
+    level = _bar_steps(left, rows=rows)
     if not ctx.unicode:
         return full * max(1, (level + steps // 2) // steps)
     whole, part = divmod(level, steps)
     return full * whole + (_SPARK[part - 1] if part else "")
+
+
+def _bar_steps(left: float, *, rows: int) -> int:
+    """Return a bar's height in eighths of a row, at least one."""
+    steps = rows * len(_SPARK)
+    return max(1, min(steps, math.floor(left / 100.0 * steps + 0.5)))
 
 
 def usage_left_text(used_percent: object) -> str:
@@ -371,4 +308,5 @@ __all__ = [
     "usage_left_text",
     "usage_no_chart_note",
     "usage_sparkline",
+    "usage_sparkline_caption",
 ]

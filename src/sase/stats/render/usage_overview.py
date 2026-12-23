@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from itertools import zip_longest
@@ -42,6 +43,10 @@ from sase.stats.render.usage_timeline import (
     UsageTimeAxis,
     usage_axis,
     usage_timeline,
+)
+from sase.stats.render.usage_windows import (
+    usage_group_windows,
+    usage_low_window_notes,
 )
 from sase.stats.usage.models import UsageStatsView
 
@@ -232,10 +237,7 @@ def _page(
     now_ts = usage_query_ts(view, ctx)
     rows: list[_Row] = []
     for provider in view.providers:
-        windows = [
-            item for item in provider.get("windows", []) if isinstance(item, Mapping)
-        ]
-        for window in _select_windows(provider, windows, view.group_by):
+        for window in usage_group_windows(provider, view.group_by):
             rows.append(
                 _Row(
                     provider_id=str(provider.get("provider") or "unknown"),
@@ -247,7 +249,9 @@ def _page(
                         fallback=_burn_fallback(provider),
                         unicode=ctx.unicode,
                     ),
-                    secondary=_secondary_chips(ctx, provider, window, view.group_by),
+                    secondary=usage_low_window_notes(
+                        provider, window, view.group_by, unicode=ctx.unicode
+                    ),
                 )
             )
     return _Page(view, ctx, now_ts, tuple(rows), selected_provider)
@@ -534,71 +538,6 @@ def _unknown(ctx: RenderContext) -> str:
     return "—" if ctx.unicode else "-"
 
 
-def _select_windows(
-    provider: Mapping[str, Any], windows: list[Mapping[str, Any]], group: str
-) -> list[Mapping[str, Any]]:
-    if group == "all":
-        return windows
-    matches = [window for window in windows if _window_group(window) == group]
-    if matches:
-        return matches if group == "session" else matches[:1]
-    headline = provider.get("headline_window_key")
-    selected = next(
-        (window for window in windows if window.get("key") == headline), None
-    )
-    return [selected] if selected else windows[:1]
-
-
-def _window_group(window: Mapping[str, Any]) -> str:
-    key = str(window.get("key", "")).lower()
-    label = str(window.get("label", "")).lower()
-    period = str(window.get("period_kind", "")).lower()
-    if (
-        window.get("weekly_all")
-        or period == "weekly"
-        or "week" in key
-        or "week" in label
-    ):
-        return "weekly"
-    if period in {"session", "five_hour", "5h"} or "5h" in key or "session" in key:
-        return "session"
-    return "all"
-
-
-def _secondary_chips(
-    ctx: RenderContext,
-    provider: Mapping[str, Any],
-    primary: Mapping[str, Any],
-    group: str,
-) -> tuple[str, ...]:
-    """Return the low windows the weekly lens would otherwise hide."""
-    if group != "weekly":
-        return ()
-    chips: list[str] = []
-    for window in provider.get("windows", []):
-        if not isinstance(window, Mapping) or window is primary:
-            continue
-        stats = _mapping(window.get("range_stats"))
-        low = _numeric(stats.get("low_remaining_percent"))
-        current = _mapping(window.get("current"))
-        remaining = _numeric(current.get("remaining_percent"))
-        if (low is not None and low < 20) or (remaining is not None and remaining < 20):
-            current_left = (
-                usage_left_text(100 - remaining)
-                if remaining is not None
-                else _unknown(ctx)
-            )
-            label = _window_label(ctx, window)
-            # When a secondary window triggered on a past low but has since
-            # recovered above 20% left, name the low explicitly.
-            if low is not None and low < 20 and (remaining is None or remaining >= 20):
-                low_left = usage_left_text(100 - low)
-                chips.append(f"{label}: {current_left} (low {low_left})")
-            else:
-                chips.append(f"{label}: {current_left}")
-    return tuple(chips)
-
-
 def _secondary_line(chips: tuple[str, ...], width: int, ctx: RenderContext) -> Text:
     """Fit the low secondary windows on one line, counting any left out."""
     if not chips:
@@ -643,7 +582,8 @@ def _mapping(value: object) -> Mapping[str, Any]:
 def _numeric(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value)
+    number = float(value)
+    return number if math.isfinite(number) else None
 
 
 __all__ = ["render_usage_overview"]

@@ -44,7 +44,6 @@ def _window(
     low_remaining: float,
     period_kind: str = "weekly",
     weekly_all: bool = False,
-    headline: bool = False,
 ) -> dict[str, Any]:
     # Burn down to the low, reset, then burn to the live reading.
     window = history_window(
@@ -58,7 +57,7 @@ def _window(
         now_ts=BURN_NOW,
     )
     window["burn"] = usage_burn("lasts" if period_kind == "weekly" else "runs_out")
-    return {**window, "weekly_all": weekly_all, "headline": headline}
+    return {**window, "weekly_all": weekly_all}
 
 
 def _multi_provider_usage_view(
@@ -78,7 +77,6 @@ def _multi_provider_usage_view(
                 low_remaining=55.0,
                 period_kind="weekly",
                 weekly_all=True,
-                headline=True,
             ),
             _window(
                 "gemini-5h",
@@ -101,7 +99,6 @@ def _multi_provider_usage_view(
                 low_remaining=10.0,
                 period_kind="weekly",
                 weekly_all=True,
-                headline=True,
             ),
             _window(
                 "session",
@@ -124,7 +121,6 @@ def _multi_provider_usage_view(
                 low_remaining=40.0,
                 period_kind="weekly",
                 weekly_all=True,
-                headline=True,
             ),
             _window(
                 "session",

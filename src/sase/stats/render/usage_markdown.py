@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from rich.cells import cell_len, set_cell_size
+
 from sase.stats.render._markdown_shared import md_cell, md_table
 from sase.stats.render.context import RenderContext
 from sase.stats.render.usage_burn import (
@@ -14,8 +16,17 @@ from sase.stats.render.usage_burn import (
     burned_text,
     usage_query_ts,
 )
-from sase.stats.render.usage_charts import usage_sparkline
+from sase.stats.render.usage_charts import usage_sparkline, usage_sparkline_caption
+from sase.stats.render.usage_windows import (
+    usage_focused_window,
+    usage_group_windows,
+    usage_low_window_notes,
+    usage_provider_windows,
+)
 from sase.stats.usage.models import UsageStatsView
+
+# The core sends at most this many buckets per window.
+_DRILLDOWN_BUCKETS = 120
 
 
 def render_usage_stats_markdown(
@@ -65,15 +76,12 @@ def _overview(view: UsageStatsView, ctx: RenderContext) -> list[str]:
     )
     lines.extend(["", "## Providers", ""])
     now_ts = usage_query_ts(view, ctx)
-    trend_rows: list[str] = []
+    strips: list[tuple[str, str]] = []
+    low_notes: list[str] = []
     rows: list[list[str]] = []
     for provider in view.providers:
         provider_id = str(provider.get("provider") or "unknown")
-        windows = [
-            item for item in provider.get("windows", []) if isinstance(item, Mapping)
-        ]
-        selected = _select_windows(windows, view.group_by)
-        for window in selected:
+        for window in usage_group_windows(provider, view.group_by):
             current = _mapping(window.get("current"))
             stats = _mapping(window.get("range_stats"))
             remaining = _number(current.get("remaining_percent"))
@@ -90,9 +98,17 @@ def _overview(view: UsageStatsView, ctx: RenderContext) -> list[str]:
                     burn_verdict_text(window, now_ts=now_ts, unicode=ctx.unicode),
                 ]
             )
-            trend = usage_sparkline(window, ctx, provider=provider_id).plain
-            trend_rows.append(
-                f"{provider_id} · {window.get('label') or window.get('key')}: {trend}"
+            strips.append(
+                (
+                    f"{provider_id} · {window.get('label') or window.get('key')}",
+                    usage_sparkline(window, ctx, max_width=ctx.width),
+                )
+            )
+            low_notes.extend(
+                f"- Also low: {md_cell(f'{provider_id} · {note}')}"
+                for note in usage_low_window_notes(
+                    provider, window, view.group_by, unicode=ctx.unicode
+                )
             )
     if rows:
         lines.extend(
@@ -109,22 +125,15 @@ def _overview(view: UsageStatsView, ctx: RenderContext) -> list[str]:
                 rows,
             )
         )
-        lines.extend(
-            [
-                "",
-                "Peak % used by time bucket (gaps are missing samples):",
-                "",
-                "```text",
-                *trend_rows,
-                "```",
-            ]
-        )
+        if low_notes:
+            lines.extend(["", *low_notes])
+        lines.extend(["", *_strip_block(strips, ctx)])
     else:
         lines.append("No allowance observations match this range and filter.")
     lines.extend(
         [
             "",
-            "Legend: peak % used (0% floor → 100% cap); Left/Low are remaining capacity; overlapping windows are independent. "
+            "Legend: Left/Low are remaining capacity; overlapping windows are independent. "
             "Burned is a share of one full allowance; Burn rate is the share used per day at each period's average (~ rough, under 2% seen).",
         ]
     )
@@ -137,15 +146,8 @@ def _drilldown(view: UsageStatsView, ctx: RenderContext) -> list[str]:
         (item for item in view.providers if str(item.get("provider")) == provider_id),
         {},
     )
-    windows = [
-        item for item in provider.get("windows", []) if isinstance(item, Mapping)
-    ]
-    headline_key = (
-        str(provider.get("headline_window_key"))
-        if provider.get("headline_window_key")
-        else None
-    )
-    focused = _focus(windows, view.query.windows, headline_window_key=headline_key)
+    windows = usage_provider_windows(provider)
+    focused = usage_focused_window(provider, requested=view.query.windows)
     lines = [
         f"# Usage · {provider_id} · {view.query.range.display_label}",
         "",
@@ -183,15 +185,15 @@ def _drilldown(view: UsageStatsView, ctx: RenderContext) -> list[str]:
         lines.extend(
             [
                 "",
-                f"## {focused.get('label') or focused.get('key')} · peak % used",
+                f"## {focused.get('label') or focused.get('key')} · % left",
                 "",
-                "```text",
+                *_strip_block(
+                    [("", usage_sparkline(focused, ctx, max_width=_DRILLDOWN_BUCKETS))],
+                    ctx,
+                ),
+                "",
             ]
         )
-        lines.append(
-            usage_sparkline(focused, ctx, variant="120", provider=provider_id).plain
-        )
-        lines.extend(["```", ""])
         lines.extend(
             f"- {line.plain}"
             for line in burn_detail_lines(
@@ -246,6 +248,29 @@ def _drilldown(view: UsageStatsView, ctx: RenderContext) -> list[str]:
                 )
             )
     return lines
+
+
+def _strip_block(strips: Sequence[tuple[str, str]], ctx: RenderContext) -> list[str]:
+    """Fence the strips under one caption, aligned so their buckets compare.
+
+    Like the charts, they start at the first reading any of them has.
+    """
+    width = max(cell_len(label) for label, _ in strips)
+    unread = min(
+        (len(strip) - len(strip.lstrip(" ")) for _, strip in strips if strip),
+        default=0,
+    )
+    return [
+        usage_sparkline_caption(ctx),
+        "",
+        "```text",
+        *(
+            (f"{set_cell_size(label, width)}  " if width else "")
+            + (strip[unread:] or "no readings in this range")
+            for label, strip in strips
+        ),
+        "```",
+    ]
 
 
 _TOKEN_LABELS: dict[str, str] = {
@@ -322,9 +347,7 @@ def _cycle_lines(window: Mapping[str, Any], ctx: RenderContext) -> list[str]:
     for cycle in cycles:
         rows.append(
             [
-                "active cycle"
-                if cycle.get("active")
-                else str(cycle.get("reset_kind") or "completed cycle"),
+                str(cycle.get("reset_kind") or "completed cycle"),
                 _format_ts_markdown(
                     cycle.get("cycle_start_ts") or cycle.get("start_ts"), ctx
                 ),
@@ -347,62 +370,6 @@ def _coverage(view: UsageStatsView) -> str:
         if view.coverage.get("history_days")
         else ""
     )
-
-
-def _select_windows(
-    windows: Sequence[Mapping[str, Any]], group: str
-) -> list[Mapping[str, Any]]:
-    if group == "all":
-        return list(windows)
-    matching = [item for item in windows if _window_group(item) == group]
-    return matching[:1] if matching else list(windows[:1])
-
-
-def _window_group(window: Mapping[str, Any]) -> str:
-    key = (str(window.get("key", "")) + " " + str(window.get("label", ""))).lower()
-    period = str(window.get("period_kind", "")).lower()
-    if window.get("weekly_all") or period == "weekly" or "week" in key:
-        return "weekly"
-    if period in {"session", "five_hour", "5h"} or "5h" in key or "session" in key:
-        return "session"
-    return "all"
-
-
-def _focus(
-    windows: Sequence[Mapping[str, Any]],
-    requested: Sequence[str],
-    *,
-    headline_window_key: str | None = None,
-) -> Mapping[str, Any] | None:
-    for item in windows:
-        if item.get("key") in requested:
-            return item
-    headline_candidate: Mapping[str, Any] | None = None
-    if headline_window_key:
-        for item in windows:
-            if str(item.get("key")) == headline_window_key:
-                headline_candidate = item
-                break
-    best: Mapping[str, Any] | None = None
-    best_low: float | None = None
-    for item in windows:
-        stats = _mapping(item.get("range_stats"))
-        low = _number(stats.get("low_remaining_percent"))
-        if low is None:
-            continue
-        if best is None or (best_low is not None and low < best_low):
-            best = item
-            best_low = low
-        elif best_low is not None and low == best_low and headline_candidate is item:
-            best = item
-    if best is not None:
-        return best
-    if headline_candidate is not None:
-        return headline_candidate
-    return next(
-        (item for item in windows if item.get("headline") or item.get("is_headline")),
-        None,
-    ) or next(iter(windows), None)
 
 
 def _left_value(item: Mapping[str, Any], key: str) -> str:

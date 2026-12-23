@@ -15,6 +15,7 @@ from sase.stats.loader import StatisticsViewData
 from sase.stats.registry import StatisticsView, UsageGroupBy
 from sase.stats.render.compose import render_usage_stats
 from sase.stats.render.context import RenderContext
+from sase.stats.render.usage_windows import usage_focused_window
 from sase.stats.usage.models import UsageStatsView
 
 _DEFAULT_BODY_WIDTH = 48
@@ -140,62 +141,14 @@ class StatisticsUsageRenderingMixin:
         provider_id: str,
         result: StatisticsViewData | None = None,
     ) -> str | None:
-        """Choose lowest in-range Low window, breaking ties via headline window."""
-        candidates = (
-            self._usage_report_for(result),
-            self._usage_report_for(self._usage_overview_result),
-        )
-        provider_data: Mapping[str, Any] | None = None
-        for report in candidates:
-            if report is None:
-                continue
-            for item in report.providers:
-                if (
-                    isinstance(item, Mapping)
-                    and str(item.get("provider") or "") == provider_id
-                ):
-                    provider_data = item
-                    break
-            if provider_data is not None:
-                break
-        if provider_data is None:
-            return None
-        windows = [
-            w
-            for w in (provider_data.get("windows") or ())
-            if isinstance(w, Mapping) and str(w.get("key") or "").strip()
-        ]
-        if not windows:
-            return None
-        headline_key = provider_data.get("headline_window_key")
-
-        def sort_key(
-            entry: tuple[int, Mapping[str, Any]],
-        ) -> tuple[int, float, int, int]:
-            index, window = entry
-            stats = window.get("range_stats")
-            raw_low = (
-                stats.get("low_remaining_percent")
-                if isinstance(stats, Mapping)
-                else None
-            )
-            low = (
-                float(raw_low)
-                if isinstance(raw_low, (int, float)) and not isinstance(raw_low, bool)
-                else None
-            )
-            is_headline = (window.get("key") == headline_key) or bool(
-                window.get("headline") or window.get("is_headline")
-            )
-            return (
-                0 if low is not None else 1,
-                low if low is not None else 0.0,
-                0 if is_headline else 1,
-                index,
-            )
-
-        _best_index, best_window = min(enumerate(windows), key=sort_key)
-        return str(best_window.get("key"))
+        """Return the window a Drilldown opens on before the user picks one."""
+        for source in (result, self._usage_overview_result):
+            report = self._usage_report_for(source)
+            for item in report.providers if report is not None else ():
+                if str(item.get("provider") or "") == provider_id:
+                    window = usage_focused_window(item)
+                    return str(window.get("key") or "") or None if window else None
+        return None
 
     def _effective_usage_selected_provider(
         self, result: StatisticsViewData | None = None

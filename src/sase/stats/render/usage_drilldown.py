@@ -22,6 +22,10 @@ from sase.stats.render.usage_burn import (
 from sase.stats.render.usage_charts import usage_left_style, usage_left_text
 from sase.stats.render.usage_drilldown_chart import usage_drilldown_chart
 from sase.stats.render.usage_periods import usage_periods_panel
+from sase.stats.render.usage_windows import (
+    usage_focused_window,
+    usage_provider_windows,
+)
 from sase.stats.usage.models import UsageStatsView
 from datetime import UTC
 
@@ -38,19 +42,9 @@ def render_usage_drilldown(
         (item for item in view.providers if str(item.get("provider")) == provider_id),
         {},
     )
-    windows = [
-        item for item in provider.get("windows", []) if isinstance(item, Mapping)
-    ]
-    headline_key = (
-        str(provider.get("headline_window_key"))
-        if provider.get("headline_window_key")
-        else None
-    )
-    focused = _focus_window(
-        windows,
-        view.query.windows,
-        focused_window=focused_window,
-        headline_window_key=headline_key,
+    windows = usage_provider_windows(provider)
+    focused = usage_focused_window(
+        provider, selected=focused_window, requested=view.query.windows
     )
     parts: list[RenderableType] = [
         _header(view, provider, provider_id, focused, ctx=ctx)
@@ -210,53 +204,6 @@ def _windows_table(
             samples_cell,
         )
     return table
-
-
-def _focus_window(
-    windows: list[Mapping[str, Any]],
-    requested: tuple[str, ...],
-    *,
-    focused_window: str | None = None,
-    headline_window_key: str | None = None,
-) -> Mapping[str, Any] | None:
-    if focused_window is not None:
-        for window in windows:
-            if str(window.get("key")) == focused_window:
-                return window
-    if requested:
-        for window in windows:
-            if str(window.get("key")) in requested:
-                return window
-    if headline_window_key:
-        for window in windows:
-            if str(window.get("key")) == headline_window_key:
-                headline_candidate = window
-                break
-        else:
-            headline_candidate = None
-    else:
-        headline_candidate = None
-    # Pick the lowest in-range Low window, breaking ties via headline key.
-    best: Mapping[str, Any] | None = None
-    best_low: float | None = None
-    for window in windows:
-        stats = _mapping(window.get("range_stats"))
-        low = _number(stats.get("low_remaining_percent"))
-        if low is None:
-            continue
-        if best is None or (best_low is not None and low < best_low):
-            best = window
-            best_low = low
-        elif best_low is not None and low == best_low and headline_candidate is window:
-            best = window
-    if best is not None:
-        return best
-    if headline_candidate is not None:
-        return headline_candidate
-    for window in windows:
-        if window.get("headline") or window.get("is_headline"):
-            return window
-    return next(iter(windows), None)
 
 
 _TOKEN_LABELS: dict[str, str] = {

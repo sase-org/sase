@@ -192,20 +192,27 @@ macro definitions, while the Statistics sub-tab measures how launch prompts used
 
 The **Usage** sub-tab tracks subscription allowance windows over time without probing
 providers (matching [`sase stats usage`](../cli/stats.md#sase-stats-usage); see
-[Provider usage](../providers/usage.md#allowance-history-statistics)). Overview shows
-four KPI cards (`Tightest Now`, `Low in Range`, `Fastest Burn`, `Coverage & Events`),
-aligned peak `% used` (`0%` floor to `100%` cap) trend charts, `Left` and `Low` `% left`
-badges, a `Burn rate` column with an outlook and one rate per period (see
-[Burn rates and outlook](../providers/usage.md#burn-rates-and-outlook)), and
-`[disabled]` markers for routing-disabled providers; overlapping windows stay
-independent. Press `g` on Overview to cycle `Weekly Windows` (with low
-secondary-window chips), `Session Windows`, and `All Windows` in-memory, `j` / `k` (or
-arrows) to move across providers, and `Enter` or click a row to open provider Drilldown
-(defaulting to the lowest in-range window, or the headline window on ties). Drilldown
-adds the focused window's rates, projection, and sustainable rate, an 8-row hero chart, a clickable Windows table (`j` / `k` switches windows), a
-Reset Cycles & Low Incidents ledger, and a Local activity correlation panel; press
-`Backspace` to return to Overview. Usage is subscription-level, so the `Project` chip
-stays visible as **not applied** while preserving the project filter for other views.
+[Provider usage](../providers/usage.md#allowance-history-statistics)). Overview draws one
+`Trend` chart per window on a shared time axis: what was left, a line at now, and a
+forecast to the next reset (see
+[Reading the chart](../providers/usage.md#reading-the-chart)). Beside each chart are the
+next reset, the `Left` and `low` percentages, and a `Burn rate` column with an outlook
+and one rate per period (see
+[Burn rates and outlook](../providers/usage.md#burn-rates-and-outlook)). Narrow panes
+stack these above and below a full-width chart. Four KPI cards (`Tightest Now`,
+`Low in Range`, `Fastest Burn`, `Coverage & Events`) follow the charts.
+Routing-disabled providers are marked `[disabled]`, and overlapping windows stay
+independent. Press `g` on Overview to cycle `Weekly Windows` (which names other windows
+that run low under the chart), `Session Windows`, and `All Windows` in-memory, `j` / `k`
+(or arrows) to move across providers, and `Enter` or click a row to open provider
+Drilldown (defaulting to the lowest in-range window, or the headline window on ties).
+Drilldown shows, in order, the focused window's rates, projection, and sustainable rate;
+a large chart that labels now, the run-out, and the reset, with the safe pace when the
+window runs out first; a clickable Windows table (`j` / `k` switches windows); Periods,
+one bar per reset period with the share used, the share left unused, and how it ended;
+and a Local Activity correlation panel. Press `Backspace` to return to Overview. Usage
+is subscription-level, so the `Project` chip stays visible as **not applied** while
+preserving the project filter for other views.
 
 ## Tools Tab
 
