@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import pytest
 
-from sase.bead.changes.render import render_change_lines, render_change_notice
+from sase.bead.changes.render import (
+    render_change_lines,
+    render_change_notice,
+    render_short_change_notice,
+)
 from sase.core.bead_changes_facade import BeadChange
 
 
@@ -78,21 +82,42 @@ def test_an_unreadable_time_is_left_out() -> None:
     ]
 
 
-def test_the_notice_counts_the_changes_and_gives_the_command() -> None:
+def test_the_notice_lists_the_changes_and_how_to_read_them() -> None:
     changes = [_change("note_added"), _change("fields_edited", "description")]
 
-    assert render_change_notice("sase-1", changes) == [
-        "◈ BEAD CHANGED · sase-1 · 2 unread changes",
+    assert render_change_notice("demo-1", changes) == [
+        "◈ BEAD CHANGED · demo-1 · 2 unread changes",
         "  + note from the user   10:12",
         "  ~ description edited   10:12",
         "  Read them before you continue:",
-        '    sase bead read sase-1 -r "Review bead changes"',
+        '    sase bead read demo-1 -r "Review bead changes"',
     ]
+    assert render_short_change_notice("demo-1", changes) == (
+        "◈ BEAD CHANGED · demo-1 · 2 unread changes · "
+        'sase bead read demo-1 -r "Review bead changes"'
+    )
 
 
-def test_the_notice_heading_follows_the_latest_status() -> None:
-    canceled = [_change("canceled"), _change("note_added")]
+def test_the_notice_for_one_change_is_singular() -> None:
+    lines = render_change_notice("demo-1", [_change("note_added")])
 
-    assert render_change_notice("sase-1", canceled)[0].startswith("◈ BEAD CANCELED")
-    reopened = [*canceled, _change("reopened")]
-    assert render_change_notice("sase-1", reopened)[0].startswith("◈ BEAD CHANGED")
+    assert lines[0] == "◈ BEAD CHANGED · demo-1 · 1 unread change"
+    assert lines[2] == "  Read it before you continue:"
+
+
+@pytest.mark.parametrize(
+    ("kinds", "heading"),
+    [
+        (("canceled",), "◈ BEAD CANCELED · "),
+        (("note_added", "canceled", "note_added"), "◈ BEAD CANCELED · "),
+        (("canceled", "reopened"), "◈ BEAD CHANGED · "),
+        (("closed",), "◈ BEAD CHANGED · "),
+    ],
+)
+def test_the_heading_says_whether_the_bead_is_canceled(
+    kinds: tuple[str, ...], heading: str
+) -> None:
+    changes = [_change(kind) for kind in kinds]
+
+    assert render_change_notice("demo-1", changes)[0].startswith(heading)
+    assert render_short_change_notice("demo-1", changes).startswith(heading)

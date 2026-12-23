@@ -2508,7 +2508,7 @@ macros:
       bead_id: word
     content: |
       You are the land agent for epic bead {{ bead_id }}: verify the epic is truly complete, integrate it with changes
-      that landed since it started, then close it out.
+      that landed since it started, then close it out. If SASE says your bead changed, read it before you continue.
 
       Do not run `just check-full` unless this prompt or the user explicitly tells you to. File-change verification is
       `just check`. A `just check` pass with a `just check-full` failure is a test-infrastructure bug, not remaining
@@ -2618,8 +2618,9 @@ macros:
       `sase bead open` on your own bead: it demotes an `in_progress` bead back to `open`. To view a bead, run
       `sase bead read {{ bead_id }} -r "<why you need this bead>"`. Read its
       description and design file with `sase bead read {{ bead_id }} -r "Need the phase scope and design file"`, do the work, and close only this bead with
-      `sase bead close {{ bead_id }} --note "<what you verified>"`. Honor the epic's DECISIONS shown by
-      `sase bead read`; they are final, and only memory notes they authorize may be edited. Before closing, run
+      `sase bead close {{ bead_id }} --note "<what you verified>"`. If SASE says your bead changed, read it before you
+      continue. Honor the epic's DECISIONS shown by `sase bead read`; they are final, and only memory notes they
+      authorize may be edited. Before closing, run
       `sase bead epic-symbols {{ bead_id }}`. If this phase still has `--epic-symbol` entries, resolve each symbol or
       re-key the Justfile line to a still-open bead (the parent epic or a later phase). `sase bead close` refuses while
       leftovers remain; they go stale the instant this phase closes and turn unrelated agents' `just check` red. Closing
@@ -2641,7 +2642,8 @@ macros:
     content: |
       Can you complete the work for task bead {{ bead_id }} by running the `sase bead read {{ bead_id }} -r "Need the task scope"` command,
       reviewing the command's output, doing the work, and then closing the bead by running the
-      `sase bead close {{ bead_id }} --note "<what you verified>"` command?
+      `sase bead close {{ bead_id }} --note "<what you verified>"` command? If SASE says your bead changed, read it
+      before you continue.
 
       If the host notice says the task bead was already closed when this run started, the run is attached to the closed
       bead. Only the host notice tells you that; if `sase bead read` shows a closed bead and no host notice said so, you

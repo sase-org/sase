@@ -13,7 +13,10 @@ def main() -> NoReturn:
     """Main entry point for the SASE CLI tool."""
     from sase.footprint._cli import begin
 
+    from .bead_change_reminder import claim_bead_change_reminder, remind_of_bead_changes
+
     hit = begin()
+    reminds_agent = claim_bead_change_reminder()
     outcome: int | BaseException = 0
     try:
         _main(hit)
@@ -22,10 +25,12 @@ def main() -> NoReturn:
         raise
     finally:
         hit.record(outcome)
+        if reminds_agent:
+            remind_of_bead_changes(outcome)
 
 
 def _main(hit: CliHit) -> NoReturn:
-    """Dispatch one invocation; the public ``main`` owns the recorder finally."""
+    """Dispatch one invocation; ``main`` records it and reminds the agent after."""
     hit.mark_parse_stage()
     if len(sys.argv) > 1 and sys.argv[1].startswith("-"):
         from .global_options import consume_global_options

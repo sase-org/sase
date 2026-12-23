@@ -148,6 +148,7 @@ def compose_followup_prompt(
     host_completion_reasons: Sequence[str] | None = None,
     host_completion_fingerprint_differences: Mapping[str, Any] | None = None,
     host_completion_receipt_path: str | None = None,
+    bead_change_notice: str | None = None,
 ) -> str:
     """Compose the follow-up agent's full prompt.
 
@@ -164,6 +165,9 @@ def compose_followup_prompt(
     (default) uses the outcome-aware Rust selector, ``"tail"`` embeds a
     bounded raw tail, ``"file"`` exposes refs/locators only, and ``"none"``
     leaves only facts plus the ``sase monitor show --all-lines`` pointer.
+
+    ``bead_change_notice`` names the bead changes the session has not read. It
+    leads the body, because it may change what the next action should be.
     """
     frozen_result = dict(monitor_result or {})
     if frozen_result:
@@ -267,6 +271,11 @@ def compose_followup_prompt(
     table = "\n".join(f"| **{label}** | {value} |" for label, value in rows)
 
     sections = [
+        *(
+            _fenced_block("Your bead changed while you waited", bead_change_notice)
+            if bead_change_notice
+            else []
+        ),
         "# Monitored command finished",
         "",
         *_fenced_block("Command", command),

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from sase.core.bead_changes_facade import (
     read_session_record,
     update_session_record,
 )
+from sase.env_contracts import SASE_AGENT_TURN_SESSION_ENV
 
 _logger = logging.getLogger(__name__)
 
@@ -75,6 +77,7 @@ def _change_session(
 ) -> BeadChangeSession | None:
     from sase.agent.identity import discover_agent_identity
     from sase.bead.assigned_bead import resolve_assigned_bead_id
+    from sase.sase_agent import sase_agent_ref_for_turn
 
     try:
         identity = discover_agent_identity(env)
@@ -83,12 +86,7 @@ def _change_session(
         bead_id = resolve_assigned_bead_id(env=env, artifacts_dir=artifacts_dir)
         if bead_id is None:
             return None
-        from sase.config import get_agent_owner_identity
-        from sase.sase_agent import sase_agent_ref_for_turn
-
-        # The owner alone resolves this machine's own names. A full snapshot
-        # also scans every project for other owners, which takes seconds.
-        snapshot = AgentIdentitySnapshot(get_agent_owner_identity())
+        snapshot = _local_identity()
         agent = sase_agent_ref_for_turn(identity.name, snapshot)
     except Exception as exc:  # noqa: BLE001 - tracking never breaks its caller.
         _logger.warning("Could not identify the bead change session: %s", exc)
@@ -99,6 +97,52 @@ def _change_session(
         member_names=tuple(dict.fromkeys((identity.name, agent.local_name))),
         identity=snapshot,
     )
+
+
+def change_session_id(agent_name: str) -> str:
+    """Return the durable session ID behind one of this machine's agent names.
+
+    *agent_name* may be a session or any of its turns.
+    """
+    from sase.sase_agent import sase_agent_ref_for_turn
+
+    return sase_agent_ref_for_turn(agent_name, _local_identity()).global_name
+
+
+@contextmanager
+def agent_turn_session_env() -> Iterator[None]:
+    """Tell the commands an agent runs inside this block which session it is.
+
+    Wrap only the provider run. The runner and the finalizers start commands
+    under the same agent name, and those must not use up the agent's reminder.
+    """
+    from sase.agent.identity import discover_agent_identity
+
+    previous = os.environ.get(SASE_AGENT_TURN_SESSION_ENV)
+    try:
+        identity = discover_agent_identity()
+        if identity is not None:
+            os.environ[SASE_AGENT_TURN_SESSION_ENV] = change_session_id(identity.name)
+    except Exception as exc:  # noqa: BLE001 - an agent without reminders still runs.
+        _logger.warning("Could not identify the session for bead reminders: %s", exc)
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop(SASE_AGENT_TURN_SESSION_ENV, None)
+        else:
+            os.environ[SASE_AGENT_TURN_SESSION_ENV] = previous
+
+
+def _local_identity() -> AgentIdentitySnapshot:
+    """Return enough identity to resolve this machine's own agent names.
+
+    A full snapshot also scans every project for other owners, which takes
+    seconds.
+    """
+    from sase.config import get_agent_owner_identity
+
+    return AgentIdentitySnapshot(get_agent_owner_identity())
 
 
 def session_bead_changes(
@@ -213,6 +257,8 @@ def _is_session_turn(actor: str, session: BeadChangeSession) -> bool:
 __all__ = [
     "OTHER_AGENTS_MUST_READ",
     "BeadChangeSession",
+    "agent_turn_session_env",
+    "change_session_id",
     "current_change_session",
     "own_event_ids",
     "owning_beads_dir",

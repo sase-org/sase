@@ -15,11 +15,12 @@ from typing import Any
 import pytest
 
 from sase.bead import cli as bead_cli
-from sase.bead.changes.session import start_change_session
+from sase.bead.changes.session import agent_turn_session_env, start_change_session
 from sase.bead.cli_location import BeadsLocation
 from sase.bead.model import BeadTier, IssueType
 from sase.bead.project import BEADS_DIRNAME_ROOT, BeadProject
 from sase.core.agent_identity_facade import AgentOwnerIdentity
+from sase.main.bead_change_reminder import remind_of_bead_changes
 from sase.main.parser import create_parser
 from sase.sdd.store import SddStore
 from tests._conftest_environment import redirect_sase_home
@@ -77,6 +78,16 @@ class BeadChangesWorld:
     def dispatch(self, *argv: str) -> None:
         args = create_parser().parse_args(["bead", *argv])
         getattr(bead_cli, f"handle_bead_{argv[0].replace('-', '_')}")(args)
+
+    def reminder(self) -> str:
+        """Return what the agent's next ``sase`` command ends with."""
+        self.as_agent()
+        self.capsys.readouterr()
+        with agent_turn_session_env():
+            remind_of_bead_changes(0)
+        captured = self.capsys.readouterr()
+        assert captured.out == ""
+        return captured.err
 
     def person_notes(self, text: str) -> None:
         self.as_person()

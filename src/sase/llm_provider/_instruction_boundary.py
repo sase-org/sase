@@ -553,7 +553,9 @@ def invoke_with_instructions(
     invocation. With an ``artifacts_dir``, the bundle and v2 manifest are
     recorded, ``SASE_INSTRUCTIONS_FILE`` holds the bundle path during the
     call, and adapters may read :func:`current_instruction_delivery`.
-    Afterwards the previous env value is restored. With no
+    ``SASE_AGENT_TURN_SESSION`` marks the call as an agent's turn, so the
+    ``sase`` commands it runs can remind the agent of bead changes.
+    Afterwards the previous env values are restored. With no
     ``artifacts_dir``, ``provider.invoke`` runs directly.
     """
     if purpose not in _VALID_PURPOSES:
@@ -563,6 +565,7 @@ def invoke_with_instructions(
         )
     if not artifacts_dir:
         return provider.invoke(prompt, **invoke_kwargs)
+    from sase.bead.changes.session import agent_turn_session_env
     from sase.llm_provider.instruction_delivery import (
         bind_instruction_delivery,
         notify_instruction_fallback,
@@ -599,7 +602,8 @@ def invoke_with_instructions(
             )
         if prepared is not None:
             token = bind_instruction_delivery(prepared.active)
-        return provider.invoke(prompt, **invoke_kwargs)
+        with agent_turn_session_env():
+            return provider.invoke(prompt, **invoke_kwargs)
     finally:
         if token is not None:
             reset_instruction_delivery(token)

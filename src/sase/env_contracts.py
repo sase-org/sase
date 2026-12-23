@@ -8,6 +8,10 @@ from collections.abc import Mapping
 SASE_PROVIDER_SYNC_CEILING_SECONDS_ENV = "SASE_PROVIDER_SYNC_CEILING_SECONDS"
 SASE_PROVIDER_SYNC_SOFT_CEILING_SECONDS_ENV = "SASE_PROVIDER_SYNC_SOFT_CEILING_SECONDS"
 SASE_ACTIVE_PROJECT_DIR_ENV = "SASE_ACTIVE_PROJECT_DIR"
+#: Durable ID of the agent session whose turn this process runs in. Exported
+#: only while a provider runs, so a command the runner or a finalizer starts
+#: does not look like one of the agent's own.
+SASE_AGENT_TURN_SESSION_ENV = "SASE_AGENT_TURN_SESSION"
 SASE_AGENT_WORKSPACE_NUM_ENV = "SASE_AGENT_WORKSPACE_NUM"
 SASE_HOST_PATH_SNAPSHOT_ENV = "SASE_HOST_PATH_SNAPSHOT"
 #: Path of the shadow-rendered instruction bundle for the current root

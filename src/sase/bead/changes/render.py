@@ -30,17 +30,28 @@ def render_change_lines(
 
 
 def render_change_notice(bead_id: str, changes: Sequence[BeadChange]) -> list[str]:
-    """Return the notice that tells an agent to read its bead, and how."""
-    statuses = [change.kind for change in changes if change.kind in _STATUS_GLYPHS]
-    canceled = bool(statuses) and statuses[-1] == "canceled"
-    one = len(changes) == 1
+    """Return the full notice: each unread change, and the command to read them."""
+    them = "it" if len(changes) == 1 else "them"
     return [
-        f"◈ BEAD {'CANCELED' if canceled else 'CHANGED'} · {bead_id} · "
-        f"{len(changes)} unread change{'' if one else 's'}",
+        _heading(bead_id, changes),
         *render_change_lines(changes),
-        f"  Read {'it' if one else 'them'} before you continue:",
+        f"  Read {them} before you continue:",
         f"    {change_read_command(bead_id)}",
     ]
+
+
+def render_short_change_notice(bead_id: str, changes: Sequence[BeadChange]) -> str:
+    """Return the one-line notice for changes the full notice already listed."""
+    return f"{_heading(bead_id, changes)} · {change_read_command(bead_id)}"
+
+
+def _heading(bead_id: str, changes: Sequence[BeadChange]) -> str:
+    # Changes come oldest first, so a bead reopened since is not canceled.
+    statuses = [change.kind for change in changes if change.kind in _STATUS_GLYPHS]
+    event = "CANCELED" if statuses and statuses[-1] == "canceled" else "CHANGED"
+    count = len(changes)
+    noun = "unread change" if count == 1 else "unread changes"
+    return f"◈ BEAD {event} · {bead_id} · {count} {noun}"
 
 
 def change_read_command(bead_id: str) -> str:
@@ -89,4 +100,9 @@ def _time_label(timestamp: str, now: datetime) -> str:
     return moment.strftime("%H:%M" if today else "%Y-%m-%d %H:%M")
 
 
-__all__ = ["change_read_command", "render_change_lines", "render_change_notice"]
+__all__ = [
+    "change_read_command",
+    "render_change_lines",
+    "render_change_notice",
+    "render_short_change_notice",
+]

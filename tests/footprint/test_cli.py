@@ -191,6 +191,12 @@ print('\\n'.join(sorted(after - before)))
     )
     assert result.returncode == 0, result.stderr
     loaded = set(result.stdout.splitlines())
+    # ``main`` loads the bead change reminder too, which must stay as light.
+    loaded -= {
+        "sase.assigned_bead",
+        "sase.env_contracts",
+        "sase.main.bead_change_reminder",
+    }
     allowed = {
         "sase.footprint",
         "sase.footprint._actor",

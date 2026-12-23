@@ -16,8 +16,9 @@ from sase.plan_chain import (
 
 from collections.abc import Mapping
 from dataclasses import replace
+import logging
 import os
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sase.agent._agent_session_attach_resolution import (
     resolve_agent_session_attach_plan,
@@ -92,6 +93,11 @@ from .result_projection import (
     retained_log_total_bytes,
     select_monitor_result_evidence,
 )
+
+if TYPE_CHECKING:
+    from sase.bead.changes.reminder import BeadChangeReminder
+
+_logger = logging.getLogger(__name__)
 
 
 def _clean_str_list(value: object) -> list[str] | None:
@@ -313,6 +319,7 @@ def launch_followup_agent(
             _followup_effort,
             model=_followup_model_name,
         )
+    bead_reminder = _pending_bead_change_reminder(artifacts_dir, lane)
     prompt_kwargs: dict[str, Any] = {
         "starter_name": starter_name if settled else None,
         "agent_session_name": lane,
@@ -367,6 +374,7 @@ def launch_followup_agent(
         "host_completion_receipt_path": os.path.join(
             artifacts_dir, HOST_COMPLETION_RECEIPT_FILENAME
         ),
+        "bead_change_notice": bead_reminder.notice if bead_reminder else None,
     }
 
     def _compose(degraded_reason: str | None) -> str:
@@ -482,6 +490,8 @@ def launch_followup_agent(
         artifacts_dir: str | None = None,
         pid: int | None = None,
     ) -> FollowupLaunchResult:
+        if bead_reminder is not None:
+            bead_reminder.mark_shown()
         if degraded_reason and claim_key is not None:
             update_delivery_workspace(
                 monitor_artifacts_dir,
@@ -529,6 +539,28 @@ def launch_followup_agent(
         record_not_launchable=_record_not_launchable_result,
         latch_guard=latch_guard,
     )
+
+
+def _pending_bead_change_reminder(
+    artifacts_dir: str, lane: str
+) -> BeadChangeReminder | None:
+    """Return what changed on the lane's bead that its agent has not read.
+
+    The monitor's own metadata names the bead, inherited from the starter. The
+    supervisor's environment never does.
+    """
+    try:
+        from sase.bead.assigned_bead import resolve_assigned_bead_id
+        from sase.bead.changes.reminder import pending_change_reminder
+        from sase.bead.changes.session import change_session_id
+
+        bead_id = resolve_assigned_bead_id(env={}, artifacts_dir=artifacts_dir)
+        if bead_id is None:
+            return None
+        return pending_change_reminder(change_session_id(lane), bead_id)
+    except Exception as exc:  # noqa: BLE001 - the follow-up still launches.
+        _logger.warning("Could not check the monitor's bead for changes: %s", exc)
+        return None
 
 
 def _wait_for_starter(

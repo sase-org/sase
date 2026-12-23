@@ -74,6 +74,44 @@ def test_a_note_reaches_an_agent_in_another_clone(world: BeadChangesWorld) -> No
     assert HEADING not in out
 
 
+def test_the_agent_is_reminded_until_it_reads_the_change(
+    world: BeadChangesWorld,
+) -> None:
+    world.start_turn()
+    world.person_notes("Keep the existing JSON shape.")
+
+    full = world.reminder()
+    assert full.startswith(f"◈ BEAD CHANGED · {world.bead_id} · 1 unread change\n")
+    assert "+ note from the user" in full
+    assert "JSON shape" not in full
+    short = world.reminder()
+    assert short.count("\n") == 1
+    assert f"sase bead read {world.bead_id} -r " in short
+
+    world.person_notes("And keep the field order.")
+    assert "2 unread changes\n  + note" in world.reminder()
+
+    world.read()
+    assert world.reminder() == ""
+
+
+def test_an_agents_own_writes_are_not_a_reminder(world: BeadChangesWorld) -> None:
+    world.start_turn()
+    world.run("note", world.bead_id, "Progress so far.")
+    world.run("close", world.bead_id, "--note", "All done.")
+
+    assert world.reminder() == ""
+
+
+def test_a_compact_read_keeps_the_reminder(world: BeadChangesWorld) -> None:
+    world.start_turn()
+    world.person_notes("Keep the existing JSON shape.")
+    world.as_agent()
+    world.read("--format", "compact")
+
+    assert "1 unread change" in world.reminder()
+
+
 def test_a_first_read_with_no_changes_says_nothing(world: BeadChangesWorld) -> None:
     world.person_notes("Written before the agent started.")
     world.as_agent()

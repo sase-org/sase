@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from sase.core.agent_identity_facade import AgentOwnerIdentity
 from sase.llm_provider._instruction_boundary import (
     AGENT_META_KEY,
     INSTRUCTIONS_DIR_NAME,
@@ -355,6 +356,36 @@ def test_fallback_provider_second_manifest_increments_attempt(
     assert manifest["facts"]["provider"] == "codex"
     assert manifest["delivery"]["attempt"] == 2
     assert manifest["delivery"]["model"] == "codex-model"
+
+
+@pytest.mark.parametrize(
+    "purpose", ["ordinary", "declaration_recovery", "conflict_repair"]
+)
+def test_only_the_provider_run_is_marked_as_the_agents_turn(
+    shadow_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch, purpose: str
+) -> None:
+    """Commands the runner starts itself must not use up the agent's reminder."""
+    owner = AgentOwnerIdentity("tester", "box")
+    monkeypatch.setattr("sase.config.get_agent_owner_identity", lambda: owner)
+    monkeypatch.setenv("SASE_AGENT_NAME", "worker--code")
+    seen: list[str | None] = []
+
+    class Provider(_FakeProvider):
+        def invoke(self, prompt: str, **kwargs: Any) -> InvokeResult:
+            seen.append(os.environ.get("SASE_AGENT_TURN_SESSION"))
+            return super().invoke(prompt, **kwargs)
+
+    invoke_with_instructions(
+        Provider(),
+        "prompt",
+        purpose=purpose,
+        artifacts_dir=shadow_env["artifacts_dir"],
+        **_invoke_kwargs(),
+    )
+
+    # Every turn of a session shares its ID.
+    assert seen == ["tester.box.worker"]
+    assert "SASE_AGENT_TURN_SESSION" not in os.environ
 
 
 def test_no_artifacts_dir_invokes_directly(shadow_env: dict[str, Any]) -> None:

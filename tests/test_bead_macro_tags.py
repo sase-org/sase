@@ -130,6 +130,17 @@ def test_bead_worker_macros_do_not_mention_autonomy(name: str) -> None:
     assert "%auto" not in body
 
 
+@pytest.mark.parametrize(
+    "name",
+    ["bd/work_phase_bead", "bd/land_epic", "bd/work_task"],
+)
+def test_bead_worker_macros_teach_the_change_reminder(name: str) -> None:
+    assert (
+        "If SASE says your bead changed, read it before you continue."
+        in _single_spaced(_builtin_prompt_body(name))
+    )
+
+
 def test_builtin_land_prompt_does_not_author_queue_weight() -> None:
     body = _builtin_prompt_body("bd/land_epic")
     cleaned, directives = extract_prompt_directives(body)
