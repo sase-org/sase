@@ -2,7 +2,7 @@
 
 Row rendering can only show the file-change pencil badge from its
 precomputed ``diff_has_real_edits`` / ``linked_file_change_hint`` fields (see
-``agent_file_change_hint`` in ``_agent_list_render_cache.py``). Classifying
+``agent_file_change_hint`` in ``_agent_list_render_agent_key.py``). Classifying
 those fields reads every referenced persisted diff -- the row's own
 ``diff_path`` plus any non-primary linked-repo commit diffs -- which measured
 ~0.40 s over 213 rows on the startup-critical loader pass. This mixin moves

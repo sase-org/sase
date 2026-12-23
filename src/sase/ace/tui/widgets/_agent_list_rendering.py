@@ -5,7 +5,10 @@ file re-exports the names that callers (and tests) historically import
 from ``_agent_list_rendering``:
 
 - ``_agent_list_render_layout`` — shared style constants and layout helpers.
-- ``_agent_list_render_cache`` — LRU-backed render cache and key builders.
+- ``_agent_list_render_cache`` — LRU-backed render cache (+ key builder façade).
+- ``_agent_list_render_agent_key`` — cache key for one agent row.
+- ``_agent_list_render_agent_signature`` — runtime-suffix part of that key.
+- ``_agent_list_render_banner_key`` — cache key for one group banner row.
 - ``_agent_list_render_agent`` — agent row formatter (+ cached wrapper).
 - ``_agent_list_render_agent_prefix`` — leading chrome for one agent row.
 - ``_agent_list_render_agent_status`` — status parenthetical for one agent row.
