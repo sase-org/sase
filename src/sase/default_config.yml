@@ -235,6 +235,10 @@ tool_runs:
   admission:
     max_concurrent: {}
     max_wait_seconds: 3600
+  # Upper bound on the pytest worker pool that every sase checkout on this host
+  # shares. Null keeps the built-in maximum of 32; CPU and available memory can
+  # still make the pool smaller. Set it in the machine layer (sase_<host>.yml).
+  max_test_workers: null
 
 # Machine-level service procs the `sase service` host starts, restarts, and
 # stops. Project-local sase.yml entries are ignored. Nothing runs until the

@@ -64,6 +64,17 @@ def test_config_schema_rejects_non_positive_tool_runs_days() -> None:
         Draft7Validator(schema()).validate({"tool_runs": {"summary_days": 0}})
 
 
+@pytest.mark.parametrize("value", [None, 1, 16])
+def test_config_schema_accepts_max_test_workers(value: int | None) -> None:
+    Draft7Validator(schema()).validate({"tool_runs": {"max_test_workers": value}})
+
+
+@pytest.mark.parametrize("value", [0, 1.5, "16"])
+def test_config_schema_rejects_invalid_max_test_workers(value: object) -> None:
+    with pytest.raises(ValidationError):
+        Draft7Validator(schema()).validate({"tool_runs": {"max_test_workers": value}})
+
+
 def test_default_config_tool_runs_match_schema_defaults() -> None:
     public_schema = schema()
     defaults = yaml.safe_load(
@@ -77,3 +88,4 @@ def test_default_config_tool_runs_match_schema_defaults() -> None:
     assert actual["log_max_bytes"] == properties["log_max_bytes"]["default"]
     assert actual["run_log_max_bytes"] == properties["run_log_max_bytes"]["default"]
     assert actual["event_max_bytes"] == properties["event_max_bytes"]["default"]
+    assert actual["max_test_workers"] == properties["max_test_workers"]["default"]

@@ -1738,6 +1738,12 @@
               "description": "Seconds a run waits for a slot before it is admitted over the cap with one warning; 0 waits indefinitely."
             }
           }
+        },
+        "max_test_workers": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "default": null,
+          "description": "Upper bound on the pytest worker pool shared by every sase checkout on the host. Null keeps the built-in maximum of 32, and a larger value does not raise it. CPU count and available memory can still make the pool smaller. Read from host config only; set it in the machine layer (sase_<host>.yml)."
         }
       }
     }

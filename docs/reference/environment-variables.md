@@ -121,9 +121,12 @@ VCS, workspace, and LLM registries load provider entry points directly.
 The pytest variables above describe one UID-scoped pool shared by `just` recipes and
 direct parallel pytest controllers. The first active lease records the effective
 capacity; later launchers honor that capacity until every holder exits, even if
-`MemAvailable` changes in the meantime. Automatic launchers require their floor
-atomically and then take currently free tokens up to the ceiling. Exact
-`SASE_PYTEST_WORKERS` requests wait for the complete request, and an explicit
+`MemAvailable` changes in the meantime. A host can lower the computed capacity's maximum
+of 32 with [`tool_runs.max_test_workers`](config/runtime-and-storage.md#tool_runs);
+unlike `SASE_TEST_GATE_SLOTS`, which wins over it, that setting keeps memory-based
+sizing and never conflicts with an active pool of another size. Automatic launchers
+require their floor atomically and then take currently free tokens up to the ceiling.
+Exact `SASE_PYTEST_WORKERS` requests wait for the complete request, and an explicit
 `SASE_TEST_GATE_SLOTS` value must match an already-active pool. The former whole-suite
 slot gate is fully superseded: admission, diagnostics, and SIGKILL-safe release are all
 expressed in worker tokens. A live holder also writes a progress heartbeat (collection

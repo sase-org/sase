@@ -302,6 +302,7 @@ tool_runs:
   admission:
     max_concurrent: {}
     max_wait_seconds: 3600
+  max_test_workers: null
 ```
 
 [Generated reference for `tool_runs`](runtime.md#tool_runs)
@@ -318,6 +319,14 @@ first-out before their command starts, and `max_wait_seconds` (default 3600, `0`
 disables) admits a run over the cap once it has waited that long. An invalid section
 never fails a run: the run prints one "admission unavailable" line and starts without a
 slot. See [Admission](../automation/tools.md#admission).
+
+`tool_runs.max_test_workers` lowers the maximum size of the pytest worker pool that
+every sase checkout on the host shares (default `null`, which keeps the built-in maximum
+of 32). It is only an upper bound: a larger value does not raise the maximum, and CPU
+count and available memory can still make the pool smaller. Set it in the machine layer
+(`sase_<host>.yml`); project-local values are ignored because the pool belongs to the
+host. If the config or the value is invalid, the built-in maximum applies. See
+[the pytest variables](../environment-variables.md#general) for how runs share the pool.
 
 The hourly `state_retention` housekeeping job applies this owner at most once per
 `housekeeping_interval_seconds` (default 3600), whether or not the filesystem is under

@@ -677,6 +677,8 @@ concurrent runs can see it. A run whose exemption is corroborated by a real ance
 lease (`SASE_TEST_GATE_GOVERNED=1`, or an xdist worker) is unaffected: its width was
 already paid for, so it is granted untouched.
 
+[`tool_runs.max_test_workers`](../reference/config/runtime-and-storage.md#tool_runs)
+lowers a host's 32-token maximum for good and keeps memory-based sizing.
 `SASE_TEST_GATE_SLOTS` overrides host-wide token capacity, `SASE_TEST_GATE_TIMEOUT`
 controls bounded admission waits, and `SASE_TEST_GATE_DIR` selects the shared pool
 directory. A live holder is also bounded: `SASE_TEST_GATE_STALE` (default 30 minutes

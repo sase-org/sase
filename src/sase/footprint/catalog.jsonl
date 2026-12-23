@@ -1,4 +1,4 @@
-{"count": 3842, "rev": "80360ab3d9d5", "schema": "sase.footprint.catalog/1"}
+{"count": 3843, "rev": "62faea47aae8", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -3062,6 +3062,7 @@
 {"area": "config.tool_runs", "id": "config:tool_runs.housekeeping_interval_seconds", "kind": "config", "label": "Housekeeping interval seconds", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.tool_runs", "id": "config:tool_runs.log_days", "kind": "config", "label": "Log days", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.tool_runs", "id": "config:tool_runs.log_max_bytes", "kind": "config", "label": "Log max bytes", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.tool_runs", "id": "config:tool_runs.max_test_workers", "kind": "config", "label": "Max test workers", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.tool_runs", "id": "config:tool_runs.run_log_max_bytes", "kind": "config", "label": "Run log max bytes", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.tool_runs", "id": "config:tool_runs.soft_ceiling.default", "kind": "config", "label": "Default", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.tool_runs", "id": "config:tool_runs.summary_days", "kind": "config", "label": "Summary days", "ns": "config", "parent": null, "src": "sase/default_config.yml"}

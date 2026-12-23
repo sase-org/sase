@@ -47,6 +47,7 @@ _TOOL_RUNS_FIELDS = (
     "housekeeping_interval_seconds",
     "soft_ceiling",
     "admission",
+    "max_test_workers",
 )
 
 

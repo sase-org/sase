@@ -2,9 +2,10 @@
 
 Split out of :mod:`tests._suite_gate`. Two separate questions live here. The
 *host budget* is how many worker tokens exist at all — configured explicitly or
-computed from CPUs and available memory. The *request range* is how many of
-them one run may ask for. :func:`fit_request_to_budget` is where the second is
-reconciled against the first.
+computed from CPUs and available memory, up to the host's configured maximum.
+The *request range* is how many of them one run may ask for.
+:func:`fit_request_to_budget` is where the second is reconciled against the
+first.
 """
 
 from __future__ import annotations
@@ -38,7 +39,11 @@ _MEMINFO_PATH = Path("/proc/meminfo")
 
 
 def configured_token_budget() -> tuple[int, bool]:
-    """Return the configured/computed host budget and whether it is explicit."""
+    """Return the configured/computed host budget and whether it is explicit.
+
+    A host's ``tool_runs.max_test_workers`` only bounds the computed budget, so
+    memory can still shrink the pool and the result stays computed.
+    """
     configured = os.environ.get("SASE_TEST_GATE_SLOTS")
     if configured is not None:
         return positive_int("SASE_TEST_GATE_SLOTS", configured), True
@@ -46,9 +51,30 @@ def configured_token_budget() -> tuple[int, bool]:
         _calculate_default_token_budget(
             cpu_count=os.cpu_count(),
             mem_available_kib=_read_mem_available_kib(_MEMINFO_PATH),
+            hard_limit=_host_token_limit(),
         ),
         False,
     )
+
+
+def _host_token_limit() -> int:
+    """Return the largest pool this host allows, never above the default.
+
+    The pool belongs to the host, so project-local config is not consulted:
+    every checkout must see the same ``tool_runs.max_test_workers``. Sizing a
+    test run must not depend on a healthy config, so an unreadable or invalid
+    value means the default limit.
+    """
+    try:
+        from sase.config.core import load_merged_config_for_local_path
+
+        tool_runs = load_merged_config_for_local_path(None).get("tool_runs") or {}
+        configured = tool_runs.get("max_test_workers")
+    except Exception:  # noqa: BLE001 - config must never fail a test run.
+        return _DEFAULT_HARD_TOKEN_LIMIT
+    if type(configured) is not int or configured < 1:
+        return _DEFAULT_HARD_TOKEN_LIMIT
+    return min(configured, _DEFAULT_HARD_TOKEN_LIMIT)
 
 
 def automatic_worker_range(budget: int) -> tuple[int, int]:
@@ -94,7 +120,10 @@ def _default_automatic_ceiling(budget: int, floor: int) -> int:
 
 
 def _calculate_default_token_budget(
-    *, cpu_count: int | None, mem_available_kib: int | None
+    *,
+    cpu_count: int | None,
+    mem_available_kib: int | None,
+    hard_limit: int = _DEFAULT_HARD_TOKEN_LIMIT,
 ) -> int:
     if cpu_count is None or cpu_count < 1:
         cpu_limit = 1
@@ -108,7 +137,7 @@ def _calculate_default_token_budget(
         worker_memory_kib = max(mem_available_kib - _RESERVED_MEMORY_KIB, 0)
         memory_limit = max(worker_memory_kib // _MEMORY_KIB_PER_WORKER, 1)
 
-    return max(1, min(cpu_limit, memory_limit, _DEFAULT_HARD_TOKEN_LIMIT))
+    return max(1, min(cpu_limit, memory_limit, hard_limit))
 
 
 def _read_mem_available_kib(path: Path) -> int | None:
