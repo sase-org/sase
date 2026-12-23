@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import stat
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -18,6 +20,7 @@ import pytest
 
 from sase.llm_provider._claude_helper_channel import (
     HELPER_TEMPLATE_FIRST_LINE,
+    _bead_change_hook_path,
     _helper_guard_path,
     helper_channel_settings_json,
     helper_template_path,
@@ -76,19 +79,28 @@ def test_helper_template_marker_and_size() -> None:
     assert "`sase_escalate`" in text
 
 
-def test_helper_settings_json_names_guard_path() -> None:
-    """The inline settings value parses and points at the guard script."""
-    raw = helper_channel_settings_json()
-    settings = json.loads(raw)
-    entries = settings["hooks"]["PreToolUse"]
+@pytest.mark.parametrize(
+    ("event", "matcher", "script"),
+    [
+        ("PreToolUse", "Bash|Skill", _helper_guard_path()),
+        ("PostToolUse", "*", _bead_change_hook_path()),
+    ],
+)
+def test_settings_json_registers_each_hook(
+    event: str, matcher: str, script: Path
+) -> None:
+    """The inline settings value parses and points at the installed scripts."""
+    settings = json.loads(helper_channel_settings_json())
+    assert set(settings["hooks"]) == {"PreToolUse", "PostToolUse"}
+    entries = settings["hooks"][event]
     assert len(entries) == 1
-    assert entries[0]["matcher"] == "Bash|Skill"
+    assert entries[0]["matcher"] == matcher
     hooks = entries[0]["hooks"]
     assert len(hooks) == 1
     assert hooks[0]["type"] == "command"
     assert hooks[0]["timeout"] == 10
-    assert os.fspath(_helper_guard_path()) in hooks[0]["command"]
-    assert _helper_guard_path().is_file()
+    assert shlex.split(hooks[0]["command"]) == [sys.executable, "-I", str(script)]
+    assert script.is_file()
 
 
 def test_helper_channel_argv_first_cycle() -> None:

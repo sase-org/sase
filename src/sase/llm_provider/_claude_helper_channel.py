@@ -1,10 +1,10 @@
-"""Claude native-helper channel: template path, guard settings, and probe.
+"""Claude native-helper channel: template path, hook settings, and probe.
 
 On every Claude invocation cycle SASE passes a compiled helper bundle (or
 this packaged static fallback) through ``--append-subagent-system-prompt-file``
 (when the CLI supports it) and an inline ``--settings`` JSON blob carrying a
-stdlib-only PreToolUse guard on ``Bash|Skill``. The template flag is gated
-by a cached no-API capability probe.
+stdlib-only PreToolUse guard on ``Bash|Skill`` and the root's PostToolUse bead
+change notice. The template flag is gated by a cached no-API capability probe.
 """
 
 from __future__ import annotations
@@ -27,10 +27,11 @@ SubagentPromptSupport = Literal["supported", "unknown", "unsupported"]
 HELPER_TEMPLATE_FIRST_LINE = "# SASE Helper Instructions"
 _HELPER_TEMPLATE_RESOURCE = "templates/claude_helper_instructions.md"
 _HELPER_GUARD_RESOURCE = "_claude_helper_guard.py"
+_BEAD_CHANGE_HOOK_RESOURCE = "_claude_bead_change_hook.py"
 
 _CAPABILITY_PROVIDER = "claude_helper_template"
 _PROBE_TIMEOUT_SECONDS = 20.0
-_GUARD_HOOK_TIMEOUT_SECONDS = 10
+_HOOK_TIMEOUT_SECONDS = 10
 
 
 def helper_template_path() -> Path:
@@ -51,30 +52,38 @@ def _helper_guard_path() -> Path:
     )
 
 
-def helper_channel_settings_json() -> str:
-    """Return the inline ``--settings`` JSON carrying the PreToolUse guard."""
-    command = (
-        f"{shlex.quote(sys.executable)} -I "
-        f"{shlex.quote(os.fspath(_helper_guard_path()))}"
+def _bead_change_hook_path() -> Path:
+    """Return the installed bead change notice script path."""
+    return Path(
+        str(resources.files("sase.llm_provider").joinpath(_BEAD_CHANGE_HOOK_RESOURCE))
     )
+
+
+def helper_channel_settings_json() -> str:
+    """Return the inline ``--settings`` JSON carrying SASE's Claude hooks."""
     return json.dumps(
         {
             "hooks": {
-                "PreToolUse": [
-                    {
-                        "matcher": "Bash|Skill",
-                        "hooks": [
-                            {
-                                "type": "command",
-                                "command": command,
-                                "timeout": _GUARD_HOOK_TIMEOUT_SECONDS,
-                            }
-                        ],
-                    }
-                ]
+                "PreToolUse": [_hook_entry("Bash|Skill", _helper_guard_path())],
+                "PostToolUse": [_hook_entry("*", _bead_change_hook_path())],
             }
         }
     )
+
+
+def _hook_entry(matcher: str, script: Path) -> dict[str, object]:
+    """Return the settings entry that runs *script* for the matching tools."""
+    command = f"{shlex.quote(sys.executable)} -I {shlex.quote(os.fspath(script))}"
+    return {
+        "matcher": matcher,
+        "hooks": [
+            {
+                "type": "command",
+                "command": command,
+                "timeout": _HOOK_TIMEOUT_SECONDS,
+            }
+        ],
+    }
 
 
 def _resolve_claude_executable(explicit: str | None = None) -> str | None:

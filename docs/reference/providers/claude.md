@@ -27,17 +27,18 @@ replaces `--session-id <uuid>` with `--resume <uuid>` so the nudge lands in the 
 Claude session.
 
 Every cycle also passes `--settings <inline JSON>` carrying a PreToolUse guard on
-`Bash|Skill`, exact-path `claudeMdExcludes` for SASE-owned root and home files, and
-`autoMemoryEnabled: false`, plus `--append-subagent-system-prompt-file <helper bundle>`
-when the installed CLI parses that flag (see "Native helpers" below).
+`Bash|Skill`, a PostToolUse [bead change notice](#bead-change-notices), exact-path
+`claudeMdExcludes` for SASE-owned root and home files, and `autoMemoryEnabled: false`,
+plus `--append-subagent-system-prompt-file <helper bundle>` when the installed CLI
+parses that flag (see "Native helpers" below).
 
 The root and helper files contain their respective compiled bundles and trailing
 invocation markers. They are private temporary files kept across all cycles and removed
 after the call. With `claude_explicit_instructions` disabled or no delivery plan, the
 root flag is `--append-system-prompt <single-turn directive>`, settings contain only the
-helper guard, and the helper uses the packaged static template. A failed root file
-restores the default root delivery, including native discovery; a failed helper file
-uses the static template independently.
+two hooks, and the helper uses the packaged static template. A failed root file restores
+the default root delivery, including native discovery; a failed helper file uses the
+static template independently.
 
 SASE also sets two Claude Code environment variables on the subprocess unless the caller
 already set them: `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, and `BASH_MAX_TIMEOUT_MS`
@@ -115,6 +116,24 @@ keeps the guard. `sase doctor -D -C providers.claude_helper_channel` runs the pr
 uncached and reports OK, or ERROR with next steps. Live probes also show that forked
 (nested) helpers carry `agent_id`, so the guard covers them as well.
 
+### Bead change notices
+
+When someone changes the bead an agent is working on, the agent's next `sase` command
+ends with a notice. The same `--settings` JSON installs a PostToolUse hook
+(`src/sase/llm_provider/_claude_bead_change_hook.py`) that gives Claude that notice
+sooner, after its next successful tool call of any kind.
+
+- Each set of changes is shown once, whether the hook or a `sase` command shows it
+  first. Until the agent reads the bead, its `sase` commands keep printing a one-line
+  version.
+- Native helpers never get the notice from the hook, and one they skip stays due for the
+  root.
+- The hook lists what changed, never the text of a note or field. Its check reads two
+  small files with the standard library and loads `sase` only when there is something
+  new to show.
+- A missing or damaged file, or any other error, means no notice. The tool call is never
+  affected.
+
 ### Model Mapping
 
 <!-- BEGIN GENERATED: model-tiers-claude -->
@@ -169,9 +188,9 @@ The reader pairs a `ToolUse` with its `ToolResult` by `tool_use_id` and collapse
 into one row.
 
 Stream parsing is the only writer for new runs. SASE does **not** install Claude Code
-hooks and does **not** write to the workspace's `.claude/settings.local.json`; earlier
-releases did, through the `sase_claude_tool_hook` console script, and new runs never
-request Claude's `--include-hook-events`.
+hooks to record tool calls and does **not** write to the workspace's
+`.claude/settings.local.json`; earlier releases did, through the `sase_claude_tool_hook`
+console script, and new runs never request Claude's `--include-hook-events`.
 
 The `schema_version` field on each row names _which writer produced it_, not how recent
 it is — the numbers are two lineages, not a sequence, so a higher number is not a newer
