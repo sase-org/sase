@@ -7,6 +7,7 @@ from datetime import datetime
 import pytest
 
 import sase.ace.tui.models.tribe_display as tribe_display
+from sase.ace.tui.agent_completion import collect_agent_wait_status_maps
 from sase.ace.tui.models._agent_tree import project_clan_tree
 from sase.ace.tui.models.agent import Agent, AgentType
 from sase.ace.tui.models.agent_runner_slots import refresh_runner_slot_context
@@ -14,6 +15,7 @@ from sase.ace.tui.models.agent_tribe_summary import (
     build_agent_tribe_summary_snapshot,
     _tribe_panel_identity,
 )
+from sase.agent.status_buckets import agent_status_bucket
 from sase.core.agent_identity_facade import (
     AgentIdentitySnapshot,
     AgentOwnerIdentity,
@@ -687,3 +689,56 @@ def test_tribe_and_nested_clan_counts_split_monitoring() -> None:
     nested = snapshot.units[0].status_counts
     assert nested is not None
     assert (nested.running, nested.monitoring) == (1, 1)
+
+
+def _research_clan(*members: tuple[str, str]) -> list[Agent]:
+    return project_clan_tree(
+        [
+            _agent(
+                f"research.{name}",
+                status,
+                start_minute=minute,
+                clan="research",
+                generation="gen-1",
+            )
+            for minute, (name, status) in enumerate(members)
+        ]
+    )
+
+
+@pytest.mark.parametrize("sibling", ["DONE", "RUNNING", "FAILED"])
+def test_clan_with_lone_hijacked_member_is_stopped_on_every_surface(
+    sibling: str,
+) -> None:
+    rows = _research_clan(("held", "HIJACKED"), ("other", sibling))
+    clan = rows[0]
+
+    snapshot = build_agent_tribe_summary_snapshot(
+        "epic", rows, panel_collapsed=True, now=_NOW
+    )
+
+    assert (clan.status, agent_status_bucket(clan)) == ("HIJACKED", "Stopped")
+    unit = snapshot.units[0]
+    assert (unit.status, unit.status_bucket) == ("HIJACKED", "Stopped")
+    assert (snapshot.status, snapshot.status_bucket) == ("HIJACKED", "Stopped")
+    assert collect_agent_wait_status_maps(rows).buckets["research"] == "Stopped"
+
+
+@pytest.mark.parametrize("label", ["QUESTION", "WAITING INPUT"])
+def test_clan_live_monitor_label_stays_running_on_every_surface(label: str) -> None:
+    rows = _research_clan(("monitor", label), ("other", "DONE"))
+    monitor = next(row for row in rows if row.agent_name == "research.monitor")
+    monitor.status_bucket = "Running"
+    monitor.monitor_start_status = label
+    monitor.monitor_stop_status = "ANSWERED"
+    monitor.monitor_state = "running"
+    rows = project_clan_tree(rows)
+
+    snapshot = build_agent_tribe_summary_snapshot(
+        "epic", rows, panel_collapsed=True, now=_NOW
+    )
+
+    assert agent_status_bucket(rows[0]) == "Running"
+    assert snapshot.units[0].status_bucket == "Running"
+    assert (snapshot.status, snapshot.status_bucket) == ("RUNNING", "Running")
+    assert collect_agent_wait_status_maps(rows).buckets["research"] == "Running"

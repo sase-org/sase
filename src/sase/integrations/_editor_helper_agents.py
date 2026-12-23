@@ -15,8 +15,9 @@ from sase.agent.status_buckets import (
     aggregate_agent_group_status,
     aggregate_clan_member_status,
     status_bucket_for_values,
+    valid_status_bucket,
 )
-from sase.monitor_state import is_monitor_member_role
+from sase.monitor_state import is_monitor_member_role, status_is_live_monitor_label
 from sase.monitor_status import (
     DEFAULT_MONITOR_STOP_STATUS,
     clamp_monitor_status_or_default,
@@ -45,7 +46,13 @@ class _CatalogMember:
     tribe: str | None
     agent_tab: str | None = None
     status: str = "RUNNING"
+    status_bucket: str | None = None
     is_monitor: bool = False
+    live_monitor: bool = False
+
+    @property
+    def effective_bucket(self) -> str:
+        return self.status_bucket or status_bucket_for_values(self.status)
 
 
 def agent_catalog_response(request: dict[str, Any]) -> dict[str, Any]:
@@ -214,6 +221,7 @@ def _derive_group_entries(snapshot: Any, agents: Iterable[Any]) -> list[dict[str
 
 
 def _catalog_members(snapshot: Any, agents: Iterable[Any]) -> list[_CatalogMember]:
+    from sase.agent.running_listing import record_status_bucket
     from sase.core.agent_clan_context import (
         clan_context_by_key,
         clan_context_for,
@@ -222,8 +230,8 @@ def _catalog_members(snapshot: Any, agents: Iterable[Any]) -> list[_CatalogMembe
     from sase.core.agent_tribe import load_raw_agent_tribes
     from sase.plan_chain import agent_session_base
 
-    statuses = {
-        agent.artifacts_dir: agent.status
+    listed = {
+        agent.artifacts_dir: agent
         for agent in agents
         if getattr(agent, "artifacts_dir", None)
     }
@@ -276,6 +284,9 @@ def _catalog_members(snapshot: Any, agents: Iterable[Any]) -> list[_CatalogMembe
             declared_summary=meta.clan_summary,
             context=context,
         )
+        # An unlisted monitor still records its state, so a finished one whose
+        # stop label reads ``INTERRUPTED`` does not count as stopped here.
+        listing = listed.get(record.artifact_dir)
         members.append(
             _CatalogMember(
                 name=name,
@@ -288,10 +299,22 @@ def _catalog_members(snapshot: Any, agents: Iterable[Any]) -> list[_CatalogMembe
                 clan_tribe=clan_tribe,
                 tribe=persisted_tribe or ((meta.tribe or "").strip() or None),
                 agent_tab=(getattr(meta, "agent_tab", None) or "").strip() or None,
-                status=statuses.get(record.artifact_dir) or _record_status(record),
+                status=(listing.status if listing else None) or _record_status(record),
+                status_bucket=(
+                    valid_status_bucket(listing.status_bucket)
+                    if listing
+                    else record_status_bucket(None, meta, record.done)
+                ),
                 is_monitor=is_monitor_member_role(
                     meta.agent_session_role,
                     meta.role_suffix,
+                ),
+                live_monitor=listing is not None
+                and status_is_live_monitor_label(
+                    listing.status,
+                    start_status=listing.monitor_start_status,
+                    stop_status=listing.monitor_stop_status,
+                    monitor_state=listing.monitor_state,
                 ),
             )
         )
@@ -520,7 +543,7 @@ def _clan_entries(
         status = (
             aggregate_clan_member_status(
                 [
-                    (member.status, status_bucket_for_values(member.status))
+                    (member.status, member.effective_bucket, member.live_monitor)
                     for member in generation_members
                 ]
             )

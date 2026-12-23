@@ -397,3 +397,143 @@ def test_clan_entries_follow_lone_running_member_rule() -> None:
         [member("squad.alpha", "RUNNING"), member("squad.beta", "RUNNING")]
     )
     assert entries[0]["status"] == "RUNNING"
+
+    entries, _newest = _clan_entries(
+        [member("squad.alpha", "HIJACKED"), member("squad.beta", "RUNNING")]
+    )
+    assert entries[0]["status"] == "HIJACKED"
+    assert entries[0]["detail"] == "clan · 2 members · HIJACKED"
+
+
+def _squad_status(
+    monkeypatch: pytest.MonkeyPatch,
+    *members: tuple[dict[str, object], dict[str, object] | None],
+) -> str:
+    """Return the ``squad`` clan status from ``(record, listing)`` member facts.
+
+    A ``None`` listing leaves that member's record out of the agent listing.
+    """
+    from sase.agent.running_listing import RunningAgentInfo, _RunningAgentListing
+    from sase.core.agent_scan_wire import (
+        AGENT_SCAN_WIRE_SCHEMA_VERSION,
+        AgentArtifactRecordWire,
+        AgentArtifactScanOptionsWire,
+        AgentArtifactScanStatsWire,
+        AgentArtifactScanWire,
+        AgentMetaWire,
+    )
+    from sase.integrations._editor_helper_agents import agent_catalog_response
+
+    records = []
+    infos = []
+    for index, (record, listing) in enumerate(members):
+        timestamp = f"2026071902010{index}"
+        name = f"squad.m{index}"
+        artifact_dir = f"/tmp/artifacts/{timestamp}"
+        done = record.pop("done", None)
+        records.append(
+            AgentArtifactRecordWire(
+                project_name="sase",
+                project_dir="/tmp/sase",
+                project_file="/tmp/sase/sase.sase",
+                workflow_dir_name="ace-run",
+                artifact_dir=artifact_dir,
+                timestamp=timestamp,
+                agent_meta=AgentMetaWire(
+                    name=name,
+                    cl_name="change",
+                    agent_clan="squad",
+                    agent_clan_generation="g2",
+                    **record,
+                ),
+                done=done,
+                has_done_marker=done is not None,
+            )
+        )
+        if listing is not None:
+            infos.append(
+                RunningAgentInfo(
+                    name=name,
+                    project="sase",
+                    pid=None,
+                    model=None,
+                    provider=None,
+                    workspace_num=None,
+                    duration="1m",
+                    approve=False,
+                    artifacts_dir=artifact_dir,
+                    **listing,
+                )
+            )
+    snapshot = AgentArtifactScanWire(
+        schema_version=AGENT_SCAN_WIRE_SCHEMA_VERSION,
+        projects_root="/tmp/projects",
+        options=AgentArtifactScanOptionsWire(),
+        stats=AgentArtifactScanStatsWire(),
+        records=records,
+    )
+    agents = _RunningAgentListing(infos, artifact_snapshot=snapshot)
+    monkeypatch.setattr("sase.agent.running_listing.list_all_agents", lambda: agents)
+    monkeypatch.setattr("sase.core.agent_tribe.load_raw_agent_tribes", lambda: {})
+
+    entries = agent_catalog_response({"schema_version": 1})["entries"]
+    return next(entry["status"] for entry in entries if entry["kind"] == "clan")
+
+
+_RUNNING_MEMBER: tuple[dict[str, object], dict[str, object]] = (
+    {},
+    {"status": "RUNNING"},
+)
+
+
+def test_clan_catalog_keeps_listed_custom_stopped_label(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gate = ({}, {"status": "UPDATE SASE?", "status_bucket": "Stopped"})
+
+    assert _squad_status(monkeypatch, gate, _RUNNING_MEMBER) == "UPDATE SASE?"
+
+
+@pytest.mark.parametrize("label", ["QUESTION", "WAITING INPUT"])
+def test_clan_catalog_reads_live_monitor_label_as_running(
+    monkeypatch: pytest.MonkeyPatch, label: str
+) -> None:
+    monitor = (
+        {"agent_session_role": "monitor", "role_suffix": "--mon"},
+        {
+            "status": label,
+            "status_bucket": "Running",
+            "monitor_start_status": label,
+            "monitor_stop_status": "ANSWERED",
+            "monitor_state": "running",
+        },
+    )
+    gate = ({}, {"status": "UPDATE SASE?", "status_bucket": "Stopped"})
+
+    assert _squad_status(monkeypatch, monitor, gate) == "UPDATE SASE?"
+    assert _squad_status(monkeypatch, monitor, _RUNNING_MEMBER) == "RUNNING"
+
+
+def test_clan_catalog_ignores_unlisted_settled_interrupted_monitor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase.core.agent_scan_wire import DoneMarkerWire
+    from sase.core.agent_scan_wire_agent_session_turn import AgentSessionTurnWire
+
+    monitor = (
+        {
+            "agent_session_role": "monitor",
+            "role_suffix": "--mon",
+            "agent_session_turn": AgentSessionTurnWire(
+                kind="monitor",
+                id="m1",
+                state="completed",
+                start_status="WATCHING",
+                stop_status="INTERRUPTED",
+            ),
+            "done": DoneMarkerWire(outcome="monitored", cl_name="change"),
+        },
+        None,
+    )
+
+    assert _squad_status(monkeypatch, monitor, _RUNNING_MEMBER) == "RUNNING"

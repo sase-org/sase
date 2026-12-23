@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from sase.ace.tui.models._fleet_agents_nodes import _remote_agent_session_container
 from sase.ace.tui.models.agent import Agent, AgentType
 from sase.ace.tui.models.fleet_agents import project_fleet_agents
 from sase.ace.tui.widgets._agent_list_rendering import format_agent_option
@@ -359,3 +360,48 @@ def test_project_mixed_agent_tree_matches_reproject_and_refilter_shapes() -> Non
         list(harness._agents_local_with_children)
     )
     assert _tree_shape(refiltered) == _tree_shape(expected)
+
+
+def _remote_crew_container(*members: tuple[str, str, str | None]) -> Agent:
+    """Project a remote session whose page omits its root row."""
+    summaries = tuple(
+        fleet_summary(
+            agent_id=f"crew--{suffix}",
+            run_id=f"2026091012{index:02d}00",
+            agent_name=f"crew--{suffix}",
+            legacy_family_id="crew",
+            legacy_family_role="member",
+            parent_timestamp="20260910120000",
+        )
+        for index, (suffix, _status, _bucket) in enumerate(members, start=1)
+    )
+    projection = project_fleet_agents(
+        catalog_response=fleet_host_response(alias="apollo", summaries=summaries)
+    )
+    by_name = {row.agent_name: row for row in projection.fleet_rows}
+    rows = []
+    for suffix, status, bucket in members:
+        row = by_name[f"crew--{suffix}"]
+        row.status = status
+        row.status_bucket = bucket
+        rows.append(row)
+    return _remote_agent_session_container("apollo", "crew", rows)
+
+
+def test_remote_session_container_keeps_its_own_source_rule() -> None:
+    gate = ("gate", "UPDATE SASE?", "Stopped")
+
+    mixed = _remote_crew_container(gate, ("code", "RUNNING", None))
+    assert mixed.is_clan_container is False
+    assert mixed.status == "QUESTION"
+    assert mixed.status_display_source is None
+
+    failed = _remote_crew_container(gate, ("code", "FAILED", None))
+    assert failed.status == "QUESTION"
+    assert failed.status_display_source is None
+
+    for lone in (gate, ("code", "TESTING", "Running"), ("code", "FAILED", None)):
+        container = _remote_crew_container(lone, ("plan", "DONE", None))
+        assert container.status == lone[1]
+        assert container.status_display_source is not None
+        assert container.status_display_source.agent_name == f"crew--{lone[0]}"

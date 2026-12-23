@@ -329,6 +329,45 @@ def test_refresh_runner_slot_context_keeps_lone_failed_testing_clan_status(
     assert summary.failed == 1
 
 
+@pytest.mark.parametrize("effective_limit", [None, 10])
+def test_refresh_runner_slot_context_keeps_lone_stopped_gate_clan_status(
+    effective_limit: int | None,
+) -> None:
+    membership = {
+        "agent_clan": "research",
+        "agent_clan_generation": "20260712120000",
+    }
+    gate = _agent(
+        "research.gate",
+        status="UPDATE SASE?",
+        status_bucket="Stopped",
+        gate_start_status="UPDATE SASE?",
+        gate_stop_status="SASE UPDATED",
+        gate_state="pending",
+        **membership,
+    )
+    rows = project_clan_tree(
+        [
+            gate,
+            _agent("research.running", status="RUNNING", **membership),
+            *(_agent(f"research.waiting-{n}", **membership) for n in range(2)),
+            *(
+                _agent(f"research.done-{n}", status="DONE", pid=None, **membership)
+                for n in range(4)
+            ),
+        ]
+    )
+
+    for _ in range(2):
+        refresh_runner_slot_context(rows, effective_limit=effective_limit)
+
+        clan = rows[0]
+        assert clan.status == "UPDATE SASE?"
+        assert agent_status_bucket(clan) == "Stopped"
+        assert clan.gate_state == "pending"
+        assert clan.status_display_source is gate
+
+
 @pytest.mark.parametrize("mode", ["fallback", "estimate", "authoritative"])
 def test_queued_session_clan_promotes_container_after_members(
     mode: str,

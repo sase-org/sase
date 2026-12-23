@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import Protocol
 
 from sase.core.rust import require_rust_binding
@@ -295,100 +296,95 @@ def agent_status_bucket(agent: _AgentStatusBucketRow) -> str:
     return status_bucket_for_values(agent.status, agent.retried_as_timestamp)
 
 
-#: Canonical status per bucket, used when a caller supplies an effective
-#: bucket that intentionally overrides a row's raw status.
-_BUCKET_REPRESENTATIVE_STATUS: dict[str, str] = {
-    "Stopped": "QUESTION",
-    "Failed": "FAILED",
-    "Starting": "STARTING",
-    "Running": "RUNNING",
-    QUEUED_STATUS_BUCKET: QUEUED_STATUS,
-    "Waiting": "WAITING",
-    "Done": "DONE",
-}
+type AgentGroupStatusEntry = tuple[str, str] | tuple[str, str, bool]
+"""One ``(status, effective_bucket[, live_monitor])`` group member.
+
+``live_monitor`` marks a row that only waits on a live monitor. Its status is
+the monitor's authored start label, so a label such as ``QUESTION`` counts as
+running work instead of a request for the user.
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class _AgentGroupStatus:
+    """Aggregate status of one agent group, all ``None`` for an empty group."""
+
+    status: str | None
+    bucket: str | None
+    clan_source_index: int | None
+    """Index of the member whose own status an agent clan shows, if any."""
+
+
+def _aggregate_group_status(entries: list[dict[str, object]]) -> _AgentGroupStatus:
+    """Call the shared ``sase_core::agent_archive`` group-status decision."""
+    group = require_rust_binding("aggregate_agent_group_status")(entries)
+    return _AgentGroupStatus(
+        status=group["status"],
+        bucket=group["bucket"],
+        clan_source_index=group["clan_source_index"],
+    )
+
+
+def agent_group_status(entries: Iterable[AgentGroupStatusEntry]) -> _AgentGroupStatus:
+    """Return the aggregate status, its bucket, and the clan's source member.
+
+    Question and pending-review statuses rank first, then any other member
+    whose effective bucket is ``Stopped``, then failure, running or starting,
+    queued, waiting, and done. A row whose effective bucket overrides the one
+    its status implies counts as that bucket: a handed-off approved planner
+    settles to ``Done``.
+
+    A clan shows the status of its one ``Stopped`` member even while others run
+    or have failed, unless another member asks for input. Only when no member
+    needs the user does its one running, starting, or failed member count.
+    """
+    return _aggregate_group_status(
+        [
+            {
+                "status": _canonical_status_text(entry[0]),
+                "effective_bucket": entry[1],
+                "live_monitor": entry[2] if len(entry) == 3 else False,
+            }
+            for entry in entries
+        ]
+    )
 
 
 def aggregate_agent_group_status(statuses: Iterable[str]) -> str | None:
-    """Return aggregate agent-group status in display-priority order."""
-    values = tuple(statuses)
-    if not values:
-        return None
-    if any(status in {"QUESTION", "WAITING INPUT"} for status in values):
-        return "QUESTION"
-    for pending_status in PENDING_PLAN_REVIEW_STATUSES:
-        if pending_status in values:
-            return pending_status
-    buckets = tuple(status_bucket_for_values(status) for status in values)
-    if "Failed" in buckets or "KILLED" in values:
-        return "FAILED"
-    if "Running" in buckets or "Starting" in buckets:
-        return "RUNNING"
-    if QUEUED_STATUS_BUCKET in buckets:
-        return QUEUED_STATUS
-    if "Waiting" in buckets:
-        return "WAITING"
-    if all(bucket == "Done" for bucket in buckets):
-        return "DONE"
-    return "RUNNING"
+    """Return aggregate agent-group status in display-priority order.
+
+    This label-only form has no effective buckets, so a ``HIJACKED`` or
+    ``INTERRUPTED`` label, which may name a finished monitor, never outranks
+    ongoing work.
+    """
+    return _aggregate_group_status(
+        [{"status": _canonical_status_text(status)} for status in statuses]
+    ).status
 
 
 def aggregate_agent_group_bucket(
-    entries: Iterable[tuple[str, str]],
+    entries: Iterable[AgentGroupStatusEntry],
 ) -> str | None:
-    """Return the aggregate display bucket for ``(status, effective_bucket)`` rows.
-
-    A row whose effective bucket already matches its raw status keeps that raw
-    status, so the priority ladder in :func:`aggregate_agent_group_status` still
-    sees the ``QUESTION`` / pending-review / ``KILLED`` special cases verbatim.
-    A row whose projection deliberately overrode its bucket — a handed-off
-    approved planner settles to ``Done`` — is substituted with that bucket's
-    canonical status so the override survives aggregation.
-    """
-    aggregate = aggregate_agent_group_effective_status(entries)
-    return None if aggregate is None else status_bucket_for_values(aggregate)
+    """Return the aggregate display bucket of :func:`agent_group_status`."""
+    return agent_group_status(entries).bucket
 
 
 def aggregate_agent_group_effective_status(
-    entries: Iterable[tuple[str, str]],
+    entries: Iterable[AgentGroupStatusEntry],
 ) -> str | None:
-    """Return aggregate status after applying row-level effective buckets."""
-    resolved = tuple(
-        status
-        if status_bucket_for_values(status) == bucket
-        else _BUCKET_REPRESENTATIVE_STATUS.get(bucket, status)
-        for status, bucket in entries
-    )
-    return aggregate_agent_group_status(resolved)
+    """Return the aggregate status of :func:`agent_group_status`."""
+    return agent_group_status(entries).status
 
 
 IN_FLIGHT_STATUS_BUCKETS: frozenset[str] = frozenset({"Starting", "Running"})
 
 
-def clan_status_source_index(entries: Sequence[tuple[str, str]]) -> int | None:
-    """Return the index of the member whose own status a clan shows, else None."""
-    aggregate = aggregate_agent_group_effective_status(entries)
-    if aggregate is None:
-        return None
-    aggregate_bucket = status_bucket_for_values(aggregate)
-    relevant = tuple(
-        index
-        for index, (_status, bucket) in enumerate(entries)
-        if bucket not in (QUEUED_STATUS_BUCKET, "Waiting", "Done")
-    )
-    if len(relevant) != 1:
-        return None
-    index = relevant[0]
-    bucket = entries[index][1]
-    if bucket in {"Failed", "Stopped", "Running"} and bucket == aggregate_bucket:
-        return index
-    if bucket == "Starting" and aggregate_bucket == "Running":
-        return index
-    return None
-
-
-def aggregate_clan_member_status(entries: Sequence[tuple[str, str]]) -> str | None:
-    """Return a clan's display status from per-member (status, bucket) entries."""
-    index = clan_status_source_index(entries)
-    if index is not None:
-        return entries[index][0]
-    return aggregate_agent_group_effective_status(entries)
+def aggregate_clan_member_status(
+    entries: Iterable[AgentGroupStatusEntry],
+) -> str | None:
+    """Return a clan's display status from its members' entries."""
+    members = tuple(entries)
+    group = agent_group_status(members)
+    if group.clan_source_index is not None:
+        return members[group.clan_source_index][0]
+    return group.status

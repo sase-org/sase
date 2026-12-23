@@ -72,6 +72,7 @@ def collect_agent_wait_status_maps(
     agents: Iterable[Agent],
 ) -> AgentWaitStatusMaps:
     """Return wait status and identity indexes from one in-memory snapshot."""
+    from sase.ace.tui.models.agent_session_members import row_is_monitoring
     from sase.ace.tui.models.agent_time import wait_display_agent
     from sase.ace.tui.models._agent_session_status import (
         agent_session_roster_container,
@@ -153,18 +154,19 @@ def collect_agent_wait_status_maps(
         # retain the real agent/session wait-target behavior.
         if group.name in buckets:
             continue
+        member_buckets = tuple(
+            (member, agent_status_bucket(member)) for member in group.members
+        )
         aggregate_bucket = aggregate_agent_group_bucket(
-            (member.status, agent_status_bucket(member)) for member in group.members
+            (member.status, bucket, row_is_monitoring(member, bucket))
+            for member, bucket in member_buckets
         )
         if aggregate_bucket is None:
             continue
         buckets[group.name] = aggregate_bucket
         clan_member_statuses[group.name] = tuple(
-            (
-                _clan_wait_member_label(group.name, member),
-                agent_status_bucket(member),
-            )
-            for member in group.members
+            (_clan_wait_member_label(group.name, member), bucket)
+            for member, bucket in member_buckets
         )
 
     tribe_rows = _collect_tribe_member_rows(all_agents)

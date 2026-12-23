@@ -6,10 +6,13 @@ lone stopped-member label.
 
 from __future__ import annotations
 
+import pytest
+
 from sase.ace.tui.models._agent_tree import project_clan_tree
 from sase.ace.tui.models.agent import Agent
 from sase.agent.status_buckets import agent_status_bucket
 from tests.ace.tui.models._agent_tree_clan_status_helpers import (
+    assert_turn_presentation_cleared,
     format_member,
     make_base_agent,
     make_clan_member,
@@ -17,11 +20,17 @@ from tests.ace.tui.models._agent_tree_clan_status_helpers import (
 )
 
 __all__ = [
+    "test_clan_gate_beside_input_request_stays_generic",
+    "test_clan_gate_beside_live_monitor_label_mirrors_gate",
+    "test_clan_gate_settling_hands_status_to_running_member",
+    "test_clan_live_monitor_label_is_mirrored_as_running",
     "test_clan_mirrors_lone_failed_gate_presentation",
     "test_clan_mirrors_lone_queued_agent_session_turn_rank",
     "test_clan_mirrors_lone_queued_member_admission_rank",
     "test_clan_mirrors_lone_running_member_gate_presentation",
+    "test_clan_mirrors_lone_stopped_gate_beside_other_members",
     "test_clan_mirrors_lone_stopped_member_label",
+    "test_clan_mirrors_lone_stopped_status_the_ladder_missed",
     "test_clan_queued_rank_reprojection_clears_wait_display_source",
     "test_clan_two_queued_members_keep_generic_queued_without_rank",
     "test_clan_waiting_companions_do_not_block_lone_queued_rank",
@@ -216,3 +225,133 @@ def test_clan_mirrors_lone_stopped_member_label() -> None:
 
     assert container.status == "WAITING INPUT"
     assert agent_status_bucket(container) == "Stopped"
+
+
+def _update_gate() -> Agent:
+    return make_clan_member(
+        "research.gate",
+        "gate",
+        status="UPDATE SASE?",
+        status_bucket="Stopped",
+        gate_start_status="UPDATE SASE?",
+        gate_stop_status="SASE UPDATED",
+        gate_state="pending",
+        gate_accent="#FFAF5F",
+    )
+
+
+def _reported_clan(gate: Agent, running: Agent) -> list[Agent]:
+    """Build the reported ``[S1 R1 W2 D4]`` member mix."""
+    return [
+        *(
+            make_clan_member(f"research.done-{index}", f"done-{index}", status="DONE")
+            for index in range(4)
+        ),
+        running,
+        make_clan_member("research.waiting-a", "waiting-a", status="WAITING"),
+        make_clan_member("research.waiting-b", "waiting-b", status="WAITING"),
+        gate,
+    ]
+
+
+def test_clan_mirrors_lone_stopped_gate_beside_other_members() -> None:
+    gate = _update_gate()
+    running = make_clan_member("research.running", "running", status="RUNNING")
+
+    container, *_ = project_clan_tree(_reported_clan(gate, running))
+
+    assert container.status == "UPDATE SASE?"
+    assert agent_status_bucket(container) == "Stopped"
+    assert container.gate_start_status == "UPDATE SASE?"
+    assert container.gate_stop_status == "SASE UPDATED"
+    assert container.gate_state == "pending"
+    assert container.gate_accent == "#FFAF5F"
+    assert container.status_display_source is gate
+    container_text = format_member(container)
+    member_text = format_member(gate, 1)
+    assert "(UPDATE SASE?)" in container_text.plain
+    assert "[S1 R1 W2 D4]" in container_text.plain
+    assert style_at(container_text, container_text.plain.index("UPDATE SASE?")) == (
+        style_at(member_text, member_text.plain.index("UPDATE SASE?"))
+    )
+
+
+def test_clan_gate_settling_hands_status_to_running_member() -> None:
+    gate = _update_gate()
+    running = make_clan_member("research.running", "running", status="WORKING PLAN")
+    container, *members = project_clan_tree(_reported_clan(gate, running))
+    assert container.status_display_source is gate
+
+    gate.status = "DONE"
+    gate.status_bucket = None
+    gate.gate_state = "completed"
+    reprojection, *_ = project_clan_tree([container, *members])
+
+    assert reprojection.status == "WORKING PLAN"
+    assert agent_status_bucket(reprojection) == "Running"
+    assert reprojection.status_display_source is running
+    assert_turn_presentation_cleared(reprojection)
+
+
+def _live_monitor(label: str) -> Agent:
+    return make_clan_member(
+        "research.monitor",
+        "monitor",
+        status=label,
+        status_bucket="Running",
+        monitor_start_status=label,
+        monitor_stop_status="ANSWERED",
+        monitor_state="running",
+    )
+
+
+@pytest.mark.parametrize("label", ["QUESTION", "WAITING INPUT"])
+def test_clan_gate_beside_live_monitor_label_mirrors_gate(label: str) -> None:
+    gate = _update_gate()
+
+    container, *_ = project_clan_tree([_live_monitor(label), gate])
+
+    assert container.status == "UPDATE SASE?"
+    assert agent_status_bucket(container) == "Stopped"
+    assert container.status_display_source is gate
+    assert container.monitor_state is None
+
+
+@pytest.mark.parametrize("label", ["QUESTION", "WAITING INPUT"])
+def test_clan_live_monitor_label_is_mirrored_as_running(label: str) -> None:
+    monitor = _live_monitor(label)
+    done = make_clan_member("research.done", "done", status="DONE")
+
+    container, *_ = project_clan_tree([monitor, done])
+
+    assert container.status == label
+    assert agent_status_bucket(container) == "Running"
+    assert container.status_display_source is monitor
+
+
+def test_clan_gate_beside_input_request_stays_generic() -> None:
+    asking = make_clan_member("research.asking", "asking", status="WAITING INPUT")
+
+    container, *_ = project_clan_tree([_update_gate(), asking])
+
+    assert container.status == "QUESTION"
+    assert agent_status_bucket(container) == "Stopped"
+    assert container.status_display_source is None
+    assert_turn_presentation_cleared(container)
+
+
+@pytest.mark.parametrize("status", ["HIJACKED", "INTERRUPTED"])
+@pytest.mark.parametrize("sibling", ["DONE", "RUNNING", "FAILED"])
+def test_clan_mirrors_lone_stopped_status_the_ladder_missed(
+    status: str, sibling: str
+) -> None:
+    stopped = make_clan_member("research.stopped", "stopped", status=status)
+
+    container, *_ = project_clan_tree(
+        [make_clan_member("research.other", "other", status=sibling), stopped]
+    )
+
+    assert container.status == status
+    assert agent_status_bucket(container) == "Stopped"
+    assert container.status_display_source is stopped
+    assert status in format_member(container).plain

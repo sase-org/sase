@@ -149,7 +149,9 @@ def resolve_agent_enter_targets(
     scope = classify_scope(agent)
     title = scope_title(agent)
 
-    if getattr(agent, "status", None) == "HIJACKED":
+    # A clan mirrors its hijacked member's status but owns nothing to recover,
+    # so it falls through to the clan branch and delegates to that member.
+    if scope != "clan" and getattr(agent, "status", None) == "HIJACKED":
         name = getattr(agent, "agent_name", None) or title or "agent"
         hijack_id = getattr(agent, "hijack_id", None)
         target = AgentEnterTarget(

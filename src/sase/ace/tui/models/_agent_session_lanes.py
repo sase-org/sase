@@ -11,8 +11,8 @@ from sase.monitor_state import (
     MONITOR_HELD_STATE,
     monitor_lane_status_bucket,
     monitor_state_is_terminal,
+    status_is_live_monitor_label,
 )
-from sase.monitor_status import monitor_status_pair
 from .agent import Agent, AgentType
 
 #: Buckets that claim an agent process is still executing.
@@ -81,14 +81,12 @@ def row_displays_live_monitor(agent: Agent) -> bool:
     following the doctrine that a monitor that has not reported never reads
     as finished.
     """
-    start = agent.monitor_start_status
-    stop = agent.monitor_stop_status
-    if not start and not stop:
-        return False
-    if monitor_state_is_terminal(agent.monitor_state):
-        return False
-    pair = monitor_status_pair(start, stop)
-    return (agent.status or "").casefold() == pair.start.casefold()
+    return status_is_live_monitor_label(
+        agent.status,
+        start_status=agent.monitor_start_status,
+        stop_status=agent.monitor_stop_status,
+        monitor_state=agent.monitor_state,
+    )
 
 
 def row_is_monitoring(row: Agent, bucket: str) -> bool:

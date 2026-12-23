@@ -13,4 +13,5 @@ nodes.
 
 A node's status is the word its row shows, including render-time overlays such as
 `FINALIZING`; a container node derives its status from its members, and an agent clan
-node with exactly one running member node shows that node's status.
+node shows the status of its only stopped member node, or of its only running one when
+no member needs input or has failed.

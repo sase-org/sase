@@ -160,15 +160,16 @@ def test_clan_stays_running_for_lone_plain_running_member() -> None:
 def test_clan_status_preserves_precedence_over_lone_running_member(
     higher: str,
 ) -> None:
-    members = [
-        make_testing_member(),
-        make_clan_member("research.higher", "higher", status=higher),
-    ]
+    higher_member = make_clan_member("research.higher", "higher", status=higher)
+    members = [make_testing_member(), higher_member]
 
     container, *_ = project_clan_tree(members)
 
     assert container.status == higher
-    assert container.status_display_source is None
+    if higher == "FAILED":
+        assert container.status_display_source is None
+    else:
+        assert container.status_display_source is higher_member
     assert_turn_presentation_cleared(container)
 
 

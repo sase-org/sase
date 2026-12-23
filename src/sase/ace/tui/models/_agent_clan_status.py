@@ -6,14 +6,15 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 from sase.agent.status_buckets import (
+    IN_FLIGHT_STATUS_BUCKETS,
     QUEUED_STATUS_BUCKET,
-    aggregate_agent_group_effective_status,
+    agent_group_status,
     aggregate_agent_group_status,
     agent_status_bucket,
-    clan_status_source_index,
     status_bucket_for_values,
 )
 
+from .agent_session_members import row_is_monitoring
 from .agent_time import wait_display_agent
 
 if TYPE_CHECKING:
@@ -29,6 +30,9 @@ _CLAN_MEMBER_STATUS_PRIORITIES: dict[str, int] = {
     "Waiting": 4,
     "Done": 5,
 }
+
+#: Buckets of a member that is neither idle nor finished.
+_ACTIVE_BUCKETS: frozenset[str] = IN_FLIGHT_STATUS_BUCKETS | {"Stopped", "Failed"}
 
 _TURN_STATUS_PRESENTATION_FIELDS: tuple[str, ...] = (
     "monitor_start_status",
@@ -65,9 +69,10 @@ def _copy_turn_status_presentation(target: Agent, source: Agent | None) -> None:
 def status_display_agent(agent: Agent) -> Agent:
     """Return the row whose status word *agent* presents.
 
-    A clan container with exactly one running member mirrors that member's
-    render-time status overlays through ``status_display_source``; every
-    other row presents its own status.
+    A clan container mirrors one member through ``status_display_source``,
+    including that member's render-time status overlays: its only stopped
+    member, or its only running or failed member when no member needs the
+    user. Every other row presents its own status.
     """
     return agent.status_display_source or agent
 
@@ -81,18 +86,26 @@ def apply_clan_container_status(
     """Project a clan container's status from its direct members.
 
     Members are deduplicated by ``identity``, keeping the first occurrence.
-    Aggregation uses :func:`aggregate_agent_group_effective_status` so a
-    row-level bucket override (for example ``TESTED`` with bucket ``Done``)
-    participates in the existing precedence ladder.
+    :func:`agent_group_status` makes the whole decision in one call, from each
+    member's status, effective bucket (so an override such as ``TESTED`` in
+    ``Done`` counts as done), and whether it only waits on a live monitor.
 
-    When a clan has exactly one running member (``STARTING`` included) and
-    the precedence-ladder aggregate bucket is ``Running``, the clan shows
-    that member's status exactly: the stored label, the effective bucket
-    (``Running`` or ``Starting``), and the monitor/gate presentation fields.
-    The render-time overlays of the status word (``FINALIZING`` and the
-    ``RETRYING (Ns)`` countdown) resolve through ``status_display_source``.
-    A member that needs the user (asking, awaiting plan review, or failed)
-    still outranks the running member via the ladder aggregate.
+    When exactly one member needs the user and its effective bucket is
+    ``Stopped``, the clan shows that member's status exactly, even while other
+    members run or have failed: the stored label, the effective bucket, and
+    the monitor/gate presentation fields. A second stopped member or a
+    ``WAITING INPUT`` member leaves the generic aggregate. A live monitor
+    labelled ``QUESTION`` or ``WAITING INPUT`` is running work, not a request.
+
+    The lone running rule comes second: when no member needs the user or has
+    failed, a clan with exactly one running member (``STARTING`` included)
+    mirrors that member the same way. A lone failed member is mirrored when
+    nothing is running. Render-time overlays of the status word
+    (``FINALIZING`` and the ``RETRYING (Ns)`` countdown) resolve through
+    ``status_display_source``.
+
+    A remote session container also projects through this helper. It is not a
+    clan, so it mirrors a member only when every other member is idle.
 
     When the aggregate bucket is Queued and exactly one unique member is
     queued, the clan attaches that member through ``wait_display_source``
@@ -120,29 +133,38 @@ def apply_clan_container_status(
     member_buckets = {
         id(member): agent_status_bucket(member) for member in unique_members
     }
-    entries = tuple(
-        (member.status, member_buckets[id(member)]) for member in unique_members
+    group = agent_group_status(
+        (
+            member.status,
+            member_buckets[id(member)],
+            row_is_monitoring(member, member_buckets[id(member)]),
+        )
+        for member in unique_members
     )
-    aggregate = aggregate_agent_group_effective_status(entries)
-    aggregate_bucket = (
-        None if aggregate is None else status_bucket_for_values(aggregate)
+    source = (
+        None
+        if group.clan_source_index is None
+        else unique_members[group.clan_source_index]
     )
-    source_index = clan_status_source_index(entries)
-    source = unique_members[source_index] if source_index is not None else None
+    if not container.is_clan_container and any(
+        member is not source and member_buckets[id(member)] in _ACTIVE_BUCKETS
+        for member in unique_members
+    ):
+        source = None
     if source is not None:
         container.status = source.status
         container.status_bucket = member_buckets[id(source)]
         _copy_turn_status_presentation(container, source)
         container.status_display_source = source
     else:
-        container.status = fallback if aggregate is None else aggregate
+        container.status = fallback if group.status is None else group.status
         container.status_bucket = None
         _copy_turn_status_presentation(container, None)
         container.status_display_source = None
     _set_clan_queued_wait_display_source(
         container,
         unique_members,
-        aggregate_bucket,
+        group.bucket,
         member_buckets,
     )
     return member_buckets

@@ -36,11 +36,17 @@ from tests.ace.tui.models.test_agent_tree_clan_status_monitor import (
     test_clan_stays_running_when_two_members_are_running,
 )
 from tests.ace.tui.models.test_agent_tree_clan_status_queued import (
+    test_clan_gate_beside_input_request_stays_generic,
+    test_clan_gate_beside_live_monitor_label_mirrors_gate,
+    test_clan_gate_settling_hands_status_to_running_member,
+    test_clan_live_monitor_label_is_mirrored_as_running,
     test_clan_mirrors_lone_failed_gate_presentation,
     test_clan_mirrors_lone_queued_agent_session_turn_rank,
     test_clan_mirrors_lone_queued_member_admission_rank,
     test_clan_mirrors_lone_running_member_gate_presentation,
+    test_clan_mirrors_lone_stopped_gate_beside_other_members,
     test_clan_mirrors_lone_stopped_member_label,
+    test_clan_mirrors_lone_stopped_status_the_ladder_missed,
     test_clan_queued_rank_reprojection_clears_wait_display_source,
     test_clan_two_queued_members_keep_generic_queued_without_rank,
     test_clan_waiting_companions_do_not_block_lone_queued_rank,

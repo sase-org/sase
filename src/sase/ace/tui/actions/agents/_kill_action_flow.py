@@ -68,7 +68,7 @@ class AgentKillActionFlowMixin:
             self.notify("No agent selected", severity="warning")  # type: ignore[attr-defined]
             return
 
-        if agent.status == "HIJACKED":
+        if agent.status == "HIJACKED" and not agent.is_clan_container:
             from ._hijack_recovery_panel import dismiss_hijacked_agent
 
             dismiss_hijacked_agent(self, agent)

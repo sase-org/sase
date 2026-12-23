@@ -257,7 +257,11 @@ class AgentFooterDisplayMixin:
                     )
                 except Exception:
                     enter_action_label = None
-            if current_agent is not None and current_agent.status == "HIJACKED":
+            if (
+                current_agent is not None
+                and not current_agent.is_clan_container
+                and current_agent.status == "HIJACKED"
+            ):
                 enter_action_label = "recover"
             cached_artifacts = getattr(self, "_cached_artifact_files", None)
             if (

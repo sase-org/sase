@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
+
+import pytest
 
 from sase.ace.tui.actions.agents import AgentsMixin
 from sase.ace.tui.modals import ConfirmDismissAllModal
@@ -141,3 +144,44 @@ def test_action_kill_agent_on_clan_container_dismisses_agent_session_and_monitor
         (agent_session_root.cl_name, agent_session_root.raw_suffix),
         (monitor.cl_name, monitor.raw_suffix),
     }
+
+
+@pytest.fixture
+def hijack_dismissals(monkeypatch: pytest.MonkeyPatch) -> list[Agent]:
+    dismissed: list[Agent] = []
+    monkeypatch.setattr(
+        "sase.ace.tui.actions.agents._hijack_recovery_panel.dismiss_hijacked_agent",
+        lambda _app, agent: dismissed.append(agent),
+    )
+    return dismissed
+
+
+def test_action_kill_agent_on_hijacked_clan_container_keeps_clan_cleanup(
+    hijack_dismissals: list[Agent],
+) -> None:
+    hijacked = replace(_done_row("sase-ps.one", "20260818102050"), status="HIJACKED")
+    done = _done_row("sase-ps.two", "20260818102051")
+    projected = project_clan_tree([hijacked, done])
+    container = next(agent for agent in projected if agent.is_clan_container)
+    assert container.status == "HIJACKED"
+    app = _ClanDismissApp(projected)
+    app.current_idx = projected.index(container)
+
+    app.action_kill_agent()
+
+    assert hijack_dismissals == []
+    assert len(app.pushed_modals) == 1
+
+
+def test_action_kill_agent_on_hijacked_member_still_dismisses_it(
+    hijack_dismissals: list[Agent],
+) -> None:
+    hijacked = replace(_done_row("sase-ps.one", "20260818102050"), status="HIJACKED")
+    projected = project_clan_tree([hijacked])
+    app = _ClanDismissApp(projected)
+    app.current_idx = projected.index(hijacked)
+
+    app.action_kill_agent()
+
+    assert hijack_dismissals == [hijacked]
+    assert app.pushed_modals == []

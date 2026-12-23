@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sase.monitor_status import DEFAULT_MONITOR_STOP_STATUS
+from sase.monitor_status import DEFAULT_MONITOR_STOP_STATUS, monitor_status_pair
 from sase.turns.state import (
     TurnStateConfig,
     is_real_turn_member,
@@ -77,6 +77,28 @@ def monitor_state_is_terminal(monitor_state: str | None) -> bool:
     the member is waiting on a human, not finished.
     """
     return turn_state_is_terminal(monitor_state, _MONITOR_STATE_CONFIG)
+
+
+def status_is_live_monitor_label(
+    status: str | None,
+    *,
+    start_status: str | None,
+    stop_status: str | None,
+    monitor_state: str | None,
+) -> bool:
+    """Return whether *status* is a running monitor's authored start label.
+
+    Such a label is free text, so ``QUESTION`` or ``WAITING INPUT`` there names
+    the command being watched, not a request for the user. A missing or
+    unknown ``monitor_state`` counts as live, following
+    :func:`monitor_state_is_terminal`.
+    """
+    if not start_status and not stop_status:
+        return False
+    if monitor_state_is_terminal(monitor_state):
+        return False
+    pair = monitor_status_pair(start_status, stop_status)
+    return (status or "").casefold() == pair.start.casefold()
 
 
 def monitor_lane_status_bucket(
@@ -189,4 +211,5 @@ __all__ = [
     "monitor_lane_status_bucket",
     "monitor_state_bucket",
     "monitor_state_is_terminal",
+    "status_is_live_monitor_label",
 ]

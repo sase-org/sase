@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from sase.ace.tui.actions.agents._agent_enter_models import CLAN_EMPTY_MESSAGE
+from sase.ace.tui.actions.agents._agent_enter_targets import (
+    enter_action_label_for_targets,
+)
+from sase.ace.tui.actions.agents._display_detail_footer import AgentFooterDisplayMixin
+from sase.ace.tui.models._agent_tree import project_clan_tree
 from sase.ace.tui.models.agent import Agent
 
 from ._agent_enter_targets_helpers import (
@@ -191,3 +197,93 @@ def test_clan_dispatch_chooser_titles_and_re_resolves_member(
     assert resolution.scope_title == _resolve(member, [notification]).scope_title
     captured["callback"](gate.key)
     assert dispatched == ["n-plan"]
+
+
+def test_projected_clan_enter_recovers_its_hijacked_member(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hijacked = _clan_member("worker", "HIJACKED", suffix="20260918020202")
+    running = _clan_member("run", "RUNNING", suffix="20260918030303")
+    clan, *members = project_clan_tree([hijacked, running])
+    assert clan.is_clan_container
+    assert clan.status == "HIJACKED"
+
+    resolution = _resolve(clan)
+    assert [target.kind for target in resolution.targets] == ["hijack"]
+    assert resolution.targets[0].row_identity == hijacked.identity
+    assert resolution.subject_identity == hijacked.identity
+    assert resolution == replace(_resolve(hijacked), subject_identity=hijacked.identity)
+
+    opened: list[Agent] = []
+    monkeypatch.setattr(
+        "sase.ace.tui.actions.agents._hijack_recovery_panel.open_hijack_recovery_panel",
+        lambda _app, agent: opened.append(agent),
+    )
+    app = _EnterApp(agents=[clan, *members])
+    app._dispatch_agent_enter_resolution(clan, app._agent_enter_resolution(clan))
+    assert opened == [hijacked]
+
+
+def test_projected_clan_with_two_hijacked_members_offers_no_recovery() -> None:
+    clan, *_ = project_clan_tree(
+        [
+            _clan_member("first", "HIJACKED", suffix="20260918020202"),
+            _clan_member("second", "HIJACKED", suffix="20260918030303"),
+        ]
+    )
+    assert clan.status == "HIJACKED"
+    assert clan.status_display_source is None
+
+    resolution = _resolve(clan)
+
+    assert resolution.targets == ()
+    assert resolution.empty_message == CLAN_EMPTY_MESSAGE
+    assert enter_action_label_for_targets(resolution.targets) is None
+
+
+class _FooterApp(AgentFooterDisplayMixin, _EnterApp):
+    """Smallest app that can compute the footer's Enter hint."""
+
+    current_tab = "agents"
+    current_attempt_number = None
+    _current_group_key = None
+
+    def __init__(self, agents: list[Agent]) -> None:
+        super().__init__(agents=agents)
+        self._marked_agents = set()
+
+    def _agent_panel_index(self) -> SimpleNamespace:
+        return SimpleNamespace(completed_count=0)
+
+    def _selected_agent_neighbor_count(self, _agent: Agent | None) -> int:
+        return 0
+
+    def _selected_agent_tmux_choice_count(self, _agent: Agent | None) -> int:
+        return 0
+
+    def enter_hint(self, agent: Agent) -> str | None:
+        hints: list[str | None] = []
+        footer = SimpleNamespace(
+            update_agent_bindings=lambda _agent, **kwargs: hints.append(
+                kwargs["enter_action_label"]
+            )
+        )
+        detail = SimpleNamespace(llm_calls_detail_level=0)
+        self._apply_agent_footer_update(detail, footer, agent)  # type: ignore[arg-type]
+        assert len(hints) == 1
+        return hints[0]
+
+
+def test_footer_enter_hint_follows_the_clans_resolved_targets() -> None:
+    first = _clan_member("first", "HIJACKED", suffix="20260918020202")
+    second = _clan_member("second", "HIJACKED", suffix="20260918030303")
+    running = _clan_member("run", "RUNNING", suffix="20260918040404")
+
+    lone = project_clan_tree([first, running])
+    assert lone[0].status == "HIJACKED"
+    assert _FooterApp(lone).enter_hint(lone[0]) == "recover agent"
+    assert _FooterApp(lone).enter_hint(first) == "recover"
+
+    both = project_clan_tree([first, second])
+    assert both[0].status == "HIJACKED"
+    assert _FooterApp(both).enter_hint(both[0]) is None

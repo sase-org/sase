@@ -8,9 +8,9 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Literal
 
 from sase.agent.status_buckets import (
+    agent_group_status,
     agent_status_bucket,
     aggregate_agent_group_bucket,
-    aggregate_agent_group_effective_status,
 )
 from ._agent_clan import (
     sase_agent_status_counts,
@@ -39,6 +39,7 @@ from .agent_session_members import (
     agent_session_running_monitor_row,
     concrete_agent_session_member_rows,
     is_sequential_agent_session_container,
+    row_is_monitoring,
 )
 from .agent_nodes import is_agents_tab_agent_node
 from .agent_panels import PanelKey, agent_panel_label
@@ -395,18 +396,19 @@ def _unit_snapshot(
     }
     if unit.is_clan_container:
         base_entries = tuple(
-            (member.status, agent_status_bucket(member))
+            (member.status, bucket, row_is_monitoring(member, bucket))
             for member in clan_members(unit)
+            for bucket in (agent_status_bucket(member),)
         )
     else:
         base_entries = tuple(
-            (row.status, bucket)
+            (row.status, bucket, row_is_monitoring(row, bucket))
             for row in rows
             if (bucket := effective_bucket_by_identity.get(row.identity)) is not None
         )
     lanes = clan_members(unit) if unit.is_clan_container else (unit,)
     monitor_entries = tuple(
-        (monitor.status, "Running")
+        (monitor.status, "Running", row_is_monitoring(monitor, "Running"))
         for lane in lanes
         if (monitor := agent_session_running_monitor_row(lane)) is not None
     )
@@ -561,9 +563,16 @@ def build_agent_tribe_summary_snapshot(
         for root, unit in zip(roots, units, strict=True)
         if unit.status_bucket in {"Failed", "Stopped", "Waiting"}
     )
-    aggregate_entries = tuple((unit.status, unit.status_bucket) for unit in units)
-    status = aggregate_agent_group_effective_status(aggregate_entries) or "EMPTY"
-    status_bucket = aggregate_agent_group_bucket(aggregate_entries) or "Running"
+    group = agent_group_status(
+        (
+            unit.status,
+            unit.status_bucket,
+            row_is_monitoring(root, unit.status_bucket),
+        )
+        for root, unit in zip(roots, units, strict=True)
+    )
+    status = group.status or "EMPTY"
+    status_bucket = group.bucket or "Running"
     agent_session_identities = {
         row.identity for row in real_rows if is_sequential_agent_session_container(row)
     }

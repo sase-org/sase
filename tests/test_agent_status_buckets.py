@@ -9,15 +9,19 @@ import pytest
 from sase.ace.tui.models._agent_clan import aggregate_clan_status
 from sase.agent.status_buckets import (
     ACTIVE_AGENT_STATUSES,
+    AGENT_STATUS_BUCKETS,
+    _AgentGroupStatus,
+    AgentGroupStatusEntry,
     HANDOFF_SETTLED_STATUSES,
     LEGEND_APPROVED_STATUS,
     LEGEND_FAILED_STATUS,
     PENDING_PLAN_REVIEW_STATUSES,
     PLAN_EXECUTION_FAILED_STATUSES,
-    _BUCKET_REPRESENTATIVE_STATUS,
     aggregate_agent_group_bucket,
     aggregate_agent_group_effective_status,
     aggregate_agent_group_status,
+    aggregate_clan_member_status,
+    agent_group_status,
     agent_is_asking,
     agent_status_bucket,
     is_pending_plan_review_status,
@@ -198,79 +202,55 @@ def test_aggregate_agent_group_bucket_preserves_special_status_paths(
     )
 
 
-def test_bucket_representative_statuses_round_trip() -> None:
-    assert all(
-        status_bucket_for_values(status) == bucket
-        for bucket, status in _BUCKET_REPRESENTATIVE_STATUS.items()
-    )
+@pytest.mark.parametrize("bucket", AGENT_STATUS_BUCKETS)
+def test_custom_label_takes_its_effective_bucket(bucket: str) -> None:
+    """A label no table knows aggregates as the bucket its row declares."""
+    expected = "Running" if bucket == "Starting" else bucket
+
+    assert aggregate_agent_group_bucket((("CUSTOM LABEL", bucket),)) == expected
 
 
 @pytest.mark.parametrize("status", ["RUNNING", "TESTING", "WORKING PLAN", "RETRYING"])
 def test_clan_status_source_lone_in_flight_member(status: str) -> None:
-    from sase.agent.status_buckets import (
-        aggregate_clan_member_status,
-        clan_status_source_index,
-    )
-
     entries = [
         (status, status_bucket_for_values(status)),
         ("DONE", "Done"),
         ("WAITING", "Waiting"),
     ]
-    assert clan_status_source_index(entries) == 0
+    assert agent_group_status(entries).clan_source_index == 0
     assert aggregate_clan_member_status(entries) == status
 
 
 def test_clan_status_source_lone_starting_member() -> None:
-    from sase.agent.status_buckets import (
-        aggregate_clan_member_status,
-        clan_status_source_index,
-    )
-
     entries = [("STARTING", "Starting"), ("DONE", "Done")]
-    assert clan_status_source_index(entries) == 0
+    assert agent_group_status(entries).clan_source_index == 0
     assert aggregate_clan_member_status(entries) == "STARTING"
 
 
 def test_clan_status_source_starting_plus_running_has_no_source() -> None:
-    from sase.agent.status_buckets import (
-        aggregate_clan_member_status,
-        clan_status_source_index,
-    )
-
     entries = [("STARTING", "Starting"), ("RUNNING", "Running")]
-    assert clan_status_source_index(entries) is None
+    assert agent_group_status(entries).clan_source_index is None
     assert aggregate_clan_member_status(entries) == "RUNNING"
 
 
 @pytest.mark.parametrize(
-    ("higher", "expected"),
-    [("FAILED", "FAILED"), ("QUESTION", "QUESTION"), ("PLAN", "PLAN")],
+    ("higher", "expected", "source"),
+    [("FAILED", "FAILED", None), ("QUESTION", "QUESTION", 1), ("PLAN", "PLAN", 1)],
 )
 def test_clan_status_source_defers_to_attention_member(
-    higher: str, expected: str
+    higher: str, expected: str, source: int | None
 ) -> None:
-    from sase.agent.status_buckets import (
-        aggregate_clan_member_status,
-        clan_status_source_index,
-    )
-
     entries = [
         ("TESTING", "Running"),
         (higher, status_bucket_for_values(higher)),
     ]
-    assert clan_status_source_index(entries) is None
+    assert agent_group_status(entries).clan_source_index == source
     assert aggregate_clan_member_status(entries) == expected
 
 
 def test_clan_status_source_lone_failed_override_label() -> None:
-    from sase.agent.status_buckets import (
-        aggregate_clan_member_status,
-        clan_status_source_index,
-    )
-
     entries = [("TESTED", "Failed"), ("WAITING", "Waiting"), ("DONE", "Done")]
-    assert clan_status_source_index(entries) == 0
+    assert agent_group_status(entries).clan_source_index == 0
     assert aggregate_clan_member_status(entries) == "TESTED"
 
 
@@ -285,23 +265,147 @@ def test_clan_status_source_lone_failed_override_label() -> None:
 def test_clan_status_source_none_without_relevant_member(
     entries: list[tuple[str, str]],
 ) -> None:
-    from sase.agent.status_buckets import (
-        aggregate_agent_group_effective_status,
-        aggregate_clan_member_status,
-        clan_status_source_index,
-    )
-
-    assert clan_status_source_index(entries) is None
+    assert agent_group_status(entries).clan_source_index is None
     assert aggregate_clan_member_status(entries) == (
         aggregate_agent_group_effective_status(entries)
     )
 
 
 def test_clan_status_source_empty_returns_none() -> None:
-    from sase.agent.status_buckets import (
-        aggregate_clan_member_status,
-        clan_status_source_index,
+    assert agent_group_status([]).clan_source_index is None
+    assert aggregate_clan_member_status([]) is None
+
+
+_GATE = ("UPDATE SASE?", "Stopped")
+
+
+@pytest.mark.parametrize(
+    "siblings",
+    [
+        [("RUNNING", "Running")],
+        [("STARTING", "Starting")],
+        [("FAILED", "Failed")],
+        [("RUNNING", "Running"), ("TESTING", "Running")],
+        [("RUNNING", "Running"), ("FAILED", "Failed"), ("DONE", "Done")],
+        [("QUESTION", "Running", True)],
+        [("WAITING INPUT", "Running", True)],
+    ],
+)
+def test_clan_shows_its_lone_stopped_member(
+    siblings: list[AgentGroupStatusEntry],
+) -> None:
+    entries = [*siblings, _GATE]
+
+    assert agent_group_status(entries).clan_source_index == len(siblings)
+    assert aggregate_clan_member_status(entries) == "UPDATE SASE?"
+    assert aggregate_agent_group_bucket(entries) == "Stopped"
+
+
+@pytest.mark.parametrize(
+    ("entries", "expected"),
+    [
+        ([_GATE, ("SUDO?", "Stopped")], "QUESTION"),
+        ([_GATE, ("TALE", "Stopped")], "QUESTION"),
+        ([_GATE, ("WAITING INPUT", "Running")], "QUESTION"),
+        ([_GATE, ("WAITING INPUT", "Running"), ("RUNNING", "Running")], "QUESTION"),
+        ([("PLAN", "Stopped"), ("HIJACKED", "Stopped")], "PLAN"),
+        ([("WAITING INPUT", "Running")], "QUESTION"),
+        ([("WAITING INPUT", "Running"), ("DONE", "Done")], "QUESTION"),
+    ],
+)
+def test_clan_stays_generic_without_one_stopped_request(
+    entries: list[AgentGroupStatusEntry], expected: str
+) -> None:
+    assert agent_group_status(entries).clan_source_index is None
+    assert aggregate_clan_member_status(entries) == expected
+    assert aggregate_agent_group_bucket(entries) == "Stopped"
+
+
+@pytest.mark.parametrize("label", ["QUESTION", "WAITING INPUT"])
+def test_live_monitor_label_is_running_work(label: str) -> None:
+    entries: list[AgentGroupStatusEntry] = [
+        (label, "Running", True),
+        ("DONE", "Done"),
+    ]
+
+    assert agent_group_status(entries) == _AgentGroupStatus("RUNNING", "Running", 0)
+    assert aggregate_clan_member_status(entries) == label
+
+
+def test_explicit_running_question_is_not_a_request() -> None:
+    entries = [("QUESTION", "Running"), ("DONE", "Done")]
+
+    assert agent_group_status(entries) == _AgentGroupStatus("RUNNING", "Running", 0)
+
+
+def test_explicit_stopped_waiting_input_is_mirrored() -> None:
+    entries = [("RUNNING", "Running"), ("WAITING INPUT", "Stopped")]
+
+    assert agent_group_status(entries).clan_source_index == 1
+    assert aggregate_clan_member_status(entries) == "WAITING INPUT"
+
+
+@pytest.mark.parametrize("status", ["HIJACKED", "INTERRUPTED"])
+@pytest.mark.parametrize(
+    ("sibling", "expected"),
+    [
+        ("DONE", None),
+        ("RUNNING", None),
+        ("FAILED", None),
+        ("PLAN", "PLAN"),
+        ("QUESTION", "QUESTION"),
+    ],
+)
+def test_effective_stopped_status_ranks_between_review_and_failure(
+    status: str, sibling: str, expected: str | None
+) -> None:
+    entries = [(status, "Stopped"), (sibling, status_bucket_for_values(sibling))]
+
+    for ordered in (entries, entries[::-1]):
+        assert aggregate_agent_group_effective_status(ordered) == (expected or status)
+        assert aggregate_agent_group_bucket(ordered) == "Stopped"
+    assert agent_group_status(entries).clan_source_index == (None if expected else 0)
+
+
+def test_mixed_effective_stopped_statuses_use_generic_question() -> None:
+    entries = [("HIJACKED", "Stopped"), ("INTERRUPTED", "Stopped")]
+
+    for ordered in (entries, entries[::-1]):
+        assert agent_group_status(ordered) == _AgentGroupStatus(
+            "QUESTION", "Stopped", None
+        )
+    assert agent_group_status(entries[:1] * 2) == _AgentGroupStatus(
+        "HIJACKED", "Stopped", None
     )
 
-    assert clan_status_source_index([]) is None
-    assert aggregate_clan_member_status([]) is None
+
+def test_settled_interrupted_monitor_does_not_outrank_running_member() -> None:
+    entries = [("INTERRUPTED", "Done"), ("RUNNING", "Running")]
+
+    assert agent_group_status(entries) == _AgentGroupStatus("RUNNING", "Running", 1)
+    assert aggregate_agent_group_bucket(entries[:1]) == "Done"
+
+
+@pytest.mark.parametrize("label", ["HIJACKED", "INTERRUPTED"])
+@pytest.mark.parametrize(
+    ("sibling", "expected"),
+    [
+        ("DONE", "RUNNING"),
+        ("RUNNING", "RUNNING"),
+        ("FAILED", "FAILED"),
+        ("WAITING", "WAITING"),
+        ("PLAN", "PLAN"),
+    ],
+)
+def test_label_only_aggregate_ignores_authored_stopped_labels(
+    label: str, sibling: str, expected: str
+) -> None:
+    assert aggregate_agent_group_status([label, sibling]) == expected
+    assert aggregate_agent_group_status([sibling, label]) == expected
+
+
+def test_aggregate_strips_glyphs_but_clan_keeps_the_exact_label() -> None:
+    entries = [("UPDATE SASE? ★", "Stopped"), ("EPIC CREATED √", "Done")]
+
+    assert aggregate_agent_group_status(["EPIC CREATED √", "DONE"]) == "DONE"
+    assert aggregate_clan_member_status(entries) == "UPDATE SASE? ★"

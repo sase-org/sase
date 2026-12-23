@@ -79,26 +79,34 @@ completed-wave fraction, such as `◐ 8/14 ∎`. Tribe Summary clan rows and bot
 the compact clan identity header use the same pips; the 19-cell rail stays unchanged.
 
 Clan rows aggregate member status using the same operational precedence: human-input
-questions, pending plan review, failure, and running/starting states outrank queued
-work; `QUEUED` then outranks `WAITING`, followed by an all-done result. Consequently, a
-clan with queued work and ordinary waiters displays `QUEUED` unless a higher-priority
-member state is present. When a clan has exactly one running member (`STARTING`
-included) and no asking, reviewing, or failed member, the clan shows that member's exact
-status: its label and styling, including the `FINALIZING` word and the `RETRYING (Ns)`
-countdown, on both the clan row and the CLAN `Status:` line. For example, a session
-running a `TESTING` monitor makes the clan read `TESTING`, while a failed monitor with
-an authored stop label can read `TESTED [W1 F1 D9]` and still remain in the Failed
-group. The shared status bucket and precedence are unchanged. The count chip counts each
-direct member, so a session only waiting on its monitor is `M` rather than `R`, and
-`BY_STATUS` grouping places a clan mirroring that lone member under `Monitoring`. A clan
-with both kinds of member stays under Running while its chip shows both letters.
-`TESTED` is only the authored turn label, not proof that verification passed. When the
-aggregate is `QUEUED` and exactly one direct member is queued, the clan row and CLAN
-`Status:` line also show that member's admission rank (`QUEUED #3/4`), plus the same
-`pN` / `held by` extras the member row shows. Two queued members stay generic `QUEUED`
-with no rank. The count chip remains concrete and independent, so `QUEUED #3/4 [Q1 D4]`
-keeps the rank next to the chip, and `QUEUED [Q3 W6]` reports three runner-slot waiters
-and six dependency, bead, or time waiters without merging the two categories.
+questions, pending plan review, any other stopped state (`HIJACKED`, `INTERRUPTED`),
+failure, and running/starting states outrank queued work; `QUEUED` then outranks
+`WAITING`, followed by an all-done result. Consequently, a clan with queued work and
+ordinary waiters displays `QUEUED` unless a higher-priority member state is present.
+
+When exactly one member is stopped, the clan shows that member's exact status, even
+while others run or have failed: a clan whose only stopped member reads `UPDATE SASE?`
+reads `UPDATE SASE? [S1 R1 W2 D4]`. With two or more stopped members, or a second member
+at `WAITING INPUT`, the clan uses the precedence above instead. A live monitor whose
+authored label is `QUESTION` or `WAITING INPUT` counts as running, not as a request.
+
+When no member needs you or has failed and exactly one member is running (`STARTING`
+included), the clan shows that member's exact status: its label and styling, including
+the `FINALIZING` word and the `RETRYING (Ns)` countdown, on both the clan row and the
+CLAN `Status:` line. For example, a session running a `TESTING` monitor makes the clan
+read `TESTING`, while a failed monitor with an authored stop label can read
+`TESTED [W1 F1 D9]` and still remain in the Failed group. The shared status bucket and
+precedence are unchanged. The count chip counts each direct member, so a session only
+waiting on its monitor is `M` rather than `R`, and `BY_STATUS` grouping places a clan
+mirroring that lone member under `Monitoring`. A clan with both kinds of member stays
+under Running while its chip shows both letters. `TESTED` is only the authored turn
+label, not proof that verification passed. When the aggregate is `QUEUED` and exactly
+one direct member is queued, the clan row and CLAN `Status:` line also show that
+member's admission rank (`QUEUED #3/4`), plus the same `pN` / `held by` extras the
+member row shows. Two queued members stay generic `QUEUED` with no rank. The count chip
+remains concrete and independent, so `QUEUED #3/4 [Q1 D4]` keeps the rank next to the
+chip, and `QUEUED [Q3 W6]` reports three runner-slot waiters and six dependency, bead,
+or time waiters without merging the two categories.
 
 A clan row whose waiting members name unknown targets attaches an orange `?N`
 immediately after the waiting count inside its count chip, as in `QUEUED [Q1 W3?2]`. `N`
