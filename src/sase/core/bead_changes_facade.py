@@ -76,9 +76,15 @@ class BeadSessionRecord:
     baseline: frozenset[str] | None
     """Events that existed when the session started; ``None`` until seeded."""
 
-    read: frozenset[str]
+    read_at: Mapping[str, str]
+    """When the session first read each event it had not seen before."""
+
     written: frozenset[str]
     has_cutoff: bool
+
+    @property
+    def read(self) -> frozenset[str]:
+        return frozenset(self.read_at)
 
     @property
     def seen(self) -> frozenset[str]:
@@ -178,7 +184,7 @@ def _record_from_wire(payload: Mapping[str, Any]) -> BeadSessionRecord:
     baseline = payload.get("baseline")
     return BeadSessionRecord(
         baseline=None if baseline is None else frozenset(baseline["event_ids"]),
-        read=frozenset(payload["read"]),
+        read_at=dict(payload["read"]),
         written=frozenset(payload["written"]),
         has_cutoff=payload.get("cutoff") is not None,
     )

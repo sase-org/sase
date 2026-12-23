@@ -105,13 +105,18 @@ def handle_plan_propose_command(
 ) -> NoReturn:
     """Submit a plan file for approval (used by /sase_plan skill).
 
-    Admission and reservation happen before any plan archive or artifact-link
-    mutation; the validated proposal is staged for host adoption.
+    Admission, the unread bead change check, and reservation happen before any
+    plan archive or artifact-link mutation; the validated proposal is staged for
+    host adoption.
     """
     try:
         artifacts_dir = handoff_guard(command="sase plan propose")
     except PendingHandoffError as exc:
         print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
+    from sase.bead.changes.gates import refuse_unread_changes
+
+    if refuse_unread_changes("sase plan propose"):
         sys.exit(1)
 
     from sase.agent.staged_handoff import (

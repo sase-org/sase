@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import logging
 import sys
-import time
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -22,20 +21,17 @@ from sase.bead.changes.session import (
     owning_beads_dir,
     session_bead_changes,
 )
+from sase.bead.changes.unread import fetch_missing_changes
 from sase.core.bead_changes_facade import (
     BeadChange,
     BeadChanges,
     BeadSessionRecord,
-    read_change_signal,
 )
 
 if TYPE_CHECKING:
     from sase.bead._cli_show_batch_shared import ShowBatch
 
 _logger = logging.getLogger(__name__)
-
-#: Longest a read waits to fetch a change another clone has already published.
-_REFRESH_LIMIT_SECONDS = 30.0
 
 
 @dataclass(frozen=True)
@@ -119,10 +115,7 @@ def begin_change_read(
         record = session.record()
         seen = record.seen if record is not None else frozenset()
         beads_dir, snapshot = _snapshot(session, local_beads_dir, seen)
-        missing = _missing(session, snapshot, seen)
-        if missing and _refresh(beads_dir):
-            snapshot = session_bead_changes(session, beads_dir, seen)
-            missing = _missing(session, snapshot, seen)
+        snapshot, missing = fetch_missing_changes(session, beads_dir, snapshot, seen)
     except Exception as exc:  # noqa: BLE001 - an untracked read still prints.
         _logger.warning("Could not check bead %s for changes: %s", session.bead_id, exc)
         return None
@@ -140,34 +133,6 @@ def _snapshot(
             pass
     beads_dir = owning_beads_dir(session.bead_id)
     return beads_dir, session_bead_changes(session, beads_dir, seen)
-
-
-def _missing(
-    session: BeadChangeSession, snapshot: BeadChanges, seen: frozenset[str]
-) -> tuple[BeadChange, ...]:
-    """Return published, unseen changes that are not in the local snapshot."""
-    known = seen.union(snapshot.event_ids)
-    return tuple(
-        change
-        for change in read_change_signal(session.bead_id)
-        if change.event_id not in known
-    )
-
-
-def _refresh(beads_dir: Path) -> bool:
-    """Sync this clone within the time limit; return whether it is worth rereading."""
-    from sase.bead._sync_diagnostics import is_in_tree_beads_dir
-    from sase.bead.sync import push_bead_work_launch
-
-    if is_in_tree_beads_dir(beads_dir):
-        # Those events travel with the project's own commits.
-        return False
-    outcome = push_bead_work_launch(
-        beads_dir,
-        worker_lock_wait=_REFRESH_LIMIT_SECONDS,
-        deadline=time.monotonic() + _REFRESH_LIMIT_SECONDS,
-    )
-    return not outcome.skipped_no_remote
 
 
 def _may_name(requested: str, bead_id: str) -> bool:

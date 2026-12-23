@@ -63,6 +63,10 @@ def handle_monitor_start(args: argparse.Namespace) -> int:
     except MonitorError as exc:
         print(f"sase monitor start: {exc}", file=sys.stderr)
         return 1
+    from sase.bead.changes.gates import refuse_unread_changes
+
+    if refuse_unread_changes("sase monitor start"):
+        return 1
     # In-agent starts always stage. The flag-read fail-open route is gone:
     # execution begins only after this turn completes through `/sase_final`.
     use_staged = bool(os.environ.get("SASE_AGENT"))

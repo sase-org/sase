@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from sase.finalizers.bead_changes import run_has_unread_bead_changes
 from sase.finalizers.commit_repair import load_commit_results
 from sase.finalizers.controller import FinalizerControllerError, run_finalizers
 from sase.finalizers.declaration import (
@@ -16,6 +17,7 @@ from sase.llm_provider.types import InvokeResult
 from sase.monitor._host_completion_shared import (
     HOST_COMPLETION_IDENTITY,
     NEEDS_ATTENTION_STATUS,
+    UNREAD_BEAD_CHANGES_REASON,
     HostCompletionSettlement,
     verdict_receipt_record,
 )
@@ -33,6 +35,7 @@ from sase.monitor.host_completion_state import (
     ambiguous_commit,
     can_finish_without_rerun,
     execution_context_drifted,
+    has_any_successful_receipt,
     install_prepared_declaration,
     new_obligation_ids,
     record_status,
@@ -189,6 +192,25 @@ def execute_host_completion(
                     **recover_kw,
                 )
             evidence = gate
+        # Last look before the first commit: a change may have landed while the
+        # checks above ran.
+        if not has_any_successful_receipt(
+            artifacts_dir
+        ) and run_has_unread_bead_changes(
+            artifacts_dir, workspace_dir=meta.get("workspace_dir")
+        ):
+            return recover_host_completion(
+                artifacts_dir,
+                meta,
+                intent_root=intent_root,
+                completion_ref=completion_ref,
+                reason=UNREAD_BEAD_CHANGES_REASON,
+                launch_recovery=launch_recovery,
+                release_claim=release_claim,
+                project_name=project_name,
+                record=record,
+                **recover_kw,
+            )
         _install_prepared_declaration(intent, artifacts_dir, pre_exec.publication)
         # Attribute terminal-failure bead recovery to the prepared run, not
         # the monitor: the coordinator inside run_finalizers follows this

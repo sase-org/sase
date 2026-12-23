@@ -31,11 +31,21 @@ from sase.finalizers.prepare import (
 
 
 def _handle_context(args: argparse.Namespace) -> int:
-    publication = publish_final_context()
+    from sase.finalizers.bead_changes import (
+        BEAD_CHANGES_CONTEXT_FIELD,
+        bead_changes_context,
+    )
+
+    payload = dict(publish_final_context().payload)
+    # Advice for this caller only: outside the published context, so a change
+    # that lands later never makes a declaration stale.
+    bead_changes = bead_changes_context()
+    if bead_changes is not None:
+        payload[BEAD_CHANGES_CONTEXT_FIELD] = bead_changes
     if args.format == "json":
-        print(json.dumps(publication.payload, indent=2, sort_keys=True))
+        print(json.dumps(payload, indent=2, sort_keys=True))
     else:
-        print(format_context_pretty(publication.payload))
+        print(format_context_pretty(payload))
     return 0
 
 
@@ -209,6 +219,9 @@ _DECLARATION_HANDLERS = {
     "submit": _handle_submit,
 }
 
+#: The declarations that end a turn, refused while bead changes are unread.
+_GATED_SUBCOMMANDS = frozenset({"defer", "prepare", "submit"})
+
 
 def handle_final_command(args: argparse.Namespace) -> None:
     """Dispatch a parsed ``sase final ...`` command."""
@@ -230,6 +243,11 @@ def handle_final_command(args: argparse.Namespace) -> None:
             )
         )
 
+    if subcommand in _GATED_SUBCOMMANDS:
+        from sase.bead.changes.gates import refuse_unread_changes
+
+        if refuse_unread_changes(f"sase final {subcommand}"):
+            sys.exit(1)
     handler = (
         _DECLARATION_HANDLERS.get(subcommand) if isinstance(subcommand, str) else None
     )

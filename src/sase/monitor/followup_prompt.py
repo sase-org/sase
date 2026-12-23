@@ -397,6 +397,12 @@ def _host_completion_reason_gloss(reason: str) -> str | None:
             "the plan needs a provider host completion cannot run — finish the "
             "change by hand."
         )
+    if reason == "unread_bead_changes":
+        return (
+            "someone changed the bead and no agent has read it — read the bead and "
+            "do any work the change needs. If you change no files, the check above "
+            "still stands: run `sase final submit` instead of the same check again."
+        )
     if reason == "incomplete_observations":
         return (
             "some repository observations were incomplete — re-observe and re-prepare."

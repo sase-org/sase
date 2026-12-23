@@ -198,6 +198,27 @@ def _author_close_note(
         sys.exit(1)
 
 
+def refuse_unread_close(
+    command: str, bead_ids: list[str], phases: list[str] | None = None
+) -> None:
+    """Exit when an agent would close its own bead without reading its changes.
+
+    Runs before the store is locked, because the check may have to sync it.
+    """
+    from sase.bead.changes.gates import refuse_unread_changes
+
+    closing = set(bead_ids)
+    if phases is not None:
+        try:
+            numbers = parse_phase_selectors(phases)
+        except PhaseSelectorError:
+            # The close itself reports a bad selector.
+            return
+        closing = {f"{epic}.{number}" for epic in bead_ids for number in numbers}
+    if refuse_unread_changes(command, closing=closing):
+        sys.exit(1)
+
+
 def handle_bead_close(args: argparse.Namespace) -> None:
     allow_sensitive = bool(getattr(args, "allow_sensitive", False))
     local_only = bool(getattr(args, "local_only", False))
@@ -233,6 +254,7 @@ def handle_bead_close(args: argparse.Namespace) -> None:
     from sase.bead.assigned_near_miss import refuse_if_assigned_near_miss
 
     refuse_if_assigned_near_miss([*args.ids, *routed_ids])
+    refuse_unread_close("sase bead close", routed_ids, phases)
     echo_rows: list[str] = []
     placement = "skip"
     placement_store: Any | None = None

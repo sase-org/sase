@@ -10,6 +10,7 @@ from sase.core.bead_changes_facade import BeadChange
 
 _MAX_NAME_CHARS = 80
 _FIELD_LABELS = {"task_type_fields": "task type fields"}
+_STATUS_GLYPHS = {"closed": "✓", "canceled": "✗", "reopened": "○"}
 
 
 def render_change_lines(
@@ -28,6 +29,25 @@ def render_change_lines(
     return [f"{indent}{summary:<{width}}   {time}".rstrip() for summary, time in rows]
 
 
+def render_change_notice(bead_id: str, changes: Sequence[BeadChange]) -> list[str]:
+    """Return the notice that tells an agent to read its bead, and how."""
+    statuses = [change.kind for change in changes if change.kind in _STATUS_GLYPHS]
+    canceled = bool(statuses) and statuses[-1] == "canceled"
+    one = len(changes) == 1
+    return [
+        f"◈ BEAD {'CANCELED' if canceled else 'CHANGED'} · {bead_id} · "
+        f"{len(changes)} unread change{'' if one else 's'}",
+        *render_change_lines(changes),
+        f"  Read {'it' if one else 'them'} before you continue:",
+        f"    {change_read_command(bead_id)}",
+    ]
+
+
+def change_read_command(bead_id: str) -> str:
+    """Return the command that shows an agent what changed on its bead."""
+    return f'sase bead read {bead_id} -r "Review bead changes"'
+
+
 def _summary(change: BeadChange) -> str:
     who = _writer(change)
     by_other = "" if change.origin in {"human", "bridge"} else f" by {who}"
@@ -42,7 +62,7 @@ def _summary(change: BeadChange) -> str:
         case "fields_edited":
             return f"~ {edited or 'text'} edited{by_other}"
         case "closed" | "canceled" | "reopened":
-            glyph = {"closed": "✓", "canceled": "✗", "reopened": "○"}[change.kind]
+            glyph = _STATUS_GLYPHS[change.kind]
             also = f", {edited} edited" if edited else ""
             return f"{glyph} {change.kind} by {who}{also}"
         case _:
@@ -69,4 +89,4 @@ def _time_label(timestamp: str, now: datetime) -> str:
     return moment.strftime("%H:%M" if today else "%Y-%m-%d %H:%M")
 
 
-__all__ = ["render_change_lines"]
+__all__ = ["change_read_command", "render_change_lines", "render_change_notice"]

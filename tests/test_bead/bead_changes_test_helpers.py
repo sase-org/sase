@@ -48,7 +48,13 @@ class BeadChangesWorld:
 
     def as_person(self) -> None:
         self.active_store = self.person_store
-        for name in ("SASE_AGENT_NAME", "SASE_BEAD_ID"):
+        # Any of these alone would mark the writer as an agent.
+        for name in (
+            "SASE_AGENT",
+            "SASE_AGENT_NAME",
+            "SASE_ARTIFACTS_DIR",
+            "SASE_BEAD_ID",
+        ):
             self.monkeypatch.delenv(name, raising=False)
 
     def as_agent(self, name: str = AGENT, *, bead_id: str | None = None) -> None:
@@ -88,6 +94,11 @@ class BeadChangesWorld:
     def ledger_files(self) -> list[Path]:
         root = self.tmp_path / ".sase" / "bead_changes"
         return sorted(root.rglob("*.json"))
+
+    def status(self) -> str:
+        """Return the bead's status in the agent's clone."""
+        with BeadProject(self.agent_store, beads_dirname=BEADS_DIRNAME_ROOT) as project:
+            return project.show(self.bead_id).status.value
 
     def events(self, store: Path) -> list[dict[str, Any]]:
         """Return every stored event on the bead, oldest first."""

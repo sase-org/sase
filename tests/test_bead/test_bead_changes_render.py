@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from sase.bead.changes.render import render_change_lines
+from sase.bead.changes.render import render_change_lines, render_change_notice
 from sase.core.bead_changes_facade import BeadChange
 
 
@@ -76,3 +76,23 @@ def test_an_unreadable_time_is_left_out() -> None:
     assert render_change_lines([_change("note_added", timestamp="soon")]) == [
         "  + note from the user"
     ]
+
+
+def test_the_notice_counts_the_changes_and_gives_the_command() -> None:
+    changes = [_change("note_added"), _change("fields_edited", "description")]
+
+    assert render_change_notice("sase-1", changes) == [
+        "◈ BEAD CHANGED · sase-1 · 2 unread changes",
+        "  + note from the user   10:12",
+        "  ~ description edited   10:12",
+        "  Read them before you continue:",
+        '    sase bead read sase-1 -r "Review bead changes"',
+    ]
+
+
+def test_the_notice_heading_follows_the_latest_status() -> None:
+    canceled = [_change("canceled"), _change("note_added")]
+
+    assert render_change_notice("sase-1", canceled)[0].startswith("◈ BEAD CANCELED")
+    reopened = [*canceled, _change("reopened")]
+    assert render_change_notice("sase-1", reopened)[0].startswith("◈ BEAD CHANGED")

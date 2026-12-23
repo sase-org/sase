@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -56,14 +58,29 @@ def current_change_session(
     A person, a monitored command and a job have no agent identity, so they
     have no session.
     """
+    return _change_session(os.environ, artifacts_dir)
+
+
+def run_change_session(artifacts_dir: Path | str) -> BeadChangeSession | None:
+    """Return the session of the run that owns *artifacts_dir*.
+
+    Reads only that run's metadata. The process settling a monitor may belong
+    to another agent, whose environment names another session and bead.
+    """
+    return _change_session({"SASE_ARTIFACTS_DIR": str(artifacts_dir)}, artifacts_dir)
+
+
+def _change_session(
+    env: Mapping[str, str], artifacts_dir: Path | str | None
+) -> BeadChangeSession | None:
     from sase.agent.identity import discover_agent_identity
     from sase.bead.assigned_bead import resolve_assigned_bead_id
 
     try:
-        identity = discover_agent_identity()
+        identity = discover_agent_identity(env)
         if identity is None:
             return None
-        bead_id = resolve_assigned_bead_id(artifacts_dir=artifacts_dir)
+        bead_id = resolve_assigned_bead_id(env=env, artifacts_dir=artifacts_dir)
         if bead_id is None:
             return None
         from sase.config import get_agent_owner_identity
@@ -199,6 +216,7 @@ __all__ = [
     "current_change_session",
     "own_event_ids",
     "owning_beads_dir",
+    "run_change_session",
     "session_bead_changes",
     "start_change_session",
 ]

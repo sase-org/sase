@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from typing import Any, cast
 
 from sase.core.continuation_wire import FingerprintDifferencesWire
+from sase.finalizers.bead_changes import run_has_unread_bead_changes
 from sase.finalizers.controller import FinalizerControllerError
 from sase.finalizers.declaration import FinalizerDeclarationError
 from sase.finalizers.prepare import load_prepared_completion
@@ -13,6 +14,7 @@ from sase.monitor._host_completion_shared import (
     COMPLETED_BY_HOST_STATUS,
     HOST_COMPLETION_IDENTITY,
     NEEDS_ATTENTION_STATUS,
+    UNREAD_BEAD_CHANGES_REASON,
     HostCompletionSettlement,
 )
 from sase.monitor.delivery import (
@@ -30,6 +32,7 @@ from sase.monitor.host_completion_state import (
     ensure_finalizer_plan,
     evaluate_intent,
     executor_capabilities,
+    has_any_successful_receipt,
     intent_artifacts_dir,
     record_status,
     recovery_launch_kwargs,
@@ -176,6 +179,26 @@ def run_host_completion(
                 **recover_kw,
             )
         intent = load_prepared_completion(completion_ref, artifacts_dir=intent_root)
+        # A commit that already landed means finishing has started, and a later
+        # change is too late for this run. Refresh before the first snapshot:
+        # syncing moves the bead clone's HEAD, which would look like drift.
+        if not has_any_successful_receipt(
+            artifacts_dir
+        ) and run_has_unread_bead_changes(
+            artifacts_dir, workspace_dir=meta.get("workspace_dir"), refresh=True
+        ):
+            return recover_host_completion(
+                artifacts_dir,
+                meta,
+                intent_root=intent_root,
+                completion_ref=completion_ref,
+                reason=UNREAD_BEAD_CHANGES_REASON,
+                launch_recovery=launch_recovery,
+                release_claim=release_claim,
+                project_name=project_name,
+                record=record,
+                **recover_kw,
+            )
         snapshot = _snapshot_execution_context(artifacts_dir, meta)
         resuming = should_resume_outstanding(
             receipt, intent, snapshot.plan, artifacts_dir

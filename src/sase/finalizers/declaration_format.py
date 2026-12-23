@@ -161,7 +161,28 @@ def format_context_pretty(payload: Mapping[str, Any]) -> str:
                 )
                 lines.append(f"    - {item.get('repo', '<unknown>')}: {summaries}")
     lines.extend(_commit_expectation_lines(payload.get("commit_expectation")))
+    lines.extend(_bead_change_lines(payload.get("bead_changes")))
     return "\n".join(lines)
+
+
+def _bead_change_lines(section: object) -> list[str]:
+    """Render what is unread on the assigned bead and what this turn has read."""
+
+    if not isinstance(section, Mapping):
+        return []
+    from sase.bead.changes.render import render_change_lines, render_change_notice
+    from sase.core.bead_changes_facade import BeadChange
+
+    bead_id = str(section.get("bead_id"))
+    unread = [BeadChange.from_wire(item) for item in section.get("unread") or ()]
+    read = [BeadChange.from_wire(item) for item in section.get("read_this_turn") or ()]
+    lines: list[str] = []
+    if read:
+        lines.extend(["", f"Changes read this turn on {bead_id}:"])
+        lines.extend(render_change_lines(read))
+    if unread:
+        lines.extend(["", *render_change_notice(bead_id, unread)])
+    return lines
 
 
 def _commit_expectation_lines(advisory: object) -> list[str]:

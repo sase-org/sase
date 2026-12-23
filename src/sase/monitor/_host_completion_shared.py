@@ -20,6 +20,7 @@ HOST_COMPLETION_IDENTITY = "host-completion"
 HOST_COMPLETED_OUTCOME = "host-completed"
 COMPLETED_BY_HOST_STATUS = "completed_by_host"
 NEEDS_ATTENTION_STATUS = "needs_attention"
+UNREAD_BEAD_CHANGES_REASON = "unread_bead_changes"
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,5 +46,6 @@ __all__ = [
     "HOST_COMPLETION_IDENTITY",
     "HostCompletionSettlement",
     "NEEDS_ATTENTION_STATUS",
+    "UNREAD_BEAD_CHANGES_REASON",
     "verdict_receipt_record",
 ]

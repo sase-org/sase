@@ -467,7 +467,7 @@ def _marker_is_successful(marker: Mapping[str, Any]) -> bool:
     return _result_matches_sha(marker.get("result"), sha)
 
 
-def _has_any_successful_receipt(artifacts_dir: str) -> bool:
+def has_any_successful_receipt(artifacts_dir: str) -> bool:
     markers = load_commit_results(artifact_root(artifacts_dir))
     return any(
         isinstance(marker, Mapping) and _marker_is_successful(marker)
@@ -538,7 +538,7 @@ def can_finish_without_rerun(
     artifacts_dir: str,
 ) -> bool:
     if not (
-        _has_any_successful_receipt(artifacts_dir)
+        has_any_successful_receipt(artifacts_dir)
         or _load_aggregate_result(artifacts_dir) is not None
     ):
         return False
@@ -557,7 +557,7 @@ def should_resume_outstanding(
         return False
     if ambiguous_commit(receipt, artifacts_dir):
         return False
-    if not _has_any_successful_receipt(artifacts_dir):
+    if not has_any_successful_receipt(artifacts_dir):
         return False
     return not all_required_actions_complete(intent, plan, artifacts_dir)
 

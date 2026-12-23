@@ -220,6 +220,10 @@ def handle_bead_update(args: argparse.Namespace) -> None:
     from sase.bead.assigned_near_miss import warn_if_assigned_near_miss
 
     warn_if_assigned_near_miss([*args.ids, *issue_ids])
+    if args.status == Status.CLOSED.value:
+        from sase.bead.cli_crud_lifecycle import refuse_unread_close
+
+        refuse_unread_close("sase bead update --status closed", issue_ids)
     with bead_store_mutation(
         auto_commit_bead_store,
         bead_context=bead_context,

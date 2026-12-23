@@ -4,6 +4,8 @@
 - :mod:`~sase.bead.changes.session` — the agent session and bead being tracked.
 - :mod:`~sase.bead.changes.signals` — publish a bead's changes after a write or sync.
 - :mod:`~sase.bead.changes.reads` — what a ``sase bead read`` showed the agent.
+- :mod:`~sase.bead.changes.unread` — what the session still has to read.
+- :mod:`~sase.bead.changes.gates` — refuse to finish until it has.
 - :mod:`~sase.bead.changes.render` — the change lines every surface prints.
 
 Tracking never hurts the work it watches: a store, signal or record that cannot
