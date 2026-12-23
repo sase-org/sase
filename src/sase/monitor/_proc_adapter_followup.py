@@ -12,6 +12,7 @@ from sase.bead.epic_launch_handoff import publish_deferred_monitor_completion
 from sase.core.agent_artifact_index_lifecycle import (
     update_agent_artifact_index_for_marker_mutation,
 )
+from sase.monitor_interrupt import INTERRUPT_META_FIELD
 from sase.monitor_state import monitor_state_bucket
 from sase.monitor_status import clamp_monitor_status_or_default
 from sase.procs.store import get_proc
@@ -322,6 +323,7 @@ def _publish_followup(
         "monitor_followup_prompt_path",
         "monitor_worktree_recovery_diff_path",
         "monitor_id",
+        INTERRUPT_META_FIELD,
         "monitor_host_completion_status",
         "monitor_host_completion_message",
         "monitor_host_completion_reason",

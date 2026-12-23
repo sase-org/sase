@@ -32,6 +32,7 @@ from sase.turns.followup_starter import starter_predecessor
 from sase.agent.launcher import spawn_agent_subprocess
 from sase.workflows.utils import get_project_file_path
 from sase.axe.run_agent_helpers_artifacts import update_meta_field
+from sase.monitor_interrupt import INTERRUPT_META_FIELD, load_interrupt
 from sase.continuation_capture.rollout import (
     monitor_continuation_records_enabled_for_meta,
 )
@@ -83,6 +84,7 @@ from .diagnostics import (
     read_selected_diagnostics_text,
     retained_log_metadata,
 )
+from .interrupt_settlement import interrupt_prompt_note
 from .logs import monitor_log_path
 from .output import OutputCapture
 from .result_projection import (
@@ -320,6 +322,11 @@ def launch_followup_agent(
             model=_followup_model_name,
         )
     bead_reminder = _pending_bead_change_reminder(artifacts_dir, lane)
+    bead_change_notice = (
+        bead_reminder.notice
+        if bead_reminder
+        else _interrupt_notice(artifacts_dir, meta)
+    )
     prompt_kwargs: dict[str, Any] = {
         "starter_name": starter_name if settled else None,
         "agent_session_name": lane,
@@ -374,7 +381,8 @@ def launch_followup_agent(
         "host_completion_receipt_path": os.path.join(
             artifacts_dir, HOST_COMPLETION_RECEIPT_FILENAME
         ),
-        "bead_change_notice": bead_reminder.notice if bead_reminder else None,
+        "bead_change_notice": bead_change_notice,
+        "interrupt_note": interrupt_prompt_note(meta, monitor_state),
     }
 
     def _compose(degraded_reason: str | None) -> str:
@@ -561,6 +569,28 @@ def _pending_bead_change_reminder(
     except Exception as exc:  # noqa: BLE001 - the follow-up still launches.
         _logger.warning("Could not check the monitor's bead for changes: %s", exc)
         return None
+
+
+def _interrupt_notice(artifacts_dir: str, meta: Mapping[str, Any]) -> str | None:
+    """Name the note behind an interrupt whose session has no reminder due.
+
+    The session may not be tracked, or it may have read the note while it was
+    still handing over to the monitor. The follow-up leads with it either way.
+    """
+    interrupt = load_interrupt(artifacts_dir, meta.get("monitor_id"))
+    if interrupt is None or INTERRUPT_META_FIELD not in meta:
+        return None
+    from sase.bead.changes.render import render_change_notice
+    from sase.core.bead_changes_facade import BeadChange
+
+    note = BeadChange(
+        event_id=interrupt.note_event_id,
+        kind="note_added",
+        origin=interrupt.origin,
+        actor=interrupt.actor,
+        timestamp=interrupt.noted_at,
+    )
+    return "\n".join(render_change_notice(interrupt.bead_id, [note]))
 
 
 def _wait_for_starter(

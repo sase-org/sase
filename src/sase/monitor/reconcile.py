@@ -27,6 +27,7 @@ from sase.core.agent_scan_wire import AgentArtifactRecordWire
 from sase.core.process_identity import current_boot_time_utc
 from sase.continuation_capture import persist_monitor_result_best_effort
 from sase.logs._bounded import log_file_lock
+from sase.monitor_interrupt import load_interrupt
 from sase.procs.models import ProcStoreSnapshot
 from sase.procs.store import read_proc_snapshot
 
@@ -388,6 +389,8 @@ def _settle_running_monitor_locked(record: MonitorRecord, meta: dict[str, Any]) 
         kill_error = _kill_monitor_process_group(record.pgid)
         if kill_error:
             error = f"{error}; {kill_error}"
+        if load_interrupt(record.artifacts_dir, record.monitor_id):
+            monitor_state = "stopped"
 
     # Pure ``sleep <duration>`` waits keep their promise across a reboot.
     # Past the original deadline the wait settles as completed and its

@@ -19,6 +19,7 @@ from sase.core.agent_artifact_index_lifecycle import (
 )
 from sase.history.chat import save_chat_history
 from sase.logs.pipe import BoundedLogRetention
+from sase.monitor_interrupt import INTERRUPT_META_FIELD
 from sase.monitor_state import monitor_state_bucket
 from sase.monitor_status import (
     DEFAULT_MONITOR_STOP_STATUS,
@@ -251,6 +252,7 @@ def _finish_member(
         "monitor_followup_prompt_path",
         "monitor_worktree_recovery_diff_path",
         "monitor_id",
+        INTERRUPT_META_FIELD,
         "monitor_host_completion_status",
         "monitor_host_completion_message",
         "monitor_host_completion_reason",

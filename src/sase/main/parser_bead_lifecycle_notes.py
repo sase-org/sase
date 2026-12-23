@@ -497,6 +497,16 @@ def register_bead_note_parser(
         ),
     )
     edit_group.add_argument(
+        "-i",
+        "--interrupt",
+        action="store_true",
+        help=(
+            "Stop the monitor the bead's assigned agent is waiting on and start "
+            "the agent again with this note (people only, on the machine running "
+            "the monitor)"
+        ),
+    )
+    edit_group.add_argument(
         "-x",
         "--remove",
         type=int,

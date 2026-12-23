@@ -73,6 +73,13 @@ def read_monitor_marker_files(
         return None
 
 
+def read_monitor_meta(artifacts_dir: str, monitor_id: str) -> dict[str, Any]:
+    """Return *monitor_id*'s raw metadata, or ``{}`` when it is not there."""
+    from ._proc_adapter_helpers import read_meta
+
+    return read_meta(artifacts_dir, monitor_id)
+
+
 def _read_json_object(path: str) -> dict[str, Any] | None:
     try:
         with open(path, encoding="utf-8") as f:
@@ -82,4 +89,4 @@ def _read_json_object(path: str) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
-__all__ = ["read_monitor_marker_files"]
+__all__ = ["read_monitor_marker_files", "read_monitor_meta"]

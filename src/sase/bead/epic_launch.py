@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from sase.macro.directive_edit import PromptWaitDirective
 
 
+_EPIC_LAUNCH_COMMAND = ["sase", "bead", "work"]
 _EPIC_LAUNCH_TAGS = ("epic", "launch")
 _EPIC_LAUNCH_SUBMIT_LOCK = "epic-launch-submit"
 _EPIC_LAUNCH_TIMEOUT_SECONDS = 4 * 60 * 60
@@ -62,7 +63,7 @@ def build_epic_launch_argv(
     """Build the canonical approved-epic launch command."""
     capacity = _validated_capacity_or_none(capacity)
     confirmation_flag = "--yes-to-all" if yes_to_all else "--yes"
-    argv = ["sase", "bead", "work", str(plan_file), confirmation_flag]
+    argv = [*_EPIC_LAUNCH_COMMAND, str(plan_file), confirmation_flag]
     if artifacts_dir is not None:
         argv.extend(["--artifacts-dir", str(artifacts_dir)])
     if capacity is not None:
@@ -419,6 +420,18 @@ def _logical_epic_launch_argv(command: list[str]) -> list[str]:
     from sase.dev_update.code_swap_lock import logical_argv_from_guarded_exec
 
     return logical_argv_from_guarded_exec(command)
+
+
+def is_epic_launch_execution(execution_argv: object) -> bool:
+    """Return whether a monitor's execution argv is SASE's own epic launch.
+
+    Only host-owned monitors record one, so an agent that monitors
+    ``sase bead work`` itself does not match.
+    """
+    if not isinstance(execution_argv, list):
+        return False
+    command = _logical_epic_launch_argv([str(part) for part in execution_argv])
+    return command[:3] == _EPIC_LAUNCH_COMMAND
 
 
 def _resolved_plan_path(plan_file: str | Path, *, cwd: str | Path) -> Path:

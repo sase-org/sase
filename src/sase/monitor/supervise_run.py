@@ -26,6 +26,7 @@ from sase.core.agent_artifact_index_lifecycle import (
 from sase.core.atomic_json import write_json_marker_atomic
 from sase.logs.pipe import BoundedLogPipe
 from sase.macro.directive_edit import SASE_AGENT_TAB_ENV
+from sase.monitor_interrupt import finish_interrupted_command, load_interrupt
 
 from ._supervise_shared import TimeoutKind, utc_now_iso
 from .diagnostics import diagnostics_dir
@@ -95,10 +96,18 @@ def run_supervisor(artifacts_dir: str, *, startup_signal: int | None = None) -> 
             error = barrier_error
             monitor_state = "stopped" if termination.requested else "failed"
             _append_supervisor_line(output_path, output_pipe, capture, error)
+            finish_interrupted_command(artifacts_dir, meta.get("monitor_id"), pgid=None)
         elif termination.requested:
             error = termination.before_command_start_message()
             monitor_state = "stopped"
             _append_supervisor_line(output_path, output_pipe, capture, error)
+            finish_interrupted_command(artifacts_dir, meta.get("monitor_id"), pgid=None)
+        elif load_interrupt(artifacts_dir, meta.get("monitor_id")) is not None:
+            # Interrupted while it was still waiting to start.
+            error = "monitor interrupted before command start; command was not run"
+            monitor_state = "stopped"
+            _append_supervisor_line(output_path, output_pipe, capture, error)
+            finish_interrupted_command(artifacts_dir, meta.get("monitor_id"), pgid=None)
         else:
             command_env = os.environ.copy()
             scrub_agent_identity_env(command_env)
@@ -150,6 +159,9 @@ def run_supervisor(artifacts_dir: str, *, startup_signal: int | None = None) -> 
 
                 if termination.requested:
                     monitor_state = "stopped"
+                    finish_interrupted_command(
+                        artifacts_dir, meta.get("monitor_id"), pgid=child.pid
+                    )
                 elif timeout_kind is not None:
                     monitor_state = "timeout"
                 elif child.returncode == 0:
@@ -159,6 +171,12 @@ def run_supervisor(artifacts_dir: str, *, startup_signal: int | None = None) -> 
                 exit_code = child.returncode
     except BaseException as exc:
         termination.terminate_after_failure()
+        started_child = termination.child
+        finish_interrupted_command(
+            artifacts_dir,
+            meta.get("monitor_id"),
+            pgid=started_child.pid if started_child is not None else None,
+        )
         error = f"supervisor error: {_one_line(exc)}"
         _append_supervisor_line(output_path, output_pipe, capture, error)
     finally:

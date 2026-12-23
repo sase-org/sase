@@ -149,6 +149,7 @@ def compose_followup_prompt(
     host_completion_fingerprint_differences: Mapping[str, Any] | None = None,
     host_completion_receipt_path: str | None = None,
     bead_change_notice: str | None = None,
+    interrupt_note: str | None = None,
 ) -> str:
     """Compose the follow-up agent's full prompt.
 
@@ -168,6 +169,8 @@ def compose_followup_prompt(
 
     ``bead_change_notice`` names the bead changes the session has not read. It
     leads the body, because it may change what the next action should be.
+    ``interrupt_note`` follows it when a person stopped the command to deliver
+    that change.
     """
     frozen_result = dict(monitor_result or {})
     if frozen_result:
@@ -276,8 +279,11 @@ def compose_followup_prompt(
             if bead_change_notice
             else []
         ),
-        "# Monitored command finished",
+        "# Monitored command stopped early"
+        if interrupt_note and monitor_state == "stopped"
+        else "# Monitored command finished",
         "",
+        *([interrupt_note, ""] if interrupt_note else []),
         *_fenced_block("Command", command),
         *_fenced_block("Directory", cwd),
         "| | |",

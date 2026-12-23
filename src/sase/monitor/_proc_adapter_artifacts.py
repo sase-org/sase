@@ -13,6 +13,7 @@ from sase.core.agent_artifact_index_lifecycle import (
 )
 from sase.continuation_capture import persist_monitor_result_best_effort
 from sase.history.chat import save_chat_history
+from sase.monitor_interrupt import load_interrupt
 from sase.procs.store import get_proc
 
 from .diagnostics import (
@@ -90,6 +91,11 @@ def settle_monitor_artifacts(state: dict[str, Any]) -> None:
     monitor_state = monitor_state_from_reason(
         termination_reason, status=str(state.get("status") or "")
     )
+    if termination_reason == "supervisor-loss" and load_interrupt(
+        artifacts_dir, meta.get("monitor_id")
+    ):
+        # Recovery has just stopped what the dead supervisor left behind.
+        monitor_state = "stopped"
     exit_code = state.get("exit_code")
     if not isinstance(exit_code, int):
         exit_code = proc.exit_code if proc is not None else None

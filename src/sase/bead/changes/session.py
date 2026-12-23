@@ -87,7 +87,7 @@ def _change_session(
         bead_id = resolve_assigned_bead_id(env=env, artifacts_dir=artifacts_dir)
         if bead_id is None:
             return None
-        snapshot = _local_identity()
+        snapshot = local_identity()
         agent = sase_agent_ref_for_turn(identity.name, snapshot)
     except Exception as exc:  # noqa: BLE001 - tracking never breaks its caller.
         _logger.warning("Could not identify the bead change session: %s", exc)
@@ -107,12 +107,12 @@ def change_session_id(agent_name: str) -> str:
     """
     from sase.sase_agent import sase_agent_ref_for_turn
 
-    return sase_agent_ref_for_turn(agent_name, _local_identity()).global_name
+    return sase_agent_ref_for_turn(agent_name, local_identity()).global_name
 
 
 def change_session_name(session_id: str) -> str:
     """Return the name this machine shows for the agent behind *session_id*."""
-    return normalize_owned_agent_name(session_id, _local_identity())
+    return normalize_owned_agent_name(session_id, local_identity())
 
 
 @contextmanager
@@ -140,7 +140,7 @@ def agent_turn_session_env() -> Iterator[None]:
             os.environ[SASE_AGENT_TURN_SESSION_ENV] = previous
 
 
-def _local_identity() -> AgentIdentitySnapshot:
+def local_identity() -> AgentIdentitySnapshot:
     """Return enough identity to resolve this machine's own agent names.
 
     A full snapshot also scans every project for other owners, which takes
@@ -267,6 +267,7 @@ __all__ = [
     "change_session_id",
     "change_session_name",
     "current_change_session",
+    "local_identity",
     "own_event_ids",
     "owning_beads_dir",
     "run_change_session",

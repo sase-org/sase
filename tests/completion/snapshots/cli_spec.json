@@ -12882,11 +12882,12 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "f9b06f6f3cad2df5",
+            "description_digest": "3019b9427e85d50f",
             "hidden": false,
             "mutex_groups": [
               [
                 "edit",
+                "interrupt",
                 "remove"
               ]
             ],
@@ -13019,6 +13020,22 @@
                 ],
                 "takes_value": true,
                 "value_hint": "int"
+              },
+              {
+                "choices": null,
+                "default": "False",
+                "dest": "interrupt",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-i",
+                  "--interrupt"
+                ],
+                "takes_value": false,
+                "value_hint": null
               },
               {
                 "choices": null,

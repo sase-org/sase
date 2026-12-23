@@ -118,7 +118,8 @@ def test_a_waiting_agent_sees_it_after_the_named_monitor(
 
     assert _note(world) == [
         "Its agent is waiting on a monitor (just check, 8m so far) "
-        "and will see this when that finishes."
+        "and will see this when that finishes.",
+        "To stop the monitor now, add -i to a note.",
     ]
 
 

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
+
+from sase.monitor_interrupt import unconfirmed_stop_error
 
 from .models import MONITOR_FOLLOWUP_DEGRADED_OUTCOME
 
@@ -119,6 +122,9 @@ def release_monitor_claim(
     matching claim through the guarded claim API and persists terminal
     evidence instead of releasing a potentially replaced claim. Unresolved
     owner metadata never authorizes a legacy ownership-blind release.
+
+    An interrupted command that may still be running keeps the workspace held,
+    however clean it looks.
     """
     workspace_num = meta.get("workspace_num")
     if not project_name or not isinstance(workspace_num, int):
@@ -140,7 +146,8 @@ def release_monitor_claim(
     pending_ok = _bootstrap_pending_retention(
         artifacts_dir, meta, workspace_num, pid, "monitor_settlement"
     )
-    if not pending_ok:
+    still_running = unconfirmed_stop_error(meta)
+    if still_running or not pending_ok:
         _pin_exact_claim_on_failure(
             project_file, workspace_num, meta, pid, artifacts_dir
         )
@@ -150,6 +157,10 @@ def release_monitor_claim(
             artifacts_dir, meta, project_name, project_file, workspace_num, pid
         )
         successor = _retention_successor_from_meta(artifacts_dir, meta)
+        if owner is not None and still_running:
+            owner = replace(
+                owner, discovery_errors=(*owner.discovery_errors, still_running)
+            )
     except (ImportError, AttributeError, TypeError) as exc:
         # Stale interpreter: the loaded adapter/binding or effect signature
         # is stale. Retry the same Rust-backed settlement in a bounded fresh

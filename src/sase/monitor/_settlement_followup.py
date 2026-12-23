@@ -19,6 +19,7 @@ from sase.turns.settlement import (
 from ._settlement_retention import release_monitor_claim
 from .followup import FollowupLaunchResult, launch_followup_agent
 from .host_completion import HOST_COMPLETED_OUTCOME, settle_host_completion
+from .interrupt_settlement import deciding_interrupt, record_interrupt
 from .launch_evidence import FollowupLaunchEvidence, fence_open_deliveries
 from .models import MONITOR_FOLLOWUP_DEGRADED_OUTCOME, MonitorState
 from .naming import short_monitor_id
@@ -162,29 +163,52 @@ def settle_claim_and_followup(
         captured_launch_result = _coerce_monitor_followup_result(raw, meta)
         return captured_launch_result
 
-    if not monitor_continuation_records_enabled_for_meta(meta):
+    launch_kwargs: dict[str, Any] = {
+        "monitor_state": monitor_state,
+        "exit_code": exit_code,
+        "elapsed_seconds": elapsed_seconds,
+        "capture": capture,
+        "timeout_kind": timeout_kind,
+        "project_name": project_name,
+        "transfer_from_pid": transfer_from_pid,
+    }
+
+    def settle_turn(shell_state: str) -> _MonitorFollowupSettlementResult:
         error = settle_turn_claim_and_followup(
             artifacts_dir,
             meta,
-            shell_state=monitor_state,
+            shell_state=shell_state,
             project_name=project_name,
             config=_MONITOR_SETTLEMENT_CONFIG,
             release_claim=_make_retention_release_claim(artifacts_dir),
             launch_followup=launch_and_capture,
-            launch_kwargs={
-                "monitor_state": monitor_state,
-                "exit_code": exit_code,
-                "elapsed_seconds": elapsed_seconds,
-                "capture": capture,
-                "timeout_kind": timeout_kind,
-                "project_name": project_name,
-                "transfer_from_pid": transfer_from_pid,
-            },
+            launch_kwargs=launch_kwargs,
             update_meta_field=update_meta_field,
         )
         return _MonitorFollowupSettlementResult(
             error=error, launch_result=captured_launch_result
         )
+
+    interrupt = deciding_interrupt(artifacts_dir, meta, monitor_state)
+    if interrupt is not None:
+        unconfirmed = record_interrupt(
+            artifacts_dir, meta, interrupt, monitor_state=monitor_state
+        )
+        refusal = (
+            f"the stop could not be confirmed: {unconfirmed}; the workspace stays "
+            "claimed and no agent was started"
+            if unconfirmed
+            else _interrupt_blocked_error(meta)
+        )
+        if refusal:
+            return refuse_followup(
+                artifacts_dir, meta, refusal, project_name=project_name
+            )
+        # Not the ``stopped`` state, which suppresses the follow-up.
+        return settle_turn("interrupted")
+
+    if not monitor_continuation_records_enabled_for_meta(meta):
+        return settle_turn(monitor_state)
 
     blocked_reason = None
     if monitor_state not in ("stopped", "lost"):
@@ -270,28 +294,7 @@ def settle_claim_and_followup(
     elif monitor_state not in ("stopped", "lost"):
         meta.pop(_MONITOR_SETTLEMENT_CONFIG.next_action_field, None)
 
-    error = settle_turn_claim_and_followup(
-        artifacts_dir,
-        meta,
-        shell_state=monitor_state,
-        project_name=project_name,
-        config=_MONITOR_SETTLEMENT_CONFIG,
-        release_claim=_make_retention_release_claim(artifacts_dir),
-        launch_followup=launch_and_capture,
-        launch_kwargs={
-            "monitor_state": monitor_state,
-            "exit_code": exit_code,
-            "elapsed_seconds": elapsed_seconds,
-            "capture": capture,
-            "timeout_kind": timeout_kind,
-            "project_name": project_name,
-            "transfer_from_pid": transfer_from_pid,
-        },
-        update_meta_field=update_meta_field,
-    )
-    return _MonitorFollowupSettlementResult(
-        error=error, launch_result=captured_launch_result
-    )
+    return settle_turn(monitor_state)
 
 
 def refuse_followup(
@@ -440,9 +443,22 @@ def _blocked_followup_error(reason: str, meta: dict[str, Any]) -> str:
     return followup_refusal_error(message, meta)
 
 
+def _interrupt_blocked_error(meta: dict[str, Any]) -> str | None:
+    if not monitor_continuation_records_enabled_for_meta(meta):
+        return None
+    reason = _continuation_dispatch_blocked_reason(meta)
+    return followup_refusal_error(reason, meta) if reason else None
+
+
 def followup_refusal_error(message: str, meta: Mapping[str, Any]) -> str:
     """Return *message* plus what can still continue this monitor's work."""
     short_id = _short_id(meta)
+    if meta.get("monitor_state") == "stopped":
+        # Only an interrupt continues a stopped monitor, and resume refuses it.
+        return (
+            f"{message}; a stopped monitor cannot be resumed, so start the agent "
+            "again yourself"
+        )
     if meta.get("monitor_host_completion_status"):
         # Resume refuses these: host completion may have committed already.
         return (

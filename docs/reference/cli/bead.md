@@ -822,22 +822,23 @@ Options:
 
 ```text
 usage: sase bead note [-h] id [text ...] [-a NAME] [-S] [-L] [-K] [-W] [-y]
-                      [-e N | -x N]
+                      [-e N | -i | -x N]
 ```
 
 Options:
 
-| Option                     | Description                                                                                                             | Default |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------- |
-| `-S`, `--allow-sensitive`  | Attach files from sensitive paths                                                                                       | `false` |
-| `-a NAME`, `--author NAME` | Author recorded on the entry (default: current agent, else store owner)                                                 | —       |
-| `-e N`, `--edit N`         | Rewrite note #N (the ordinal shown by `sase bead read`); re-read `read` after any edit or removal, since ordinals shift | —       |
-| `-h`, `--help`             | show this help message and exit                                                                                         | —       |
-| `-L`, `--local-only`       | Keep new attachments on this machine without uploading                                                                  | `false` |
-| `-K`, `--private`          | Store new attachments privately                                                                                         | `false` |
-| `-W`, `--public`           | Request public attachments (needs confirmation)                                                                         | `false` |
-| `-x N`, `--remove N`       | Retract note #N (the ordinal shown by `sase bead read`); `sase bead history` keeps the retracted record                 | —       |
-| `-y`, `--yes`              | Confirm a human public widening without a prompt                                                                        | `false` |
+| Option                     | Description                                                                                                                                         | Default |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `-S`, `--allow-sensitive`  | Attach files from sensitive paths                                                                                                                   | `false` |
+| `-a NAME`, `--author NAME` | Author recorded on the entry (default: current agent, else store owner)                                                                             | —       |
+| `-e N`, `--edit N`         | Rewrite note #N (the ordinal shown by `sase bead read`); re-read `read` after any edit or removal, since ordinals shift                             | —       |
+| `-h`, `--help`             | show this help message and exit                                                                                                                     | —       |
+| `-i`, `--interrupt`        | Stop the monitor the bead's assigned agent is waiting on and start the agent again with this note (people only, on the machine running the monitor) | `false` |
+| `-L`, `--local-only`       | Keep new attachments on this machine without uploading                                                                                              | `false` |
+| `-K`, `--private`          | Store new attachments privately                                                                                                                     | `false` |
+| `-W`, `--public`           | Request public attachments (needs confirmation)                                                                                                     | `false` |
+| `-x N`, `--remove N`       | Retract note #N (the ordinal shown by `sase bead read`); `sase bead history` keeps the retracted record                                             | —       |
+| `-y`, `--yes`              | Confirm a human public widening without a prompt                                                                                                    | `false` |
 
 Arguments:
 

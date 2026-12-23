@@ -625,7 +625,9 @@ _lint-patch-stitch-terminology: _setup
 # sase-21s.5 (research sidecar) consumes the gh: mirror serve and gate API, and
 # sase-21s.6 (evict) inventories both cache roots, so no git-mirror rows remain.
 # sase-23l.6 exports bead_agent_outlooks, which names the monitor an agent waits
-# on; the interrupt phases sase-23l.9 and sase-23l.10 consume it. Drop the row then.
+# on; sase-23l.10 may consume it. Drop the row then, or make it private.
+# sase-23l.9 exports what the Add note dialog needs to offer the interrupt;
+# sase-23l.10 consumes both. Drop each row once that phase lands.
 # Never put a comment
 # line inside the continued command below: just joins the lines, so the comment
 # would swallow every later argument.
@@ -636,6 +638,8 @@ _lint-symvision *args: _setup
         --exclude-decorator builtin_chop \
         --external-repo-path sase/repos/linked/sase-bob \
         --epic-symbol 'sase-23l.10(bead_agent_outlooks)' \
+        --epic-symbol 'sase-23l.10(interruptible_monitor)' \
+        --epic-symbol 'sase-23l.10(monitor_command_name)' \
         {{ args }}
 
 # Check Python file line counts (private, extracted for per-stage wrapping)

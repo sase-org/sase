@@ -204,6 +204,17 @@ def handle_bead_note(args: argparse.Namespace) -> None:
     if edit_ordinal is None and remove_ordinal is None and not text:
         print("Error: note text is required", file=sys.stderr)
         sys.exit(1)
+    interrupt = bool(getattr(args, "interrupt", False))
+    if interrupt:
+        from sase.bead.changes.interrupt import person_is_acting
+
+        if not person_is_acting():
+            print(
+                "Error: only a person can interrupt a monitor; nothing was changed. "
+                "Leave out -i to add the note.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
 
     if isinstance(text, list) and text:
         try:
@@ -325,7 +336,25 @@ def handle_bead_note(args: argparse.Namespace) -> None:
         print(f"Note #{remove_ordinal} removed: {issue.id} — {issue.title}")
     else:
         print(f"Noted: {issue.id} — {issue.title}")
+    if interrupt:
+        from sase.bead.changes.interrupt import interrupt_for_note
+
+        # The stop can take seconds, so show that the note itself is saved.
+        sys.stdout.flush()
+        reply = interrupt_for_note(issue, issue.notes[-1])
+        print(*reply.lines, sep="\n")
+        if reply.left_alone:
+            print_replies(watch, [issue])
+        if not reply.ok:
+            sys.exit(1)
+        return
     print_replies(watch, [issue])
+    if edit_ordinal is None and remove_ordinal is None:
+        from sase.bead.changes.interrupt import interrupt_offer
+
+        offer = interrupt_offer(issue)
+        if offer is not None:
+            print(offer)
 
 
 def _audience_from_args(args: object) -> tuple[str, bool]:

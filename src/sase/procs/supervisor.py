@@ -19,6 +19,7 @@ from sase.agent.env_hygiene import (
 )
 from sase.env_contracts import SASE_GATE_RUN_ID_ENV
 from sase.logs.pipe import BoundedLogPipe
+from sase.monitor_interrupt import finish_interrupted_command, load_interrupt
 
 from .identity import supervisor_identity_token
 from .logs import proc_log_max_bytes
@@ -169,6 +170,7 @@ def run_supervisor(proc_id: str, *, startup_signal: int | None = None) -> int:
     termination_reason = "supervisor-loss"
     output_pipe: BoundedLogPipe | None = None
     command_outcome_known = False
+    artifacts_dir = _artifacts_dir(proc)
     try:
         proc = _claim_supervisor(proc, supervisor_id)
         prepare_error = _prepare_prompt_proc(proc, termination)
@@ -194,14 +196,25 @@ def run_supervisor(proc_id: str, *, startup_signal: int | None = None) -> int:
             status = "killed" if termination.requested else "error"
             termination_reason = "stop" if termination.requested else "launch-failure"
             _append_supervisor_line(output_pipe, message)
+            finish_interrupted_command(artifacts_dir, proc.proc_id, pgid=None)
         elif termination.requested:
             message = "proc killed"
             status = "killed"
             termination_reason = "stop"
             _append_supervisor_line(output_pipe, message)
+            finish_interrupted_command(artifacts_dir, proc.proc_id, pgid=None)
+        elif load_interrupt(artifacts_dir, proc.proc_id) is not None:
+            # Interrupted while it was still waiting to start.
+            message = "interrupted before command start; command was not run"
+            status = "killed"
+            termination_reason = "stop"
+            _append_supervisor_line(output_pipe, message)
+            finish_interrupted_command(artifacts_dir, proc.proc_id, pgid=None)
         else:
             proc = get_proc(proc.proc_id) or proc
-            outcome = _run_command(proc, termination, activity, output_pipe)
+            outcome = _run_command(
+                proc, termination, activity, output_pipe, artifacts_dir
+            )
             command_outcome_known = True
             status = outcome["status"]
             exit_code = outcome["exit_code"]
@@ -209,6 +222,10 @@ def run_supervisor(proc_id: str, *, startup_signal: int | None = None) -> int:
             termination_reason = outcome["termination_reason"]
     except BaseException as exc:
         termination.terminate_after_failure()
+        child = termination.child
+        finish_interrupted_command(
+            artifacts_dir, proc_id, pgid=child.pid if child is not None else None
+        )
         if termination.requested:
             status = "killed"
             message = "proc killed"
@@ -302,6 +319,7 @@ def _run_command(
     termination: _Termination,
     activity: _OutputActivity,
     output_pipe: BoundedLogPipe,
+    artifacts_dir: str | None,
 ) -> dict[str, Any]:
     request = read_json_object(proc_request_sidecar_path(proc.proc_id))
     overlay = request.get("env") if isinstance(request.get("env"), dict) else None
@@ -340,6 +358,7 @@ def _run_command(
     )
     exit_code = child.returncode
     if termination.requested:
+        finish_interrupted_command(artifacts_dir, proc.proc_id, pgid=child.pid)
         return {
             "exit_code": exit_code,
             "message": "proc killed",
@@ -370,6 +389,13 @@ def _run_command(
         "status": "error",
         "termination_reason": "error",
     }
+
+
+def _artifacts_dir(proc: Proc) -> str | None:
+    value = read_json_object(proc_request_sidecar_path(proc.proc_id)).get(
+        "artifacts_dir"
+    )
+    return value if isinstance(value, str) and value else None
 
 
 def _wait_for_child(

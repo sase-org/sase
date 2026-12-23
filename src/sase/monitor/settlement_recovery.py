@@ -33,6 +33,7 @@ from sase.core.agent_artifact_index_lifecycle import (
 from sase.core.process_identity import current_boot_time_utc
 from sase.core.time import parse_local
 from sase.history.chat import save_chat_history
+from sase.monitor_interrupt import INTERRUPT_META_FIELD
 from sase.monitor_state import monitor_state_bucket
 from sase.monitor_status import (
     DEFAULT_MONITOR_STOP_STATUS,
@@ -48,6 +49,7 @@ from .delivery import load_host_completion_receipt, persist_host_completion_rece
 from .followup import load_frozen_monitor_result
 from .hijack_settlement import monitor_hijack_pending
 from .host_completion_state import FINALIZING_STATUS, record_status
+from .interrupt_settlement import deciding_interrupt
 from .launch_evidence import fence_open_deliveries, followup_launch_evidence
 from .logs import monitor_log_path
 from .models import MonitorRecord
@@ -89,6 +91,7 @@ _DONE_MARKER_META_FIELDS = (
     "monitor_followup_prompt_path",
     "monitor_worktree_recovery_diff_path",
     "monitor_id",
+    INTERRUPT_META_FIELD,
     "monitor_timeout_kind",
     "monitor_timeout_message",
     "monitor_termination_reason",
@@ -429,6 +432,8 @@ def _settle_followup(
 
 def _would_dispatch(record: MonitorRecord, meta: dict[str, Any]) -> bool:
     """Return whether settling now would launch an agent or finalize work."""
+    if deciding_interrupt(record.artifacts_dir, meta, record.monitor_state):
+        return True
     if record.monitor_state in {"stopped", "lost"}:
         return False
     if not monitor_continuation_records_enabled_for_meta(meta):

@@ -32,6 +32,7 @@ _BEAD_NOTE_VALUE_OPTIONS = frozenset(
         "--remove",
     }
 )
+_BEAD_NOTE_FLAGS = frozenset({"-i", "--interrupt"})
 _GLOBAL_VALUE_OPTIONS = frozenset(
     (*ENABLE_FEATURE_OPTION_STRINGS, *DISABLE_FEATURE_OPTION_STRINGS)
 )
@@ -384,6 +385,10 @@ def normalize_bead_note_args(argv: list[str]) -> list[str]:
             continue
         if token == "--":
             force_text = True
+            index += 1
+            continue
+        if token in _BEAD_NOTE_FLAGS:
+            options.append(token)
             index += 1
             continue
         option_name = token.split("=", 1)[0]
