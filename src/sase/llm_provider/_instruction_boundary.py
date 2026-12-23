@@ -46,8 +46,6 @@ MANIFEST_SCHEMA_VERSION = 1
 #: ``SASE_AGENT_NAME`` carries the agent identity for delivery records.
 _AGENT_NAME_ENV = "SASE_AGENT_NAME"
 
-_VALID_PURPOSES = ("ordinary", "declaration_recovery", "conflict_repair")
-
 _MAX_SEQ_ATTEMPTS = 25
 
 _SAFE_LABEL_RE = re.compile(r"[^A-Za-z0-9_-]+")
@@ -558,10 +556,12 @@ def invoke_with_instructions(
     Afterwards the previous env values are restored. With no
     ``artifacts_dir``, ``provider.invoke`` runs directly.
     """
-    if purpose not in _VALID_PURPOSES:
+    from sase.instructions.facts import PURPOSES
+
+    if purpose not in PURPOSES:
         raise ValueError(
             f"invalid instruction purpose {purpose!r}; "
-            f"valid purposes: {', '.join(_VALID_PURPOSES)}"
+            f"valid purposes: {', '.join(PURPOSES)}"
         )
     if not artifacts_dir:
         return provider.invoke(prompt, **invoke_kwargs)

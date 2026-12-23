@@ -59,15 +59,15 @@ from any workspace give identical bytes.
 Each included section carries `lifecycle`: `neutral`, `root`, or `helper`. Facts are set
 by the host — project content cannot set them:
 
-| Fact       | Values                                                    |
-| ---------- | --------------------------------------------------------- |
-| `actor`    | `sase_root` \| `native_helper` \| `interactive`           |
-| `mode`     | `runtime` \| `interactive` \| `export`                    |
-| `purpose`  | `ordinary` \| `declaration_recovery` \| `conflict_repair` |
-| `provider` | execution provider name                                   |
-| `project`  | project memory name or null                               |
-| `host`     | short hostname                                            |
-| `vcs`      | VCS provider name or null                                 |
+| Fact       | Values                                                                              |
+| ---------- | ----------------------------------------------------------------------------------- |
+| `actor`    | `sase_root` \| `native_helper` \| `interactive`                                     |
+| `mode`     | `runtime` \| `interactive` \| `export`                                              |
+| `purpose`  | `ordinary` \| `declaration_recovery` \| `bead_change_recovery` \| `conflict_repair` |
+| `provider` | execution provider name                                                             |
+| `project`  | project memory name or null                                                         |
+| `host`     | short hostname                                                                      |
+| `vcs`      | VCS provider name or null                                                           |
 
 The root render (`runtime` + `sase_root`) carries `pkg.root.final_declaration` and
 `pkg.provider.<provider>`; the helper render carries `pkg.helper.contract` instead.

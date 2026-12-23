@@ -22,6 +22,7 @@ from sase.core.finalizer_wire import (
     LandingMarkerFactWire,
     RepositoryLandingProofRequestWire,
 )
+from sase.finalizers.bead_changes import BEAD_CHANGES_UNREAD_CODE
 from sase.finalizers.commit_repair_markers import load_commit_results
 from sase.procs.text_bounding import bound_and_redact_text
 
@@ -440,9 +441,16 @@ def assess_terminal_failure(
         pass
     obligations, deferred_ids, markers = _context_obligations(artifacts_dir)
     if not obligations:
+        # A bead its agent closed without reading a change to it is not done,
+        # even when the run had nothing to commit.
+        ignored_changes = failure_code == BEAD_CHANGES_UNREAD_CODE
         return RecoveryAssessment(
-            should_recover=False,
-            reason="no_repository_obligations",
+            should_recover=ignored_changes,
+            reason=(
+                BEAD_CHANGES_UNREAD_CODE
+                if ignored_changes
+                else "no_repository_obligations"
+            ),
             failure_code=failure_code,
             failure_message=failure_message,
         )
@@ -577,6 +585,10 @@ def build_recovery_note(
         if tails:
             combined = _redact_diagnostic(" | ".join(tails))
             lines.append("Hook output tail: " + combined + ".")
+    elif assessment.failure_code == BEAD_CHANGES_UNREAD_CODE:
+        lines.append(
+            "Nothing was committed: " + _redact_diagnostic(assessment.failure_message)
+        )
     else:
         lines.append(
             "No stitch/message file was created: declaration recovery failed "

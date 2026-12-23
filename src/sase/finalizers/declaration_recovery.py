@@ -139,7 +139,17 @@ def _declaration_recovery_prompt(
         "skill now; it must publish a fresh context for this turn and submit "
         "one valid declaration for every required finalizer payload. After the "
         "declaration succeeds, return briefly.",
+        *declaration_guidance(evidence),
+        "",
+        f"Current required context digest: {context.context.context_digest}",
+        "",
     ]
+    return "\n".join(parts)
+
+
+def declaration_guidance(evidence: str) -> list[str]:
+    """Return what a turn without the original conversation needs to declare."""
+    parts: list[str] = []
     if evidence.strip():
         parts.extend(
             [
@@ -162,9 +172,6 @@ def _declaration_recovery_prompt(
             'recovery turn", "these files predate me", or "I did not do this '
             'work". When the evidence shows this turn wrote the paths, submit '
             "a conventional commit message instead.",
-            "",
-            f"Current required context digest: {context.context.context_digest}",
-            "",
         ]
     )
-    return "\n".join(parts)
+    return parts

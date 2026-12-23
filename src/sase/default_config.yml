@@ -2383,6 +2383,12 @@ bead:
     # Image previews for `sase bead show`: auto, cells, kitty, or never.
     # `read`, JSON, and piped `show` never draw.
     images: auto
+  changes:
+    # What happens to an agent that still has not read a change to its bead
+    # after its one extra turn. observe lets the run finish and adds a
+    # would_fail entry to ~/.sase/logs/bead_changes.jsonl; enforce fails the
+    # run, commits nothing, and keeps the bead open.
+    enforcement: observe
   # Volume controls for task-bead triage gates. A ready task bead earns a
   # TaskTriage gate only once independent reporters have corroborated it, and
   # the remainder that never clears that bar is swept periodically instead of

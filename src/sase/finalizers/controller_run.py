@@ -16,6 +16,7 @@ from sase.finalizers._controller_shared import (
     publish_aggregate,
     sync_instance_events,
 )
+from sase.finalizers.bead_change_recovery import settle_bead_changes
 from sase.finalizers.commit import BuiltinCommitFinalizerError
 from sase.finalizers.config import FinalizerConfigDiagnostic
 from sase.finalizers.controller_context import (
@@ -165,8 +166,8 @@ def run_finalizers(
 
     The built-in commit instance consumes the accepted final declaration and
     dispatches repository mutations through ``sase stitch create``. Later
-    mutating executors can reactivate commit; declaration recovery and
-    conflict repair keep separate one-shot budgets.
+    mutating executors can reactivate commit; bead-change recovery,
+    declaration recovery and conflict repair keep separate one-shot budgets.
 
     Any terminal failure — including plan-integrity exits before the loop and
     declaration-recovery failures before an executor starts — runs the
@@ -211,8 +212,8 @@ def _run_finalizers(
 
     The built-in commit instance consumes the accepted final declaration and
     dispatches repository mutations through ``sase stitch create``. Later
-    mutating executors can reactivate commit; declaration recovery and
-    conflict repair keep separate one-shot budgets.
+    mutating executors can reactivate commit; bead-change recovery,
+    declaration recovery and conflict repair keep separate one-shot budgets.
     """
 
     no_model = mode == "no_model"
@@ -246,19 +247,6 @@ def _run_finalizers(
     )
     tracker.mark_declaring(run_id=run_id, plan_digest=plan.plan_digest, runner=runner)
     entries = entries_from_plan(plan)
-    if not entries:
-        publish_aggregate(
-            artifacts_dir,
-            [],
-            "success",
-            cycles=0,
-            drift_by_key=drift_by_key,
-            published=published,
-        )
-        journal.record("phase_finished", status="success", cycles=0)
-        tracker.mark_settled(status="success")
-        return invoke_result
-
     current_result = invoke_result
     results_by_id: dict[str, FinalizerInstanceResultWire] = {}
     ledgers: dict[str, InstanceLedger] = {}
@@ -270,6 +258,31 @@ def _run_finalizers(
     cycles = 0
 
     try:
+        if not no_model:
+            # A prepared completion has no agent to ask; it checks for itself.
+            current_result, ignored_changes = settle_bead_changes(
+                journal,
+                provider=provider,
+                invoke_result=current_result,
+                model_tier=model_tier,
+                suppress_output=suppress_output,
+                model_override=model_override,
+                artifacts_dir=artifacts_dir,
+                options=options,
+                original_prompt=original_prompt,
+            )
+            if ignored_changes is not None:
+                published["diagnostics"] = (ignored_changes,)
+        if not entries:
+            publish_aggregate(
+                artifacts_dir,
+                [],
+                "success",
+                cycles=0,
+                drift_by_key=drift_by_key,
+                published=published,
+            )
+            return current_result
         if no_model:
             _reject_no_model_ineligible_plan(entries, artifacts_dir)
         else:
@@ -437,6 +450,9 @@ def _run_finalizers(
             entries[0]["instance_id"] if entries else "controller"
         )
         failed = failed_result(instance_id, exc.code, str(exc))
+        if not entries:
+            # No instance shows this failure, so the turn itself has to.
+            published["diagnostics"] = tuple(failed.diagnostics)
         remember_result(results_by_id, failed)
         sync_instance_events(
             journal, tracker, instance_id, failed, attempts_seen, started_instances
@@ -459,7 +475,9 @@ def _run_finalizers(
         if not results_by_id or next(reversed(results_by_id.values())).status == (
             "success"
         ):
-            instance_id = active_instance_id or entries[0]["instance_id"]
+            instance_id = active_instance_id or (
+                entries[0]["instance_id"] if entries else "controller"
+            )
             handoff_failure = _controller_failure_for_handoff(exc, artifacts_dir)
             if handoff_failure is not None:
                 code, message = handoff_failure

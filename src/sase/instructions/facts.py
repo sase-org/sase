@@ -32,7 +32,12 @@ ACTORS = ("sase_root", "native_helper", "interactive")
 MODES = ("runtime", "interactive", "export")
 
 #: Closed ``purpose`` vocabulary.
-PURPOSES = ("ordinary", "declaration_recovery", "conflict_repair")
+PURPOSES = (
+    "ordinary",
+    "declaration_recovery",
+    "bead_change_recovery",
+    "conflict_repair",
+)
 
 #: Valid (actor, mode) combinations (decision 4).
 _VALID_COMBINATIONS = frozenset(

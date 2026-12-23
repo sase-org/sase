@@ -20,7 +20,8 @@ Eligibility (all must hold before any mutation):
 - a stable host-run identity is available (never guessed from assignees or
   timestamps; human closes stay unattributed and are never recovered);
 - no authentic handoff is pending;
-- the run has repository obligations (clean/no-code completion skips);
+- the run has repository obligations (clean/no-code completion skips), unless
+  it failed for ignoring a change to its bead;
 - at least one obligated repository has no landing proof: no commit marker
   that matches the repository path *and* this run *and* carries a commit SHA
   with push not refused, and no accepted typed deferral covering it.

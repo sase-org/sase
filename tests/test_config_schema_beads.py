@@ -67,6 +67,26 @@ def test_config_schema_rejects_invalid_task_triage_field(
         Draft7Validator(schema()).validate({"bead": {"task_triage": {field: value}}})
 
 
+def test_bead_change_enforcement_schema_matches_the_shipped_default() -> None:
+    from sase.bead.changes.enforcement import DEFAULT_BEAD_CHANGE_ENFORCEMENT
+
+    validator = Draft7Validator(schema())
+    for value in ("observe", "enforce"):
+        validator.validate({"bead": {"changes": {"enforcement": value}}})
+    for bad in ("fail", True, None):
+        with pytest.raises(ValidationError):
+            validator.validate({"bead": {"changes": {"enforcement": bad}}})
+
+    public = schema()["properties"]["bead"]["properties"]["changes"]["properties"]
+    shipped = yaml.safe_load(
+        (REPO_ROOT / "src/sase/default_config.yml").read_text(encoding="utf-8")
+    )
+    assert public["enforcement"]["default"] == DEFAULT_BEAD_CHANGE_ENFORCEMENT
+    assert shipped["bead"]["changes"] == {
+        "enforcement": DEFAULT_BEAD_CHANGE_ENFORCEMENT
+    }
+
+
 def test_config_schema_rejects_unknown_task_triage_key() -> None:
     with pytest.raises(ValidationError):
         Draft7Validator(schema()).validate(

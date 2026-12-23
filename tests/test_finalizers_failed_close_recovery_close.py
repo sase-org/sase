@@ -16,10 +16,12 @@ import pytest
 from sase.bead.model import Status
 from sase.bead.project import BeadProject
 from sase.finalizers.commit import BuiltinCommitFinalizerError
+from sase.finalizers.controller_context import FinalizerControllerError
 from sase.finalizers.failed_close_recovery import (
     RECOVERY_OUTCOME_FILENAME,
     RECOVERY_REQUEST_FILENAME,
     STITCH_FAILED_NOTE_PREFIX,
+    coordinate_failed_close_recovery,
 )
 from sase.finalizers.plan import resolve_and_persist_finalizer_plan
 from sase.llm_provider.types import InvokeResult
@@ -33,6 +35,7 @@ from ._failed_close_recovery_helpers import (
     seed_git_store,
 )
 from .finalizers_protocol_harness_test_helpers import (
+    prepare_agent_env,
     run_controller,
     submit_commit,
 )
@@ -40,6 +43,7 @@ from .finalizers_protocol_harness_test_helpers import (
 __all__ = [
     "TestClosePlusBeforeCommitFailure",
     "TestClosePlusDeclarationRecoveryFailure",
+    "TestCloseWithoutReadingAChange",
 ]
 
 
@@ -134,6 +138,42 @@ class TestClosePlusBeforeCommitFailure:
         events = _recovery_journal_events(artifacts)
         assert len(events) == 1
         assert events[0]["published"] is True
+
+
+class TestCloseWithoutReadingAChange:
+    def test_recovery_reopens_a_close_with_nothing_to_commit(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        artifacts = tmp_path / "artifacts"
+        artifacts.mkdir()
+        prepare_agent_env(monkeypatch, artifacts, repo)
+        with seed_git_store(tmp_path / "beadstore") as project:
+            _, phase_id = close_phase_with_plan(project)
+            beads_dir = project.beads_dir
+
+        def recover(code: str) -> None:
+            coordinate_failed_close_recovery(
+                str(artifacts),
+                failure=FinalizerControllerError("the agent did not read", code=code),
+            )
+
+        with machine_lane(monkeypatch, beads_dir):
+            recover("stale_declaration")
+            with BeadProject(tmp_path / "beadstore") as project:
+                assert project.show(phase_id).status == Status.CLOSED
+            recover("bead_changes_unread")
+        with BeadProject(tmp_path / "beadstore") as project:
+            phase = project.show(phase_id)
+        assert phase.status == Status.OPEN
+        [note] = [
+            note.text
+            for note in phase.notes
+            if note.text.startswith(STITCH_FAILED_NOTE_PREFIX)
+        ]
+        assert "Nothing was committed: the agent did not read" in note
+        assert "declaration recovery" not in note
 
 
 class TestClosePlusDeclarationRecoveryFailure:

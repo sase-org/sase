@@ -48,6 +48,7 @@ ALLOWLIST = {
 BOUNDARY_CALLERS = {
     "src/sase/llm_provider/_invoke.py": "ordinary",
     "src/sase/finalizers/declaration_recovery.py": "declaration_recovery",
+    "src/sase/finalizers/bead_change_recovery.py": "bead_change_recovery",
     "src/sase/finalizers/commit_repair_conflict.py": "conflict_repair",
 }
 
@@ -295,7 +296,11 @@ def test_ordinary_route_writes_bundle_manifest_meta_and_env(
 
 @pytest.mark.parametrize(
     ("purpose", "expected_seq"),
-    [("declaration_recovery", 0), ("conflict_repair", 1)],
+    [
+        ("declaration_recovery", 0),
+        ("bead_change_recovery", 1),
+        ("conflict_repair", 1),
+    ],
 )
 def test_finalizer_purposes_sequence(
     shadow_env: dict[str, Any], purpose: str, expected_seq: int
@@ -359,7 +364,8 @@ def test_fallback_provider_second_manifest_increments_attempt(
 
 
 @pytest.mark.parametrize(
-    "purpose", ["ordinary", "declaration_recovery", "conflict_repair"]
+    "purpose",
+    ["ordinary", "declaration_recovery", "bead_change_recovery", "conflict_repair"],
 )
 def test_only_the_provider_run_is_marked_as_the_agents_turn(
     shadow_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch, purpose: str

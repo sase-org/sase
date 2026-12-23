@@ -1,4 +1,4 @@
-{"count": 3838, "rev": "367237d079c5", "schema": "sase.footprint.catalog/1"}
+{"count": 3839, "rev": "1db85aad3bee", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -2837,6 +2837,7 @@
 {"area": "config.bead", "id": "config:bead.attachments.require_upload", "kind": "config", "label": "Require upload", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.bead", "id": "config:bead.attachments.sensitive_patterns", "kind": "config", "label": "Sensitive patterns", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.bead", "id": "config:bead.big_epic_phase_threshold", "kind": "config", "label": "Big epic phase threshold", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.bead", "id": "config:bead.changes.enforcement", "kind": "config", "label": "Enforcement", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.bead", "id": "config:bead.push_after_commit", "kind": "config", "label": "Push after commit", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.bead", "id": "config:bead.show.images", "kind": "config", "label": "Images", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.bead", "id": "config:bead.task_triage.min_plus_ones", "kind": "config", "label": "Min plus ones", "ns": "config", "parent": null, "src": "sase/default_config.yml"}

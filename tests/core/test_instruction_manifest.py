@@ -129,6 +129,7 @@ def test_closed_vocab_tuples_cover_wire_values() -> None:
     assert set(im.INSTRUCTION_MANIFEST_PURPOSES) == {
         "ordinary",
         "declaration_recovery",
+        "bead_change_recovery",
         "conflict_repair",
     }
 

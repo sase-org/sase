@@ -23,6 +23,9 @@ _logger = logging.getLogger(__name__)
 
 BEAD_CHANGES_CONTEXT_FIELD = "bead_changes"
 
+#: Code of a run whose agent finished without reading a change to its bead.
+BEAD_CHANGES_UNREAD_CODE = "bead_changes_unread"
+
 
 def bead_changes_context() -> dict[str, Any] | None:
     """Return what is unread and what this turn has read, for the root agent.
@@ -94,6 +97,7 @@ def _instant(value: str) -> datetime:
 
 __all__ = [
     "BEAD_CHANGES_CONTEXT_FIELD",
+    "BEAD_CHANGES_UNREAD_CODE",
     "bead_changes_context",
     "run_has_unread_bead_changes",
 ]

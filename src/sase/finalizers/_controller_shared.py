@@ -169,13 +169,20 @@ def publish_aggregate(
     drift_by_key: dict[tuple[str, str], FinalizerConfigDiagnostic],
     published: dict[str, Any],
 ) -> None:
-    """Publish the aggregate controller result and record its outcome."""
+    """Publish the aggregate controller result and record its outcome.
+
+    ``published["diagnostics"]`` holds diagnostics about the whole turn, which
+    every result published for it carries.
+    """
     write_aggregate_result(
         artifacts_dir,
         results,
         status,
         cycles=cycles,
-        extra_diagnostics=_drift_diagnostic_wires(drift_by_key),
+        extra_diagnostics=(
+            *_drift_diagnostic_wires(drift_by_key),
+            *published.get("diagnostics", ()),
+        ),
     )
     published["status"] = status
     published["cycles"] = cycles

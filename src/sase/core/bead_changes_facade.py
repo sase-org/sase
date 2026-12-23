@@ -83,7 +83,12 @@ class BeadSessionRecord:
     shown: frozenset[str]
     """Events a reminder already listed in full. Being shown is not being read."""
 
-    has_cutoff: bool
+    cutoff: frozenset[str] | None
+    """Events still unread when finishing started; ``None`` while working."""
+
+    @property
+    def has_cutoff(self) -> bool:
+        return self.cutoff is not None
 
     @property
     def read(self) -> frozenset[str]:
@@ -185,12 +190,13 @@ def _ledger_root() -> str:
 
 def _record_from_wire(payload: Mapping[str, Any]) -> BeadSessionRecord:
     baseline = payload.get("baseline")
+    cutoff = payload.get("cutoff")
     return BeadSessionRecord(
         baseline=None if baseline is None else frozenset(baseline["event_ids"]),
         read_at=dict(payload["read"]),
         written=frozenset(payload["written"]),
         shown=frozenset(payload["shown"]),
-        has_cutoff=payload.get("cutoff") is not None,
+        cutoff=None if cutoff is None else frozenset(cutoff["event_ids"]),
     )
 
 

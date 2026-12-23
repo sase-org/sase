@@ -5296,6 +5296,19 @@
             }
           }
         },
+        "changes": {
+          "type": "object",
+          "description": "How a running agent is held to changes other people and agents make to its bead.",
+          "additionalProperties": false,
+          "properties": {
+            "enforcement": {
+              "type": "string",
+              "enum": ["observe", "enforce"],
+              "default": "observe",
+              "description": "What happens to an agent that still has not read a change to its bead after its one extra turn. observe lets the run finish and adds a would_fail entry to ~/.sase/logs/bead_changes.jsonl; enforce fails the run, commits nothing, and keeps the bead open."
+            }
+          }
+        },
         "task_triage": {
           "type": "object",
           "description": "Volume controls for task-bead triage gates: the +1 bar a ready task bead needs before it earns a TaskTriage gate, and the staleness sweep for the sub-threshold remainder.",

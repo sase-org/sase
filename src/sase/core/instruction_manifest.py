@@ -124,6 +124,7 @@ INSTRUCTION_MANIFEST_MODES = ("runtime", "interactive", "export")
 INSTRUCTION_MANIFEST_PURPOSES = (
     "ordinary",
     "declaration_recovery",
+    "bead_change_recovery",
     "conflict_repair",
 )
 

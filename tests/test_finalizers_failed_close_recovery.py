@@ -9,6 +9,7 @@ from __future__ import annotations
 from tests.test_finalizers_failed_close_recovery_close import (
     TestClosePlusBeforeCommitFailure,
     TestClosePlusDeclarationRecoveryFailure,
+    TestCloseWithoutReadingAChange,
 )
 from tests.test_finalizers_failed_close_recovery_controls import TestControls
 from tests.test_finalizers_failed_close_recovery_handoff import (
@@ -30,6 +31,7 @@ __test__ = False
 __all__ = [
     "TestClosePlusBeforeCommitFailure",
     "TestClosePlusDeclarationRecoveryFailure",
+    "TestCloseWithoutReadingAChange",
     "TestControls",
     "TestFailedCloseSnapshots",
     "TestHandoffAndIdentity",
