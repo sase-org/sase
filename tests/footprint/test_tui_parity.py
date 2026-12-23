@@ -30,6 +30,7 @@ from sase.ace.tui.commands.types import CommandSpec
 from sase.ace.tui.keymaps import bindings as keymap_bindings
 from sase.ace.tui.keymaps.key_validation import is_unbound_key
 from sase.ace.tui.keymaps.types import KeymapRegistry
+from sase.ace.tui.modals.bead_note_modal import BeadNoteModal
 from sase.ace.tui.modals.config_hub_pane import ConfigHubPane
 from sase.ace.tui.modals.custom_gate_modal import CustomGateModal
 from sase.ace.tui.modals.gate_input_panel import GateInputPanel
@@ -99,6 +100,11 @@ def _owned_bindings() -> tuple[tuple[type, str, tuple[Binding, ...]], ...]:
     inventory = tuple(build.build_projects_inventory_bindings(registry.projects))
     return (
         (AceApp, "app", tuple(build.build_app_bindings(registry.app))),
+        (
+            BeadNoteModal,
+            "bead_note",
+            tuple(build.build_bead_note_bindings(registry.bead_note)),
+        ),
         (
             CommandLineScreen,
             "command_line",

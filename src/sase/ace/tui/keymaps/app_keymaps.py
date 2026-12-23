@@ -418,6 +418,13 @@ class PromptCompletionKeymaps:
 
 
 @dataclass
+class BeadNoteKeymaps:
+    """Actions for the Add note dialog."""
+
+    toggle_interrupt: str = "ctrl+r"
+
+
+@dataclass
 class GateModalKeymaps:
     """Focused actions shared by plan and custom gate modals."""
 

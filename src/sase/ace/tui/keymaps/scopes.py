@@ -6,6 +6,7 @@ from dataclasses import fields
 from typing import Any
 
 from sase.ace.tui.keymaps.defaults import (
+    load_builtin_bead_note_defaults,
     load_builtin_command_line_defaults,
     load_builtin_config_defaults,
     load_builtin_gate_defaults,
@@ -18,6 +19,7 @@ from sase.ace.tui.keymaps.defaults import (
     load_builtin_tool_runs_defaults,
 )
 from sase.ace.tui.keymaps.app_keymaps import (
+    BeadNoteKeymaps,
     CommandLineKeymaps,
     ConfigHubKeymaps,
     GateModalKeymaps,
@@ -64,6 +66,9 @@ _COMPLETION_MENU_RESERVED_KEYS = frozenset(
         "up",
     }
 )
+
+# The Add note dialog always saves and closes with these.
+_BEAD_NOTE_RESERVED_KEYS = frozenset({"ctrl+s", "escape"})
 
 
 def _load_scope_keymaps(
@@ -242,6 +247,18 @@ def load_prompt_completion_keymaps(
         dataclass_type=PromptCompletionKeymaps,
         defaults=load_builtin_prompt_completion_defaults(),
         reserved_keys=_COMPLETION_MENU_RESERVED_KEYS,
+    )
+
+
+def load_bead_note_keymaps(keymaps_cfg: dict[str, Any]) -> BeadNoteKeymaps:
+    """Load and validate the Add note dialog binding scope."""
+
+    return _load_scope_keymaps(
+        keymaps_cfg,
+        scope="bead_note",
+        dataclass_type=BeadNoteKeymaps,
+        defaults=load_builtin_bead_note_defaults(),
+        reserved_keys=_BEAD_NOTE_RESERVED_KEYS,
     )
 
 

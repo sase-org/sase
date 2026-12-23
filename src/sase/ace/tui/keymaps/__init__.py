@@ -8,6 +8,7 @@ system (``default_config.yml`` -> plugins -> ``sase.yml`` -> overlays).
 from sase.ace.tui.keymaps.alt_keys import mac_option_key, pressed_key
 from sase.ace.tui.keymaps.bindings import (
     build_app_bindings,
+    build_bead_note_bindings,
     build_command_line_bindings,
     build_config_hub_bindings,
     build_gate_input_panel_bindings,
@@ -99,6 +100,7 @@ __all__ = [
     "ToolRunsPaneKeymaps",
     "_BINDING_META",
     "build_app_bindings",
+    "build_bead_note_bindings",
     "build_command_line_bindings",
     "build_config_hub_bindings",
     "build_gate_input_panel_bindings",

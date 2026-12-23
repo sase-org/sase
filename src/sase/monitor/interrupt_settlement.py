@@ -27,6 +27,10 @@ from sase.monitor_interrupt import (
 
 from .outcome_policy import settlement_policy_decision, should_launch_frozen_followup
 
+#: What a stopped monitor is called instead of the label its agent chose for a
+#: command that ran to the end. The state stays ``stopped``.
+_INTERRUPTED_STATUS = "INTERRUPTED"
+
 _DEFAULT_NEXT_ACTION = "Read the change on your bead, then continue your work."
 
 #: Recovery already killed the group. This only waits for the kernel.
@@ -75,6 +79,9 @@ def record_interrupt(
         "stopped": monitor_state == "stopped" and error is None,
         "error": error,
     }
+    if recorded["stopped"]:
+        meta["monitor_stop_status"] = _INTERRUPTED_STATUS
+        update_meta_field(artifacts_dir, "monitor_stop_status", _INTERRUPTED_STATUS)
     meta[INTERRUPT_META_FIELD] = recorded
     update_meta_field(artifacts_dir, INTERRUPT_META_FIELD, recorded)
     return unconfirmed_stop_error(meta)

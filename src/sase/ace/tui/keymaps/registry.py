@@ -10,6 +10,7 @@ from sase.ace.tui.keymaps.mode_keymaps import _BUILTIN_MODE_CLASSES
 from sase.ace.tui.keymaps.registry_app import LEGACY_APP_KEY_ALIASES, build_app_keymaps
 from sase.ace.tui.keymaps.registry_modes import build_mode_keymaps
 from sase.ace.tui.keymaps.scopes import (
+    load_bead_note_keymaps,
     load_command_line_keymaps,
     load_config_keymaps,
     load_gate_keymaps,
@@ -38,6 +39,7 @@ def load_keymap_registry(ace_cfg: dict) -> KeymapRegistry:
     """
     app_km, keymaps_cfg, legacy_card_block_brackets = build_app_keymaps(ace_cfg)
 
+    bead_note_km = load_bead_note_keymaps(keymaps_cfg)
     command_line_km = load_command_line_keymaps(keymaps_cfg)
     config_km = load_config_keymaps(keymaps_cfg)
     statistics_km = load_statistics_keymaps(keymaps_cfg)
@@ -53,6 +55,7 @@ def load_keymap_registry(ace_cfg: dict) -> KeymapRegistry:
 
     registry = KeymapRegistry(
         app=app_km,
+        bead_note=bead_note_km,
         command_line=command_line_km,
         config=config_km,
         statistics=statistics_km,

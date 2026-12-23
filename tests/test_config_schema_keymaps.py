@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import fields
 from typing import Any
 
 import pytest
 from jsonschema import Draft7Validator
 from jsonschema.exceptions import ValidationError
 
+from sase.ace.tui.keymaps.app_keymaps import BeadNoteKeymaps, PromptCompletionKeymaps
 from tests._config_schema_helpers import schema
 
 
@@ -58,15 +60,14 @@ def test_config_schema_rejects_invalid_scoped_statistics_keymaps(
         )
 
 
-def test_config_schema_prompt_completion_matches_the_keymap_scope() -> None:
-    from dataclasses import fields
-
-    from sase.ace.tui.keymaps import PromptCompletionKeymaps
-
-    scope = schema()["properties"]["ace"]["properties"]["keymaps"]["properties"][
-        "prompt_completion"
-    ]
-    assert set(scope["properties"]) == {f.name for f in fields(PromptCompletionKeymaps)}
+@pytest.mark.parametrize(
+    ("name", "keymaps"),
+    [("bead_note", BeadNoteKeymaps), ("prompt_completion", PromptCompletionKeymaps)],
+)
+def test_config_schema_matches_the_keymap_scope(name: str, keymaps: type) -> None:
+    keymap_scopes = schema()["properties"]["ace"]["properties"]["keymaps"]
+    scope = keymap_scopes["properties"][name]
+    assert set(scope["properties"]) == {f.name for f in fields(keymaps)}
     assert scope["additionalProperties"] is False
 
 

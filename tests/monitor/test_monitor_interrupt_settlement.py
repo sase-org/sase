@@ -115,6 +115,7 @@ def test_a_finished_command_with_no_next_step_still_restarts_its_agent(
     assert spawn["prompt"].index("◈ BEAD CHANGED") < spawn["prompt"].index("finished")
     assert "proves nothing" not in spawn["prompt"]
     assert settlement.meta["monitor_interrupt"]["stopped"] is False
+    assert settlement.done["status_label"] == "TESTED"
 
 
 def test_a_finished_command_does_not_run_its_prepared_completion(
@@ -159,6 +160,7 @@ def test_a_surviving_process_keeps_the_workspace_and_starts_nothing(
     assert settlement.spawns == []
     assert settlement.meta["monitor_followup_outcome"] == "not-launchable"
     assert f"group {survivor}" in settlement.done["monitor_followup_error"]
+    assert settlement.done["status_label"] == "TESTED"
     assert settlement.meta["monitor_interrupt"]["stopped"] is False
     held = _claim(settlement)
     assert held is not None and held.pinned
@@ -246,7 +248,18 @@ def test_recovery_finishes_a_stop_its_supervisor_did_not(
     [spawn] = settlement.spawns
     assert "stopped early" in spawn["prompt"]
     assert settlement.meta["monitor_followup_outcome"] == "launched"
+    assert settlement.done["status_label"] == "INTERRUPTED"
     assert _sweep() == []
+
+
+def test_a_confirmed_stop_is_labelled_interrupted(settlement: Settlement) -> None:
+    _request(settlement)
+
+    settlement.finish(STOPPED)
+
+    assert settlement.meta["monitor_state"] == "stopped"
+    assert settlement.meta["monitor_stop_status"] == "INTERRUPTED"
+    assert settlement.done["status_label"] == "INTERRUPTED"
 
 
 def test_a_crash_before_the_launch_still_starts_one_agent(

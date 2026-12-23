@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from sase.bead.changes.origin import resolve_bead_event_origin
+from sase.bead.changes.outlook import monitor_age
 
 if TYPE_CHECKING:
     from sase.bead.model import BeadNote, Issue
@@ -20,6 +21,8 @@ if TYPE_CHECKING:
 _logger = logging.getLogger(__name__)
 
 _MAX_COMMAND_CHARS = 60
+#: A dialog fits the command, how long it has run and a key on one line.
+_MAX_CHOICE_COMMAND_CHARS = 32
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,24 +42,24 @@ def person_is_acting() -> bool:
     return resolve_bead_event_origin() in {"human", "bridge"}
 
 
-def interruptible_monitor(issue: Issue) -> MonitorRecord | None:
-    """Return the monitor ``-i`` would stop for *issue*, if there is one."""
-    monitor = _assigned_monitor(issue)
-    return None if monitor is None or _launches_an_epic(monitor) else monitor
-
-
 def interrupt_offer(issue: Issue) -> str | None:
     """Return the line that offers ``-i``, or ``None`` when it would do nothing."""
-    try:
-        if not person_is_acting():
-            return None
-        monitor = interruptible_monitor(issue)
-    except Exception as exc:  # noqa: BLE001 - the note itself was saved.
-        _logger.warning("Could not look for a monitor on %s: %s", issue.id, exc)
-        return None
-    if monitor is None:
+    if _monitor_to_offer(issue) is None:
         return None
     return "To stop the monitor now, add -i to a note."
+
+
+def interrupt_choice(issue: Issue) -> str | None:
+    """Return the dialog's wording for ``-i``, or ``None`` when it would do nothing."""
+    monitor = _monitor_to_offer(issue)
+    if monitor is None:
+        return None
+    name = _command_name(monitor)
+    if len(name) > _MAX_CHOICE_COMMAND_CHARS:
+        name = f"{name[: _MAX_CHOICE_COMMAND_CHARS - 1].rstrip()}…"
+    # A staged command has not started, so it has no age yet.
+    age = monitor_age(monitor) if monitor.monitor_state == "running" else ""
+    return f"Stop `{name}` now ({age})" if age else f"Stop `{name}` now"
 
 
 def interrupt_for_note(issue: Issue, note: BeadNote) -> _InterruptReply:
@@ -72,7 +75,7 @@ def interrupt_for_note(issue: Issue, note: BeadNote) -> _InterruptReply:
         monitor = _assigned_monitor(issue)
         if monitor is None:
             return _InterruptReply((_nothing_to_stop(issue),), left_alone=True)
-        name = monitor_command_name(monitor)
+        name = _command_name(monitor)
         if _launches_an_epic(monitor):
             return _InterruptReply(
                 (
@@ -99,7 +102,19 @@ def interrupt_for_note(issue: Issue, note: BeadNote) -> _InterruptReply:
     return _reply(name, result)
 
 
-def monitor_command_name(monitor: MonitorRecord) -> str:
+def _monitor_to_offer(issue: Issue) -> MonitorRecord | None:
+    """Return the monitor a person's note on *issue* could stop, if there is one."""
+    try:
+        if not person_is_acting():
+            return None
+        monitor = _assigned_monitor(issue)
+        return None if monitor is None or _launches_an_epic(monitor) else monitor
+    except Exception as exc:  # noqa: BLE001 - a note never needs the offer.
+        _logger.warning("Could not look for a monitor on %s: %s", issue.id, exc)
+        return None
+
+
+def _command_name(monitor: MonitorRecord) -> str:
     """Return a short name for the monitored command."""
     from sase.terminal_text import strip_terminal_controls
 
@@ -208,9 +223,8 @@ def _meta(monitor: MonitorRecord) -> dict[str, Any]:
 
 
 __all__ = [
+    "interrupt_choice",
     "interrupt_for_note",
     "interrupt_offer",
-    "interruptible_monitor",
-    "monitor_command_name",
     "person_is_acting",
 ]

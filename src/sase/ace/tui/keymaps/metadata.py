@@ -349,6 +349,10 @@ _PROMPT_COMPLETION_BINDING_META: tuple[tuple[str, str], ...] = (
     ("add", "Add project or model"),
 )
 
+_BEAD_NOTE_BINDING_META: tuple[tuple[str, str], ...] = (
+    ("toggle_interrupt", "Stop the agent's monitor when the note is added"),
+)
+
 # Scoped bindings owned by the Command Line panel. Panel keys such as
 # ``ctrl+t``/``ctrl+l`` stay inactive everywhere else. Only actions with a
 # screen-level ``action_*`` handler are listed: ``hop_to_palette`` and the

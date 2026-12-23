@@ -48,6 +48,7 @@ def _assert_restarted_once(world: InterruptWorld) -> str:
     assert world.meta["monitor_followup_outcome"] == "launched"
     assert world.meta["monitor_interrupt"]["stopped"] is True
     assert world.done["monitor_interrupt"] == world.meta["monitor_interrupt"]
+    assert world.done["status_label"] == world.record.stop_status == "INTERRUPTED"
     return spawn["prompt"]
 
 
@@ -95,6 +96,7 @@ def test_an_ordinary_stop_still_starts_nothing(world: InterruptWorld) -> None:
     assert world.meta["monitor_state"] == "stopped"
     assert world.meta["monitor_followup_outcome"] == "suppressed"
     assert "monitor_interrupt" not in world.meta
+    assert world.done["status_label"] == "MONITORED"
     assert world.spawns() == []
     # The known gap: only an interrupt checks the group after the leader exits.
     assert is_process_running(survivor)

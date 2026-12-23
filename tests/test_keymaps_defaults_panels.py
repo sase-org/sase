@@ -295,6 +295,20 @@ def test_default_config_covers_the_prompt_completion_add_key() -> None:
     assert {action for action, _ in _PROMPT_COMPLETION_BINDING_META} == set(defaults)
 
 
+def test_default_config_covers_the_add_note_dialog() -> None:
+    from sase.ace.tui.keymaps.app_keymaps import BeadNoteKeymaps
+    from sase.ace.tui.keymaps.defaults import load_builtin_bead_note_defaults
+    from sase.ace.tui.keymaps.metadata import _BEAD_NOTE_BINDING_META
+
+    defaults = load_builtin_bead_note_defaults()
+    assert defaults == {"toggle_interrupt": "ctrl+r"}
+    assert load_keymap_registry({}).bead_note == BeadNoteKeymaps()
+    assert {action for action, _ in _BEAD_NOTE_BINDING_META} == set(defaults)
+    # Saving the note always wins over a clashing override.
+    clash = {"keymaps": {"bead_note": {"toggle_interrupt": "ctrl+s"}}}
+    assert load_keymap_registry(clash).bead_note == BeadNoteKeymaps()
+
+
 def test_command_line_binding_meta_lists_screen_bound_actions() -> None:
     """Every screen-bound Command Line action resolves to a configured key."""
     from sase.ace.tui.keymaps.metadata import _COMMAND_LINE_BINDING_META

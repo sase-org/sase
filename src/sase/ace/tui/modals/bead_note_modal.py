@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from collections.abc import Callable
 from pathlib import Path
@@ -9,9 +10,18 @@ from typing import Any
 
 from textual import events, on
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import Container, Horizontal
+from textual.content import Content
 from textual.screen import ModalScreen
-from textual.widgets import Button, Label, TextArea
+from textual.widgets import Button, Checkbox, Label, TextArea
+
+from ..keymaps import (
+    KeymapRegistry,
+    build_bead_note_bindings,
+    key_display_name,
+    load_keymap_registry,
+)
 
 #: Left-context characters where ``@`` starts a reference. Mirrors the core
 #: grammar's boundary set (whitespace, quotes, brackets, ``,``/``=``) plus
@@ -248,15 +258,23 @@ class _BeadNoteTextArea(TextArea):
             self._attachment_hint(message)
 
 
+def _with_key(text: str, key: str) -> str:
+    """Return *text* with the display name of the *key* that changes it, if any."""
+    return f"{text}  {key}" if key else text
+
+
 AUDIENCE_MODES: tuple[str, ...] = ("auto", "private", "public")
 """Cycle order for the add-note audience toggle (auto → private → public)."""
 
 
 class BeadNoteResult:
-    """Dismissal payload for the add-note modal: text plus audience request."""
+    """Dismissal payload for the add-note modal: the text and what to do with it."""
 
-    def __init__(self, text: str, audience_requested: str = "auto") -> None:
+    def __init__(
+        self, text: str, audience_requested: str = "auto", *, interrupt: bool = False
+    ) -> None:
         self.text = text
+        self.interrupt = interrupt
         self.audience_requested = (
             audience_requested if audience_requested in AUDIENCE_MODES else "auto"
         )
@@ -266,18 +284,22 @@ class BeadNoteResult:
             return (
                 self.text == other.text
                 and self.audience_requested == other.audience_requested
+                and self.interrupt == other.interrupt
             )
         return NotImplemented
 
     def __repr__(self) -> str:
         return (
             f"BeadNoteResult(text={self.text!r}, "
-            f"audience_requested={self.audience_requested!r})"
+            f"audience_requested={self.audience_requested!r}, "
+            f"interrupt={self.interrupt!r})"
         )
 
 
 class BeadNoteModal(ModalScreen[BeadNoteResult | None]):
     """Collect one non-empty note without exposing replacement semantics."""
+
+    FOOTPRINT_SCOPE = "bead_note"
 
     BINDINGS = [("escape", "cancel", "Cancel"), ("ctrl+s", "save", "Add note")]
 
@@ -289,9 +311,18 @@ class BeadNoteModal(ModalScreen[BeadNoteResult | None]):
         cwd: Path | str | None = None,
         *,
         audience_requested: str = "auto",
-        toggle_key_hint: str = "Ctrl+T",
         show_audience_toggle: bool = True,
+        find_interrupt: Callable[[], str | None] | None = None,
+        interrupt_requested: bool = False,
+        keymaps: KeymapRegistry | None = None,
     ) -> None:
+        """Ask for one note on *bead_id*.
+
+        *find_interrupt* returns the wording of the choice that stops the
+        monitor the bead's agent is waiting on, or ``None`` when there is
+        nothing to stop. It may be slow, so it runs in a thread.
+        *interrupt_requested* is the choice made before the dialog reopened.
+        """
         super().__init__()
         self.bead_id = bead_id
         self.initial_value = initial_value
@@ -300,9 +331,26 @@ class BeadNoteModal(ModalScreen[BeadNoteResult | None]):
         self.audience_requested = (
             audience_requested if audience_requested in AUDIENCE_MODES else "auto"
         )
-        self.toggle_key_hint = toggle_key_hint or "Ctrl+T"
         # The add-note modal always offers the audience toggle.
         self.show_audience_toggle = bool(show_audience_toggle)
+        self.find_interrupt = find_interrupt
+        self.interrupt_requested = interrupt_requested
+        self._bind_configured_keys(keymaps or load_keymap_registry({}))
+
+    def _bind_configured_keys(self, keymaps: KeymapRegistry) -> None:
+        """Bind the configured keys here: a modal hides the app's own bindings."""
+        self._interrupt_key = key_display_name(keymaps.bead_note.toggle_interrupt)
+        audience_key = keymaps.app.beads_toggle_note_audience
+        self._audience_key = key_display_name(audience_key)
+        bindings = build_bead_note_bindings(keymaps.bead_note)
+        if self._audience_key:
+            bindings.append(
+                Binding(audience_key, "app.beads_toggle_note_audience", show=False)
+            )
+        for binding in bindings:
+            self._bindings.bind(
+                binding.key, binding.action, binding.description, show=False
+            )
 
     def compose(self) -> ComposeResult:
         with Container(id="bead-note-container", classes="bead-modal-container small"):
@@ -323,6 +371,7 @@ class BeadNoteModal(ModalScreen[BeadNoteResult | None]):
                 id="bead-note-audience",
                 classes="bead-modal-hint",
             )
+            yield Checkbox(id="bead-note-interrupt", compact=True)
             yield Label(
                 self.initial_error or "",
                 id="bead-note-error",
@@ -333,22 +382,20 @@ class BeadNoteModal(ModalScreen[BeadNoteResult | None]):
                 yield Button("Cancel  Esc", id="bead-note-cancel")
 
     def _hint_text(self) -> str:
-        base = (
+        return (
             "@<path> attaches a file snapshot · Tab completes paths · "
             "paste a file path to attach it · @@ for a literal @"
         )
-        if self.show_audience_toggle:
-            return f"{base} · {self.toggle_key_hint} toggles audience"
-        return base
 
     def _audience_text(self) -> str:
         if not self.show_audience_toggle:
             return ""
+        text = "Attachments: automatic (SASE decides)"
         if self.audience_requested == "private":
-            return "Attachments: 🔒 private (narrows freely)"
-        if self.audience_requested == "public":
-            return "Attachments: 🌐 public (confirms on save)"
-        return "Attachments: automatic (SASE decides)"
+            text = "Attachments: 🔒 private (narrows freely)"
+        elif self.audience_requested == "public":
+            text = "Attachments: 🌐 public (confirms on save)"
+        return _with_key(text, self._audience_key)
 
     def _refresh_audience_label(self) -> None:
         try:
@@ -375,7 +422,34 @@ class BeadNoteModal(ModalScreen[BeadNoteResult | None]):
         error_label = self.query_one("#bead-note-error", Label)
         error_label.display = bool(self.initial_error)
         self._refresh_audience_label()
+        self.query_one("#bead-note-interrupt", Checkbox).display = False
         self.query_one("#bead-note-text", _BeadNoteTextArea).focus()
+        if self.find_interrupt is not None:
+            self.run_worker(self._offer_interrupt(), exit_on_error=False)
+
+    async def _offer_interrupt(self) -> None:
+        """Show the interrupt choice once a monitor to stop has been found."""
+        assert self.find_interrupt is not None
+        choice = await asyncio.to_thread(self.find_interrupt)
+        if choice is None:
+            self.interrupt_requested = False
+            return
+        checkbox = self.query_one("#bead-note-interrupt", Checkbox)
+        # Content, not markup: the command may hold brackets.
+        checkbox.label = Content(_with_key(choice, self._interrupt_key))
+        with checkbox.prevent(Checkbox.Changed):
+            checkbox.value = self.interrupt_requested
+        checkbox.display = True
+
+    @on(Checkbox.Changed, "#bead-note-interrupt")
+    def _on_interrupt_changed(self, event: Checkbox.Changed) -> None:
+        self.interrupt_requested = event.value
+
+    def action_toggle_interrupt(self) -> None:
+        """Tick or clear the interrupt choice, when there is one."""
+        checkbox = self.query_one("#bead-note-interrupt", Checkbox)
+        if checkbox.display:
+            checkbox.toggle()
 
     def _on_completion_hint(self, message: str) -> None:
         try:
@@ -409,7 +483,11 @@ class BeadNoteModal(ModalScreen[BeadNoteResult | None]):
         if not note:
             self.notify("Note cannot be empty", severity="error")
             return
-        self.dismiss(BeadNoteResult(note, self.audience_requested))
+        self.dismiss(
+            BeadNoteResult(
+                note, self.audience_requested, interrupt=self.interrupt_requested
+            )
+        )
 
     def action_cancel(self) -> None:
         self.dismiss(None)

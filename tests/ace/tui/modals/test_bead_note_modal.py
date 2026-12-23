@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
+from threading import Event, get_ident
 
 from textual.app import App, ComposeResult
+from textual.pilot import Pilot
+from textual.widgets import Checkbox
 
 from sase.ace.tui.modals.bead_note_modal import (
     AUDIENCE_MODES,
@@ -156,7 +160,6 @@ async def test_modal_hides_audience_row_when_flag_off() -> None:
 
         audience = modal.query_one("#bead-note-audience")
         assert not audience.display
-        assert "toggles audience" not in modal._hint_text()
         assert modal._audience_text() == ""
 
 
@@ -165,3 +168,116 @@ def test_toggle_note_audience_key_has_default() -> None:
 
     assert load_builtin_app_defaults()["beads_toggle_note_audience"] == "ctrl+t"
     assert load_keymap_registry({}).app.beads_toggle_note_audience == "ctrl+t"
+
+
+_CHOICE = "Stop `just check [fast]` now (8m so far)"
+
+
+async def _wait_for_choice(pilot: Pilot[None], modal: BeadNoteModal) -> Checkbox:
+    checkbox = modal.query_one("#bead-note-interrupt", Checkbox)
+    async with asyncio.timeout(30):
+        while not checkbox.display:
+            await pilot.pause(0.01)
+    return checkbox
+
+
+async def test_the_interrupt_choice_is_off_until_its_key_is_pressed() -> None:
+    dismissed: list[BeadNoteResult | None] = []
+    threads: list[int] = []
+
+    def find() -> str:
+        threads.append(get_ident())
+        return _CHOICE
+
+    async with _TestApp().run_test(size=(100, 40)) as pilot:
+        for press, interrupt in (((), False), (("ctrl+r",), True)):
+            modal = BeadNoteModal(
+                "sase-23l", initial_value="Stop.", find_interrupt=find
+            )
+            pilot.app.push_screen(modal, callback=dismissed.append)
+            await pilot.pause()
+            checkbox = await _wait_for_choice(pilot, modal)
+            assert str(checkbox.label) == f"{_CHOICE}  Ctrl+R"
+            assert checkbox.value is False
+
+            await pilot.press(*press, "ctrl+s")
+            await pilot.pause()
+            assert dismissed.pop() == BeadNoteResult("Stop.", interrupt=interrupt)
+    assert get_ident() not in threads
+
+
+async def test_nothing_to_stop_shows_no_choice() -> None:
+    dismissed: list[BeadNoteResult | None] = []
+    async with _TestApp().run_test(size=(100, 40)) as pilot:
+        # Chosen before the dialog reopened, but the monitor has ended since.
+        modal = BeadNoteModal(
+            "sase-23l",
+            initial_value="Hi.",
+            find_interrupt=lambda: None,
+            interrupt_requested=True,
+        )
+        pilot.app.push_screen(modal, callback=dismissed.append)
+        await pilot.pause()
+        await pilot.app.workers.wait_for_complete()
+
+        await pilot.press("ctrl+r")
+        assert not modal.query_one("#bead-note-interrupt").display
+        await pilot.press("ctrl+s")
+        await pilot.pause()
+
+    assert dismissed == [BeadNoteResult("Hi.", interrupt=False)]
+
+
+async def test_a_reopened_dialog_keeps_the_choice() -> None:
+    dismissed: list[BeadNoteResult | None] = []
+    release = Event()
+
+    def find() -> str:
+        release.wait(30)
+        return _CHOICE
+
+    async with _TestApp().run_test(size=(100, 40)) as pilot:
+        for wait in (False, True):
+            modal = BeadNoteModal(
+                "sase-23l",
+                initial_value="Stop.",
+                find_interrupt=find,
+                interrupt_requested=True,
+            )
+            pilot.app.push_screen(modal, callback=dismissed.append)
+            await pilot.pause()
+            if wait:
+                release.set()
+                assert (await _wait_for_choice(pilot, modal)).value is True
+            await pilot.press("ctrl+s")
+            await pilot.pause()
+        release.set()
+
+    assert dismissed == [BeadNoteResult("Stop.", interrupt=True)] * 2
+
+
+async def test_configured_keys_replace_the_defaults() -> None:
+    from sase.ace.tui.keymaps import load_keymap_registry
+
+    keymaps = load_keymap_registry(
+        {
+            "keymaps": {
+                "bead_note": {"toggle_interrupt": "f9"},
+                "app": {"beads_toggle_note_audience": "unbound"},
+            }
+        }
+    )
+    async with _TestApp().run_test(size=(100, 40)) as pilot:
+        modal = BeadNoteModal(
+            "sase-23l", find_interrupt=lambda: _CHOICE, keymaps=keymaps
+        )
+        pilot.app.push_screen(modal)
+        await pilot.pause()
+        checkbox = await _wait_for_choice(pilot, modal)
+
+        await pilot.press("ctrl+r")
+        assert checkbox.value is False
+        await pilot.press("f9")
+        assert checkbox.value is True
+        assert str(checkbox.label).endswith("  f9")
+        assert modal._audience_text() == "Attachments: automatic (SASE decides)"

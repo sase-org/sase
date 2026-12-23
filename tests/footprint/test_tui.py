@@ -329,6 +329,7 @@ def _scope_dataclass(scope: str) -> Any:
 
     names = {
         "app": "AppKeymaps",
+        "bead_note": "BeadNoteKeymaps",
         "command_line": "CommandLineKeymaps",
         "config": "ConfigHubKeymaps",
         "statistics": "StatisticsPaneKeymaps",

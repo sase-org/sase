@@ -702,6 +702,11 @@ ace:
     prompt_completion:
       # Keep the current ones and add the highlighted row beside them.
       add: "alt+f"
+    # Keys for the Add note dialog on the Beads pane. They do nothing anywhere
+    # else. Ctrl+S (add) and Esc (cancel) stay fixed.
+    bead_note:
+      # Stop the monitor the bead's agent is waiting on when the note is added.
+      toggle_interrupt: "ctrl+r"
     # Focused Admin Center Config-hub bindings. The prefix is inactive
     # everywhere else and arms one numbered Config sub-tab selection.
     config:

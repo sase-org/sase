@@ -26,6 +26,7 @@ OUTPUTS = (
 
 _KEYMAP_GROUPS: tuple[tuple[str, str, str, str], ...] = (
     ("Application", "app", "_BINDING_META", "app"),
+    ("Add note dialog", "bead_note", "_BEAD_NOTE_BINDING_META", "scope"),
     ("Command Line panel", "command_line", "_COMMAND_LINE_BINDING_META", "scope"),
     ("Config hub", "config", "_CONFIG_HUB_BINDING_META", "scope"),
     ("Gate modal", "gate", "_GATE_BINDING_META", "scope"),

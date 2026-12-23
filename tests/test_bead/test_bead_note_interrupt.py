@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from sase.bead.changes.interrupt import interrupt_choice
+from sase.bead.model import Issue, IssueType
+from sase.core import time as core_time
 from sase.dev_update.code_swap_lock import guarded_exec_argv
 from sase.main.parser import create_parser
 from sase.main.parser_root_args import normalize_bead_note_args
@@ -158,6 +162,45 @@ def test_only_the_assigned_agents_running_monitor_counts(
     assert interrupts == []
 
 
+def _assigned(world: BeadChangesWorld) -> Issue:
+    return Issue(
+        id=world.bead_id,
+        title="Worked bead",
+        issue_type=IssueType.PLAN,
+        assignee="acme",
+    )
+
+
+@pytest.mark.parametrize(
+    ("monitor", "choice"),
+    [
+        ({}, "Stop `just check` now (8m so far)"),
+        (
+            {"monitor_command": "just test tests/ace/tui/test_one_long_name.py"},
+            "Stop `just test tests/ace/tui/test_on…` now (8m so far)",
+        ),
+        ({"monitor_state": "staged"}, "Stop `just check` now"),
+        ({"monitor_state": "completed", "monitor_settled": True}, None),
+    ],
+    ids=["running", "long-command", "not-started", "finished"],
+)
+def test_a_dialog_names_the_monitor_it_would_stop(
+    world: BeadChangesWorld, monitor: dict[str, Any], choice: str | None
+) -> None:
+    # Through the module, because this directory pins the clock there.
+    started = core_time.local_now() - timedelta(minutes=8, seconds=20)
+    _monitor(world, **{"run_started_at": started.isoformat(), **monitor})
+
+    assert interrupt_choice(_assigned(world)) == choice
+
+
+def test_a_dialog_offers_an_agent_nothing(world: BeadChangesWorld) -> None:
+    _monitor(world)
+    world.as_agent("someone-else")
+
+    assert interrupt_choice(_assigned(world)) is None
+
+
 def test_an_epic_launch_is_left_alone(
     world: BeadChangesWorld, interrupts: list[MonitorInterrupt]
 ) -> None:
@@ -168,6 +211,7 @@ def test_an_epic_launch_is_left_alone(
     asked, _ = world.run("note", "-i", world.bead_id, "Two")
 
     assert "-i" not in offered
+    assert interrupt_choice(_assigned(world)) is None
     assert "Epic launch · plan" in asked and "was not stopped" in asked
     assert interrupts == []
 

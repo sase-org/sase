@@ -98,11 +98,6 @@ def _finish_member(
 ) -> None:
     from ._proc_adapter_helpers import require_member
 
-    raw_stop = meta.get("monitor_stop_status")
-    stop_status = clamp_monitor_status_or_default(
-        raw_stop if isinstance(raw_stop, str) else None,
-        default=DEFAULT_MONITOR_STOP_STATUS,
-    )
     retained = capture.retained_text()
 
     meta["monitor_state"] = monitor_state
@@ -226,6 +221,12 @@ def _finish_member(
         index_updater=update_agent_artifact_index_for_marker_mutation,
     )
 
+    # Read after the settlement, which renames an interrupted monitor.
+    raw_stop = meta.get("monitor_stop_status")
+    stop_status = clamp_monitor_status_or_default(
+        raw_stop if isinstance(raw_stop, str) else None,
+        default=DEFAULT_MONITOR_STOP_STATUS,
+    )
     done_marker: dict[str, Any] = {
         "outcome": "monitored",
         "name": meta.get("name"),

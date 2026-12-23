@@ -989,7 +989,7 @@ BeadCloseModal {
 }
 
 .bead-modal-container.small {
-    height: 18;
+    height: auto;
 }
 
 .bead-modal-title {
@@ -1018,6 +1018,22 @@ BeadCloseModal {
     width: 100%;
     height: 6;
     border: round #5F5F87;
+}
+
+#bead-note-hint,
+#bead-note-audience,
+#bead-note-error {
+    width: 100%;
+    height: auto;
+}
+
+#bead-note-interrupt {
+    width: 100%;
+    margin-top: 1;
+}
+
+#bead-note-interrupt:focus {
+    border: none;
 }
 
 .bead-modal-warning {

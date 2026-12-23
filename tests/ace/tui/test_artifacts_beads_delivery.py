@@ -168,7 +168,7 @@ def test_the_added_note_message_says_what_happens_next(
     world = make_bead_changes_world(tmp_path, monkeypatch, capsys)
     world.as_person()
     monkeypatch.setattr(
-        "sase.bead.changes.outlook.bead_agent_outlooks",
+        "sase.bead.changes.outlook._bead_agent_outlooks",
         lambda issues: {issue.id: _working() for issue in issues},
     )
     issue = Issue(id=world.bead_id, title="Worked bead", issue_type=IssueType.PLAN)

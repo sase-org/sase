@@ -80,6 +80,12 @@ def load_builtin_prompt_completion_defaults() -> dict[str, str]:
     return dict(_builtin_scope_defaults("prompt_completion"))
 
 
+def load_builtin_bead_note_defaults() -> dict[str, str]:
+    """Return a mutable copy of bundled Add note dialog defaults."""
+
+    return dict(_builtin_scope_defaults("bead_note"))
+
+
 def load_builtin_memory_defaults() -> dict[str, str]:
     """Return a mutable copy of bundled focused Memory-panel defaults."""
 

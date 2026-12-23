@@ -77,7 +77,7 @@ class PersonChangeWatch:
         try:
             unique = {issue.id: issue for issue in issues}
             changed = [issue for issue in unique.values() if self._changed(issue.id)]
-            outlooks = bead_agent_outlooks(changed) if changed else None
+            outlooks = _bead_agent_outlooks(changed) if changed else None
         except Exception as exc:  # noqa: BLE001 - the change itself is saved.
             _logger.warning("Could not tell who sees a bead change: %s", exc)
             return []
@@ -186,18 +186,24 @@ def _sentence(subject: str, outlook: _AgentOutlook) -> str:
 
 
 def _monitor_label(monitor: MonitorRecord | None) -> str:
-    from sase.bead_time_presentation import bead_age_label
-
     if monitor is None:
         return "unknown command"
     label = printable(monitor.label)
+    age = monitor_age(monitor)
+    return f"{label}, {age}" if age else label
+
+
+def monitor_age(monitor: MonitorRecord) -> str:
+    """Return how long a running monitor has run, such as ``8m so far``."""
+    from sase.bead_time_presentation import bead_age_label
+
     age = "" if monitor.started_at is None else bead_age_label(monitor.started_at)
     if not age:
-        return label
-    return f"{label}, just started" if age == "now" else f"{label}, {age} so far"
+        return ""
+    return "just started" if age == "now" else f"{age} so far"
 
 
-def bead_agent_outlooks(
+def _bead_agent_outlooks(
     issues: Sequence[Issue],
 ) -> dict[str, tuple[_AgentOutlook, ...]] | None:
     """Return the agents on each bead and what each is doing.
@@ -353,7 +359,7 @@ def _may_work_on(turn: AgentArtifactRecordWire, bead_id: str) -> bool:
 
 __all__ = [
     "PersonChangeWatch",
-    "bead_agent_outlooks",
+    "monitor_age",
     "print_replies",
     "watch_person_changes",
 ]

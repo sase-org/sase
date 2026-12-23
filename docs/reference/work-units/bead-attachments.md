@@ -185,6 +185,11 @@ private requests private storage; public requests publication for the note's new
 attachments. Existing attachments keep their audience. This key is configurable as
 `beads_toggle_note_audience`.
 
+When the bead's agent is waiting on a monitor, the editor also offers to stop it, for
+example ``Stop `just check` now (8m so far)``. The choice is off by default. Press
+`Ctrl+R` to turn it on; saving then does what `sase bead note -i` does and shows the
+same reply. This key is configurable as `ace.keymaps.bead_note.toggle_interrupt`.
+
 Saving with public selected opens **Publish attachments**. Choose **Publish** to confirm
 or cancel to return to the editor. Confirmation does not override policy: an attachment
 that cannot be made public rejects the whole note and reopens the editor with an error.

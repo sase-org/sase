@@ -90,41 +90,13 @@ class ArtifactsBeadsMutationActionsMixin(ArtifactsBeadsCommonMixin):
 
         self.push_screen(BeadEditorModal(row.issue), dismissed)  # type: ignore[attr-defined]
 
-    def _bead_note_audience_options(self) -> tuple[str, bool]:
-        """Return ``(toggle_hint, show_toggle)`` for the add-note modal.
-
-        The toggle key itself lives in the app keymap registry
-        (``beads_toggle_note_audience``); the modal only needs the display
-        hint. The toggle is always shown.
-        """
-        show_toggle = True
-        hint = "Ctrl+T"
-        try:
-            registry = getattr(self, "_keymap_registry", None)
-            configured = getattr(
-                getattr(registry, "app", None),
-                "beads_toggle_note_audience",
-                None,
-            )
-            if isinstance(configured, str) and configured and configured != "unbound":
-                try:
-                    from sase.ace.tui.keymaps.display import key_display_name
-
-                    hint = key_display_name(configured)
-                except Exception:
-                    hint = configured
-        except Exception:
-            pass
-        return (hint, show_toggle)
-
     def action_beads_toggle_note_audience(self) -> None:
         """Cycle the open add-note modal's audience request.
 
-        The app-level ``beads_toggle_note_audience`` binding stays active
-        while the modal is open (the note editor only consumes Tab), so one
-        configurable key drives the modal toggle. Narrowing to private is
-        free; widening to public confirms on save and stays private for
-        non-widenable policy outcomes.
+        The modal binds the configured ``beads_toggle_note_audience`` key to
+        this action, because an open modal hides the app's own bindings.
+        Narrowing to private is free; widening to public confirms on save and
+        stays private for non-widenable policy outcomes.
         """
         from ..modals.bead_note_modal import BeadNoteModal
 
@@ -154,17 +126,23 @@ class ArtifactsBeadsMutationActionsMixin(ArtifactsBeadsCommonMixin):
         cwd = Path(workspace) if workspace else Path.cwd()
         bead_id = row.issue.id
         project = row.project
-        toggle_hint, show_toggle = self._bead_note_audience_options()
+
+        def find_interrupt() -> str | None:
+            from sase.bead.changes.interrupt import interrupt_choice
+
+            return interrupt_choice(row.issue)
 
         def submit_authored(
             stored_text: str,
             manifest: list[dict[str, Any]] | None,
             echo_rows: list[str],
+            interrupt: bool,
         ) -> None:
             """Append authoring output from the worker thread.
 
             The toast waits for the write. It mirrors the CLI reply: each
             attachment's audience, then when the bead's agent sees the note.
+            An interrupt runs after that, and says how it went when it is done.
             """
 
             def mutate(project: Any) -> Issue:
@@ -185,30 +163,28 @@ class ArtifactsBeadsMutationActionsMixin(ArtifactsBeadsCommonMixin):
                 commit_operation="note",
                 attachment_wires=(manifest or None),
                 attachment_echo_rows=echo_rows,
+                interrupt=interrupt,
             )
 
         def open_note_modal(
-            typed: str,
-            message: str | None,
-            requested: str,
-            callback: Any,
+            previous: BeadNoteResult | None = None, message: str | None = None
         ) -> None:
+            previous = previous or BeadNoteResult("")
             self.push_screen(  # type: ignore[attr-defined]
                 BeadNoteModal(
                     bead_id,
-                    initial_value=typed,
+                    initial_value=previous.text,
                     error=message,
                     cwd=cwd,
-                    audience_requested=requested,
-                    toggle_key_hint=toggle_hint,
-                    show_audience_toggle=show_toggle,
+                    audience_requested=previous.audience_requested,
+                    find_interrupt=find_interrupt,
+                    interrupt_requested=previous.interrupt,
+                    keymaps=getattr(self, "_keymap_registry", None),
                 ),
-                callback,
+                dismissed,
             )
 
-        def show_inline_error(
-            typed: str, message: str, requested: str = "auto"
-        ) -> None:
+        def show_inline_error(result: BeadNoteResult, message: str) -> None:
             """Re-open the modal with the typed text and caret diagnostics.
 
             Runs on the UI thread via ``call_from_thread``. The typed text
@@ -216,9 +192,9 @@ class ArtifactsBeadsMutationActionsMixin(ArtifactsBeadsCommonMixin):
             toast so the failure is visible even if the modal is missed).
             """
             self.notify(message, severity="error")  # type: ignore[attr-defined]
-            open_note_modal(typed, message, requested, dismissed)
+            open_note_modal(result, message)
 
-        def author_off_thread(typed: str, requested: str, confirmed: bool) -> None:
+        def author_off_thread(result: BeadNoteResult, confirmed: bool) -> None:
             """Run the authoring service off the event loop.
 
             Ingest hashes file bytes on disk and the audience decision
@@ -233,15 +209,15 @@ class ArtifactsBeadsMutationActionsMixin(ArtifactsBeadsCommonMixin):
 
             try:
                 authored = author_note_attachments(
-                    typed,
+                    result.text,
                     notes=row.issue.notes,
                     cwd=cwd,
-                    audience_requested=requested,
+                    audience_requested=result.audience_requested,
                     audience_confirmed=confirmed,
                 )
             except NoteAttachmentAuthoringError as exc:
                 self.call_from_thread(  # type: ignore[attr-defined]
-                    show_inline_error, typed, str(exc), requested
+                    show_inline_error, result, str(exc)
                 )
                 return
             self.call_from_thread(  # type: ignore[attr-defined]
@@ -249,11 +225,12 @@ class ArtifactsBeadsMutationActionsMixin(ArtifactsBeadsCommonMixin):
                 authored.stored_text,
                 (authored.attachments or None),
                 list(authored.echo_rows),
+                result.interrupt,
             )
 
-        def run_author_worker(typed: str, requested: str, confirmed: bool) -> None:
+        def run_author_worker(result: BeadNoteResult, confirmed: bool) -> None:
             self.run_worker(  # type: ignore[attr-defined]
-                lambda: author_off_thread(typed, requested, confirmed),
+                lambda: author_off_thread(result, confirmed),
                 thread=True,
                 group=f"beads-note-author:{project}:{bead_id}",
                 exclusive=True,
@@ -263,8 +240,7 @@ class ArtifactsBeadsMutationActionsMixin(ArtifactsBeadsCommonMixin):
         def dismissed(result: BeadNoteResult | None) -> None:
             if result is None:
                 return
-            requested = result.audience_requested if show_toggle else "auto"
-            if requested == "public":
+            if result.audience_requested == "public":
                 # Widening needs an explicit confirmation; non-widenable
                 # policy outcomes still refuse inside authoring and
                 # re-open the modal with the reason.
@@ -272,9 +248,9 @@ class ArtifactsBeadsMutationActionsMixin(ArtifactsBeadsCommonMixin):
 
                 def confirmed(value: bool) -> None:
                     if not value:
-                        open_note_modal(result.text, None, requested, dismissed)
+                        open_note_modal(result)
                         return
-                    run_author_worker(result.text, "public", True)
+                    run_author_worker(result, True)
 
                 self.push_screen(  # type: ignore[attr-defined]
                     ConfirmActionModal(
@@ -288,9 +264,9 @@ class ArtifactsBeadsMutationActionsMixin(ArtifactsBeadsCommonMixin):
                     confirmed,
                 )
                 return
-            run_author_worker(result.text, requested, False)
+            run_author_worker(result, False)
 
-        open_note_modal("", None, "auto", dismissed)
+        open_note_modal()
 
     def action_beads_snooze(self) -> None:
         selected = self._selected_bead()

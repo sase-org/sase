@@ -9,6 +9,7 @@ from sase.ace.tui.artifact_tabs import (
 from sase.ace.tui.keymaps.display import key_display_name
 from sase.ace.tui.keymaps.app_keymaps import (
     AppKeymaps,
+    BeadNoteKeymaps,
     CommandLineKeymaps,
     ConfigHubKeymaps,
     GateModalKeymaps,
@@ -21,6 +22,7 @@ from sase.ace.tui.keymaps.app_keymaps import (
 )
 from sase.ace.tui.keymaps.key_validation import is_unbound_key
 from sase.ace.tui.keymaps.metadata import (
+    _BEAD_NOTE_BINDING_META,
     _BINDING_META,
     _COMMAND_LINE_BINDING_META,
     _CONFIG_HUB_BINDING_META,
@@ -145,6 +147,16 @@ def build_command_line_bindings(keymaps: CommandLineKeymaps) -> list[Binding]:
             show=False,
         )
         for action, description in _COMMAND_LINE_BINDING_META
+        if not is_unbound_key(getattr(keymaps, action))
+    ]
+
+
+def build_bead_note_bindings(keymaps: BeadNoteKeymaps) -> list[Binding]:
+    """Build instance-local bindings for the Add note dialog."""
+
+    return [
+        Binding(getattr(keymaps, action), action, description, show=False)
+        for action, description in _BEAD_NOTE_BINDING_META
         if not is_unbound_key(getattr(keymaps, action))
     ]
 

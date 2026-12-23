@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, fields
 
 from sase.ace.tui.keymaps.app_keymaps import (
     AppKeymaps,
+    BeadNoteKeymaps,
     CommandLineKeymaps,
     ConfigHubKeymaps,
     GateModalKeymaps,
@@ -55,6 +56,7 @@ __all__ = [
     "BUILTIN_MODE_NAMES",
     "BangModeKeymaps",
     "BeadIssueModeKeymaps",
+    "BeadNoteKeymaps",
     "CommandLineKeymaps",
     "ConfigHubKeymaps",
     "CopyModeKeymaps",
@@ -110,6 +112,7 @@ class KeymapRegistry:
     """Top-level container for all keymap configuration."""
 
     app: AppKeymaps
+    bead_note: BeadNoteKeymaps = field(default_factory=BeadNoteKeymaps)
     command_line: CommandLineKeymaps = field(default_factory=CommandLineKeymaps)
     config: ConfigHubKeymaps = field(default_factory=ConfigHubKeymaps)
     statistics: StatisticsPaneKeymaps = field(default_factory=StatisticsPaneKeymaps)

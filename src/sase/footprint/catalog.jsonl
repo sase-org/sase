@@ -1,4 +1,4 @@
-{"count": 3840, "rev": "bfeb3ce43b94", "schema": "sase.footprint.catalog/1"}
+{"count": 3842, "rev": "80360ab3d9d5", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -2342,6 +2342,7 @@
 {"area": "config.ace", "id": "config:ace.keymaps.app.view_files", "kind": "config", "label": "View files", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.app.view_remote_agent_content", "kind": "config", "label": "View remote agent content", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.app.zoom_panel", "kind": "config", "label": "Zoom panel", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.ace", "id": "config:ace.keymaps.bead_note.toggle_interrupt", "kind": "config", "label": "Toggle interrupt", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.command_line.block_copy_command", "kind": "config", "label": "Block copy command", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.command_line.block_copy_output", "kind": "config", "label": "Block copy output", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.command_line.block_edit", "kind": "config", "label": "Block edit", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
@@ -3303,6 +3304,7 @@
 {"area": "tui.bead_issue", "id": "tui:bead_issue.edit", "kind": "mode_key", "label": "Beads: edit linked issue", "ns": "tui", "parent": "tui:app.start_bead_issue_mode", "src": null}
 {"area": "tui.bead_issue", "id": "tui:bead_issue.toggle_state", "kind": "mode_key", "label": "Beads: close or reopen linked issue", "ns": "tui", "parent": "tui:app.start_bead_issue_mode", "src": null}
 {"area": "tui.bead_issue", "id": "tui:bead_issue.view", "kind": "mode_key", "label": "Beads: view cached issue body", "ns": "tui", "parent": "tui:app.start_bead_issue_mode", "src": null}
+{"area": "tui.bead_note", "id": "tui:bead_note.toggle_interrupt", "kind": "action", "label": "Stop the agent's monitor when the note is added", "ns": "tui", "parent": null, "src": null}
 {"area": "tui.command_line", "id": "tui:command_line.block_copy_command", "kind": "action", "label": "Copy Block Command", "ns": "tui", "parent": null, "src": null}
 {"area": "tui.command_line", "id": "tui:command_line.block_copy_output", "kind": "action", "label": "Copy Block Output", "ns": "tui", "parent": null, "src": null}
 {"area": "tui.command_line", "id": "tui:command_line.block_edit", "kind": "action", "label": "Edit Block", "ns": "tui", "parent": null, "src": null}

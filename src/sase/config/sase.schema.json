@@ -2721,6 +2721,17 @@
                 }
               }
             },
+            "bead_note": {
+              "type": "object",
+              "description": "Bindings active only while the Add note dialog is open",
+              "additionalProperties": false,
+              "properties": {
+                "toggle_interrupt": {
+                  "type": "string",
+                  "description": "Choose whether adding the note stops the monitor the bead's agent is waiting on"
+                }
+              }
+            },
             "command_line": {
               "type": "object",
               "description": "Bindings active only while the Command Line panel is focused",

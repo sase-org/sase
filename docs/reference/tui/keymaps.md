@@ -204,6 +204,11 @@ These are the bundled defaults for configurable TUI actions. The key and action 
 | `;` | Command Palette | `ace.keymaps.app.open_command_palette` |
 | `:` | Command Line | `ace.keymaps.app.open_command_line` |
 | `Ctrl+L` | Dismiss Toasts | `ace.keymaps.app.dismiss_toasts` |
+## Add note dialog
+
+| Default key | Action | Configuration |
+| --- | --- | --- |
+| `Ctrl+R` | Stop the agent's monitor when the note is added | `ace.keymaps.bead_note.toggle_interrupt` |
 ## Command Line panel
 
 | Default key | Action | Configuration |
