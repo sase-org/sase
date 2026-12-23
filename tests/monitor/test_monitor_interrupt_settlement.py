@@ -6,16 +6,18 @@ import json
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 import sase.monitor.interrupt_settlement as interrupt_settlement_module
 import sase.monitor.supervise_finish as supervise_finish_module
 from sase.continuation_capture._disposition import CAPTURE_DISPOSITION_NEEDS_RECOVERY
+from sase.monitor.interrupt import InterruptResult, interrupt_monitor
 from sase.monitor.models import MonitorState
 from sase.monitor.output import OutputCapture
 from sase.monitor.settlement import settle_claim_and_followup
-from sase.monitor.store import reconcile_dead_supervisors
+from sase.monitor.store import read_monitor_marker, reconcile_dead_supervisors
 from sase.monitor.transaction import MONITOR_GO_MARKER
 from sase.monitor_interrupt import (
     finish_interrupted_command,
@@ -116,6 +118,47 @@ def test_a_finished_command_with_no_next_step_still_restarts_its_agent(
     assert "proves nothing" not in spawn["prompt"]
     assert settlement.meta["monitor_interrupt"]["stopped"] is False
     assert settlement.done["status_label"] == "TESTED"
+
+
+@pytest.mark.parametrize("protocol", ["records", "legacy"])
+@pytest.mark.parametrize("next_action", [None, "Report that it finished."])
+def test_an_interrupt_after_the_decision_is_told_so_and_saves_nothing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    next_action: str | None,
+    protocol: str,
+) -> None:
+    """The lane is free before the monitor is marked settled, so one can land there."""
+    settlement = make_settlement(tmp_path, monkeypatch, monitor_next_action=next_action)
+    if protocol == "legacy":
+        settlement.update_meta(monitor_continuation_protocol=None)
+    settle = supervise_finish_module.settle_claim_and_followup_under_lane_lock
+    answers: list[InterruptResult] = []
+
+    def settle_then_interrupt(*args: Any, **kwargs: Any) -> object:
+        settled = settle(*args, **kwargs)
+        assert settlement.meta["monitor_settled"] is False
+        record = read_monitor_marker("proj", settlement.artifacts_dir)
+        assert record is not None
+        answers.append(interrupt_monitor(record, interrupt_request("too-late")))
+        return settled
+
+    def signalled(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("the settling supervisor was signalled")
+
+    monkeypatch.setattr(
+        supervise_finish_module,
+        "settle_claim_and_followup_under_lane_lock",
+        settle_then_interrupt,
+    )
+    monkeypatch.setattr("sase.monitor.store.stop_monitor", signalled)
+
+    settlement.finish(CommandOutcome("completed", 0))
+
+    started = next_action is not None
+    assert answers == [InterruptResult("finished", agent_started=started)]
+    assert load_interrupt(settlement.artifacts_dir, MONITOR_ID) is None
+    assert len(settlement.spawns) == (1 if started else 0)
 
 
 def test_a_finished_command_does_not_run_its_prepared_completion(

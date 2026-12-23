@@ -26,6 +26,7 @@ from ._proc_adapter_helpers import read_meta
 from .exact_stop import ExactMonitor, stop_exact_monitor
 from .hijack_settlement import monitor_hijack_pending
 from .identity import supervisor_is_alive
+from .interrupt_settlement import followup_decided
 from .models import MonitorRecord
 
 #: How long to wait, after the stop, for the monitor to say how it ended and
@@ -66,7 +67,7 @@ def interrupt_monitor(
         if current is None or current.monitor_id != record.monitor_id:
             return InterruptResult("refused", error="the monitor is gone")
         meta = read_meta(record.artifacts_dir, record.monitor_id)
-        if current.is_terminal or meta.get("monitor_followup_outcome"):
+        if current.is_terminal or followup_decided(meta):
             return _answer(meta)
         if monitor_hijack_pending(record.artifacts_dir, meta):
             return InterruptResult("refused", error="a hijack already holds it")
@@ -118,11 +119,7 @@ def _wait_for_answer(
     deadline = time.monotonic() + _ANSWER_WAIT_SECONDS
     while True:
         meta = read_meta(record.artifacts_dir, record.monitor_id)
-        if (
-            meta.get("monitor_followup_outcome")
-            or meta.get("monitor_settled")
-            or time.monotonic() >= deadline
-        ):
+        if followup_decided(meta) or time.monotonic() >= deadline:
             return _answer(meta, elapsed_seconds=elapsed)
         time.sleep(_ANSWER_POLL_SECONDS)
 
@@ -133,11 +130,11 @@ def _answer(
     unconfirmed = unconfirmed_stop_error(meta)
     if unconfirmed:
         return InterruptResult("unconfirmed", agent_started=False, error=unconfirmed)
-    outcome = meta.get("monitor_followup_outcome")
-    if not outcome and not meta.get("monitor_settled"):
-        started = None
-    else:
-        started = outcome in MONITOR_HANDOFF_FOLLOWUP_OUTCOMES
+    started = (
+        meta.get("monitor_followup_outcome") in MONITOR_HANDOFF_FOLLOWUP_OUTCOMES
+        if followup_decided(meta)
+        else None
+    )
     error = meta.get("monitor_followup_error")
     recorded = meta.get(INTERRUPT_META_FIELD)
     if not isinstance(recorded, Mapping) and started is None:

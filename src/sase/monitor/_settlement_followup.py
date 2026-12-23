@@ -19,7 +19,11 @@ from sase.turns.settlement import (
 from ._settlement_retention import release_monitor_claim
 from .followup import FollowupLaunchResult, launch_followup_agent
 from .host_completion import HOST_COMPLETED_OUTCOME, settle_host_completion
-from .interrupt_settlement import deciding_interrupt, record_interrupt
+from .interrupt_settlement import (
+    close_followup,
+    deciding_interrupt,
+    record_interrupt,
+)
 from .launch_evidence import FollowupLaunchEvidence, fence_open_deliveries
 from .models import MONITOR_FOLLOWUP_DEGRADED_OUTCOME, MonitorState
 from .naming import short_monitor_id
@@ -189,6 +193,12 @@ def settle_claim_and_followup(
             error=error, launch_result=captured_launch_result
         )
 
+    def settle_ordinary_turn() -> _MonitorFollowupSettlementResult:
+        settlement = settle_turn(monitor_state)
+        if not meta.get(_MONITOR_SETTLEMENT_CONFIG.outcome_field):
+            close_followup(artifacts_dir, meta)
+        return settlement
+
     interrupt = deciding_interrupt(artifacts_dir, meta, monitor_state)
     if interrupt is not None:
         unconfirmed = record_interrupt(
@@ -208,7 +218,7 @@ def settle_claim_and_followup(
         return settle_turn("interrupted")
 
     if not monitor_continuation_records_enabled_for_meta(meta):
-        return settle_turn(monitor_state)
+        return settle_ordinary_turn()
 
     blocked_reason = None
     if monitor_state not in ("stopped", "lost"):
@@ -294,7 +304,7 @@ def settle_claim_and_followup(
     elif monitor_state not in ("stopped", "lost"):
         meta.pop(_MONITOR_SETTLEMENT_CONFIG.next_action_field, None)
 
-    return settle_turn(monitor_state)
+    return settle_ordinary_turn()
 
 
 def refuse_followup(

@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from sase.axe.agent_meta import write_agent_meta_atomic
 from sase.axe.run_agent_helpers_artifacts import update_meta_field
 from sase.continuation_capture.rollout import (
     monitor_continuation_records_enabled_for_meta,
@@ -25,6 +26,7 @@ from sase.monitor_interrupt import (
     unconfirmed_stop_error,
 )
 
+from ._proc_adapter_helpers import read_meta
 from .outcome_policy import settlement_policy_decision, should_launch_frozen_followup
 
 #: What a stopped monitor is called instead of the label its agent chose for a
@@ -32,6 +34,8 @@ from .outcome_policy import settlement_policy_decision, should_launch_frozen_fol
 _INTERRUPTED_STATUS = "INTERRUPTED"
 
 _DEFAULT_NEXT_ACTION = "Read the change on your bead, then continue your work."
+
+_FOLLOWUP_CLOSED_FIELD = "monitor_followup_closed"
 
 #: Recovery already killed the group. This only waits for the kernel.
 _PROBE_SECONDS = 5.0
@@ -85,6 +89,32 @@ def record_interrupt(
     meta[INTERRUPT_META_FIELD] = recorded
     update_meta_field(artifacts_dir, INTERRUPT_META_FIELD, recorded)
     return unconfirmed_stop_error(meta)
+
+
+def close_followup(artifacts_dir: str, meta: dict[str, Any]) -> None:
+    """Record that this settlement decided to start nobody.
+
+    A monitor with no next step records no follow-up outcome, and it is marked
+    settled only after the lane lock is released. Written under that lock, this
+    tells an interrupt that arrives in between that it came too late. Nothing
+    else reads it, so the artifact index is left for the settled marker.
+    """
+    meta[_FOLLOWUP_CLOSED_FIELD] = True
+    live = read_meta(artifacts_dir, meta.get("monitor_id"))
+    if live:
+        live[_FOLLOWUP_CLOSED_FIELD] = True
+        write_agent_meta_atomic(
+            artifacts_dir, live, update_index=False, create_parents=False
+        )
+
+
+def followup_decided(meta: Mapping[str, Any]) -> bool:
+    """Return whether a settlement already decided who, if anyone, starts."""
+    return bool(
+        meta.get("monitor_followup_outcome")
+        or meta.get(_FOLLOWUP_CLOSED_FIELD)
+        or meta.get("monitor_settled")
+    )
 
 
 def interrupt_prompt_note(meta: Mapping[str, Any], monitor_state: str) -> str | None:
@@ -192,4 +222,10 @@ def _text(value: object) -> str | None:
     return value.strip() or None if isinstance(value, str) else None
 
 
-__all__ = ["deciding_interrupt", "interrupt_prompt_note", "record_interrupt"]
+__all__ = [
+    "close_followup",
+    "deciding_interrupt",
+    "followup_decided",
+    "interrupt_prompt_note",
+    "record_interrupt",
+]
