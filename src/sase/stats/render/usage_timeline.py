@@ -217,6 +217,41 @@ def usage_safe_pace(window: Mapping[str, Any], axis: UsageTimeAxis) -> dict[int,
     return pace
 
 
+def usage_column_burn(
+    window: Mapping[str, Any], axis: UsageTimeAxis
+) -> tuple[float, ...]:
+    """Return the percent burned in each past column, or nothing without any burn.
+
+    The core says how much burned in a bucket, not when inside it, so a bucket is
+    spread evenly over the columns it overlaps. An axis drawn for this window
+    alone covers all of its burn, so the columns add up to the range's total.
+    """
+    bins = window.get("bins")
+    columns = [0.0] * axis.past_columns
+    for item in bins if isinstance(bins, list) else ():
+        bucket = _mapping(item)
+        start_ts = _number(bucket.get("start_ts"))
+        end_ts = _number(bucket.get("end_ts"))
+        burned = _number(bucket.get("burned_percent"))
+        if start_ts is None or end_ts is None or burned is None or burned <= 0:
+            continue
+        # The first and last bucket may reach past the ends of the axis.
+        start_ts = min(max(start_ts, axis.start_ts), axis.now_ts)
+        end_ts = min(end_ts, axis.now_ts)
+        first = axis.column_of(start_ts)
+        if end_ts <= start_ts:
+            columns[first] += burned
+            continue
+        for column in range(first, axis.past_columns):
+            overlap = min(end_ts, axis.column_start(column + 1)) - max(
+                start_ts, axis.column_start(column)
+            )
+            if overlap <= 0:
+                break
+            columns[column] += burned * overlap / (end_ts - start_ts)
+    return tuple(columns) if any(columns) else ()
+
+
 def usage_axis_ticks(axis: UsageTimeAxis) -> tuple[_AxisTick, ...]:
     """Return "now" plus the densest calendar labels that stay readable."""
     calendar: list[_AxisTick] = []
@@ -569,6 +604,7 @@ __all__ = [
     "UsageTimeline",
     "usage_axis",
     "usage_axis_ticks",
+    "usage_column_burn",
     "usage_safe_pace",
     "usage_timeline",
 ]

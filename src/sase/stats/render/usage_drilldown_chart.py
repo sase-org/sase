@@ -1,7 +1,8 @@
 """The Drilldown's large allowance chart, which answers "will it last?".
 
 The columns are the Overview's. Only this chart has room to name its marks where
-they stand and to show the pace that would just last to the reset.
+they stand, to show the pace that would just last to the reset, and to add a strip
+that shows when the allowance was burned.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from sase.stats.render.usage_burn import (
 from sase.stats.render.usage_charts import (
     UsageCell,
     usage_axis_lines,
+    usage_bar_strip,
     usage_cell_lines,
     usage_chart_cells,
     usage_fill_style,
@@ -33,12 +35,14 @@ from sase.stats.render.usage_charts import (
 from sase.stats.render.usage_timeline import (
     UsageTimeAxis,
     usage_axis,
+    usage_column_burn,
     usage_safe_pace,
     usage_timeline,
 )
 from sase.stats.usage.models import UsageStatsView
 
 _ROWS = 10
+_BURN_ROWS = 3
 _GUTTER = len("100% ")
 # Two border cells and one cell of padding on each side.
 _FRAME = 4
@@ -47,6 +51,8 @@ _LABEL_GAP = 3
 _EMPTY_LEAD = 3
 # The heights one row gives a thin line, lowest first.
 _THIN_LINES = "▁─▔"
+# Keeps float noise from pushing a scale to its next step.
+_EPSILON = 1e-6
 
 
 def usage_drilldown_chart(
@@ -78,11 +84,12 @@ def usage_drilldown_chart(
     notes: list[str] = []
     if timeline.hidden_resets:
         notes.append(f"{timeline.hidden_resets} resets not drawn")
+    fill_style = usage_fill_style(window, provider_id)
     cells = usage_chart_cells(
         timeline,
         ctx,
         rows=_ROWS,
-        fill_style=usage_fill_style(window, provider_id),
+        fill_style=fill_style,
         forecast_style=burn_forecast_style(window, now_ts=now_ts),
     )
     pace = _pace_cells(cells, usage_safe_pace(window, axis), ctx)
@@ -95,11 +102,16 @@ def usage_drilldown_chart(
         notes.append(f"{_thin_line(ctx)} safe pace")
 
     axis_labels, axis_rule = usage_axis_lines(axis, ctx)
-    lines = [*usage_cell_lines(cells), axis_rule, axis_labels]
+    lines = [
+        *zip(_left_marks(), usage_cell_lines(cells), strict=True),
+        *_burn_lines(window, axis, ctx, style=fill_style),
+        ("", axis_rule),
+        ("", axis_labels),
+    ]
     body = Text("\n", no_wrap=True).join(
         # Only the gutter is dim; as a base style it would fade the chart too.
         Text.assemble((f"{mark:>{_GUTTER - 1}} ", "dim"), line)
-        for mark, line in zip(_gutter_marks(len(lines)), lines, strict=True)
+        for mark, line in lines
     )
     return Panel(
         body,
@@ -110,11 +122,49 @@ def usage_drilldown_chart(
     )
 
 
-def _gutter_marks(lines: int) -> list[str]:
+def _left_marks() -> list[str]:
     """Label the row whose top edge is 100% or 50%, and the row on the floor."""
-    marks = [""] * lines
-    marks[0], marks[_ROWS // 2], marks[_ROWS - 1] = "100%", "50%", "0%"
+    marks = [""] * _ROWS
+    marks[0], marks[_ROWS // 2], marks[-1] = "100%", "50%", "0%"
     return marks
+
+
+# --- burn strip --------------------------------------------------------------
+
+
+def _burn_lines(
+    window: Mapping[str, Any], axis: UsageTimeAxis, ctx: RenderContext, *, style: str
+) -> list[tuple[str, Text]]:
+    """Return the strip with its gutter marks, or nothing when nothing burned."""
+    burned = usage_column_burn(window, axis)
+    if not burned:
+        return []
+    ceiling, top = _burn_scale(max(burned))
+    future = (0.0,) * axis.future_columns
+    strip = usage_bar_strip(
+        (*burned, *future), ctx, ceiling=ceiling, rows=_BURN_ROWS, style=style
+    )
+    caption = f"{'burned per column':<{axis.width}}"[: axis.width]
+    return [
+        ("", Text(" " * axis.width)),
+        *zip((top, *[""] * (_BURN_ROWS - 2), "0%"), strip, strict=True),
+        ("", Text(caption, style="dim")),
+    ]
+
+
+def _burn_scale(peak: float) -> tuple[float, str]:
+    """Return the strip's upper end, just above *peak*, and a label for the gutter.
+
+    A column that spans many short periods can burn far more than one allowance.
+    """
+    if peak > 999:
+        thousands = math.ceil(peak / 1_000)
+        return thousands * 1_000.0, f"{thousands}k%"
+    if peak > 9.9:
+        ceiling = float(math.ceil(peak - _EPSILON))
+    else:
+        ceiling = max(1, math.ceil(peak * 10 - _EPSILON)) / 10
+    return ceiling, f"{ceiling:g}%"
 
 
 # --- safe pace ---------------------------------------------------------------

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import groupby
 from typing import Any
@@ -171,6 +171,29 @@ def usage_chart_cells(
     return [list(row) for row in zip(*columns, strict=True)]
 
 
+def usage_bar_strip(
+    values: Sequence[float],
+    ctx: RenderContext,
+    *,
+    ceiling: float,
+    rows: int,
+    style: str,
+) -> tuple[Text, ...]:
+    """Draw one bar per value on a scale from zero to *ceiling*, top row first.
+
+    Zero is blank, and anything above it is at least the shortest bar.
+    """
+    full = _marks(ctx).fill
+    bars = [
+        _bar(100.0 * value / ceiling, full, ctx, rows=rows) if value > 0 else ""
+        for value in values
+    ]
+    return tuple(
+        Text("".join(row), style=style, no_wrap=True)
+        for row in reversed(list(zip(*(bar.ljust(rows) for bar in bars), strict=True)))
+    )
+
+
 def usage_cell_lines(cells: Iterable[Iterable[UsageCell]]) -> tuple[Text, ...]:
     """Join each row into one line, with one span per run of equal style."""
     lines: list[Text] = []
@@ -299,6 +322,7 @@ def _number(value: object) -> float | None:
 __all__ = [
     "UsageCell",
     "usage_axis_lines",
+    "usage_bar_strip",
     "usage_cell_lines",
     "usage_chart_cells",
     "usage_chart_legend",

@@ -17,6 +17,7 @@ from sase.stats.render.usage_timeline import (
     UsageTimeline,
     usage_axis,
     usage_axis_ticks,
+    usage_column_burn,
     usage_timeline,
 )
 from tests.stats._usage_history_fixtures import (
@@ -319,7 +320,76 @@ def test_forecast_is_a_straight_line_between_core_points() -> None:
     assert lefts[-1] == pytest.approx(21.0, abs=2 * drops[0])
 
 
-# --- labels ------------------------------------------------------------------
+# --- burn per column ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("width", [2, 16, 48, 97, 250])
+@pytest.mark.parametrize("span", [DAY, WEEK, 30 * DAY])
+@pytest.mark.parametrize("all_time", [False, True])
+def test_burn_columns_add_up_to_the_range_total(
+    width: int, span: float, all_time: bool
+) -> None:
+    # Both more and fewer columns than the 84 to 120 buckets.
+    for window in (
+        history_window(CLAUDE_WEEKLY, span=span),
+        history_window(CODEX_WEEKLY, state="idle", resets_in=None, span=span),
+        history_window(session_periods(20), span=span, silent=((-52.0, -40.0),)),
+    ):
+        axis = _axis(window, width=width, span=span, all_time=all_time)
+        burned = usage_column_burn(window, axis)
+        assert len(burned) == axis.past_columns
+        assert min(burned) >= 0.0
+        total = window["range_stats"]["burned_pp"]
+        assert total > 1.0
+        assert sum(burned) == pytest.approx(total)
+
+
+def _burn_axis(columns: int) -> UsageTimeAxis:
+    """Return *columns* past columns of one hour each."""
+    return UsageTimeAxis(HISTORY_NOW, HOUR, columns, 0, True, NEW_YORK)
+
+
+def _burn_window(*buckets: tuple[float, float, float | None]) -> dict[str, Any]:
+    """Return buckets of (start hour, end hour, burn), relative to now."""
+    return {
+        "bins": [
+            {
+                "start_ts": HISTORY_NOW + start * HOUR,
+                "end_ts": HISTORY_NOW + end * HOUR,
+                "burned_percent": burned,
+            }
+            for start, end, burned in buckets
+        ]
+    }
+
+
+def test_a_bucket_is_split_by_the_time_it_shares_with_each_column() -> None:
+    window = _burn_window((-4.0, -1.5, 5.0), (-1.5, 0.0, 3.0))
+    assert usage_column_burn(window, _burn_axis(4)) == pytest.approx(
+        (2.0, 2.0, 1.0 + 1.0, 2.0)
+    )
+
+
+def test_burn_past_the_ends_of_the_axis_stays_in_its_outer_columns() -> None:
+    # The axis starts at the first reading, inside the first bucket.
+    window = _burn_window((-9.0, -2.0, 4.0), (-1.0, 0.5, 2.0), (0.5, 1.0, 1.0))
+    assert usage_column_burn(window, _burn_axis(3)) == pytest.approx((4.0, 0.0, 3.0))
+
+
+def test_no_burn_columns_without_the_field_or_without_burn() -> None:
+    window = history_window(CLAUDE_WEEKLY)
+    axis = _axis(window)
+    for item in window["bins"]:
+        item["burned_percent"] = 0.0
+    assert usage_column_burn(window, axis) == ()
+    for item in window["bins"]:
+        del item["burned_percent"]
+    assert usage_column_burn(window, axis) == ()
+    assert usage_column_burn({**window, "bins": None}, axis) == ()
+    assert usage_column_burn(_burn_window((-1.0, 0.0, None)), axis) == ()
+
+
+# --- axis labels -------------------------------------------------------------
 
 
 def _labels(axis: UsageTimeAxis) -> list[str]:

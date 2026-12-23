@@ -191,6 +191,8 @@ missing samples.
 - **Forecast:** a straight line from the live reading to what the outlook projects,
   either the moment the window is empty or what is left at the reset. The safe pace
   appears only when the window runs out first.
+- **Burn strip:** the bars under the Drilldown chart show how much burned in each past
+  column, on their own scale, and add up to `Burned`.
 - **Not forecast:** idle windows, windows without a measured rate, anything after the
   next reset, and ranges that ended in the past.
 - **Markdown:** `-f markdown` lists the same windows with the past only, as one line of

@@ -84,10 +84,14 @@ def _bins(
     while bin_start < end_ts:
         bin_end = min(bin_start + step, end_ts)
         used: list[float] = []
+        burned = 0.0
         while index < len(samples) and (
             samples[index][0] < bin_end or bin_end == end_ts
         ):
             used.append(samples[index][1])
+            if index:
+                # A rise belongs to its later reading; a fall is a reset.
+                burned += max(0.0, samples[index][1] - samples[index - 1][1])
             index += 1
         bins.append(
             {
@@ -99,6 +103,7 @@ def _bins(
                 "min_used_percent": min(used) if used else None,
                 "last_used_percent": used[-1] if used else None,
                 "reset_count": 0,
+                "burned_percent": burned,
                 "exhausted": bool(used) and max(used) >= 100.0,
                 "pre_history": not used and not index,
             }
@@ -124,6 +129,7 @@ def _coarsened(bins: list[dict[str, Any]], budget: int) -> dict[str, Any]:
                 "sample_count": sum(item["sample_count"] for item in chunk),
                 "peak_used_percent": max(peaks, default=None),
                 "reset_count": sum(item["reset_count"] for item in chunk),
+                "burned_percent": sum(item["burned_percent"] for item in chunk),
                 "exhausted": any(item["exhausted"] for item in chunk),
             }
         )
@@ -225,7 +231,7 @@ def history_window(
             "low_remaining_percent": None if peak is None else 100.0 - peak,
             "low_observed_at": samples[0][0] if samples else None,
             "peak_used_percent": peak,
-            "burned_pp": sum(cycle["burned_pp"] for cycle in cycles),
+            "burned_pp": sum(item["burned_percent"] for item in bins),
             "window_equivalents": 0.5,
             "reset_count": max(0, len(cycles) - 1),
             "cap_hit_count": sum(

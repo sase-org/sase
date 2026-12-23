@@ -181,8 +181,12 @@ def test_chart_names_now_empty_and_reset_at_every_width(width: int) -> None:
         " 50% ",
         *["     "] * 3,
         "  0% ",
+        # A blank row, the burn strip, and its caption.
         "     ",
+        lines[11][:5],
         "     ",
+        "  0% ",
+        *["     "] * 3,
     ]
     # The axis sits below the chart, with its ticks pointing at the labels.
     assert set(lines[-2][5:]) == {"─", "┬"}
@@ -345,6 +349,103 @@ def test_ascii_chart_is_ascii() -> None:
     assert body.plain.isascii()
     assert notes == "- safe pace"
     assert len(_labels(_rows(body))) == 3
+
+
+# --- burn strip --------------------------------------------------------------
+
+
+def _strip(body: Text) -> list[str]:
+    """Return every line between the chart and the axis, with its gutter."""
+    return body.plain.split("\n")[_ROWS:-2]
+
+
+@pytest.mark.parametrize("width", _WIDTHS)
+def test_burn_strip_sits_under_the_past_columns_only(width: int) -> None:
+    body, _ = _chart(history_window(CLAUDE_WEEKLY, state="runs_out"), width)
+    blank, *bars, caption = _strip(body)
+    assert blank.strip() == ""
+    assert caption.strip() == "burned per column"
+    assert re.fullmatch(r" *\d(\.\d)?% ", bars[0][:5])
+    assert [bar[:5] for bar in bars[1:]] == ["     ", "  0% "]
+
+    rows = _rows(body)
+    now = next(column for column, glyph in enumerate(rows[0]) if glyph == "│")
+    reset = rows[-1].index("┊")
+    floor = bars[-1][5:]
+    # Nothing burned while locked out, and nothing has burned after now.
+    assert floor[:reset].strip() == ""
+    assert floor[now + 1 :].strip() == ""
+    # The steady burn in between has no holes, and the tallest bar nears the top.
+    assert " " not in floor[reset + 2 : now + 1]
+    assert bars[0][5:].strip()
+
+
+def _burning(*burned: float) -> dict[str, Any]:
+    """Return a window whose last buckets burned exactly these amounts."""
+    window = history_window(CODEX_WEEKLY, state="idle", resets_in=None)
+    for item in window["bins"]:
+        item["burned_percent"] = 0.0
+    for item, amount in zip(window["bins"][-len(burned) :], burned, strict=True):
+        item["burned_percent"] = amount
+    return window
+
+
+@pytest.mark.parametrize(
+    ("burned", "label"),
+    [
+        (0.004, "0.1%"),
+        (0.31, "0.4%"),
+        (3.0, "3%"),
+        (9.93, "10%"),
+        (41.2, "42%"),
+        (640.0, "640%"),
+        (7_200.0, "8k%"),
+    ],
+)
+def test_burn_scale_ends_just_above_the_tallest_bar(burned: float, label: str) -> None:
+    # One column per bucket, so that a bar is exactly one bucket.
+    window = _burning(burned, 0.0, burned / 1_000)
+    window["range_stats"]["first_observed_at"] = HISTORY_NOW - WEEK
+    body, _ = _chart(window, 84 + 9)
+    _, *bars, _ = _strip(body)
+    assert bars[0][:5] == f"{label:>4} "
+    assert {len(bar) for bar in bars} == {84 + 5}
+    # Any burn is visible, and none is blank.
+    assert bars[-1].endswith(" ▁")
+    assert bars[-1][-3] != " "
+
+
+def test_burn_strip_uses_the_fill_color_and_a_dim_caption() -> None:
+    body, _ = _chart(history_window(CLAUDE_WEEKLY, state="runs_out"))
+    console = Console(width=102, color_system="truecolor", _environ={})
+    fill = body.get_style_at_offset(console, body.plain.index("█"))
+    # The last bar cell before the caption belongs to the strip.
+    bar = body.plain.rindex("█")
+    assert body.plain.index("burned per column") - bar < 102
+    assert body.get_style_at_offset(console, bar) == fill
+    assert not fill.dim
+    caption = body.plain.index("burned per column")
+    assert body.get_style_at_offset(console, caption).dim
+
+
+def test_no_burn_strip_without_the_field_or_without_burn() -> None:
+    window = _burning(0.0)
+    assert _strip(_chart(window)[0]) == []
+    for item in window["bins"]:
+        del item["burned_percent"]
+    body, _ = _chart(window)
+    assert _strip(body) == []
+    assert "burned per column" not in body.plain
+
+
+def test_ascii_burn_strip_is_ascii() -> None:
+    window = history_window(CLAUDE_WEEKLY, state="runs_out")
+    strip = "".join(_strip(_chart(window, color=False, unicode=False)[0]))
+    assert strip.isascii()
+    assert "#" in strip
+
+
+# --- past ranges and missing history -----------------------------------------
 
 
 def test_range_that_ended_in_the_past_has_no_labels() -> None:
