@@ -17,7 +17,8 @@ The `ClaudeCodeProvider` invokes the `claude` CLI tool.
 ```
 claude -p --verbose --model <alias> --output-format stream-json \
   --dangerously-skip-permissions \
-  --append-system-prompt-file <root bundle> --disallowedTools ScheduleWakeup \
+  --append-system-prompt-file <root bundle> \
+  --disallowedTools ScheduleWakeup,ListAgents,Workflow,Monitor,CronCreate,CronDelete,RemoteTrigger,mcp__claude_ai_Gmail \
   --session-id <uuid> [--effort <level>] [extra_args...]
 ```
 
@@ -44,6 +45,17 @@ SASE also sets two Claude Code environment variables on the subprocess unless th
 already set them: `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, and `BASH_MAX_TIMEOUT_MS`
 raised to four hours (`14400000`) so long verification commands can stay in the
 foreground. Commands still need an explicit larger timeout to use that ceiling.
+
+### Blocked Gmail Connector
+
+Claude Code offers an agent the connectors enabled on the signed-in claude.ai account.
+SASE denies the Gmail one, `mcp__claude_ai_Gmail`, so none of its tools reach the root
+agent or its native helpers. Those tools can send, reply to, forward, and trash mail.
+SASE runs Claude without permission prompts, so text in an email could otherwise steer
+an agent into using them unreviewed.
+
+Agents read Gmail through the `sase_gmail` skill instead. The other claude.ai connectors
+(Docs, Calendar, and Drive) are not blocked.
 
 ### Single-Turn Wait Guard
 

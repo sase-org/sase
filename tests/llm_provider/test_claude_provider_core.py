@@ -71,6 +71,7 @@ def test_claude_provider_extra_args_from_env_small(
         "CronCreate",
         "CronDelete",
         "RemoteTrigger",
+        "mcp__claude_ai_Gmail",
     }
     assert "SendMessage" not in denied_tools
     settings = json.loads(cmd[cmd.index("--settings") + 1])

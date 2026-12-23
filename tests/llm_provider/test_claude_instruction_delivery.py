@@ -37,6 +37,9 @@ class _Harness:
     def capture(
         self, argv: list[str], prompt: str, _suppress: bool, *, wait_state: Any
     ) -> tuple[str, str, int, dict[str, int]]:
+        # Checked here so every delivery mode and continuation must carry it.
+        denied_tools = argv[argv.index("--disallowedTools") + 1].split(",")
+        assert "mcp__claude_ai_Gmail" in denied_tools
         files: dict[str, tuple[Path, str]] = {}
         for slot, flag in (
             ("root", "--append-system-prompt-file"),
@@ -181,7 +184,8 @@ def test_legacy_argv_golden(harness: _Harness, enabled: bool, artifacts: bool) -
         "--append-system-prompt",
         _SINGLE_TURN_DIRECTIVE,
         "--disallowedTools",
-        "ScheduleWakeup,ListAgents,Workflow,Monitor,CronCreate,CronDelete,RemoteTrigger",
+        "ScheduleWakeup,ListAgents,Workflow,Monitor,CronCreate,CronDelete,RemoteTrigger,"
+        "mcp__claude_ai_Gmail",
         "--session-id",
         session,
         "--settings",

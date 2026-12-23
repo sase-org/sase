@@ -490,7 +490,9 @@ class ClaudeCodeProvider(LLMProvider):
                 if root_prompt_path is not None
                 else _SINGLE_TURN_DIRECTIVE,
                 "--disallowedTools",
-                "ScheduleWakeup,ListAgents,Workflow,Monitor,CronCreate,CronDelete,RemoteTrigger",
+                # A bare MCP server name denies every tool that server offers.
+                "ScheduleWakeup,ListAgents,Workflow,Monitor,CronCreate,CronDelete,RemoteTrigger,"
+                "mcp__claude_ai_Gmail",
                 session_mode_arg,
                 active_session_uuid,
             ]
