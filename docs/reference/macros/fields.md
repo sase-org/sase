@@ -403,6 +403,11 @@ The macro body supplies the agents. Each expanded segment needs a unique, concre
 on, and otherwise the agent that delivers the result. The clan must include a `.plan` or `.linker` member exactly when the
 corresponding control requests one.
 
+SASE replaces a literal `summary=` or `::` description on that clan with a
+[card of the task](../agents/agent-clans.md#launch-time-clan-summaries), and adds the
+card when the clan has no description. To keep your own, set `summary_script=` on
+`%clan`.
+
 ## Related
 
 - [Macro reference](index.md)

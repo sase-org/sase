@@ -16,8 +16,11 @@ from ._directive_edit_core import (
     rewrite_protected_prompt,
     set_prompt_directive,
 )
+from ._directive_shorthand import find_directive_double_colon_text_end
 from ._directive_types import _DIRECTIVE_ALIASES, _DIRECTIVE_PATTERN
+from ._literal_zones import code_literal_ranges
 from ._parsing import find_matching_paren_for_args, parse_arg_spans, parse_args
+from ._parsing_args import double_colon_text_start
 
 
 @dataclass(frozen=True)
@@ -241,8 +244,16 @@ def set_prompt_tribe(prompt: str, tribe: str | None) -> str:
     return restore(rewritten)
 
 
-def set_prompt_clan_summary(prompt: str, summary: str) -> str:
-    """Replace the ``summary=`` value on the prompt's clan directive."""
+def set_prompt_clan_summary_script(prompt: str, script: str) -> str:
+    """Give the prompt's clan a ``summary_script=`` in place of a literal summary.
+
+    Replaces an authored ``summary=`` value or ``::`` text, and adds the script
+    to a clan that has neither. A clan that already names a script comes back
+    unchanged, and so does one that combines summary forms: directive parsing
+    reports that conflict, and this edit must not hide it.
+    """
+    if "]]" in script:
+        raise ValueError("Cannot set clan summary script: it must not contain ']]'.")
     protected, restore = protect_ignored_regions(prompt)
     alt_inner_regions = find_alt_inner_regions(protected)
     for match in re.finditer(_DIRECTIVE_PATTERN, protected, re.MULTILINE):
@@ -252,56 +263,53 @@ def set_prompt_clan_summary(prompt: str, summary: str) -> str:
         if name != "clan":
             continue
 
-        parenthesized = match.group(2) is not None
-        if not parenthesized:
-            raise ValueError(
-                "Cannot set clan summary: colon-form %clan: has no summary= argument."
+        raw_args, args_end = _clan_directive_args(protected, match)
+        _, named = parse_args(raw_args, reject_duplicate_named_args=True)
+        text_start = double_colon_text_start(protected, args_end)
+        if "summary_script" in named or ("summary" in named and text_start is not None):
+            return prompt
+
+        end = args_end
+        if text_start is not None:
+            end = find_directive_double_colon_text_end(
+                protected,
+                text_start,
+                ignored_ranges=[*code_literal_ranges(protected), *alt_inner_regions],
             )
-        paren_end = find_matching_paren_for_args(protected, match.end() - 1)
-        if paren_end is None:
-            raise ValueError("Cannot set clan summary: malformed %clan(...) directive.")
-        raw_args = protected[match.end() : paren_end]
-        positional, named = parse_args(
-            raw_args,
-            reject_duplicate_named_args=True,
-        )
-        if len(positional) != 1 or not positional[0]:
-            raise ValueError(
-                "Cannot set clan summary: %clan requires exactly one clan name."
-            )
-        if "summary_script" in named:
-            raise ValueError(
-                "Cannot set clan summary: %clan summary_script= cannot be overridden."
-            )
-        if "summary" not in named:
-            raise ValueError("Cannot set clan summary: %clan has no summary= argument.")
-        edited_args = _edit_clan_summary_arg(raw_args, summary)
-        replacement = f"%clan({edited_args})"
-        rewritten = (
-            protected[: match.start()] + replacement + protected[paren_end + 1 :]
-        )
-        return restore(rewritten)
+        edited_args = _edit_clan_summary_script_arg(raw_args, script)
+        replacement = f"%{match.group(1)}({edited_args})"
+        return restore(protected[: match.start()] + replacement + protected[end:])
 
     raise ValueError(
-        "Cannot set a clan summary on this prompt; it has no %clan(...) declaration."
+        "Cannot set a clan summary script on this prompt; it has no %clan declaration."
     )
 
 
-def _edit_clan_summary_arg(raw_args: str, summary: str) -> str:
-    """Replace the raw ``summary=`` value inside ``%clan(...)`` with a text block."""
-    spans = parse_arg_spans(raw_args)
-    summary_span = next((span for span in spans if span.name == "summary"), None)
-    if (
-        summary_span is None
-        or summary_span.value_start is None
-        or summary_span.value_end is None
-    ):
-        raise ValueError("Cannot set clan summary: %clan has no summary= argument.")
-    return (
-        raw_args[: summary_span.value_start]
-        + f"[[{summary}]]"
-        + raw_args[summary_span.value_end :]
-    )
+def _clan_directive_args(prompt: str, match: re.Match[str]) -> tuple[str, int]:
+    """Return a ``%clan`` match's raw arguments and where the directive ends."""
+    if match.group(2) is not None:
+        paren_end = find_matching_paren_for_args(prompt, match.end() - 1)
+        if paren_end is None:
+            raise ValueError(
+                "Cannot set clan summary script: malformed %clan(...) directive."
+            )
+        return prompt[match.end() : paren_end], paren_end + 1
+    colon_arg = match.group(3)
+    if colon_arg is None:
+        raise ValueError("Cannot set clan summary script: %clan requires a clan name.")
+    if colon_arg.startswith("`") and colon_arg.endswith("`"):
+        colon_arg = format_directive_arg(colon_arg[1:-1])
+    return colon_arg, match.end()
+
+
+def _edit_clan_summary_script_arg(raw_args: str, script: str) -> str:
+    """Swap ``summary=`` for the script, or append the script argument."""
+    argument = f"summary_script=[[{script}]]"
+    for span in parse_arg_spans(raw_args):
+        if span.name == "summary":
+            return raw_args[: span.start] + argument + raw_args[span.end :]
+    separator = ", " if raw_args.strip() else ""
+    return f"{raw_args.rstrip()}{separator}{argument}"
 
 
 def set_prompt_clan_tribe(prompt: str, tribe: str | None) -> str:

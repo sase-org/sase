@@ -8,7 +8,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 from sase.axe.run_agent_phases import ClanSummaryResolutionRequest
+from sase.core.agent_clan_record import clan_records_dir, load_clan_record
 from tests._axe_run_agent_runner_retry_helpers import (
     AGENT_INFO,
     BOOTSTRAP,
@@ -129,3 +132,73 @@ def test_unsuccessful_post_preparation_summary_keeps_earlier_success(
     )
     assert persisted["clan_summary"] == "early summary"
     assert persisted["sdd_base_sha"] == "base-sha"
+
+
+def _task_info(summary: str) -> Any:
+    """Return a task swarm owner whose summary comes from the built-in script."""
+    return AGENT_INFO._replace(
+        clan_summary_resolution=ClanSummaryResolutionRequest(
+            script="sase_clan_summary_task gone-1",
+            clan_name="research.gone-1",
+            clan_generation="generation-1",
+            clan_tribe="research",
+        ),
+        meta={"pid": 1, "clan_summary": summary},
+    )
+
+
+def _run_with_real_resolver(tmp_path: Path, info: Any) -> dict[str, Any]:
+    artifacts_dir = str(tmp_path / "artifacts")
+    workspace_dir = tmp_path / "workspace"
+    workspace_dir.mkdir()
+    patches = base_patches(artifacts_dir)
+    patches[f"{BOOTSTRAP}.extract_directives_and_write_meta"] = _extract_and_seed(info)
+    patches[f"{LAUNCH}.capture_sdd_base_sha"] = lambda *_args: "base-sha"
+    patches[f"{LAUNCH}.run_execution_loop"] = lambda *_args: exec_result(artifacts_dir)
+
+    run_main(patches, tmp_path, workspace_dir=workspace_dir)
+
+    return json.loads(
+        Path(artifacts_dir, "agent_meta.json").read_text(encoding="utf-8")
+    )
+
+
+def test_failed_task_refresh_keeps_the_card_when_the_record_is_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
+    record = clan_records_dir() / "research.gone-1.json"
+    record.parent.mkdir(parents=True)
+    record.write_text("{", encoding="utf-8")
+
+    persisted = _run_with_real_resolver(tmp_path, _task_info("the good card"))
+
+    assert persisted["clan_summary"] == "the good card"
+    assert record.read_text(encoding="utf-8") == "{"
+
+
+def test_successful_refresh_upgrades_a_first_fallback_everywhere(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
+    script = tmp_path / "describe"
+    script.write_text("#!/bin/sh\necho the full card\n", encoding="utf-8")
+    script.chmod(0o755)
+    info = _task_info("a first fallback")
+    resolution = info.clan_summary_resolution
+    info = info._replace(
+        clan_summary_resolution=ClanSummaryResolutionRequest(
+            script=str(script),
+            clan_name=resolution.clan_name,
+            clan_generation=resolution.clan_generation,
+            clan_tribe=resolution.clan_tribe,
+        )
+    )
+
+    persisted = _run_with_real_resolver(tmp_path, info)
+
+    assert persisted["clan_summary"] == "the full card"
+    record = load_clan_record("research.gone-1", strict=True)
+    assert record is not None
+    summary = record["generations"]["generation-1"]["summary"]
+    assert summary["value"] == "the full card"

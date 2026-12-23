@@ -89,6 +89,24 @@ Coordinate the release.
 PLAN-lane presentation used by sase's TUI. Its first argument is the plan reference;
 when that argument is omitted, it reads `SASE_EPIC_PLAN_REF` instead.
 
+`sase_clan_summary_task` renders a task bead as a card. Its first argument is the bead
+ID; when that argument is omitted, it reads `SASE_BEAD_ID` instead. `sase bead work`
+uses it for every [task swarm](../work-units/bead-work.md#task-launches) whose macro
+does not name its own script. From top to bottom, the card shows:
+
+- a banner with the clan's tribe and the bead ID, then the full title
+- the size, task type, `+1` count, and creation date
+- the request: each promoted section of the task type, such as a Bob task and its
+  feedback, or the description when the type has none
+- the newest three notes with their attachments, then the newest three `+1` reports
+- the block that launched the swarm, the length of a description that sits below the
+  request, and the bead page link
+
+Long parts are shortened with a count of what is hidden. If the card would still exceed
+30 KiB, it drops the description line, the launch block, the reports, and the notes, in
+that order, before it shortens the request and then the title. The card is a snapshot
+from launch, so it leaves out the task's status, assignee, and model.
+
 `summary=` accepts the usual directive values: a bare token, a quoted string for text
 containing spaces or special characters, or a multiline `[[...]]` text block. The `::`
 shorthand requires a following space or end of line and captures everything until the
@@ -133,6 +151,14 @@ timeouts, nonzero exits, and empty output are logged without blocking the agent 
 SASE uses the last successful non-empty output: a successful post-preparation attempt
 replaces the extraction-time value, while a later failed or empty attempt leaves the
 newest successful summary untouched.
+
+When a built-in script cannot read its plan or bead, it prints a short banner so that a
+first launch still names the clan. It prints that banner only when there is no summary
+to lose. If the runner sets `SASE_CLAN_HAS_SUMMARY=1`, or the clan record already holds
+a summary for this generation, the script prints nothing and exits with status 1, which
+keeps the saved text. The runner sets the variable for any summary script while it holds
+text to keep, and clears it otherwise. A custom script may use it the same way or ignore
+it.
 
 SASE trims trailing whitespace and records the result in the clan's durable record under
 `<sase_home>/agent_clans/<clan>.json`, keyed by clan generation. What is recorded and

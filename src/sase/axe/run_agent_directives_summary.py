@@ -13,6 +13,7 @@ from typing import Any
 from sase.axe.run_agent_directive_clans import (
     ClanSummaryResolutionRequest,
     apply_clan_launch_defaults,
+    metadata_text,
 )
 
 
@@ -78,6 +79,10 @@ def resolve_clan_summary_outcome(
                 agent_log_path=output_path,
                 artifacts_dir=artifacts_dir,
                 environment=launch_environment,
+                saved_summary=(
+                    metadata_text(agent_meta, "clan_summary")
+                    or metadata_text(preserved_metadata, "clan_summary")
+                ),
             )
         if clan_summary:
             agent_meta["clan_summary"] = clan_summary

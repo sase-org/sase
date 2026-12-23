@@ -18,6 +18,11 @@ _UNKNOWN_TYPE_HEADER = "Task type: {slug} (not installed on this machine)"
 _FENCE_LINE_RE = re.compile(r"^(?:\s|>|[-*+]\s|\d+[.)]\s)*(`{3,}|~{3,})(.*)$")
 
 
+def task_type_is_installed(slug: str) -> bool:
+    """Return whether the live registry resolves *slug* on this machine."""
+    return slug in get_task_type_registry().by_slug
+
+
 def render_task_type_display_block(
     issue: Issue,
     *,
@@ -188,4 +193,5 @@ __all__ = [
     "render_task_type_display_block",
     "render_task_type_sections",
     "render_task_type_sections_markdown",
+    "task_type_is_installed",
 ]

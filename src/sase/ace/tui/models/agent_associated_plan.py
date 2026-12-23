@@ -19,6 +19,7 @@ from sase.agent.bead_display import (
 )
 from sase.bead.flag_fields import flag_fields, is_flag_bead
 from sase.bead.model import BeadTier, Issue, IssueType
+from sase.bead.section_presentation import resolve_bead_sections
 from sase.bead_type_presentation import BeadTypeValue
 from sase.phase_size_presentation import normalize_phase_size
 from sase.sdd.plan_validate import validate_plan
@@ -40,7 +41,6 @@ from ._agent_associated_plan_phase import (
     resolve_phase_plan_enrichment as _resolve_phase_plan_enrichment,
     unavailable_phase_bead as _unavailable_phase_bead,
 )
-from ._agent_associated_plan_sections import resolve_bead_sections
 from ._agent_associated_plan_summary import (
     build_associated_plan_summary as _build_associated_plan_summary,
     direct_plan_reference as _direct_plan_reference,

@@ -17,16 +17,16 @@ from rich.text import Span, Text
 
 from sase.core.output_variable_display import format_var_key, format_var_value_lines
 from sase.core.output_variable_values import VarValue
-from sase.macro._inline_code import inline_code_spans
-
-from ._agent_context_common import COLOR_REASON, count_phrase
-from ._hanging_text import (
+from sase.hanging_text import (
     advance_fence,
     expanded_tabs,
     fold_text_by_cells,
     list_marker_length,
     wrap_hanging_text,
 )
+from sase.macro._inline_code import inline_code_spans
+
+from ._agent_context_common import COLOR_REASON, count_phrase
 from ._helpers import PROMPT_PANEL_LINE_CELL_LIMIT
 from ._hint_caps import HINT_TRUNCATION_MESSAGE, HINT_TRUNCATION_STYLE
 from ._output_variable_rich import var_value_style

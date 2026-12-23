@@ -25,6 +25,7 @@ SASE_EPIC_CLAN_TRIBE_ENV = "SASE_EPIC_CLAN_TRIBE"
 SASE_EPIC_CLAN_SUMMARY_SCRIPT_ENV = "SASE_EPIC_CLAN_SUMMARY_SCRIPT"
 EPIC_CLAN_TRIBE = "epic"
 EPIC_CLAN_SUMMARY_SCRIPT = "sase_clan_summary_epic"
+TASK_CLAN_SUMMARY_SCRIPT = "sase_clan_summary_task"
 
 
 @dataclass(frozen=True)
@@ -91,13 +92,6 @@ class ResearchPromptPlan:
         )
 
 
-def safe_clan_summary_text(title: str) -> str:
-    """Collapse whitespace and neutralize ``[[`` / ``]]`` in clan summary text."""
-    collapsed = " ".join(title.split())
-    collapsed = collapsed.replace("[[", "[ [").replace("]]", "] ]")
-    return collapsed or "Research task"
-
-
 __all__ = [
     "EPIC_CLAN_SUMMARY_SCRIPT",
     "EPIC_CLAN_TRIBE",
@@ -111,6 +105,6 @@ __all__ = [
     "SASE_EPIC_PLAN_REF_ENV",
     "SASE_EPIC_PLAN_SNAPSHOT_ENV",
     "SASE_PHASE_BEAD_ID_ENV",
+    "TASK_CLAN_SUMMARY_SCRIPT",
     "VCSLaunchContext",
-    "safe_clan_summary_text",
 ]

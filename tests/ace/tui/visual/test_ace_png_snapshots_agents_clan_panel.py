@@ -8,14 +8,18 @@ import pytest
 
 from sase.ace.testing import AcePage
 from sase.ace.tui.models.agent_associated_plan import _AgentPlanEnrichment
+from sase.bead.model import BeadNote, BeadNoteAttachment
 from sase.scripts.sase_clan_summary_epic import _render_plan_summary
+from sase.scripts.sase_clan_summary_task import _render_task_summary
 from sase.sdd._plan_display_models import PlanProvenanceSection
 from sase.sdd.plan_display import PlanDisplay, PlanDisplayPhase
 from sase.sdd.plan_header_block import PlanHeaderSectionKind
+from tests.ace.tui._bead_section_fixtures import bob_issue, install_bob_task_type
 from tests.ace.tui.visual._ace_agents_png_snapshot_clan_fixtures import (
     clan_tree_agents,
     decorate_clan_panel_sections,
     epic_clan_agents,
+    task_swarm_clan_agents,
     wave_clan_agents,
 )
 from tests.ace.tui.visual._ace_agents_png_snapshot_helpers import (
@@ -406,6 +410,87 @@ async def test_swarm_clan_panel_png_snapshots(
             page,
             "agents_clan_panel_swarm_level_3_120x40",
             title="ACE swarm clan panel fold level 3",
+        )
+
+
+def _bob_task_card() -> str:
+    """Render the card through the real formatter for a Bob research task."""
+    issue = bob_issue(
+        title=(
+            "Give agent card gates (in Obsidian) excellent support for viewing plan "
+            "files in Obsidian somehow."
+        ),
+        fields={
+            "bob_task": (
+                "Task: sase_bob.md#^plans-in-obsidian · in sase_bob ‹ dev ‹ root\n"
+                "Created: 2026-07-03\n\n"
+                "Notes:\n"
+                "- It would be great if we could render and view the plan file right "
+                "there in Obsidian, but a link to the plan file would do.\n"
+                "- image-1.png"
+            ),
+            "sase_block": (
+                "#research_swarm(gemini=true, plan=true):: Can you do some research "
+                "with the goal of helping me decide the best way to implement this?"
+            ),
+        },
+    )
+    issue.id = "dev-1t"
+    issue.owner = "owner@example.com"
+    issue.notes = [
+        BeadNote(
+            id="note-1",
+            timestamp="2026-07-03T13:00:00Z",
+            author=issue.owner,
+            text="Attachments mirrored from the Bob task.\n\n@attachment:image-1.png",
+            attachments=(
+                BeadNoteAttachment(
+                    name="image-1.png",
+                    sha256="ab" * 32,
+                    size_bytes=351866,
+                    mime_type="image/png",
+                    image=(2880, 1740),
+                    visibility="public",
+                ),
+            ),
+        )
+    ]
+    return _render_task_summary(
+        issue,
+        tribe="research",
+        page_url="https://github.com/acme/dev--beads/blob/main/pages/dev-1t/README.md",
+    )
+
+
+async def test_bob_task_swarm_clan_panel_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Bob task's research swarm shows the whole task card at rest."""
+    install_bob_task_type(monkeypatch)
+    pin_agents_visual_now(monkeypatch, datetime(2026, 7, 17, 12, 15, 0))
+    patch_startup_loaders(
+        monkeypatch,
+        agents=task_swarm_clan_agents(clan_summary=_bob_task_card()),
+    )
+
+    async with AcePage(query='"visual"', patches=patches(), size=(160, 60)) as page:
+        await wait_for_startup(page)
+        await page.press("shift+tab")
+        await page.expect_state("tab", "agents")
+        await page.expect_state("agent_count", 1)
+        await wait_for_svg_contains(page, "RESEARCH TASK dev-1t")
+        await wait_for_visual_idle(page)
+
+        assert page.app._agents[page.app.current_idx].is_clan_container is True
+        assert_page_svg_contains(page, "BOB TASK")
+        assert_page_svg_contains(page, "2880×1740")
+        assert_page_svg_contains(page, "Swarm:")
+        assert_page_svg_contains(page, "Page:")
+        ace_png_visual.assert_page_png(
+            page,
+            "agents_clan_panel_bob_task_160x60",
+            title="ACE Bob task swarm clan panel",
         )
 
 

@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING
 
 from rich.style import Style
 
+from sase.bead_type_presentation import bead_type_presentation
+
 from ...models._agent_clan_sections import first_meaningful_line
 from ._agent_clan_summary_text import clan_summary_markup_text
 
@@ -32,6 +34,10 @@ _DIGEST_CACHE_MAX_ENTRIES = 256
 _HEADING_MARKER_RE = re.compile(r"#{1,6}\s+")
 _FIELD_LINE_RE = re.compile(r"^(\s*)([A-Za-z][A-Za-z ]{0,23}):\s+(\S.*)$")
 _LABEL_ONLY_RE = re.compile(r"[A-Z][A-Z ]{0,31}")
+#: The first line of the card that ``sase_clan_summary_task`` prints.
+_TASK_BANNER_RE = re.compile(
+    rf"{re.escape(bead_type_presentation('task').glyph)} (?:[^a-z]+ )?TASK \S+"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,17 +190,25 @@ def _build_digest(raw: str, clan: str) -> _ClanSummaryDigest:
     while index < len(plain_lines) and not plain_lines[index].strip():
         index += 1
     kicker = ""
+    is_task_card = False
     if index < len(plain_lines) and _is_banner_line(plain_lines[index]):
         kicker = _banner_kicker(plain_lines[index], clan)
+        is_task_card = _TASK_BANNER_RE.fullmatch(plain_lines[index].strip()) is not None
         index += 1
     while index < len(plain_lines) and not plain_lines[index].strip():
         index += 1
     body_lines = plain_lines[index:]
     body_spans = span_lines[index:]
 
-    headline, truncated, block_start, block_end, label_kicker = _headline_block(
-        body_lines, kicker_text=kicker
-    )
+    title_end = _task_title_end(body_lines, body_spans) if is_task_card else 0
+    if title_end:
+        title = " ".join(" ".join(body_lines[:title_end]).split())
+        headline, truncated = _truncate_headline(title), _is_long_headline(title)
+        block_start, block_end, label_kicker = 0, title_end, None
+    else:
+        headline, truncated, block_start, block_end, label_kicker = _headline_block(
+            body_lines, kicker_text=kicker
+        )
     if label_kicker is not None:
         kicker = label_kicker
     if not headline:
@@ -288,6 +302,22 @@ def _is_label_only_line(line: str) -> bool:
     )
 
 
+def _task_title_end(
+    body_lines: list[str], body_spans: list[list[ClanSummaryLineSpan]]
+) -> int:
+    """Return how many opening lines are a task card's bold title.
+
+    A title is free text, so it may look like an ALL CAPS label or a field. The
+    card prints it as whole bold lines, which its chips and sections never are.
+    """
+    end = 0
+    for line, spans in zip(body_lines, body_spans, strict=True):
+        if not line.strip() or ("bold", 0, len(line)) not in spans:
+            break
+        end += 1
+    return end
+
+
 def _headline_block(
     body_lines: list[str], *, kicker_text: str
 ) -> tuple[str, bool, int, int, str | None]:
@@ -338,13 +368,17 @@ def _headline_block(
             end += 1
     collapsed = " ".join(" ".join(block_lines).split())
     collapsed = _HEADING_MARKER_RE.sub("", collapsed, count=1).strip()
-    truncated = len(collapsed) > _HEADLINE_MAX_CHARS
+    truncated = _is_long_headline(collapsed)
     return _truncate_headline(collapsed), truncated, index, end, label_kicker
+
+
+def _is_long_headline(headline: str) -> bool:
+    return len(headline) > _HEADLINE_MAX_CHARS
 
 
 def _truncate_headline(headline: str) -> str:
     """Truncate *headline* to 120 chars at a word boundary with ``…``."""
-    if len(headline) <= _HEADLINE_MAX_CHARS:
+    if not _is_long_headline(headline):
         return headline
     cut = headline[: _HEADLINE_MAX_CHARS - 1].rsplit(" ", 1)[0].rstrip()
     if not cut:

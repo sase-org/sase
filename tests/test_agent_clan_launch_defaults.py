@@ -15,7 +15,9 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from rich.text import Text
 
+from sase.axe.clan_summary_script import CLAN_HAS_SUMMARY_ENV
 from sase.axe.run_agent_directive_clans import (
     apply_clan_launch_defaults,
     _is_new_clan_generation,
@@ -229,6 +231,42 @@ def test_script_failure_falls_back_to_remembered_text(
     assert agent_meta["clan_summary"] == SUMMARY
     assert script == str(script_path)
     assert resolution is not None
+
+
+@pytest.mark.parametrize("remembered", ["the remembered card", None])
+def test_failed_task_script_keeps_remembered_text_or_prints_a_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, remembered: str | None
+) -> None:
+    """The rerun happens before the new generation has any saved text."""
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
+    # An ambient hint must neither suppress a first fallback nor be needed.
+    monkeypatch.setenv(CLAN_HAS_SUMMARY_ENV, "1")
+    _record_old(
+        str(tmp_path / "artifacts" / OLD_GEN),
+        summary=remembered,
+        script="sase_clan_summary_task gone-1",
+    )
+
+    agent_meta: dict[str, Any] = {}
+    kwargs = _apply_kwargs(
+        tmp_path,
+        plan=_plan(),
+        directives=_directives(),
+        agent_meta=agent_meta,
+    )
+    _, summary, script = apply_clan_launch_defaults(**kwargs)
+
+    assert script == "sase_clan_summary_task gone-1"
+    assert summary is not None
+    if remembered is None:
+        first_line = Text.from_markup(summary).plain.split("\n")[0]
+        assert first_line == f"◆ {TRIBE.upper()} TASK gone-1"
+    else:
+        assert summary == remembered
+    assert agent_meta["clan_summary"] == summary
+    record = load_clan_record(CLAN, strict=True)
+    assert record is not None
+    assert record["generations"][NEW_GEN]["summary"]["value"] == summary
 
 
 def test_join_existing_generation_unaffected(

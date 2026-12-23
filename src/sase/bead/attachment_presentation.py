@@ -15,7 +15,10 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from sase.bead.model import BeadNoteAttachment
 
 _ATTACHMENT_TOKEN_RE = re.compile(r"@attachment:([^\s]+)")
 
@@ -119,6 +122,23 @@ def attachment_descriptor(
         parts.append(dims)
     parts.extend([size, f"sha256:{sha256[:12]}"])
     return f"{_audience_badge(visibility)} " + " \u00b7 ".join(parts)
+
+
+def attachment_summary_parts(attachment: BeadNoteAttachment) -> tuple[str, str]:
+    """Return ``(badged name, dims · size)`` for a saved, shareable summary.
+
+    Built from stored metadata alone. It names no digest, path, or availability,
+    since a saved summary outlives and travels beyond this machine.
+    """
+    badge = _audience_badge(attachment.visibility)
+    details = [
+        _format_attachment_dims(attachment.image),
+        _format_attachment_size(attachment.size_bytes),
+    ]
+    return (
+        f"{badge} {strip_display_name(attachment.name)}",
+        " \u00b7 ".join(detail for detail in details if detail is not None),
+    )
 
 
 def attachment_availability(
@@ -396,6 +416,7 @@ __all__ = [
     "attachment_descriptor",
     "attachment_page_line",
     "attachment_status_lines",
+    "attachment_summary_parts",
     "attachment_view_path",
     "compact_attachment_suffix",
     "dispatch_fetch_hint",

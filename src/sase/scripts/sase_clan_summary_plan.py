@@ -10,6 +10,7 @@ import sys
 from rich.markup import escape
 from rich.text import Text
 
+from sase.scripts._clan_summary_fallback import finish_failed_summary
 from sase.scripts._rich_summary import serialize_lines
 from sase.sdd.plan_display import (
     COLOR_PLAN_SUMMARY,
@@ -48,11 +49,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     except Exception as exc:
         print(
             f"Unable to load plan clan summary for "
-            f"{plan_ref or _UNKNOWN_PLAN_REF!r}: {exc}; using fallback.",
+            f"{plan_ref or _UNKNOWN_PLAN_REF!r}: {exc}.",
             file=sys.stderr,
         )
-        print(_fallback_summary(plan_ref))
-        return 0
+        return finish_failed_summary(lambda: _fallback_summary(plan_ref))
 
     print(rendered)
     return 0

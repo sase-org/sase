@@ -339,6 +339,40 @@ def epic_clan_agents(*, clan_summary: str | None = None) -> list[Agent]:
     )
 
 
+def task_swarm_clan_agents(*, clan_summary: str) -> list[Agent]:
+    """Return a Bob task's research swarm, whose planner declares the clan."""
+
+    def member(name: str, minute: int, **overrides: str) -> Agent:
+        return Agent(
+            agent_type=AgentType.RUNNING,
+            cl_name=f"visual-{name}",
+            project_file="/workspace/sase/visual_project.sase",
+            status="RUNNING",
+            start_time=datetime(2026, 7, 17, 12, minute, 0),
+            run_start_time=datetime(2026, 7, 17, 12, minute, 0),
+            raw_suffix=f"2026071712{minute:02d}00-{name}",
+            agent_name=f"research.dev-1t.{name}",
+            agent_clan="research.dev-1t",
+            agent_clan_generation="20260717120000",
+            tribe="research",
+            **overrides,  # type: ignore[arg-type]
+        )
+
+    return sort_and_reorder(
+        [
+            member("cdx", 0, llm_provider="codex", model="gpt-5"),
+            member(
+                "plan",
+                2,
+                llm_provider="claude",
+                model="sonnet",
+                clan_summary=clan_summary,
+            ),
+        ],
+        [],
+    )
+
+
 def queued_clan_agents() -> list[Agent]:
     """Return a clan with one global-cap wait and one explicit barrier."""
     generation = "20260724120000"

@@ -73,7 +73,7 @@ def test_broken_section_renderer_keeps_the_rest_of_the_bead(
         raise RuntimeError("bad plugin")
 
     monkeypatch.setattr(
-        "sase.ace.tui.models._agent_associated_plan_sections.render_task_type_sections",
+        "sase.bead.section_presentation.render_task_type_sections",
         fail,
     )
     summary = _summary()

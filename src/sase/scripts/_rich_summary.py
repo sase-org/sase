@@ -8,7 +8,9 @@ import re
 
 from rich.cells import cell_len
 from rich.console import Console
+from rich.emoji import Emoji
 from rich.markdown import Markdown
+from rich.markup import RE_TAGS
 from rich.text import Text
 
 _MARKDOWN_CODE_THEME = "monokai"
@@ -19,6 +21,8 @@ _MARKDOWN_HINT_RE = re.compile(
     r"(?<!\w)[*_][^*_\n]+[*_](?!\w))"
     r")"
 )
+_ESCAPED_BRACKET_RE = re.compile(r"(\\+)\[")
+_EMOJI_CODE_RE = re.compile(r":(?=([^\s:]+):)")
 
 
 @dataclass(frozen=True)
@@ -65,7 +69,7 @@ def render_markdown_lines(value: str, *, width: int) -> _RenderedMarkdown:
     if not stripped:
         return _RenderedMarkdown((), used_markdown=False)
 
-    console = _summary_console(width)
+    console = summary_console(width)
     uses_markdown = _MARKDOWN_HINT_RE.search(stripped) is not None
     if not uses_markdown:
         lines = Text(stripped).wrap(console, width, overflow="fold")
@@ -105,7 +109,75 @@ def serialize_lines(lines: tuple[Text, ...] | list[Text]) -> str:
     return "\n".join(line.markup for line in lines)
 
 
-def _summary_console(width: int) -> Console:
+def serialize_literal_lines(lines: Iterable[Text]) -> str:
+    """Serialize styled lines so quoted text survives a Rich markup round trip.
+
+    ``Text.markup`` escapes one run at a time, which is not enough for text the
+    author did not write as markup: it doubles a trailing backslash, drops the
+    one in ``\\[X]``, lets ``[a`` and ``b]`` on neighboring lines join into a tag,
+    and leaves ``:bug:`` to become an emoji. Escape the joined document instead,
+    one run between emitted tags at a time.
+    """
+    document = Text("\n").join(lines)
+    plain = document.plain
+    events: list[tuple[int, int, str]] = []
+    for span in document.spans:
+        if span.end <= span.start or not span.style:
+            continue
+        opening, closing = _style_tags(str(span.style))
+        events.append((span.start, 1, opening))
+        events.append((span.end, 0, closing))
+    for match in _EMOJI_CODE_RE.finditer(plain):
+        code = f":{match[1]}:"
+        if Emoji.replace(code) != code:
+            events.append((match.start(1), 1, "[none]"))
+            events.append((match.end(1), 0, "[/none]"))
+    # Close before opening at one offset so neighboring tags never interleave.
+    events.sort(key=lambda event: event[:2])
+
+    output: list[str] = []
+    position = 0
+    for offset, _order, tag in events:
+        if offset > position:
+            output.append(_escape_run(plain[position:offset], before_tag=True))
+            position = offset
+        output.append(tag)
+    output.append(_escape_run(plain[position:], before_tag=False))
+    return "".join(output)
+
+
+def _style_tags(style: str) -> tuple[str, str]:
+    """Return the markup tags for one span style."""
+    name, _, target = style.partition(" ")
+    if name == "link" and target:
+        # ``[link url]`` breaks on the first ``=`` in the URL; this form does not.
+        return f"[link={target}]", "[/link]"
+    return f"[{style}]", f"[/{style}]"
+
+
+def _escape_run(run: str, *, before_tag: bool) -> str:
+    """Escape one unstyled stretch of a document for Rich's markup parser."""
+    output: list[str] = []
+    position = 0
+    for match in RE_TAGS.finditer(run):
+        output.append(_escape_plain_brackets(run[position : match.start()]))
+        # The parser halves backslashes in front of a tag; one more escapes it.
+        output.append(f"{match[2] * 2}\\[{match[3]}]")
+        position = match.end()
+    tail = _escape_plain_brackets(run[position:])
+    if before_tag:
+        tail += "\\" * (len(tail) - len(tail.rstrip("\\")))
+    output.append(tail)
+    return "".join(output)
+
+
+def _escape_plain_brackets(text: str) -> str:
+    """Keep the backslash the parser strips from ``\\[`` outside a tag."""
+    return _ESCAPED_BRACKET_RE.sub(r"\1\\[", text)
+
+
+def summary_console(width: int) -> Console:
+    """Return a deterministic console for wrapping persisted summaries."""
     return Console(
         width=width,
         color_system="truecolor",

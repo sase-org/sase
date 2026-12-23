@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+import pytest
+
 from sase.ace.tui.models.agent import Agent, AgentType
 from sase.ace.tui.widgets.prompt_panel import (
     _agent_tribe_clan_summaries as clan_summaries,
@@ -15,6 +17,8 @@ from sase.ace.tui.widgets.prompt_panel._agent_tribe_clan_summaries import (
     _digest_for_summary,
     build_tribe_clan_summaries,
 )
+from sase.bead.model import Issue, IssueType, PhaseSize
+from sase.scripts.sase_clan_summary_task import _render_task_summary
 
 _NOW = datetime(2026, 7, 18, 16, 0, 0)
 
@@ -163,6 +167,58 @@ def test_owner_qualified_clan_token_stripped_from_kicker() -> None:
 
     assert digest.kicker == "EPIC"
     assert digest.headline == "Something here"
+
+
+def _task_card(title: str, *, bead_id: str = "dev-1t") -> str:
+    issue = Issue(
+        id=bead_id,
+        title=title,
+        issue_type=IssueType.TASK,
+        description="Water the plants.",
+        size=PhaseSize.LARGE,
+        created_at="2026-07-03T13:00:00Z",
+    )
+    return _render_task_summary(issue, tribe="research", page_url=None)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Give agent card gates (in Obsidian) excellent support for viewing plan files "
+        "in Obsidian somehow.",
+        "URGENT",
+        "Fix: the [bold] rail",
+        "# Not a heading",
+    ],
+)
+def test_task_card_headline_is_its_whole_title(title: str) -> None:
+    digest = _build_digest(_task_card(title), "research.dev-1t")
+
+    assert digest.kicker == "RESEARCH TASK dev-1t"
+    assert digest.headline == title
+    lede = digest.lines[digest.lede_start : digest.lede_start + digest.lede_count]
+    assert "large" in lede[0] and "⧖ 2026-07-03" in lede[0]
+
+
+def test_task_card_kicker_drops_an_id_equal_to_the_clan() -> None:
+    assert _build_digest(_task_card("Title"), "dev-1t").kicker == "RESEARCH TASK"
+
+
+def test_long_task_title_is_truncated_and_replayed_as_the_lede() -> None:
+    digest = _build_digest(_task_card("Fix: " + "word " * 60), "research.dev-1t")
+
+    assert digest.headline.startswith("Fix: word word")
+    assert digest.headline.endswith("…") and len(digest.headline) <= 120
+    assert digest.lede_start == 0
+    assert digest.lines[0].startswith("Fix: word word")
+
+
+def test_older_saved_task_summary_keeps_the_generic_handling() -> None:
+    raw = "[bold]RESEARCH TASK dev-1t[/bold]\nGoal: compare the options"
+    digest = _build_digest(raw, "research.dev-1t")
+
+    assert digest.kicker == ""
+    assert digest.headline == "RESEARCH TASK dev-1t"
 
 
 def test_digest_key_is_stable_12_hex() -> None:

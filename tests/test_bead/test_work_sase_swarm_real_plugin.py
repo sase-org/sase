@@ -155,13 +155,10 @@ def test_real_plugin_swarm_compiles_the_declared_clan_and_matches_launch(
         names.append(parsed.name)
         assert parsed.clan == clan
         assert parsed.clan_declared is (parsed.name == owner)
+        assert (parsed.clan_summary_script is not None) is parsed.clan_declared
         if parsed.clan_declared:
-            assert parsed.clan_summary == (
-                f"[bold]RESEARCH TASK {task_id}[/bold]\nCompare options"
-            )
-            assert "```" not in parsed.clan_summary
-            assert "quoted as data" not in parsed.clan_summary
-            assert "Compare cold-start" not in parsed.clan_summary
+            assert parsed.clan_summary is None
+            assert parsed.clan_summary_script == f"sase_clan_summary_task {task_id}"
     assert owner in names
     assert f"{clan}.linker" in names and f"{clan}.final" in names
     assert call["expected_names"] == set(names)

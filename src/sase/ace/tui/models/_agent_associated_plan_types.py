@@ -7,6 +7,10 @@ from pathlib import Path
 from typing import Any, Literal
 
 from sase.bead.model import TaskPlusOneEvidence
+from sase.bead.section_presentation import (
+    BeadSectionSummary as BeadSectionSummary,
+    normalize_bead_notes as normalize_bead_notes,
+)
 from sase.bead_type_presentation import BeadTypeValue
 from sase.phase_size_presentation import PhaseSizeValue
 from sase.sdd.plan_display import (
@@ -28,15 +32,6 @@ _InitialAgentPlanRole = Literal[
 ]
 PlanAssociationCacheKey = tuple[str, str, str | None, str | None, int]
 PlanFileSignature = tuple[int, int]
-
-
-@dataclass(frozen=True, slots=True)
-class BeadSectionSummary:
-    """One promoted task-type field, resolved off-thread for rendering."""
-
-    label: str
-    lines: tuple[str, ...]
-    accent_color: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,11 +135,3 @@ class ResolvedPlanAssociation:
     created_at: str = ""
     bead_summary: BeadSummary | None = None
     notes: str | None = None
-
-
-def normalize_bead_notes(text: str | None) -> str | None:
-    """Normalize persisted bead notes without flattening intentional lines."""
-    if not text:
-        return None
-    normalized = text.replace("\r\n", "\n").replace("\r", "\n").strip()
-    return normalized or None

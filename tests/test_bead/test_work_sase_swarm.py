@@ -60,8 +60,11 @@ def test_declared_swarm_compiles_owned_segments_with_one_prefix_each(
             bead_owners.append(name)
             assert parsed.bead_id == "sase-7.2"
             assert parsed.clan_declared is True
-            assert parsed.clan_summary == "[bold]STUDY sase-7.2[/bold]\nCompare options"
+            assert parsed.clan_summary is None
+            assert parsed.clan_summary_script == "sase_clan_summary_task sase-7.2"
+            assert parsed.clan_tribe == "research"
         else:
+            assert parsed.clan_summary_script is None
             assert parsed.clan_declared is False
     assert bead_owners == ["study.sase-7_2.final"]
     # `::` framing and the brief both reach every consumer of the prompt slot.
@@ -70,18 +73,95 @@ def test_declared_swarm_compiles_owned_segments_with_one_prefix_each(
         assert "Compare the available options." in segment
 
 
-def test_declared_swarm_clan_summary_title_stays_one_parseable_line(
+_AUTHORED_SUMMARY = ", summary=[[[bold]STUDY {{ bead_id }}[/bold]]])"
+_TASK_SCRIPT = "sase_clan_summary_task sase-7.2"
+
+
+@pytest.mark.parametrize(
+    ("authored", "expected"),
+    [
+        (")", _TASK_SCRIPT),
+        (_AUTHORED_SUMMARY, _TASK_SCRIPT),
+        (", summary_script=[[./describe 'a b']])", "./describe 'a b'"),
+    ],
+    ids=["absent", "literal", "custom-script"],
+)
+def test_only_the_clan_declarer_points_its_summary_at_the_task(
+    install_swarm: Callable[[Macro], None], authored: str, expected: str
+) -> None:
+    install_swarm(swarm_macro(SWARM_CONTENT.replace(_AUTHORED_SUMMARY, authored)))
+
+    plan = compile_swarm("#deep_dive(linker=true, plan=true)").swarm_plan
+
+    for segment, name in zip(plan.segments, plan.segment_names, strict=True):
+        _, parsed = extract_prompt_directives(segment, strip_disabled_markers=False)
+        assert parsed.clan_summary is None
+        assert parsed.clan_summary_script == (
+            expected if name == plan.lead_name else None
+        )
+
+
+def test_multiline_shorthand_summary_gives_way_to_the_task_script(
     install_swarm: Callable[[Macro], None],
 ) -> None:
-    plan = compile_swarm(
-        "#deep_dive",
-        title="Line one\nweird ]]) title\nand [[note]]",
-    ).swarm_plan
-    lead = plan.segments[plan.segment_names.index(plan.lead_name)]
-    _, parsed = extract_prompt_directives(lead, strip_disabled_markers=False)
-    assert parsed.clan_summary == (
-        "[bold]STUDY sase-7.2[/bold]\nLine one weird ] ]) title and [ [note] ]"
+    declaration = (
+        "%clan({{ clan }}, tribe=research" + _AUTHORED_SUMMARY + " "
+        "%id(!{{ clan }}.final, bead={{ bead_id }}) %m:@xlarge\n"
     )
+    assert declaration in SWARM_CONTENT
+    install_swarm(
+        swarm_macro(
+            SWARM_CONTENT.replace(
+                declaration,
+                "%id(!{{ clan }}.final, bead={{ bead_id }}) %m:@xlarge\n"
+                "%clan({{ clan }}, tribe=research):: STUDY {{ bead_id }}\n\n"
+                "over several lines\n",
+            )
+        )
+    )
+
+    plan = compile_swarm("#deep_dive").swarm_plan
+    lead = plan.segments[plan.segment_names.index(plan.lead_name)]
+
+    _, parsed = extract_prompt_directives(lead, strip_disabled_markers=False)
+    assert parsed.clan_summary_script == _TASK_SCRIPT
+    assert parsed.clan_tribe == "research"
+    assert parsed.wait == ["study.sase-7_2.alpha"]
+    assert "over several lines" not in lead
+    assert "You lead the study." in lead
+
+
+def test_conflicting_summary_forms_still_fail_the_launch(
+    install_swarm: Callable[[Macro], None],
+) -> None:
+    install_swarm(
+        swarm_macro(
+            SWARM_CONTENT.replace(
+                _AUTHORED_SUMMARY, ", summary=[[a]], summary_script=./describe)"
+            )
+        )
+    )
+    with pytest.raises(SaseBlockCompileError, match="mutually exclusive"):
+        compile_sase_block_task_prompt(
+            swarm_task("#deep_dive"), vcs_context=swarm_vcs()
+        )
+
+
+@pytest.mark.parametrize("title", ["Close ]]) now", "#plan the %auto thing", "[[x]]"])
+def test_task_titles_never_reach_the_clan_directive(
+    install_swarm: Callable[[Macro], None], title: str
+) -> None:
+    plan = compile_swarm("#deep_dive", title=title).swarm_plan
+    lead = plan.segments[plan.segment_names.index(plan.lead_name)]
+
+    [declaration] = [line for line in lead.splitlines() if line.startswith("%clan")]
+    assert declaration.startswith(
+        f"%clan(study.sase-7_2, tribe=research, summary_script=[[{_TASK_SCRIPT}]]) "
+    )
+    assert title not in declaration
+    _, parsed = extract_prompt_directives(lead, strip_disabled_markers=False)
+    assert parsed.clan_summary_script == _TASK_SCRIPT
+    assert parsed.auto_present is False
 
 
 def test_bare_swarm_adds_no_publisher_planner_or_default_model(

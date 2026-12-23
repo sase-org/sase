@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import FrozenInstanceError
 import json
 import os
+import shutil
 from pathlib import Path
 from unittest.mock import patch
 
@@ -12,6 +13,7 @@ import pytest
 from rich.text import Text
 
 from sase.axe.clan_summary_script import (
+    CLAN_HAS_SUMMARY_ENV,
     CLAN_SUMMARY_STDERR_LOG,
     CLAN_SUMMARY_TIMEOUT_SECONDS,
     POST_WORKSPACE_PREPARATION_ATTEMPT_LABEL,
@@ -332,3 +334,27 @@ Prepare the workspace, then refresh the clan summary.
     assert "Prepare every repository" in rendered.plain
     assert "Refresh the persisted clan summary" in rendered.plain
     assert rendered.plain != "EPIC race-epic"
+
+
+def test_reexec_keeps_the_saved_summary_when_the_built_in_script_fails(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
+    monkeypatch.setenv(CLAN_HAS_SUMMARY_ENV, "1")
+    clan_args = "tribe=research, summary_script=[[sase_clan_summary_task gone-1]]"
+
+    _, first = extract_clan_info_and_meta(tmp_path, clan_args, monkeypatch)
+    assert Text.from_markup(str(first["clan_summary"])).plain.startswith(
+        "◆ RESEARCH TASK gone-1"
+    )
+
+    meta_path = tmp_path / "artifacts" / "agent_meta.json"
+    meta_path.write_text(
+        json.dumps({**first, "clan_summary": "the good card"}), encoding="utf-8"
+    )
+    # Without a clan record, only the member's own metadata holds the card.
+    shutil.rmtree(tmp_path / ".sase" / "agent_clans", ignore_errors=True)
+
+    _, second = extract_clan_info_and_meta(tmp_path, clan_args, monkeypatch)
+    assert second["clan_summary"] == "the good card"

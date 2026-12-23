@@ -39,7 +39,6 @@ from sase.bead.work_types import (
     SASE_EPIC_PLAN_SNAPSHOT_ENV,
     SASE_PHASE_BEAD_ID_ENV,
     VCSLaunchContext,
-    safe_clan_summary_text,
 )
 
 __all__ = [
@@ -65,7 +64,6 @@ __all__ = [
     "render_multi_prompt",
     "render_task_prompt",
     "research_task_work_segment_env",
-    "safe_clan_summary_text",
     "task_model_directive_value",
     "task_work_segment_env",
 ]

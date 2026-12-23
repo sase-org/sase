@@ -17,6 +17,7 @@ from sase.axe.clan_summary_script import (
     POST_WORKSPACE_PREPARATION_ATTEMPT_LABEL,
     resolve_clan_summary_script,
 )
+from sase.axe.run_agent_directive_clans import metadata_text
 from sase.axe.run_agent_directive_metadata import (
     epic_work_environment_from_metadata,
 )
@@ -200,6 +201,7 @@ def _refresh_clan_summary(
         artifacts_dir=state.artifacts_dir,
         attempt_label=POST_WORKSPACE_PREPARATION_ATTEMPT_LABEL,
         environment=summary_environment,
+        saved_summary=metadata_text(bootstrap.agent_meta, "clan_summary"),
     )
     if refreshed_clan_summary:
         persist_refreshed_clan_summary(

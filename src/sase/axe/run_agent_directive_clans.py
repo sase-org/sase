@@ -26,7 +26,8 @@ class ClanSummaryResolutionRequest:
     clan_tribe: str | None
 
 
-def _metadata_text(metadata: dict[str, Any], key: str) -> str | None:
+def metadata_text(metadata: dict[str, Any], key: str) -> str | None:
+    """Return one nonempty text field from agent metadata, or ``None``."""
     value = metadata.get(key)
     return value if isinstance(value, str) and value else None
 
@@ -232,8 +233,8 @@ def apply_clan_launch_defaults(
         remembered_tribe
         and getattr(directives, "clan_tribe", None) is None
         and epic_tribe is None
-        and not _metadata_text(preserved_metadata, "clan_tribe")
-        and not _metadata_text(agent_meta, "clan_tribe")
+        and not metadata_text(preserved_metadata, "clan_tribe")
+        and not metadata_text(agent_meta, "clan_tribe")
     ):
         inherited_tribe = remembered_tribe
         inherited_tribe_generation = tribe_generation
@@ -246,8 +247,8 @@ def apply_clan_launch_defaults(
     )
     if (
         has_explicit_summary
-        or _metadata_text(preserved_metadata, "clan_summary")
-        or _metadata_text(agent_meta, "clan_summary")
+        or metadata_text(preserved_metadata, "clan_summary")
+        or metadata_text(agent_meta, "clan_summary")
     ):
         remembered_script = None
         remembered_summary = None
@@ -256,7 +257,7 @@ def apply_clan_launch_defaults(
     inherited_summary: str | None = None
     inherited_script: str | None = None
     if remembered_script or remembered_summary:
-        tribe_for_script = _metadata_text(agent_meta, "clan_tribe")
+        tribe_for_script = metadata_text(agent_meta, "clan_tribe")
         if remembered_script:
             inherited_script = remembered_script
             inherited_resolution = ClanSummaryResolutionRequest(
@@ -274,6 +275,7 @@ def apply_clan_launch_defaults(
                 agent_log_path=output_path,
                 artifacts_dir=artifacts_dir,
                 environment=launch_environment,
+                saved_summary=remembered_summary,
             )
             if script_output:
                 inherited_summary = script_output

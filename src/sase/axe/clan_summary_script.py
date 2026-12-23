@@ -21,6 +21,8 @@ CLAN_SUMMARY_MAX_BYTES = 32 * 1024
 CLAN_SUMMARY_TIMEOUT_SECONDS = 20.0
 CLAN_SUMMARY_KILL_GRACE_SECONDS = 3.0
 CLAN_SUMMARY_STDERR_LOG = "clan_summary_stderr.log"
+#: Tells a script that the caller keeps saved text if the script prints nothing.
+CLAN_HAS_SUMMARY_ENV = "SASE_CLAN_HAS_SUMMARY"
 DEFAULT_CLAN_SUMMARY_ATTEMPT_LABEL = "directive-extraction"
 POST_WORKSPACE_PREPARATION_ATTEMPT_LABEL = "post-workspace-preparation"
 
@@ -28,6 +30,7 @@ _CLAN_ENV_NAMES = (
     "SASE_CLAN_NAME",
     "SASE_CLAN_GENERATION",
     "SASE_CLAN_TRIBE",
+    CLAN_HAS_SUMMARY_ENV,
 )
 
 
@@ -54,8 +57,13 @@ def resolve_clan_summary_script(
     attempt_label: str = DEFAULT_CLAN_SUMMARY_ATTEMPT_LABEL,
     timeout_seconds: float | None = None,
     environment: Mapping[str, str] | None = None,
+    saved_summary: str | None = None,
 ) -> str | None:
     """Run *script* once and return its bounded summary, or ``None``.
+
+    Pass the text the caller keeps on ``None`` as *saved_summary*. The script
+    sees only that such text exists, so it can fail instead of printing a bare
+    fallback that would replace it.
 
     Every discovery and execution failure is downgraded to a warning so a
     decorative clan summary can never prevent the clan member from launching.
@@ -65,6 +73,7 @@ def resolve_clan_summary_script(
         clan_name=clan_name,
         clan_generation=clan_generation,
         clan_tribe=clan_tribe,
+        has_summary=bool(saved_summary and saved_summary.strip()),
     )
     try:
         script_argv = _resolve_summary_script_argv(script, workspace_dir)
@@ -222,6 +231,7 @@ def _summary_subprocess_env(
     clan_name: str,
     clan_generation: str,
     clan_tribe: str | None,
+    has_summary: bool,
 ) -> dict[str, str]:
     subprocess_env = dict(os.environ if environment is None else environment)
     for env_name in _CLAN_ENV_NAMES:
@@ -230,6 +240,8 @@ def _summary_subprocess_env(
     subprocess_env["SASE_CLAN_GENERATION"] = clan_generation
     if clan_tribe:
         subprocess_env["SASE_CLAN_TRIBE"] = clan_tribe
+    if has_summary:
+        subprocess_env[CLAN_HAS_SUMMARY_ENV] = "1"
     return subprocess_env
 
 
@@ -422,6 +434,7 @@ def _signal_process_group(
 
 
 __all__ = [
+    "CLAN_HAS_SUMMARY_ENV",
     "CLAN_SUMMARY_KILL_GRACE_SECONDS",
     "CLAN_SUMMARY_MAX_BYTES",
     "CLAN_SUMMARY_STDERR_LOG",

@@ -20,6 +20,7 @@ from sase.bead_status_presentation import bead_status_presentation
 from sase.bead_time_presentation import bead_created_chip
 from sase.bead.sync import bead_refresh_mode, refresh_current_bead_store
 from sase.phase_size_presentation import phase_size_chip
+from sase.scripts._clan_summary_fallback import finish_failed_summary
 from sase.scripts._rich_summary import (
     render_markdown_lines,
     serialize_lines,
@@ -74,8 +75,9 @@ class _DocumentBlock:
 def main() -> int:
     """Print the epic summary selected by clan identity and authored plan env.
 
-    Plan and bead lookup are intentionally best-effort: agent launch must still
-    get a useful clan identity when either source is missing, stale, or unreadable.
+    Plan and bead lookup are intentionally best-effort: a first launch must still
+    get a useful clan identity when either source is missing, stale, or unreadable,
+    and a later failure must not replace a summary that already loaded.
     """
     epic_id = os.environ.get("SASE_CLAN_NAME", "").strip()
     plan_ref = os.environ.get("SASE_EPIC_PLAN_REF", "").strip()
@@ -116,8 +118,7 @@ def main() -> int:
         snapshot = _load_epic_with_refresh(epic_id)
     except Exception:
         print(
-            f"Unable to load epic clan summary for "
-            f"{epic_id or _UNKNOWN_EPIC_ID!r}; using fallback.",
+            f"Unable to load epic clan summary for {epic_id or _UNKNOWN_EPIC_ID!r}.",
             file=sys.stderr,
         )
         if plan_error is not None:
@@ -126,8 +127,7 @@ def main() -> int:
                 file=sys.stderr,
             )
         traceback.print_exc(file=sys.stderr)
-        print(_fallback_summary(epic_id))
-        return 0
+        return finish_failed_summary(lambda: _fallback_summary(epic_id))
 
     print(
         _render_epic_summary(

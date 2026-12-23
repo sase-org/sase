@@ -102,6 +102,8 @@ inside a code fence stays text. Top-level separators and `%repeat` are invalid.
 [`task_dispatch`](../macros/fields.md#task-dispatch-field) supplies the entire swarm.
 SASE passes the task ID and a fenced brief to the macro. The macro defines the agent
 names and clan. A separate worker, `#plan`, or agent identity in the block is invalid.
+The clan's [launch-time summary](../agents/agent-clans.md#launch-time-clan-summaries) is
+a card of the task: its title, request, notes, attachments, and page link.
 
 **Swarm owner.** One member owns the task: its assignee, and the only one with
 `SASE_BEAD_ID`. The macro chooses it by binding the bead in that member's `%id`. For
