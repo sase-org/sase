@@ -341,18 +341,18 @@ def handle_bead_note(args: argparse.Namespace) -> None:
 
         # The stop can take seconds, so show that the note itself is saved.
         sys.stdout.flush()
-        reply = interrupt_for_note(issue, issue.notes[-1])
+        reply = interrupt_for_note(watch, issue, issue.notes[-1])
         print(*reply.lines, sep="\n")
         if reply.left_alone:
-            print_replies(watch, [issue])
+            print_replies(watch, [issue.id])
         if not reply.ok:
             sys.exit(1)
         return
-    print_replies(watch, [issue])
+    print_replies(watch, [issue.id])
     if edit_ordinal is None and remove_ordinal is None:
         from sase.bead.changes.interrupt import interrupt_offer
 
-        offer = interrupt_offer(issue)
+        offer = interrupt_offer(watch, issue)
         if offer is not None:
             print(offer)
 

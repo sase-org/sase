@@ -438,4 +438,4 @@ def handle_bead_update(args: argparse.Namespace) -> None:
         changed_ids=changed_ids,
         reopened_ancestors=reopened_ancestors,
     )
-    print_replies(watch, [*issues, *reopened_ancestors])
+    print_replies(watch, [issue.id for issue in (*issues, *reopened_ancestors)])

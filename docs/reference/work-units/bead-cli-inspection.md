@@ -55,6 +55,10 @@ rendered log drops it, but `sase bead history` still replays the original. `--ed
 reject an out-of-range ordinal without writing, and are mutually exclusive; `--edit`
 requires `text`, `--remove` forbids it.
 
+After a person's note, a line says when the agent on the bead will see it. `-i` also
+stops the monitor that agent is waiting on and starts it again with the note. See
+[Bead changes](bead-changes.md).
+
 For the flattened text projection used by search indexes, bead pages, and
 `--field notes`, see `notes_text` under [`sase bead show`](#sase-bead-show-id-id2).
 Inside a SASE agent run, a target that differs from the assigned bead by one interior
@@ -89,6 +93,9 @@ assigned ID by exactly one inserted or deleted interior segment, `read` prints a
 banner at the top and bottom of text output (or on stderr for `--format json`) naming
 both IDs. A missing ID that is the same kind of near-miss appends
 `did you mean '<assigned>'?` to the not-found error.
+
+When an agent reads its own assigned bead, the output starts with what changed since its
+last read, and SASE records those changes as [read](bead-changes.md#delivery-steps).
 
 Inside a SASE agent run with an identity, the command also queues one
 `agent:<name> -read-> bead:<id>` graph-edge row per bead; outside an agent run it prints

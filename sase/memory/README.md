@@ -116,8 +116,8 @@ strand inherits no `type:` of its own and never inlines into `AGENTS.md`.
 - Kind: memory web descriptor
 - Description: Architectural decision records — accepted choices, their rejected
   alternatives, and what would reopen them.
-- Lines: 154
-- Approx. tokens: 2423
+- Lines: 157
+- Approx. tokens: 2475
 
 ### `sase/memory/glossary.md`
 
@@ -293,8 +293,8 @@ strand inherits no `type:` of its own and never inlines into `AGENTS.md`.
 - Core notes: 3
 - Reference notes: 17
 - Web descriptor notes: 3
-- Total lines: 1769
-- Total approx. tokens: 24833
+- Total lines: 1772
+- Total approx. tokens: 24885
 
 ## Commands
 

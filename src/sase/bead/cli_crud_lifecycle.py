@@ -88,7 +88,7 @@ def handle_bead_open(args: argparse.Namespace) -> None:
     print(f"○ Opened: {issue.id} — {issue.title}")
     for ancestor in reopened_ancestors:
         print(f"○ Reopened ancestor: {ancestor.id} — {ancestor.title}")
-    print_replies(watch, [issue, *reopened_ancestors])
+    print_replies(watch, [item.id for item in (issue, *reopened_ancestors)])
 
 
 def _resolve_close_ids(
@@ -402,7 +402,7 @@ def handle_bead_close(args: argparse.Namespace) -> None:
         noted_ids=noted_ids,
         cascade_closed_ids=cascade_closed_ids,
     )
-    print_replies(watch, closed)
+    print_replies(watch, [issue.id for issue in closed])
 
 
 def _settle_close_task_gates(

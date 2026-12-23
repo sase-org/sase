@@ -83,6 +83,8 @@ Configuration for the bead issue tracker.
 
 ```yaml
 bead:
+  changes:
+    enforcement: observe # or enforce: fail a run whose agent ignores a change to its bead
   big_epic_phase_threshold: 5 # minimum authored phase count for llm_provider.big_epic_lander_model
   show:
     images: auto # image previews for sase bead show: auto, cells, kitty, or never
@@ -95,6 +97,9 @@ bead:
 ```
 
 [Generated reference for `bead`](automation.md#bead)
+
+See [Enforcement](../work-units/bead-changes.md#enforcement) for what `observe` and
+`enforce` do and how to switch between them.
 
 Below the threshold, an epic land agent uses `llm_provider.epic_lander_model`. At or
 above it, it uses `llm_provider.big_epic_lander_model` instead. An explicit land model

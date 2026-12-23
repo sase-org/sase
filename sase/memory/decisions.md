@@ -132,21 +132,24 @@ what it costs, and the condition that would reopen it.
 29. **Rosters Load On Demand** (`rosters-load-on-demand`)
     - A web descriptor can replace its generated roster with an audited read pointer and
       declare when agents must read that roster.
-30. **Size Aliases Descend The Effort Ladder** (`size-alias-effort-ladder`)
+30. **Running Agents Follow The Live Bead** (`live-bead-not-snapshot`)
+    - A running agent is judged against its bead as it is now, not as it was at launch;
+      it must read each change before it finishes.
+31. **Size Aliases Descend The Effort Ladder** (`size-alias-effort-ladder`)
     - Built-in size aliases run a model at xhigh on its first appearance from @xlarge
       down and one rung lower on each reappearance; every alias should span more than
       one provider.
-31. **The Committed AGENTS.md Stays A Readable Projection** (`readable-agents-md`)
+32. **The Committed AGENTS.md Stays A Readable Projection** (`readable-agents-md`)
     - The repo commits the full runtime AGENTS.md projection plus a CLAUDE.md copy,
       checked by CI; SASE runs still get per-invocation bundles, and agy, Qwen, and
       OpenCode stay on native AGENTS.md discovery.
-32. **The Rust Core Is Required** (`rust-core-required`)
+33. **The Rust Core Is Required** (`rust-core-required`)
     - Shared backend behavior lives in sase-core with no Python fallback and no env-var
       backend switch.
-33. **Triage Annotates; It Never Changes an Exit Code**
+34. **Triage Annotates; It Never Changes an Exit Code**
     (`triage-annotates-does-not-change-exit-codes`) - KNOWN needs an independent
     witness; triage classifies failure evidence without changing command outcomes.
-34. **Verification Is Two-Speed** (`two-speed-verification`)
+35. **Verification Is Two-Speed** (`two-speed-verification`)
     - _[superseded by `check-full-is-explicit`]_ just check is the agent default and
       just check-full gates landing, because host capacity is the constraint, not test
       speed.

@@ -592,6 +592,26 @@ Memory Webs section. A roster read is audited and can be batched with strand rea
 
 [Read the full record on GitHub.](https://github.com/sase-org/sase/blob/master/sase/memory/decisions/rosters-load-on-demand.md)
 
+## Running Agents Follow The Live Bead {#live-bead-not-snapshot}
+
+_Status: accepted · Decided: 2026-12-22._
+
+_Also known as: live-bead-not-snapshot, live bead, bead change enforcement._
+
+A running agent is judged against its bead as it is now, not as it was at launch; it
+must read each change before it finishes.
+
+**Claim.** A bead is the live statement of its agent's work, so an agent answers for
+what the bead says now and not for the text it was launched with. When someone else adds
+or edits a note, changes the title, description, design or task-type fields, or closes,
+cancels or reopens the bead, the agent has to read that before it can finish. What
+counts is whether the agent read the change, compared by event ID. Three limits keep
+this fair: a change that arrives after finishing starts is too late and never fails the
+run; reading always clears a refusal; and a problem in the tracking itself never holds
+an agent back.
+
+[Read the full record on GitHub.](https://github.com/sase-org/sase/blob/master/sase/memory/decisions/live-bead-not-snapshot.md)
+
 ## Size Aliases Descend The Effort Ladder {#size-alias-effort-ladder}
 
 _Status: accepted · Decided: 2026-09-20._

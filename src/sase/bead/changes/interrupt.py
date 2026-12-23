@@ -14,6 +14,7 @@ from sase.bead.changes.origin import resolve_bead_event_origin
 from sase.bead.changes.outlook import monitor_age
 
 if TYPE_CHECKING:
+    from sase.bead.changes.outlook import PersonChangeWatch
     from sase.bead.model import BeadNote, Issue
     from sase.monitor.interrupt import InterruptResult
     from sase.monitor.models import MonitorRecord
@@ -42,9 +43,12 @@ def person_is_acting() -> bool:
     return resolve_bead_event_origin() in {"human", "bridge"}
 
 
-def interrupt_offer(issue: Issue) -> str | None:
-    """Return the line that offers ``-i``, or ``None`` when it would do nothing."""
-    if _monitor_to_offer(issue) is None:
+def interrupt_offer(watch: PersonChangeWatch | None, issue: Issue) -> str | None:
+    """Return the line that offers ``-i``, or ``None`` when it would do nothing.
+
+    *watch* covers the note that was just saved on *issue*.
+    """
+    if _monitor_to_offer(_published(watch, issue)) is None:
         return None
     return "To stop the monitor now, add -i to a note."
 
@@ -62,15 +66,19 @@ def interrupt_choice(issue: Issue) -> str | None:
     return f"Stop `{name}` now ({age})" if age else f"Stop `{name}` now"
 
 
-def interrupt_for_note(issue: Issue, note: BeadNote) -> _InterruptReply:
+def interrupt_for_note(
+    watch: PersonChangeWatch | None, issue: Issue, note: BeadNote
+) -> _InterruptReply:
     """Stop the assigned agent's monitor and restart the agent with *note*.
 
-    Call this after the note is saved and published. Blocks until the monitor
-    has said how it ended, which takes seconds when the command resists.
+    Call this after the note, which *watch* covers, is saved and published.
+    Blocks until the monitor has said how it ended, which takes seconds when the
+    command resists.
     """
     from sase.monitor.interrupt import interrupt_monitor
     from sase.monitor_interrupt import MonitorInterrupt
 
+    issue = _published(watch, issue)
     try:
         monitor = _assigned_monitor(issue)
         if monitor is None:
@@ -100,6 +108,17 @@ def interrupt_for_note(issue: Issue, note: BeadNote) -> _InterruptReply:
         _logger.exception("Could not interrupt the monitor on %s", issue.id)
         return _InterruptReply((f"Could not stop its monitor: {exc}",), ok=False)
     return _reply(name, result)
+
+
+def _published(watch: PersonChangeWatch | None, issue: Issue) -> Issue:
+    """Return *issue* with the assignee publishing the note may have brought in."""
+    if watch is None:
+        return issue
+    try:
+        return watch.published(issue.id)
+    except Exception as exc:  # noqa: BLE001 - the copy at hand is usually right.
+        _logger.warning("Could not reread %s after its note: %s", issue.id, exc)
+        return issue
 
 
 def _monitor_to_offer(issue: Issue) -> MonitorRecord | None:

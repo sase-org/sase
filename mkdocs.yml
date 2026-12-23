@@ -284,6 +284,7 @@ nav:
               - CLI records: reference/work-units/bead-cli-records.md
               - CLI queries: reference/work-units/bead-cli-query.md
               - Reading beads: reference/work-units/bead-cli-inspection.md
+              - Bead changes: reference/work-units/bead-changes.md
               - Starting bead work: reference/work-units/bead-work.md
               - TUI integration: reference/work-units/bead-tui.md
           - Plans:

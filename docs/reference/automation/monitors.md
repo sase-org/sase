@@ -385,8 +385,13 @@ That successor receives the reason and must repair or finish normally; without `
 it is told to diagnose the failure or stale verification and then finish the requested
 change. The recovery prompt carries a `Host completion` section that names every
 recovery reason code with a one-line gloss, so a green check that cannot complete
-(`missing_required_stage:*`) tells the follow-up not to re-run the same check. Stopped
-and lost monitors never complete or continue automatically.
+(`missing_required_stage:*`) tells the follow-up not to re-run the same check. Lost
+monitors never complete or continue automatically, and stopped ones continue only when
+[interrupted with a bead note](../work-units/bead-changes.md#interrupting-a-monitor).
+
+`unread_bead_changes` means that the agent has not read a
+[change to its bead](../work-units/bead-changes.md#before-the-agent-can-finish), so
+nothing was committed.
 
 `stale_worktree_fingerprint` means the current repository observations differ from those
 recorded when completion was prepared. The recovery prompt includes recorded differences
@@ -529,12 +534,12 @@ counting) is tracked separately from the label, from `monitor_state`:
 | `completed`     | Done    | stop status                                                  |
 | `failed`        | Failed  | stop status (+ exit code or supervisor error)                |
 | `timeout`       | Failed  | stop status (+ total-timeout or idle-timeout note)           |
-| `stopped`       | Done    | stop status                                                  |
+| `stopped`       | Done    | stop status, or INTERRUPTED after `sase bead note -i`        |
 | `lost`          | Failed  | stop status; command outcome is unknown                      |
 | `held`          | Failed  | NOT ADOPTED; never ran; resumes through `sase agent readopt` |
 
 The stop-status label is descriptive text, not a success condition. It is reused for
-every terminal state, including an explicit stop; use the bucket, `monitor_state`, exit
+every terminal state, including an explicit stop. Use the bucket, `monitor_state`, exit
 code, and output to decide what happened.
 
 `held` is the exception: it buckets as Failed but stays nonterminal. The host refused to
@@ -585,6 +590,7 @@ under the same agent session once the command finishes and the monitor settles. 
 `--next`, the `verify` profile, or an explicit policy may supply that branch. It
 receives:
 
+- first, any [change to its bead](../work-units/bead-changes.md) that it has not read;
 - the starter's full prior conversation, via `#fork`, once the starter's own record has
   settled (settlement waits up to 60 seconds for it); the follow-up joins the session it
   forks and does not wait on or list itself, though it still waits for any other live

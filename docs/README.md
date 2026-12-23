@@ -292,6 +292,7 @@
 - [Approved launch](reference/work-units/bead-approved-launch.md) — Launch grants, admission limits, holds, and uncertain submissions.
 - [Bead artifacts](reference/work-units/bead-artifacts.md) — How beads refer to plans, research, and other artifacts.
 - [Bead attachments](reference/work-units/bead-attachments.md) — Attachment storage, visibility, and troubleshooting for bead records.
+- [Bead changes](reference/work-units/bead-changes.md) — How a running agent learns that its bead changed, and how a note can stop its monitor.
 - [Reading beads](reference/work-units/bead-cli-inspection.md) — Commands for adding notes and reading detailed bead records.
 - [Bead CLI queries](reference/work-units/bead-cli-query.md) — Commands for listing, searching, and checking SASE bead records.
 - [Bead CLI records](reference/work-units/bead-cli-records.md) — Commands for creating, updating, closing, and synchronizing bead records.

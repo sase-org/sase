@@ -221,7 +221,7 @@ class ArtifactsBeadsCommonMixin:
             if interrupt:
                 message.append("Stopping the monitor its agent is waiting on…")
             elif watch is not None:
-                message += watch.replies([row.issue])
+                message += watch.replies([row.issue.id])
             return TrackedProcResult(True, "\n".join(message), payload)
 
         def interrupt_monitor(noted: Any) -> None:
@@ -259,10 +259,10 @@ class ArtifactsBeadsCommonMixin:
         def task() -> TrackedProcResult[None]:
             from sase.bead.changes.interrupt import interrupt_for_note
 
-            reply = interrupt_for_note(noted, noted.notes[-1])
+            reply = interrupt_for_note(watch, noted, noted.notes[-1])
             lines = list(reply.lines)
             if reply.left_alone and watch is not None:
-                lines += watch.replies([noted])
+                lines += watch.replies([noted.id])
             return TrackedProcResult(reply.ok, "\n".join(lines))
 
         self._submit_beads_task(

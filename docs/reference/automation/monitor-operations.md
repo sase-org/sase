@@ -32,6 +32,10 @@ even when `--next` was given. If a follow-up was recorded, settlement marks it
 `suppressed`. The monitor's workspace claim is released or retained according to the
 dirty-workspace retention rules below.
 
+To stop a monitor and have its agent start again with new instructions, leave a note
+with `sase bead note -i` on the agent's bead instead. See
+[Interrupting a monitor](../work-units/bead-changes.md#interrupting-a-monitor).
+
 `sase agent kill -n <name>` uses the same stop behavior when the name resolves to a live
 monitor member or its owner. `sase monitor stop` remains the clearest explicit form. To
 stop the occupying monitor while **keeping** its numbered workspace for recovery, hijack

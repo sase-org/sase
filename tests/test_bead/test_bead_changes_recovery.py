@@ -225,6 +225,17 @@ def test_observe_logs_an_agent_that_ignores_everything(
     assert agent.world.bead_id in status and agent.unread_ids[0] in status
 
 
+def test_the_extra_turn_counts_as_showing_the_change(agent: FinishingAgent) -> None:
+    agent.person_notes()
+
+    agent.finish()
+
+    session = current_change_session()
+    assert session is not None
+    record = session.record()
+    assert record is not None and record.shown == frozenset(agent.unread_ids)
+
+
 @pytest.mark.parametrize("command", [False, True])
 def test_enforce_fails_an_agent_that_ignores_everything(
     agent: FinishingAgent, command: bool

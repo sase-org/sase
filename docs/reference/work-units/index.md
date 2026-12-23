@@ -23,6 +23,7 @@ This hub links the records SASE uses to plan, track, review, and settle work.
 - [Bead CLI records](bead-cli-records.md) — commands that create and change beads.
 - [Bead CLI queries](bead-cli-query.md) — list, search, and maintenance commands.
 - [Reading beads](bead-cli-inspection.md) — note, read, and show commands.
+- [Bead changes](bead-changes.md) — how a running agent learns that its bead changed.
 - [Starting bead work](bead-work.md) — the `sase bead work` command.
 - [Bead TUI integration](bead-tui.md) — plan links and task surfaces.
 

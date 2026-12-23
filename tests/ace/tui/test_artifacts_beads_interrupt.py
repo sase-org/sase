@@ -2,23 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any
 from unittest.mock import Mock
 
 import pytest
 
 from sase.ace.testing import AcePage
-from sase.ace.tui.actions.artifacts_beads import ArtifactsBeadsActionsMixin
 from sase.ace.tui.modals.bead_note_modal import BeadNoteModal
-from sase.ace.tui.widgets.artifacts.beads_list import BeadRow
 from sase.ace.tui.widgets.artifacts.beads_pane import ArtifactsBeadsPane
 from sase.ace.tui.widgets.artifacts.entry_navigation import ArtifactEntryTarget
 from sase.bead.changes.interrupt import _InterruptReply
-from sase.bead.model import BeadNote, Issue, IssueType
+from sase.bead.model import BeadNote, Issue
 from tests.ace.tui._artifacts_beads_helpers import snapshot
+from tests.ace.tui._artifacts_beads_note_host import add_interrupting_note
 from tests.test_bead.bead_changes_test_helpers import (
     BeadChangesWorld,
     make_bead_changes_world,
@@ -36,57 +32,12 @@ def world(
     return made
 
 
-class _Host(ArtifactsBeadsActionsMixin):
-    """The mixin with workers that run at once."""
-
-    def __init__(self) -> None:
-        self.notify = Mock()
-        self.workers: list[str] = []
-
-    def _submit_session_worker(
-        self,
-        proc_type: str,
-        body: Callable[[], Any],
-        *,
-        on_complete: Callable[[Any], None],
-        **_kwargs: Any,
-    ) -> None:
-        self.workers.append(proc_type)
-        on_complete(body())
-
-    def toasts(self) -> list[tuple[str, str]]:
-        return [
-            (call.args[0], call.kwargs["severity"])
-            for call in self.notify.call_args_list
-        ]
-
-
-def _add_interrupting_note(world: BeadChangesWorld) -> _Host:
-    # The pane's own copy of the bead is older than the note and its assignee.
-    stale = Issue(id=world.bead_id, title="Worked bead", issue_type=IssueType.PLAN)
-    host = _Host()
-    host._submit_bead_mutation(
-        SimpleNamespace(  # type: ignore[arg-type]
-            snapshot=SimpleNamespace(workspace_dirs={"alpha": str(world.person_store)}),
-            request_explicit_refresh=Mock(),
-        ),
-        BeadRow("epic", f"epic:{stale.id}", "alpha", stale),
-        operation="note",
-        display_name="Add note",
-        success_message="Added.",
-        mutation=lambda project: project.append_note(stale.id, "Stop.", author="me"),
-        commit_operation="note",
-        interrupt=True,
-    )
-    return host
-
-
 def test_the_note_is_saved_and_reported_before_the_stop(
     world: BeadChangesWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen: list[tuple[str, BeadNote]] = []
 
-    def interrupt(issue: Issue, note: BeadNote) -> _InterruptReply:
+    def interrupt(_watch: object, issue: Issue, note: BeadNote) -> _InterruptReply:
         stored = world.events(world.person_store)
         assert note.id in {event["event_id"] for event in stored}
         seen.append((issue.id, note))
@@ -94,7 +45,7 @@ def test_the_note_is_saved_and_reported_before_the_stop(
 
     monkeypatch.setattr("sase.bead.changes.interrupt.interrupt_for_note", interrupt)
 
-    host = _add_interrupting_note(world)
+    host = add_interrupting_note(world.person_store, world.bead_id, "Stop.")
 
     [(bead_id, note)] = seen
     assert (bead_id, note.text) == (world.bead_id, "Stop.")
@@ -114,10 +65,10 @@ def test_a_monitor_left_alone_gets_the_ordinary_reply(
     )
     monkeypatch.setattr(
         "sase.bead.changes.outlook.PersonChangeWatch.replies",
-        lambda _self, issues: [f"The agent on {issues[0].id} will see this."],
+        lambda _self, bead_ids: [f"The agent on {bead_ids[0]} will see this."],
     )
 
-    host = _add_interrupting_note(world)
+    host = add_interrupting_note(world.person_store, world.bead_id, "Stop.")
 
     assert host.toasts()[-1] == (
         f"Nothing to stop.\nThe agent on {world.bead_id} will see this.",
@@ -133,7 +84,7 @@ def test_a_stop_that_failed_is_an_error_and_the_note_is_not(
         lambda *_args: _InterruptReply(("Could not confirm the stop.",), ok=False),
     )
 
-    host = _add_interrupting_note(world)
+    host = add_interrupting_note(world.person_store, world.bead_id, "Stop.")
 
     assert [severity for _, severity in host.toasts()] == ["information", "error"]
     assert host.toasts()[-1][0] == (

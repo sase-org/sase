@@ -118,10 +118,10 @@ uncached and reports OK, or ERROR with next steps. Live probes also show that fo
 
 ### Bead change notices
 
-When someone changes the bead an agent is working on, the agent's next `sase` command
-ends with a notice. The same `--settings` JSON installs a PostToolUse hook
-(`src/sase/llm_provider/_claude_bead_change_hook.py`) that gives Claude that notice
-sooner, after its next successful tool call of any kind.
+When someone [changes the bead](../work-units/bead-changes.md) an agent is working on,
+the agent's next `sase` command ends with a notice. The same `--settings` JSON installs
+a PostToolUse hook (`src/sase/llm_provider/_claude_bead_change_hook.py`) that gives
+Claude that notice sooner, after its next successful tool call of any kind.
 
 - Each set of changes is shown once, whether the hook or a `sase` command shows it
   first. Until the agent reads the bead, its `sase` commands keep printing a one-line

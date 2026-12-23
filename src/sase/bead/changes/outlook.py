@@ -68,15 +68,28 @@ class PersonChangeWatch:
     beads_dir: Path
     known: Mapping[str, tuple[str, ...]]
 
-    def replies(self, issues: Iterable[Issue]) -> list[str]:
+    def published(self, bead_id: str) -> Issue:
+        """Return the bead as it is once the command's write was published.
+
+        Publishing merges what other clones wrote, such as an agent's claim, so
+        the copy the write itself returned may not know who works on the bead.
+        """
+        from sase.core.bead_read_facade import show
+
+        return show(self.beads_dir, bead_id)
+
+    def replies(self, bead_ids: Iterable[str]) -> list[str]:
         """Return what happens next, one line per agent.
 
-        *issues* are the beads the command wrote. One the watch did not start
+        *bead_ids* are the beads the command wrote. One the watch did not start
         with was closed or reopened along with a bead the person named.
         """
         try:
-            unique = {issue.id: issue for issue in issues}
-            changed = [issue for issue in unique.values() if self._changed(issue.id)]
+            changed = [
+                self.published(bead_id)
+                for bead_id in dict.fromkeys(bead_ids)
+                if self._changed(bead_id)
+            ]
             outlooks = _bead_agent_outlooks(changed) if changed else None
         except Exception as exc:  # noqa: BLE001 - the change itself is saved.
             _logger.warning("Could not tell who sees a bead change: %s", exc)
@@ -123,10 +136,10 @@ def watch_person_changes(
         return None
 
 
-def print_replies(watch: PersonChangeWatch | None, issues: Iterable[Issue]) -> None:
+def print_replies(watch: PersonChangeWatch | None, bead_ids: Iterable[str]) -> None:
     """Print what happens next to the changes *watch* covers."""
     if watch is not None:
-        for line in watch.replies(issues):
+        for line in watch.replies(bead_ids):
             print(line)
 
 

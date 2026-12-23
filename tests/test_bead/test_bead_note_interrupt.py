@@ -109,6 +109,31 @@ def test_an_interrupt_names_the_note_it_saved(
     assert "fixtures" not in str(request)
 
 
+@pytest.mark.parametrize("flags", [(), ("-i",)], ids=["offered", "asked"])
+def test_an_agent_the_persons_clone_has_not_heard_of_is_found(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    interrupts: list[MonitorInterrupt],
+    flags: tuple[str, ...],
+) -> None:
+    """Publishing the note brings in who took the bead over a moment ago."""
+    world = make_bead_changes_world(tmp_path, monkeypatch, capsys)
+    monkeypatch.delenv("SASE_MONITOR_ID", raising=False)
+    world.as_agent()
+    world.run("update", world.bead_id, "--assignee", "acme")
+    _monitor(world)
+    world.as_person()
+
+    out, _ = world.run("note", *flags, world.bead_id, "Use the new fixtures.")
+
+    if flags:
+        assert "Stopped just check after 8m 14s." in out
+    else:
+        assert out.splitlines()[-1] == OFFER
+    assert len(interrupts) == len(flags)
+
+
 def test_an_agent_cannot_interrupt(
     world: BeadChangesWorld, interrupts: list[MonitorInterrupt]
 ) -> None:

@@ -241,13 +241,8 @@ def execute_bead_cli(argv: list[str], *, materialize: bool = False) -> int | Non
 def _print_replies(watch: PersonChangeWatch, bead_ids: list[str]) -> None:
     """Print what happens next to the beads a person just updated."""
     from sase.bead.changes.outlook import print_replies
-    from sase.core.bead_read_facade import show
 
-    try:
-        issues = [show(watch.beads_dir, bead_id) for bead_id in bead_ids]
-    except Exception:  # noqa: BLE001 - the update itself already succeeded.
-        return
-    print_replies(watch, issues)
+    print_replies(watch, bead_ids)
 
 
 def _is_agent_write() -> bool:

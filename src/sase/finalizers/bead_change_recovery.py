@@ -220,10 +220,21 @@ def _run_recovery_turn(
             else:
                 os.environ[SASE_FINAL_TURN_NONCE_ENV] = previous_nonce
     write_text_atomic(root / _RESPONSE_FILENAME, follow_up.content)
+    _mark_shown(session, changes)
     return InvokeResult(
         content=append_response(invoke_result.content, follow_up.content),
         usage=merge_usage(invoke_result.usage, follow_up.usage),
     )
+
+
+def _mark_shown(session: BeadChangeSession, changes: Sequence[BeadChange]) -> None:
+    """Record that the extra turn's prompt told the agent about *changes*."""
+    try:
+        session.update(shown_event_ids=[change.event_id for change in changes])
+    except Exception as exc:  # noqa: BLE001 - the turn itself is done.
+        _logger.warning(
+            "Could not record the notice shown for bead %s: %s", session.bead_id, exc
+        )
 
 
 def _recovery_prompt(
