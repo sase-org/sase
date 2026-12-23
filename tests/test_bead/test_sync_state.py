@@ -81,7 +81,9 @@ def test_sync_status_dirty_when_probe_fails_closed(
     def fail_probe(_beads_dir: Path, _repo_root: Path) -> list[str]:
         raise BeadWorkLaunchCommitError("git ls-files failed")
 
-    monkeypatch.setattr("sase.bead._sync_git._list_bead_state_changes", fail_probe)
+    monkeypatch.setattr(
+        "sase.bead._sync_git_changes._list_bead_state_changes", fail_probe
+    )
 
     assert bead_state_is_clean(beads_dir) is False
 

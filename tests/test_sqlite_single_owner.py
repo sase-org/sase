@@ -181,7 +181,8 @@ def test_beads_db_has_single_rust_owner() -> None:
 
     project_text = (SRC_ROOT / "bead" / "project.py").read_text(encoding="utf-8")
     store_text = (SRC_ROOT / "bead" / "_project_store.py").read_text(encoding="utf-8")
-    sync_git_text = (SRC_ROOT / "bead" / "_sync_git.py").read_text(encoding="utf-8")
+    sync_git_paths = sorted((SRC_ROOT / "bead").glob("_sync_git*.py"))
+    assert sync_git_paths, "expected the bead git persistence modules"
 
     for label, text in (
         ("project.py", project_text),
@@ -206,7 +207,10 @@ def test_beads_db_has_single_rust_owner() -> None:
     assert "_next_child_id" not in store_text
     assert "export_to_jsonl(self._conn" not in store_text
 
-    assert "def rebuild_from_jsonl" not in sync_git_text
+    for path in sync_git_paths:
+        assert "def rebuild_from_jsonl" not in path.read_text(encoding="utf-8"), (
+            f"{path.name} must not rebuild a mirror"
+        )
     assert "from sase.bead import db" not in store_text
     assert "from sase.bead.jsonl import" not in store_text
 
