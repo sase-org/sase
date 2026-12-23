@@ -191,6 +191,32 @@ def usage_timeline(window: Mapping[str, Any], axis: UsageTimeAxis) -> UsageTimel
     )
 
 
+def usage_safe_pace(window: Mapping[str, Any], axis: UsageTimeAxis) -> dict[int, float]:
+    """Return the percent left per future column that would just last to the reset.
+
+    Only an allowance that runs out has one. The pace of one that lasts lies
+    inside its forecast, where it could not be seen.
+    """
+    outlook = _outlook(window) or {}
+    reset_ts = _number(outlook.get("reset_ts"))
+    live_left = _live_left(window)
+    if (
+        outlook.get("state") != "runs_out"
+        or live_left is None
+        or reset_ts is None
+        or reset_ts <= axis.now_ts
+    ):
+        return {}
+    remaining = reset_ts - axis.now_ts
+    pace: dict[int, float] = {}
+    for column in range(axis.past_columns, axis.width):
+        middle = axis.column_start(column) + axis.step_seconds / 2
+        if middle >= reset_ts:
+            break
+        pace[column] = live_left * (1.0 - (middle - axis.now_ts) / remaining)
+    return pace
+
+
 def usage_axis_ticks(axis: UsageTimeAxis) -> tuple[_AxisTick, ...]:
     """Return "now" plus the densest calendar labels that stay readable."""
     calendar: list[_AxisTick] = []
@@ -543,5 +569,6 @@ __all__ = [
     "UsageTimeline",
     "usage_axis",
     "usage_axis_ticks",
+    "usage_safe_pace",
     "usage_timeline",
 ]

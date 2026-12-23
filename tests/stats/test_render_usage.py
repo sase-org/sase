@@ -8,7 +8,6 @@ from rich.console import Console
 
 from sase.stats.render import render_usage_stats, render_usage_stats_markdown
 from sase.stats.render.usage_charts import (
-    usage_band_chart,
     usage_left_text,
     usage_sparkline,
 )
@@ -40,46 +39,11 @@ def test_prebinned_variant_breakpoints() -> None:
     assert len(usage_sparkline(window, render_context(15)).plain) == 10
     # Explicit max_width budget overrides the console width.
     assert len(usage_sparkline(window, render_context(120), max_width=25).plain) == 20
-    assert (
-        len(
-            usage_band_chart(
-                window, render_context(120), max_width=12
-            ).plain.splitlines()[0]
-        )
-        >= 1
-    )
 
 
-def test_chart_preserves_gaps_zero_cap_hit_and_reset_tick() -> None:
-    window = usage_window()
-    chart = usage_band_chart(window, render_context(56), rows=3).plain
-    assert "·" in chart
-    assert "│" in chart
-    assert "┄" in chart
-    # X-axis marks only reset/exhausted buckets instead of a solid comb.
-    lines = chart.splitlines()
-    # Row-0 aligns with rows 1..N: no stray 2-space indent when unselected.
-    widths = {len(line) for line in lines}
-    assert len(widths) == 1
-    tick_row = lines[-2]
-    assert tick_row.count("╵") == 1
-    _assert_firacode_safe(chart)
-    selected = usage_band_chart(window, render_context(56), rows=3, selected=True).plain
-    selected_lines = selected.splitlines()
-    assert selected_lines[0].startswith("▸ ")
-    assert selected_lines[1].startswith("  ")
-    assert selected_lines[-2].startswith("  ")
-    assert selected_lines[-1].startswith("  └")
-
-
-def test_ascii_chart_fallback_is_ascii() -> None:
-    window = usage_window()
-    sparkline = usage_sparkline(window, render_context(56, unicode=False)).plain
-    chart = usage_band_chart(window, render_context(56, unicode=False)).plain
-    assert sparkline == ":.#-"
-    assert all(ord(char) < 128 for char in chart)
-    # ASCII axis also marks only reset buckets.
-    assert chart.count("^") == 1 or "^" in chart
+def test_ascii_sparkline_fallback_is_ascii() -> None:
+    sparkline = usage_sparkline(usage_window(), render_context(56, unicode=False))
+    assert sparkline.plain == ":.#-"
 
 
 def test_remaining_capacity_distinguishes_subpercent_zero_and_full() -> None:

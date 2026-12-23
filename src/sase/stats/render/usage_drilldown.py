@@ -1,4 +1,4 @@
-"""Rich single-provider allowance history and forensic Drilldown renderer."""
+"""Rich single-provider Drilldown: will it last, and was it wasted or used up?"""
 
 from __future__ import annotations
 
@@ -19,11 +19,9 @@ from sase.stats.render.usage_burn import (
     burned_text,
     usage_query_ts,
 )
-from sase.stats.render.usage_charts import (
-    usage_band_chart,
-    usage_left_style,
-    usage_left_text,
-)
+from sase.stats.render.usage_charts import usage_left_style, usage_left_text
+from sase.stats.render.usage_drilldown_chart import usage_drilldown_chart
+from sase.stats.render.usage_periods import usage_periods_panel
 from sase.stats.usage.models import UsageStatsView
 from datetime import UTC
 
@@ -34,7 +32,7 @@ def render_usage_drilldown(
     *,
     focused_window: str | None = None,
 ) -> RenderableType:
-    """Render the provider header, hero chart, windows, cycles, and correlation."""
+    """Render the header, chart, windows, periods, and local activity, in that order."""
     provider_id = view.drilldown_provider or "unknown"
     provider = next(
         (item for item in view.providers if str(item.get("provider")) == provider_id),
@@ -55,27 +53,10 @@ def render_usage_drilldown(
         headline_window_key=headline_key,
     )
     parts: list[RenderableType] = [
-        _header(view, provider, provider_id, focused, ctx=ctx),
-        _windows_table(windows, focused, ctx=ctx, highlight=focused_window is not None),
+        _header(view, provider, provider_id, focused, ctx=ctx)
     ]
     if focused:
-        hero_width = max(15, ctx.width - 6)
-        chart = usage_band_chart(
-            focused,
-            ctx,
-            provider=provider_id,
-            rows=8,
-            max_width=hero_width,
-            warn_percent=getattr(view, "warn_percent", None),
-            critical_percent=getattr(view, "critical_percent", None),
-        )
-        parts.append(
-            Panel(
-                chart,
-                title=f"{focused.get('label') or focused.get('key')} · peak % used",
-                border_style="dim",
-            )
-        )
+        parts.append(usage_drilldown_chart(view, focused, ctx, provider_id=provider_id))
     else:
         parts.append(
             Text(
@@ -83,18 +64,22 @@ def render_usage_drilldown(
                 style="dim",
             )
         )
-    ledger = _cycle_ledger(focused, ctx=ctx, timezone_name=view.timezone)
+    parts.append(
+        _windows_table(windows, focused, ctx=ctx, highlight=focused_window is not None)
+    )
+    if focused:
+        parts.append(
+            usage_periods_panel(
+                focused,
+                ctx,
+                provider_id=provider_id,
+                now_ts=usage_query_ts(view, ctx),
+                format_ts=lambda value: _format_ts(value, ctx, view.timezone),
+            )
+        )
     activity = _local_activity(view)
-    if activity is not None and ctx.width >= 108:
-        columns = Table.grid(expand=True, padding=(0, 1))
-        columns.add_column(ratio=3)
-        columns.add_column(ratio=2)
-        columns.add_row(ledger, activity)
-        parts.append(columns)
-    else:
-        parts.append(ledger)
-        if activity is not None:
-            parts.append(activity)
+    if activity is not None:
+        parts.append(activity)
     return Group(*parts)
 
 
@@ -213,7 +198,7 @@ def _windows_table(
         burned_cell = Text(burned_text(stats.get("burned_pp")), style=row_meta)
         resets_cell = Text(str(stats.get("reset_count", 0)), style=row_meta)
         samples_cell = Text(
-            str(stats.get("sampled_bins", stats.get("sample_count", "—"))),
+            str(stats.get("sample_count", "—")),
             style=row_meta,
         )
         table.add_row(
@@ -283,75 +268,6 @@ _TOKEN_LABELS: dict[str, str] = {
 
 def _token_label(key: str) -> str:
     return _TOKEN_LABELS.get(key, key)
-
-
-def _observation_detail(point: Mapping[str, Any]) -> str:
-    note = point.get("note")
-    if isinstance(note, str) and note:
-        return note
-    parts: list[str] = []
-    roles = point.get("roles")
-    if isinstance(roles, list) and any(isinstance(r, str) and r for r in roles):
-        parts.append(", ".join(str(r) for r in roles if isinstance(r, str) and r))
-    elif isinstance(point.get("role"), str) and point.get("role"):
-        parts.append(str(point.get("role")))
-    source = point.get("source")
-    if isinstance(source, str) and source:
-        parts.append(source)
-    remaining = _number(point.get("remaining_percent"))
-    if remaining is not None:
-        parts.append(usage_left_text(100.0 - remaining))
-    return " · ".join(parts)
-
-
-def _cycle_ledger(
-    window: Mapping[str, Any] | None,
-    *,
-    ctx: RenderContext | None = None,
-    timezone_name: str | None = None,
-) -> Table | Text:
-    if window is None:
-        return Text("No reset-cycle evidence.", style="dim")
-    cycles = [item for item in window.get("cycles", []) if isinstance(item, Mapping)]
-    neighbours = [
-        item for item in window.get("low_neighbours", []) if isinstance(item, Mapping)
-    ]
-    table = Table(title="Reset Cycles & Low Incidents", expand=True)
-    table.add_column("Evidence")
-    table.add_column("Time")
-    table.add_column("Used")
-    table.add_column("Detail")
-    for point in neighbours:
-        label = str(point.get("kind") or point.get("role") or "observation")
-        used = _number(point.get("used_percent"))
-        table.add_row(
-            label,
-            _format_ts(point.get("observed_at"), ctx, timezone_name),
-            f"{used:.1f}%" if used is not None else "—",
-            _observation_detail(point),
-        )
-    for cycle in cycles:
-        start = cycle.get("cycle_start_ts") or cycle.get("start_ts")
-        status = (
-            "active"
-            if cycle.get("active")
-            else str(cycle.get("reset_kind") or "completed")
-        )
-        peak = _number(cycle.get("peak_used_percent"))
-        detail = f"{burned_text(cycle.get('burned_pp'))} burned"
-        if cycle.get("first_exhausted_ts"):
-            detail += " · cap hit"
-        elif cycle.get("actual_reset_ts"):
-            detail += " · reset"
-        table.add_row(
-            status,
-            _format_ts(start, ctx, timezone_name),
-            f"{peak:.1f}%" if peak is not None else "—",
-            detail,
-        )
-    if not cycles and not neighbours:
-        return Text("No reset or low-incident evidence in range.", style="dim")
-    return table
 
 
 def _local_activity(view: UsageStatsView) -> Panel | None:

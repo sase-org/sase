@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping
-from datetime import datetime
+from datetime import datetime, tzinfo
 from typing import Any
 
 from rich.text import Text
@@ -21,6 +21,7 @@ from sase.stats.usage.models import UsageStatsView
 
 _HOUR = 3_600.0
 _DAY = 86_400.0
+_WEEK = 7 * _DAY
 # "lasts to reset", the longest verdict, sets the width every cell shares.
 _CELL_WIDTH = 14
 _AMBER_RATIO = 1.5
@@ -274,6 +275,14 @@ def time_left_text(seconds: float) -> str:
     return _period_label(seconds)
 
 
+def clock_text(ts: float, *, now_ts: float, timezone: tzinfo) -> str:
+    """Return a short local day and time for an instant after *now_ts*."""
+    when = datetime.fromtimestamp(ts, timezone)
+    # A weekday alone would be ambiguous a week or more ahead.
+    day = f"{when:%a}" if ts - now_ts < _WEEK else f"{when:%b} {when.day}"
+    return f"{day} {when:%H:%M}"
+
+
 def _rates(burn: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     rates = burn.get("rates")
     if not isinstance(rates, list):
@@ -305,6 +314,7 @@ __all__ = [
     "burn_verdict",
     "burn_verdict_text",
     "burned_text",
+    "clock_text",
     "time_left_text",
     "usage_query_ts",
 ]

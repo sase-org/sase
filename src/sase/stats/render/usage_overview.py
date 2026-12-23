@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
 from itertools import zip_longest
 from typing import Any
 
@@ -16,11 +15,7 @@ from rich.table import Table
 from rich.text import Text
 
 from sase.integrations.provider_badges import provider_emoji_badge
-from sase.integrations.provider_palette import (
-    provider_bar_style,
-    provider_idle_bar_style,
-    provider_name_style,
-)
+from sase.integrations.provider_palette import provider_name_style
 from sase.stats.render.context import RenderContext
 from sase.stats.render.primitives import format_duration
 from sase.stats.render.usage_burn import (
@@ -30,15 +25,18 @@ from sase.stats.render.usage_burn import (
     burn_rates_line,
     burn_verdict,
     burned_text,
+    clock_text,
     time_left_text,
     usage_query_ts,
 )
 from sase.stats.render.usage_charts import (
     usage_axis_lines,
     usage_chart_legend,
+    usage_fill_style,
     usage_forecast_chart,
     usage_left_style,
     usage_left_text,
+    usage_no_chart_note,
 )
 from sase.stats.render.usage_timeline import (
     UsageTimeAxis,
@@ -54,7 +52,6 @@ _MIN_ALLOWANCE = 20
 # Below this page width each allowance is stacked over its full-width chart.
 _MIN_TABLE_WIDTH = 76
 _MIN_CHART_WIDTH = 16
-_WEEK = 7 * 86_400.0
 
 
 def render_usage_overview(
@@ -425,12 +422,7 @@ def _axis_lines(page: _Page, axis: UsageTimeAxis | None) -> tuple[Text, ...]:
     """Return the shared axis, or one note when there is nothing to chart."""
     if axis is not None:
         return usage_axis_lines(axis, page.ctx)
-    message = (
-        "The chart starts with the next reading."
-        if page.live
-        else "No readings in this range."
-    )
-    return (Text(message, style="dim"),)
+    return (usage_no_chart_note(live=page.live),)
 
 
 def _chart(
@@ -440,17 +432,11 @@ def _chart(
     if axis is None:
         return (), 0
     timeline = usage_timeline(row.window, axis)
-    outlook = _mapping(_mapping(row.window.get("burn")).get("outlook"))
-    fill = (
-        provider_idle_bar_style(row.provider_id)
-        if outlook.get("state") == "idle"
-        else provider_bar_style(row.provider_id)
-    )
     chart = usage_forecast_chart(
         timeline,
         page.ctx,
         rows=_CHART_ROWS,
-        fill_style=fill,
+        fill_style=usage_fill_style(row.window, row.provider_id),
         forecast_style=burn_forecast_style(row.window, now_ts=page.now_ts),
     )
     return chart, timeline.hidden_resets
@@ -504,12 +490,9 @@ def _reset_texts(page: _Page, window: Mapping[str, Any]) -> list[Text]:
         reset_ts = _numeric(current.get("resets_at"))
     if reset_ts is None or reset_ts <= page.now_ts:
         return [Text("no reset time", style="dim")]
-    seconds = reset_ts - page.now_ts
-    when = datetime.fromtimestamp(reset_ts, page.ctx.timezone)
-    # A weekday alone would be ambiguous a week or more ahead.
-    day = f"{when:%a}" if seconds < _WEEK else f"{when:%b} {when.day}"
-    short = f"resets {day} {when:%H:%M}"
-    full = f"{short}{_bullet(page.ctx)}{time_left_text(seconds)}"
+    when = clock_text(reset_ts, now_ts=page.now_ts, timezone=page.ctx.timezone)
+    short = f"resets {when}"
+    full = f"{short}{_bullet(page.ctx)}{time_left_text(reset_ts - page.now_ts)}"
     return [Text(full, style="dim"), Text(short, style="dim")]
 
 
