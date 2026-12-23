@@ -237,7 +237,7 @@ def test_missing_attachments_private_plans_warning_not_action(
         lambda _root, _role: missing_root,
     )
     monkeypatch.setattr(
-        "sase.main._repo_init_sidecars.is_bare_sidecar_clone",
+        "sase.main._repo_init_sidecar_planning.is_bare_sidecar_clone",
         lambda _root: False,
     )
 
