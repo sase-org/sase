@@ -105,19 +105,6 @@ def test_rich_overview_and_drilldown_render_at_width_breakpoints() -> None:
     assert "Local Activity" in output.getvalue()
 
 
-def test_overview_trend_does_not_crop_latest_buckets() -> None:
-    from sase.stats.render.usage_overview import _overview_trend_budget
-
-    window = usage_window()
-    for width in (120, 80, 56):
-        budget = _overview_trend_budget(width)
-        chart = usage_band_chart(
-            window, render_context(width), rows=3, max_width=budget
-        ).plain
-        # Chart fits its cell budget so the rightmost bucket survives crop.
-        assert len(chart.splitlines()[0]) <= budget
-
-
 def test_drilldown_low_preserves_subpercent_and_timestamps() -> None:
     window = usage_window()
     window["range_stats"] = dict(window["range_stats"])

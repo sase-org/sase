@@ -30,6 +30,12 @@ _GREEN = usage_left_style(65.0)
 _AMBER = usage_left_style(35.0)
 _RED = usage_left_style(0.0)
 _DIM = "dim"
+# Darker tones of the verdict colors, so a forecast never looks like history.
+_FORECAST_TONES = {_GREEN: "#508660", _AMBER: "#8F783E", _RED: "#9A4247"}
+# A run-out without a known reset has no budget to judge it by.
+_FORECAST_NEUTRAL = "#77778A"
+
+BURN_FORECAST_STYLES: tuple[str, ...] = tuple(_FORECAST_TONES.values())
 
 
 def usage_query_ts(view: UsageStatsView, ctx: RenderContext) -> float:
@@ -97,12 +103,25 @@ def burn_rates_line(window: Mapping[str, Any], *, unicode: bool = True) -> Text:
     return Text(" · " if unicode else " | ").join(parts)
 
 
+def burn_verdict(
+    window: Mapping[str, Any], *, now_ts: float, unicode: bool = True
+) -> Text:
+    """Return the short colored verdict, or the unknown marker without one."""
+    burn = _mapping(window.get("burn"))
+    return _verdict(burn, now_ts=now_ts, unicode=unicode)
+
+
 def burn_verdict_text(
     window: Mapping[str, Any], *, now_ts: float, unicode: bool = True
 ) -> str:
-    """Return the short verdict, or the unknown marker without an outlook."""
-    burn = _mapping(window.get("burn"))
-    return _verdict(burn, now_ts=now_ts, unicode=unicode).plain
+    """Return the short verdict as plain text."""
+    return burn_verdict(window, now_ts=now_ts, unicode=unicode).plain
+
+
+def burn_forecast_style(window: Mapping[str, Any], *, now_ts: float) -> str:
+    """Return the fill for a forecast: a darker tone of the verdict's own color."""
+    verdict = burn_verdict(window, now_ts=now_ts)
+    return _FORECAST_TONES.get(str(verdict.style), _FORECAST_NEUTRAL)
 
 
 def burn_detail_lines(
@@ -141,7 +160,7 @@ def _verdict(burn: Mapping[str, Any], *, now_ts: float, unicode: bool) -> Text:
     empty_ts = _number(outlook.get("projected_exhaustion_ts"))
     if state == "runs_out" and empty_ts is not None:
         style = _rate_style(_basis_rate(burn))
-        return Text(f"empty in {_time_left(empty_ts - now_ts)}", style=style)
+        return Text(f"empty in {time_left_text(empty_ts - now_ts)}", style=style)
     if state == "lasts":
         return Text("lasts to reset", style=_GREEN)
     return Text(_unknown(unicode), style=_DIM)
@@ -165,7 +184,9 @@ def _outlook_sentence(
     empty_ts = _number(outlook.get("projected_exhaustion_ts"))
     used_at_reset = _number(outlook.get("projected_used_at_reset"))
     if empty_ts is not None:
-        projection = f"empty in {_time_left(empty_ts - now_ts)} ({format_ts(empty_ts)})"
+        projection = (
+            f"empty in {time_left_text(empty_ts - now_ts)} ({format_ts(empty_ts)})"
+        )
         if reset_ts is not None:
             projection += f", before the reset ({format_ts(reset_ts)})"
     elif used_at_reset is not None and reset_ts is not None:
@@ -243,7 +264,7 @@ def _period_label(seconds: object) -> str:
     return f"{days:.1f}".removesuffix(".0") + "d"
 
 
-def _time_left(seconds: float) -> str:
+def time_left_text(seconds: float) -> str:
     """Like a period label, but precise enough to act on in the last hours."""
     if seconds < 60:
         return "<1m"
@@ -276,10 +297,14 @@ def _number(value: object) -> float | None:
 
 
 __all__ = [
+    "BURN_FORECAST_STYLES",
     "burn_cell",
     "burn_detail_lines",
+    "burn_forecast_style",
     "burn_rates_line",
+    "burn_verdict",
     "burn_verdict_text",
     "burned_text",
+    "time_left_text",
     "usage_query_ts",
 ]

@@ -24,7 +24,8 @@ from tests.ace.tui._plugins_browser_pane_helpers import (
     _patch_catalog,
     _patch_other_panes,
 )
-from tests.stats._usage_render_fixtures import usage_burn
+from tests.stats._usage_history_fixtures import WEEK, history_window
+from tests.stats._usage_render_fixtures import BURN_NOW, usage_burn
 from tests.ace.tui._statistics_pane_helpers import (
     NOW as _NOW,
     open_statistics as _open_statistics,
@@ -44,47 +45,20 @@ def _window(
     period_kind: str = "weekly",
     weekly_all: bool = False,
     headline: bool = False,
-    peak_used: float | None = None,
 ) -> dict[str, Any]:
-    peak = (100.0 - low_remaining) if peak_used is None else peak_used
-    bins_120 = [
-        {"start_ts": 1_700_000_000, "end_ts": 1_700_001_000, "peak_used_percent": 15.0},
-        {"start_ts": 1_700_001_000, "end_ts": 1_700_002_000, "peak_used_percent": peak},
-    ]
-    return {
-        "key": key,
-        "label": label,
-        "period_kind": period_kind,
-        "weekly_all": weekly_all,
-        "headline": headline,
-        "current": {
-            "used_percent": 100.0 - remaining,
-            "remaining_percent": remaining,
-            "observed_at": 1_700_002_000,
-        },
-        "range_stats": {
-            "low_remaining_percent": low_remaining,
-            "low_observed_at": 1_700_001_500,
-            "peak_used_percent": peak,
-            "burned_pp": 30.0,
-            "window_equivalents": 0.3,
-            "reset_count": 1,
-            "cap_hit_count": 1 if low_remaining == 0.0 else 0,
-            "anomaly_count": 0,
-            "sampled_bins": 2,
-        },
-        "bins": bins_120,
-        "bin_variants": {
-            "120": bins_120,
-            "60": bins_120,
-            "30": bins_120[:1],
-            "15": bins_120[:1],
-        },
-        "cycles": [],
-        "low_neighbours": [],
-        "pace": {"classification": "depleting", "pp_per_day": 8.0},
-        "burn": usage_burn("lasts" if period_kind == "weekly" else "runs_out"),
-    }
+    # Burn down to the low, reset, then burn to the live reading.
+    window = history_window(
+        (
+            ((-100.0, 0.0), (-50.0, 100.0 - low_remaining)),
+            ((-49.0, 0.0), (0.0, 100.0 - remaining)),
+        ),
+        key=key,
+        label=label,
+        period_kind=period_kind,
+        now_ts=BURN_NOW,
+    )
+    window["burn"] = usage_burn("lasts" if period_kind == "weekly" else "runs_out")
+    return {**window, "weekly_all": weekly_all, "headline": headline}
 
 
 def _multi_provider_usage_view(
@@ -181,9 +155,13 @@ def _multi_provider_usage_view(
         if drilldown_provider
         else None
     )
+    # The report's clock is pinned, so its range has to end there too.
+    pinned_range = selected_range._replace(
+        start_ts=int(BURN_NOW - WEEK), end_ts=int(BURN_NOW)
+    )
     return UsageStatsView(
         query=UsageStatsQuery(
-            range=selected_range,
+            range=pinned_range,
             providers=(drilldown_provider,) if drilldown_provider else (),
             group_by="weekly",
             drilldown_provider=drilldown_provider,
@@ -459,6 +437,42 @@ def _widget_plain(widget: Static) -> str:
         widget.content, console.options.update_width(width), pad=False
     )
     return "\n".join("".join(seg.text for seg in line) for line in lines)
+
+
+async def test_clicking_a_chart_opens_its_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[StatisticsView, str | None, str | None]] = []
+    _patch_usage_center(monkeypatch, calls)
+
+    async with AcePage(size=(120, 40)) as page:
+        _, pane = await _open_statistics(page)
+        pane._set_view("usage")
+        await _wait_statistics_settled(page, pane)
+        assert pane._effective_usage_selected_provider() == "agy"
+
+        body = pane.query_one("#statistics-body", Static)
+        lines = _widget_plain(body).splitlines()
+        name_row = next(idx for idx, line in enumerate(lines) if "claude" in line)
+        # The chart's floor row has no text of its own to click.
+        chart_row = name_row + 3
+        chart_x = cell_len(lines[chart_row].split("█", 1)[0]) + 1
+        assert not lines[chart_row][:chart_x].strip("█ ")
+
+        scroll = pane.query_one("#statistics-body-scroll", VerticalScroll)
+        scroll.scroll_to(y=max(0, chart_row - 4), animate=False)
+        await page._pilot.pause()
+        await page._pilot.click(body, offset=(chart_x, chart_row))
+        await page.wait_for(
+            lambda _state: (
+                pane._usage_drilldown_provider == "claude"
+                and pane._last_result is not None
+                and pane._last_result.usage_stats is not None
+                and pane._last_result.usage_stats.drilldown_provider == "claude"
+                and not pane._loading
+            )
+        )
+        assert calls[-1][2] == "claude"
 
 
 async def test_usage_project_not_applied_disabled_badge_and_cold_start(

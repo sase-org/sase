@@ -110,7 +110,7 @@ def test_registry_defaults_follow_decisions() -> None:
     assert USAGE_GROUP_ORDER == ("weekly", "session", "all")
     terms = {legend.term for legend in USAGE_REPORT_LEGENDS}
     assert {
-        "Peak used",
+        "Trend",
         "Left",
         "Burn",
         "Burn rate",
@@ -120,8 +120,8 @@ def test_registry_defaults_follow_decisions() -> None:
     } <= terms
     assert "Pace" not in terms
     copy = " ".join(legend.meaning for legend in USAGE_REPORT_LEGENDS)
-    assert "% used" in copy
-    assert "0% floor" in copy
+    assert "% left over time" in copy
+    assert "peak % used" not in copy
 
 
 def test_envelope_marks_project_filter_not_applied() -> None:

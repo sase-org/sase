@@ -225,12 +225,10 @@ def test_overview_never_wraps_or_cuts_a_ladder_line(width: int, unicode: bool) -
     burns["past"] = past_usage_burn()
     burns["old"] = None
     rendered = _render(burn_view(burns), width, unicode=unicode)
-    border = "│" if unicode else "│|"
-    cells = [
-        re.split(f"[{border}]", line)[-2].strip()
-        for line in rendered.splitlines()
-        if len(re.split(f"[{border}]", line)) >= 8
-    ]
+    header = next(line for line in rendered.splitlines() if "Burn rate" in line)
+    column = header.index("Burn rate")
+    # Burn rate is the last column, so it runs to the end of each line.
+    cells = [line[column:].strip() for line in rendered.splitlines()]
     for burn in burns.values():
         expected = _cell(burn, unicode=unicode).splitlines()
         assert any(

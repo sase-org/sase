@@ -209,12 +209,12 @@ _USAGE_GROUPINGS: tuple[StatisticsGrouping, ...] = tuple(
 )
 USAGE_REPORT_LEGENDS: tuple[MetricLegend, ...] = (
     MetricLegend(
-        "Peak used",
-        "peak % used per bin on a 0% floor to 100% cap axis; idle plans stay quiet and cap hits spike red",
+        "Trend",
+        "% left over time, continued past now as a forecast to the next reset; red hatching is empty, a dashed line is a reset, and dots are missing samples",
     ),
     MetricLegend(
         "Left",
-        "Tightest Now and Low show % left using usage_percent_color, with <1% below one percent and 0% at the cap",
+        "Tightest Now and Low show % left, with <1% below one percent and 0% when nothing is left",
     ),
     MetricLegend(
         "Burn",

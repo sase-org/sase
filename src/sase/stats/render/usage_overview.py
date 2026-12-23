@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from itertools import zip_longest
 from typing import Any
 
+from rich.cells import cell_len
 from rich.console import Group, RenderableType
 from rich.panel import Panel
 from rich.style import Style
@@ -12,16 +16,45 @@ from rich.table import Table
 from rich.text import Text
 
 from sase.integrations.provider_badges import provider_emoji_badge
-from sase.integrations.provider_palette import provider_name_style
+from sase.integrations.provider_palette import (
+    provider_bar_style,
+    provider_idle_bar_style,
+    provider_name_style,
+)
 from sase.stats.render.context import RenderContext
 from sase.stats.render.primitives import format_duration
-from sase.stats.render.usage_burn import burn_cell, burned_text, usage_query_ts
+from sase.stats.render.usage_burn import (
+    BURN_FORECAST_STYLES,
+    burn_cell,
+    burn_forecast_style,
+    burn_rates_line,
+    burn_verdict,
+    burned_text,
+    time_left_text,
+    usage_query_ts,
+)
 from sase.stats.render.usage_charts import (
-    usage_band_chart,
+    usage_axis_lines,
+    usage_chart_legend,
+    usage_forecast_chart,
     usage_left_style,
     usage_left_text,
 )
+from sase.stats.render.usage_timeline import (
+    UsageTimeAxis,
+    usage_axis,
+    usage_timeline,
+)
 from sase.stats.usage.models import UsageStatsView
+
+_CHART_ROWS = 4
+_COLUMN_GAP = 2
+_LEFT_COLUMN = 2
+_MIN_ALLOWANCE = 20
+# Below this page width each allowance is stacked over its full-width chart.
+_MIN_TABLE_WIDTH = 76
+_MIN_CHART_WIDTH = 16
+_WEEK = 7 * 86_400.0
 
 
 def render_usage_overview(
@@ -30,15 +63,16 @@ def render_usage_overview(
     *,
     selected_provider: str | None = None,
 ) -> RenderableType:
-    """Render KPIs, provider trends, coverage, and the unit legend."""
-    parts: list[RenderableType] = [
+    """Render the allowance charts first, then KPIs and what remains to explain."""
+    page = _page(view, ctx, selected_provider=selected_provider)
+    charts = _charts(page)
+    return Group(
         _title(view),
         _coverage_banner(view, ctx),
+        *charts.lines,
         _kpi_cards(view, ctx),
-        _provider_table(view, ctx, selected_provider=selected_provider),
-        _legend(ctx),
-    ]
-    return Group(*parts)
+        _legend(ctx, charts),
+    )
 
 
 def _title(view: UsageStatsView) -> Text:
@@ -145,113 +179,376 @@ def _scope(item: Mapping[str, Any]) -> str:
     return f"{item.get('provider', '—')} · {item.get('window_key', '—')}"
 
 
-def _provider_table(
-    view: UsageStatsView,
-    ctx: RenderContext,
-    *,
-    selected_provider: str | None = None,
-) -> Table | Text:
-    rows: list[tuple[str, Mapping[str, Any], Mapping[str, Any]]] = []
-    group = view.group_by
-    for provider_data in view.providers:
-        provider_id = str(provider_data.get("provider") or "unknown")
-        windows = [
-            w for w in provider_data.get("windows", []) if isinstance(w, Mapping)
-        ]
-        chosen = _select_windows(provider_data, windows, group)
-        for window in chosen:
-            rows.append((provider_id, provider_data, window))
-    if not rows:
-        return Text(
-            "No allowance observations match this range and filter.", style="dim"
+@dataclass(frozen=True, slots=True)
+class _Row:
+    """One charted allowance and the cells that do not depend on layout."""
+
+    provider_id: str
+    provider: Mapping[str, Any]
+    window: Mapping[str, Any]
+    burn: Text
+    secondary: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _Page:
+    """What every row on the page shares."""
+
+    view: UsageStatsView
+    ctx: RenderContext
+    now_ts: float
+    rows: tuple[_Row, ...]
+    selected_provider: str | None
+
+    def axis(self, width: int) -> UsageTimeAxis | None:
+        query_range = self.view.query.range
+        return usage_axis(
+            [row.window for row in self.rows],
+            range_start_ts=query_range.start_ts,
+            range_end_ts=query_range.end_ts,
+            now_ts=self.now_ts,
+            all_time=query_range.start_ts <= 0,
+            width=width,
+            timezone=self.ctx.timezone,
         )
 
-    table = Table(
-        title="Providers · peak % used by time bucket", expand=True, show_lines=False
-    )
-    table.add_column("Provider", no_wrap=True)
-    table.add_column("Window", overflow="fold")
-    table.add_column("Left now", justify="right", no_wrap=True)
-    table.add_column("Trend", overflow="crop")
-    table.add_column("Low", justify="right", no_wrap=True)
-    table.add_column("Burn rate", no_wrap=True)
-    now_ts = usage_query_ts(view, ctx)
-    for provider_id, provider, window in rows:
-        is_selected = selected_provider is not None and provider_id == selected_provider
-        row_meta = Style.from_meta({"usage_provider": provider_id})
-        name = Text()
-        if selected_provider is not None:
-            marker = ("▸ " if ctx.unicode else "> ") if is_selected else "  "
-            name.append(marker, style="bold" if is_selected else "")
-        badge = provider_emoji_badge(provider_id) if ctx.unicode else None
-        if badge:
-            name.append(f"{badge} ")
-        name.append(provider_id, style=provider_name_style(provider_id))
-        disable = view.disables.get(provider_id)
-        if disable:
-            name.append(" [disabled]", style="dim")
-        if provider_id in view.history_only_providers:
-            name.append(" [history only]", style="dim")
-        if is_selected:
-            name.stylize("on #253044")
-        name.stylize(row_meta)
-        current = _mapping(window.get("current"))
-        stats = _mapping(window.get("range_stats"))
-        used = _numeric(current.get("used_percent"))
-        remaining = _numeric(current.get("remaining_percent"))
-        left = usage_left_text(used) if used is not None else "—"
-        low_used = _numeric(stats.get("peak_used_percent"))
-        low = usage_left_text(low_used) if low_used is not None else "—"
-        window_cell = Text(
-            str(window.get("label") or window.get("key") or "—"),
-            style=row_meta,
+    @property
+    def live(self) -> bool:
+        return any(
+            _mapping(row.window.get("burn")).get("outlook") is not None
+            for row in self.rows
         )
-        left_cell = Text(
-            left,
+
+
+@dataclass(frozen=True, slots=True)
+class _ChartSection:
+    """The printed charts, and what the footer still has to explain."""
+
+    lines: list[Text]
+    has_chart: bool = False
+    has_legend: bool = False
+
+
+def _page(
+    view: UsageStatsView, ctx: RenderContext, *, selected_provider: str | None
+) -> _Page:
+    now_ts = usage_query_ts(view, ctx)
+    rows: list[_Row] = []
+    for provider in view.providers:
+        windows = [
+            item for item in provider.get("windows", []) if isinstance(item, Mapping)
+        ]
+        for window in _select_windows(provider, windows, view.group_by):
+            rows.append(
+                _Row(
+                    provider_id=str(provider.get("provider") or "unknown"),
+                    provider=provider,
+                    window=window,
+                    burn=burn_cell(
+                        window,
+                        now_ts=now_ts,
+                        fallback=_burn_fallback(provider),
+                        unicode=ctx.unicode,
+                    ),
+                    secondary=_secondary_chips(ctx, provider, window, view.group_by),
+                )
+            )
+    return _Page(view, ctx, now_ts, tuple(rows), selected_provider)
+
+
+def _charts(page: _Page) -> _ChartSection:
+    if not page.rows:
+        message = "No allowance observations match this range and filter."
+        return _ChartSection([Text(message, style="dim")])
+    widths = _column_widths(page)
+    if widths is None:
+        return _stacked_charts(page)
+    return _table_charts(page, widths)
+
+
+# --- wide layout: one five-line row per allowance ----------------------------
+
+
+def _column_widths(page: _Page) -> tuple[int, int, int, int] | None:
+    """Give Trend everything the other columns do not need.
+
+    Returns None when a chart beside the numbers would be too narrow to read.
+    """
+    width = page.ctx.width
+    if width < _MIN_TABLE_WIDTH:
+        return None
+    natural = max(
+        cell_len(line.plain) for row in page.rows for line in _allowance(page, row)
+    )
+    # Which resets stay uncharted depends on the chart width, which is not known
+    # yet, so leave room for the largest count each window could print.
+    left = max(
+        cell_len(line.plain)
+        for row in page.rows
+        for line in _left_lines(
+            page.ctx, row.window, hidden_resets=len(row.window.get("cycles") or ())
+        )
+    )
+    burn = max(
+        cell_len("Burn rate"),
+        *(cell_len(line) for row in page.rows for line in row.burn.plain.split("\n")),
+    )
+    allowance = max(_MIN_ALLOWANCE, min(natural, width // 4))
+    trend = width - allowance - left - burn - 3 * _COLUMN_GAP
+    if trend < _MIN_CHART_WIDTH:
+        return None
+    return allowance, trend, left, burn
+
+
+def _table_charts(page: _Page, widths: tuple[int, int, int, int]) -> _ChartSection:
+    allowance_width, trend_width, _, _ = widths
+    axis = page.axis(trend_width)
+    trend_title, has_legend = _trend_title(page, trend_width, has_axis=axis is not None)
+    ctx = page.ctx
+    headings = (
+        Text("Allowance", style="bold"),
+        trend_title,
+        Text("Left", style="bold"),
+        Text("Burn rate", style="bold"),
+    )
+    lines = [_joined(headings, widths, ctx)]
+    # The cells right of the axis are empty, so a note may run on past Trend.
+    indent = Text(" " * (allowance_width + _COLUMN_GAP))
+    lines.extend(
+        _fitted(indent + line, ctx.width, ctx) for line in _axis_lines(page, axis)
+    )
+    for row in page.rows:
+        chart, hidden_resets = _chart(page, row, axis)
+        allowance = _allowance(page, row, width=allowance_width)
+        left = _left_lines(ctx, row.window, hidden_resets=hidden_resets)
+        burn = row.burn.split("\n", allow_blank=True)
+        # The line under a chart separates it from the next one.
+        height = max(len(chart), len(allowance), len(left)) + 1
+        trend = [*chart, *(Text() for _ in range(height - 1 - len(chart)))]
+        trend.append(_secondary_line(row.secondary, trend_width, ctx))
+        cells = zip_longest(allowance, trend, left, burn, fillvalue=Text())
+        lines.extend(_joined(line, widths, ctx, meta=_row_meta(row)) for line in cells)
+    return _ChartSection(lines, has_chart=axis is not None, has_legend=has_legend)
+
+
+def _joined(
+    cells: tuple[Text, ...],
+    widths: tuple[int, ...],
+    ctx: RenderContext,
+    *,
+    meta: Style | None = None,
+) -> Text:
+    """Join cells padded to explicit widths; only Left is right-aligned."""
+    line = Text(no_wrap=True, overflow="crop")
+    for index, (cell, width) in enumerate(zip(cells, widths, strict=True)):
+        if index:
+            line.append(" " * _COLUMN_GAP)
+        fitted = _fitted(cell, width, ctx)
+        padding = " " * (width - cell_len(fitted.plain))
+        if index == _LEFT_COLUMN:
+            line.append(padding)
+        line.append_text(fitted)
+        if index != _LEFT_COLUMN:
+            line.append(padding)
+    if meta is not None:
+        line.stylize(meta)
+    return line
+
+
+def _fitted(text: Text, width: int, ctx: RenderContext) -> Text:
+    """Return a copy of *text* cut to *width*, marking the cut where possible."""
+    fitted = text.copy()
+    fitted.no_wrap = True
+    fitted.truncate(width, overflow="ellipsis" if ctx.unicode else "crop")
+    return fitted
+
+
+# --- narrow layout: every allowance uses the full width ----------------------
+
+
+def _stacked_charts(page: _Page) -> _ChartSection:
+    ctx = page.ctx
+    axis = page.axis(ctx.width)
+    title, has_legend = _trend_title(page, ctx.width, has_axis=axis is not None)
+    lines = [title, *_axis_lines(page, axis)]
+    for row in page.rows:
+        chart, hidden_resets = _chart(page, row, axis)
+        heading = _provider_name(page, row)
+        heading.append(_bullet(ctx)).append(_window_label(ctx, row.window))
+        rates = burn_rates_line(row.window, unicode=ctx.unicode)
+        if not _mapping(row.window.get("burn")).get("rates"):
+            rates = Text(_burn_fallback(row.provider), style="dim")
+        block = [heading, _stacked_numbers(page, row, hidden_resets), *chart, rates]
+        if row.secondary:
+            block.append(_secondary_line(row.secondary, ctx.width, ctx))
+        block.append(Text())
+        # Pad to the page edge so that a click anywhere on the block counts.
+        for line in block:
+            fitted = _fitted(line, ctx.width, ctx)
+            fitted.pad_right(ctx.width - cell_len(fitted.plain))
+            fitted.stylize(_row_meta(row))
+            lines.append(fitted)
+    return _ChartSection(lines, has_chart=axis is not None, has_legend=has_legend)
+
+
+def _stacked_numbers(page: _Page, row: _Row, hidden_resets: int) -> Text:
+    """Return level, low, and verdict, then as much of the reset as fits."""
+    ctx = page.ctx
+    parts = _left_lines(ctx, row.window, hidden_resets=hidden_resets)
+    parts.append(burn_verdict(row.window, now_ts=page.now_ts, unicode=ctx.unicode))
+    line = Text(_bullet(ctx)).join(parts)
+    for reset in _reset_texts(page, row.window):
+        candidate = line + Text(_bullet(ctx)) + reset
+        if cell_len(candidate.plain) <= ctx.width:
+            return candidate
+    return line
+
+
+# --- cells -------------------------------------------------------------------
+
+
+def _trend_title(page: _Page, width: int, *, has_axis: bool) -> tuple[Text, bool]:
+    """Return the chart heading, with the legend beside it when it fits."""
+    title = Text("Trend", style="bold")
+    if not has_axis:
+        return title, False
+    full = Text.assemble(
+        title,
+        " ",
+        usage_chart_legend(page.ctx, forecast_styles=BURN_FORECAST_STYLES),
+        no_wrap=True,
+    )
+    return (full, True) if cell_len(full.plain) <= width else (title, False)
+
+
+def _axis_lines(page: _Page, axis: UsageTimeAxis | None) -> tuple[Text, ...]:
+    """Return the shared axis, or one note when there is nothing to chart."""
+    if axis is not None:
+        return usage_axis_lines(axis, page.ctx)
+    message = (
+        "The chart starts with the next reading."
+        if page.live
+        else "No readings in this range."
+    )
+    return (Text(message, style="dim"),)
+
+
+def _chart(
+    page: _Page, row: _Row, axis: UsageTimeAxis | None
+) -> tuple[tuple[Text, ...], int]:
+    """Return one allowance's chart and how many resets it had to leave out."""
+    if axis is None:
+        return (), 0
+    timeline = usage_timeline(row.window, axis)
+    outlook = _mapping(_mapping(row.window.get("burn")).get("outlook"))
+    fill = (
+        provider_idle_bar_style(row.provider_id)
+        if outlook.get("state") == "idle"
+        else provider_bar_style(row.provider_id)
+    )
+    chart = usage_forecast_chart(
+        timeline,
+        page.ctx,
+        rows=_CHART_ROWS,
+        fill_style=fill,
+        forecast_style=burn_forecast_style(row.window, now_ts=page.now_ts),
+    )
+    return chart, timeline.hidden_resets
+
+
+def _allowance(page: _Page, row: _Row, *, width: int | None = None) -> list[Text]:
+    """Return the provider, its window, and when it resets.
+
+    Without *width*, every line has its natural length. With one, the reset
+    drops its countdown before it would be cut.
+    """
+    indent = "  " if page.selected_provider is not None else ""
+    label = Text(indent + _window_label(page.ctx, row.window))
+    resets = [Text(indent) + text for text in _reset_texts(page, row.window)]
+    reset = resets[0]
+    if width is not None and cell_len(reset.plain) > width:
+        reset = resets[-1]
+    return [_provider_name(page, row), label, reset]
+
+
+def _provider_name(page: _Page, row: _Row) -> Text:
+    ctx, view, provider_id = page.ctx, page.view, row.provider_id
+    is_selected = page.selected_provider == provider_id
+    name = Text()
+    if page.selected_provider is not None:
+        marker = ("▸ " if ctx.unicode else "> ") if is_selected else "  "
+        name.append(marker, style="bold" if is_selected else "")
+    badge = provider_emoji_badge(provider_id) if ctx.unicode else None
+    if badge:
+        name.append(f"{badge} ")
+    name.append(provider_id, style=provider_name_style(provider_id))
+    if view.disables.get(provider_id):
+        name.append(" [disabled]", style="dim")
+    if provider_id in view.history_only_providers:
+        name.append(" [history only]", style="dim")
+    if is_selected:
+        name.stylize("on #253044")
+    return name
+
+
+def _window_label(ctx: RenderContext, window: Mapping[str, Any]) -> str:
+    return str(window.get("label") or window.get("key") or _unknown(ctx))
+
+
+def _reset_texts(page: _Page, window: Mapping[str, Any]) -> list[Text]:
+    """Return when the allowance resets, longest form first."""
+    outlook = _mapping(_mapping(window.get("burn")).get("outlook"))
+    current = _mapping(window.get("current"))
+    reset_ts = _numeric(outlook.get("reset_ts"))
+    if reset_ts is None and not current.get("reset_passed"):
+        reset_ts = _numeric(current.get("resets_at"))
+    if reset_ts is None or reset_ts <= page.now_ts:
+        return [Text("no reset time", style="dim")]
+    seconds = reset_ts - page.now_ts
+    when = datetime.fromtimestamp(reset_ts, page.ctx.timezone)
+    # A weekday alone would be ambiguous a week or more ahead.
+    day = f"{when:%a}" if seconds < _WEEK else f"{when:%b} {when.day}"
+    short = f"resets {day} {when:%H:%M}"
+    full = f"{short}{_bullet(page.ctx)}{time_left_text(seconds)}"
+    return [Text(full, style="dim"), Text(short, style="dim")]
+
+
+def _left_lines(
+    ctx: RenderContext, window: Mapping[str, Any], *, hidden_resets: int
+) -> list[Text]:
+    """Return what is left now, the low in range, and any uncharted resets."""
+    current = _mapping(window.get("current"))
+    used = _numeric(current.get("used_percent"))
+    remaining = _numeric(current.get("remaining_percent"))
+    lines = [
+        Text(
+            usage_left_text(used) if used is not None else _unknown(ctx),
             style=usage_left_style(remaining) if remaining is not None else "dim",
         )
-        left_cell.stylize(row_meta)
-        chart_cell = usage_band_chart(
-            window,
-            ctx,
-            provider=provider_id,
-            rows=3,
-            max_width=_overview_trend_budget(ctx.width),
-            warn_percent=getattr(view, "warn_percent", None),
-            critical_percent=getattr(view, "critical_percent", None),
-        )
-        chart_cell.stylize(row_meta)
-        low_cell = Text(
-            low,
-            style=usage_left_style(100.0 - low_used) if low_used is not None else "dim",
-        )
-        low_cell.stylize(row_meta)
-        rate_cell = burn_cell(
-            window,
-            now_ts=now_ts,
-            fallback="history only" if provider.get("has_history") else "live only",
-            unicode=ctx.unicode,
-        )
-        rate_cell.stylize(row_meta)
-        table.add_row(
-            name,
-            window_cell,
-            left_cell,
-            chart_cell,
-            low_cell,
-            rate_cell,
-        )
-        secondary = _secondary_chips(provider, window, group)
-        if secondary:
-            table.add_row(
-                Text("", style=row_meta),
-                Text("low secondary", style=Style(dim=True) + row_meta),
-                Text("", style=row_meta),
-                Text(secondary, style=Style(color="yellow") + row_meta),
-                Text("", style=row_meta),
-                Text("", style=row_meta),
-            )
-    return table
+    ]
+    peak = _numeric(_mapping(window.get("range_stats")).get("peak_used_percent"))
+    if peak is not None:
+        low = usage_left_text(peak).removesuffix(" left")
+        lines.append(Text(f"low {low}", style="dim"))
+    if hidden_resets:
+        lines.append(Text(f"{hidden_resets} resets", style="dim"))
+    return lines
+
+
+def _burn_fallback(provider: Mapping[str, Any]) -> str:
+    return "history only" if provider.get("has_history") else "live only"
+
+
+def _row_meta(row: _Row) -> Style:
+    return Style.from_meta({"usage_provider": row.provider_id})
+
+
+def _bullet(ctx: RenderContext) -> str:
+    return " · " if ctx.unicode else " | "
+
+
+def _unknown(ctx: RenderContext) -> str:
+    return "—" if ctx.unicode else "-"
 
 
 def _select_windows(
@@ -285,20 +582,15 @@ def _window_group(window: Mapping[str, Any]) -> str:
     return "all"
 
 
-def _overview_trend_budget(width: int) -> int:
-    """Return the Trend cell chart budget for an Overview width tier."""
-    if width >= 100:
-        return 45
-    if width >= 76:
-        return 30
-    return 15
-
-
 def _secondary_chips(
-    provider: Mapping[str, Any], primary: Mapping[str, Any], group: str
-) -> str:
+    ctx: RenderContext,
+    provider: Mapping[str, Any],
+    primary: Mapping[str, Any],
+    group: str,
+) -> tuple[str, ...]:
+    """Return the low windows the weekly lens would otherwise hide."""
     if group != "weekly":
-        return ""
+        return ()
     chips: list[str] = []
     for window in provider.get("windows", []):
         if not isinstance(window, Mapping) or window is primary:
@@ -309,9 +601,11 @@ def _secondary_chips(
         remaining = _numeric(current.get("remaining_percent"))
         if (low is not None and low < 20) or (remaining is not None and remaining < 20):
             current_left = (
-                usage_left_text(100 - remaining) if remaining is not None else "—"
+                usage_left_text(100 - remaining)
+                if remaining is not None
+                else _unknown(ctx)
             )
-            label = str(window.get("label") or window.get("key") or "—")
+            label = _window_label(ctx, window)
             # When a secondary window triggered on a past low but has since
             # recovered above 20% left, name the low explicitly.
             if low is not None and low < 20 and (remaining is None or remaining >= 20):
@@ -319,20 +613,44 @@ def _secondary_chips(
                 chips.append(f"{label}: {current_left} (low {low_left})")
             else:
                 chips.append(f"{label}: {current_left}")
-    return " · ".join(chips)
+    return tuple(chips)
 
 
-def _legend(ctx: RenderContext) -> Text:
-    arrow = "→" if ctx.unicode else "to"
-    bullet = "·" if ctx.unicode else "|"
-    return Text(
-        f"% used (0% floor {arrow} 100% cap) {bullet} Left/Low are remaining capacity "
-        f"{bullet} gaps are missing samples {bullet} windows remain independent "
-        f"{bullet} Burn rate: share of the allowance used per day at each period's "
-        f"average {bullet} ~ rough (under 2% seen) {bullet} amber or red empties "
-        "before reset",
-        style="dim",
+def _secondary_line(chips: tuple[str, ...], width: int, ctx: RenderContext) -> Text:
+    """Fit the low secondary windows on one line, counting any left out."""
+    if not chips:
+        return Text()
+    for shown in range(len(chips), 0, -1):
+        more = f" +{len(chips) - shown} more" if shown < len(chips) else ""
+        line = Text(_bullet(ctx).join(chips[:shown]))
+        if shown == 1:
+            line = _fitted(line, max(1, width - len(more)), ctx)
+        if cell_len(line.plain) + len(more) <= width:
+            break
+    line.append(more)
+    line.stylize("yellow")
+    return line
+
+
+def _legend(ctx: RenderContext, charts: _ChartSection) -> Text:
+    """Explain only what the page does not already say beside the charts."""
+    parts: list[Text] = []
+    if charts.has_chart:
+        if not charts.has_legend:
+            parts.append(usage_chart_legend(ctx, forecast_styles=BURN_FORECAST_STYLES))
+        parts.append(Text("dots are missing samples", style="dim"))
+    parts.extend(
+        Text(text, style="dim")
+        for text in (
+            "windows remain independent",
+            "Burn rate: share of the allowance used per day at each period's average",
+            "~ rough (under 2% seen)",
+            "amber or red empties before reset",
+        )
     )
+    legend = Text(_bullet(ctx), style="dim").join(parts)
+    legend.no_wrap = False
+    return legend
 
 
 def _mapping(value: object) -> Mapping[str, Any]:

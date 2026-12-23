@@ -240,10 +240,12 @@ class StatisticsHelpMethodologyMixin(StatisticsHelpModalState):
                 "usage snapshot; strictly offline and read-only.",
             ),
             (
-                "Y-axis & badges",
-                "Charts plot peak % used per bin from 0% floor to 100% cap "
-                "(critical bins highlight red); Tightest Now and Low badges "
-                "report % left.",
+                "Charts & badges",
+                "Charts plot the lowest % left in each time column. Past now, a "
+                "darker fill forecasts the level to the next reset: green lasts, "
+                "amber or red runs out. Red hatching is empty, a dashed line is "
+                "a reset, and dots are missing samples. Tightest Now and Low "
+                "badges report % left.",
             ),
             (
                 "Independent windows",

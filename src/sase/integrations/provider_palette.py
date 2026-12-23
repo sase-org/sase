@@ -14,6 +14,7 @@ from dataclasses import dataclass
 _DERIVED_MODEL_LIFT = 0.40
 _DERIVED_DIM_LIFT = 0.35
 _DERIVED_SHADE_BLEND = 0.20
+_IDLE_BAR_BLEND = 0.40
 _HEX_RE = re.compile(
     r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
 )
@@ -266,6 +267,19 @@ def provider_bar_style(provider: str | None) -> str:
     return provider_style_for(provider).model_style
 
 
+def provider_idle_bar_style(provider: str | None) -> str:
+    """Return a darker bar hue that keeps an idle provider in the background.
+
+    The color itself is darker. A ``dim`` attribute would leave how dark the bar
+    looks to the terminal.
+    """
+    style = provider_bar_style(provider)
+    parsed = _parse_rgb(style)
+    if parsed is None:
+        return style
+    return _hex(_blend(parsed, (0, 0, 0), _IDLE_BAR_BLEND))
+
+
 def provider_text_palette(provider: str | None) -> ProviderTextPalette:
     """Return the subject/detail hues for provider-colored plain text.
 
@@ -286,6 +300,7 @@ __all__ = [
     "ProviderPalette",
     "ProviderTextPalette",
     "provider_bar_style",
+    "provider_idle_bar_style",
     "provider_name_style",
     "provider_style_for",
     "provider_text_palette",

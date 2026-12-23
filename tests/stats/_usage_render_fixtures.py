@@ -146,11 +146,12 @@ def usage_window(key: str = "weekly") -> dict[str, Any]:
         },
         "cycles": [
             {
-                "active": True,
                 "cycle_start_ts": 1_700_000_000.0,
+                "start_used_percent": 20.0,
                 "peak_used_percent": 100.0,
+                "end_used_percent": 99.5,
                 "burned_pp": 50.0,
-                "reset_kind": "scheduled",
+                "reset_kind": "active",
             }
         ],
         "low_neighbours": [

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
 
 from sase.stats.ranges import StatsRange
 from sase.stats.usage.models import UsageStatsQuery, UsageStatsView
@@ -14,120 +15,39 @@ from tests.ace.tui.visual._ace_config_center_statistics_fixtures import (
     _WIDGETS_KEY,
 )
 from tests.stats._project_render_fixtures import MACHINE
+from tests.stats._usage_history_fixtures import (
+    CLAUDE_WEEKLY,
+    CODEX_WEEKLY,
+    HOUR,
+    Period,
+    history_window,
+    session_periods,
+)
 from tests.stats._usage_render_fixtures import usage_burn
 
 
-def _variant_payload(bins: list[dict[str, object]]) -> dict[str, object]:
-    return {
-        "step_seconds": 1000.0,
-        "sampled_bins": sum(1 for b in bins if b.get("peak_used_percent") is not None),
-        "total_bins": len(bins),
-        "bins": [dict(b) for b in bins],
-    }
-
-
-def _usage_window(
+def _window(
+    periods: tuple[Period, ...],
+    *,
     key: str,
     label: str,
-    *,
-    used_now: float,
-    peak_used: float,
-    burned_pp: float,
-    series: tuple[float | None, ...],
-    period_kind: str = "weekly",
-    weekly_all: bool = False,
-    headline: bool = False,
-    burn_state: str = "lasts",
-    pace_kind: str = "depleting",
-    pp_per_day: float | None = 14.2,
-    cycles: list[dict[str, object]] | None = None,
-    low_neighbours: list[dict[str, object]] | None = None,
-    cold_start: bool = False,
-) -> dict[str, object]:
-    step = max(
-        1, (_STATISTICS_RANGE.end_ts - _STATISTICS_RANGE.start_ts) // len(series)
+    cold_start: bool,
+    **outlook: Any,
+) -> dict[str, Any]:
+    """Return one window that ends at the pinned clock."""
+    window = history_window(
+        () if cold_start else periods,
+        key=key,
+        label=label,
+        now_ts=_STATISTICS_NOW,
+        **outlook,
     )
-
-    def make_bins(stride: int) -> list[dict[str, object]]:
-        if cold_start:
-            return []
-        out: list[dict[str, object]] = []
-        for idx in range(0, len(series), stride):
-            chunk = series[idx : idx + stride]
-            nums = [v for v in chunk if v is not None]
-            peak = max(nums) if nums else None
-            out.append(
-                {
-                    "start_ts": float(_STATISTICS_RANGE.start_ts + idx * step),
-                    "end_ts": float(
-                        _STATISTICS_RANGE.start_ts
-                        + min(len(series), idx + stride) * step
-                    ),
-                    "peak_used_percent": peak,
-                    "reset_count": 1 if peak is not None and peak >= 100.0 else 0,
-                    "exhausted": peak is not None and peak >= 100.0,
-                }
-            )
-        return out
-
-    bins_120 = make_bins(1)
     if cold_start:
-        remaining = round(max(0.0, 100.0 - used_now), 1)
-        low_remaining = remaining
-        effective_burned = 0.0
-        effective_peak = used_now
-        reset_count = 0
-        cap_hits = 0
-        sampled = 0
-    else:
-        remaining = round(max(0.0, 100.0 - used_now), 1)
-        low_remaining = round(max(0.0, 100.0 - peak_used), 1)
-        effective_burned = burned_pp
-        effective_peak = peak_used
-        reset_count = sum(1 for b in bins_120 if b.get("reset_count"))
-        cap_hits = sum(1 for b in bins_120 if b.get("exhausted"))
-        sampled = sum(1 for b in bins_120 if b.get("peak_used_percent") is not None)
-    pace: dict[str, object] = {"state": pace_kind, "classification": pace_kind}
-    if pp_per_day is not None:
-        pace["pp_per_day"] = pp_per_day
-    return {
-        "key": key,
-        "label": label,
-        "period_kind": period_kind,
-        "weekly_all": weekly_all,
-        "headline": headline,
-        "current": {
-            "used_percent": used_now,
-            "remaining_percent": remaining,
-            "observed_at": float(_STATISTICS_NOW - 120.0),
-        },
-        "range_stats": {
-            "low_remaining_percent": low_remaining,
-            "low_observed_at": float(_STATISTICS_NOW - 86_400),
-            "peak_used_percent": effective_peak,
-            "burned_pp": effective_burned,
-            "window_equivalents": round(effective_burned / 100.0, 2),
-            "reset_count": reset_count,
-            "cap_hit_count": cap_hits,
-            "anomaly_count": 0,
-            "sampled_bins": sampled,
-        },
-        "bins": bins_120,
-        "bin_variants": {
-            "120": _variant_payload(bins_120),
-            "60": _variant_payload(make_bins(1)),
-            "30": _variant_payload(make_bins(2)),
-            "15": _variant_payload(make_bins(2)),
-        },
-        "cycles": [] if cold_start else (cycles or []),
-        "low_neighbours": [] if cold_start else (low_neighbours or []),
-        "pace": pace,
-        "burn": (
-            usage_burn("unknown", now_ts=_STATISTICS_NOW, rates=())
-            if cold_start
-            else usage_burn(burn_state, now_ts=_STATISTICS_NOW)
-        ),
-    }
+        # The live snapshot still knows the level before any history exists.
+        used = periods[-1][-1][1]
+        window["current"].update(used_percent=used, remaining_percent=100.0 - used)
+        window["burn"] = usage_burn("unknown", now_ts=_STATISTICS_NOW, rates=())
+    return window
 
 
 def populated_usage_stats(
@@ -137,354 +57,132 @@ def populated_usage_stats(
     cold_start: bool = False,
 ) -> UsageStatsView:
     """Deterministic multi-provider Usage report for ACE PNG snapshots."""
-    agy = {
-        "provider": "agy",
-        "plan": "AI Ultra",
-        "headline_window_key": "gemini-weekly",
-        "has_live_snapshot": True,
-        "has_history": not cold_start,
-        "windows": [
-            _usage_window(
-                "gemini-weekly",
-                "Gemini weekly",
-                used_now=28.0,
-                peak_used=45.0,
-                burned_pp=45.0,
-                series=(
-                    10.0,
-                    14.0,
-                    18.0,
-                    22.0,
-                    25.0,
-                    28.0,
-                    None,
-                    35.0,
-                    42.0,
-                    45.0,
-                    20.0,
-                    22.0,
-                    24.0,
-                    26.0,
-                    27.0,
-                    28.0,
-                ),
-                period_kind="weekly",
-                weekly_all=True,
-                headline=True,
-                pp_per_day=6.4,
-                burn_state="idle",
-                cold_start=cold_start,
-            ),
-            _usage_window(
-                "gemini-5h",
-                "Gemini 5h",
-                used_now=86.0,
-                peak_used=92.0,
-                burned_pp=92.0,
-                series=(
-                    15.0,
-                    30.0,
-                    48.0,
-                    70.0,
-                    92.0,
-                    40.0,
-                    55.0,
-                    65.0,
-                    72.0,
-                    80.0,
-                    86.0,
-                    None,
-                    60.0,
-                    74.0,
-                    82.0,
-                    86.0,
-                ),
-                period_kind="session",
-                pp_per_day=18.4,
-                burn_state="used_up",
-                cold_start=cold_start,
-            ),
-            _usage_window(
-                "3p-weekly",
-                "3P weekly",
-                used_now=35.0,
-                peak_used=50.0,
-                burned_pp=50.0,
-                series=(
-                    12.0,
-                    18.0,
-                    22.0,
-                    28.0,
-                    32.0,
-                    35.0,
-                    40.0,
-                    50.0,
-                    25.0,
-                    28.0,
-                    30.0,
-                    32.0,
-                    33.0,
-                    34.0,
-                    35.0,
-                    35.0,
-                ),
-                period_kind="weekly",
-                pp_per_day=7.1,
-                cold_start=cold_start,
-            ),
-            _usage_window(
-                "3p-5h",
-                "3P 5h",
-                used_now=18.0,
-                peak_used=60.0,
-                burned_pp=60.0,
-                series=(
-                    10.0,
-                    25.0,
-                    40.0,
-                    60.0,
-                    15.0,
-                    18.0,
-                    20.0,
-                    22.0,
-                    14.0,
-                    16.0,
-                    18.0,
-                    20.0,
-                    12.0,
-                    15.0,
-                    17.0,
-                    18.0,
-                ),
-                period_kind="session",
-                pp_per_day=9.2,
-                cold_start=cold_start,
-            ),
-        ],
-        "events": [],
-    }
-    claude = {
-        "provider": "claude",
-        "plan": "Claude Max",
-        "headline_window_key": "weekly",
-        "has_live_snapshot": True,
-        "has_history": not cold_start,
-        "windows": [
-            _usage_window(
-                "weekly",
-                "Weekly all-model",
-                used_now=99.5,
-                peak_used=100.0,
-                burned_pp=135.0,
-                series=(
-                    18.0,
-                    34.0,
-                    58.0,
-                    78.0,
-                    94.0,
-                    100.0,
-                    22.0,
-                    40.0,
-                    62.0,
-                    79.0,
-                    88.0,
-                    None,
-                    93.0,
-                    96.0,
-                    98.5,
-                    99.5,
-                ),
-                period_kind="weekly",
-                weekly_all=True,
-                headline=True,
-                pp_per_day=19.3,
-                burn_state="runs_out",
-                cold_start=cold_start,
-                cycles=[
-                    {
-                        "active": True,
-                        "cycle_start_ts": float(_STATISTICS_NOW - 4 * 86_400 + 3600.0),
-                        "peak_used_percent": 99.5,
-                        "burned_pp": 77.5,
-                        "reset_kind": "scheduled",
-                    },
-                    {
-                        "active": False,
-                        "reset_kind": "scheduled",
-                        "cycle_start_ts": float(_STATISTICS_NOW - 7 * 86_400),
-                        "peak_used_percent": 100.0,
-                        "burned_pp": 57.5,
-                        "first_exhausted_ts": float(_STATISTICS_NOW - 5 * 86_400),
-                    },
-                ],
-                low_neighbours=[
-                    {
-                        "observed_at": float(_STATISTICS_NOW - 5 * 86_400 + 3600.0),
-                        "used_percent": 94.0,
-                        "remaining_percent": 6.0,
-                        "source": "probe",
-                        "role": "preceding",
-                        "roles": ["preceding"],
-                    },
-                    {
-                        "observed_at": float(_STATISTICS_NOW - 5 * 86_400 + 7200.0),
-                        "used_percent": 100.0,
-                        "remaining_percent": 0.0,
-                        "source": "probe",
-                        "role": "low",
-                        "roles": ["low"],
-                    },
-                    {
-                        "observed_at": float(_STATISTICS_NOW - 4 * 86_400 + 3600.0),
-                        "used_percent": 22.0,
-                        "remaining_percent": 78.0,
-                        "source": "probe",
-                        "role": "recovered",
-                        "roles": ["recovered"],
-                    },
-                ],
-            ),
-            _usage_window(
-                "session",
-                "5-hour session",
-                used_now=42.0,
-                peak_used=88.0,
-                burned_pp=110.0,
-                series=(
-                    20.0,
-                    45.0,
-                    72.0,
-                    88.0,
-                    12.0,
-                    28.0,
-                    40.0,
-                    56.0,
-                    10.0,
-                    24.0,
-                    36.0,
-                    42.0,
-                    18.0,
-                    26.0,
-                    35.0,
-                    42.0,
-                ),
-                period_kind="session",
-                pp_per_day=15.7,
-                burn_state="lasts",
-                cold_start=cold_start,
-            ),
-        ],
-        "events": [],
-    }
-    codex = {
-        "provider": "codex",
-        "plan": "ChatGPT Pro",
-        "headline_window_key": "weekly",
-        "has_live_snapshot": True,
-        "has_history": not cold_start,
-        "windows": [
-            _usage_window(
-                "weekly",
-                "Weekly all-model",
-                used_now=32.0,
-                peak_used=54.0,
-                burned_pp=54.0,
-                series=(
-                    8.0,
-                    14.0,
-                    22.0,
-                    30.0,
-                    38.0,
-                    44.0,
-                    54.0,
-                    16.0,
-                    20.0,
-                    24.0,
-                    26.0,
-                    28.0,
-                    29.0,
-                    30.0,
-                    31.0,
-                    32.0,
-                ),
-                period_kind="weekly",
-                weekly_all=True,
-                headline=True,
-                pp_per_day=7.7,
-                cold_start=cold_start,
-            ),
-        ],
-        "events": [],
-    }
-    muse = {
-        "provider": "muse",
-        "plan": "Muse Dev",
-        "headline_window_key": "weekly",
-        "has_live_snapshot": True,
-        "has_history": not cold_start,
-        "windows": [
-            _usage_window(
-                "weekly",
-                "Weekly all-model",
-                used_now=12.0,
-                peak_used=18.0,
-                burned_pp=18.0,
-                series=(
-                    2.0,
-                    4.0,
-                    6.0,
-                    8.0,
-                    10.0,
-                    12.0,
-                    14.0,
-                    18.0,
-                    8.0,
-                    9.0,
-                    10.0,
-                    11.0,
-                    11.0,
-                    12.0,
-                    12.0,
-                    12.0,
-                ),
-                period_kind="weekly",
-                weekly_all=True,
-                headline=True,
-                pp_per_day=2.6,
-                burn_state="unknown",
-                cold_start=cold_start,
-            ),
-            _usage_window(
-                "session",
-                "5-hour session",
-                used_now=10.0,
-                peak_used=25.0,
-                burned_pp=25.0,
-                series=(
-                    5.0,
-                    10.0,
-                    15.0,
-                    25.0,
-                    5.0,
-                    8.0,
-                    10.0,
-                    12.0,
-                    6.0,
-                    8.0,
-                    9.0,
-                    10.0,
-                    7.0,
-                    8.0,
-                    9.0,
-                    10.0,
-                ),
-                period_kind="session",
-                pp_per_day=3.5,
-                cold_start=cold_start,
-            ),
-        ],
-        "events": [],
-    }
+
+    def provider(
+        name: str, plan: str, headline: str, *windows: dict[str, Any]
+    ) -> dict[str, Any]:
+        return {
+            "provider": name,
+            "plan": plan,
+            "headline_window_key": headline,
+            "has_live_snapshot": True,
+            "has_history": not cold_start,
+            "windows": list(windows),
+            "events": [],
+        }
+
+    agy = provider(
+        "agy",
+        "AI Ultra",
+        "gemini-weekly",
+        _window(
+            (((-107.0, 45.0), (-60.0, 70.0), (0.0, 72.0)),),
+            key="gemini-weekly",
+            label="Gemini weekly",
+            cold_start=cold_start,
+            state="idle",
+            resets_in=36.0,
+            # The machine was off for half a day.
+            silent=((-52.0, -40.0),),
+        ),
+        _window(
+            session_periods(20, used=86.0),
+            key="gemini-5h",
+            label="Gemini 5h",
+            cold_start=cold_start,
+            period_kind="session",
+            state="runs_out",
+            empty_in=1.0,
+            resets_in=2.5,
+        ),
+        _window(
+            (((-107.0, 12.0), (0.0, 35.0)),),
+            key="3p-weekly",
+            label="3P weekly",
+            cold_start=cold_start,
+        ),
+        _window(
+            session_periods(20, used=18.0),
+            key="3p-5h",
+            label="3P 5h",
+            cold_start=cold_start,
+            period_kind="session",
+            resets_in=2.5,
+        ),
+    )
+    claude_weekly = _window(
+        CLAUDE_WEEKLY,
+        key="weekly",
+        label="Weekly all-model",
+        cold_start=cold_start,
+        state="runs_out",
+        empty_in=50.0,
+        resets_in=94.5,
+    )
+    if not cold_start:
+        claude_weekly["low_neighbours"] = [
+            {
+                "observed_at": _STATISTICS_NOW + hours * HOUR,
+                "used_percent": used,
+                "remaining_percent": 100.0 - used,
+                "source": "probe",
+                "role": role,
+                "roles": [role],
+            }
+            for hours, used, role in (
+                (-74.0, 100.0, "preceding"),
+                (-73.6, 100.0, "low"),
+                (-73.5, 0.0, "recovery"),
+            )
+        ]
+    claude = provider(
+        "claude",
+        "Claude Max",
+        "weekly",
+        claude_weekly,
+        _window(
+            session_periods(20, used=42.0),
+            key="session",
+            label="5-hour session",
+            cold_start=cold_start,
+            period_kind="session",
+            resets_in=2.5,
+        ),
+    )
+    codex = provider(
+        "codex",
+        "ChatGPT Pro",
+        "weekly",
+        _window(
+            CODEX_WEEKLY,
+            key="weekly",
+            label="Weekly all-model",
+            cold_start=cold_start,
+            resets_in=92.5,
+            used_at_reset=78.0,
+        ),
+    )
+    muse = provider(
+        "muse",
+        "Muse Dev",
+        "weekly",
+        _window(
+            (((-90.0, 2.0), (0.0, 12.0)),),
+            key="weekly",
+            label="Weekly all-model",
+            cold_start=cold_start,
+            state="unknown",
+            resets_in=118.0,
+        ),
+        _window(
+            session_periods(18, used=10.0),
+            key="session",
+            label="5-hour session",
+            cold_start=cold_start,
+            period_kind="session",
+            resets_in=2.5,
+        ),
+    )
     providers = (agy, claude, codex, muse)
     local_activity = (
         {
@@ -534,14 +232,16 @@ def populated_usage_stats(
         },
         summary={
             "tightest_now": {
-                "provider": "claude",
-                "window_key": "weekly",
-                "remaining_percent": 0.5,
+                "provider": "agy",
+                "window_key": "gemini-5h",
+                "remaining_percent": 14.0,
             },
-            "lowest_in_range": {
+            "lowest_in_range": {}
+            if cold_start
+            else {
                 "provider": "claude",
                 "window_key": "weekly",
-                "low_remaining_percent": 0.0 if not cold_start else 0.5,
+                "low_remaining_percent": 0.0,
             },
             "fastest_burn": {
                 "provider": "claude",

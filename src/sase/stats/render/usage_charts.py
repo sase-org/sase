@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from itertools import groupby
 from typing import Any
 
 from rich.text import Text
@@ -11,6 +13,13 @@ from rich.text import Text
 from sase.ace.tui.widgets._usage_indicator_palette import usage_percent_color
 from sase.integrations.provider_palette import provider_bar_style
 from sase.stats.render.context import RenderContext
+from sase.stats.render.usage_timeline import (
+    UsageColumn,
+    UsageColumnKind,
+    UsageTimeAxis,
+    UsageTimeline,
+    usage_axis_ticks,
+)
 
 _SPARK = "▁▂▃▄▅▆▇█"
 _ASCII_SPARK = "_.:-=+*#"
@@ -235,6 +244,133 @@ def usage_band_chart(
     return text
 
 
+def usage_axis_lines(axis: UsageTimeAxis, ctx: RenderContext) -> tuple[Text, Text]:
+    """Return the label line and the ruled tick line, both ``axis.width`` wide."""
+    labels = Text(no_wrap=True)
+    rule = ["─" if ctx.unicode else "-"] * axis.width
+    for tick in usage_axis_ticks(axis):
+        labels.append(" " * (tick.offset - len(labels)))
+        labels.append(tick.label, style="bold" if tick.is_now else "dim")
+        rule[tick.column] = "┬" if ctx.unicode else "+"
+    labels.append(" " * (axis.width - len(labels)))
+    return labels, Text("".join(rule), style="dim", no_wrap=True)
+
+
+def usage_forecast_chart(
+    timeline: UsageTimeline,
+    ctx: RenderContext,
+    *,
+    rows: int,
+    fill_style: str,
+    forecast_style: str,
+) -> tuple[Text, ...]:
+    """Draw what was left, "now", and the forecast to the next reset.
+
+    The result is always exactly *rows* lines of one cell per timeline column,
+    so a caller that sizes the axis to its cell never has to crop.
+    """
+    styles = {
+        UsageColumnKind.LEVEL: fill_style,
+        UsageColumnKind.FORECAST: forecast_style,
+        UsageColumnKind.EMPTY: usage_left_style(0.0),
+    }
+    cells = [
+        _column_cells(
+            column,
+            ctx,
+            rows=rows,
+            style=styles.get(column.kind, ""),
+            is_now=index == timeline.now_column,
+        )
+        for index, column in enumerate(timeline.columns)
+    ]
+    return tuple(_joined_cells(row) for row in zip(*cells, strict=True))
+
+
+def usage_chart_legend(ctx: RenderContext, *, forecast_styles: tuple[str, ...]) -> Text:
+    """Name the four marks a chart is read by, one swatch per forecast tone."""
+    marks = _marks(ctx)
+    # Only the words are dim: a swatch has to match the color it stands for.
+    legend = Text(no_wrap=True)
+    legend.append("% left ", style="dim")
+    legend.append(marks.fill)
+    legend.append(" seen ", style="dim")
+    for style in forecast_styles:
+        legend.append(marks.forecast, style=style)
+    legend.append(" forecast ", style="dim")
+    legend.append(marks.reset)
+    legend.append(" reset ", style="dim")
+    legend.append(marks.empty, style=usage_left_style(0.0))
+    legend.append(" empty", style="dim")
+    return legend
+
+
+@dataclass(frozen=True, slots=True)
+class _Marks:
+    """The glyph for each chart mark in one character set."""
+
+    fill: str
+    forecast: str
+    empty: str
+    reset: str
+    now: str
+    gap: str
+    cap: str
+
+
+def _marks(ctx: RenderContext) -> _Marks:
+    if not ctx.unicode:
+        return _Marks("#", "+", "x", ":", "|", ".", " ")
+    # Without color, only the glyph can tell a forecast from the past.
+    return _Marks("█", "█" if ctx.color else "▒", "░", "┊", "│", "·", "▔")
+
+
+def _column_cells(
+    column: UsageColumn,
+    ctx: RenderContext,
+    *,
+    rows: int,
+    style: str,
+    is_now: bool,
+) -> list[tuple[str, str]]:
+    """Return one column's glyph and style for each row, top first."""
+    marks = _marks(ctx)
+    if column.kind is UsageColumnKind.EMPTY:
+        return [(marks.empty, style)] * rows
+    if column.kind is UsageColumnKind.RESET:
+        return [(marks.reset, "")] * rows
+    blank = (marks.now, "bold") if is_now else (" ", "")
+    cells = [blank] * rows
+    if column.in_period and not is_now:
+        cells[0] = (marks.cap, "dim")
+    if column.kind is UsageColumnKind.GAP:
+        cells[-1] = (marks.gap, "dim")
+    elif column.kind in (UsageColumnKind.LEVEL, UsageColumnKind.FORECAST):
+        full = marks.fill if column.kind is UsageColumnKind.LEVEL else marks.forecast
+        for from_floor, glyph in enumerate(_bar(column.left, full, ctx, rows=rows)):
+            cells[rows - 1 - from_floor] = (glyph, style)
+    return cells
+
+
+def _bar(left: float, full: str, ctx: RenderContext, *, rows: int) -> str:
+    """Return the filled cells of one bar, floor first, never quite empty."""
+    steps = len(_SPARK)
+    level = math.floor(left / 100.0 * rows * steps + 0.5)
+    level = max(1, min(rows * steps, level))
+    if not ctx.unicode:
+        return full * max(1, (level + steps // 2) // steps)
+    whole, part = divmod(level, steps)
+    return full * whole + (_SPARK[part - 1] if part else "")
+
+
+def _joined_cells(cells: Iterable[tuple[str, str]]) -> Text:
+    """Join cells into one line, with one span per run of equal style."""
+    line = Text(no_wrap=True)
+    for style, run in groupby(cells, key=lambda cell: cell[1]):
+        line.append("".join(glyph for glyph, _ in run), style=style)
+    return line
+
+
 def usage_left_text(used_percent: object) -> str:
     """Format remaining capacity using the Rust policy, preserving <1% and 0%."""
     used = _number(used_percent)
@@ -269,7 +405,10 @@ def _number(value: object) -> float | None:
 
 
 __all__ = [
+    "usage_axis_lines",
     "usage_band_chart",
+    "usage_chart_legend",
+    "usage_forecast_chart",
     "usage_left_style",
     "usage_left_text",
     "usage_sparkline",

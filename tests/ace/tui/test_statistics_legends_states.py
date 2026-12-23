@@ -73,7 +73,7 @@ def test_view_renderables_include_verified_metric_definitions() -> None:
             "its sources have no project labels"
         ),
         "footprint": "█ ≤7d  ▓ ≤30d  ▒ ≤window  · no recorded use  ? not measured",
-        "usage": "% used (0% floor → 100% cap)",
+        "usage": "dots are missing samples · windows remain independent",
     }
     for view in VIEW_ORDER:
         pane._view = view
