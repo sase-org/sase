@@ -146,6 +146,8 @@ _DEFERRED_MODULES = (
     "sase.core.wait_dependency_resolution",
     "sase.core.wait_epic_follow_view",
     "sase.finalizers.commit_memory_guard",
+    # Only bead mutations need commit messages; the store mixin is on first paint.
+    "sase.bead.mutation_commit",
     # Light finalizer siblings are on first paint; execution must not follow them.
     "sase.finalizers.controller",
     "sase.service.status",

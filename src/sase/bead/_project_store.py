@@ -6,7 +6,6 @@ from pathlib import Path
 
 from sase.bead.config import get_default_config, load_config, save_config
 from sase.bead.ids import IdGenerator, max_top_level_counter
-from sase.bead.mutation_commit import outcome_bead_ids
 from sase.bead.sync import (
     bead_state_is_clean,
     bead_store_write_lock,
@@ -84,6 +83,9 @@ class BeadProjectStoreMixin:
 
     def _record_mutation_outcome(self, outcome: dict[str, object]) -> None:
         """Accumulate honest core mutation results for commit gating."""
+        # Use-site import: the TUI app loads this module at startup.
+        from sase.bead.mutation_commit import outcome_bead_ids
+
         self._last_mutation_outcome = outcome.copy()
         self._mutation_changed |= bool(outcome.get("changed", True))
         for bead_id in outcome_bead_ids(outcome):
