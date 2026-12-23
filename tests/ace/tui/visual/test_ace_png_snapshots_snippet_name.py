@@ -15,7 +15,7 @@ from sase.ace.tui.modals.save_location_choices import snippet_location_choices
 from sase.ace.tui.modals.save_location_picker_modal import SaveLocationPickerModal
 from sase.ace.tui.modals.snippet_name_modal import SnippetNameModal
 from sase.macro.snippet_targets import SnippetConfigLocation, SnippetSaveTarget
-from sase.snippet.catalog import _build_snippet_catalog
+from sase.snippet._catalog_build import build_snippet_catalog
 from sase.snippet.models import (
     SnippetCatalogContext,
     SnippetSourceContribution,
@@ -70,7 +70,7 @@ async def test_snippet_name_collision_png_snapshot(
     _write_snippets(dest, {})
     _write_snippets(other, {"todo": "- [ ] follow up"})
 
-    catalog = _build_snippet_catalog(
+    catalog = build_snippet_catalog(
         SnippetCatalogContext(key=None, name=None, aliases=(), workspace_dir=None),
         macro_entries=(),
         config_contributions=(
@@ -209,7 +209,7 @@ async def test_snippet_location_flow_finder_png_snapshot(
         ),
     ]
     target = _target(user, "~/.config/sase/sase.yml")
-    catalog = _build_snippet_catalog(
+    catalog = build_snippet_catalog(
         SnippetCatalogContext(key=None, name="visual", aliases=(), workspace_dir=None),
         macro_entries=(),
         config_contributions=(

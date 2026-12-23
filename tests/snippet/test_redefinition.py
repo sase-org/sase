@@ -7,7 +7,7 @@ from pathlib import Path
 from sase.macro.snippet_bridge import MacroSnippetEntry
 from sase.macro.snippet_targets import SnippetConfigLocation
 from sase.macro.write_targets import MacroWriteTarget
-from sase.snippet.catalog import _build_snippet_catalog
+from sase.snippet._catalog_build import build_snippet_catalog
 from sase.snippet.models import (
     SnippetCatalog,
     SnippetCatalogContext,
@@ -52,7 +52,7 @@ def _catalog(
     layer_paths: tuple[str | None, ...] = (),
     macros: tuple[MacroSnippetEntry, ...] = (),
 ) -> SnippetCatalog:
-    return _build_snippet_catalog(
+    return build_snippet_catalog(
         SnippetCatalogContext(key=None, name="demo", aliases=(), workspace_dir=None),
         macro_entries=macros,
         config_contributions=contributions,

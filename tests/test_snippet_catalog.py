@@ -313,7 +313,7 @@ def test_no_parent_overlay_or_invalid_spelling_in_editor(
 def test_compose_hybrid_catalog_preserves_unguarded_variable() -> None:
     from sase.core._snippet_wire_common import SnippetDiagnostic
     from sase.core.snipstop_facade import SnipstopCatalogResult, SnipstopSettings
-    from sase.snippet.catalog import _compose_hybrid_catalog
+    from sase.snippet._catalog_build import _compose_hybrid_catalog
 
     snipstop = SnipstopCatalogResult(
         schema_version=1,

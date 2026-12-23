@@ -26,7 +26,7 @@ from sase.ace.tui.modals.snippet_name_modal import (
 )
 from sase.ace.tui.widgets.prompt_input_bar import PromptInputBar
 from sase.macro.snippet_targets import SnippetConfigLocation, SnippetSaveTarget
-from sase.snippet.catalog import _build_snippet_catalog
+from sase.snippet._catalog_build import build_snippet_catalog
 from sase.snippet.models import SnippetCatalogContext
 
 from ._prompt_save_macro_helpers import _SaveFlowApp
@@ -105,7 +105,7 @@ def _patches(
             f"{base}._load_snippet_catalog",
             return_value=catalog
             if catalog is not None
-            else _build_snippet_catalog(
+            else build_snippet_catalog(
                 SnippetCatalogContext(
                     key=None, name=None, aliases=(), workspace_dir=None
                 ),

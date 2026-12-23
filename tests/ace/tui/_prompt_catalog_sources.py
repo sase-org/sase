@@ -16,7 +16,7 @@ def _install_mock_snipstop(
     monkeypatch,
     snippets: dict[str, str],
 ) -> None:
-    import sase.snippet.catalog as catalog_mod
+    import sase.snippet._catalog_load as catalog_mod
 
     contributions = tuple(
         SnippetSourceContribution(
@@ -32,7 +32,7 @@ def _install_mock_snipstop(
         )
         for trigger, template in snippets.items()
     )
-    orig_build = catalog_mod._build_snippet_catalog
+    orig_build = catalog_mod.build_snippet_catalog
     monkeypatch.setattr(
         catalog_mod,
         "_load_snipstop_layer",
@@ -40,7 +40,7 @@ def _install_mock_snipstop(
     )
     monkeypatch.setattr(
         catalog_mod,
-        "_build_snippet_catalog",
+        "build_snippet_catalog",
         lambda context, *, macro_entries, config_contributions, **kw: orig_build(
             context,
             macro_entries=macro_entries,
@@ -298,12 +298,12 @@ def test_config_dirty_build_invalidates_warm_merged_config(monkeypatch) -> None:
     )
     _install_mock_snipstop(monkeypatch, {"saved": "new"})
     # Ensure config_dirty test reads fresh vs stale dynamically via helper:
-    import sase.snippet.catalog as catalog_mod
+    import sase.snippet._catalog_load as catalog_mod
 
-    orig_build = catalog_mod._build_snippet_catalog
+    orig_build = catalog_mod.build_snippet_catalog
     monkeypatch.setattr(
         catalog_mod,
-        "_build_snippet_catalog",
+        "build_snippet_catalog",
         lambda context, *, macro_entries, config_contributions, **kw: orig_build(
             context,
             macro_entries=macro_entries,

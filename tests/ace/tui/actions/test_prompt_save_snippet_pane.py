@@ -30,7 +30,7 @@ from sase.ace.tui.modals.snippet_save_confirm_modal import SnippetSaveConfirmMod
 from sase.ace.tui.widgets.prompt_input_bar import PromptInputBar
 from sase.ace.tui.widgets.prompt_stack import SourceFingerprint
 from sase.macro.snippet_targets import SnippetConfigLocation, SnippetSaveTarget
-from sase.snippet.catalog import _build_snippet_catalog
+from sase.snippet._catalog_build import build_snippet_catalog
 from sase.snippet.models import SnippetCatalogContext, SnippetMutationOutcome
 from sase.snippet.mutation import SnippetConflictError
 
@@ -38,7 +38,7 @@ from ._prompt_save_macro_helpers import _SaveFlowApp, _wait_save_tasks
 
 
 def _empty_snippet_catalog():
-    return _build_snippet_catalog(
+    return build_snippet_catalog(
         SnippetCatalogContext(key=None, name=None, aliases=(), workspace_dir=None),
         macro_entries=(),
         config_contributions=(),
@@ -576,7 +576,7 @@ def test_refresh_snippet_save_warning_recomputes_from_catalog(
     project = tmp_path / "project.yml"
     user.write_text("snippets: {}\n", encoding="utf-8")
     project.write_text("snippets: {}\n", encoding="utf-8")
-    catalog = _build_snippet_catalog(
+    catalog = build_snippet_catalog(
         SnippetCatalogContext(key=None, name="demo", aliases=(), workspace_dir=None),
         macro_entries=(),
         config_contributions=(
