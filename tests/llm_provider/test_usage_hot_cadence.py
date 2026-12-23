@@ -153,21 +153,21 @@ def test_mark_hot_facade_writes_and_coalesces(
 def test_mark_hot_facade_swallows_failures(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from sase.llm_provider.usage import _facade as facade_mod
+    from sase.llm_provider.usage import _facade_scheduling as scheduling_mod
 
     monkeypatch.setenv("SASE_HOME", str(tmp_path))
 
     def _boom(*args: object, **kwargs: object):
         raise RuntimeError("store unavailable")
 
-    monkeypatch.setattr(facade_mod, "prepare_provider_usage_account_context", _boom)
+    monkeypatch.setattr(scheduling_mod, "prepare_provider_usage_account_context", _boom)
     assert (
-        facade_mod.mark_provider_usage_hot(
+        scheduling_mod.mark_provider_usage_hot(
             "synth", 1_800_000_900.0, now=1_800_000_000.0
         )
         is None
     )
-    assert facade_mod.mark_provider_usage_hot("", float("nan")) is None
+    assert scheduling_mod.mark_provider_usage_hot("", float("nan")) is None
 
 
 def test_hot_hint_only_when_eligible_and_capable(
