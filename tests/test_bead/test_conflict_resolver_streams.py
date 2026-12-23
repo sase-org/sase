@@ -291,6 +291,27 @@ def test_resolution_preserves_legacy_notes_event_bytes_in_conflicted_stream(
     ]
 
 
+def test_resolution_keeps_event_fields_this_version_does_not_know(
+    tmp_path: Path,
+) -> None:
+    # A newer sase may have written `origin`; merging in an older one must not
+    # strip it, or the reading agent would misjudge who made the change.
+    extra = {"origin": "human", "field_from_a_later_version": "kept"}
+    contested, _quiet = _build_stream_conflict(tmp_path, extra_event_fields=extra)
+    appended = {
+        _git(tmp_path, "show", f":{stage}:{contested}").stdout.splitlines()[-1]
+        for stage in (2, 3)
+    }
+    assert len(appended) == 2
+
+    result = resolve_bead_conflicts(tmp_path, beads_dir=tmp_path / BEADS_DIRNAME)
+
+    assert result.ok is True, result.message
+    resolved = (tmp_path / contested).read_text(encoding="utf-8").splitlines()
+    assert set(resolved[1:]) == appended
+    assert all(extra.items() <= json.loads(line).items() for line in resolved[1:])
+
+
 def test_failed_stage_read_does_not_silently_drop_one_side(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

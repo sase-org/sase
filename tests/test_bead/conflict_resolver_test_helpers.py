@@ -45,8 +45,13 @@ def _build_stream_conflict(
     bystander_label: str = "Quiet",
     beads_dirname: str = BEADS_DIRNAME,
     legacy_notes: str | None = None,
+    extra_event_fields: dict[str, str] | None = None,
 ) -> tuple[str, list[str]]:
-    """Diverge one bead event stream, leaving *bystanders* streams untouched."""
+    """Diverge one bead event stream, leaving *bystanders* streams untouched.
+
+    *extra_event_fields* are added to the event each side appends, as a newer
+    sase that records more about an event would write it.
+    """
     _init_repo(repo)
     if beads_dirname == BEADS_DIRNAME_ROOT:
         (repo / ".gitignore").write_text(
@@ -67,16 +72,32 @@ def _build_stream_conflict(
     _git(repo, "checkout", "-b", "other")
     with BeadProject(repo, beads_dirname=beads_dirname) as project:
         project.update(contested, notes="from other")
+    _add_last_event_fields(repo, beads_dirname, contested, extra_event_fields)
     _git(repo, "commit", "-am", "other")
 
     _git(repo, "checkout", "master")
     with BeadProject(repo, beads_dirname=beads_dirname) as project:
         project.update(contested, design="from local")
+    _add_last_event_fields(repo, beads_dirname, contested, extra_event_fields)
     _git(repo, "commit", "-am", "local")
 
     _git(repo, "merge", "other", check=False)
     prefix = "" if beads_dirname == BEADS_DIRNAME_ROOT else f"{beads_dirname}/"
     return f"{prefix}events/streams/{contested}.jsonl", quiet
+
+
+def _add_last_event_fields(
+    repo: Path,
+    beads_dirname: str,
+    issue_id: str,
+    fields: dict[str, str] | None,
+) -> None:
+    if not fields:
+        return
+    stream = repo / beads_dirname / "events" / "streams" / f"{issue_id}.jsonl"
+    *earlier, last = stream.read_text(encoding="utf-8").splitlines()
+    stamped = json.dumps(json.loads(last) | fields, separators=(",", ":"))
+    stream.write_text("\n".join([*earlier, stamped, ""]), encoding="utf-8")
 
 
 def _inject_legacy_notes(
