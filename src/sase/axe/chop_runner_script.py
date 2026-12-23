@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from sase.ace.hooks.processes import is_process_running
+from sase.bead.changes.origin import bead_event_origin_env
 from sase.core.time import get_timezone
 
 from .chop_agents import build_chop_launch_env
@@ -355,6 +356,7 @@ def run_script_chop_once(
     env["SASE_CHOP_RESULT_FILE"] = str(result_path)
     env["SASE_CHOP_SOURCE"] = source
     env["SASE_CHOP_DRY_RUN"] = "1" if dry_run else "0"
+    env.update(bead_event_origin_env("host"))
     add_job_env_aliases(env)
     try:
         context_file = prepare_chop_run_context(

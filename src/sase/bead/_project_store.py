@@ -6,6 +6,7 @@ from pathlib import Path
 
 from sase.bead.config import get_default_config, load_config, save_config
 from sase.bead.ids import IdGenerator, max_top_level_counter
+from sase.bead.mutation_commit import outcome_bead_ids
 from sase.bead.sync import (
     bead_state_is_clean,
     bead_store_write_lock,
@@ -23,6 +24,7 @@ class BeadProjectStoreMixin:
     _last_mutation_outcome: dict[str, object]
     _last_prefix_repair: tuple[str, str] | None
     _mutation_changed: bool
+    _mutated_bead_ids: dict[str, None]
 
     def sync(self) -> None:
         """Stage bead state in git, exporting the compatibility projection first."""
@@ -84,6 +86,8 @@ class BeadProjectStoreMixin:
         """Accumulate honest core mutation results for commit gating."""
         self._last_mutation_outcome = outcome.copy()
         self._mutation_changed |= bool(outcome.get("changed", True))
+        for bead_id in outcome_bead_ids(outcome):
+            self._mutated_bead_ids.setdefault(bead_id)
 
     def _refresh_config_after_mutation(self) -> None:
         """Refresh lightweight config state after a Rust-owned mutation."""

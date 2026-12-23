@@ -112,10 +112,11 @@ def _roots_payload(identity: Any | None) -> list[str]:
     return [str(root) for root in roots]
 
 
-def _request_payload(
+def touch_member_query_payload(
     members: Sequence[TouchQueryMember | Mapping[str, Any]],
-    identity: Any | None,
+    identity: Any | None = None,
 ) -> dict[str, Any]:
+    """Return the member-query dict core matches event actors against."""
     return {
         "members": _member_payload(members),
         "owner": _owner_payload(identity),
@@ -211,7 +212,7 @@ def query_touch_index_members(
     unfiltered query.
     """
     _require_member_query_schema()
-    request = _request_payload(members, identity)
+    request = touch_member_query_payload(members, identity)
     binding = require_rust_binding("bead_touch_member_query")
     payload = binding(str(index_path), request)
     if not isinstance(payload, Mapping):
@@ -247,7 +248,7 @@ def query_bead_view_members(
     query as a miss, never publish it.
     """
     _require_member_query_schema()
-    request = _request_payload(members, identity)
+    request = touch_member_query_payload(members, identity)
     binding = require_rust_binding("bead_view_member_query")
     payload = binding(str(views_path), request)
     if not isinstance(payload, Mapping):
@@ -476,4 +477,5 @@ __all__ = [
     "query_touches_for_agent",
     "query_touch_index_members",
     "touch_matches_agent",
+    "touch_member_query_payload",
 ]

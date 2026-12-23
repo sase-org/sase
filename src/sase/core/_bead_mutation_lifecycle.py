@@ -8,9 +8,10 @@ from typing import Any
 
 from sase.bead.model import Issue, Resolution
 from sase.core._bead_mutation_shared import (
-    call_issue_operation,
+    call_bead_mutation,
     guard_bead_store_write,
     issue_payload,
+    resolve_event_writer,
 )
 from sase.core.bead_wire import issues_from_list
 from sase.core.rust import require_rust_binding
@@ -29,7 +30,7 @@ def snooze(
     """Defer one task bead until ``until``, or until a +1 threshold."""
     guard_bead_store_write(beads_dir, "snooze")
     binding = require_rust_binding("bead_snooze")
-    payload = call_issue_operation(
+    payload = call_bead_mutation(
         binding,
         str(beads_dir),
         issue_id,
@@ -52,7 +53,7 @@ def cancel_snooze(
     """Undo a snooze, returning the bead to ``ready``."""
     guard_bead_store_write(beads_dir, "cancel_snooze")
     binding = require_rust_binding("bead_snooze_cancel")
-    payload = call_issue_operation(binding, str(beads_dir), issue_id, actor, now)
+    payload = call_bead_mutation(binding, str(beads_dir), issue_id, actor, now)
     return issue_payload(payload), payload
 
 
@@ -89,7 +90,7 @@ def record_return(
         request["run"] = run
     if now is not None:
         request["now"] = now
-    payload = call_issue_operation(binding, str(beads_dir), issue_id, request)
+    payload = call_bead_mutation(binding, str(beads_dir), issue_id, request)
     return issue_payload(payload), payload
 
 
@@ -118,7 +119,8 @@ def close(
     resolution_value = (
         resolution.value if isinstance(resolution, Resolution) else resolution
     )
-    payload = call_issue_operation(
+    origin, author = resolve_event_writer(author)
+    payload = call_bead_mutation(
         binding,
         str(beads_dir),
         issue_ids,
@@ -130,6 +132,7 @@ def close(
         author,
         note_attachments,
         dict(close_provenance) if close_provenance is not None else None,
+        origin=origin,
     )
     return issues_from_list(payload.get("issues", [])), payload
 
@@ -148,7 +151,7 @@ def recover_failed_closes(
     """
     guard_bead_store_write(beads_dir, "recover_failed_closes")
     binding = require_rust_binding("bead_recover_failed_closes")
-    return call_issue_operation(binding, str(beads_dir), dict(request))
+    return call_bead_mutation(binding, str(beads_dir), dict(request), origin="host")
 
 
 def open_issue(
@@ -165,7 +168,10 @@ def open_issue(
     """
     guard_bead_store_write(beads_dir, "open")
     binding = require_rust_binding("bead_open")
-    payload = call_issue_operation(binding, str(beads_dir), issue_id, now, author)
+    origin, author = resolve_event_writer(author)
+    payload = call_bead_mutation(
+        binding, str(beads_dir), issue_id, now, author, origin=origin
+    )
     return issue_payload(payload), payload
 
 
@@ -177,7 +183,7 @@ def mark_ready_to_work(
 ) -> tuple[Issue, dict[str, Any]]:
     guard_bead_store_write(beads_dir, "mark_ready_to_work")
     binding = require_rust_binding("bead_mark_ready_to_work")
-    payload = call_issue_operation(binding, str(beads_dir), epic_id, now)
+    payload = call_bead_mutation(binding, str(beads_dir), epic_id, now)
     return issue_payload(payload), payload
 
 
@@ -189,5 +195,5 @@ def unmark_ready_to_work(
 ) -> tuple[Issue, dict[str, Any]]:
     guard_bead_store_write(beads_dir, "unmark_ready_to_work")
     binding = require_rust_binding("bead_unmark_ready_to_work")
-    payload = call_issue_operation(binding, str(beads_dir), epic_id, now)
+    payload = call_bead_mutation(binding, str(beads_dir), epic_id, now)
     return issue_payload(payload), payload

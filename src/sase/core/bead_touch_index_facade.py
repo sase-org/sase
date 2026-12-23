@@ -44,6 +44,7 @@ from sase.core.bead_touch_index_query import (
     query_touches_for_agent,
     query_touch_index_members,
     touch_matches_agent,
+    touch_member_query_payload,
 )
 from sase.core.bead_touch_index_store import (
     refresh_touch_index_best_effort,
@@ -78,4 +79,5 @@ __all__ = [
     "touch_index_path",
     "touch_index_status",
     "touch_matches_agent",
+    "touch_member_query_payload",
 ]

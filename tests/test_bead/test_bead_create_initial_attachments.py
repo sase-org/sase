@@ -135,7 +135,7 @@ def test_facade_refuses_incompatible_binding_before_bead_create(
             return lambda: 0
         return None
 
-    def _record_create(*args: Any) -> dict[str, Any]:
+    def _record_create(*args: Any, origin: str) -> dict[str, Any]:
         called.append(args)
         return {"issue": {}}
 

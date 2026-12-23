@@ -149,6 +149,15 @@ def _run_bead_view_inner(
         name_registry_load_session(),
         _show_read_view() as view,
     ):
+        change_read = None
+        if audited_reason is not None and args.format != "compact":
+            from sase.bead.changes.reads import begin_change_read
+
+            # Before the bead is resolved: a change that lands in between must
+            # stay unread.
+            change_read = begin_change_read(
+                ids, local_beads_dir=getattr(view, "beads_dir", None)
+            )
         try:
             with ShowStoreRouter(
                 view,
@@ -167,6 +176,14 @@ def _run_bead_view_inner(
         except ShowStoreRoutingError as exc:
             print(f"Error: {exc}", file=sys.stderr)
             sys.exit(1)
+        if change_read is not None:
+            from sase.bead.changes.reads import show_changes
+
+            batch, change_read = show_changes(
+                batch,
+                change_read,
+                local_beads_dir=getattr(view, "beads_dir", None),
+            )
         quote_sections_as_data = audited_reason is not None
         if args.format == "full":
             document = build_show_batch_document(
@@ -207,6 +224,12 @@ def _run_bead_view_inner(
         print(images_hint, file=sys.stderr)
     if body:
         page_or_print(body, mode=pager_mode, document=pager_document)
+    if change_read is not None:
+        if _stdout_was_written():
+            if args.format == "json":
+                change_read.list_cleared_changes()
+            change_read.save()
+        change_read.warn_if_missing()
     if images_mode == "kitty" and is_show and getattr(args, "format", "full") == "full":
         _emit_kitty_attachment_pixels(batch)
     for failure in batch.failures:
@@ -220,6 +243,15 @@ def _run_bead_view_inner(
         print(f"Error: {message}", file=sys.stderr)
     if batch.failures:
         sys.exit(1)
+
+
+def _stdout_was_written() -> bool:
+    """Flush stdout; return whether everything printed so far was delivered."""
+    try:
+        sys.stdout.flush()
+    except OSError:
+        return False
+    return True
 
 
 def _emit_kitty_attachment_pixels(batch: Any) -> None:

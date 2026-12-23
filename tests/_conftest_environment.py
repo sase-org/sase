@@ -9,7 +9,11 @@ from pathlib import Path
 
 import pytest
 from sase.directory_map_assets import DIRECTORY_MAP_ASSET_OVERRIDE_ENV
-from sase.env_contracts import SASE_LAUNCH_SUBMITTED_AT_ENV, WORKSPACE_PIN_ENV_VARS
+from sase.env_contracts import (
+    SASE_BEAD_EVENT_ORIGIN_ENV,
+    SASE_LAUNCH_SUBMITTED_AT_ENV,
+    WORKSPACE_PIN_ENV_VARS,
+)
 from sase.service.host_registry import SERVICE_HOST_REGISTRY_DIR_ENV
 
 
@@ -550,6 +554,7 @@ def _clear_agent_env_vars(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
             in {
                 "SASE_AGENT",
                 "SASE_ARTIFACTS_DIR",
+                SASE_BEAD_EVENT_ORIGIN_ENV,
                 "SASE_BEAD_ID",
                 "SASE_CHOP_LUMBERJACK",
                 "SASE_CHOP_NAME",

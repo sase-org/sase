@@ -7,6 +7,7 @@ import sys
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+from sase.bead.changes.origin import bead_event_origin
 from sase.bead.cli_work_cleanup_apply import (
     prepare_selected_bead_work_force_reuse as prepare_selected_bead_work_force_reuse,
 )
@@ -65,6 +66,7 @@ def _rollback_launched_agents(
             )
 
 
+@bead_event_origin("host")
 def rollback_work_launch(
     proj: BeadProject,
     epic_id: str,
@@ -158,6 +160,7 @@ def rollback_work_launch(
             )
 
 
+@bead_event_origin("host")
 def rollback_task_work_launch(
     proj: BeadProject,
     task_id: str,

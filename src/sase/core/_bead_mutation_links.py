@@ -8,6 +8,7 @@ from typing import Any
 
 from sase.bead.model import Dependency, Issue
 from sase.core._bead_mutation_shared import (
+    call_bead_mutation,
     call_issue_operation,
     guard_bead_store_write,
     issue_payload,
@@ -53,10 +54,11 @@ def set_link_projections(
     """Install an ordered batch of bead-link projections under one core lock."""
     guard_bead_store_write(beads_dir, "set_link_projections")
     binding = require_rust_binding("bead_set_link_projections")
-    return call_issue_operation(
+    return call_bead_mutation(
         binding,
         str(beads_dir),
         [dict(request) for request in requests],
+        origin="host",
     )
 
 
@@ -94,9 +96,7 @@ def add_dependency(
 ) -> tuple[Dependency, dict[str, Any]]:
     guard_bead_store_write(beads_dir, "add_dependency")
     binding = require_rust_binding("bead_dep_add")
-    payload = call_issue_operation(
-        binding, str(beads_dir), issue_id, depends_on_id, now
-    )
+    payload = call_bead_mutation(binding, str(beads_dir), issue_id, depends_on_id, now)
     dep = payload["dependency"]
     return (
         Dependency(
@@ -118,9 +118,7 @@ def remove_dependencies(
 ) -> tuple[list[Dependency], dict[str, Any]]:
     guard_bead_store_write(beads_dir, "remove_dependencies")
     binding = require_rust_binding("bead_dep_remove")
-    payload = call_issue_operation(
-        binding, str(beads_dir), issue_id, depends_on_ids, now
-    )
+    payload = call_bead_mutation(binding, str(beads_dir), issue_id, depends_on_ids, now)
     return (
         [
             Dependency(

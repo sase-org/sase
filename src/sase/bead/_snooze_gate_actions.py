@@ -21,11 +21,13 @@ from sase.bead._snooze_gate_spec import (
     BEAD_SNOOZE_SNOOZE_OPTION_ID,
     BeadSnoozeAction,
 )
+from sase.bead.changes.origin import bead_event_origin
 from sase.bead.snooze_time import SnoozeTimeError, parse_snooze_request
 from sase.bead.task_gate import bead_gate_actor
 from sase.notification_gates.models import GateError
 
 
+@bead_event_origin("human")
 def close_bead_snooze(decision: BeadSnoozeResponse) -> None:
     """Close the woken task, defaulting to the preset stale-snooze reason."""
     _require_action(decision, BEAD_SNOOZE_CLOSE_OPTION_ID)
@@ -50,6 +52,7 @@ def close_bead_snooze(decision: BeadSnoozeResponse) -> None:
             mutation.commit(commit_message)
 
 
+@bead_event_origin("human")
 def ready_bead_snooze(decision: BeadSnoozeResponse) -> None:
     """Return the woken task to triage, clearing its snooze record.
 
@@ -74,6 +77,7 @@ def ready_bead_snooze(decision: BeadSnoozeResponse) -> None:
         )
 
 
+@bead_event_origin("human")
 def resnooze_bead_snooze(decision: BeadSnoozeResponse) -> None:
     """Defer the woken task again, using the duration the reviewer declared.
 

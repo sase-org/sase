@@ -6,6 +6,8 @@ import logging
 from types import SimpleNamespace
 from typing import Any
 
+from sase.bead.changes.origin import bead_event_origin
+
 log = logging.getLogger(__name__)
 
 
@@ -180,7 +182,9 @@ def _narrow_note_descriptors(digest: str) -> None:
     for issue_id, ordinal, text, manifest in targets:
         try:
             project = get_project()
-            project.edit_note(issue_id, ordinal, text, attachments=manifest)
+            # Only the attachment's visibility changes, never what the note says.
+            with bead_event_origin("host"):
+                project.edit_note(issue_id, ordinal, text, attachments=manifest)
         except Exception as exc:
             log.warning("secret-scan descriptor narrowing failed: %s", exc)
             continue

@@ -402,6 +402,12 @@ def _run_execution_loop_bound(
                 else ctx.agent_name
             ),
         )
+        from sase.bead.changes.session import start_change_session
+
+        start_change_session(
+            artifacts_dir=state.current_artifacts_dir,
+            workspace_dir=ctx.workspace_dir,
+        )
         anon_workflow = create_anonymous_workflow(state.current_prompt)
         if ctx.local_macros:
             anon_workflow.macros = ctx.local_macros

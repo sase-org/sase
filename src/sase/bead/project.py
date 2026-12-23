@@ -50,6 +50,7 @@ class BeadProject(
             )
         self._config: dict[str, object] = load_config(self.beads_dir)
         self._mutation_changed = False
+        self._mutated_bead_ids: dict[str, None] = {}
         self._last_mutation_outcome: dict[str, object] = {}
         self._last_prefix_repair: tuple[str, str] | None = None
         prefix = str(self._config.get("issue_prefix", "beads"))
@@ -73,6 +74,11 @@ class BeadProject(
     def mutation_changed(self) -> bool:
         """Whether any Rust-backed mutation changed this project instance."""
         return self._mutation_changed
+
+    @property
+    def mutated_bead_ids(self) -> tuple[str, ...]:
+        """Every bead a mutation on this project instance may have changed."""
+        return tuple(self._mutated_bead_ids)
 
     @property
     def last_mutation_outcome(self) -> dict[str, object]:

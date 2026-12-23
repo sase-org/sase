@@ -9,6 +9,7 @@ from sase.bead._store_contention import (
     BeadStoreContentionError,
     retry_bead_store_mutation,
 )
+from sase.bead.changes.origin import bead_event_origin
 from sase.bead.cli_work_cleanup import (
     ForcedReuseCleanupError,
     prepare_selected_bead_work_force_reuse,
@@ -416,7 +417,7 @@ def launch_task_bead_work(
     try:
         # A contended preclaim never reaches the store, so an exhausted retry
         # budget leaves the task exactly as it was found — nothing to roll back.
-        with timer.stage("preclaim"):
+        with timer.stage("preclaim"), bead_event_origin("host"):
             retry_bead_store_mutation(
                 lambda: proj.update(
                     task_id,

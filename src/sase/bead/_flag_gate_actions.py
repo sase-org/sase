@@ -19,6 +19,7 @@ from sase.bead._flag_gate_spec import (
     FLAG_TRIAGE_KEEP_OPTION_ID,
     FLAG_TRIAGE_REMOVE_OPTION_ID,
 )
+from sase.bead.changes.origin import bead_event_origin
 from sase.bead.task_gate import bead_gate_actor
 from sase.notification_gates.models import GateError
 
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
     from sase.procs.models import Proc
 
 
+@bead_event_origin("human")
 def remove_flag_triage(
     decision: FlagTriageResponse,
     *,
@@ -76,6 +78,7 @@ def remove_flag_triage(
         raise task_launch_blocked_gate_error(exc) from exc
 
 
+@bead_event_origin("human")
 def extend_flag_triage(decision: FlagTriageResponse) -> None:
     """Rewrite the flag's removal thresholds and record why."""
     if (
@@ -119,6 +122,7 @@ def extend_flag_triage(decision: FlagTriageResponse) -> None:
         mutation.commit(require_mutation_commit_message("update", [decision.bead_id]))
 
 
+@bead_event_origin("human")
 def keep_flag_triage(
     decision: FlagTriageResponse,
     *,
@@ -167,6 +171,7 @@ def keep_flag_triage(
         raise task_launch_blocked_gate_error(exc) from exc
 
 
+@bead_event_origin("human")
 def close_flag_triage(decision: FlagTriageResponse) -> None:
     """Cancel the flag's removal bead using the CLI's locked commit semantics."""
     if decision.action != FLAG_TRIAGE_CLOSE_OPTION_ID or decision.feedback is None:

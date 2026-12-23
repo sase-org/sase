@@ -14,6 +14,7 @@ import sys
 from typing import Any
 
 from sase.artifact_ref_models import ArtifactRefContext
+from sase.bead.changes.origin import bead_event_origin
 from sase.bead.cli_admin_repairs import (
     repair_attachments,
     repair_issue_prefix,
@@ -140,7 +141,10 @@ def handle_bead_doctor(args: argparse.Namespace) -> None:
         print("Design reference repair cancelled; no changes applied.")
         return
 
-    with bead_store_mutation(auto_commit_bead_store) as mutation:
+    with (
+        bead_event_origin("host"),
+        bead_store_mutation(auto_commit_bead_store) as mutation,
+    ):
         current_preview = plan_design_ref_repairs(
             mutation.project.list_issues(),
             roots=plan_roots,

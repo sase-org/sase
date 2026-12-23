@@ -14,6 +14,7 @@ import sys
 import time
 from typing import Any
 
+from sase.bead.changes.origin import bead_event_origin_env
 from sase.finalizers.artifacts import (
     instance_artifact_dir,
     write_json_atomic,
@@ -487,6 +488,7 @@ def _run_stitch_argv(
     if context.artifacts_dir:
         env["SASE_ARTIFACTS_DIR"] = context.artifacts_dir
     _bind_assigned_bead_env(env, context)
+    env.update(bead_event_origin_env("host"))
     steps_path, live_path = _stitch_channel_paths(
         context, instance_id, attempt, label, repo
     )

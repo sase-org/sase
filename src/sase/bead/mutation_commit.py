@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 
 def mutation_commit_message(operation: str, issue_ids: list[str]) -> str | None:
@@ -58,6 +58,22 @@ def close_mutation_commit_message(
     return None
 
 
+def outcome_bead_ids(outcome: Mapping[str, object]) -> list[str]:
+    """Return every bead a mutation outcome says it touched."""
+    found: dict[str, None] = {}
+    for field in (
+        "issue_ids",
+        "closed_ids",
+        "cascade_closed_ids",
+        "noted_ids",
+        "reopened_ancestor_ids",
+    ):
+        values = outcome.get(field)
+        if isinstance(values, list):
+            found.update(dict.fromkeys(str(value) for value in values))
+    return list(found)
+
+
 def require_mutation_commit_message(operation: str, issue_ids: list[str]) -> str:
     """Return a canonical message, rejecting incomplete mutation metadata."""
     message = mutation_commit_message(operation, issue_ids)
@@ -71,5 +87,6 @@ def require_mutation_commit_message(operation: str, issue_ids: list[str]) -> str
 __all__ = [
     "close_mutation_commit_message",
     "mutation_commit_message",
+    "outcome_bead_ids",
     "require_mutation_commit_message",
 ]

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal, overload
 from sase.bead.mutation_commit import (
     close_mutation_commit_message,
     mutation_commit_message,
+    outcome_bead_ids,
 )
 
 if TYPE_CHECKING:
@@ -67,7 +68,9 @@ def try_handle_bead_fast_path(argv: list[str]) -> int | None:
     # is a Python working-tree scan, not a bead-store query.
     if argv[0] in {"close", "create", "epic-symbols", "open", "task-type"}:
         return None
-    if argv[0] == "update" and _update_uses_python_note_surface(argv):
+    if argv[0] == "update" and (
+        _update_uses_python_note_surface(argv) or _is_agent_write()
+    ):
         return None
     # Audience flags need the Python authoring service (decision, scan,
     # confirmation, and visibility); the Rust fast path must fall through.
@@ -168,6 +171,8 @@ def execute_bead_cli(argv: list[str], *, materialize: bool = False) -> int | Non
     try:
         from sase.core.rust import require_rust_binding
 
+        from sase.bead.changes.origin import resolve_bead_event_origin
+
         binding = require_rust_binding("bead_cli_execute")
         outcome: dict[str, Any] = dict(
             binding(
@@ -176,6 +181,7 @@ def execute_bead_cli(argv: list[str], *, materialize: bool = False) -> int | Non
                 str(context.write_beads_dir),
                 str(context.invocation_cwd or Path.cwd().resolve()),
                 context.relativize_design_paths,
+                origin=resolve_bead_event_origin(),
             )
         )
     except (AttributeError, ImportError, ValueError):
@@ -219,6 +225,17 @@ def execute_bead_cli(argv: list[str], *, materialize: bool = False) -> int | Non
     if not published:
         return exit_code or 1
     return exit_code
+
+
+def _is_agent_write() -> bool:
+    """Return whether an agent is writing.
+
+    The Rust CLI cannot name the acting agent, so it would record the store
+    owner and the agent would be told to read its own edit.
+    """
+    from sase.bead.changes.origin import resolve_bead_event_origin
+
+    return resolve_bead_event_origin() == "agent"
 
 
 def _is_mutating_verb(argv: list[str]) -> bool:
@@ -629,11 +646,14 @@ def _apply_mutation_side_effects(
     if committed_message is None:
         return True
 
+    from sase.bead.changes.signals import publish_changes, record_own_changes
     from sase.bead.cli_common import (
         BeadPublicationError,
         ensure_bead_mutation_published,
     )
 
+    changed_ids = outcome_bead_ids(mutation_summary)
+    record_own_changes(write_beads_dir, changed_ids)
     try:
         ensure_bead_mutation_published(
             write_beads_dir,
@@ -642,6 +662,8 @@ def _apply_mutation_side_effects(
         )
     except BeadPublicationError:
         return False
+    finally:
+        publish_changes(write_beads_dir, changed_ids)
     return True
 
 

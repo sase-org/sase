@@ -8,6 +8,7 @@ import uuid
 from dataclasses import replace
 from typing import Any
 
+from sase.bead.changes.origin import bead_event_origin
 from sase.core.finalizer_wire import FinalizerInstanceResultWire
 from sase.core.process_identity import process_identity_token
 from sase.finalizers._controller_shared import (
@@ -147,6 +148,7 @@ def _project_drift_to_agent_meta(
         pass
 
 
+@bead_event_origin("host")
 def run_finalizers(
     *,
     provider: Any,

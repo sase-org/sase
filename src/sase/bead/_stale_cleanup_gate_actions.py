@@ -15,9 +15,11 @@ from typing import Any
 
 from sase.bead._stale_cleanup_gate_response import BeadStaleCleanupResponse
 from sase.bead._stale_cleanup_gate_spec import BEAD_STALE_CLEANUP_CLOSE_REASON
+from sase.bead.changes.origin import bead_event_origin
 from sase.notification_gates.models import GateError
 
 
+@bead_event_origin("human")
 def close_bead_stale_cleanup(decision: BeadStaleCleanupResponse) -> None:
     """Close the reviewer-selected stale beads, grouped per project.
 

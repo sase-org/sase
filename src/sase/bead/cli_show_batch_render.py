@@ -10,6 +10,7 @@ from rich.cells import cell_len
 
 from sase.artifact_ref_models import ArtifactRefContext
 from sase.bead.attachments.fetch import scoped_fetch_context
+from sase.bead.changes.render import render_change_lines
 from sase.bead._cli_show_batch_shared import (
     ShowBatch,
     ShowEntry,
@@ -153,20 +154,23 @@ def _render_json_batch(
     for entry in batch.entries:
         context = render_context_for(entry.origin)
         with scoped_fetch_context(entry.origin):
-            envelopes.append(
-                issue_detail_wire_dict(
-                    _require_detail(entry),
-                    created_by_url=(
-                        context.creator_url_for(entry.issue.created_by)
-                        if entry.issue.created_by
-                        else None
-                    ),
-                    page_url=context.page_url_for(entry.issue.id),
-                    include_links=include_links,
-                    plan_roots=context.plan_roots,
-                    design_cwd=context.design_cwd,
-                )
+            envelope = issue_detail_wire_dict(
+                _require_detail(entry),
+                created_by_url=(
+                    context.creator_url_for(entry.issue.created_by)
+                    if entry.issue.created_by
+                    else None
+                ),
+                page_url=context.page_url_for(entry.issue.id),
+                include_links=include_links,
+                plan_roots=context.plan_roots,
+                design_cwd=context.design_cwd,
             )
+        if entry.changes_since_read is not None:
+            envelope["changes_since_last_read"] = [
+                change.to_wire() for change in entry.changes_since_read
+            ]
+        envelopes.append(envelope)
     payload: object = envelopes if batch.multi_requested else envelopes[0]
     return json.dumps(payload, indent=2) + "\n"
 
@@ -254,6 +258,12 @@ def _show_batch_sections(
                 images_mode=images_mode,
                 quote_sections_as_data=quote_sections_as_data,
             )
+        if entry.changes_since_read:
+            heading = DetailPalette.for_style(style).section(
+                "Changed since your last read"
+            )
+            lines = [heading, *render_change_lines(entry.changes_since_read)]
+            body = "\n".join(lines) + f"\n\n{body}"
         section = PagerSection(
             identity=subject_ref,
             title=f"{issue.id} · {issue.title}",

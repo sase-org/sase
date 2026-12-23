@@ -467,3 +467,39 @@ def test_run_execution_loop_updates_name_and_clears_delivery_env_on_successor(
     assert snapshots[1]["SASE_ARTIFACTS_DIR"] == str(code_dir)
     for key in _MONITOR_DELIVERY_ENV:
         assert snapshots[1][key] is None
+
+
+def test_run_execution_loop_starts_change_tracking_before_the_prompt(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A bead change that lands while the prompt runs must count as unread."""
+    monkeypatch.delenv("SASE_AGENT_ROOT_TIMESTAMP", raising=False)
+    ctx = make_exec_ctx(tmp_path, is_home_mode=True)
+    order: list[object] = []
+
+    with (
+        patch(
+            "sase.bead.changes.session.start_change_session",
+            side_effect=lambda **kwargs: order.append(kwargs),
+        ),
+        patch(
+            "sase.macro.models.create_anonymous_workflow",
+            return_value=SimpleNamespace(name="anon", macros={}),
+        ),
+        patch(
+            "sase.macro.workflow_runner.execute_workflow",
+            side_effect=lambda *_args, **_kwargs: order.append("prompt"),
+        ),
+        patch(
+            "sase.axe.run_agent_exec._finalize_loop",
+            return_value=_AgentExecResult(
+                success=True, current_artifacts_dir=ctx.artifacts_dir
+            ),
+        ),
+    ):
+        run_execution_loop(ctx, "do work")
+
+    assert order == [
+        {"artifacts_dir": ctx.artifacts_dir, "workspace_dir": ctx.workspace_dir},
+        "prompt",
+    ]

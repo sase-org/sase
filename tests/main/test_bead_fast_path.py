@@ -9,6 +9,9 @@ from typing import Any
 
 import pytest
 
+# Loaded before any test here replaces ``require_rust_binding``: a module that is
+# first imported under the fake keeps it, and breaks later tests in the process.
+import sase.core.git_lock_facade  # noqa: F401
 from sase.main import bead_fast_path
 from sase.main.bead_fast_path import try_handle_bead_fast_path
 
@@ -31,7 +34,10 @@ def test_fast_path_routes_search_through_rust_executor(
         write_beads_dir: str,
         cwd: str,
         relativize_design_paths: bool,
+        *,
+        origin: str,
     ) -> dict[str, object]:
+        assert origin == "human"
         calls.append(
             {
                 "argv": argv,
@@ -86,6 +92,8 @@ def test_fast_path_routes_regex_search_through_rust_executor(
         _write_beads_dir: str,
         _cwd: str,
         _relativize_design_paths: bool,
+        *,
+        origin: str,
     ) -> dict[str, object]:
         calls.append(argv)
         return {"handled": True, "stdout": "rust regex search\n", "exit_code": 0}
@@ -153,6 +161,8 @@ def test_fast_path_guards_mutations_but_not_reads(tmp_path: Path, monkeypatch) -
         _write_beads_dir: str,
         _cwd: str,
         _relativize_design_paths: bool,
+        *,
+        origin: str,
     ) -> dict[str, object]:
         calls.append(argv)
         return {"handled": True, "exit_code": 0}
@@ -213,7 +223,7 @@ def test_fast_path_dep_write_guard_is_closed_except_for_read_verbs(
     )
     monkeypatch.setattr(
         "sase.core.rust.require_rust_binding",
-        lambda _name: lambda *_args: {"handled": True, "exit_code": 0},
+        lambda _name: lambda *_args, **_kwargs: {"handled": True, "exit_code": 0},
     )
     monkeypatch.setenv("PYTEST_CURRENT_TEST", "dep fast-path write guard")
     monkeypatch.setenv("SASE_PYTEST_SANDBOX_DIR", str(tmp_path / "sandbox"))
@@ -247,7 +257,7 @@ def test_fast_path_ref_write_guard_is_closed_except_for_list(
     )
     monkeypatch.setattr(
         "sase.core.rust.require_rust_binding",
-        lambda _name: lambda *_args: {"handled": True, "exit_code": 0},
+        lambda _name: lambda *_args, **_kwargs: {"handled": True, "exit_code": 0},
     )
     monkeypatch.setenv("PYTEST_CURRENT_TEST", "ref fast-path write guard")
     monkeypatch.setenv("SASE_PYTEST_SANDBOX_DIR", str(tmp_path / "sandbox"))
@@ -486,7 +496,7 @@ def test_fast_path_dep_reads_skip_write_guard_but_add_remains_guarded(
     )
     monkeypatch.setattr(
         "sase.core.rust.require_rust_binding",
-        lambda _name: lambda *_args: {"handled": False},
+        lambda _name: lambda *_args, **_kwargs: {"handled": False},
     )
 
     assert try_handle_bead_fast_path(["dep", "list"]) is None

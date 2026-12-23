@@ -16,6 +16,7 @@ from sase.artifact_ref_models import ArtifactRefContext
 from sase.bead.cli_detail_resolution import IssueDetail
 from sase.bead.cli_show_router import RoutedShowStore
 from sase.bead.model import Issue
+from sase.core.bead_changes_facade import BeadChange
 
 if TYPE_CHECKING:
     from sase.bead.cross_project import BeadStoreOrigin
@@ -37,6 +38,8 @@ class ShowEntry:
     issue: Issue
     detail: IssueDetail | None
     origin: BeadStoreOrigin | None
+    changes_since_read: tuple[BeadChange, ...] | None = None
+    """What changed since the reading agent last looked; ``None`` when untracked."""
 
 
 @dataclass(frozen=True)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+from sase.bead.changes.origin import bead_event_origin
 from sase.bead.close_gate_settle import settle_closed_task_bead_gates
 from sase.bead.model import IssueType, PhaseSize, Resolution
 from sase.bead.store_locator import open_bead_project_for_beads_dir
@@ -50,6 +51,7 @@ def _require_github_task_type() -> None:
     )
 
 
+@bead_event_origin("host")
 def apply_issue_mirror(
     *,
     beads_dir: Path,

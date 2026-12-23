@@ -21,6 +21,10 @@ SASE_LAUNCH_SCRATCH_KEY_ENV = "SASE_LAUNCH_SCRATCH_KEY"
 #: it (or anything below it) unless the kill targets that gate.
 SASE_GATE_RUN_ID_ENV = "SASE_GATE_RUN_ID"
 SASE_LAUNCH_SUBMITTED_AT_ENV = "SASE_LAUNCH_SUBMITTED_AT"
+#: Origin (``human``, ``agent``, ``bridge`` or ``host``) of the bead events this
+#: process writes, handed down by a parent that knows it. Stripped on every
+#: agent launch, so an agent started by a host job still writes as an agent.
+SASE_BEAD_EVENT_ORIGIN_ENV = "SASE_BEAD_EVENT_ORIGIN"
 SASE_WORKSPACE_DIR_ENV_VARS: tuple[str, ...] = ("SASE_GIT_WORKSPACE_DIR",)
 #: Set to ``0`` to keep every dependency or time wait in the full runner process
 #: instead of exec'ing the lean waiter (``axe/run_agent_lean_wait.py``). A

@@ -266,6 +266,7 @@ def test_run_configured_chop_once_exports_source_and_dry_run(
     env = mock_stream.call_args.kwargs["env"]
     assert env["SASE_CHOP_SOURCE"] == source
     assert env["SASE_CHOP_DRY_RUN"] == dry_run_env
+    assert env["SASE_BEAD_EVENT_ORIGIN"] == "host"
     assert env["SASE_JOB_SOURCE"] == source
     assert env["SASE_JOB_DRY_RUN"] == dry_run_env
     assert env["SASE_JOB_RESULT_FILE"] == env["SASE_CHOP_RESULT_FILE"]

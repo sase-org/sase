@@ -143,7 +143,10 @@ def test_fast_path_executes_foreign_target_with_owner_store_and_invocation_cwd(
         write_beads_dir: str,
         cwd: str,
         relativize_design_paths: bool,
+        *,
+        origin: str,
     ) -> dict[str, object]:
+        assert origin == "human"
         calls.append(
             {
                 "argv": argv,

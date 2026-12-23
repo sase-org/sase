@@ -164,13 +164,16 @@ def refresh_current_bead_store() -> None:
 
 def refresh_bead_store(beads_dir: Path, *, lock_timeout: float | None = None) -> None:
     """Synchronously integrate one remote-backed project bead store."""
-    _sync_refresh.refresh_bead_store(
-        beads_dir,
-        lock_timeout=lock_timeout,
-        find_git_root=_find_git_root,
-        has_push_remote=_has_push_remote,
-        is_in_tree_beads_dir=_is_in_tree_beads_dir,
-    )
+    from sase.bead.changes.signals import publish_synced_changes
+
+    with publish_synced_changes(beads_dir):
+        _sync_refresh.refresh_bead_store(
+            beads_dir,
+            lock_timeout=lock_timeout,
+            find_git_root=_find_git_root,
+            has_push_remote=_has_push_remote,
+            is_in_tree_beads_dir=_is_in_tree_beads_dir,
+        )
     _refresh_touch_index_after_sync(beads_dir)
 
 

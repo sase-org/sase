@@ -75,7 +75,7 @@ def snooze_store(
     isolate_bead_store_resolution(monkeypatch, checkout)
     monkeypatch.setattr(
         "sase.agent.identity.discover_agent_identity",
-        lambda: SimpleNamespace(name=ACTOR),
+        lambda _env=None: SimpleNamespace(name=ACTOR),
     )
     with BeadProject(checkout) as project:
         beads_dir = project.beads_dir

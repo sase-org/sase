@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import re
 from typing import Any
 
+from sase.bead.changes.origin import bead_event_origin
 from sase.bead.model import Issue
 from sase.bead.project import BeadProject
 from sase.sdd.artifact_link_beads import bead_source_ref
@@ -90,6 +91,7 @@ def plan_related_note_migration(issues: Sequence[Issue]) -> RelatedNoteMigration
     )
 
 
+@bead_event_origin("host")
 def apply_related_note_migration(
     project: BeadProject,
     plan: RelatedNoteMigrationPlan,

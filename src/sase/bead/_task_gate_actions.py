@@ -20,6 +20,7 @@ from sase.bead._task_gate_spec import (
     TASK_TRIAGE_SNOOZE_OPTION_ID,
     TASK_TRIAGE_SNOOZE_REASON,
 )
+from sase.bead.changes.origin import bead_event_origin
 from sase.notification_gates.models import GateError
 
 if TYPE_CHECKING:
@@ -88,6 +89,7 @@ def launch_task_triage(
         raise task_launch_blocked_gate_error(exc) from exc
 
 
+@bead_event_origin("human")
 def close_task_triage(decision: TaskTriageResponse) -> None:
     """Cancel the selected task using the CLI's locked commit/push semantics."""
     if decision.action != TASK_TRIAGE_CLOSE_OPTION_ID or decision.feedback is None:
@@ -116,6 +118,7 @@ def close_task_triage(decision: TaskTriageResponse) -> None:
             mutation.commit(commit_message)
 
 
+@bead_event_origin("human")
 def snooze_task_triage(decision: TaskTriageResponse) -> None:
     """Defer the triaged task, using the duration and +1 target a human chose.
 

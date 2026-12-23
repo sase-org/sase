@@ -6,11 +6,13 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from sase.bead.changes.origin import BeadEventOrigin
 from sase.bead.model import BeadTier, Issue, IssueType, PhaseSize
 from sase.core._bead_mutation_shared import (
-    call_issue_operation,
+    call_bead_mutation,
     guard_bead_store_write,
     issue_payload,
+    resolve_event_writer,
 )
 from sase.core.bead_wire import (
     issue_type_value,
@@ -117,7 +119,7 @@ def create(
         canonical_name="patch_bug_id",
         legacy_name="changespec_bug_id",
     )
-    payload = call_issue_operation(
+    payload = call_bead_mutation(
         binding,
         str(beads_dir),
         {
@@ -165,7 +167,10 @@ def update(
     guard_bead_store_write(beads_dir, "update")
     binding = require_rust_binding("bead_update")
     fields = _normalize_patch_field_aliases(fields)
-    payload = call_issue_operation(binding, str(beads_dir), issue_id, fields)
+    origin = _name_acting_agent(fields)
+    payload = call_bead_mutation(
+        binding, str(beads_dir), issue_id, fields, origin=origin
+    )
     return issue_payload(payload), payload
 
 
@@ -177,7 +182,10 @@ def update_many(
     guard_bead_store_write(beads_dir, "update_many")
     binding = require_rust_binding("bead_update_many")
     fields = _normalize_patch_field_aliases(fields)
-    payload = call_issue_operation(binding, str(beads_dir), issue_ids, fields)
+    origin = _name_acting_agent(fields)
+    payload = call_bead_mutation(
+        binding, str(beads_dir), issue_ids, fields, origin=origin
+    )
     return issues_from_list(payload.get("issues", [])), payload
 
 
@@ -194,7 +202,7 @@ def remove_many(
 ) -> tuple[list[Issue], dict[str, Any]]:
     guard_bead_store_write(beads_dir, "remove_many")
     binding = require_rust_binding("bead_remove_many")
-    payload = call_issue_operation(binding, str(beads_dir), issue_ids)
+    payload = call_bead_mutation(binding, str(beads_dir), issue_ids)
     return issues_from_list(payload.get("issues", [])), payload
 
 
@@ -202,6 +210,14 @@ def export_jsonl(beads_dir: Path | str) -> dict[str, Any]:
     guard_bead_store_write(beads_dir, "export_jsonl")
     binding = require_rust_binding("bead_export_jsonl")
     return dict(binding(str(beads_dir)))
+
+
+def _name_acting_agent(fields: dict[str, Any]) -> BeadEventOrigin:
+    """Record an acting agent as the update's actor; return the origin to stamp."""
+    origin, actor = resolve_event_writer(fields.get("actor"))
+    if actor is not None:
+        fields["actor"] = actor
+    return origin
 
 
 def _optional_text(value: str | int | bool | None) -> str:

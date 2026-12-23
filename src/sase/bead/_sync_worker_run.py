@@ -91,13 +91,16 @@ def run_managed_sync_worker(
                 waited_seconds=waited_seconds,
             )
 
+        from sase.bead.changes.signals import publish_synced_changes
+
         try:
-            return _run_locked_sync(
-                repo_root,
-                beads_dir,
-                log_path,
-                deadline=deadline,
-            )
+            with publish_synced_changes(beads_dir):
+                return _run_locked_sync(
+                    repo_root,
+                    beads_dir,
+                    log_path,
+                    deadline=deadline,
+                )
         finally:
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 

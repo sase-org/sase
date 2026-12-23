@@ -423,21 +423,33 @@ def bead_store_mutation(
                 "Failed to upload committed bead attachments",
                 exc_info=True,
             )
+    if committed:
+        from sase.bead.changes.signals import publish_changes, record_own_changes
+
+        changed_store = mutation.project.beads_dir
+        changed_ids = mutation.project.mutated_bead_ids
+        # Before the push: its sync may publish these events as well.
+        record_own_changes(changed_store, changed_ids)
     if committed and not no_push:
         push_kwargs: dict[str, Any] = {}
         if cwd is not None:
             push_kwargs["cwd"] = cwd
         if routed_bead_context is not None:
             push_kwargs["bead_context"] = routed_bead_context
-        mutation.publication_outcome = _push_committed_bead_store(**push_kwargs)
         verify_kwargs: dict[str, Any] = {"description": mutation.commit_message}
         if cwd is not None:
             verify_kwargs["cwd"] = cwd
         if routed_bead_context is not None:
             verify_kwargs["bead_context"] = routed_bead_context
-        verified = _require_published_bead_mutation(**verify_kwargs)
-        if verified is not None:
-            mutation.publication_outcome = verified
+        try:
+            mutation.publication_outcome = _push_committed_bead_store(**push_kwargs)
+            verified = _require_published_bead_mutation(**verify_kwargs)
+            if verified is not None:
+                mutation.publication_outcome = verified
+        finally:
+            # A failed push still leaves the change committed here, and a later
+            # sync delivers it.
+            publish_changes(changed_store, changed_ids)
     if committed:
         _refresh_touch_index_after_mutation(mutation.project.beads_dir, cwd=cwd)
 

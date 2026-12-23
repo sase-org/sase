@@ -25,6 +25,7 @@ from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
+from sase.bead.changes.origin import bead_event_origin
 from sase.finalizers.commit_expectation_facts import read_agent_meta
 from sase.finalizers.commit_expectation_settlement import (
     COMMIT_EXPECTATION_STATUS_FILENAME,
@@ -160,6 +161,7 @@ def _send_notification(
     upsert_notification_or_reopen(notification, plus_one_note=notes[0])
 
 
+@bead_event_origin("host")
 def _append_bead_note(project: str, bead_id: str, text: str) -> None:
     """Append *text* to *bead_id* through the machine bead-store write lane."""
     from sase.bead.background_store import (
