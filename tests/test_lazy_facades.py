@@ -11,6 +11,16 @@ import pytest
 
 _CASES = (
     (
+        "sase.finalizers",
+        "run_finalizers",
+        "sase.finalizers.controller",
+        (
+            "sase.finalizers.controller",
+            "sase.finalizers.controller_run",
+            "sase.finalizers.plan",
+        ),
+    ),
+    (
         "sase.core",
         "generate_timestamp",
         "sase.core.time",

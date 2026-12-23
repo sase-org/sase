@@ -5,6 +5,7 @@ from __future__ import annotations
 import posixpath
 import re
 
+from sase.agents_sync import rendering_markdown
 from sase.agents_sync.rendering import (
     render_browsing_payload,
     render_targeted_browsing_payload,
@@ -96,10 +97,16 @@ def test_relative_page_url_normalized_paths_match_posixpath_without_abspath(
         for target in targets
     }
 
-    def unexpected_abspath(_path: str) -> str:
-        raise AssertionError("normalized repository paths must not call abspath")
+    # Patch only the renderer's reference. ``posixpath`` itself is shared by the
+    # whole process, and on Python 3.12 ``realpath`` calls ``abspath``, so patching
+    # it there breaks coverage and kills the xdist worker.
+    class ForbiddenPosixpath:
+        def __getattr__(self, name: str) -> object:
+            raise AssertionError(
+                f"normalized repository paths must not use posixpath.{name}"
+            )
 
-    monkeypatch.setattr(posixpath, "abspath", unexpected_abspath)
+    monkeypatch.setattr(rendering_markdown, "posixpath", ForbiddenPosixpath())
     for (source, target), relative in expected.items():
         assert relative_page_url(source, target) == relative
 

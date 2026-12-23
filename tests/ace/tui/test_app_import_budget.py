@@ -115,7 +115,17 @@ _FOOTPRINT_METRIC_VERSION = 1
 # on the startup-loaded Agents path so the first j/k selection does no disk
 # I/O (Pilot guard), while the 9,386-byte header worker is deferred to a
 # background warm so it leaves the first-paint closure.
-_FOOTPRINT_BASELINE_BYTES = 11_892_280
+#
+# sase-23j.1.1 then lowered the baseline from 11,892,280 to 11,362,853 bytes by
+# removing an unneeded edge, not by recalibrating to HEAD.
+# ``sase.tool.view_vocabulary`` takes four color names from
+# ``sase.finalizers.view_vocabulary``, and the eager ``sase.finalizers``
+# ``__init__`` turned that into the whole controller and plan closure. The
+# package now re-exports lazily (PEP 562), and ``opened_workspaces`` imports
+# ``sase._observed_repo_markers`` at its use sites (111 first-party modules,
+# -541,558 bytes vs 448bf2ebc8, which measured 11,904,411 and failed the old
+# 11,896,376 cap).
+_FOOTPRINT_BASELINE_BYTES = 11_362_853
 _FOOTPRINT_ALLOWANCE_BYTES = 4_096
 _MAX_SASE_SOURCE_FOOTPRINT_BYTES = (
     _FOOTPRINT_BASELINE_BYTES + _FOOTPRINT_ALLOWANCE_BYTES
@@ -136,6 +146,8 @@ _DEFERRED_MODULES = (
     "sase.core.wait_dependency_resolution",
     "sase.core.wait_epic_follow_view",
     "sase.finalizers.commit_memory_guard",
+    # Light finalizer siblings are on first paint; execution must not follow them.
+    "sase.finalizers.controller",
     "sase.service.status",
     "sase.service.control",
     "sase.dev_update",
@@ -285,7 +297,7 @@ def _measure_tui_app_import(
 def test_footprint_cap_is_the_measured_baseline_plus_the_fixed_allowance() -> None:
     assert footprint.FOOTPRINT_METRIC_VERSION == _FOOTPRINT_METRIC_VERSION
     assert _FOOTPRINT_ALLOWANCE_BYTES == 4_096
-    assert _MAX_SASE_SOURCE_FOOTPRINT_BYTES == 11_896_376
+    assert _MAX_SASE_SOURCE_FOOTPRINT_BYTES == 11_366_949
 
 
 def test_first_party_membership_is_the_sase_package_and_submodules() -> None:
@@ -306,7 +318,7 @@ def test_first_party_membership_is_the_sase_package_and_submodules() -> None:
 
 def test_footprint_cap_uses_strict_less_than() -> None:
     _assert_footprint_budget(_synthetic(_MAX_SASE_SOURCE_FOOTPRINT_BYTES - 1))
-    with pytest.raises(AssertionError, match="against the 11,896,376 cap"):
+    with pytest.raises(AssertionError, match="against the 11,366,949 cap"):
         _assert_footprint_budget(_synthetic(_MAX_SASE_SOURCE_FOOTPRINT_BYTES))
 
 

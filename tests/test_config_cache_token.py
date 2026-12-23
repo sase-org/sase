@@ -404,6 +404,9 @@ def test_getter_never_starts_thread_after_warmup() -> None:
     now = [10.0]
     real_thread = threading.Thread
     starts: list[bool] = []
+    release_refresh = threading.Event()
+    calls = 0
+    calls_lock = threading.Lock()
 
     class CountingThread(real_thread):
         def start(self) -> None:
@@ -411,6 +414,14 @@ def test_getter_never_starts_thread_after_warmup() -> None:
             super().start()
 
     def compute() -> tuple[str, int]:
+        nonlocal calls
+        with calls_lock:
+            calls += 1
+            call_number = calls
+        # Hold every recompute after warm-up so the live revalidator cannot
+        # publish a refreshed token between the expired reads below.
+        if call_number > 1:
+            assert release_refresh.wait(timeout=2.0)
         return ("token", int(now[0]))
 
     with (
@@ -419,20 +430,24 @@ def test_getter_never_starts_thread_after_warmup() -> None:
         patch("sase.config.core.threading.Thread", CountingThread),
     ):
         _reset_config_token_cache()
-        first = current_config_token()
-        assert len(starts) == 1
-        worker = config_cache._current_config_token_refresh_thread
-        assert worker is not None
+        try:
+            first = current_config_token()
+            assert len(starts) == 1
+            worker = config_cache._current_config_token_refresh_thread
+            assert worker is not None
 
-        now[0] += config_cache._CONFIG_TOKEN_REFRESH_INTERVAL_SECONDS + 0.01
-        for _ in range(5):
-            assert current_config_token() is first
-        assert len(starts) == 1
-        assert config_cache._current_config_token_refresh_thread is worker
+            now[0] += config_cache._CONFIG_TOKEN_REFRESH_INTERVAL_SECONDS + 0.01
+            for _ in range(5):
+                assert current_config_token() is first
+            assert len(starts) == 1
+            assert config_cache._current_config_token_refresh_thread is worker
 
-        _wait_for_config_token(("token", int(now[0])))
-        assert len(starts) == 1
-        assert config_cache._current_config_token_refresh_thread is worker
+            release_refresh.set()
+            _wait_for_config_token(("token", int(now[0])))
+            assert len(starts) == 1
+            assert config_cache._current_config_token_refresh_thread is worker
+        finally:
+            release_refresh.set()
 
 
 def test_revalidator_picks_up_changed_config_within_one_cadence() -> None:

@@ -5,12 +5,8 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from sase._observed_repo_markers import (
-    OBSERVED_REPOS_FILENAME,
-    ObservedRepoRecord,
-    observed_repo_records,
-)
 from sase.ace.tui.models.agent import Agent
 from sase.linked_repos import (
     OPENED_LINKED_FILENAME,
@@ -18,6 +14,9 @@ from sase.linked_repos import (
     OpenedRepoKind,
     opened_repo_records,
 )
+
+if TYPE_CHECKING:
+    from sase._observed_repo_markers import ObservedRepoRecord
 
 MAX_KEPT_OPENED_WORKSPACES = 50
 _MIN_REREAD_INTERVAL_S = 0.5
@@ -86,6 +85,9 @@ def _artifact_root(agent: Agent) -> Path | None:
 def _marker_mtimes(artifact_root: Path | None) -> tuple[int, int, int]:
     if artifact_root is None:
         return (0, 0, 0)
+
+    from sase._observed_repo_markers import OBSERVED_REPOS_FILENAME
+
     return (
         _stat_mtime_ns(artifact_root / OPENED_LINKED_FILENAME),
         _stat_mtime_ns(artifact_root / OPENED_SIBLINGS_FILENAME),
@@ -134,6 +136,8 @@ def _events_for_artifact_root(
     agent_label: str | None,
 ) -> list[OpenedWorkspaceDisplayEvent]:
     """Return every owned and observed open recorded under *artifact_root*."""
+    from sase._observed_repo_markers import observed_repo_records
+
     events = [
         event
         for record in opened_repo_records(artifact_root).values()
