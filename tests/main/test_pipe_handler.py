@@ -20,6 +20,7 @@ from tests.main.parser_help_helpers import (
     flat_help,
     parser_for,
 )
+from tests.monitor._fixtures import make_starter_agent
 
 
 def _write_meta(artifacts_dir: Path, **fields: Any) -> None:
@@ -117,7 +118,9 @@ def test_pipe_rejects_side_by_side_project_tags(
     assert not (tmp_path / STAGING_RESERVATION_FILENAME).exists()
 
 
-@pytest.mark.parametrize("token", ["plan", "code", "epic", "commit", "mon", "esc"])
+@pytest.mark.parametrize(
+    "token", ["plan", "code", "epic", "commit", "mon", "gate", "esc"]
+)
 def test_pipe_rejects_reserved_name_tokens(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -240,6 +243,115 @@ def test_pipe_json_shape_and_stage_output(
     assert record["payload"]["fresh"] is True
     assert record["payload"]["name_token"] == "review"
     assert record["payload"]["pipe_depth"] == 1
+
+
+def _caller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, **meta: Any
+) -> Path:
+    """Create the calling agent in a real project artifact tree."""
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
+    return Path(make_starter_agent("proj", "20261222120000", name, **meta))
+
+
+def _stage_named(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    artifacts_dir: Path,
+    *,
+    json_output: bool,
+) -> str:
+    """Stage ``--name review`` and return stdout with its whitespace collapsed."""
+    code = _run_pipe(
+        monkeypatch, artifacts_dir, "go on", name="review", json_output=json_output
+    )
+    assert code == 0
+    record = json.loads((artifacts_dir / STAGED_HANDOFF_FILENAME).read_text())
+    assert record["payload"]["name_token"] == "review"
+    return " ".join(capsys.readouterr().out.split())
+
+
+@pytest.mark.parametrize("json_output", [False, True], ids=["text", "json"])
+@pytest.mark.parametrize("taken", [False, True], ids=["free", "taken"])
+@pytest.mark.parametrize(
+    ("caller", "meta"),
+    [("foo", {}), ("foo--code", {"agent_session": "foo", "role_suffix": "--code"})],
+    ids=["plain-agent", "code-member"],
+)
+def test_pipe_previews_the_successor_name(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caller: str,
+    meta: dict[str, str],
+    taken: bool,
+    json_output: bool,
+) -> None:
+    artifacts_dir = _caller(tmp_path, monkeypatch, caller, **meta)
+    if meta:
+        make_starter_agent(
+            "proj",
+            "20261222110000",
+            "foo--plan",
+            agent_session="foo",
+            workflow_name="foo",
+            role_suffix="--plan",
+        )
+    if taken:
+        make_starter_agent("proj", "20261222110001", "foo--review", agent_session="foo")
+
+    out = _stage_named(monkeypatch, capsys, artifacts_dir, json_output=json_output)
+
+    expected = "foo--review_2" if taken else "foo--review"
+    if json_output:
+        payload = json.loads(out)
+        assert payload["name"] == "review"
+        assert payload["successor"] == expected
+    else:
+        assert f"to {expected} " in out
+        assert ("(foo--review is taken)" in out) is taken
+
+
+@pytest.mark.parametrize("json_output", [False, True], ids=["text", "json"])
+@pytest.mark.parametrize("failure", ["outside-project-tree", "lookup-error"])
+def test_pipe_stages_without_an_available_preview(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    failure: str,
+    json_output: bool,
+) -> None:
+    if failure == "lookup-error":
+        artifacts_dir = _caller(tmp_path, monkeypatch, "foo")
+
+        def _unreadable(*_args: object, **_kwargs: object) -> None:
+            raise OSError("unreadable index")
+
+        monkeypatch.setattr(
+            "sase.agent.named_successor.resolve_named_successor_plan", _unreadable
+        )
+    else:
+        artifacts_dir = tmp_path
+        _write_meta(artifacts_dir)
+
+    out = _stage_named(monkeypatch, capsys, artifacts_dir, json_output=json_output)
+
+    if json_output:
+        payload = json.loads(out)
+        assert (payload["name"], payload["successor"]) == ("review", None)
+    else:
+        assert "to <session>--review " in out
+        assert "is taken" not in out
+
+
+def test_unnamed_pipe_json_has_no_successor_name(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    artifacts_dir = _caller(tmp_path, monkeypatch, "foo")
+    assert _run_pipe(monkeypatch, artifacts_dir, "go on", json_output=True) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert (payload["name"], payload["successor"]) == (None, None)
 
 
 def test_pipe_rich_summary_describes_staged_handoff(

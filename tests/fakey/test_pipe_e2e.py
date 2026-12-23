@@ -19,7 +19,10 @@ from sase.ace.tui.actions.agents._loading_helpers import (
     load_agents_from_disk_with_state,
 )
 from sase.axe import runner_signals
-from sase.agent.staged_handoff import STAGED_HANDOFF_FILENAME
+from sase.agent.staged_handoff import (
+    STAGED_HANDOFF_FILENAME,
+    read_adoption_receipt,
+)
 from sase.core.agent_artifact_paths import iter_agent_artifact_dirs
 from sase.core.paths import sase_home
 from sase.main.pipe_handler import handle_pipe_command
@@ -397,6 +400,57 @@ def test_fresh_named_model_pipe_skips_fork_and_records_model(
     rows = _load_ace_rows()
     review = next(row for row in rows if row.agent_name == "fakey-e2e--review")
     assert review.model == "fakey-small"
+
+
+def test_consecutive_turns_reusing_a_name_are_numbered_and_keep_the_role(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two reviewers in a row can both ask for ``--name review``."""
+    harness = FakeyRetryHarness(
+        tmp_path,
+        monkeypatch,
+        expose_to_agent_loader=True,
+    )
+    root_hang = harness.barrier("root")
+    review_hang = harness.barrier("review")
+    handle = _run_until_hang(
+        harness,
+        root_hang,
+        monkeypatch,
+        [
+            _hanging_success("root waiting", root_hang),
+            _hanging_success("first reviewer waiting", review_hang),
+            successful_attempt("second reviewer finished"),
+        ],
+    )
+    try:
+        assert _pipe(monkeypatch, harness.artifacts, "review it", name="review") == 0
+        root_hang.open()
+        first_dir = _wait_for_named_agent(harness, "fakey-e2e--review")
+        review_hang.wait_until_started()
+
+        assert _pipe(monkeypatch, first_dir, "review it again", name="review") == 0
+        review_hang.open()
+        result = handle.finish(timeout=_SUCCESSOR_RUN_FINISH_TIMEOUT)
+    finally:
+        root_hang.open()
+        review_hang.open()
+        runner_signals.reset_killed()
+
+    assert result.success is True
+    for origin in (harness.artifacts, first_dir):
+        receipt = read_adoption_receipt(str(origin))
+        assert receipt is not None and receipt["outcome"] == "adopted", receipt
+    second_dir = _wait_for_named_agent(harness, "fakey-e2e--review_2")
+    first_meta = _read_meta(first_dir)
+    second_meta = _read_meta(second_dir)
+    assert first_meta["name"] == "fakey-e2e--review"
+    assert first_meta["role_suffix"] == "--review"
+    assert second_meta["role_suffix"] == "--review_2"
+    assert second_meta["piped_from"] == "fakey-e2e--review"
+    assert first_meta["agent_session"] == second_meta["agent_session"] == "fakey-e2e"
+    assert first_meta["agent_session_role"] == "review"
+    assert second_meta["agent_session_role"] == "review"
 
 
 def test_two_link_chain_then_bound_leaves_the_agent_running(

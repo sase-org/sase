@@ -35,6 +35,7 @@ from sase.plan_chain import (
 )
 
 if TYPE_CHECKING:
+    from sase.agent._agent_session_attach_types import AgentSessionAttachLaunchPlan
     from sase.axe.run_agent_exec import AgentExecContext, LoopState
 
 
@@ -100,19 +101,32 @@ def prepare_staged_pipe_successor(
     # A member launched into an existing session (``<session>--code``) pipes
     # to ``<session>--<token>``, never to ``<session>--code--<token>``.
     session_name = exec_session_name(ctx)
+    saved_suffixes = tuple(
+        saved_suffix for saved_suffix, _path in state.saved_chat_paths if saved_suffix
+    )
+    named_plan: AgentSessionAttachLaunchPlan | None = None
 
-    if name_token:
+    if name_token and session_name:
+        from sase.agent.named_successor import resolve_named_successor_plan
+
+        # The turn that asked for this name has ended, so a taken one is
+        # numbered here instead of holding the handoff. The role stays as asked.
+        named_plan = resolve_named_successor_plan(
+            session_name,
+            name_token,
+            project_name=ctx.project_name,
+            reserved_suffixes=saved_suffixes,
+        )
+        suffix = named_plan.role_suffix
+        pipe_role = name_token
+    elif name_token:
         suffix = f"--{name_token}"
         pipe_role = name_token
     elif session_name:
         suffix = allocate_agent_session_child_suffix(
             session_name,
             "--@",
-            extra_reserved_suffixes=tuple(
-                saved_suffix
-                for saved_suffix, _path in state.saved_chat_paths
-                if saved_suffix
-            ),
+            extra_reserved_suffixes=saved_suffixes,
         )
         pipe_role = "feedback"
     else:
@@ -148,15 +162,21 @@ def prepare_staged_pipe_successor(
     successor_artifacts_dir = launch_artifacts_dir(ctx.project_name, timestamp)
     attach_plan: dict[str, Any] | None = None
     if session_name:
-        from sase.agent._agent_session_attach_resolution import (
-            resolve_agent_session_attach_plan,
-        )
-        from sase.agent._agent_session_attach_types import AgentSessionAttachDirective
+        if named_plan is not None:
+            # The attach resolver reads a role from the suffix (``review_2``).
+            resolved = replace(named_plan, agent_session_role=pipe_role)
+        else:
+            from sase.agent._agent_session_attach_resolution import (
+                resolve_agent_session_attach_plan,
+            )
+            from sase.agent._agent_session_attach_types import (
+                AgentSessionAttachDirective,
+            )
 
-        resolved = resolve_agent_session_attach_plan(
-            AgentSessionAttachDirective(parent=session_name, suffix=suffix),
-            project_name=ctx.project_name,
-        )
+            resolved = resolve_agent_session_attach_plan(
+                AgentSessionAttachDirective(parent=session_name, suffix=suffix),
+                project_name=ctx.project_name,
+            )
         if resolved.agent_name != successor_name:
             raise RuntimeError(
                 "pipe successor name differs from the host attach identity"

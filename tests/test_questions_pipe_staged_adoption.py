@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from sase.agent.launch_types import AgentLaunchResult
 from sase.agent.staged_handoff import (
     build_pipe_staged_record,
     build_questions_staged_record,
@@ -16,12 +18,16 @@ from sase.agent.staged_handoff import (
     write_staged_handoff,
     write_staged_handoff_response,
 )
-from sase.agent._agent_session_attach_types import AgentSessionAttachLaunchPlan
+from sase.agent._agent_session_attach_types import (
+    AGENT_SESSION_ATTACH_ENV,
+    AgentSessionAttachLaunchPlan,
+)
 from sase.axe.run_agent_exec_staged import (
     CARRIED_CUSTODY_META_KEY,
     StagedInlineContinuation,
     dispatch_completed_staged_handoff,
 )
+from sase.axe.run_agent_successor import deliver_staged_successor_detached
 from sase.finalizers.commit import StitchCommandResult
 from sase.finalizers.controller_context import ensure_current_declaration
 from sase.finalizers.plan import resolve_and_persist_finalizer_plan
@@ -30,6 +36,7 @@ from sase.main.qa_markdown import QARound
 from sase.macro.directives import PromptDirectives
 from tests.finalizers_carry_test_helpers import submit_repository_actions
 from tests.finalizers_protocol_harness_test_helpers import run_controller
+from tests.monitor._fixtures import make_starter_agent
 from tests.staged_handoff_acceptance_helpers import (
     PLANNER_RESPONSE,
     dual_dirty,
@@ -65,14 +72,17 @@ def _stage_questions(
 
 
 def _stage_pipe(
-    artifacts: Path, *, prompt: str = "finish the review"
+    artifacts: Path,
+    *,
+    prompt: str = "finish the review",
+    name_token: str | None = None,
 ) -> dict[str, Any]:
     record = build_pipe_staged_record(
         payload={
             "prompt": prompt,
             "reason": "hand off",
             "model": None,
-            "name_token": None,
+            "name_token": name_token,
             "fresh": False,
             "pipe_depth": 0,
         },
@@ -352,6 +362,104 @@ def test_pipe_replay_after_created_child_and_missing_receipt_reuses_identity(
     assert replay_continuation.state.continuation_workspace_ref == (
         "/tmp/workspace-facts.json"
     )
+
+
+def test_numbered_pipe_child_survives_a_crash_and_detached_delivery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real resolver numbers the child once; every later path reuses it."""
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
+    monkeypatch.setenv("SASE_AGENT", "1")
+    project_file = tmp_path / "project.sase"
+    project_file.write_text("RUNNING:\n\nNAME: sase\nSTATUS: Ready\n", encoding="utf-8")
+    workspace = {"workspace_dir": str(tmp_path), "workspace_num": 1}
+    session = {"agent_session": "agent", "workflow_name": "agent", **workspace}
+    make_starter_agent(
+        "sase", "20261028110000", "agent--0", role_suffix="--0", **session
+    )
+    origin = Path(
+        make_starter_agent(
+            "sase", "20261028120000", "agent--review", role_suffix="--review", **session
+        )
+    )
+    staged_id = str(_stage_pipe(origin, name_token="review")["staged_id"])
+    # Finalizer settlement has its own coverage; adoption starts once it passed.
+    monkeypatch.setattr(
+        "sase.axe.run_agent_exec_staged_dispatch.finalizer_settlement_refusal",
+        lambda *_args, **_kwargs: None,
+    )
+
+    def adopt() -> StagedInlineContinuation:
+        continuation = _continuation_from_custody(tmp_path, origin)
+        continuation = replace(
+            continuation,
+            ctx=replace(
+                continuation.ctx,
+                agent_name="agent--review",
+                project_file=str(project_file),
+            ),
+        )
+        dispatch_completed_staged_handoff(str(origin), continuation)
+        return continuation
+
+    def saved_successor() -> dict[str, Any]:
+        record = read_staged_successor(str(origin), staged_id=staged_id)
+        assert record is not None and record["delivery_state"] == "created"
+        return record["successor"]
+
+    def children() -> list[dict[str, Any]]:
+        metas = [
+            json.loads(path.read_text(encoding="utf-8"))
+            for path in (tmp_path / ".sase" / "projects").rglob("agent_meta.json")
+        ]
+        return [meta for meta in metas if meta.get("staged_handoff_id") == staged_id]
+
+    with monkeypatch.context() as context:
+        context.setattr(
+            "sase.axe.run_agent_exec_staged_dispatch.write_adoption_receipt_locked",
+            lambda *_args, **_kwargs: (_ for _ in ()).throw(
+                OSError("simulated crash before receipt")
+            ),
+        )
+        with pytest.raises(OSError, match="simulated crash"):
+            adopt()
+    assert read_adoption_receipt(str(origin)) is None
+    created = saved_successor()
+    assert created["agent_name"] == "agent--review_2"
+
+    state = adopt().state
+
+    receipt = read_adoption_receipt(str(origin))
+    assert receipt is not None and receipt["outcome"] == "adopted"
+    assert saved_successor()["launch_identity"] == created["launch_identity"]
+    assert state.current_role_suffix == "--review_2"
+    assert state.current_artifacts_dir == created["artifacts_dir"]
+    (child,) = children()
+    assert child["staged_successor_launch_id"] == created["launch_identity"]
+    assert (child["name"], child["agent_session_role"]) == ("agent--review_2", "review")
+
+    # The runner dies before its provider starts, so recovery launches the child.
+    launches: list[dict[str, Any]] = []
+
+    def spawn(**kwargs: Any) -> AgentLaunchResult:
+        launches.append(kwargs)
+        return AgentLaunchResult(
+            pid=123, workspace_num=1, workspace_dir=str(tmp_path), output_path="/tmp/o"
+        )
+
+    monkeypatch.setattr("sase.agent.detached_child.spawn_detached_child", spawn)
+    monkeypatch.setattr(
+        "sase.agent.process_tree.process_is_running", lambda _pid: False
+    )
+    delivery = deliver_staged_successor_detached(str(origin), staged_id)
+
+    assert delivery.state == "submitted", delivery
+    (launch,) = launches
+    plan = json.loads(launch["extra_env"][AGENT_SESSION_ATTACH_ENV])
+    assert plan["agent_name"] == "agent--review_2"
+    assert plan["role_suffix"] == "--review_2"
+    assert plan["agent_session_role"] == "review"
+    assert len(children()) == 1
 
 
 def _continuation_from_custody(

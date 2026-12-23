@@ -78,11 +78,23 @@ class AgentSessionAttachSibling:
 
 
 class AgentSessionAttachError(RuntimeError):
-    """Raised when a ``%id(suffix, session=parent)`` launch cannot be prepared."""
+    """Raised when a ``%id(suffix, session=parent)`` launch cannot be prepared.
 
-    def __init__(self, message: str, *, reason: str | None = None) -> None:
+    ``taken_name`` is the requested member name when that name alone is the
+    problem, so another suffix could still attach. It stays unset for every
+    other failure, including a parent whose own promotion name is taken.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        reason: str | None = None,
+        taken_name: str | None = None,
+    ) -> None:
         super().__init__(message)
         self.reason = reason
+        self.taken_name = taken_name
 
 
 __all__ = [

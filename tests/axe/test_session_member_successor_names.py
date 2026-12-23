@@ -182,10 +182,14 @@ def _patch_resolver_snapshot(
 
 
 def _member_ctx_and_state(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, taken: tuple[str, ...] = ()
 ) -> tuple[AgentExecContext, LoopState]:
     monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
-    _patch_resolver_snapshot(monkeypatch, _session_records())
+    extra = [
+        artifact_record(name=name, agent_session="acme", project_name=_PROJECT)
+        for name in taken
+    ]
+    _patch_resolver_snapshot(monkeypatch, [*_session_records(), *extra])
     member_meta = {
         "name": "acme--code",
         "workflow_name": "acme",
@@ -206,10 +210,13 @@ def _prepare_pipe(
     monkeypatch: pytest.MonkeyPatch,
     *,
     name_token: str | None,
+    taken: tuple[str, ...] = (),
+    saved_suffixes: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     from sase.axe.run_agent_exec_pipe_staged import prepare_staged_pipe_successor
 
-    ctx, state = _member_ctx_and_state(tmp_path, monkeypatch)
+    ctx, state = _member_ctx_and_state(tmp_path, monkeypatch, taken=taken)
+    state.saved_chat_paths = [(suffix, "/tmp/chat.md") for suffix in saved_suffixes]
     monkeypatch.setattr(
         "sase.axe.run_agent_exec_pipe_staged.reserve_launch_timestamp_batch",
         lambda _count: ["20261215101010"],
@@ -247,6 +254,37 @@ def test_member_named_pipe_attaches_to_its_session_root(
     assert successor["attach_plan"]["parent_base"] == "acme"
     assert successor["attach_plan"]["parent_name"] == "acme--plan"
     assert successor["attach_plan"]["agent_name"] == "acme--plan1"
+
+
+@pytest.mark.parametrize("lost_to", ["another-agent", "this-loop"])
+def test_previewed_name_lost_before_adoption_is_numbered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lost_to: str
+) -> None:
+    from sase.core.paths import sase_projects_dir
+    from sase.main.pipe_handler import _preview_named_successor
+
+    ctx, _state_before = _member_ctx_and_state(tmp_path, monkeypatch)
+    preview = _preview_named_successor(
+        "review",
+        meta=ctx.agent_meta,
+        artifacts_dir=str(sase_projects_dir() / _PROJECT / "artifacts"),
+    )
+    assert preview is not None
+    assert (preview.name, preview.taken) == ("acme--review", None)
+
+    successor = _prepare_pipe(
+        tmp_path,
+        monkeypatch,
+        name_token="review",
+        taken=(preview.name,) if lost_to == "another-agent" else (),
+        saved_suffixes=("--review",) if lost_to == "this-loop" else (),
+    )
+
+    for saved in (successor, successor["attach_plan"]):
+        assert saved["agent_name"] == "acme--review_2"
+        assert saved["role_suffix"] == "--review_2"
+        assert saved["agent_session_role"] == "review"
+    assert successor["loop_state"]["current_role_suffix"] == "--review_2"
 
 
 def test_member_unnamed_pipe_allocates_the_next_session_number(

@@ -64,8 +64,9 @@ def register_pipe_parser(subparsers: argparse._SubParsersAction) -> None:
         default=None,
         metavar="TOKEN",
         help=(
-            "Successor role token: review yields <session>--review. Default: "
-            "the next free numbered member (--@)"
+            "Successor role token: review yields <session>--review, or "
+            "<session>--review_2 when that name is taken; the role stays "
+            "review. Default: the next free numbered member (--@)"
         ),
     )
     pipe_parser.add_argument(

@@ -19,14 +19,14 @@ Stage this turn for the next agent session member in the same workspace, with th
 
 Options:
 
-| Option                      | Description                                                                                                  | Default |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------ | ------- |
-| `-f`, `--fresh`             | Successor starts with a clean context window (default: prefix #fork:<this agent> so it inherits this chat)   | `false` |
-| `-h`, `--help`              | show this help message and exit                                                                              | —       |
-| `-j`, `--json`              | Print a machine-readable hand-off summary instead of the rich one                                            | `false` |
-| `-m MODEL`, `--model MODEL` | Model or alias for the successor (opus, opus@high, sonnet, codex/gpt-5). Default: inherit this agent's model | —       |
-| `-n TOKEN`, `--name TOKEN`  | Successor role token: review yields <session>--review. Default: the next free numbered member (--@)          | —       |
-| `-r TEXT`, `--reason TEXT`  | One-line reason, recorded on the successor and shown in agent lists                                          | —       |
+| Option                      | Description                                                                                                                                                                | Default |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `-f`, `--fresh`             | Successor starts with a clean context window (default: prefix #fork:<this agent> so it inherits this chat)                                                                 | `false` |
+| `-h`, `--help`              | show this help message and exit                                                                                                                                            | —       |
+| `-j`, `--json`              | Print a machine-readable hand-off summary instead of the rich one                                                                                                          | `false` |
+| `-m MODEL`, `--model MODEL` | Model or alias for the successor (opus, opus@high, sonnet, codex/gpt-5). Default: inherit this agent's model                                                               | —       |
+| `-n TOKEN`, `--name TOKEN`  | Successor role token: review yields <session>--review, or <session>--review_2 when that name is taken; the role stays review. Default: the next free numbered member (--@) | —       |
+| `-r TEXT`, `--reason TEXT`  | One-line reason, recorded on the successor and shown in agent lists                                                                                                        | —       |
 
 Arguments:
 

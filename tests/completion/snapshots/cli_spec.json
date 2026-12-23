@@ -31821,7 +31821,7 @@
       {
         "aliases": [],
         "default_child": null,
-        "description_digest": "c5e0abbf1c781b05",
+        "description_digest": "d1adeb04059f9d7e",
         "hidden": false,
         "mutex_groups": [],
         "name": "pipe",

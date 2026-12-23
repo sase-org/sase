@@ -79,11 +79,12 @@ suffix.
 
 Every session member has an `agent_session_role` derived from its suffix:
 
-| Suffix                                         | Role                           | Display behavior                 |
-| ---------------------------------------------- | ------------------------------ | -------------------------------- |
-| `plan`, `code`, `epic`, `commit`               | Corresponding built-in role    | Built-in plan-chain status rules |
-| Numeric (`@` allocates the next free number)   | Feedback or question round     | Built-in round status rules      |
-| Any other word (`reviewer`, `tester`, `audit`) | The suffix itself, an open set | Ordinary RUNNING/DONE statuses   |
+| Suffix                                          | Role                           | Display behavior                 |
+| ----------------------------------------------- | ------------------------------ | -------------------------------- |
+| `plan`, `code`, `epic`, `commit`                | Corresponding built-in role    | Built-in plan-chain status rules |
+| Numeric (`@` allocates the next free number)    | Feedback or question round     | Built-in round status rules      |
+| Any other word (`reviewer`, `tester`, `audit`)  | The suffix itself, an open set | Ordinary RUNNING/DONE statuses   |
+| A numbered `sase pipe --name` word (`review_2`) | The requested word (`review`)  | Ordinary RUNNING/DONE statuses   |
 
 Arbitrary suffixes are ordinary session labels, not configured lifecycle hooks. SASE
 does not discover or execute custom `kind: agent_session` definitions. Replace a stale
@@ -125,9 +126,15 @@ claim, after the calling turn ends. The command stages its request; the caller t
 finishes through `/sase_final` before [host completion](#handoff-completion) can start
 the successor. The successor gets the next free numeric suffix (role `feedback`) by
 default, or an explicit `--name TOKEN` suffix (role: the token itself), per the suffix
-table above. Every host-composed successor inherits autonomy structurally from its
-predecessor's live record; an explicit `%auto` in agent-authored follow-up text can only
-narrow. See
+table above. When `<session>--TOKEN` is taken, the successor is numbered instead of
+refused: `--name review` gives `foo--review`, then `foo--review_2` and `foo--review_3`,
+all with the role `review`. The command previews that name (`successor` in `--json`)
+without reserving it; the host makes the final choice when it starts the successor. The
+built-in suffixes `plan`, `code`, `epic`, `commit`, `mon`, `gate`, and `esc` are refused
+as names. An escalation successor whose `--esc` name is taken is numbered the same way
+(`--esc_2`, role `esc`). Every host-composed successor inherits autonomy structurally
+from its predecessor's live record; an explicit `%auto` in agent-authored follow-up text
+can only narrow. See
 [Monitors: Pipe vs. monitor](../automation/monitor-operations.md#pipe-vs-monitor).
 
 SASE resolves `parent` to the newest visible matching agent or session member in the

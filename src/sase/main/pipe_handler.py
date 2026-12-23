@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -19,6 +20,7 @@ from sase.plan_chain import (
     PLAN_CHAIN_COMMIT_SUFFIX,
     PLAN_CHAIN_EPIC_SUFFIX,
     PLAN_CHAIN_ESCALATION_SUFFIX,
+    PLAN_CHAIN_GATE_SUFFIX,
     PLAN_CHAIN_MONITOR_SUFFIX,
     PLAN_CHAIN_PLAN_SUFFIX,
     canonical_plan_chain_suffix,
@@ -38,6 +40,7 @@ _RESERVED_PIPE_NAME_TOKENS = frozenset(
         PLAN_CHAIN_EPIC_SUFFIX.removeprefix("--"),
         PLAN_CHAIN_COMMIT_SUFFIX.removeprefix("--"),
         PLAN_CHAIN_MONITOR_SUFFIX.removeprefix("--"),
+        PLAN_CHAIN_GATE_SUFFIX.removeprefix("--"),
         PLAN_CHAIN_ESCALATION_SUFFIX.removeprefix("--"),
     }
 )
@@ -47,6 +50,54 @@ _BORDER_STYLE = "#5FAFFF"
 
 class _PipeCommandError(ValueError):
     """Raised when ``sase pipe`` cannot start a hand-off."""
+
+
+@dataclass(frozen=True)
+class _SuccessorPreview:
+    """The name a ``--name`` successor is expected to get at adoption."""
+
+    name: str
+    #: The plain ``<session>--<token>`` name, set only when it is taken.
+    taken: str | None = None
+
+
+def _preview_named_successor(
+    name_token: str,
+    *,
+    meta: dict[str, Any],
+    artifacts_dir: str,
+) -> _SuccessorPreview | None:
+    """Return the successor name the host would choose now, reserving nothing.
+
+    ``None`` means the lookup could not answer. The host repeats it at adoption,
+    so a missing preview never blocks staging.
+    """
+    from sase.agent.named_successor import resolve_named_successor_plan
+    from sase.axe.run_agent_exec_names import session_and_member_suffix
+    from sase.turns.settlement import project_name_from_artifacts_dir
+
+    try:
+        name = meta.get("name")
+        session = session_and_member_suffix(
+            name if isinstance(name, str) else None, meta
+        )
+        project_name = project_name_from_artifacts_dir(artifacts_dir)
+        if session is None or project_name is None:
+            return None
+        plan = resolve_named_successor_plan(
+            session[0], name_token, project_name=project_name
+        )
+    except Exception:  # noqa: BLE001 - a preview must never block the handoff.
+        return None
+    plain_suffix = f"--{name_token}"
+    return _SuccessorPreview(
+        name=plan.agent_name,
+        taken=(
+            f"{plan.parent_base}{plain_suffix}"
+            if plan.role_suffix != plain_suffix
+            else None
+        ),
+    )
 
 
 def _validate_pipe_name_token(token: str) -> str:
@@ -113,8 +164,13 @@ def _pipe_handoff_json(
     *,
     agent_name: str | None,
     max_chain: int,
+    preview: _SuccessorPreview | None,
 ) -> dict[str, Any]:
-    """Machine-readable summary printed with the staged handoff."""
+    """Machine-readable summary printed with the staged handoff.
+
+    ``name`` is the requested token. ``successor`` is the full name expected
+    for it, or null when no name was requested or the preview is unavailable.
+    """
     return {
         "schema_version": _PIPE_JSON_SCHEMA_VERSION,
         "command": "pipe",
@@ -123,6 +179,7 @@ def _pipe_handoff_json(
         "reason": payload.get("reason"),
         "model": payload.get("model"),
         "name": payload.get("name_token"),
+        "successor": preview.name if preview is not None else None,
         "fresh": bool(payload.get("fresh")),
         "pipe_depth": payload["pipe_depth"],
         "next_pipe_depth": payload["pipe_depth"] + 1,
@@ -135,6 +192,7 @@ def _render_pipe_summary(
     *,
     agent_name: str | None,
     max_chain: int,
+    preview: _SuccessorPreview | None,
 ) -> Text:
     """Rich hand-off summary matching the monitor command surface."""
     text = Text()
@@ -148,7 +206,11 @@ def _render_pipe_summary(
     text.append("\n")
     name_token = payload.get("name_token")
     text.append("to    ", style="dim")
-    if isinstance(name_token, str) and name_token:
+    if preview is not None:
+        text.append(preview.name, style="bold cyan")
+        if preview.taken is not None:
+            text.append(f" ({preview.taken} is taken)", style="dim")
+    elif isinstance(name_token, str) and name_token:
         text.append(f"<session>--{name_token}", style="bold cyan")
     else:
         text.append("next numbered agent session member", style="bold cyan")
@@ -182,10 +244,16 @@ def _print_summary(
     json_output: bool,
     agent_name: str | None,
     max_chain: int,
+    preview: _SuccessorPreview | None,
 ) -> None:
     if json_output:
         json.dump(
-            _pipe_handoff_json(payload, agent_name=agent_name, max_chain=max_chain),
+            _pipe_handoff_json(
+                payload,
+                agent_name=agent_name,
+                max_chain=max_chain,
+                preview=preview,
+            ),
             sys.stdout,
             indent=2,
         )
@@ -194,7 +262,10 @@ def _print_summary(
         console.print(
             Panel(
                 _render_pipe_summary(
-                    payload, agent_name=agent_name, max_chain=max_chain
+                    payload,
+                    agent_name=agent_name,
+                    max_chain=max_chain,
+                    preview=preview,
                 ),
                 title="sase pipe",
                 border_style=_BORDER_STYLE,
@@ -222,9 +293,10 @@ def handle_pipe_command(
     1. Guard: only inside a sase agent, and only one hand-off per turn
     2. Reject an empty prompt, side-by-side project tags, a reserved ``--name``,
        or a chain past the bound
-    3. Print the summary
+    3. Preview the name a ``--name`` successor is expected to get
     4. Reserve the handoff slot and stage the pipe handoff before returning
        successfully.
+    5. Print the summary
     """
     try:
         artifacts_dir = handoff_guard(command="sase pipe")
@@ -319,6 +391,11 @@ def _handle_pipe_after_guard(
         pipe_depth=current_depth,
     )
     agent_name = meta.get("name") if isinstance(meta.get("name"), str) else None
+    preview = (
+        _preview_named_successor(name_token, meta=meta, artifacts_dir=artifacts_dir)
+        if name_token is not None
+        else None
+    )
 
     from sase.agent.staged_handoff import (
         StagedHandoffError,
@@ -340,6 +417,7 @@ def _handle_pipe_after_guard(
         json_output=json_output,
         agent_name=agent_name,
         max_chain=max_chain,
+        preview=preview,
     )
     if json_output:
         print(_STAGED_MESSAGE, file=sys.stderr)

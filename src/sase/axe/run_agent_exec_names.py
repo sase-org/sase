@@ -10,7 +10,8 @@ member name (``1mx--code``) there. Every new turn composes on the session
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
 
 from sase.plan_chain import (
     AGENT_SESSION_SEPARATOR,
@@ -23,20 +24,18 @@ if TYPE_CHECKING:
     from sase.axe.run_agent_exec_types import AgentExecContext, LoopState
 
 
-def _session_and_member_suffix(
-    ctx: AgentExecContext,
+def session_and_member_suffix(
+    name: str | None, agent_meta: Mapping[str, Any]
 ) -> tuple[str, str | None] | None:
-    """Return ``(session name, launch member suffix)`` for the loop.
+    """Return ``(session name, member suffix)`` for an agent and its metadata.
 
-    The member suffix is set only when ``ctx.agent_name`` is a
-    ``<session>--<suffix>`` member of the session recorded in
-    ``ctx.agent_meta``. A root, an unset session, or a foreign session
-    composes on ``ctx.agent_name`` exactly as before.
+    The member suffix is set only when *name* is a ``<session>--<suffix>``
+    member of the session recorded in *agent_meta*. A root, an unset session,
+    or a foreign session composes on *name* itself.
     """
-    name = ctx.agent_name
     if not name:
         return None
-    raw_session = agent_session_value(ctx.agent_meta)
+    raw_session = agent_session_value(agent_meta)
     session = raw_session.strip() if isinstance(raw_session, str) else ""
     if not session or name == session:
         return name, None
@@ -56,9 +55,15 @@ def _session_and_member_suffix(
     return name, None
 
 
+def _loop_session_and_member_suffix(
+    ctx: AgentExecContext,
+) -> tuple[str, str | None] | None:
+    return session_and_member_suffix(ctx.agent_name, ctx.agent_meta)
+
+
 def exec_session_name(ctx: AgentExecContext) -> str | None:
     """Return the agent-session name that new turns of this loop compose on."""
-    resolved = _session_and_member_suffix(ctx)
+    resolved = _loop_session_and_member_suffix(ctx)
     return resolved[0] if resolved is not None else None
 
 
@@ -68,7 +73,7 @@ def exec_launch_member_suffix(ctx: AgentExecContext) -> str | None:
     ``None`` for a loop that started as a root (or has no name), since its
     launch turn has no member suffix until promotion.
     """
-    resolved = _session_and_member_suffix(ctx)
+    resolved = _loop_session_and_member_suffix(ctx)
     return resolved[1] if resolved is not None else None
 
 
@@ -83,7 +88,7 @@ def exec_turn_name(
     turn is ``<session><suffix>``, where *suffix* defaults to the loop's
     current role suffix and then to the planner suffix.
     """
-    resolved = _session_and_member_suffix(ctx)
+    resolved = _loop_session_and_member_suffix(ctx)
     if resolved is None:
         return None
     session, member_suffix = resolved
@@ -99,4 +104,5 @@ __all__ = [
     "exec_launch_member_suffix",
     "exec_session_name",
     "exec_turn_name",
+    "session_and_member_suffix",
 ]

@@ -172,12 +172,14 @@ def resolve_agent_session_attach_plan(
             pending_agent_session_parents=pending_agent_session_parents,
             member_kind="original session member",
             reserved_names=reserved_names,
+            is_requested_name=False,
         )
     if agent_name == parent_agent_session_member_name:
         raise _types.AgentSessionAttachError(
             f"Agent session member '{agent_name}' is reserved for the original "
             f"parent. Use %i(@, session={directive.parent}) to allocate the next "
-            "free suffix."
+            "free suffix.",
+            taken_name=agent_name,
         )
     _ensure_agent_session_name_available(
         agent_name,
@@ -361,6 +363,7 @@ def _ensure_agent_session_name_available(
     pending_agent_session_parents: list[_types.AgentSessionAttachSibling] | None = None,
     member_kind: str = "session member",
     reserved_names: Collection[str] | None = None,
+    is_requested_name: bool = True,
 ) -> None:
     if reserved_names is None:
         from sase.agent.names import get_reserved_agent_names
@@ -380,6 +383,7 @@ def _ensure_agent_session_name_available(
             f"Agent {member_kind} '{agent_name}' already exists. "
             f"Use %i(@, session={directive.parent}) to allocate the next free suffix.",
             reason="name_taken",
+            taken_name=agent_name if is_requested_name else None,
         )
 
 

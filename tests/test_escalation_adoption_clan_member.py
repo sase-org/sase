@@ -40,24 +40,36 @@ def _read_meta(artifacts_dir: str | Path) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    ("member", "clan_meta"),
+    ("member", "clan_meta", "esc_taken"),
     [
-        (f"{CLAN}.8", CLAN_META),
+        (f"{CLAN}.8", CLAN_META, False),
         # The name alone must be enough: not every record carries its clan.
-        (f"{CLAN}.8", {}),
+        (f"{CLAN}.8", {}, False),
         # A retired role spelling is ambiguous, so only the clan settles it.
-        (f"{CLAN}.plan", CLAN_META),
+        (f"{CLAN}.plan", CLAN_META, False),
+        # An earlier escalation of the same session already holds ``--esc``.
+        (f"{CLAN}.8", CLAN_META, True),
     ],
-    ids=["numbered", "numbered-without-clan", "role-named"],
+    ids=["numbered", "numbered-without-clan", "role-named", "esc-taken"],
 )
 def test_clan_member_question_escalates_to_its_own_successor(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     member: str,
     clan_meta: dict[str, str],
+    esc_taken: bool,
 ) -> None:
     monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
     monkeypatch.setenv("SASE_AGENT", "1")
+    expected_suffix = "--esc_2" if esc_taken else "--esc"
+    if esc_taken:
+        make_starter_agent(
+            PROJECT,
+            "20261028110000",
+            f"{member}--esc",
+            agent_session=member,
+            role_suffix="--esc",
+        )
     origin = make_starter_agent(
         PROJECT,
         "20261028120000",
@@ -105,11 +117,13 @@ def test_clan_member_question_escalates_to_its_own_successor(
     assert receipt is not None and "escalation_fallback" not in receipt["refs"]
     incident = incident_by_id(incident_id)
     assert incident is not None and incident["state"] == "launched"
-    assert incident["successor"] == f"{member}--esc"
+    assert incident["successor"] == f"{member}{expected_suffix}"
     assert load_notifications() == []
 
     successor = _read_meta(continuation.state.current_artifacts_dir)
-    assert successor["name"] == f"{member}--esc"
+    assert successor["name"] == f"{member}{expected_suffix}"
+    assert successor["role_suffix"] == expected_suffix
+    assert successor["agent_session_role"] == "esc"
     assert successor["agent_session"] == member
     assert successor["piped_from"] == member
     renamed_origin = _read_meta(origin)
