@@ -70,7 +70,7 @@ def _recording_launch(query: str, **kwargs: object) -> list[object]:
 def test_ingress_origin_is_typed_on_a_plain_terminal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from sase.main.query_handler._launch import _sase_run_ingress_origin
+    from sase.main.query_handler._launch_history import _sase_run_ingress_origin
 
     _clean_env(monkeypatch)
     assert _sase_run_ingress_origin() == "typed"
@@ -79,7 +79,7 @@ def test_ingress_origin_is_typed_on_a_plain_terminal(
 def test_ingress_origin_is_generated_under_automation_markers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from sase.main.query_handler._launch import _sase_run_ingress_origin
+    from sase.main.query_handler._launch_history import _sase_run_ingress_origin
 
     _clean_env(monkeypatch)
     monkeypatch.setenv("SASE_MONITOR_ID", "monitor-1")
@@ -226,7 +226,9 @@ def _direct_admission_result(bundle_dir: Path) -> tuple[object, Path]:
 def test_direct_typed_admission_records_root_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from sase.main.query_handler._launch import _dispatch_direct_typed_launch_if_active
+    from sase.main.query_handler._launch_direct_typed import (
+        dispatch_direct_typed_launch_if_active,
+    )
 
     history_file = _history_file(tmp_path)
     _clean_env(monkeypatch)
@@ -240,7 +242,7 @@ def test_direct_typed_admission_records_root_once(
         patch("sase.history.prompt_store._PROMPT_HISTORY_FILE", history_file),
         pytest.raises(SystemExit) as exc_info,
     ):
-        _dispatch_direct_typed_launch_if_active(
+        dispatch_direct_typed_launch_if_active(
             "%proc(echo rewritten) do the thing",
             payload={},
             allow_force_reuse=False,
@@ -260,7 +262,9 @@ def test_direct_typed_admission_failure_records_cancelled_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from sase.agent.launch_request_types import LaunchRequestError
-    from sase.main.query_handler._launch import _dispatch_direct_typed_launch_if_active
+    from sase.main.query_handler._launch_direct_typed import (
+        dispatch_direct_typed_launch_if_active,
+    )
 
     history_file = _history_file(tmp_path)
     _clean_env(monkeypatch)
@@ -278,7 +282,7 @@ def test_direct_typed_admission_failure_records_cancelled_root(
         patch("sase.history.prompt_store._PROMPT_HISTORY_FILE", history_file),
         pytest.raises(SystemExit),
     ):
-        _dispatch_direct_typed_launch_if_active(
+        dispatch_direct_typed_launch_if_active(
             "%proc(echo rewritten) do the thing",
             payload={},
             allow_force_reuse=False,

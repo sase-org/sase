@@ -466,7 +466,7 @@ def test_recents_record_every_project_first_tag_last(
     from sase.ace.tui.actions.agent_workflow._launch_submit_helpers import (
         record_submit_time_vcs_replay,
     )
-    from sase.main.query_handler._launch import _record_launched_vcs_macro_usage
+    from sase.main.query_handler._launch_vcs_mru import record_launched_vcs_macro_usage
 
     recorded: list[str] = []
     monkeypatch.setattr(
@@ -475,5 +475,5 @@ def test_recents_record_every_project_first_tag_last(
     if surface == "submit":
         record_submit_time_vcs_replay(prompt)
     else:
-        _record_launched_vcs_macro_usage(prompt)
+        record_launched_vcs_macro_usage(prompt)
     assert recorded == expected

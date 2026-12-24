@@ -364,7 +364,7 @@ def test_launched_vcs_macro_prefix_uses_leading_tag_semantics(
     launch tag, not the first registry-ordered match anywhere in the text.
     """
     _patch_git_and_gh_metadata(monkeypatch)
-    from sase.main.query_handler._launch import _launched_vcs_macro_prefix
+    from sase.main.query_handler._launch_vcs_mru import _launched_vcs_macro_prefix
 
     assert _launched_vcs_macro_prefix(query) == expected
 

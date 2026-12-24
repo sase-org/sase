@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from sase.feature_flags import override_flags
-from sase.main.query_handler._launch import _confirm_hold_arm
+from sase.main.query_handler._launch_hold_confirm import confirm_hold_arm
 
 pytest.importorskip("sase_core_rs")
 
@@ -16,7 +16,7 @@ _HOLD_PROMPT = "%hold(future, scope=host)\nDo work"
 
 def test_confirm_hold_arm_proceeds_without_a_hold() -> None:
     with patch.dict("os.environ", {}, clear=True):
-        assert _confirm_hold_arm(
+        assert confirm_hold_arm(
             "Plain prompt", is_tty_fn=lambda: True, confirm_fn=lambda body: False
         )
 
@@ -26,7 +26,7 @@ def test_confirm_hold_arm_proceeds_for_a_narrow_hold() -> None:
         patch.dict("os.environ", {}, clear=True),
         override_flags(),
     ):
-        assert _confirm_hold_arm(
+        assert confirm_hold_arm(
             "%hold:planner\nDo work",
             is_tty_fn=lambda: True,
             confirm_fn=lambda body: False,
@@ -44,7 +44,7 @@ def test_confirm_hold_arm_prompts_for_a_broad_hold_on_a_tty() -> None:
         patch.dict("os.environ", {}, clear=True),
         override_flags(),
     ):
-        assert _confirm_hold_arm(
+        assert confirm_hold_arm(
             _HOLD_PROMPT, is_tty_fn=lambda: True, confirm_fn=confirm_fn
         )
 
@@ -57,7 +57,7 @@ def test_confirm_hold_arm_declines_when_user_says_no() -> None:
         patch.dict("os.environ", {}, clear=True),
         override_flags(),
     ):
-        assert not _confirm_hold_arm(
+        assert not confirm_hold_arm(
             _HOLD_PROMPT, is_tty_fn=lambda: True, confirm_fn=lambda body: False
         )
 
@@ -67,7 +67,7 @@ def test_confirm_hold_arm_skips_prompt_without_a_tty() -> None:
         patch.dict("os.environ", {}, clear=True),
         override_flags(),
     ):
-        assert _confirm_hold_arm(
+        assert confirm_hold_arm(
             _HOLD_PROMPT,
             is_tty_fn=lambda: False,
             confirm_fn=lambda body: pytest.fail("must not prompt off a TTY"),
@@ -79,7 +79,7 @@ def test_confirm_hold_arm_skips_prompt_inside_a_running_agent() -> None:
         patch.dict("os.environ", {"SASE_AGENT": "1"}, clear=True),
         override_flags(),
     ):
-        assert _confirm_hold_arm(
+        assert confirm_hold_arm(
             _HOLD_PROMPT,
             is_tty_fn=lambda: True,
             confirm_fn=lambda body: pytest.fail("must not prompt inside an agent"),
@@ -91,7 +91,7 @@ def test_confirm_hold_arm_skips_prompt_inside_a_durable_proc() -> None:
         patch.dict("os.environ", {"SASE_PROC_ID": "proc-1"}, clear=True),
         override_flags(),
     ):
-        assert _confirm_hold_arm(
+        assert confirm_hold_arm(
             _HOLD_PROMPT,
             is_tty_fn=lambda: True,
             confirm_fn=lambda body: pytest.fail("must not prompt inside a proc"),
