@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from textual import events, on
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Container, Horizontal
+from textual.containers import Container, Horizontal, Vertical
 from textual.content import Content
 from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Label, TextArea
@@ -24,9 +24,11 @@ from ..keymaps import (
     key_display_name,
     load_keymap_registry,
 )
+from ._bead_note_status import NoteOutlookLine, StopMonitorCheckbox
 
 if TYPE_CHECKING:
     from sase.bead.changes.interrupt import InterruptChoice
+    from sase.bead.changes.outlook import NoteOutlook
 
 _logger = logging.getLogger(__name__)
 
@@ -271,13 +273,28 @@ class _BeadNoteTextArea(TextArea):
             self._attachment_hint(message)
 
 
-def _with_key(text: str, key: str) -> str:
-    """Return *text* with the display name of the *key* that changes it, if any."""
-    return f"{text}  {key}" if key else text
-
+_HINT = "@path attaches a file · Tab completes · @@ types a plain @"
+_SAVE_LABEL = "Add note  Ctrl+S"
+_SAVE_AND_STOP_LABEL = "Add note & stop  Ctrl+S"
 
 AUDIENCE_MODES: tuple[str, ...] = ("auto", "private", "public")
 """Cycle order for the add-note audience toggle (auto → private → public)."""
+
+
+_AUDIENCE_LABELS = {
+    "auto": "automatic",
+    "private": "🔒 private",
+    "public": "🌐 public (confirms on save)",
+}
+
+
+@dataclass(frozen=True)
+class NoteTarget:
+    """The bead a note goes to."""
+
+    title: str
+    checkout: Path
+    """Where relative attachment paths start."""
 
 
 @dataclass(frozen=True)
@@ -332,6 +349,7 @@ class BeadNoteModal(ModalScreen[BeadNoteResult | BeadNoteDraft | None]):
     """
 
     FOOTPRINT_SCOPE = "bead_note"
+    VERTICAL_BREAKPOINTS = [(0, "-short"), (24, "-tall")]
 
     BINDINGS = [("escape", "cancel", "Cancel"), ("ctrl+s", "save", "Add note")]
 
@@ -343,19 +361,21 @@ class BeadNoteModal(ModalScreen[BeadNoteResult | BeadNoteDraft | None]):
         *,
         audience_requested: str = "auto",
         show_audience_toggle: bool = True,
-        find_bead: Callable[[], Path] | None = None,
+        find_bead: Callable[[], NoteTarget] | None = None,
+        find_outlook: Callable[[], NoteOutlook | None] | None = None,
         find_interrupt: Callable[[], InterruptChoice | None] | None = None,
         interrupt_requested: str | None = None,
         keymaps: KeymapRegistry | None = None,
     ) -> None:
         """Ask for one note on *bead_id*.
 
-        *find_bead* returns the directory that relative attachment paths start
-        from, or raises with a message for the person when there is no such bead
-        to write to. *find_interrupt* then returns the monitor the bead's agent
-        is waiting on, or ``None`` when there is nothing to stop. Both may be
-        slow, so they run in a thread. *interrupt_requested* is the ID of the
-        monitor that was chosen before the dialog reopened.
+        *find_bead* returns the bead, or raises with a message for the person
+        when there is no such bead to write to. Then *find_outlook* returns who
+        would see the note, or ``None`` when SASE cannot tell, and
+        *find_interrupt* the monitor the bead's agent is waiting on, or ``None``
+        when there is nothing to stop. All may be slow, so they run in a thread.
+        *interrupt_requested* is the ID of the monitor that was chosen before
+        the dialog reopened.
         """
         super().__init__()
         self.bead_id = bead_id
@@ -367,9 +387,11 @@ class BeadNoteModal(ModalScreen[BeadNoteResult | BeadNoteDraft | None]):
         # The add-note modal always offers the audience toggle.
         self.show_audience_toggle = bool(show_audience_toggle)
         self.find_bead = find_bead
+        self.find_outlook = find_outlook
         self.find_interrupt = find_interrupt
         self._finding_bead = find_bead is not None
         self._missing_bead: str | None = None
+        self._outlook: NoteOutlook | None = None
         self._interrupt_choice: InterruptChoice | None = None
         # A choice made earlier counts only once its monitor was found again.
         self._unchecked_interrupt = interrupt_requested if find_interrupt else None
@@ -390,51 +412,43 @@ class BeadNoteModal(ModalScreen[BeadNoteResult | BeadNoteDraft | None]):
             )
 
     def compose(self) -> ComposeResult:
+        # Every row has its place from the start, so nothing moves the buttons.
         with Container(id="bead-note-container", classes="bead-modal-container small"):
-            yield Label(f"Add note · {self.bead_id}", classes="bead-modal-title")
-            yield _BeadNoteTextArea(
-                self.initial_value,
-                id="bead-note-text",
-                cwd=None if self._finding_bead else Path.cwd(),
-                hint=self._on_completion_hint,
-            )
-            yield Label(
-                self._hint_text(),
-                id="bead-note-hint",
-                classes="bead-modal-hint",
-            )
-            yield Label(
-                self._audience_text(),
-                id="bead-note-audience",
-                classes="bead-modal-hint",
-            )
-            yield Checkbox(id="bead-note-interrupt", compact=True)
-            yield Label(
-                self.initial_error or "",
-                id="bead-note-error",
-                classes="bead-modal-error",
-                # It can quote the note, a path or a command.
-                markup=False,
-            )
+            yield Label(f"Add note · ◆ {self.bead_id}", classes="bead-modal-title")
+            yield Label(id="bead-note-bead-title", markup=False)
+            # An error takes the hint's place and, if long, rows of the editor.
+            with Vertical(id="bead-note-body"):
+                yield _BeadNoteTextArea(
+                    self.initial_value,
+                    id="bead-note-text",
+                    cwd=None if self._finding_bead else Path.cwd(),
+                    hint=self._show_message,
+                )
+                yield Label(_HINT, id="bead-note-hint", markup=False)
+                # An error can quote the note, a path or a command.
+                yield Label(
+                    id="bead-note-error", classes="bead-modal-error", markup=False
+                )
+            with Horizontal(classes="bead-note-row"):
+                yield Label(self._audience_text(), id="bead-note-audience")
+                yield Label(self._audience_key, classes="bead-note-key", markup=False)
+            yield NoteOutlookLine(id="bead-note-outlook")
+            with Horizontal(classes="bead-note-row"):
+                yield StopMonitorCheckbox(id="bead-note-interrupt")
+                yield Label(
+                    self._interrupt_key,
+                    id="bead-note-interrupt-key",
+                    classes="bead-note-key",
+                    markup=False,
+                )
             with Horizontal(classes="bead-modal-buttons"):
-                yield Button("Add note  Ctrl+S", id="bead-note-save", variant="primary")
+                yield Button(_SAVE_LABEL, id="bead-note-save", variant="primary")
                 yield Button("Cancel  Esc", id="bead-note-cancel")
-
-    def _hint_text(self) -> str:
-        return (
-            "@<path> attaches a file snapshot · Tab completes paths · "
-            "paste a file path to attach it · @@ for a literal @"
-        )
 
     def _audience_text(self) -> str:
         if not self.show_audience_toggle:
             return ""
-        text = "Attachments: automatic (SASE decides)"
-        if self.audience_requested == "private":
-            text = "Attachments: 🔒 private (narrows freely)"
-        elif self.audience_requested == "public":
-            text = "Attachments: 🌐 public (confirms on save)"
-        return _with_key(text, self._audience_key)
+        return f"Attachments: {_AUDIENCE_LABELS[self.audience_requested]}"
 
     def _refresh_audience_label(self) -> None:
         try:
@@ -461,51 +475,51 @@ class BeadNoteModal(ModalScreen[BeadNoteResult | BeadNoteDraft | None]):
         self.toggle_audience()
 
     def on_mount(self) -> None:
-        error_label = self.query_one("#bead-note-error", Label)
-        error_label.display = bool(self.initial_error)
+        self._show_message()
         self._refresh_audience_label()
-        self.query_one("#bead-note-interrupt", Checkbox).display = False
+        self._show_choice(None)
         text_area = self.query_one("#bead-note-text", _BeadNoteTextArea)
         text_area.move_cursor(text_area.document.end)
         text_area.focus()
-        if self.find_bead is not None or self.find_interrupt is not None:
+        if self.find_bead or self.find_outlook or self.find_interrupt:
             self.run_worker(self._look_up(), exit_on_error=False)
 
     async def _look_up(self) -> None:
-        """Find the bead, then a monitor to stop, and save if that was waited for."""
+        """Find the bead and its agent, and save if that was waited for."""
         if self.find_bead is not None:
             try:
-                cwd = await asyncio.to_thread(self.find_bead)
+                target = await asyncio.to_thread(self.find_bead)
             except Exception as exc:  # noqa: BLE001 - it explains why not to save.
                 self._missing_bead = str(exc)
                 self._stay_open(self._missing_bead)
                 return
-            self.query_one("#bead-note-text", _BeadNoteTextArea).attachment_cwd = cwd
+            self.query_one("#bead-note-bead-title", Label).update(target.title)
+            text_area = self.query_one("#bead-note-text", _BeadNoteTextArea)
+            text_area.attachment_cwd = target.checkout
             self._finding_bead = False
             if self._save_if_ready():
                 return
-        if self.find_interrupt is not None:
-            await self._offer_interrupt(self.find_interrupt)
-            self._save_if_ready()
+        self._outlook, choice = await asyncio.to_thread(self._find_what_happens)
+        self._offer_interrupt(choice)
+        self._show_what_happens()
+        self._save_if_ready()
 
-    async def _offer_interrupt(
-        self, find_interrupt: Callable[[], InterruptChoice | None]
-    ) -> None:
-        """Show the interrupt choice once a monitor to stop has been found."""
+    def _find_what_happens(self) -> tuple[NoteOutlook | None, InterruptChoice | None]:
+        """Return who would see the note and what could be stopped. Blocks."""
+        return self._attempt(self.find_outlook), self._attempt(self.find_interrupt)
+
+    def _attempt[T](self, find: Callable[[], T | None] | None) -> T | None:
         try:
-            choice = await asyncio.to_thread(find_interrupt)
-        except Exception:  # noqa: BLE001 - a note never needs the offer.
-            _logger.exception("Could not look for a monitor on %s", self.bead_id)
-            choice = None
+            return None if find is None else find()
+        except Exception:  # noqa: BLE001 - a note never needs either answer.
+            _logger.exception("Could not look up the agent on %s", self.bead_id)
+            return None
+
+    def _offer_interrupt(self, choice: InterruptChoice | None) -> None:
+        """Offer to stop the monitor that was found, if one was."""
         chosen, self._unchecked_interrupt = self._unchecked_interrupt, None
         found = choice is not None and choice.monitor_id == chosen
-        if choice is not None:
-            self._interrupt_choice = choice
-            checkbox = self.query_one("#bead-note-interrupt", Checkbox)
-            # Content, not markup: the command may hold brackets.
-            checkbox.label = Content(_with_key(choice.text, self._interrupt_key))
-            checkbox.value = found
-            checkbox.display = True
+        self._show_choice(choice, ticked=found)
         if chosen is not None and not found:
             self._stay_open(
                 "SASE could not find the monitor you chose to stop, "
@@ -514,6 +528,31 @@ class BeadNoteModal(ModalScreen[BeadNoteResult | BeadNoteDraft | None]):
                 else "Its agent is waiting on a different monitor now, "
                 "so nothing will be stopped unless you choose it again."
             )
+
+    def _show_choice(
+        self, choice: InterruptChoice | None, *, ticked: bool = False
+    ) -> None:
+        self._interrupt_choice = choice
+        checkbox = self.query_one("#bead-note-interrupt", StopMonitorCheckbox)
+        if choice is not None:
+            checkbox.offer(choice)
+        checkbox.value = ticked
+        for widget in (checkbox, self.query_one("#bead-note-interrupt-key")):
+            widget.display = choice is not None
+
+    @on(Checkbox.Changed)
+    def _show_what_happens(self) -> None:
+        """Say what adding the note does with the choice as it is now."""
+        stops = self.interrupt_requested is not None
+        line = self.query_one("#bead-note-outlook", NoteOutlookLine)
+        if stops and self._interrupt_choice is not None:
+            line.show_stop(self._interrupt_choice)
+        else:
+            line.show_outlook(self._outlook)
+        self.set_class(stops, "-stops-monitor")
+        self.query_one("#bead-note-save", Button).label = (
+            _SAVE_AND_STOP_LABEL if stops else _SAVE_LABEL
+        )
 
     @property
     def interrupt_requested(self) -> str | None:
@@ -524,10 +563,9 @@ class BeadNoteModal(ModalScreen[BeadNoteResult | BeadNoteDraft | None]):
         return self._interrupt_choice.monitor_id if checkbox.value else None
 
     def _stay_open(self, reason: str) -> None:
-        """Drop a save that was waiting and say why, below any earlier error."""
+        """Drop a save that was waiting and say why, above any earlier error."""
         self._save_when_ready = False
-        self._on_completion_hint("")
-        self.show_error("\n".join(filter(None, (self.initial_error, reason))))
+        self.show_error("\n".join(filter(None, (reason, self.initial_error))))
 
     def action_toggle_interrupt(self) -> None:
         """Tick or clear the interrupt choice, when there is one."""
@@ -535,25 +573,24 @@ class BeadNoteModal(ModalScreen[BeadNoteResult | BeadNoteDraft | None]):
         if checkbox.display:
             checkbox.toggle()
 
-    def _on_completion_hint(self, message: str) -> None:
-        try:
-            hint = self.query_one("#bead-note-hint", Label)
-        except Exception:
-            return
-        if message:
-            hint.update(message)
-        else:
-            hint.update(self._hint_text())
+    def _show_message(self, message: str = "") -> None:
+        """Show *message* for now, else the last error, else how to attach files."""
+        hint = self.query_one("#bead-note-hint", Label)
+        error = self.query_one("#bead-note-error", Label)
+        hint.update(message or _HINT)
+        error.update(self.initial_error or "")
+        error.display = bool(self.initial_error) and not message
+        hint.display = not error.display
+
+    @on(TextArea.Changed)
+    def _forget_message(self) -> None:
+        if not self._save_when_ready:
+            self._show_message()
 
     def show_error(self, message: str) -> None:
         """Show an inline authoring diagnostic; the typed text is kept."""
         self.initial_error = message
-        try:
-            error_label = self.query_one("#bead-note-error", Label)
-        except Exception:
-            return
-        error_label.update(message)
-        error_label.display = True
+        self._show_message()
 
     @on(Button.Pressed)
     def _on_button_pressed(self, event: Button.Pressed) -> None:
@@ -572,7 +609,7 @@ class BeadNoteModal(ModalScreen[BeadNoteResult | BeadNoteDraft | None]):
             return
         if self._finding_bead or self._unchecked_interrupt is not None:
             self._save_when_ready = True
-            self._on_completion_hint(
+            self._show_message(
                 "Finding the bead, then saving…"
                 if self._finding_bead
                 else "Checking the monitor you chose to stop, then saving…"
@@ -611,6 +648,7 @@ __all__ = [
     "BeadNoteDraft",
     "BeadNoteModal",
     "BeadNoteResult",
+    "NoteTarget",
     "_BeadNoteTextArea",
     "_attachment_trigger_at",
     "_complete_attachment_prefix",

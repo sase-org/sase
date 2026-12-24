@@ -11,18 +11,27 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ..modals.bead_note_modal import BeadNoteDraft, BeadNoteModal, BeadNoteResult
+from sase.terminal_text import strip_terminal_controls
+
+from ..modals.bead_note_modal import (
+    BeadNoteDraft,
+    BeadNoteModal,
+    BeadNoteResult,
+    NoteTarget,
+)
 from ._bead_note_drafts import BeadNoteDrafts, ProjectBead, joined_draft
 from ._bead_note_store import (
     NoteSave,
     NoteSaveQueue,
     SavedNote,
     find_bead_for_note,
+    find_note_outlook,
 )
 from .proc_actions import TrackedProcResult
 
 if TYPE_CHECKING:
     from sase.bead.changes.interrupt import InterruptChoice
+    from sase.bead.changes.outlook import NoteOutlook
     from sase.bead.model import Issue
 
 
@@ -60,9 +69,15 @@ class _BeadLookup:
         self._issue: Issue | None = None
         self.checkout: Path | None = None
 
-    def find_bead(self) -> Path:
+    def find_bead(self) -> NoteTarget:
         self.checkout, self._issue = find_bead_for_note(*self._bead)
-        return self.checkout
+        title = " ".join(strip_terminal_controls(str(self._issue.title)).split())
+        return NoteTarget(title, self.checkout)
+
+    def find_outlook(self) -> NoteOutlook | None:
+        if self.checkout is None or self._issue is None:
+            return None
+        return find_note_outlook(self.checkout, self._issue)
 
     def find_interrupt(self) -> InterruptChoice | None:
         from sase.bead.changes.interrupt import interrupt_choice
@@ -112,6 +127,7 @@ class _BeadNoteFlow:
                 error=error,
                 audience_requested=shown.audience_requested,
                 find_bead=lookup.find_bead,
+                find_outlook=lookup.find_outlook,
                 find_interrupt=lookup.find_interrupt,
                 interrupt_requested=interrupt,
                 keymaps=getattr(self._app, "_keymap_registry", None),

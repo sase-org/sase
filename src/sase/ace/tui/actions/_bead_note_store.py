@@ -18,7 +18,7 @@ from ._artifacts_beads_common import bead_note_author
 from .proc_actions import TrackedProcResult
 
 if TYPE_CHECKING:
-    from sase.bead.changes.outlook import PersonChangeWatch
+    from sase.bead.changes.outlook import NoteOutlook, PersonChangeWatch
 
 log = logging.getLogger(__name__)
 
@@ -61,6 +61,16 @@ def find_bead_for_note(project: str, bead_id: str) -> tuple[Path, Issue]:
         raise _BeadNoteUnavailableError(
             f"SASE cannot read the bead store of {label}, so this note cannot be saved."
         ) from exc
+
+
+def find_note_outlook(checkout: Path, issue: Issue) -> NoteOutlook | None:
+    """Return who would see a note on *issue*, or ``None`` if SASE cannot tell."""
+    from sase.bead.changes.outlook import note_outlook
+    from sase.bead.cli_common import get_read_view
+
+    with get_read_view(cwd=checkout) as store:
+        beads_dir = store.beads_dir
+    return note_outlook(beads_dir, issue)
 
 
 @dataclass(frozen=True)
@@ -278,4 +288,5 @@ __all__ = [
     "NoteSaveQueue",
     "SavedNote",
     "find_bead_for_note",
+    "find_note_outlook",
 ]

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from sase.bead.changes.origin import resolve_bead_event_origin
 from sase.bead.changes.outlook import monitor_age
+from sase.bead.changes.render import printable
 
 if TYPE_CHECKING:
     from sase.bead.changes.outlook import PersonChangeWatch
@@ -22,8 +23,6 @@ if TYPE_CHECKING:
 _logger = logging.getLogger(__name__)
 
 _MAX_COMMAND_CHARS = 60
-#: A dialog fits the command, how long it has run and a key on one line.
-_MAX_CHOICE_COMMAND_CHARS = 32
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +44,12 @@ class InterruptChoice:
     monitor_id: str
     text: str
     """The wording of the offer, such as ``Stop `just check` now``."""
+
+    command: str = ""
+    """The command as *text* names it, which a narrow dialog may shorten."""
+
+    agent: str = ""
+    """The agent that waits on the monitor and would start again."""
 
 
 def person_is_acting() -> bool:
@@ -68,12 +73,12 @@ def interrupt_choice(issue: Issue) -> InterruptChoice | None:
     if monitor is None:
         return None
     name = _command_name(monitor)
-    if len(name) > _MAX_CHOICE_COMMAND_CHARS:
-        name = f"{name[: _MAX_CHOICE_COMMAND_CHARS - 1].rstrip()}…"
     # A staged command has not started, so it has no age yet.
     age = monitor_age(monitor) if monitor.monitor_state == "running" else ""
     text = f"Stop `{name}` now ({age})" if age else f"Stop `{name}` now"
-    return InterruptChoice(monitor.monitor_id, text)
+    return InterruptChoice(
+        monitor.monitor_id, text, name, printable(_assigned_agent(issue))
+    )
 
 
 def interrupt_for_note(
@@ -235,16 +240,22 @@ def _nothing_to_stop(issue: Issue) -> str:
     return "Its agent is not waiting on a monitor here, so there was nothing to stop."
 
 
+def _assigned_agent(issue: Issue) -> str:
+    """Return the name of the agent assigned to *issue*, or an empty string."""
+    from sase.bead.changes.session import change_session_id, change_session_name
+
+    assignee = issue.assignee.strip()
+    return change_session_name(change_session_id(assignee)) if assignee else ""
+
+
 def _assigned_monitor(issue: Issue) -> MonitorRecord | None:
     """Return the unfinished monitor of the agent assigned to *issue*."""
     from sase.assigned_bead import resolve_assigned_bead_id
-    from sase.bead.changes.session import change_session_id, change_session_name
     from sase.monitor.store import lane_monitor_records, read_monitor_marker
 
-    assignee = issue.assignee.strip()
-    if not assignee:
+    lane = _assigned_agent(issue)
+    if not lane:
         return None
-    lane = change_session_name(change_session_id(assignee))
     found = []
     for row in lane_monitor_records(None, lane):
         if resolve_assigned_bead_id(env={}, artifacts_dir=row.artifact_dir) != issue.id:

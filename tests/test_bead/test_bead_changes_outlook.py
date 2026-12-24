@@ -4,15 +4,22 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
 from sase.bead.changes import outlook
-from sase.bead.changes.outlook import _AgentOutlook, _render_outlooks
+from sase.bead.changes.outlook import (
+    NoteOutlook,
+    _AgentOutlook,
+    _render_outlooks,
+    note_outlook,
+)
 from sase.bead.changes.session import current_change_session
 from sase.bead.changes.unread import start_finishing
+from sase.bead.project import BEADS_DIRNAME_ROOT, BeadProject
 from sase.core import time as core_time
 from sase.core.agent_scan_facade import (
     default_agent_artifact_index_path,
@@ -268,3 +275,147 @@ def test_several_beads_name_only_the_ones_with_an_agent() -> None:
     assert _render_outlooks({"x-2": (ended,), "x-3": (ended,)}) == [
         "No agent is running on these beads."
     ]
+
+
+def _wait_on_monitor(world: BeadChangesWorld, state: str = "running") -> None:
+    _finish(_run(world))
+    make_monitor(
+        "proj",
+        "20261223130000",
+        f"{AGENT}--mon",
+        lane=AGENT,
+        monitor_id="aaa111",
+        monitor_state=state,
+        bead_id=world.bead_id,
+        **_alive(),
+    )
+    _index()
+
+
+def _wait_for_answer(world: BeadChangesWorld) -> None:
+    _finish(_run(world))
+    _run(
+        world,
+        f"{AGENT}--gate",
+        hour=13,
+        agent_session=AGENT,
+        agent_session_role="gate",
+        gate_id="gate-1",
+    )
+
+
+def _queue(world: BeadChangesWorld) -> None:
+    run = _run(world, run_started_at=None)
+    (run / "waiting.json").write_text(json.dumps({"waiting_for": []}), encoding="utf-8")
+    _index()
+
+
+def _forget_reads(world: BeadChangesWorld) -> None:
+    for path in world.ledger_files():
+        path.unlink()
+
+
+def _run_untracked(world: BeadChangesWorld) -> None:
+    _run(world)
+    _forget_reads(world)
+
+
+def _add_helper(world: BeadChangesWorld) -> None:
+    _run(world)
+    world.start_turn("helper")
+    _run(world, "helper", hour=13)
+
+
+def _before_a_note(world: BeadChangesWorld) -> NoteOutlook | None:
+    """Return what the Add note dialog says before anything is written."""
+    world.as_person()
+    with BeadProject(world.person_store, beads_dirname=BEADS_DIRNAME_ROOT) as store:
+        return note_outlook(store.beads_dir, store.show(world.bead_id))
+
+
+@pytest.mark.parametrize(
+    ("arrange", "expected"),
+    [
+        (_run, ("working", f"{AGENT} sees this after its next sase command.")),
+        (
+            _wait_on_monitor,
+            ("monitoring", f"{AGENT} sees this when its monitor finishes."),
+        ),
+        (
+            lambda world: _wait_on_monitor(world, "staged"),
+            ("starting", f"{AGENT} sees this when its next turn starts."),
+        ),
+        (_wait_for_answer, ("asking", f"{AGENT} sees this when you answer it.")),
+        (_queue, ("starting", f"{AGENT} sees this when its next turn starts.")),
+        (
+            lambda world: _finish(_run(world)),
+            ("finished", f"{AGENT} has finished and will not see this."),
+        ),
+        (
+            lambda world: _run(world, source_machine="mac"),
+            ("elsewhere", f"{AGENT} sees this after mac syncs its beads."),
+        ),
+        (
+            _forget_reads,
+            ("elsewhere", f"{AGENT} sees this after its machine syncs its beads."),
+        ),
+        (
+            _run_untracked,
+            ("working", f"{AGENT} may not see this: SASE is not tracking it."),
+        ),
+        (
+            _add_helper,
+            ("working", f"{AGENT} sees this after its next sase command. (+1 more)"),
+        ),
+    ],
+    ids=[
+        "working",
+        "monitoring",
+        "monitor-not-started",
+        "asking",
+        "queued",
+        "finished",
+        "another-machine",
+        "unknown-machine",
+        "untracked",
+        "several",
+    ],
+)
+def test_a_dialog_says_who_sees_a_note_before_it_is_written(
+    world: BeadChangesWorld,
+    arrange: Callable[[BeadChangesWorld], object],
+    expected: tuple[str, str],
+) -> None:
+    arrange(world)
+
+    found = _before_a_note(world)
+
+    assert found is not None
+    assert (found.state, found.line) == expected
+    assert found.agent == AGENT
+
+
+def test_a_dialog_says_that_no_agent_is_there(world: BeadChangesWorld) -> None:
+    _run(world, pid=DEAD_PID, process_identity=None)
+
+    assert _before_a_note(world) == NoteOutlook(
+        "none", "", "No agent is working on this bead."
+    )
+
+
+def test_a_dialog_says_nothing_when_sase_cannot_tell(
+    world: BeadChangesWorld, tmp_path: Path
+) -> None:
+    _run(world)
+    with BeadProject(world.person_store, beads_dirname=BEADS_DIRNAME_ROOT) as store:
+        issue = store.show(world.bead_id)
+    assert note_outlook(tmp_path / "sdd" / "beads", issue) is None
+
+    default_agent_artifact_index_path().unlink()
+    assert _before_a_note(world) is None
+
+    def broken(_bead_id: str) -> None:
+        raise OSError("ledger unavailable")
+
+    world.monkeypatch.setattr(outlook, "list_session_records", broken)
+    assert _before_a_note(world) is None

@@ -201,27 +201,31 @@ def _assigned(world: BeadChangesWorld) -> Issue:
 
 
 @pytest.mark.parametrize(
-    ("monitor", "choice"),
+    ("monitor", "command", "age"),
     [
-        ({}, "Stop `just check` now (8m so far)"),
+        ({}, "just check", " (8m so far)"),
         (
             {"monitor_command": "just test tests/ace/tui/test_one_long_name.py"},
-            "Stop `just test tests/ace/tui/test_on…` now (8m so far)",
+            "just test tests/ace/tui/test_one_long_name.py",
+            " (8m so far)",
         ),
-        ({"monitor_state": "staged"}, "Stop `just check` now"),
-        ({"monitor_state": "completed", "monitor_settled": True}, None),
+        ({"monitor_state": "staged"}, "just check", ""),
+        ({"monitor_state": "completed", "monitor_settled": True}, None, ""),
     ],
     ids=["running", "long-command", "not-started", "finished"],
 )
 def test_a_dialog_names_the_monitor_it_would_stop(
-    world: BeadChangesWorld, monitor: dict[str, Any], choice: str | None
+    world: BeadChangesWorld, monitor: dict[str, Any], command: str | None, age: str
 ) -> None:
     # Through the module, because this directory pins the clock there.
     started = core_time.local_now() - timedelta(minutes=8, seconds=20)
     _monitor(world, **{"run_started_at": started.isoformat(), **monitor})
 
     assert interrupt_choice(_assigned(world)) == (
-        choice and InterruptChoice("abc123def456", choice)
+        command
+        and InterruptChoice(
+            "abc123def456", f"Stop `{command}` now{age}", command, "acme"
+        )
     )
 
 

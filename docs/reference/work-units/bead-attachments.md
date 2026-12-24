@@ -171,11 +171,13 @@ scan checks.
 
 ### From the Beads pane
 
-Select a bead in the Beads pane and press `N` to open the add-note editor. Earlier notes
-remain in place. Add `@<path>` to capture a file snapshot on save: `Tab` completes
-paths, pasting a single existing file path inserts an attachment reference, and `@@`
-inserts a literal `@`. Relative paths start from the project's primary checkout. Press
-`Ctrl+S` or **Add note** to save.
+Select a bead in the Beads pane and press `N` to open the add-note editor. It shows the
+bead's title and one line that says who sees the note and when, for example
+`sase-23i sees this after its next sase command.` The line stays blank when SASE cannot
+tell. Earlier notes remain in place. Add `@<path>` to capture a file snapshot on save:
+`Tab` completes paths, pasting a single existing file path inserts an attachment
+reference, and `@@` inserts a literal `@`. Relative paths start from the project's
+primary checkout. Press `Ctrl+S` or **Add note** to save.
 
 You can add another note while one is still saving; notes on one bead are stored in the
 order you sent them. `Esc` keeps your text and audience as a draft for that bead until
@@ -183,17 +185,18 @@ SASE restarts. If a note cannot be saved, the editor reopens with the text and t
 error, or keeps the text as a draft when you are typing somewhere else.
 
 Before saving, use `Ctrl+T` to cycle the audience request through automatic
-(`Attachments: automatic (SASE decides)`), private (`🔒 private (narrows freely)`), and
-public (`🌐 public (confirms on save)`). Automatic applies the audience policy above;
-private requests private storage; public requests publication for the note's new
-attachments. Existing attachments keep their audience. This key is configurable as
+(`Attachments: automatic`), private (`🔒 private`), and public
+(`🌐 public (confirms on save)`). Automatic applies the audience policy above; private
+requests private storage; public requests publication for the note's new attachments.
+Existing attachments keep their audience. This key is configurable as
 `beads_toggle_note_audience`.
 
 When the bead's agent is waiting on a monitor, the editor also offers to stop it, for
 example ``Stop `just check` now (8m so far)``. The choice is off by default. Press
-`Ctrl+R` to turn it on; saving then does what `sase bead note -i` does and shows the
-same reply. Only the monitor named there is stopped: if the agent has moved on by then,
-the note is saved and nothing is stopped. This key is configurable as
+`Ctrl+R` to turn it on: the choice turns amber, the line names the agent that restarts,
+and the button reads **Add note & stop**. Saving then does what `sase bead note -i` does
+and shows the same reply. Only the monitor named there is stopped: if the agent has
+moved on by then, the note is saved and nothing is stopped. This key is configurable as
 `ace.keymaps.bead_note.toggle_interrupt`.
 
 Saving with public selected opens **Publish attachments**. Choose **Publish** to confirm

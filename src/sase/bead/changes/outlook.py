@@ -36,20 +36,22 @@ _logger = logging.getLogger(__name__)
 _WORKED_STATUSES = frozenset({Status.CLAIMED, Status.IN_PROGRESS})
 _ENDED_STATES = frozenset({"finished", "none"})
 
+AgentState = Literal[
+    "working",
+    "monitoring",
+    "asking",  # Waiting for a person's answer.
+    "starting",  # Queued, starting up, or between two turns.
+    "finished",
+    "elsewhere",  # On another machine.
+    "none",
+]
+
 
 @dataclass(frozen=True)
 class _AgentOutlook:
     """What one agent on a bead is doing, and so when it can see a change."""
 
-    state: Literal[
-        "working",
-        "monitoring",
-        "asking",  # Waiting for a person's answer.
-        "starting",  # Queued, starting up, or between two turns.
-        "finished",
-        "elsewhere",  # On another machine.
-        "none",
-    ]
+    state: AgentState
     agent: str = ""
     tracked: bool = True
     """Whether SASE records what this agent reads. If not, nothing reminds it."""
@@ -59,6 +61,17 @@ class _AgentOutlook:
 
     machine: str = ""
     """Where an ``elsewhere`` agent runs, when that is known."""
+
+
+@dataclass(frozen=True)
+class NoteOutlook:
+    """Who would see a note on one bead, and when."""
+
+    state: AgentState
+    agent: str
+    """The agent *line* names, or an empty string when nobody works on the bead."""
+
+    line: str
 
 
 @dataclass(frozen=True)
@@ -136,6 +149,29 @@ def watch_person_changes(
         return None
 
 
+def note_outlook(beads_dir: Path, issue: Issue) -> NoteOutlook | None:
+    """Return who would see a note that a person adds to *issue* now.
+
+    ``None`` means SASE cannot say: the store is inside the project's own
+    repository, whose changes travel with its commits, or the lookup failed.
+    """
+    from sase.bead._sync_diagnostics import is_in_tree_beads_dir
+
+    try:
+        if is_in_tree_beads_dir(beads_dir):
+            return None
+        outlooks = _bead_agent_outlooks([issue])
+    except Exception as exc:  # noqa: BLE001 - a note never needs this.
+        _logger.warning("Could not tell who would see a note: %s", exc)
+        return None
+    if outlooks is None:
+        return None
+    first, *others = outlooks[issue.id]
+    agent = "" if first.state == "none" else printable(first.agent)
+    more = f" (+{len(others)} more)" if others else ""
+    return NoteOutlook(first.state, agent, f"{_short_sentence(agent, first)}{more}")
+
+
 def print_replies(watch: PersonChangeWatch | None, bead_ids: Iterable[str]) -> None:
     """Print what happens next to the changes *watch* covers."""
     if watch is not None:
@@ -196,6 +232,30 @@ def _sentence(subject: str, outlook: _AgentOutlook) -> str:
             )
         case _:
             return "No agent is running on this bead."
+
+
+def _short_sentence(agent: str, outlook: _AgentOutlook) -> str:
+    """Return the form of :func:`_sentence` that fits on one row of a dialog."""
+    match outlook.state:
+        case "working" | "monitoring" if not outlook.tracked:
+            return f"{agent} may not see this: SASE is not tracking it."
+        case "working":
+            return f"{agent} sees this after its next sase command."
+        case "monitoring":
+            return f"{agent} sees this when its monitor finishes."
+        case "asking":
+            return f"{agent} sees this when you answer it."
+        case "starting":
+            return f"{agent} sees this when its next turn starts."
+        case "finished":
+            return f"{agent} has finished and will not see this."
+        case "elsewhere":
+            return (
+                f"{agent} sees this after {outlook.machine or 'its machine'} "
+                "syncs its beads."
+            )
+        case _:
+            return "No agent is working on this bead."
 
 
 def _monitor_label(monitor: MonitorRecord | None) -> str:
@@ -371,8 +431,11 @@ def _may_work_on(turn: AgentArtifactRecordWire, bead_id: str) -> bool:
 
 
 __all__ = [
+    "AgentState",
+    "NoteOutlook",
     "PersonChangeWatch",
     "monitor_age",
+    "note_outlook",
     "print_replies",
     "watch_person_changes",
 ]

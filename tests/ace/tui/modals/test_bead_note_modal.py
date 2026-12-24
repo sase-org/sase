@@ -18,6 +18,7 @@ from sase.ace.tui.modals.bead_note_modal import (
     BeadNoteDraft,
     BeadNoteModal,
     BeadNoteResult,
+    NoteTarget,
     _attachment_trigger_at,
     _complete_attachment_prefix,
     _format_pasted_path_for_note,
@@ -179,6 +180,10 @@ def test_toggle_note_audience_key_has_default() -> None:
 _CHOICE = InterruptChoice("mon-1", "Stop `just check [fast]` now (8m so far)")
 
 
+def _shown(modal: BeadNoteModal, selector: str) -> str:
+    return str(modal.query_one(selector, Label).content)
+
+
 async def _wait_for_choice(pilot: Pilot[None], modal: BeadNoteModal) -> Checkbox:
     checkbox = modal.query_one("#bead-note-interrupt", Checkbox)
     await wait_for(pilot, lambda: bool(checkbox.display))
@@ -201,7 +206,8 @@ async def test_the_interrupt_choice_is_off_until_its_key_is_pressed() -> None:
             pilot.app.push_screen(modal, callback=dismissed.append)
             await pilot.pause()
             checkbox = await _wait_for_choice(pilot, modal)
-            assert str(checkbox.label) == f"{_CHOICE.text}  Ctrl+R"
+            assert str(checkbox.label) == _CHOICE.text
+            assert _shown(modal, "#bead-note-interrupt-key") == "Ctrl+R"
             assert checkbox.value is False
 
             await pilot.press(*press, "ctrl+s")
@@ -296,7 +302,7 @@ async def test_a_restored_choice_is_cleared_when_its_monitor_is_gone(
         await pilot.pause()
 
         assert dismissed == [] and pilot.app.screen is modal
-        assert str(error.content).startswith("No space [left].\n")
+        assert str(error.content).endswith("\nNo space [left].")
         checkbox = modal.query_one("#bead-note-interrupt", Checkbox)
         assert (checkbox.display, checkbox.value) == (offered, False)
         await pilot.press("ctrl+s")
@@ -308,7 +314,7 @@ async def test_a_restored_choice_is_cleared_when_its_monitor_is_gone(
 async def test_a_bead_that_cannot_be_found_keeps_the_text_and_is_not_saved() -> None:
     dismissed: list[Any] = []
 
-    def missing() -> Path:
+    def missing() -> NoteTarget:
         raise LookupError("alpha-9 is not in the bead store of Alpha.")
 
     async with _TestApp().run_test(size=(100, 40)) as pilot:
@@ -333,9 +339,9 @@ async def test_an_early_save_waits_for_the_bead_but_not_for_the_offer(
     dismissed: list[Any] = []
     found, looked = Event(), Event()
 
-    def find_bead() -> Path:
+    def find_bead() -> NoteTarget:
         found.wait(30)
-        return tmp_path
+        return NoteTarget("Return JSON", tmp_path)
 
     def find_interrupt() -> None:
         looked.wait(30)
@@ -387,5 +393,5 @@ async def test_configured_keys_replace_the_defaults() -> None:
         assert checkbox.value is False
         await pilot.press("f9")
         assert checkbox.value is True
-        assert str(checkbox.label).endswith("  f9")
-        assert modal._audience_text() == "Attachments: automatic (SASE decides)"
+        assert _shown(modal, "#bead-note-interrupt-key") == "f9"
+        assert [str(key.content) for key in modal.query(".bead-note-key")] == ["", "f9"]
