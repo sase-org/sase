@@ -436,8 +436,21 @@ MANIFEST_PATH = ROOT / "tests" / "contract_manifest.txt"
 # the command above on this host, so the 90-entry set is the 89-entry
 # measurement plus about 1 s. The next candidate should displace an entry
 # rather than add one.
-_MANIFEST_ENTRY_BUDGET = 90
-_MEASURED_SERIAL_COST = "154.57 serial seconds across the prior 90-entry set; 89 after dropping the unmarked handoff file; 90 after adding the ~1 s bundle-size gate"
+#
+# Re-curated to 92 on 2026-12-24 when `test_exercise_release.py` (769 lines)
+# split by concern to keep every file under 500 lines:
+# `test_exercise_release_merge.py` (leg verdict merging) and
+# `test_exercise_release_previous_version.py` (N-1 version resolution) moved
+# out, leaving the original file with the leg step-runner tests. Each file
+# keeps the marker for the reason the original earned it: `tools/exercise_release`
+# is not a node in the import graph, so scoped selection cannot see a
+# regression in it otherwise. The two added paths redistribute the same 26
+# tests rather than expanding contract membership. The whole 92-entry set
+# measured 147.2 s under the command above on this host (single run; 1243
+# passed; load average ~22-26). The next candidate should displace an entry
+# rather than add one.
+_MANIFEST_ENTRY_BUDGET = 92
+_MEASURED_SERIAL_COST = "147.2 serial seconds across the 92-entry set"
 
 
 def _load_refresh_tool() -> ModuleType:
