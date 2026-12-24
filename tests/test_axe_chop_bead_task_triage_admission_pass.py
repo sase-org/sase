@@ -18,13 +18,13 @@ from sase.core.agent_scan_wire import AgentArtifactScanOptionsWire
 from sase.core.paths import sase_projects_dir
 from sase.feature_flags.snapshot import override_flags
 from tests._axe_chop_bead_task_triage_admission_helpers import (
-    _BEAD,
-    _PROJECT,
-    _admission_stubs_fixture,  # noqa: F401 (registers the admission fixture)
-    _fresh_report,
-    _grant,
-    _open_task,
-    _record,
+    BEAD,
+    PROJECT,
+    add_grant,
+    admission_stubs_fixture,  # noqa: F401 (registers the admission fixture)
+    agent_record,
+    fresh_report,
+    open_task,
 )
 from tests._axe_chop_bead_task_triage_helpers import make_runtime, patch_project
 
@@ -47,20 +47,20 @@ def test_terminal_reservations_skip_admission_facts(
     stubs = _admission_stubs
     patch_project(monkeypatch, gate_home, [])
     runtime = make_runtime(gate_home)
-    task = _open_task()
+    task = open_task()
     stubs.issues.append(task)
-    _grant()
-    _fresh_report()
+    add_grant()
+    fresh_report()
 
     with override_flags(approved_launch=True):
         task_triage._run(runtime)
-        assert api.reservation(_PROJECT, "req-1")["state"] == "submitted"
+        assert api.reservation(PROJECT, "req-1")["state"] == "submitted"
         if terminal == "launched":
-            stubs.records.append(_record())
+            stubs.records.append(agent_record())
         else:
             task.status = Status.CLOSED
         assert task_triage._run(runtime).counters["admission_retired"] == 1
-        assert api.reservation(_PROJECT, "req-1")["state"] == terminal
+        assert api.reservation(PROJECT, "req-1")["state"] == terminal
         assert api.status()["grants"][0]["state"] == "retired"
 
         stubs.read.reset_mock()
@@ -74,19 +74,19 @@ def test_terminal_reservations_skip_admission_facts(
     assert idle.counters == baseline.counters
     assert idle.reason == "no_triage_changes"
 
-    payload = admission.collect_dry_run_input([(_PROJECT, gate_home)])
+    payload = admission.collect_dry_run_input([(PROJECT, gate_home)])
     stubs.read.assert_called_once_with(gate_home)
     stubs.scan.assert_not_called()
     assert payload["launch_proofs"] == []
-    assert payload["project_beads"][0]["project"] == _PROJECT
+    assert payload["project_beads"][0]["project"] == PROJECT
     assert payload["reservations"][0]["state"] == terminal
 
 
 def test_dry_run_reads_all_stores_but_scans_only_grant_projects(
     _admission_stubs,
 ) -> None:
-    _grant(project="A")
-    _grant("other", "req-2", project="A")
+    add_grant(project="A")
+    add_grant("other", "req-2", project="A")
 
     payload = admission.collect_dry_run_input([("A", "a"), ("B", "b")])
 
@@ -98,14 +98,14 @@ def test_dry_run_reads_all_stores_but_scans_only_grant_projects(
 def test_refresh_shrinks_scan_scope_and_stops_reads_after_last_retirement(
     gate_home: Path, _admission_stubs
 ) -> None:
-    _grant("b-1", "req-2", project="B")
-    _grant("a-1", project="A")
-    _fresh_report()
-    closed_a = _open_task("a-1")
-    closed_b = _open_task("b-1")
+    add_grant("b-1", "req-2", project="B")
+    add_grant("a-1", project="A")
+    fresh_report()
+    closed_a = open_task("a-1")
+    closed_b = open_task("b-1")
     closed_a.status = closed_b.status = Status.CLOSED
     stubs = _admission_stubs
-    stubs.read.side_effect = [[closed_a], [_open_task("b-1")], [closed_a], [closed_b]]
+    stubs.read.side_effect = [[closed_a], [open_task("b-1")], [closed_a], [closed_b]]
 
     with override_flags(approved_launch=True):
         counters = admission.run_approved_launch_admission(
@@ -125,10 +125,10 @@ def test_second_walk_failure_keeps_first_admission_and_stops_before_reserve(
     gate_home: Path, monkeypatch: pytest.MonkeyPatch, _admission_stubs
 ) -> None:
     stubs = _admission_stubs
-    stubs.issues.extend([_open_task(), _open_task("sase-task.2")])
-    _grant()
-    _grant("sase-task.2", "req-2")
-    _fresh_report()
+    stubs.issues.extend([open_task(), open_task("sase-task.2")])
+    add_grant()
+    add_grant("sase-task.2", "req-2")
+    fresh_report()
     stubs.scan.side_effect = [SimpleNamespace(records=[]), OSError("walk failed")]
     runtime = make_runtime(gate_home)
     warnings: list[str] = []
@@ -136,48 +136,48 @@ def test_second_walk_failure_keeps_first_admission_and_stops_before_reserve(
 
     with override_flags(approved_launch=True):
         counters = admission.run_approved_launch_admission(
-            runtime, inventory_stores=[(_PROJECT, gate_home)]
+            runtime, inventory_stores=[(PROJECT, gate_home)]
         )
 
     assert counters == {"admitted": 1}
     assert (
-        stubs.scan.call_args_list == [call(sase_projects_dir(), _options(_PROJECT))] * 2
+        stubs.scan.call_args_list == [call(sase_projects_dir(), _options(PROJECT))] * 2
     )
     assert any("launch proof scan failed: walk failed" in line for line in warnings)
-    assert stubs.submitted == [(_PROJECT, _BEAD)]
-    assert api.reservation(_PROJECT, "req-1")["state"] == "submitted"
-    assert api.reservation(_PROJECT, "req-2") is None
+    assert stubs.submitted == [(PROJECT, BEAD)]
+    assert api.reservation(PROJECT, "req-1")["state"] == "submitted"
+    assert api.reservation(PROJECT, "req-2") is None
 
 
 def test_open_bead_proven_by_marker_presence_outside_ace_run(
     gate_home: Path, _admission_stubs
 ) -> None:
     stubs = _admission_stubs
-    stubs.issues.append(_open_task())
-    _grant()
-    _fresh_report()
-    stores = [(_PROJECT, gate_home)]
+    stubs.issues.append(open_task())
+    add_grant()
+    fresh_report()
+    stores = [(PROJECT, gate_home)]
     runtime = make_runtime(gate_home)
 
     with override_flags(approved_launch=True):
         admission.run_approved_launch_admission(runtime, inventory_stores=stores)
         stubs.records.extend(
             [
-                _record(done=True, project="other"),
-                _record(done=True, bead_id=None),
-                _record(done=True, bead_id=""),
+                agent_record(done=True, project="other"),
+                agent_record(done=True, bead_id=None),
+                agent_record(done=True, bead_id=""),
             ]
         )
         held = admission.run_approved_launch_admission(runtime, inventory_stores=stores)
         assert held == {"admission_held": 1}
-        assert api.reservation(_PROJECT, "req-1")["state"] == "submitted"
+        assert api.reservation(PROJECT, "req-1")["state"] == "submitted"
 
-        stubs.records.append(_record(done=True))
+        stubs.records.append(agent_record(done=True))
         proofs = admission.collect_dry_run_input(stores)["launch_proofs"]
         assert proofs == [
             {
-                "project": _PROJECT,
-                "bead_id": _BEAD,
+                "project": PROJECT,
+                "bead_id": BEAD,
                 "live_agent_named_bead": False,
                 "done_marker_exists": True,
             }
@@ -187,19 +187,19 @@ def test_open_bead_proven_by_marker_presence_outside_ace_run(
         )
 
     assert retired == {"admission_retired": 1}
-    assert api.reservation(_PROJECT, "req-1")["state"] == "launched"
-    assert stubs.submitted == [(_PROJECT, _BEAD)]
+    assert api.reservation(PROJECT, "req-1")["state"] == "launched"
+    assert stubs.submitted == [(PROJECT, BEAD)]
 
 
 def test_budget_spent_before_first_reservation_defers_all_eligible_until_next_pass(
     gate_home: Path, monkeypatch: pytest.MonkeyPatch, _admission_stubs
 ) -> None:
     stubs = _admission_stubs
-    stubs.issues.extend([_open_task(), _open_task("sase-task.2")])
-    _grant()
-    _grant("sase-task.2", "req-2")
-    _fresh_report()
-    stores = [(_PROJECT, gate_home)]
+    stubs.issues.extend([open_task(), open_task("sase-task.2")])
+    add_grant()
+    add_grant("sase-task.2", "req-2")
+    fresh_report()
+    stores = [(PROJECT, gate_home)]
     runtime = make_runtime(gate_home)
     messages: list[str] = []
     monkeypatch.setattr(runtime.log, "info", messages.append)
@@ -226,20 +226,20 @@ def test_budget_spent_before_first_reservation_defers_all_eligible_until_next_pa
             runtime, inventory_stores=stores
         )
     assert resumed["admitted"] == 2
-    assert stubs.submitted == [(_PROJECT, _BEAD), (_PROJECT, "sase-task.2")]
+    assert stubs.submitted == [(PROJECT, BEAD), (PROJECT, "sase-task.2")]
 
 
 def test_budget_reached_during_submit_finishes_ack_and_defers_only_next_start(
     gate_home: Path, monkeypatch: pytest.MonkeyPatch, _admission_stubs
 ) -> None:
     stubs = _admission_stubs
-    closed = _open_task("sase-task.3")
+    closed = open_task("sase-task.3")
     closed.status = Status.CLOSED
-    stubs.issues.extend([_open_task(), _open_task("sase-task.2"), closed])
-    _grant()
-    _grant("sase-task.2", "req-2")
-    _grant("sase-task.3", "req-3")
-    _fresh_report()
+    stubs.issues.extend([open_task(), open_task("sase-task.2"), closed])
+    add_grant()
+    add_grant("sase-task.2", "req-2")
+    add_grant("sase-task.3", "req-3")
+    fresh_report()
     monkeypatch.setattr(bead_config, "get_approved_launch_tick_cap", lambda: 5)
     monkeypatch.setattr(bead_config, "get_approved_launch_daily_cap", lambda: 10)
     now = 123.0
@@ -256,7 +256,7 @@ def test_budget_reached_during_submit_finishes_ack_and_defers_only_next_start(
     monkeypatch.setattr(admission, "_submit_task_launch", _slow_submit)
     with override_flags(approved_launch=True):
         counters = admission.run_approved_launch_admission(
-            make_runtime(gate_home), inventory_stores=[(_PROJECT, gate_home)]
+            make_runtime(gate_home), inventory_stores=[(PROJECT, gate_home)]
         )
 
     assert counters == {
@@ -265,11 +265,11 @@ def test_budget_reached_during_submit_finishes_ack_and_defers_only_next_start(
         "admission_deferred": 1,
         "admission_retired": 1,
     }
-    assert stubs.submitted == [(_PROJECT, _BEAD)]
-    first = api.reservation(_PROJECT, "req-1")
+    assert stubs.submitted == [(PROJECT, BEAD)]
+    first = api.reservation(PROJECT, "req-1")
     assert first["state"] == "submitted"
     assert first["proc_id"] == "proc-1"
-    assert api.reservation(_PROJECT, "req-2") is None
+    assert api.reservation(PROJECT, "req-2") is None
     assert sum(row["count"] for row in api.status()["daily_counts"]) == 1
 
 
@@ -279,18 +279,18 @@ def test_budget_adds_only_unreserved_admits_to_existing_deferrals(
     # Supply mixed verdicts so an evaluator deferral and a budget deferral
     # coexist even though the current tick cap applies to the whole pass.
     for number in range(1, 5):
-        _grant(f"sase-task.{number}", f"req-{number}")
-    admission._reserve(_PROJECT, "req-4", "sase-task.4", api.current_time_unix())
+        add_grant(f"sase-task.{number}", f"req-{number}")
+    admission._reserve(PROJECT, "req-4", "sase-task.4", api.current_time_unix())
     decisions = [
-        {"project": _PROJECT, "request_id": f"req-{number}", "verdict": verdict}
+        {"project": PROJECT, "request_id": f"req-{number}", "verdict": verdict}
         for number, verdict in enumerate(("hold", "defer", "admit", "admit"), start=1)
     ]
     monkeypatch.setattr(admission, "evaluate", Mock(return_value=decisions))
     monkeypatch.setattr(admission, "monotonic", Mock(side_effect=[0.0, 45.0]))
     with override_flags(approved_launch=True):
         counters = admission.run_approved_launch_admission(
-            make_runtime(gate_home), inventory_stores=[(_PROJECT, gate_home)]
+            make_runtime(gate_home), inventory_stores=[(PROJECT, gate_home)]
         )
     assert counters == {"admission_held": 1, "admission_deferred": 2}
     assert _admission_stubs.submitted == []
-    assert api.reservation(_PROJECT, "req-3") is None
+    assert api.reservation(PROJECT, "req-3") is None

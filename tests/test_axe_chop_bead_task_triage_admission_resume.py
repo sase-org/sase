@@ -25,12 +25,12 @@ from sase.workspace_provider.ownership import (
     OperationContext,
 )
 from tests._axe_chop_bead_task_triage_admission_helpers import (
-    _BEAD,
-    _PROJECT,
-    _admission_stubs_fixture,  # noqa: F401 (registers the admission fixture)
-    _fresh_report,
-    _grant,
-    _open_task,
+    BEAD,
+    PROJECT,
+    add_grant,
+    admission_stubs_fixture,  # noqa: F401 (registers the admission fixture)
+    fresh_report,
+    open_task,
 )
 from tests._axe_chop_bead_task_triage_helpers import make_runtime
 
@@ -40,17 +40,17 @@ type _BeforeSubmit = Callable[[str], None]
 def _pass(gate_home: Path) -> dict[str, int]:
     with override_flags(approved_launch=True):
         return admission.run_approved_launch_admission(
-            make_runtime(gate_home), inventory_stores=[(_PROJECT, gate_home)]
+            make_runtime(gate_home), inventory_stores=[(PROJECT, gate_home)]
         )
 
 
 def _decision(gate_home: Path) -> dict[str, Any]:
-    (decision,) = api.evaluate(admission.collect_dry_run_input([(_PROJECT, gate_home)]))
+    (decision,) = api.evaluate(admission.collect_dry_run_input([(PROJECT, gate_home)]))
     return decision
 
 
 def _reservation(request_id: str = "req-1") -> dict[str, Any]:
-    reservation = api.reservation(_PROJECT, request_id)
+    reservation = api.reservation(PROJECT, request_id)
     assert reservation is not None
     return reservation
 
@@ -61,19 +61,19 @@ def _daily_debits() -> int:
 
 def _interrupted_launch(stubs: Any, *, age: int = 60) -> None:
     """Leave the journal as a kill during checkout preparation leaves it."""
-    stubs.issues.append(_open_task())
-    _grant()
-    _fresh_report()
-    admission._reserve(_PROJECT, "req-1", _BEAD, api.current_time_unix() - age)
+    stubs.issues.append(open_task())
+    add_grant()
+    fresh_report()
+    admission._reserve(PROJECT, "req-1", BEAD, api.current_time_unix() - age)
 
 
 def _use_real_submit(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Submit through real claims and proc rows, without a remote or supervisor."""
     checkout = tmp_path / "leased"
     checkout.mkdir()
-    project_file = tmp_path / f"{_PROJECT}.sase"
+    project_file = tmp_path / f"{PROJECT}.sase"
     project_file.write_text(
-        f"WORKSPACE_DIR: {tmp_path}\n\nNAME: {_PROJECT}\nSTATUS: Ready\n",
+        f"WORKSPACE_DIR: {tmp_path}\n\nNAME: {PROJECT}\nSTATUS: Ready\n",
         encoding="utf-8",
     )
 
@@ -139,9 +139,9 @@ def test_kill_during_lease_preparation_ends_with_one_proc(
     monkeypatch: pytest.MonkeyPatch,
     _admission_stubs,
 ) -> None:
-    _admission_stubs.issues.append(_open_task())
-    _grant()
-    _fresh_report()
+    _admission_stubs.issues.append(open_task())
+    add_grant()
+    fresh_report()
     project_file = _use_real_submit(monkeypatch, tmp_path)
 
     _run_killed_pass(gate_home, "_prepare_from_primary_remote")
@@ -156,7 +156,7 @@ def test_kill_during_lease_preparation_ends_with_one_proc(
     assert "admitted" not in _pass(gate_home)
 
     (proc,) = read_procs()
-    assert task_launch.is_task_launch_proc(proc, project=_PROJECT, bead_id=_BEAD)
+    assert task_launch.is_task_launch_proc(proc, project=PROJECT, bead_id=BEAD)
     reservation = _reservation()
     assert reservation["state"] == "submitted"
     assert reservation["proc_id"] == proc.proc_id
@@ -169,9 +169,9 @@ def test_kill_just_after_the_marker_never_submits_again(
     monkeypatch: pytest.MonkeyPatch,
     _admission_stubs,
 ) -> None:
-    _admission_stubs.issues.append(_open_task())
-    _grant()
-    _fresh_report()
+    _admission_stubs.issues.append(open_task())
+    add_grant()
+    fresh_report()
     _use_real_submit(monkeypatch, tmp_path)
 
     _run_killed_pass(gate_home, "submit_via_lease")
@@ -198,14 +198,14 @@ def test_resume_logs_one_line(
 
     with override_flags(approved_launch=True):
         admission.run_approved_launch_admission(
-            runtime, inventory_stores=[(_PROJECT, gate_home)]
+            runtime, inventory_stores=[(PROJECT, gate_home)]
         )
 
     assert messages == [
-        f"[bead_task_triage] approved launch resuming {_BEAD}: "
+        f"[bead_task_triage] approved launch resuming {BEAD}: "
         "an earlier pass stopped before submitting it"
     ]
-    assert _admission_stubs.submitted == [(_PROJECT, _BEAD)]
+    assert _admission_stubs.submitted == [(PROJECT, BEAD)]
 
 
 def test_expired_window_holds_unproven(gate_home: Path, _admission_stubs) -> None:
@@ -246,15 +246,15 @@ def test_pause_holds_an_interrupted_launch_until_resumed(
 
     api.resume()
     assert _pass(gate_home)["admitted"] == 1
-    assert _admission_stubs.submitted == [(_PROJECT, _BEAD)]
+    assert _admission_stubs.submitted == [(PROJECT, BEAD)]
 
 
 def test_pause_during_preparation_stops_the_submit(
     gate_home: Path, monkeypatch: pytest.MonkeyPatch, _admission_stubs
 ) -> None:
-    _admission_stubs.issues.append(_open_task())
-    _grant()
-    _fresh_report()
+    _admission_stubs.issues.append(open_task())
+    add_grant()
+    fresh_report()
     submit = admission._submit_task_launch
 
     def _paused_meanwhile(
@@ -273,7 +273,7 @@ def test_pause_during_preparation_stops_the_submit(
 
     api.resume()
     assert _pass(gate_home)["admitted"] == 1
-    assert _admission_stubs.submitted == [(_PROJECT, _BEAD)]
+    assert _admission_stubs.submitted == [(PROJECT, BEAD)]
 
 
 @pytest.mark.parametrize(
@@ -283,7 +283,7 @@ def test_human_resolve_wins_over_resume(
     gate_home: Path, _admission_stubs, launched: bool, settled: str
 ) -> None:
     _interrupted_launch(_admission_stubs)
-    api.resolve(_BEAD, launched=launched)
+    api.resolve(BEAD, launched=launched)
 
     assert _pass(gate_home) == {"admission_retired": 1}
 
@@ -294,10 +294,10 @@ def test_human_resolve_wins_over_resume(
 def test_repeated_lease_error_retries_once_per_pass_without_new_debits(
     gate_home: Path, monkeypatch: pytest.MonkeyPatch, _admission_stubs
 ) -> None:
-    _admission_stubs.issues.extend([_open_task(), _open_task("sase-task.2")])
-    _grant()
-    _grant("sase-task.2", "req-2")
-    _fresh_report()
+    _admission_stubs.issues.extend([open_task(), open_task("sase-task.2")])
+    add_grant()
+    add_grant("sase-task.2", "req-2")
+    fresh_report()
     attempts: list[str] = []
 
     def _no_lease(_project: str, bead_id: str, _before_submit: _BeforeSubmit) -> Any:
@@ -308,12 +308,12 @@ def test_repeated_lease_error_retries_once_per_pass_without_new_debits(
         patch.setattr(admission, "_submit_task_launch", _no_lease)
         for expected in (1, 2, 3):
             assert _pass(gate_home) == {}
-            assert attempts == [_BEAD] * expected
+            assert attempts == [BEAD] * expected
             assert _reservation()["submit_phase"] == "preparing"
             assert _daily_debits() == 1
         # A failed lease ends the pass before it reserves another grant.
-        assert api.reservation(_PROJECT, "req-2") is None
+        assert api.reservation(PROJECT, "req-2") is None
 
     assert _pass(gate_home)["admitted"] == 2
-    assert _admission_stubs.submitted == [(_PROJECT, _BEAD), (_PROJECT, "sase-task.2")]
+    assert _admission_stubs.submitted == [(PROJECT, BEAD), (PROJECT, "sase-task.2")]
     assert _daily_debits() == 2

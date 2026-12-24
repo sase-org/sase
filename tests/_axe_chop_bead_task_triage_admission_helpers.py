@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -10,27 +11,28 @@ from unittest.mock import Mock
 import pytest
 
 import sase.scripts._bead_task_triage_admission as admission
+import sase.scripts._bead_task_triage_reconcile as task_triage
 from sase.bead import approved_launch as api
 from sase.bead import work_liveness
 from sase.bead.model import Issue, Status
 from sase.core import agent_scan_facade
 from sase.core.agent_scan_wire import AgentArtifactRecordWire, AgentMetaWire
-from tests._axe_chop_bead_task_triage_helpers import make_task
+from tests._axe_chop_bead_task_triage_helpers import make_runtime, make_task
 
-_BEAD = "sase-task.1"
-_PROJECT = "sase"
+BEAD = "sase-task.1"
+PROJECT = "sase"
 
 
-def _open_task(bead_id: str = _BEAD) -> Issue:
+def open_task(bead_id: str = BEAD) -> Issue:
     task = make_task(bead_id)
     task.status = Status.OPEN
     return task
 
 
-def _record(
+def agent_record(
     *,
-    project: str = _PROJECT,
-    bead_id: str | None = _BEAD,
+    project: str = PROJECT,
+    bead_id: str | None = BEAD,
     done: bool = False,
 ) -> AgentArtifactRecordWire:
     return AgentArtifactRecordWire(
@@ -49,7 +51,7 @@ def _record(
 
 
 @pytest.fixture(name="_admission_stubs")
-def _admission_stubs_fixture(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+def admission_stubs_fixture(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     """Keep the real proof derivation, evaluator and test journal."""
     issues: list[Issue] = []
     submitted: list[tuple[str, str]] = []
@@ -74,11 +76,11 @@ def _admission_stubs_fixture(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace
     )
 
 
-def _grant(
-    bead_id: str = _BEAD,
+def add_grant(
+    bead_id: str = BEAD,
     request_id: str = "req-1",
     *,
-    project: str = _PROJECT,
+    project: str = PROJECT,
     **overrides: Any,
 ) -> dict[str, Any]:
     values = {
@@ -90,7 +92,12 @@ def _grant(
     return api.grant(project, bead_id, request_id=request_id, **values)
 
 
-def _fresh_report(**overrides: Any) -> dict[str, Any]:
+def fresh_report(**overrides: Any) -> dict[str, Any]:
     values = {"intake": "on", "unreviewed": 0}
     values.update(overrides)
     return api.report_source("bob-tag", **values)
+
+
+def run_tick(gate_home: Path) -> Any:
+    """Run one full bead_task_triage tick."""
+    return task_triage._run(make_runtime(gate_home))
