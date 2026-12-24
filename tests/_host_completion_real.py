@@ -95,6 +95,15 @@ def write_turn(
     return artifact_dir
 
 
+def root_turn(projects_dir: Path, timestamp: str = "20261219100000") -> Path:
+    return write_turn(
+        projects_dir,
+        timestamp=timestamp,
+        name="worker",
+        done={"outcome": "completed", "model": "gpt-test"},
+    )
+
+
 def gate_meta(
     *,
     kind: str,
