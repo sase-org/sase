@@ -68,6 +68,7 @@ _REMOTE_AGENT_LOCAL_COMMANDS: frozenset[str] = frozenset(
         "app.toggle_agent_unread",
         "app.toggle_attempt_view",
         "app.view_agent_metadata",
+        "leader.add_bead_note",
         "leader.agent_from_cl",
         "leader.kill_and_edit",
         "leader.kill_and_edit_last",
@@ -394,6 +395,9 @@ def agents_available(spec: CommandSpec, ctx: CommandContext) -> bool:
         # ,X always targets this session's most recent accepted launch,
         # independent of the focused row or marks.
         return ctx.has_live_launch_record
+
+    if spec.id == "leader.add_bead_note":
+        return ctx.can_add_bead_note
 
     if spec.id == "leader.revert_agent":
         # Marks drive a bulk revert of every marked agent, so the command is

@@ -53,11 +53,13 @@ def test_restore_agent_meta_writes_loader_relevant_fields(tmp_path: Path) -> Non
         retry_times=retry_times,
         epic_time=epic_time,
         tribe="backend",
+        bead_id="sase-1",
     )
 
     AgentRevivalMixin._restore_agent_meta(agent, tmp_path)
     data = json.loads((tmp_path / "agent_meta.json").read_text())
 
+    assert data["bead_id"] == "sase-1"
     assert data["model"] == "claude-opus"
     assert data["llm_provider"] == "claude"
     assert data["vcs_provider"] == "GitHub"

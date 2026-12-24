@@ -280,6 +280,17 @@ still groups work by repository, deduplicates overlapping session matches, skips
 rows with no matching commits, and reports partial linked-repo failures instead of
 hiding them.
 
+### Adding a bead note {#bead-note}
+
+`,n` opens [Add note](../work-units/bead-attachments.md#from-the-beads-pane) for the bead
+the highlighted row is assigned, and the leader footer shows `n bead note` when there is
+one. Every turn of a session, monitors and gates included, uses the session's bead, and a
+workflow step uses its parent's. A clan uses the epic its phases belong to, or else the
+one bead its agents share. A bead the agent only read, created, or launched never counts.
+When there is no bead, a toast says why; marks are ignored. Archived rows are read-only,
+and for an agent on another machine the toast gives the `sase bead note` command to run
+there. On the Beads pane, `,n` does what `N` does.
+
 ## Hijack recovery panel
 
 The default `,k` binding hijacks the session's occupying turn for the focused row, and

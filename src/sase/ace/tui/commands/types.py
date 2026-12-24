@@ -255,6 +255,7 @@ class CommandContext:
     deck_view_cycle_available: bool = False
     fleet_enabled: bool = False
     selected_agent_remote: bool = False
+    can_add_bead_note: bool = False
     agent_tab_strip_visible: bool = False
     # ToolRun palette state (flag-gated; False when the flag is off).
     selected_node_has_tool_runs: bool = False

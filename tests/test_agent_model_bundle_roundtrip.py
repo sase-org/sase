@@ -84,6 +84,7 @@ def test_bundle_round_trip_preserves_plan_association() -> None:
         status="DONE",
         start_time=datetime(2025, 6, 15, 10, 30, 0),
         plan_path="/tmp/plan.md",
+        bead_id="sase-1.2",
         epic_bead_id="sase-1",
         phase_bead_id="sase-1.2",
     )
@@ -91,6 +92,7 @@ def test_bundle_round_trip_preserves_plan_association() -> None:
     restored = Agent.from_bundle_dict(agent.to_bundle_dict())
 
     assert restored.plan_path == "/tmp/plan.md"
+    assert restored.bead_id == "sase-1.2"
     assert restored.epic_bead_id == "sase-1"
     assert restored.phase_bead_id == "sase-1.2"
 

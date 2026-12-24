@@ -9,6 +9,7 @@ from ...artifact_tabs import (
     resolve_artifacts_subtabs,
 )
 from ...keymaps import KeymapRegistry, key_display_name
+from ...keymaps.display import leader_key_display
 from sase.core.artifact_relation_layout import (
     RelationRole,
     assign_relation_roles,
@@ -191,7 +192,10 @@ def artifact_sections(
                 *_relation_rows(km, contracts.get("beads")),
                 (d(a.beads_cycle_status), "Cycle selected bead status"),
                 (d(a.beads_edit), "Edit selected bead"),
-                (d(a.beads_add_note), "Append a bead note"),
+                (
+                    f"{d(a.beads_add_note)} / {leader_key_display(km, 'add_bead_note')}",
+                    "Append a bead note",
+                ),
                 (d(a.beads_toggle_note_audience), "Toggle note audience in note modal"),
                 (d(km.bead_note.toggle_interrupt), "Stop monitor (in note modal)"),
                 (d(a.beads_create), "Create bead"),

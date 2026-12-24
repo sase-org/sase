@@ -171,8 +171,10 @@ scan checks.
 
 ### From the Beads pane
 
-Select a bead in the Beads pane and press `N` to open the add-note editor. It shows the
-bead's title and one line that says who sees the note and when, for example
+Select a bead in the Beads pane and press `N` or `,n` to open the add-note editor. On
+the Agents tab, `,n` opens the same editor for
+[the selected row's bead](../tui/agents-tab-modes.md#bead-note). It shows the bead's
+title and one line that says who sees the note and when, for example
 `sase-23i sees this after its next sase command.` The line stays blank when SASE cannot
 tell. Earlier notes remain in place. Add `@<path>` to capture a file snapshot on save:
 `Tab` completes paths, pasting a single existing file path inserts an attachment

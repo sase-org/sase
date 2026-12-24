@@ -162,6 +162,10 @@ def mode_sections(km: KeymapRegistry) -> Sections:
                     key_sequence_display(lm.prefix, sk(lm.keys, "hijack_agent")),
                     "Hijack, cancel, or force latch",
                 ),
+                (
+                    key_sequence_display(lm.prefix, sk(lm.keys, "add_bead_note")),
+                    "Add a note to the agent's bead",
+                ),
                 (f"{d(lm.prefix)}{d(sk(lm.keys, 'runners'))}", "Show runners info"),
                 (
                     key_sequence_display(

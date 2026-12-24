@@ -19,6 +19,10 @@ class AgentStatePlanFields:
     sdd_plan_path: str | None = None
     plan_committed: bool | None = None
 
+    # The bead this agent was launched to work on. A phase worker records the
+    # more specific ``phase_bead_id`` below.
+    bead_id: str | None = None
+
     # Parent-epic identity is independent from the phase agent's authored plan.
     # Older rows overloaded ``sdd_plan_path``; deferred enrichment recovers
     # their parent relationship from the local bead association instead.

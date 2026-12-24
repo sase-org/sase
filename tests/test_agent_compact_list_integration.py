@@ -147,6 +147,23 @@ def test_compact_list_end_to_end_parity(tmp_path: Path) -> None:
         _assert_parity(full_agent, compact_agent)
 
 
+def test_the_assigned_bead_reaches_the_row(tmp_path: Path) -> None:
+    artifacts = tmp_path / "proj" / "artifacts" / "ace-run" / "20261223120000"
+    artifacts.mkdir(parents=True)
+    (artifacts / "agent_meta.json").write_text(
+        json.dumps({"name": "swarm.plan", "bead_id": "sase-24c"}), encoding="utf-8"
+    )
+    (artifacts / "done.json").write_text(
+        json.dumps({"outcome": "completed", "name": "swarm.plan"}), encoding="utf-8"
+    )
+
+    (record,) = scan_agent_artifacts_list(tmp_path).records
+    agent = _build_done_agent_from_compact_record(record, {}, {})
+
+    assert agent is not None
+    assert agent.bead_id == "sase-24c"
+
+
 def test_large_output_facts_stay_deferred_until_selected_detail(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

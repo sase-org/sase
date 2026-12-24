@@ -130,6 +130,15 @@ def _can_jump_to_patch(app: AceApp, agent) -> bool:  # type: ignore[no-untyped-d
         return False
 
 
+def _can_add_bead_note(app: AceApp) -> bool:  # type: ignore[no-untyped-def]
+    from sase.ace.tui.actions.agents._bead_note import can_add_bead_note
+
+    try:
+        return can_add_bead_note(app)
+    except Exception:
+        return False
+
+
 def _agent_enter_available(app: AceApp, agent) -> bool:  # type: ignore[no-untyped-def]
     """Return whether Enter has at least one target for *agent*.
 
@@ -554,6 +563,7 @@ def extract_command_context(app: AceApp) -> CommandContext:  # type: ignore[no-u
         deck_view_cycle_available=deck_view_cycle,
         fleet_enabled=bool(fleet_available()) if callable(fleet_available) else False,
         selected_agent_remote=selected_remote,
+        can_add_bead_note=_can_add_bead_note(app) if tab == "agents" else False,
         selected_node_has_tool_runs=node_has_runs,
         selected_node_has_live_tool_run=node_has_live,
         agent_tab_strip_visible=_agent_tab_strip_visible(app),

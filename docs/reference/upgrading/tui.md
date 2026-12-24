@@ -128,8 +128,9 @@ and `sase artifact list` remain available while the pane is hidden. See
 
 ## Keymap moves {#keymap-moves}
 
-- `,n` is replaced by `Enter` on the Agents tab. The direct Patch jump survives as the
-  unbound `jump_to_agent_patch` command.
+- `,n` no longer jumps to an agent's Patch: use `Enter` on the Agents tab, or the
+  unbound `jump_to_agent_patch` command. `,n` now adds a note to the selected agent's
+  [bead](../tui/agents-tab-modes.md#bead-note).
 - The Agents-tab detail-view picker is gone; the tab always shows agent data decks and
   cards. Press `p` for the deck picker.
 - Glossary-panel bindings folded into Memory-panel actions. `ace.keymaps.glossary` is

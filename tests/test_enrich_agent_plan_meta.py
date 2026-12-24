@@ -353,6 +353,7 @@ def test_direct_plan_path_priority_from_agent_meta(tmp_path: Path) -> None:
                 "plan_path": "/plans/archived.md",
                 "sdd_plan_path": "/plans/canonical.md",
                 "plan_committed": True,
+                "bead_id": "sase-10.2",
                 "epic_bead_id": "sase-10",
                 "phase_bead_id": "sase-10.2",
             }
@@ -366,6 +367,7 @@ def test_direct_plan_path_priority_from_agent_meta(tmp_path: Path) -> None:
     assert agent.archived_plan_path == "/plans/archived.md"
     assert agent.sdd_plan_path == "/plans/canonical.md"
     assert agent.plan_committed is True
+    assert agent.bead_id == "sase-10.2"
     assert agent.epic_bead_id == "sase-10"
     assert agent.phase_bead_id == "sase-10.2"
 
@@ -391,6 +393,7 @@ def test_direct_plan_path_priority_from_agent_meta_wire() -> None:
             plan_path="/plans/archived.md",
             sdd_plan_path="/plans/canonical.md",
             plan_committed=True,
+            bead_id="sase-10.2",
             epic_bead_id="sase-10",
             phase_bead_id="sase-10.2",
         ),
@@ -402,6 +405,7 @@ def test_direct_plan_path_priority_from_agent_meta_wire() -> None:
     assert agent.archived_plan_path == "/plans/archived.md"
     assert agent.sdd_plan_path == "/plans/canonical.md"
     assert agent.plan_committed is True
+    assert agent.bead_id == "sase-10.2"
     assert agent.epic_bead_id == "sase-10"
     assert agent.phase_bead_id == "sase-10.2"
 

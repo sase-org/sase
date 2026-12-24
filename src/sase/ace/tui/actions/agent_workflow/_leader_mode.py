@@ -198,6 +198,18 @@ class LeaderModeMixin:
             self._refresh_current_tab()  # type: ignore[attr-defined]
             return True
 
+        note_key = leader_keys.get("add_bead_note")
+        if isinstance(note_key, str) and key == note_key:
+            from ..agents._bead_note import add_note_to_selected_row, beads_pane_active
+
+            LeaderModeMixin._remember_leader_key(self, key, remember=remember)
+            if self.current_tab == "agents":
+                add_note_to_selected_row(self)
+            elif beads_pane_active(self):
+                self.action_beads_add_note()  # type: ignore[attr-defined]
+            self._refresh_current_tab()  # type: ignore[attr-defined]
+            return True
+
         if key == leader_keys["run_cmd"]:
             LeaderModeMixin._remember_leader_key(self, key, remember=remember)
             if self.current_tab != "artifacts":
@@ -534,6 +546,7 @@ class LeaderModeMixin:
             current_tab: The currently active tab name.
         """
         from ...widgets import KeybindingFooter
+        from ..agents._bead_note import can_add_bead_note
 
         has_comments = False
         has_mentor_results = False
@@ -604,6 +617,7 @@ class LeaderModeMixin:
                 has_bulk_read_undo_available=has_bulk_read_undo,
                 has_stopped_agent=has_stopped_agent,
                 can_hijack_selected_agent=can_hijack_selected_agent,
+                can_add_bead_note=can_add_bead_note(self),
                 has_revertable_agent=has_revertable_agent,
                 marked_agent_count=marked_agent_count,
                 has_live_launch_record=has_live_launch_record,

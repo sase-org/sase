@@ -1,4 +1,4 @@
-{"count": 3843, "rev": "62faea47aae8", "schema": "sase.footprint.catalog/1"}
+{"count": 3845, "rev": "0aa57efb3c5d", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -2550,6 +2550,7 @@
 {"area": "config.ace", "id": "config:ace.keymaps.modes.fold_mode.keys.toggle_stitches", "kind": "config", "label": "Toggle stitches", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.modes.fold_mode.keys.toggle_timestamps", "kind": "config", "label": "Toggle timestamps", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.modes.fold_mode.prefix", "kind": "config", "label": "Prefix", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.ace", "id": "config:ace.keymaps.modes.leader_mode.keys.add_bead_note", "kind": "config", "label": "Add bead note", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.modes.leader_mode.keys.agent_from_cl", "kind": "config", "label": "Agent from cl", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.modes.leader_mode.keys.agent_home", "kind": "config", "label": "Agent home", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.modes.leader_mode.keys.agent_run_log", "kind": "config", "label": "Agent run log", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
@@ -3446,6 +3447,7 @@
 {"area": "tui.gate", "id": "tui:gate.submit_branch", "kind": "action", "label": "Submit", "ns": "tui", "parent": null, "src": null}
 {"area": "tui.gate", "id": "tui:gate.submit_primary", "kind": "action", "label": "Submit primary", "ns": "tui", "parent": null, "src": null}
 {"area": "tui.gate", "id": "tui:gate.toggle_option", "kind": "action", "label": "Toggle option", "ns": "tui", "parent": null, "src": null}
+{"area": "tui.leader", "id": "tui:leader.add_bead_note", "kind": "mode_key", "label": "Add a bead note", "ns": "tui", "parent": "tui:app.start_leader_mode", "src": null}
 {"area": "tui.leader", "id": "tui:leader.agent_from_cl", "kind": "mode_key", "label": "Agent from Patch (quick)", "ns": "tui", "parent": "tui:app.start_leader_mode", "src": null}
 {"area": "tui.leader", "id": "tui:leader.agent_home", "kind": "mode_key", "label": "Agent (home mode)", "ns": "tui", "parent": "tui:app.start_leader_mode", "src": null}
 {"area": "tui.leader", "id": "tui:leader.agent_run_log", "kind": "mode_key", "label": "Agent run log", "ns": "tui", "parent": "tui:app.start_leader_mode", "src": null}

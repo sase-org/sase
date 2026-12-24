@@ -114,6 +114,7 @@ class AgentArtifactListMetaWire:
     plan_action: str | None = None
     plan_committed: bool | None = None
     plan_submitted_at: list[str] = field(default_factory=list)
+    bead_id: str | None = None
     epic_bead_id: str | None = None
     phase_bead_id: str | None = None
     created_epics: list[CreatedEpicWire] = field(default_factory=list)

@@ -95,6 +95,7 @@ RICH_META = {
     "plan": True,
     "plan_action": "execute",
     "plan_submitted_at": ["2026-11-17T11:00:00Z"],
+    "bead_id": "sase-1t3.10",
     "epic_bead_id": "sase-1t3",
     "phase_bead_id": "sase-1t3.10",
     "created_epics": [{"bead_id": "sase-9", "project": "sase"}],

@@ -430,6 +430,7 @@ class KeybindingModesMixin:
         has_bulk_read_undo_available: bool = False,
         has_stopped_agent: bool = False,
         can_hijack_selected_agent: bool = False,
+        can_add_bead_note: bool = False,
         has_revertable_agent: bool = False,
         marked_agent_count: int = 0,
         has_live_launch_record: bool = False,
@@ -445,6 +446,8 @@ class KeybindingModesMixin:
             has_stopped_agent: Whether any stopped agent is loaded.
             can_hijack_selected_agent: Whether the cached backend decision offers
                 hijack, latch, or a non-destructive redirect for the selected row.
+            can_add_bead_note: Whether the selected Agents-tab or Beads-pane row
+                has a bead to add a note to.
             has_revertable_agent: Whether the selected Agents-tab row is a
                 done/failed agent whose commits can be reverted.
             marked_agent_count: Number of marked agents; when non-zero ``,r``
@@ -489,6 +492,8 @@ class KeybindingModesMixin:
         if current_tab in ("artifacts", "agents"):
             bindings.append((k("agent_from_cl"), "run agent (PR)"))
         bindings.append((k("toggle_agents_archive"), "toggle Archive"))
+        if can_add_bead_note:
+            bindings.append((k("add_bead_note"), "bead note"))
         if current_tab == "agents":
             bindings.append((k("collapse_fold_by_hint"), "collapse by hint"))
             if can_hijack_selected_agent:

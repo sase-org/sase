@@ -101,7 +101,7 @@ class _FakeApp(AgentDisplayMixin):
             start_time=None,
             workflow="crs",
         )
-        self._agents = [agent]
+        self._agents = self._agents_with_children = [agent]
         self._fold_counts = {}
         self._agent_search_query = ""
         self._agent_detail_debouncer = DetailPanelDebouncer(self)  # type: ignore[arg-type]

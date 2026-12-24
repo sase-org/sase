@@ -19,7 +19,7 @@ read/navigation callers opt into the typed selection):
 - live mutation (guarded with an explanatory toast): ``x`` kill,
   ``X`` cleanup panel, ``s`` save-marked group, ``w`` reword/wait,
   ``W`` wait-for, ``A`` accept/HITL/auto-approve, ``R`` retry, ``n`` rename,
-  ``N`` tribe modal, ``U`` unread toggle, agent-tab ``[``/``]`` moves and
+  ``N`` tribe modal, ``,n`` bead note, ``U`` unread toggle, agent-tab ``[``/``]`` moves and
   the tab picker, bulk kill/wait paths over Inbox marks.
 - view navigation (already Archive-routed, untouched): ``j k g G h l J K``
   and Enter via ``route_archive_key``.
@@ -62,6 +62,7 @@ ARCHIVE_LIVE_ONLY_ACTIONS = frozenset(
         "kill_and_edit",
         "revert_agent",
         "agent_from_cl",
+        "add_bead_note",
     }
 )
 
@@ -103,6 +104,7 @@ _ARCHIVE_GUARD_KEY_LABELS = {
     "kill_and_edit": ",x",
     "revert_agent": ",r",
     "agent_from_cl": ",<space>",
+    "add_bead_note": ",n",
 }
 
 _TAB_GUARD_ACTIONS = frozenset(

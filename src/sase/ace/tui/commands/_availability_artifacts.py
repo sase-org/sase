@@ -113,6 +113,7 @@ _BEADS_ARTIFACT_COMMANDS: frozenset[str] = frozenset(
         "app.beads_open_bug",
         "app.beads_open_attachments",
         "app.start_bead_issue_mode",
+        "leader.add_bead_note",
     }
 )
 

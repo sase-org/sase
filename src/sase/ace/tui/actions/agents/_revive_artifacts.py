@@ -437,6 +437,8 @@ class ArtifactRestorationMixin:
             data["plan_path"] = agent.extra_files[0]
         if agent.epic_plan_ref:
             data["epic_plan_ref"] = agent.epic_plan_ref
+        if agent.bead_id:
+            data["bead_id"] = agent.bead_id
         if agent.epic_bead_id:
             data["epic_bead_id"] = agent.epic_bead_id
         if agent.phase_bead_id:

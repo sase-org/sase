@@ -76,6 +76,7 @@ COMPARED_ATTRS = (
     "questions_times",
     "epic_time",
     "feedback_plan_paths",
+    "bead_id",
     "epic_bead_id",
     "phase_bead_id",
     "created_epic_ids",
