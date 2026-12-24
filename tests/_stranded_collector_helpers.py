@@ -22,6 +22,13 @@ from sase.core.agent_scan_wire import (
 )
 
 PROJECT = "demo"
+NOW = 1_700_000_000.0
+
+
+def make_artifact_dir(tmp_path: Path, name: str) -> Path:
+    path = tmp_path / "artifacts" / name
+    path.mkdir(parents=True)
+    return path
 
 
 def phase(
