@@ -174,9 +174,13 @@ scan checks.
 Select a bead in the Beads pane and press `N` to open the add-note editor. Earlier notes
 remain in place. Add `@<path>` to capture a file snapshot on save: `Tab` completes
 paths, pasting a single existing file path inserts an attachment reference, and `@@`
-inserts a literal `@`. Relative paths use the selected bead project's workspace when
-available, otherwise the TUI's working directory. Press `Ctrl+S` or **Add note** to
-save.
+inserts a literal `@`. Relative paths start from the project's primary checkout. Press
+`Ctrl+S` or **Add note** to save.
+
+You can add another note while one is still saving; notes on one bead are stored in the
+order you sent them. `Esc` keeps your text and audience as a draft for that bead until
+SASE restarts. If a note cannot be saved, the editor reopens with the text and the
+error, or keeps the text as a draft when you are typing somewhere else.
 
 Before saving, use `Ctrl+T` to cycle the audience request through automatic
 (`Attachments: automatic (SASE decides)`), private (`🔒 private (narrows freely)`), and
@@ -188,14 +192,16 @@ attachments. Existing attachments keep their audience. This key is configurable 
 When the bead's agent is waiting on a monitor, the editor also offers to stop it, for
 example ``Stop `just check` now (8m so far)``. The choice is off by default. Press
 `Ctrl+R` to turn it on; saving then does what `sase bead note -i` does and shows the
-same reply. This key is configurable as `ace.keymaps.bead_note.toggle_interrupt`.
+same reply. Only the monitor named there is stopped: if the agent has moved on by then,
+the note is saved and nothing is stopped. This key is configurable as
+`ace.keymaps.bead_note.toggle_interrupt`.
 
 Saving with public selected opens **Publish attachments**. Choose **Publish** to confirm
 or cancel to return to the editor. Confirmation does not override policy: an attachment
 that cannot be made public rejects the whole note and reopens the editor with an error.
 Select automatic or private and save again to avoid requesting publication;
-sensitive-path restrictions still apply. Publication is irreversible. The audience cycle
-belongs to this add-note modal; outside it, the Beads-pane action reports
+sensitive-path restrictions still apply. Publication is irreversible. The audience key
+works only in this editor; elsewhere in the Beads pane it reports
 `Open a bead note (N) first to toggle attachment audience`.
 
 The pane's note body lists each attachment with the audience chip from its stored

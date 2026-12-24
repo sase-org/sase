@@ -14,6 +14,7 @@ from sase.ace.tui.models.agent_session_preview_cache import (
     AGENT_SESSION_PREVIEW_CACHE_MISS,
     _agent_session_plan_preview_cache_key,
     cached_agent_session_plan_preview,
+    forget_bead_session_previews,
     should_resolve_agent_session_plan_preview,
     warm_agent_session_plan_previews,
 )
@@ -187,6 +188,33 @@ class TestWarmAgentSessionPlanPreviews:
         assert preview.kind == "phase"
         assert preview.title == "Canonical phase summaries"
         assert preview.parent_title == "Epic phase metadata"
+
+    def test_forgetting_a_bead_drops_only_previews_resolved_from_it(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        write_epic(tmp_path / "plans" / "epic.md")
+        monkeypatch.setattr(plan_model, "_lookup_issue", lambda *_a, **_kw: None)
+        noted, other = (
+            _agent_session_root(
+                agent_name=name,
+                agent_session=name,
+                epic_bead_id="sase-1",
+                phase_bead_id="sase-1.1",
+                epic_plan_ref="plans/epic.md",
+                workspace_dir=str(tmp_path),
+                project_file=f"/projects/{name}/{name}.sase",
+            )
+            for name in ("alpha", "beta")
+        )
+        warm_agent_session_plan_previews([noted, other])
+
+        forget_bead_session_previews("alpha", "sase-1.2")
+        assert not should_resolve_agent_session_plan_preview(noted)
+        forget_bead_session_previews("alpha", "sase-1.1")
+        assert should_resolve_agent_session_plan_preview(noted)
+        assert not should_resolve_agent_session_plan_preview(other)
 
     def test_authored_plan_wins_over_bead_identity(
         self,

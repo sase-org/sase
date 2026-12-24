@@ -11,7 +11,6 @@ from unittest.mock import Mock
 
 import pytest
 
-from sase.ace.tui.actions.artifacts_beads import ArtifactsBeadsActionsMixin
 from sase.ace.tui.widgets.artifacts import beads_delivery
 from sase.ace.tui.widgets.artifacts.beads_delivery import BeadDeliveryLoader
 from sase.ace.tui.widgets.artifacts.beads_detail import bead_body_markdown
@@ -19,6 +18,7 @@ from sase.ace.tui.widgets.artifacts.beads_list import BeadRow
 from sase.bead.changes.delivery import BeadDelivery, DeliverySteps
 from sase.bead.model import BeadNote, Issue, IssueType, Status
 from sase.core.bead_changes_facade import BeadChange
+from tests.ace.tui._artifacts_beads_note_host import add_note
 from tests.test_bead.bead_changes_test_helpers import make_bead_changes_world
 
 
@@ -171,42 +171,15 @@ def test_the_added_note_message_says_what_happens_next(
         "sase.bead.changes.outlook._bead_agent_outlooks",
         lambda issues: {issue.id: _working() for issue in issues},
     )
-    issue = Issue(id=world.bead_id, title="Worked bead", issue_type=IssueType.PLAN)
-    row = BeadRow("epic", f"epic:{issue.id}", "alpha", issue)
-    pane = SimpleNamespace(
-        snapshot=SimpleNamespace(workspace_dirs={"alpha": str(world.person_store)}),
-        request_explicit_refresh=Mock(),
-    )
-    host = SimpleNamespace(_submit_session_worker=Mock(), notify=Mock())
-    host._submit_beads_task = ArtifactsBeadsActionsMixin._submit_beads_task.__get__(
-        host
-    )
+    host = add_note(world.person_store, world.bead_id, "Hi.")
 
-    ArtifactsBeadsActionsMixin._submit_bead_mutation(
-        host,  # type: ignore[arg-type]
-        pane,  # type: ignore[arg-type]
-        row,
-        operation="note",
-        display_name="Add note",
-        success_message=f"Added note to {issue.id}",
-        mutation=lambda project: project.append_note(issue.id, "Hi.", author="me"),
-        commit_operation="note",
-    )
-    submit = host._submit_session_worker.call_args
-    host.notify.assert_not_called()
-    result = submit.args[1]()
-
-    submit.kwargs["on_complete"](result)
-    host.notify.assert_called_once_with(
-        f"Added note to {issue.id}\n"
-        "Its agent will see this after its next sase command.",
-        severity="information",
-        markup=False,
-    )
-
-    submit.kwargs["on_complete"](SimpleNamespace(success=False, message="no space"))
-    assert host.notify.call_args.args == ("Add note failed: no space",)
-    assert host.notify.call_args.kwargs["severity"] == "error"
+    assert host.toasts() == [
+        (
+            f"Added note to {world.bead_id}\n"
+            "Its agent will see this after its next sase command.",
+            "information",
+        )
+    ]
 
 
 def _working() -> tuple[Any, ...]:

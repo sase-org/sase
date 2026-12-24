@@ -38,6 +38,15 @@ class _InterruptReply:
     """Whether nothing was stopped, so the note is like any other one."""
 
 
+@dataclass(frozen=True, slots=True)
+class InterruptChoice:
+    """A monitor a dialog offers to stop."""
+
+    monitor_id: str
+    text: str
+    """The wording of the offer, such as ``Stop `just check` now``."""
+
+
 def person_is_acting() -> bool:
     """Return whether a bead change made now would come from a person."""
     return resolve_bead_event_origin() in {"human", "bridge"}
@@ -53,8 +62,8 @@ def interrupt_offer(watch: PersonChangeWatch | None, issue: Issue) -> str | None
     return "To stop the monitor now, add -i to a note."
 
 
-def interrupt_choice(issue: Issue) -> str | None:
-    """Return the dialog's wording for ``-i``, or ``None`` when it would do nothing."""
+def interrupt_choice(issue: Issue) -> InterruptChoice | None:
+    """Return the dialog's form of ``-i``, or ``None`` when it would do nothing."""
     monitor = _monitor_to_offer(issue)
     if monitor is None:
         return None
@@ -63,13 +72,21 @@ def interrupt_choice(issue: Issue) -> str | None:
         name = f"{name[: _MAX_CHOICE_COMMAND_CHARS - 1].rstrip()}…"
     # A staged command has not started, so it has no age yet.
     age = monitor_age(monitor) if monitor.monitor_state == "running" else ""
-    return f"Stop `{name}` now ({age})" if age else f"Stop `{name}` now"
+    text = f"Stop `{name}` now ({age})" if age else f"Stop `{name}` now"
+    return InterruptChoice(monitor.monitor_id, text)
 
 
 def interrupt_for_note(
-    watch: PersonChangeWatch | None, issue: Issue, note: BeadNote
+    watch: PersonChangeWatch | None,
+    issue: Issue,
+    note: BeadNote,
+    *,
+    expected_monitor_id: str | None = None,
 ) -> _InterruptReply:
     """Stop the assigned agent's monitor and restart the agent with *note*.
+
+    *expected_monitor_id* is the monitor the person chose to stop. When the
+    agent no longer waits on that one, nothing is stopped.
 
     Call this after the note, which *watch* covers, is saved and published.
     Blocks until the monitor has said how it ended, which takes seconds when the
@@ -81,6 +98,10 @@ def interrupt_for_note(
     issue = _published(watch, issue)
     try:
         monitor = _assigned_monitor(issue)
+        if expected_monitor_id is not None and (
+            monitor is None or monitor.monitor_id != expected_monitor_id
+        ):
+            return _InterruptReply((_chosen_monitor_is_gone(monitor),), left_alone=True)
         if monitor is None:
             return _InterruptReply((_nothing_to_stop(issue),), left_alone=True)
         name = _command_name(monitor)
@@ -190,6 +211,18 @@ def _reply(name: str, result: InterruptResult) -> _InterruptReply:
     return _InterruptReply((ended, "The agent will see your note if it runs again."))
 
 
+def _chosen_monitor_is_gone(current: MonitorRecord | None) -> str:
+    if current is None:
+        return (
+            "Its agent is no longer waiting on the monitor you chose, "
+            "so nothing was stopped."
+        )
+    return (
+        f"Its agent is now waiting on {_command_name(current)}, not the monitor "
+        "you chose, so nothing was stopped."
+    )
+
+
 def _nothing_to_stop(issue: Issue) -> str:
     from sase.bead.changes.session import local_identity
     from sase.core.agent_identity_facade import foreign_agent_owner_root
@@ -242,6 +275,7 @@ def _meta(monitor: MonitorRecord) -> dict[str, Any]:
 
 
 __all__ = [
+    "InterruptChoice",
     "interrupt_choice",
     "interrupt_for_note",
     "interrupt_offer",

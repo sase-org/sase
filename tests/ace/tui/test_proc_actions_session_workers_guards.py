@@ -10,6 +10,7 @@ from tests.ace.tui._proc_actions_session_workers_shared import (
 )
 
 __all__ = [
+    "test_a_new_session_worker_never_takes_over_a_running_one",
     "test_durable_scope_blocks_session_worker",
     "test_pending_durable_scope_blocks_session_worker",
     "test_session_claim_releases_after_completion_and_error",
@@ -80,6 +81,26 @@ def test_session_workers_without_explicit_claims_can_overlap() -> None:
 
     assert len(host.workers) == 2
     assert host.notices == []
+
+
+def test_a_new_session_worker_never_takes_over_a_running_one() -> None:
+    host = ProcHost()
+    completed: list[str] = []
+
+    def submit(name: str) -> None:
+        host._submit_session_worker(
+            name, ok_result, on_complete=lambda _done: completed.append(name)
+        )
+
+    submit("first")
+    submit("second")
+    host.complete_session_worker(0)
+    submit("third")
+
+    assert len(host._session_workers) == 2
+    host.complete_session_worker(1)
+    host.complete_session_worker(2)
+    assert completed == ["first", "second", "third"]
 
 
 def test_durable_scope_blocks_session_worker() -> None:

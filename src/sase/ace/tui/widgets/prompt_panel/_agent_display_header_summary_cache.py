@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 from hashlib import blake2b
 from typing import Any, cast
 
+from ...models._agent_associated_plan_paths import agent_project_name
 from ...models.agent import Agent
 from ...models.agent_associated_plan import associated_plan_cache_key
 from ._agent_display_state import (
@@ -30,6 +31,7 @@ class DetailHeaderSummaryCacheEntry:
     lane_cached_monotonic: Mapping[DetailContextLane, float] = field(
         default_factory=dict
     )
+    project: str | None = None
 
 
 DETAIL_HEADER_SUMMARY_CACHE_MAX_ENTRIES = 256
@@ -465,11 +467,29 @@ def cache_detail_header_summary(
         content_token=content_token,
         questions_key=new_questions_key,
         lane_cached_monotonic=lane_cached_monotonic,
+        project=agent_project_name(agent),
     )
     cache.move_to_end(agent.identity)
     while len(cache) > DETAIL_HEADER_SUMMARY_CACHE_MAX_ENTRIES:
         cache.popitem(last=False)
     return content_changed
+
+
+def expire_bead_header_lane(widget: object, project: str, bead_id: str) -> None:
+    """Make the ``plan-bead`` lane of every agent on one bead due for a refresh.
+
+    The old lane stays on screen until the next refresh replaces it, so the
+    panel never falls back to a ``resolving…`` row.
+    """
+    cache = _detail_header_summary_cache(widget)
+    for identity, entry in list(cache.items()):
+        bead = entry.summary.phase_bead
+        if bead is not None and (entry.project, bead.id) == (project, bead_id):
+            cached = {**entry.lane_cached_monotonic, "plan-bead": float("-inf")}
+            cache[identity] = replace(
+                entry,
+                lane_cached_monotonic=cast(Mapping[DetailContextLane, float], cached),
+            )
 
 
 def clear_detail_header_summary_cache(widget: object) -> None:

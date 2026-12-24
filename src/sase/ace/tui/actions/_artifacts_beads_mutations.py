@@ -91,182 +91,26 @@ class ArtifactsBeadsMutationActionsMixin(ArtifactsBeadsCommonMixin):
         self.push_screen(BeadEditorModal(row.issue), dismissed)  # type: ignore[attr-defined]
 
     def action_beads_toggle_note_audience(self) -> None:
-        """Cycle the open add-note modal's audience request.
+        """Say where the audience of a note is chosen: in the Add note dialog.
 
-        The modal binds the configured ``beads_toggle_note_audience`` key to
-        this action, because an open modal hides the app's own bindings.
-        Narrowing to private is free; widening to public confirms on save and
-        stays private for non-widenable policy outcomes.
+        The dialog binds the configured key itself, because an open dialog
+        hides the app's own bindings.
         """
-        from ..modals.bead_note_modal import BeadNoteModal
-
-        try:
-            current = self.screen  # type: ignore[attr-defined]
-        except Exception:
-            return
-        if isinstance(current, BeadNoteModal):
-            current.toggle_audience()
-        else:
-            self.notify(  # type: ignore[attr-defined]
-                "Open a bead note (N) first to toggle attachment audience",
-                severity="information",
-            )
+        self._notify_beads("Open a bead note (N) first to toggle attachment audience")
 
     def action_beads_add_note(self) -> None:
         selected = self._selected_bead()
         if selected is None:
             return
         pane, row = selected
-        from ..modals.bead_note_modal import BeadNoteModal, BeadNoteResult
+        from .bead_note_flow import open_bead_note
 
-        snapshot = pane.snapshot
-        workspace = (
-            None if snapshot is None else snapshot.workspace_dirs.get(row.project)
+        open_bead_note(
+            self,
+            row.project,
+            row.issue.id,
+            after_save=pane.request_explicit_refresh,
         )
-        cwd = Path(workspace) if workspace else Path.cwd()
-        bead_id = row.issue.id
-        project = row.project
-
-        def find_interrupt() -> str | None:
-            from sase.bead.changes.interrupt import interrupt_choice
-
-            return interrupt_choice(row.issue)
-
-        def submit_authored(
-            stored_text: str,
-            manifest: list[dict[str, Any]] | None,
-            echo_rows: list[str],
-            interrupt: bool,
-        ) -> None:
-            """Append authoring output from the worker thread.
-
-            The toast waits for the write. It mirrors the CLI reply: each
-            attachment's audience, then when the bead's agent sees the note.
-            An interrupt runs after that, and says how it went when it is done.
-            """
-
-            def mutate(project: Any) -> Issue:
-                return project.append_note(
-                    bead_id,
-                    stored_text,
-                    author=bead_note_author(project),
-                    attachments=(manifest or None),
-                )
-
-            self._submit_bead_mutation(
-                pane,
-                row,
-                operation="note",
-                display_name=f"Add note · {bead_id}",
-                success_message=f"Added note to {bead_id}",
-                mutation=mutate,
-                commit_operation="note",
-                attachment_wires=(manifest or None),
-                attachment_echo_rows=echo_rows,
-                interrupt=interrupt,
-            )
-
-        def open_note_modal(
-            previous: BeadNoteResult | None = None, message: str | None = None
-        ) -> None:
-            previous = previous or BeadNoteResult("")
-            self.push_screen(  # type: ignore[attr-defined]
-                BeadNoteModal(
-                    bead_id,
-                    initial_value=previous.text,
-                    error=message,
-                    cwd=cwd,
-                    audience_requested=previous.audience_requested,
-                    find_interrupt=find_interrupt,
-                    interrupt_requested=previous.interrupt,
-                    keymaps=getattr(self, "_keymap_registry", None),
-                ),
-                dismissed,
-            )
-
-        def show_inline_error(result: BeadNoteResult, message: str) -> None:
-            """Re-open the modal with the typed text and caret diagnostics.
-
-            Runs on the UI thread via ``call_from_thread``. The typed text
-            is never lost; diagnostics render inline in the modal (plus a
-            toast so the failure is visible even if the modal is missed).
-            """
-            self.notify(message, severity="error")  # type: ignore[attr-defined]
-            open_note_modal(result, message)
-
-        def author_off_thread(result: BeadNoteResult, confirmed: bool) -> None:
-            """Run the authoring service off the event loop.
-
-            Ingest hashes file bytes on disk and the audience decision
-            probes provenance; neither must run on the pump. Raw ``@path``
-            text is never appended: failures re-open the modal, successes
-            submit the composed text and manifest.
-            """
-            from sase.bead.attachments.authoring import (
-                NoteAttachmentAuthoringError,
-                author_note_attachments,
-            )
-
-            try:
-                authored = author_note_attachments(
-                    result.text,
-                    notes=row.issue.notes,
-                    cwd=cwd,
-                    audience_requested=result.audience_requested,
-                    audience_confirmed=confirmed,
-                )
-            except NoteAttachmentAuthoringError as exc:
-                self.call_from_thread(  # type: ignore[attr-defined]
-                    show_inline_error, result, str(exc)
-                )
-                return
-            self.call_from_thread(  # type: ignore[attr-defined]
-                submit_authored,
-                authored.stored_text,
-                (authored.attachments or None),
-                list(authored.echo_rows),
-                result.interrupt,
-            )
-
-        def run_author_worker(result: BeadNoteResult, confirmed: bool) -> None:
-            self.run_worker(  # type: ignore[attr-defined]
-                lambda: author_off_thread(result, confirmed),
-                thread=True,
-                group=f"beads-note-author:{project}:{bead_id}",
-                exclusive=True,
-                exit_on_error=False,
-            )
-
-        def dismissed(result: BeadNoteResult | None) -> None:
-            if result is None:
-                return
-            if result.audience_requested == "public":
-                # Widening needs an explicit confirmation; non-widenable
-                # policy outcomes still refuse inside authoring and
-                # re-open the modal with the reason.
-                from ..modals.confirm_action_modal import ConfirmActionModal
-
-                def confirmed(value: bool) -> None:
-                    if not value:
-                        open_note_modal(result)
-                        return
-                    run_author_worker(result, True)
-
-                self.push_screen(  # type: ignore[attr-defined]
-                    ConfirmActionModal(
-                        "Publish attachments",
-                        "Publish new attachments publicly where policy allows? "
-                        "Policy-blocked files stay private, and publication "
-                        "is irreversible.",
-                        subject=f"{bead_id}",
-                        confirm_label="Publish",
-                    ),
-                    confirmed,
-                )
-                return
-            run_author_worker(result, False)
-
-        open_note_modal()
 
     def action_beads_snooze(self) -> None:
         selected = self._selected_bead()

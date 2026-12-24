@@ -6,6 +6,7 @@ import logging
 import os
 from collections.abc import Callable, Collection, Mapping, Sequence
 from inspect import Parameter, signature
+from itertools import count
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,10 @@ from ._proc_action_types import (
 )
 
 log = logging.getLogger(__name__)
+
+#: Numbers session workers. A number is never used twice, so a new worker can
+#: not take over the callback of one that is still running.
+_SESSION_WORKER_NUMBERS = count()
 
 
 class ProcSubmissionActionsMixin(ProcObserverActionsMixin):
@@ -261,7 +266,7 @@ class ProcSubmissionActionsMixin(ProcObserverActionsMixin):
         if not isinstance(durable, ProcProjection):
             durable = ProcProjection()
         proc_info = ObservedProc(
-            proc_id=f"session-{len(self._session_workers)}-{os.getpid()}",
+            proc_id=f"session-{next(_SESSION_WORKER_NUMBERS)}-{os.getpid()}",
             proc_type=proc_type,
             cl_name=cl_name,
             project_file=project_file,

@@ -263,6 +263,8 @@ def test_the_add_note_dialog_restarts_the_agent_too(make_world: MakeWorld) -> No
     world.turn(2, world.read_bead())
     world.launch()
     world.wait_running()
+    # The dialog offers the stop once the person's own store knows the agent.
+    git(world.primary / "sase" / "repos" / "beads", "pull")
     host = add_interrupting_note(world.primary, world.bead, NOTE)
     world.wait_for_all(2)
 

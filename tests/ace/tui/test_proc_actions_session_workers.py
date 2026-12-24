@@ -20,6 +20,7 @@ from tests.ace.tui.test_proc_actions_session_workers_attempts import (
     test_update_session_worker_failure_view_then_success_clears,
 )
 from tests.ace.tui.test_proc_actions_session_workers_guards import (
+    test_a_new_session_worker_never_takes_over_a_running_one,
     test_durable_scope_blocks_session_worker,
     test_pending_durable_scope_blocks_session_worker,
     test_session_claim_releases_after_completion_and_error,
@@ -69,6 +70,7 @@ __all__ = [
     "test_session_worker_rejects_duplicate_dedup_key",
     "test_session_worker_retains_reporter_output_on_completion",
     "test_session_worker_scope_overlap_rejects_but_disjoint_scope_runs",
+    "test_a_new_session_worker_never_takes_over_a_running_one",
     "test_session_workers_without_explicit_claims_can_overlap",
     "test_stale_observer_snapshot_does_not_overwrite_current_projection",
     "test_thread_snapshot_delivery_passes_producing_observer",

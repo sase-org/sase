@@ -67,6 +67,27 @@ def test_bead_tier_preserves_known_epic_fallback_on_association_cache_hit(
     assert cached.phase_availability == "unavailable"
 
 
+def test_forgetting_a_bead_drops_every_association_read_from_it() -> None:
+    cache = cache_model.PlanAssociationCache()
+    found = cache_model.ResolvedPlanAssociation(None, notes="note")
+    forgotten = [
+        (source, "sase-1", "sase", workspace, 1)
+        for source in ("bead", "bead-role", "bead-parent", "bead-issue")
+        for workspace in (None, "/work/sase_1")
+    ]
+    kept = [
+        ("bead", "sase-1.1", "sase", None, 1),
+        ("bead", "sase-1", "other", None, 1),
+        ("direct", "sase-1", "sase", None, 1),
+    ]
+    for key in (*forgotten, *kept):
+        cache.set(key, found)
+
+    cache.forget_bead("sase", "sase-1")
+
+    assert [key for key in (*forgotten, *kept) if cache.get(key) is found] == kept
+
+
 def test_phase_note_association_cache_reuses_lookup_and_refreshes_after_ttl(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

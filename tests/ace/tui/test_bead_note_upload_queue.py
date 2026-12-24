@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sase.ace.tui.actions._artifacts_beads_common import (
+from sase.ace.tui.actions._bead_note_store import (
     _NoteUploadPlan,
     _plan_note_attachment_upload,
     _queue_note_attachment_upload,
@@ -41,7 +41,7 @@ def test_empty_wires_plan_skips_and_queues_nothing(
     plan = _plan_note_attachment_upload([], ["attached log.txt"], project_key="sase")
     assert plan.placement == "skip"
     _queue_note_attachment_upload(object(), [], ["attached log.txt"], plan)
-    _queue_note_attachment_upload(object(), [_wire()], None, plan)
+    _queue_note_attachment_upload(object(), [_wire()], [], plan)
     assert calls == []
 
 

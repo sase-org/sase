@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
 from sase.ace.testing import AcePage
 from sase.ace.tui.widgets.artifacts.beads_pane import ArtifactsBeadsPane
 from sase.ace.tui.widgets.artifacts.entry_navigation import ArtifactEntryTarget
+from sase.bead.changes.interrupt import InterruptChoice
 from tests.ace.tui._artifacts_beads_helpers import snapshot as _snapshot
 from tests.ace.tui._artifacts_plans_helpers import _choices
 from tests.ace.tui.visual._ace_agents_png_snapshot_helpers import (
@@ -42,8 +44,12 @@ async def test_bead_note_modal_interrupt_png_snapshot(
         lambda _project, **_kwargs: snapshot,
     )
     monkeypatch.setattr(
+        "sase.ace.tui.actions.bead_note_flow.find_bead_for_note",
+        lambda _project, _bead_id: (tmp_path, Mock()),
+    )
+    monkeypatch.setattr(
         "sase.bead.changes.interrupt.interrupt_choice",
-        lambda _issue: "Stop `just check` now (8m so far)",
+        lambda _issue: InterruptChoice("mon-1", "Stop `just check` now (8m so far)"),
     )
 
     async with AcePage(query='"visual"', patches=patches()) as page:

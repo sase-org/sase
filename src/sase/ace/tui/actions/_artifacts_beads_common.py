@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import Any, TypeVar
 
 from sase.bead.model import Issue, IssueType, Status
 
@@ -12,95 +12,7 @@ from ..widgets.artifacts.beads_data import BeadsSnapshot
 from ..widgets.artifacts.beads_list import BeadRow
 from ..widgets.artifacts.beads_pane import ArtifactsBeadsPane
 
-if TYPE_CHECKING:
-    from sase.bead.changes.outlook import PersonChangeWatch
-
-
 T = TypeVar("T")
-
-#: Placements whose wires register a post-commit upload through the shared
-#: outbox helper. ``public`` is included alongside the CLI's set so a
-#: pure-public note still queues instead of stranding bytes locally.
-_QUEUEABLE_PLACEMENTS = frozenset({"git", "large", "mixed", "public", "public_pending"})
-
-
-class _NoteUploadPlan:
-    """Placement outcome for one TUI-authored note's attachment wires."""
-
-    def __init__(
-        self,
-        placement: str = "skip",
-        stores: Any = None,
-        project_key: str | None = None,
-        require_upload: bool = False,
-    ) -> None:
-        self.placement = placement
-        self.stores = stores if stores is not None else {}
-        self.project_key = project_key
-        self.require_upload = require_upload
-
-
-def _plan_note_attachment_upload(
-    wires: list[dict[str, Any]],
-    echo_rows: list[str] | None,
-    *,
-    project_key: str,
-) -> _NoteUploadPlan:
-    """Run the pre-write half of the upload protocol for a TUI note.
-
-    Returns a ``skip`` plan when there is nothing to queue. Uses the same
-    :func:`pre_write_upload` helper as the CLI note verbs so TUI-authored
-    attachments drain through the bead sync worker instead of staying
-    local to this machine.
-    """
-    if not wires or echo_rows is None:
-        return _NoteUploadPlan()
-    from types import SimpleNamespace
-
-    from sase.bead.attachments.upload import pre_write_upload
-
-    bead_context = SimpleNamespace(project_key=project_key)
-    placement, stores, resolved_key, require_upload = pre_write_upload(
-        wires,
-        echo_rows,
-        local_only=False,
-        bead_context=bead_context,
-    )
-    return _NoteUploadPlan(
-        placement=placement,
-        stores=stores,
-        project_key=resolved_key,
-        require_upload=require_upload,
-    )
-
-
-def _queue_note_attachment_upload(
-    store_mutation: Any,
-    wires: list[dict[str, Any]],
-    echo_rows: list[str] | None,
-    plan: _NoteUploadPlan,
-) -> None:
-    """Register the post-write half of the upload protocol for a TUI note.
-
-    A no-op unless :func:`_plan_note_attachment_upload` chose a queueable
-    placement. The bead store's own ``run_pending_uploads`` hook drains or
-    queues the registered rows after commit, exactly as for CLI writes.
-    """
-    if not wires or echo_rows is None:
-        return
-    if plan.placement not in _QUEUEABLE_PLACEMENTS:
-        return
-    from sase.bead.attachments.upload import post_write_queue
-
-    post_write_queue(
-        store_mutation,
-        wires,
-        echo_rows,
-        placement=plan.placement,
-        stores=plan.stores,
-        project_key=plan.project_key,
-        require_upload=plan.require_upload,
-    )
 
 
 class ArtifactsBeadsCommonMixin:
@@ -138,15 +50,8 @@ class ArtifactsBeadsCommonMixin:
         mutation: Callable[[Any], T],
         commit_operation: str,
         settle_triage_reason: str | None = None,
-        attachment_wires: list[dict[str, Any]] | None = None,
-        attachment_echo_rows: list[str] | None = None,
-        interrupt: bool = False,
     ) -> None:
-        """Write one bead change in a worker and say how it went.
-
-        With *interrupt*, a saved note then stops the monitor the bead's agent
-        is waiting on.
-        """
+        """Write one bead change in a worker."""
         snapshot = pane.snapshot
         workspace = (
             None if snapshot is None else snapshot.workspace_dirs.get(row.project)
@@ -158,8 +63,6 @@ class ArtifactsBeadsCommonMixin:
             return
         from .proc_actions import TrackedProcResult
 
-        watch: PersonChangeWatch | None = None
-
         def task() -> TrackedProcResult[T]:
             from sase.bead.cli_common import auto_commit_bead_store, bead_store_mutation
             from sase.bead.mutation_commit import (
@@ -167,29 +70,10 @@ class ArtifactsBeadsCommonMixin:
                 require_mutation_commit_message,
             )
 
-            nonlocal watch
             with bead_store_mutation(
                 auto_commit_bead_store, cwd=Path(workspace)
             ) as store_mutation:
-                if commit_operation == "note":
-                    from sase.bead.changes.outlook import watch_person_changes
-
-                    watch = watch_person_changes(
-                        store_mutation.project.beads_dir, [row.issue.id]
-                    )
-                queued_wires = list(attachment_wires or [])
-                queue_state = _plan_note_attachment_upload(
-                    queued_wires,
-                    attachment_echo_rows,
-                    project_key=row.project,
-                )
                 payload = mutation(store_mutation.project)
-                _queue_note_attachment_upload(
-                    store_mutation,
-                    queued_wires,
-                    attachment_echo_rows,
-                    queue_state,
-                )
                 outcome = store_mutation.project.last_mutation_outcome
                 if commit_operation == "close":
                     commit_message = close_mutation_commit_message(
@@ -217,15 +101,7 @@ class ArtifactsBeadsCommonMixin:
                     row.issue.id,
                     reason=settle_triage_reason,
                 )
-            message = [success_message, *(attachment_echo_rows or ())]
-            if interrupt:
-                message.append("Stopping the monitor its agent is waiting on…")
-            elif watch is not None:
-                message += watch.replies([row.issue.id])
-            return TrackedProcResult(True, "\n".join(message), payload)
-
-        def interrupt_monitor(noted: Any) -> None:
-            self._submit_bead_interrupt(pane, row, noted, watch, workspace=workspace)
+            return TrackedProcResult(True, success_message, payload)
 
         self._submit_beads_task(
             pane,
@@ -236,48 +112,6 @@ class ArtifactsBeadsCommonMixin:
             workspace=workspace,
             task=task,
             refresh_notifications=settle_triage_reason is not None,
-            announce=commit_operation == "note",
-            on_success=interrupt_monitor if interrupt else None,
-        )
-
-    def _submit_bead_interrupt(
-        self,
-        pane: ArtifactsBeadsPane,
-        row: BeadRow,
-        noted: Issue,
-        watch: PersonChangeWatch | None,
-        *,
-        workspace: str,
-    ) -> None:
-        """Do what ``sase bead note -i`` does once the note on *noted* is saved.
-
-        A worker of its own: the stop can take half a minute, and the note is
-        already safe.
-        """
-        from .proc_actions import TrackedProcResult
-
-        def task() -> TrackedProcResult[None]:
-            from sase.bead.changes.interrupt import interrupt_for_note
-
-            reply = interrupt_for_note(watch, noted, noted.notes[-1])
-            lines = list(reply.lines)
-            if reply.left_alone and watch is not None:
-                lines += watch.replies([noted.id])
-            return TrackedProcResult(reply.ok, "\n".join(lines))
-
-        self._submit_beads_task(
-            pane,
-            project=row.project,
-            bead_id=noted.id,
-            operation="interrupt",
-            display_name=f"Stop monitor · {noted.id}",
-            workspace=workspace,
-            task=task,
-            announce=True,
-            duplicate_message=(
-                f"Already stopping the monitor on {noted.id}. "
-                "Its agent will see this note too."
-            ),
         )
 
     def _submit_beads_task(
@@ -291,26 +125,13 @@ class ArtifactsBeadsCommonMixin:
         workspace: str,
         task: Callable[..., Any],
         refresh_notifications: bool = False,
-        announce: bool = False,
-        on_success: Callable[[Any], None] | None = None,
-        duplicate_message: str | None = None,
     ) -> None:
-        def completed(completion: Any) -> None:
+        def completed(_completion: Any) -> None:
             pane.request_explicit_refresh()
-            if announce:
-                self.notify(  # type: ignore[attr-defined]
-                    completion.message
-                    if completion.success
-                    else f"{display_name} failed: {completion.message}",
-                    severity="information" if completion.success else "error",
-                    markup=False,
-                )
             if refresh_notifications:
                 refresh = getattr(self, "_refresh_notification_count", None)
                 if callable(refresh):
                     refresh()
-            if on_success is not None and completion.success:
-                on_success(completion.payload)
 
         self._submit_session_worker(  # type: ignore[attr-defined]
             f"bead-{operation}",
@@ -320,7 +141,6 @@ class ArtifactsBeadsCommonMixin:
             project_file=workspace,
             dedup_key=f"beads:{operation}:{project}:{bead_id}",
             on_complete=completed,
-            duplicate_message=duplicate_message,
         )
 
 

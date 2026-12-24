@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
-import asyncio
+from collections.abc import Callable
 from pathlib import Path
 from threading import Event, get_ident
+from typing import Any
 
+import pytest
 from textual.app import App, ComposeResult
 from textual.pilot import Pilot
-from textual.widgets import Checkbox
+from textual.widgets import Checkbox, Label
 
+from sase.ace.testing.wait import wait_for
 from sase.ace.tui.modals.bead_note_modal import (
     AUDIENCE_MODES,
+    BeadNoteDraft,
     BeadNoteModal,
     BeadNoteResult,
     _attachment_trigger_at,
@@ -19,6 +23,8 @@ from sase.ace.tui.modals.bead_note_modal import (
     _format_pasted_path_for_note,
     _longest_common_prefix,
 )
+
+from sase.bead.changes.interrupt import InterruptChoice
 
 
 def test_trigger_detects_plain_and_quoted_paths() -> None:
@@ -89,7 +95,7 @@ class _TestApp(App[None]):
 
 
 async def test_modal_shows_inline_error_and_keeps_text() -> None:
-    dismissed: list[BeadNoteResult | None] = []
+    dismissed: list[Any] = []
     async with _TestApp().run_test(size=(100, 40)) as pilot:
         modal = BeadNoteModal(
             "sase-1ck.8",
@@ -135,7 +141,7 @@ def test_invalid_audience_requested_defaults_to_auto() -> None:
 
 
 async def test_modal_save_carries_toggled_audience() -> None:
-    dismissed: list[BeadNoteResult | None] = []
+    dismissed: list[Any] = []
     async with _TestApp().run_test(size=(100, 40)) as pilot:
         modal = BeadNoteModal("sase-1d5.7", initial_value="note text")
         pilot.app.push_screen(modal, callback=dismissed.append)
@@ -170,34 +176,32 @@ def test_toggle_note_audience_key_has_default() -> None:
     assert load_keymap_registry({}).app.beads_toggle_note_audience == "ctrl+t"
 
 
-_CHOICE = "Stop `just check [fast]` now (8m so far)"
+_CHOICE = InterruptChoice("mon-1", "Stop `just check [fast]` now (8m so far)")
 
 
 async def _wait_for_choice(pilot: Pilot[None], modal: BeadNoteModal) -> Checkbox:
     checkbox = modal.query_one("#bead-note-interrupt", Checkbox)
-    async with asyncio.timeout(30):
-        while not checkbox.display:
-            await pilot.pause(0.01)
+    await wait_for(pilot, lambda: bool(checkbox.display))
     return checkbox
 
 
 async def test_the_interrupt_choice_is_off_until_its_key_is_pressed() -> None:
-    dismissed: list[BeadNoteResult | None] = []
+    dismissed: list[Any] = []
     threads: list[int] = []
 
-    def find() -> str:
+    def find() -> InterruptChoice:
         threads.append(get_ident())
         return _CHOICE
 
     async with _TestApp().run_test(size=(100, 40)) as pilot:
-        for press, interrupt in (((), False), (("ctrl+r",), True)):
+        for press, interrupt in (((), None), (("ctrl+r",), "mon-1")):
             modal = BeadNoteModal(
                 "sase-23l", initial_value="Stop.", find_interrupt=find
             )
             pilot.app.push_screen(modal, callback=dismissed.append)
             await pilot.pause()
             checkbox = await _wait_for_choice(pilot, modal)
-            assert str(checkbox.label) == f"{_CHOICE}  Ctrl+R"
+            assert str(checkbox.label) == f"{_CHOICE.text}  Ctrl+R"
             assert checkbox.value is False
 
             await pilot.press(*press, "ctrl+s")
@@ -207,14 +211,10 @@ async def test_the_interrupt_choice_is_off_until_its_key_is_pressed() -> None:
 
 
 async def test_nothing_to_stop_shows_no_choice() -> None:
-    dismissed: list[BeadNoteResult | None] = []
+    dismissed: list[Any] = []
     async with _TestApp().run_test(size=(100, 40)) as pilot:
-        # Chosen before the dialog reopened, but the monitor has ended since.
         modal = BeadNoteModal(
-            "sase-23l",
-            initial_value="Hi.",
-            find_interrupt=lambda: None,
-            interrupt_requested=True,
+            "sase-23l", initial_value="Hi.", find_interrupt=lambda: None
         )
         pilot.app.push_screen(modal, callback=dismissed.append)
         await pilot.pause()
@@ -222,38 +222,146 @@ async def test_nothing_to_stop_shows_no_choice() -> None:
 
         await pilot.press("ctrl+r")
         assert not modal.query_one("#bead-note-interrupt").display
+        assert not modal.query_one("#bead-note-error").display
         await pilot.press("ctrl+s")
         await pilot.pause()
 
-    assert dismissed == [BeadNoteResult("Hi.", interrupt=False)]
+    assert dismissed == [BeadNoteResult("Hi.")]
 
 
-async def test_a_reopened_dialog_keeps_the_choice() -> None:
-    dismissed: list[BeadNoteResult | None] = []
+async def test_a_restored_choice_saves_only_once_its_monitor_is_found() -> None:
+    dismissed: list[Any] = []
     release = Event()
 
-    def find() -> str:
+    def find() -> InterruptChoice:
         release.wait(30)
         return _CHOICE
 
     async with _TestApp().run_test(size=(100, 40)) as pilot:
-        for wait in (False, True):
-            modal = BeadNoteModal(
-                "sase-23l",
-                initial_value="Stop.",
-                find_interrupt=find,
-                interrupt_requested=True,
-            )
-            pilot.app.push_screen(modal, callback=dismissed.append)
-            await pilot.pause()
-            if wait:
-                release.set()
-                assert (await _wait_for_choice(pilot, modal)).value is True
-            await pilot.press("ctrl+s")
-            await pilot.pause()
-        release.set()
+        modal = BeadNoteModal(
+            "sase-23l",
+            initial_value="Stop.",
+            find_interrupt=find,
+            interrupt_requested="mon-1",
+        )
+        pilot.app.push_screen(modal, callback=dismissed.append)
+        await pilot.pause()
+        await pilot.press("ctrl+s")
+        await pilot.pause()
+        assert dismissed == [] and pilot.app.screen is modal
 
-    assert dismissed == [BeadNoteResult("Stop.", interrupt=True)] * 2
+        release.set()
+        await wait_for(pilot, lambda: bool(dismissed))
+
+    assert dismissed == [BeadNoteResult("Stop.", interrupt="mon-1")]
+
+
+def _broken_lookup() -> InterruptChoice:
+    raise OSError("index is gone")
+
+
+@pytest.mark.parametrize(
+    ("find", "why", "offered"),
+    [
+        (lambda: None, "could not find the monitor", False),
+        (_broken_lookup, "could not find the monitor", False),
+        (lambda: InterruptChoice("mon-2", "Stop `x` now"), "a different monitor", True),
+    ],
+    ids=["ended", "lookup-failed", "another-one"],
+)
+async def test_a_restored_choice_is_cleared_when_its_monitor_is_gone(
+    find: Callable[[], InterruptChoice | None], why: str, offered: bool
+) -> None:
+    dismissed: list[Any] = []
+    release = Event()
+
+    def held() -> InterruptChoice | None:
+        release.wait(30)
+        return find()
+
+    async with _TestApp().run_test(size=(100, 40)) as pilot:
+        modal = BeadNoteModal(
+            "sase-23l",
+            initial_value="Stop.",
+            error="No space [left].",
+            find_interrupt=held,
+            interrupt_requested="mon-1",
+        )
+        pilot.app.push_screen(modal, callback=dismissed.append)
+        await pilot.pause()
+        await pilot.press("ctrl+s")
+        release.set()
+        error = modal.query_one("#bead-note-error", Label)
+        await wait_for(pilot, lambda: why in str(error.content))
+        await pilot.pause()
+
+        assert dismissed == [] and pilot.app.screen is modal
+        assert str(error.content).startswith("No space [left].\n")
+        checkbox = modal.query_one("#bead-note-interrupt", Checkbox)
+        assert (checkbox.display, checkbox.value) == (offered, False)
+        await pilot.press("ctrl+s")
+        await pilot.pause()
+
+    assert dismissed == [BeadNoteResult("Stop.")]
+
+
+async def test_a_bead_that_cannot_be_found_keeps_the_text_and_is_not_saved() -> None:
+    dismissed: list[Any] = []
+
+    def missing() -> Path:
+        raise LookupError("alpha-9 is not in the bead store of Alpha.")
+
+    async with _TestApp().run_test(size=(100, 40)) as pilot:
+        modal = BeadNoteModal("alpha-9", initial_value="Typed", find_bead=missing)
+        pilot.app.push_screen(modal, callback=dismissed.append)
+        await pilot.pause()
+        error = modal.query_one("#bead-note-error", Label)
+        await wait_for(pilot, lambda: "not in the bead store" in str(error.content))
+
+        await pilot.press("ctrl+s")
+        await pilot.pause()
+        assert dismissed == [] and pilot.app.screen is modal
+        await pilot.press("escape")
+        await pilot.pause()
+
+    assert dismissed == [BeadNoteDraft("Typed")]
+
+
+async def test_an_early_save_waits_for_the_bead_but_not_for_the_offer(
+    tmp_path: Path,
+) -> None:
+    dismissed: list[Any] = []
+    found, looked = Event(), Event()
+
+    def find_bead() -> Path:
+        found.wait(30)
+        return tmp_path
+
+    def find_interrupt() -> None:
+        looked.wait(30)
+
+    async with _TestApp().run_test(size=(100, 40)) as pilot:
+        modal = BeadNoteModal(
+            "sase-23l",
+            initial_value="Hi @./sh",
+            find_bead=find_bead,
+            find_interrupt=find_interrupt,
+        )
+        pilot.app.push_screen(modal, callback=dismissed.append)
+        await pilot.pause()
+        # There is nothing to complete against before the checkout is known.
+        await pilot.press("tab")
+        hint = modal.query_one("#bead-note-hint", Label)
+        assert "Still finding" in str(hint.content)
+        await pilot.press("ctrl+s")
+        await pilot.pause()
+        assert dismissed == []
+
+        found.set()
+        await wait_for(pilot, lambda: bool(dismissed))
+        looked.set()
+
+    assert dismissed == [BeadNoteResult("Hi @./sh")]
 
 
 async def test_configured_keys_replace_the_defaults() -> None:

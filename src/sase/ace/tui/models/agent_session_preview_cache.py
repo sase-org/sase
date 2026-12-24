@@ -22,7 +22,7 @@ from collections import OrderedDict
 from collections.abc import Iterable
 from threading import RLock
 from time import monotonic
-from typing import Final, Literal, cast
+from typing import Final, Literal, NamedTuple, cast
 
 from sase.agent.bead_display import BeadIssueLookupSession, normalize_bead_text
 from sase.agent_session_plan_preview import (
@@ -31,6 +31,7 @@ from sase.agent_session_plan_preview import (
     agent_session_plan_preview_from_plan,
 )
 
+from ._agent_associated_plan_paths import agent_project_name
 from ._agent_associated_plan_types import AgentPlanEnrichment, BeadSummary
 from .agent import Agent
 from .agent_associated_plan import resolve_agent_plan_enrichment
@@ -57,6 +58,14 @@ AgentSessionPreviewMemberToken = tuple[
     int | None,
 ]
 AgentSessionPreviewCacheKey = tuple[str, tuple[AgentSessionPreviewMemberToken, ...]]
+_ProjectBead = tuple[str | None, str]
+
+
+class _PreviewEntry(NamedTuple):
+    expires_at: float
+    value: AgentSessionPlanPreview | None
+    bead: _ProjectBead | None
+    """The bead the preview was resolved from, if there was one."""
 
 
 class _AgentSessionPreviewCache:
@@ -72,9 +81,9 @@ class _AgentSessionPreviewCache:
         self._ttl_seconds = ttl_seconds
         self._empty_ttl_seconds = empty_ttl_seconds
         self._max_entries = max_entries
-        self._entries: OrderedDict[
-            AgentSessionPreviewCacheKey, tuple[float, AgentSessionPlanPreview | None]
-        ] = OrderedDict()
+        self._entries: OrderedDict[AgentSessionPreviewCacheKey, _PreviewEntry] = (
+            OrderedDict()
+        )
         self._lock = RLock()
 
     def get(
@@ -86,9 +95,8 @@ class _AgentSessionPreviewCache:
             if entry is None:
                 return AGENT_SESSION_PREVIEW_CACHE_MISS
 
-            _, value = entry
             self._entries.move_to_end(key)
-            return value
+            return entry.value
 
     def should_resolve(self, key: AgentSessionPreviewCacheKey) -> bool:
         """Return whether *key* has no entry or needs TTL revalidation."""
@@ -98,24 +106,29 @@ class _AgentSessionPreviewCache:
             if entry is None:
                 return True
 
-            expires_at, _ = entry
             self._entries.move_to_end(key)
-            return expires_at <= now
+            return entry.expires_at <= now
 
     def set(
         self,
         key: AgentSessionPreviewCacheKey,
         value: AgentSessionPlanPreview | None,
+        bead: _ProjectBead | None = None,
     ) -> None:
         ttl_seconds = (
             self._ttl_seconds if value is not None else self._empty_ttl_seconds
         )
         expires_at = monotonic() + ttl_seconds
         with self._lock:
-            self._entries[key] = (expires_at, value)
+            self._entries[key] = _PreviewEntry(expires_at, value, bead)
             self._entries.move_to_end(key)
             while len(self._entries) > self._max_entries:
                 self._entries.popitem(last=False)
+
+    def forget_bead(self, bead: _ProjectBead) -> None:
+        with self._lock:
+            for key in [k for k, entry in self._entries.items() if entry.bead == bead]:
+                del self._entries[key]
 
     def clear(self) -> None:
         with self._lock:
@@ -180,6 +193,11 @@ def cached_agent_session_plan_preview(
     return _AGENT_SESSION_PREVIEW_CACHE.get(key)
 
 
+def forget_bead_session_previews(project: str, bead_id: str) -> None:
+    """Drop the previews that were resolved from one bead of *project*."""
+    _AGENT_SESSION_PREVIEW_CACHE.forget_bead((project, bead_id))
+
+
 def should_resolve_agent_session_plan_preview(agent: Agent) -> bool:
     """Return whether *agent* is a session row whose preview needs resolving."""
     if not agent.is_agent_session_root_entry or agent.is_clan_container:
@@ -209,13 +227,13 @@ def warm_agent_session_plan_previews(
             if key is None or key in resolved:
                 continue
             try:
-                preview = _resolve_agent_session_plan_preview(
+                preview, bead = _resolve_agent_session_plan_preview(
                     agent,
                     lookup_session=lookup_session,
                 )
             except Exception:
                 continue
-            _AGENT_SESSION_PREVIEW_CACHE.set(key, preview)
+            _AGENT_SESSION_PREVIEW_CACHE.set(key, preview, bead)
             resolved[key] = preview
     return resolved
 
@@ -224,7 +242,8 @@ def _resolve_agent_session_plan_preview(
     agent: Agent,
     *,
     lookup_session: BeadIssueLookupSession,
-) -> AgentSessionPlanPreview | None:
+) -> tuple[AgentSessionPlanPreview | None, _ProjectBead | None]:
+    """Return the session's preview and the bead it was resolved with."""
     try:
         from .agent_associated_plan import select_session_plan_target as _select
 
@@ -242,8 +261,11 @@ def _resolve_agent_session_plan_preview(
                     resolve_agent_plan_enrichment(agent, lookup_session=lookup_session)
                 except Exception:
                     pass
-            return preview
-    return None
+            bead = enrichment.phase_bead
+            if bead is None:
+                return preview, None
+            return preview, (agent_project_name(candidate), bead.id)
+    return None, None
 
 
 def _agent_session_resolution_order(agent: Agent) -> tuple[Agent, ...]:
@@ -292,6 +314,7 @@ __all__ = [
     "AgentSessionPreviewCacheKey",
     "AgentSessionPreviewMemberToken",
     "cached_agent_session_plan_preview",
+    "forget_bead_session_previews",
     "should_resolve_agent_session_plan_preview",
     "warm_agent_session_plan_previews",
 ]

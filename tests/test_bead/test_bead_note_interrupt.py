@@ -8,8 +8,12 @@ from typing import Any
 
 import pytest
 
-from sase.bead.changes.interrupt import interrupt_choice
-from sase.bead.model import Issue, IssueType
+from sase.bead.changes.interrupt import (
+    InterruptChoice,
+    interrupt_choice,
+    interrupt_for_note,
+)
+from sase.bead.model import BeadNote, Issue, IssueType
 from sase.core import time as core_time
 from sase.dev_update.code_swap_lock import guarded_exec_argv
 from sase.main.parser import create_parser
@@ -216,7 +220,46 @@ def test_a_dialog_names_the_monitor_it_would_stop(
     started = core_time.local_now() - timedelta(minutes=8, seconds=20)
     _monitor(world, **{"run_started_at": started.isoformat(), **monitor})
 
-    assert interrupt_choice(_assigned(world)) == choice
+    assert interrupt_choice(_assigned(world)) == (
+        choice and InterruptChoice("abc123def456", choice)
+    )
+
+
+@pytest.mark.parametrize(
+    ("waits_on", "reply"),
+    [
+        ("abc123def456", "Stopped just check after 8m 14s."),
+        (
+            "fedcba654321",
+            "Its agent is now waiting on just check, not the monitor you chose, "
+            "so nothing was stopped.",
+        ),
+        (
+            None,
+            "Its agent is no longer waiting on the monitor you chose, "
+            "so nothing was stopped.",
+        ),
+    ],
+    ids=["the-same", "another-one", "none"],
+)
+def test_only_the_monitor_that_was_chosen_is_stopped(
+    world: BeadChangesWorld,
+    interrupts: list[MonitorInterrupt],
+    waits_on: str | None,
+    reply: str,
+) -> None:
+    if waits_on is not None:
+        _monitor(world, monitor_id=waits_on)
+    note = BeadNote("note-1", "2026-08-12T12:00:00Z", "bryan", "Stop.")
+
+    result = interrupt_for_note(
+        None, _assigned(world), note, expected_monitor_id="abc123def456"
+    )
+
+    assert result.lines[0] == reply
+    stopped = waits_on == "abc123def456"
+    assert [request.monitor_id for request in interrupts] == [waits_on] * stopped
+    assert result.ok and result.left_alone is not stopped
 
 
 def test_a_dialog_offers_an_agent_nothing(world: BeadChangesWorld) -> None:

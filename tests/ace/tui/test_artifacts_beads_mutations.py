@@ -134,16 +134,16 @@ def test_tracked_submission_uses_operation_scoped_dedup_key() -> None:
         pane,
         project="sase",
         bead_id="sase-a1",
-        operation="note",
-        display_name="Add note · sase-a1",
+        operation="edit",
+        display_name="Edit bead · sase-a1",
         workspace="/work/sase",
         task=task,
     )
 
     assert submit.call_args.args[:2] == (
-        "bead-note",
+        "bead-edit",
         task,
     )
     assert submit.call_args.kwargs["cl_name"] == "sase-a1"
     assert submit.call_args.kwargs["project_file"] == "/work/sase"
-    assert submit.call_args.kwargs["dedup_key"] == "beads:note:sase:sase-a1"
+    assert submit.call_args.kwargs["dedup_key"] == "beads:edit:sase:sase-a1"

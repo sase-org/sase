@@ -170,6 +170,16 @@ class PlanAssociationCache:
             while len(self._entries) > self._max_entries:
                 self._entries.popitem(last=False)
 
+    def forget_bead(self, project: str, bead_id: str) -> None:
+        """Drop what was read from one bead of *project*, whatever asked for it."""
+        with self._lock:
+            for key in list(self._entries):
+                source, value, key_project, *_workspace = key
+                if (value, key_project) == (bead_id, project) and source.startswith(
+                    "bead"
+                ):
+                    del self._entries[key]
+
     def clear(self) -> None:
         with self._lock:
             self._entries.clear()
@@ -184,9 +194,10 @@ _PLAN_ASSOCIATION_CACHE = PlanAssociationCache()
 # calls. Keyed by `associated_plan_cache_key`, which already folds the
 # session plan-target selection into the key.
 _PEEK_MAX_ENTRIES = 256
-_plan_enrichment_peek: OrderedDict[tuple[object, ...], AgentPlanEnrichment] = (
-    OrderedDict()
-)
+# Each entry carries the agent's project, because a bead ID alone names no store.
+_plan_enrichment_peek: OrderedDict[
+    tuple[object, ...], tuple[str | None, AgentPlanEnrichment]
+] = OrderedDict()
 _plan_enrichment_peek_lock = RLock()
 
 
@@ -204,11 +215,11 @@ def peek_cached_agent_plan_enrichment(agent: object) -> AgentPlanEnrichment | No
     except Exception:
         return None
     with _plan_enrichment_peek_lock:
-        enrichment = _plan_enrichment_peek.get(key)
-        if enrichment is None:
+        entry = _plan_enrichment_peek.get(key)
+        if entry is None:
             return None
         _plan_enrichment_peek.move_to_end(key)
-        return enrichment
+        return entry[1]
 
 
 def store_agent_plan_enrichment_peek(
@@ -216,14 +227,26 @@ def store_agent_plan_enrichment_peek(
     enrichment: AgentPlanEnrichment,
 ) -> None:
     """Warm the zero-I/O peek cache with a freshly resolved enrichment."""
+    from ._agent_associated_plan_paths import agent_project_name
     from .agent_associated_plan import associated_plan_cache_key
 
     key = associated_plan_cache_key(agent)  # type: ignore[arg-type]
+    project = agent_project_name(agent)  # type: ignore[arg-type]
     with _plan_enrichment_peek_lock:
-        _plan_enrichment_peek[key] = enrichment
+        _plan_enrichment_peek[key] = (project, enrichment)
         _plan_enrichment_peek.move_to_end(key)
         while len(_plan_enrichment_peek) > _PEEK_MAX_ENTRIES:
             _plan_enrichment_peek.popitem(last=False)
+
+
+def forget_bead_plan_enrichment(project: str, bead_id: str) -> None:
+    """Drop every cached association and peek that shows one bead of *project*."""
+    _PLAN_ASSOCIATION_CACHE.forget_bead(project, bead_id)
+    with _plan_enrichment_peek_lock:
+        for key, (entry_project, enrichment) in list(_plan_enrichment_peek.items()):
+            bead = enrichment.phase_bead
+            if bead is not None and (entry_project, bead.id) == (project, bead_id):
+                del _plan_enrichment_peek[key]
 
 
 def clear_agent_plan_enrichment_peek_cache() -> None:
