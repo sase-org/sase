@@ -1,0 +1,115 @@
+"""Say what is left of the agents behind a canceled bead, without touching them."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import replace
+from pathlib import Path
+
+from sase.agent import bead_cancel
+from sase.agent.bead_stop.commits import landed_commits
+from sase.agent.bead_stop.report import (
+    AgentOutcome,
+    AgentState,
+    BeadAgent,
+    BeadAgentsReport,
+)
+from sase.agent.bead_stop.targets import TurnTarget, find_targets
+
+_LEFT_ALONE_REASONS = {
+    "hijacked": "a person took it over",
+    "keep_agents": "the bead was canceled with its agents kept",
+    "launched_after_cancel": "it was launched after the cancel",
+    "not_canceled_by_person": "no person canceled the bead",
+}
+
+
+def inspect_bead_agents(
+    project: str, bead_ids: Iterable[str], *, beads_dir: Path | None = None
+) -> BeadAgentsReport:
+    """Return every agent behind the canceled *bead_ids*, as things are now.
+
+    Covers the beads below them too. Takes full bead IDs and the project's
+    directory name. Pass *beads_dir* to read the store the caller just wrote.
+    Sends no signal, writes no marker or claim and takes no snapshot.
+    """
+    wanted = tuple(dict.fromkeys(bead_ids))
+    if not bead_cancel.cancel_stops_agents():
+        return BeadAgentsReport(project, wanted, disabled=True)
+    scan = find_targets(project, wanted, beads_dir=beads_dir)
+    agents = []
+    gaps = list(scan.gaps)
+    for target in scan.targets:
+        agent = _describe_target(target)
+        if _is_covered(target):
+            identity = target.turn.identity
+            try:
+                commits = landed_commits(
+                    identity.artifacts_dir, target.turn.meta, project
+                )
+            except ValueError as exc:
+                gaps.append(str(exc))
+            else:
+                agent = replace(agent, commits=commits)
+        agents.append(agent)
+    return BeadAgentsReport(
+        project,
+        wanted,
+        agents=tuple(agents),
+        elsewhere=scan.elsewhere,
+        gaps=tuple(gaps),
+    )
+
+
+def _describe_target(target: TurnTarget) -> BeadAgent:
+    """Return the report entry for one turn from its facts and verdict."""
+    turn, verdict = target.turn, target.verdict
+    state, outcome, reason = _standing(target)
+    return BeadAgent(
+        key=turn.identity.artifacts_dir,
+        name=turn.name,
+        project=turn.identity.project,
+        state=state,
+        outcome=outcome,
+        launch_bead_id=verdict.bead_id,
+        canceled_bead_id=verdict.canceled_bead_id,
+        close_event_id=verdict.close_event_id,
+        reason=reason,
+        survivor_pids=(
+            (turn.identity.pid,)
+            if turn.settled and turn.alive and turn.identity.pid is not None
+            else ()
+        ),
+        retained_workspace=turn.retained_workspace,
+    )
+
+
+def _standing(target: TurnTarget) -> tuple[AgentState, AgentOutcome, str | None]:
+    turn, verdict = target.turn, target.verdict
+    if verdict.reason == "settled":
+        stopped = bead_cancel.names_canceled_bead(
+            turn.end_reason, verdict.canceled_bead_id or ""
+        )
+        outcome: AgentOutcome = "stopped" if stopped else "ended"
+        return turn.state, outcome, turn.cleanup or turn.end_reason
+    if verdict.kind == "leave_alone":
+        reason = _LEFT_ALONE_REASONS.get(verdict.reason or "", verdict.reason)
+        if not turn.settled:
+            return turn.state, "left_alone", reason
+        # Its cleanup, if any, is not this cancel's to finish.
+        return "ended", "left_alone" if turn.hijacked else "ended", reason
+    if verdict.kind == "let_finish":
+        return "finishing", "finishing", "it is already finishing"
+    if turn.state == "epic_launch":
+        return turn.state, "finishing", "SASE is creating an epic for it"
+    if turn.decision_accepted:
+        return turn.state, "finishing", "its gate was already answered"
+    return turn.state, "running", None
+
+
+def _is_covered(target: TurnTarget) -> bool:
+    """Return whether the cancel covers the turn, so its commits count."""
+    return target.verdict.kind != "leave_alone" or target.verdict.reason == "settled"
+
+
+__all__ = ["inspect_bead_agents"]

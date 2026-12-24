@@ -78,13 +78,16 @@ class CancelWorld:
         assert event
         return event
 
-    def turn(self, bead_id: str | None = None, **meta: Any) -> str:
-        """Write a turn launched for *bead_id* and return its artifacts dir."""
+    def turn(self, launched_for: str | None = None, /, **meta: Any) -> str:
+        """Write a turn launched for a bead and return its artifacts dir.
+
+        Pass ``bead_id=`` for a turn that is only assigned to one.
+        """
         stamp = f"202612231200{len(self._turns):02d}"
         runs = sase_projects_dir() / PROJECT / "artifacts" / "ace-run"
         directory = runs / stamp[:6] / stamp[6:8] / stamp
         directory.mkdir(parents=True)
-        launched = {} if bead_id is None else {"launch_bead_id": bead_id}
+        launched = {} if launched_for is None else {"launch_bead_id": launched_for}
         (directory / "agent_meta.json").write_text(
             json.dumps({"name": f"agent-{len(self._turns)}", **launched, **meta}),
             encoding="utf-8",
@@ -95,7 +98,7 @@ class CancelWorld:
     def stops_agents(self, value: bool) -> None:
         """Set ``bead.cancel.stops_agents``."""
         self.monkeypatch.setattr(
-            "sase.agent.bead_cancel._cancel_stops_agents", lambda: value
+            "sase.agent.bead_cancel.cancel_stops_agents", lambda: value
         )
 
     def lose_store(self, tmp_path: Path) -> None:

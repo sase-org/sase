@@ -13,7 +13,7 @@ import pytest
 from sase.agent.bead_cancel import (
     BeadCanceledError,
     accept_canceled_bead,
-    _cancel_stops_agents,
+    cancel_stops_agents,
     canceled_start,
     refuse_canceled_spawn,
 )
@@ -138,7 +138,7 @@ def test_only_an_exact_true_turns_it_on(
     config: object, expected: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr("sase.config.load_merged_config", lambda: config)
-    assert _cancel_stops_agents() is expected
+    assert cancel_stops_agents() is expected
 
 
 # --- Launches a person makes on purpose -------------------------------------------

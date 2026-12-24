@@ -336,6 +336,18 @@ def _read_turn_markers(
     turn_dir: Path,
     meta: Mapping[str, Any],
 ) -> tuple[list[dict[str, Any]], str | None]:
+    rows, error = read_turn_commits(turn_dir, meta)
+    return [fact for _row, fact in rows], error
+
+
+def read_turn_commits(
+    turn_dir: Path,
+    meta: Mapping[str, Any],
+) -> tuple[list[tuple[Mapping[str, Any], dict[str, Any]]], str | None]:
+    """Return each commit row of *turn_dir* with its core fact, or an error.
+
+    The core decides which facts are commits that landed.
+    """
     path = turn_dir / COMMIT_RESULTS_FILENAME
     payload, error = _read_json(path)
     if error is not None:
@@ -345,13 +357,13 @@ def _read_turn_markers(
     if not isinstance(payload, list):
         return [], f"{path} is not a JSON list"
     workspace_dir = meta.get("workspace_dir")
-    markers = [
-        normalized
+    rows = [
+        (item, normalized)
         for item in payload
         if isinstance(item, Mapping)
         and (normalized := _normalize_commit_marker(item, workspace_dir)) is not None
     ]
-    return markers, None
+    return rows, None
 
 
 def _normalize_commit_marker(
@@ -486,4 +498,5 @@ __all__ = [
     "gather_assignment_facts",
     "project_name_for_artifacts_dir",
     "read_agent_meta",
+    "read_turn_commits",
 ]

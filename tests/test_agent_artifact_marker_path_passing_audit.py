@@ -51,6 +51,12 @@ _REVIEWED_PATH_PASSING_CONTEXTS: dict[str, PathPassingReview] = {
             "~/.sase/restarts, not into a live artifact directory."
         ),
     ),
+    "src/sase/agent/bead_stop/turn_facts.py:read_turn": PathPassingReview(
+        exemption=(
+            "Read-only look at a canceled bead's agents: the markers are read "
+            "to say how a turn stands, and nothing in bead_stop writes them."
+        ),
+    ),
     "src/sase/agent/auto_restart/healer_claim.py:heal_one": PathPassingReview(
         exemption=(
             "Read-only healer admission: done.json and agent_meta.json are "

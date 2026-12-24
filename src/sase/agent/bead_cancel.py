@@ -64,7 +64,7 @@ class BeadCanceledError(StartRefusedError):
         self.canceled = canceled
 
 
-def _cancel_stops_agents() -> bool:
+def cancel_stops_agents() -> bool:
     """Return ``bead.cancel.stops_agents`` from the merged config.
 
     A missing or malformed value means ``False``, so a typo in the config
@@ -126,7 +126,7 @@ def canceled_launch(
     project: str | None, fields: Mapping[str, Any]
 ) -> CanceledBead | None:
     """Return the cancel that covers a launch that recorded *fields*."""
-    if not project or not _cancel_stops_agents():
+    if not project or not cancel_stops_agents():
         return None
     from sase.bead.store_locator import canonical_beads_dir_for_project
 
@@ -176,11 +176,11 @@ def covering_close_events(
     one known moves up the lineage until nothing is left.
     """
     wanted = list(dict.fromkeys(bead_ids))
-    beads = _bead_facts(beads_dir, wanted)
+    beads = bead_cancel_facts(beads_dir, wanted)
     known: dict[str, str] = {}
     pending = wanted
     while pending:
-        verdicts = _verdicts(
+        verdicts = bead_cancel_verdicts(
             beads,
             [
                 {
@@ -241,12 +241,12 @@ def _canceled_in_store(
     beads_dir: Path | str, facts: Mapping[str, Any]
 ) -> CanceledBead | None:
     bead_id = _bead_of(facts)
-    if bead_id is None or not _cancel_stops_agents():
+    if bead_id is None or not cancel_stops_agents():
         return None
     agent = {field: facts.get(field) for field in _FACT_FIELDS}
     try:
-        [verdict] = _verdicts(
-            _bead_facts(beads_dir, [bead_id]), [{"key": bead_id, **agent}]
+        [verdict] = bead_cancel_verdicts(
+            bead_cancel_facts(beads_dir, [bead_id]), [{"key": bead_id, **agent}]
         )
     except Exception:  # noqa: BLE001 - see the module docstring.
         _logger.warning(
@@ -265,13 +265,36 @@ def _canceled_in_store(
     )
 
 
-def _bead_facts(beads_dir: Path | str, bead_ids: list[str]) -> Any:
+def names_canceled_bead(reason: object, bead_id: str) -> bool:
+    """Return whether *reason* says a turn ended because *bead_id* was canceled.
+
+    Matches the text :attr:`CanceledBead.reason` writes, which ends up in a
+    stopped turn's ``stop_reason``.
+    """
+    return isinstance(reason, str) and f"bead {bead_id} was canceled" in reason
+
+
+def bead_cancel_facts(beads_dir: Path | str, bead_ids: list[str]) -> Any:
+    """Return how each bead and all of its ancestors are closed, from the core.
+
+    Takes full bead IDs and leaves out unknown ones. Naming one makes the core
+    read the whole store, so ask only for beads that exist. Raises
+    ``ValueError`` when the store cannot be read.
+    """
     from sase.core.rust import require_rust_binding
 
     return require_rust_binding("bead_cancel_facts")(str(beads_dir), bead_ids)
 
 
-def _verdicts(beads: Any, agents: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def bead_cancel_verdicts(
+    beads: Any, agents: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Return the core's verdict for each of *agents*, in order.
+
+    *beads* comes from :func:`bead_cancel_facts`. A turn launched before launch
+    beads were recorded is matched through its clan, so pass every member of
+    that clan generation with it, settled ones included.
+    """
     from sase.core.rust import require_rust_binding
 
     return list(
@@ -293,11 +316,15 @@ __all__ = [
     "BeadCanceledError",
     "CanceledBead",
     "accept_canceled_bead",
+    "bead_cancel_facts",
+    "bead_cancel_verdicts",
+    "cancel_stops_agents",
     "canceled_launch",
     "canceled_sponsor",
     "canceled_start",
     "canceled_work",
     "covering_close_events",
+    "names_canceled_bead",
     "refuse_canceled_spawn",
     "refuse_canceled_start",
 ]

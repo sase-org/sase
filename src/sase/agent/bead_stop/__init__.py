@@ -1,0 +1,36 @@
+"""Stop the agents of a bead that a person canceled, and say what is left.
+
+The canceled bead is the only stop order. Nothing here records a second one, so
+any later call can finish what an earlier one started.
+
+Two calls make up the interface, and both return a
+:class:`~sase.agent.bead_stop.report.BeadAgentsReport`:
+
+- ``inspect_bead_agents(project, bead_ids, *, beads_dir=None)`` only looks.
+- ``stop_bead_agents(project, bead_ids, *, deadline=None, max_workers=...,
+  beads_dir=None)`` acts, looks again, and reports the same view with what it
+  did. *deadline* is a ``time.monotonic()`` value. It is still to be built.
+
+Ask :attr:`BeadAgentsReport.remaining` whether anything is left to do. It is
+``False`` only after a complete look that found nothing.
+
+Every stop path begins with :func:`~sase.agent.bead_stop.targets.find_targets`
+and calls :func:`~sase.agent.bead_stop.targets.recheck_target` right before
+each effect. Only a ``stop`` verdict on a ``current`` target allows a signal.
+
+``bead/cancel`` in ``sase-core`` decides which turns a cancel covers. This
+package finds the turns, reads their facts and reports. It does not depend on
+the CLI, the scheduler or Bob.
+"""
+
+from sase.agent.bead_stop.inspection import inspect_bead_agents
+from sase.agent.bead_stop.report import BeadAgent, BeadAgentsReport
+from sase.agent.bead_stop.targets import find_targets, recheck_target
+
+__all__ = [
+    "BeadAgent",
+    "BeadAgentsReport",
+    "find_targets",
+    "inspect_bead_agents",
+    "recheck_target",
+]
