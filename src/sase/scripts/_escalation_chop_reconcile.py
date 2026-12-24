@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from sase.agent.bead_cancel import canceled_work
+from sase.agent.bead_cancel import CanceledBead, canceled_work
 from sase.agent.escalation_ledger import (
     apply_incident_event,
     boundary_was_published,
@@ -163,6 +163,14 @@ def _reconcile_strand_outcome(
         counts.reconciled += 1
 
 
+def _canceled_recovery(incident: dict[str, Any]) -> CanceledBead | None:
+    """Return the cancel over the bead that a strand *incident* recovers."""
+    payload = incident.get("payload")
+    if not isinstance(payload, dict):
+        return None
+    return canceled_work(str(payload.get("project")), str(payload.get("bead_id")))
+
+
 def _reconcile_one(incident: dict[str, Any], *, now: float, counts: Counts) -> bool:
     """Reconcile one stored incident; return whether it submitted a proc."""
     state = str(incident.get("state") or "")
@@ -244,10 +252,14 @@ def _reconcile_one(incident: dict[str, Any], *, now: float, counts: Counts) -> b
                 )
                 return False
             if proc.status == "error":
+                # A cancel makes the launch itself fail, which is no failure.
+                canceled = _canceled_recovery(incident)
                 finish_failure(
                     incident_id,
-                    proc.message or "launch proc failed",
-                    stopped=False,
+                    canceled.reason
+                    if canceled is not None
+                    else proc.message or "launch proc failed",
+                    stopped=canceled is not None,
                     counts=counts,
                     now=now,
                 )
@@ -264,12 +276,7 @@ def _reconcile_one(incident: dict[str, Any], *, now: float, counts: Counts) -> b
                 now=now,
             )
             return False
-        payload = incident.get("payload")
-        canceled = (
-            canceled_work(str(payload.get("project")), str(payload.get("bead_id")))
-            if isinstance(payload, dict)
-            else None
-        )
+        canceled = _canceled_recovery(incident)
         if canceled is not None:
             finish_failure(
                 incident_id, canceled.reason, stopped=True, counts=counts, now=now

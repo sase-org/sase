@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import sys
 import time
@@ -21,13 +20,10 @@ from sase.agent.launch_admission_runtime import (
     dispatch_proc_unit,
     resolve_unit_project,
     resolve_wait_facts,
-    stop_proc_identity,
 )
-from sase.agent.launch_admission_beads import (
-    canceled_unit,
-    record_unit_launch_beads,
-)
-from sase.agent.launch_admission_engine_conditions import AdmissionConditionMixin
+from sase.agent.bead_cancel import BeadCanceledError
+from sase.agent.launch_admission_beads import record_unit_launch_beads
+from sase.agent.launch_admission_engine_cancel import AdmissionCancelMixin
 from sase.agent.launch_admission_engine_helpers import (
     all_terminal,
     unit_by_logical_id,
@@ -43,10 +39,7 @@ from sase.agent.launch_hold import (
     reanchor_dispatched_agent_hold,
     release_unit_hold_if_terminal,
 )
-from sase.agent.launch_producer_settlement import (
-    PRODUCER_EVIDENCE_KEYS,
-    launched_agent_evidence,
-)
+from sase.agent.launch_producer_settlement import launched_agent_evidence
 from sase.agent.launch_admission_request_data import (
     request_project_file,
     request_safe_inputs,
@@ -66,14 +59,13 @@ from sase.agent.launch_admission_store import (
     UNITS_DIRNAME,
     append_journal,
     next_journal_seq,
-    read_journal,
+    read_unit_states,
     write_unit_receipt,
 )
 from sase.agent.launch_types import AgentLaunchResult
 from sase.core.agent_launch_facade import (
     admission_unit_results,
     next_admission_actions,
-    reconcile_admission_journal,
     summarize_admission,
 )
 from sase.core.agent_launch_wire import (
@@ -128,7 +120,7 @@ class AdmissionProgress:
 
 
 @dataclass
-class AdmissionEngine(AdmissionConditionMixin):
+class AdmissionEngine(AdmissionCancelMixin):
     """In-process admission driver with injectable wait/dispatch hooks."""
 
     plan: LaunchPlanWire
@@ -146,11 +138,13 @@ class AdmissionEngine(AdmissionConditionMixin):
     project_file: str | None = None
     source_cwd: str | None = None
     safe_inputs: dict[str, Any] = field(default_factory=dict)
+    bead_stores: Mapping[str, Path] = field(default_factory=dict)
     results: list[AgentLaunchResult] = field(default_factory=list)
     _waiting_since: dict[str, float] = field(default_factory=dict)
     _proc_capacity_requested_at: dict[str, str] = field(default_factory=dict)
     _proc_capacity_eligible_since: dict[str, str] = field(default_factory=dict)
     _next_seq: int = 1
+    _canceled_beads_read_at: float | None = None
 
     def run(self, *, until_blocked: bool = False) -> AdmissionProgress:
         """Drive the journal until complete, cancelled, or blocked on waits."""
@@ -163,6 +157,10 @@ class AdmissionEngine(AdmissionConditionMixin):
             if self.cancelled():
                 return self._progress(complete=self._cancel_open_units())
             states = self._states()
+            # Before waits, holds and capacity: a unit blocked on one of them
+            # must not stay queued for a canceled bead.
+            if self._cancel_units_of_canceled_beads(states):
+                states = self._states()
             if all_terminal(self.plan, states):
                 return self._progress(complete=True)
             if self.pause_requested():
@@ -202,43 +200,7 @@ class AdmissionEngine(AdmissionConditionMixin):
                     break
 
     def _states(self) -> dict[str, dict[str, Any]]:
-        states = reconcile_admission_journal(read_journal(self.admission_dir))
-        units_dir = self.admission_dir / UNITS_DIRNAME
-        if not units_dir.is_dir():
-            return states
-        for path in units_dir.glob("*.json"):
-            if path.name.endswith(".hold.json"):
-                continue
-            try:
-                receipt = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                continue
-            if not isinstance(receipt, dict):
-                continue
-            logical_id = str(receipt.get("logical_id") or "")
-            identity = receipt.get("identity")
-            state = states.get(logical_id)
-            if (
-                state is None
-                or not logical_id
-                or not isinstance(identity, str)
-                or not identity
-            ):
-                continue
-            state["identity"] = identity
-            for key in (
-                "dispatch_target",
-                "workspace_reference",
-                "operation_key",
-                "locator",
-                "receipt_state",
-                "uncertain",
-                *PRODUCER_EVIDENCE_KEYS,
-            ):
-                value = receipt.get(key)
-                if value is not None:
-                    state[key] = value
-        return states
+        return read_unit_states(self.admission_dir)
 
     def _wait_facts(self, states: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
         resolver = self.wait_resolver or resolve_wait_facts
@@ -299,13 +261,14 @@ class AdmissionEngine(AdmissionConditionMixin):
         if kind == "dispatch":
             fingerprint = str(action.get("fingerprint") or "")
             unit = unit_by_logical_id(self.plan, logical_id)
-            canceled = canceled_unit(self.admission_dir, self.plan, unit)
+            canceled = self._canceled_units([unit]).get(logical_id)
             if canceled is not None:
                 self._journal(
                     logical_id,
                     "cancelled",
                     fingerprint=fingerprint,
                     message=canceled.reason,
+                    extra=self._interrupted_dispatch(unit),
                 )
                 return "replan"
             if str(action.get("unit_kind") or "") == "proc":
@@ -322,22 +285,16 @@ class AdmissionEngine(AdmissionConditionMixin):
                     self._proc_context(unit, action),
                 )
                 extra: dict[str, Any] = {}
-            elif self.agent_dispatcher is None:
-                self._journal(logical_id, "dispatching", fingerprint=fingerprint)
-                ok, identity, message, spawned, extra = unpack_agent_dispatch(
-                    dispatch_agent_unit(
-                        unit,
-                        fingerprint,
-                        selected_project=self.plan.selected_project,
-                        source_cwd=self.source_cwd,
-                        request_id=self.request_id,
-                    )
-                )
             else:
                 self._journal(logical_id, "dispatching", fingerprint=fingerprint)
-                ok, identity, message, spawned, extra = unpack_agent_dispatch(
-                    self.agent_dispatcher(unit, fingerprint)
-                )
+                try:
+                    ok, identity, message, spawned, extra = unpack_agent_dispatch(
+                        self._dispatch_agent(unit, fingerprint)
+                    )
+                except BeadCanceledError as exc:
+                    # The refusal comes before the spawn, so nothing runs.
+                    ok, identity, message, spawned = False, None, str(exc), []
+                    extra = {"cancelled_before_dispatch": True}
             self.results.extend(spawned)
             self._reap_spawned_runners()
             if not ok and extra.get("dependency_failed_before_dispatch") is True:
@@ -419,6 +376,29 @@ class AdmissionEngine(AdmissionConditionMixin):
             identity = str(action.get("identity") or logical_id)
             self._journal(logical_id, "launched", identity=identity)
         return None
+
+    def _dispatch_agent(self, unit: LaunchUnitWire, fingerprint: str) -> Any:
+        if self.agent_dispatcher is not None:
+            return self.agent_dispatcher(unit, fingerprint)
+        return dispatch_agent_unit(
+            unit,
+            fingerprint,
+            selected_project=self.plan.selected_project,
+            source_cwd=self.source_cwd,
+            request_id=self.request_id,
+            admission_dir=self.admission_dir,
+        )
+
+    def _interrupted_dispatch(self, unit: LaunchUnitWire) -> dict[str, Any]:
+        """Say that *unit* may already run elsewhere, if its dispatch broke off.
+
+        Only a dispatch to another machine is asked for a second time.
+        """
+        state = self._states().get(unit.logical_id) or {}
+        if state.get("phase") != "dispatching":
+            return {}
+        target = getattr(unit.payload, "dispatch_target", None)
+        return {"uncertain": True, "dispatch_target": target}
 
     def _commit_proc_pre_run(self, unit: LaunchUnitWire, fingerprint: str) -> str:
         """Recheck holds and commit the proc's pre-run dispatch transition.
@@ -518,48 +498,6 @@ class AdmissionEngine(AdmissionConditionMixin):
             ),
             "python_executable": sys.executable,
         }
-
-    def _cancel_open_units(self) -> bool:
-        settled = True
-        states = self._states()
-        for unit in self.plan.units:
-            state = states.get(unit.logical_id) or {}
-            phase = str(state.get("phase") or "")
-            if phase in {
-                "launched",
-                "skipped",
-                "condition_error",
-                "launch_error",
-                "cancelled",
-            }:
-                continue
-            if phase in {"checking", "dispatching", "reserved", "waiting", "eligible"}:
-                cancel_path = (
-                    self.admission_dir / UNITS_DIRNAME / unit.logical_id / "cancel"
-                )
-                cancel_path.parent.mkdir(parents=True, exist_ok=True)
-                cancel_path.write_text("1\n", encoding="utf-8")
-                if phase == "checking":
-                    self._recover_condition(unit.logical_id)
-            identity = state.get("identity")
-            if phase == "dispatching":
-                if isinstance(identity, str) and identity:
-                    stop_proc_identity(identity)
-                # A process can have crossed the spawn boundary before its
-                # dispatcher receipt reached the journal. Keep this unit
-                # nonterminal so cancellation cannot turn an uncertain launch
-                # into permission to retry it.
-                settled = False
-                continue
-            fingerprint = state.get("fingerprint")
-            self._journal(
-                unit.logical_id,
-                "cancelled",
-                identity=identity if isinstance(identity, str) else None,
-                fingerprint=(fingerprint if isinstance(fingerprint, str) else None),
-                message="cancelled",
-            )
-        return settled
 
     def _journal(
         self,

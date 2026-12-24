@@ -118,8 +118,10 @@ def _write_bootstrap_agent_meta(
     # Recorded before anything can fail, so a relaunch of a turn that died
     # while booting still knows its bead.
     from sase.agent.launch_bead import consume_launch_bead_env
+    from sase.agent.launch_unit import consume_launch_unit_env
 
     agent_meta.update(consume_launch_bead_env())
+    agent_meta.update(consume_launch_unit_env())
 
     pid = os.getpid()
     agent_meta.update(

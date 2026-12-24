@@ -36,9 +36,14 @@ from sase.notification_gates.paths import REQUEST_FILENAME
 _TYPED_LAUNCHES_SUBDIR = "typed_launches"
 
 
+def typed_launches_dir() -> Path:
+    """Return the directory that holds every direct typed-launch bundle."""
+    return paths.sase_subdir(_TYPED_LAUNCHES_SUBDIR)
+
+
 def typed_launch_bundle_dir(request_id: str) -> Path:
     """Return the durable bundle directory for one stable request identity."""
-    return paths.sase_subdir(_TYPED_LAUNCHES_SUBDIR) / request_id
+    return typed_launches_dir() / request_id
 
 
 def _write_direct_typed_launch_bundle(

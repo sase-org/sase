@@ -221,9 +221,20 @@ def reserve_strand_escalation_incident(
     predecessor: str,
     stranded_assignee: str | None = None,
     session: str | None = None,
+    deliberate: bool = False,
 ) -> dict[str, Any]:
-    """Reserve one strand incident so the chop cannot double-launch it."""
+    """Reserve one strand incident so the chop cannot double-launch it.
+
+    *deliberate* means that a person asked for this recovery, so it runs in
+    spite of a cancel that is already in force. An automatic one only recovers
+    open work. It records no close, so that a cancel stops it at any point
+    between here and the successor's boot.
+    """
     from sase.agent.escalation_ledger import apply_incident_event, stamp_event
+    from sase.agent.launch_bead import (
+        LAUNCH_BEAD_ID_FIELD,
+        assigned_launch_bead_fields,
+    )
 
     incident_id = str(uuid4())
     staged_identity = f"strand:{incident_id}"
@@ -234,6 +245,11 @@ def reserve_strand_escalation_incident(
         "last_turn": last_turn,
         "last_turn_artifact_dir": last_turn_artifact_dir,
         "cause": cause,
+        "launch_bead": (
+            assigned_launch_bead_fields(bead_id, project, deliberate=True)
+            if deliberate
+            else {LAUNCH_BEAD_ID_FIELD: bead_id}
+        ),
     }
     normalized_assignee = _text(stranded_assignee)
     if normalized_assignee:
@@ -328,6 +344,9 @@ def launch_strand_escalation(
         raise ValueError("strand incident is missing its launch identity or model")
     if _text(incident.get("trigger")) != "strand":
         raise ValueError("launch_strand_escalation requires a strand incident")
+    payload = incident.get("payload")
+    if not isinstance(payload, Mapping):
+        payload = {}
     prompt = _build_strand_escalation_prompt(
         project=project,
         incident_id=incident_id,
@@ -335,21 +354,14 @@ def launch_strand_escalation(
         last_turn=last_turn,
         cause=cause,
         concrete_model=concrete,
-        last_turn_artifact_dir=_text(
-            (incident.get("payload") or {}).get("last_turn_artifact_dir")
-            if isinstance(incident.get("payload"), Mapping)
-            else None
-        ),
-        payload=(
-            incident.get("payload")
-            if isinstance(incident.get("payload"), Mapping)
-            else None
-        ),
+        last_turn_artifact_dir=_text(payload.get("last_turn_artifact_dir")),
+        payload=payload,
     )
     lineage = _strand_escalation_lineage(incident)
     lineage_json = json.dumps(lineage, sort_keys=True, separators=(",", ":"))
     logical_argv = ["sase", "run", prompt]
 
+    from sase.agent.launch_bead import LAUNCH_BEAD_ID_FIELD, continued_launch_bead_env
     from sase.agent.launch_provenance import (
         PROMPT_ORIGIN_ENV,
         PROMPT_SOURCE_SURFACE_ENV,
@@ -386,6 +398,10 @@ def launch_strand_escalation(
             PROMPT_ORIGIN_ENV: "generated",
             PROMPT_SOURCE_SURFACE_ENV: "axe",
             SASE_AGENT_PINNED_WORKSPACE_FALLBACK: PINNED_WORKSPACE_FALLBACK_POOL,
+            # An incident reserved before this was recorded knows of no close.
+            **continued_launch_bead_env(
+                payload.get("launch_bead") or {LAUNCH_BEAD_ID_FIELD: leaf_id}
+            ),
         },
     )
     return submit_via_lease(request, lease)

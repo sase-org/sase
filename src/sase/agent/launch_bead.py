@@ -9,10 +9,11 @@ bead's cancel stops (``bead/cancel`` in ``sase-core``):
 - ``launch_bead_close_event``: the close already in force on that bead when it
   was launched, so launching on a canceled bead on purpose is not undone.
 
-``sase bead work`` passes both to the runner in the environment. The runner
-takes them out again at boot, so an agent it launches for other work never
-inherits them, and every later turn of the same session copies them from the
-turn before it.
+``sase bead work``, launch admission and strand recovery settle both when the
+launch begins and pass them to the runner in the environment. The runner takes
+them out again at boot, so an agent it launches for other work never inherits
+them, and every later turn of the same session copies them from the turn before
+it.
 """
 
 from __future__ import annotations
@@ -56,6 +57,19 @@ def relaunched_launch_bead_env(meta: Mapping[str, Any], project: str) -> dict[st
             fields[LAUNCH_BEAD_ID_FIELD], project, deliberate=True
         )
     return _env(fields)
+
+
+def handed_over_launch_bead_env(env: Mapping[str, str]) -> dict[str, str]:
+    """Return the launch bead that *env* tells this ``sase run`` to pass on.
+
+    Only a strand recovery hands one over, and its lineage in the environment
+    says so. Without that, a launch bead there is an ancestor's.
+    """
+    from sase.agent.escalation_lineage import ESCALATION_LINEAGE_ENV
+
+    if not env.get(ESCALATION_LINEAGE_ENV):
+        return {}
+    return _env(launch_bead_fields_from_env(env))
 
 
 def assigned_launch_bead_fields(
@@ -180,6 +194,7 @@ __all__ = [
     "assigned_launch_bead_fields",
     "consume_launch_bead_env",
     "continued_launch_bead_env",
+    "handed_over_launch_bead_env",
     "known_close_event",
     "launch_bead_env",
     "launch_bead_fields_from_env",

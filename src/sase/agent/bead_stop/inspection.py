@@ -14,7 +14,7 @@ from sase.agent.bead_stop.report import (
     BeadAgent,
     BeadAgentsReport,
 )
-from sase.agent.bead_stop.targets import TurnTarget, find_targets
+from sase.agent.bead_stop.targets import LaunchTarget, TurnTarget, find_targets
 
 _LEFT_ALONE_REASONS = {
     "hijacked": "a person took it over",
@@ -52,6 +52,7 @@ def inspect_bead_agents(
             else:
                 agent = replace(agent, commits=commits)
         agents.append(agent)
+    agents.extend(_describe_launch(target) for target in scan.launches)
     return BeadAgentsReport(
         project,
         wanted,
@@ -84,13 +85,39 @@ def _describe_target(target: TurnTarget) -> BeadAgent:
     )
 
 
+def _describe_launch(target: LaunchTarget) -> BeadAgent:
+    """Return the report entry for one queued launch."""
+    launch, verdict = target.launch, target.verdict
+    outcome: AgentOutcome = "running"
+    reason: str | None = launch.standing
+    if verdict.reason == "settled":
+        outcome = _ending(reason, verdict.canceled_bead_id)
+    elif verdict.kind == "leave_alone":
+        outcome = "left_alone"
+        reason = _LEFT_ALONE_REASONS.get(verdict.reason or "", verdict.reason)
+    return BeadAgent(
+        key=launch.key,
+        name=launch.name,
+        project=launch.project,
+        state=launch.state,
+        outcome=outcome,
+        launch_bead_id=verdict.bead_id,
+        canceled_bead_id=verdict.canceled_bead_id,
+        close_event_id=verdict.close_event_id,
+        reason=reason,
+    )
+
+
+def _ending(reason: str | None, canceled_bead_id: str | None) -> AgentOutcome:
+    """Return whether something that is over was stopped by the cancel."""
+    stopped = bead_cancel.names_canceled_bead(reason, canceled_bead_id or "")
+    return "stopped" if stopped else "ended"
+
+
 def _standing(target: TurnTarget) -> tuple[AgentState, AgentOutcome, str | None]:
     turn, verdict = target.turn, target.verdict
     if verdict.reason == "settled":
-        stopped = bead_cancel.names_canceled_bead(
-            turn.end_reason, verdict.canceled_bead_id or ""
-        )
-        outcome: AgentOutcome = "stopped" if stopped else "ended"
+        outcome = _ending(turn.end_reason, verdict.canceled_bead_id)
         return turn.state, outcome, turn.cleanup or turn.end_reason
     if verdict.kind == "leave_alone":
         reason = _LEFT_ALONE_REASONS.get(verdict.reason or "", verdict.reason)

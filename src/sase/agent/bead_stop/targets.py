@@ -9,21 +9,23 @@ that were asked about.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
 
 from sase.agent import bead_cancel
 from sase.agent.bead_stop.discovery import discover_turns, turn_dirs
+from sase.agent.bead_stop.launches import LaunchFacts, read_launches
 from sase.agent.bead_stop.report import ElsewhereAgent
-from sase.agent.bead_stop.scope import BeadScopeError, load_bead_scope
+from sase.agent.bead_stop.scope import BeadScope, BeadScopeError, load_bead_scope
 from sase.agent.bead_stop.turn_facts import (
     ProjectMarkers,
     TurnFacts,
     TurnUnreadableError,
     read_turn,
 )
+from sase.agent.launch_unit import LAUNCH_UNIT_FIELD
 
 type VerdictKind = Literal["stop", "let_finish", "leave_alone", "not_covered"]
 
@@ -55,10 +57,23 @@ class TurnTarget:
 
 
 @dataclass(frozen=True, slots=True)
+class LaunchTarget:
+    """One queued launch and the verdict on it."""
+
+    launch: LaunchFacts
+    verdict: _CancelVerdict
+    beads_dir: Path = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
 class _TargetScan:
-    """Every turn the cancel covers or exempts, and whether any may be missing."""
+    """Every turn and queued launch the cancel covers or exempts.
+
+    ``gaps`` says why any may be missing.
+    """
 
     targets: tuple[TurnTarget, ...] = ()
+    launches: tuple[LaunchTarget, ...] = ()
     elsewhere: tuple[ElsewhereAgent, ...] = ()
     gaps: tuple[str, ...] = ()
 
@@ -81,7 +96,7 @@ class _TargetRecheck:
 def find_targets(
     project: str, bead_ids: Iterable[str], *, beads_dir: Path | None = None
 ) -> _TargetScan:
-    """Find the turns behind *bead_ids* and every bead below them.
+    """Find the turns and launches behind *bead_ids* and every bead below them.
 
     Reads only: it signals nothing and writes nothing. Turns of other beads
     that had to be read are left out, even if another cancel covers them.
@@ -92,8 +107,10 @@ def find_targets(
         # An open bead covers nobody, so there is no turn worth reading.
         if not scope.canceled_beads():
             return _TargetScan(gaps=gaps)
+        queued = read_launches(scope)
         found = discover_turns(scope)
         turns = list(found.turns.values())
+        launches, sent_away = _judge_launches(scope, queued.launches, found.turns)
         targets = tuple(
             TurnTarget(
                 turn=turn,
@@ -109,8 +126,9 @@ def find_targets(
         )
         return _TargetScan(
             targets=tuple(sorted(targets, key=_by_launch)),
-            elsewhere=scope.elsewhere(),
-            gaps=gaps + found.gaps,
+            launches=launches,
+            elsewhere=tuple(dict.fromkeys((*scope.elsewhere(), *sent_away))),
+            gaps=gaps + queued.gaps + found.gaps,
         )
     except BeadScopeError as exc:
         return _TargetScan(gaps=(str(exc),))
@@ -155,6 +173,38 @@ def recheck_target(target: TurnTarget) -> _TargetRecheck:
     return _TargetRecheck("current", replace(target, turn=turn, verdict=verdict))
 
 
+def _judge_launches(
+    scope: BeadScope,
+    launches: Iterable[LaunchFacts],
+    turns: Mapping[str, TurnFacts],
+) -> tuple[tuple[LaunchTarget, ...], tuple[ElsewhereAgent, ...]]:
+    """Return the launches a cancel covers or exempts, and those sent away.
+
+    A launch whose runner is among *turns* is left out. That also settles a
+    dispatch that broke off before anyone recorded how it went.
+    """
+    running = {turn.meta.get(LAUNCH_UNIT_FIELD) for turn in turns.values()}
+    waiting = [
+        launch
+        for launch in launches
+        if launch.unit not in running and launch.key not in turns
+    ]
+    targets = []
+    sent_away = []
+    for launch, verdict in zip(
+        waiting, _verdicts(scope.close_facts, waiting), strict=True
+    ):
+        if verdict.kind == "not_covered":
+            continue
+        if launch.machine is None:
+            targets.append(LaunchTarget(launch, verdict, scope.beads_dir))
+        elif verdict.kind == "stop":
+            sent_away.append(
+                ElsewhereAgent(launch.name, launch.machine, verdict.bead_id or "")
+            )
+    return tuple(targets), tuple(sent_away)
+
+
 def _carried_on(target: TurnTarget, markers: ProjectMarkers) -> bool:
     """Return whether a turn that is new since the scan runs in the same process."""
     identity = target.turn.identity
@@ -182,11 +232,13 @@ def _witnesses(turn: TurnFacts, turns: Iterable[TurnFacts]) -> tuple[str, ...]:
     )
 
 
-def _verdicts(close_facts: Any, turns: list[TurnFacts]) -> list[_CancelVerdict]:
+def _verdicts(
+    close_facts: Any, agents: Sequence[TurnFacts | LaunchFacts]
+) -> list[_CancelVerdict]:
     return [
         _verdict(raw)
         for raw in bead_cancel.bead_cancel_verdicts(
-            close_facts, [turn.for_core() for turn in turns]
+            close_facts, [agent.for_core() for agent in agents]
         )
     ]
 
@@ -207,6 +259,7 @@ def _by_launch(target: TurnTarget) -> tuple[str, str]:
 
 
 __all__ = [
+    "LaunchTarget",
     "TurnTarget",
     "find_targets",
     "recheck_target",

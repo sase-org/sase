@@ -89,7 +89,7 @@ def canceled_start(artifacts_dir: str | Path) -> CanceledBead | None:
     meta = read_live_agent_meta(artifacts_dir)
     if not _bead_of(meta):
         return None
-    return canceled_launch(project_name_for_artifacts_dir(artifacts_dir), meta)
+    return _canceled_launch(project_name_for_artifacts_dir(artifacts_dir), meta)
 
 
 def refuse_canceled_start(artifacts_dir: str | Path) -> None:
@@ -113,7 +113,7 @@ def refuse_canceled_spawn(
 
     fields = launch_bead_fields_from_env(env or {})
     if fields:
-        canceled = canceled_launch(project, fields)
+        canceled = _canceled_launch(project, fields)
     elif predecessor_artifacts_dir:
         canceled = canceled_start(predecessor_artifacts_dir)
     else:
@@ -122,25 +122,41 @@ def refuse_canceled_spawn(
         raise BeadCanceledError(canceled)
 
 
-def canceled_launch(
+def _canceled_launch(
     project: str | None, fields: Mapping[str, Any]
 ) -> CanceledBead | None:
     """Return the cancel that covers a launch that recorded *fields*."""
-    if not project or not cancel_stops_agents():
-        return None
-    from sase.bead.store_locator import canonical_beads_dir_for_project
+    return canceled_launches(project, {"launch": fields}).get("launch")
 
-    try:
-        beads_dir = canonical_beads_dir_for_project(project)
-    except Exception:  # noqa: BLE001 - see the module docstring.
-        _logger.warning("Could not find the bead store of %s", project, exc_info=True)
-        return None
-    return None if beads_dir is None else _canceled_in_store(beads_dir, fields)
+
+def canceled_launches(
+    project: str | None,
+    launches: Mapping[str, Mapping[str, Any]],
+    *,
+    beads_dir: Path | None = None,
+) -> dict[str, CanceledBead]:
+    """Return the cancel over each of *launches* that has one.
+
+    Each launch is given by the fields it recorded. Pass *beads_dir* to read
+    another store than the project's usual one.
+    """
+    if not project or not cancel_stops_agents():
+        return {}
+    if beads_dir is None:
+        from sase.bead.store_locator import canonical_beads_dir_for_project
+
+        try:
+            beads_dir = canonical_beads_dir_for_project(project)
+        except Exception:  # noqa: BLE001 - see the module docstring.
+            _logger.warning(
+                "Could not find the bead store of %s", project, exc_info=True
+            )
+    return {} if beads_dir is None else _canceled_in_store(beads_dir, launches)
 
 
 def canceled_work(project: str, bead_id: str) -> CanceledBead | None:
     """Return the cancel that forbids starting anything new for *bead_id*."""
-    return canceled_launch(project, {"launch_bead_id": bead_id})
+    return _canceled_launch(project, {"launch_bead_id": bead_id})
 
 
 def canceled_sponsor(
@@ -156,13 +172,11 @@ def canceled_sponsor(
         return canceled
     from sase.agent.launch_bead import known_close_event
 
-    return _canceled_in_store(
-        beads_dir,
-        {
-            "launch_bead_id": parent_id,
-            "launch_bead_close_event": known_close_event(planner_artifacts_dir),
-        },
-    )
+    sponsor = {
+        "launch_bead_id": parent_id,
+        "launch_bead_close_event": known_close_event(planner_artifacts_dir),
+    }
+    return _canceled_in_store(beads_dir, {parent_id: sponsor}).get(parent_id)
 
 
 def covering_close_events(
@@ -238,31 +252,36 @@ def accept_canceled_bead(artifacts_dir: str | Path) -> None:
 
 
 def _canceled_in_store(
-    beads_dir: Path | str, facts: Mapping[str, Any]
-) -> CanceledBead | None:
-    bead_id = _bead_of(facts)
-    if bead_id is None or not cancel_stops_agents():
-        return None
-    agent = {field: facts.get(field) for field in _FACT_FIELDS}
+    beads_dir: Path | str, launches: Mapping[str, Mapping[str, Any]]
+) -> dict[str, CanceledBead]:
+    beads = {key: _bead_of(facts) for key, facts in launches.items()}
+    bead_ids = list(dict.fromkeys(bead_id for bead_id in beads.values() if bead_id))
+    if not bead_ids or not cancel_stops_agents():
+        return {}
+    agents = [
+        {"key": key, **{field: facts.get(field) for field in _FACT_FIELDS}}
+        for key, facts in launches.items()
+        if beads[key]
+    ]
     try:
-        [verdict] = bead_cancel_verdicts(
-            bead_cancel_facts(beads_dir, [bead_id]), [{"key": bead_id, **agent}]
-        )
+        verdicts = bead_cancel_verdicts(bead_cancel_facts(beads_dir, bead_ids), agents)
     except Exception:  # noqa: BLE001 - see the module docstring.
         _logger.warning(
-            "Could not read whether bead %s was canceled in %s; starting anyway",
-            bead_id,
+            "Could not read whether %s was canceled in %s; starting anyway",
+            ", ".join(bead_ids),
             beads_dir,
             exc_info=True,
         )
-        return None
-    if verdict["verdict"] != "stop":
-        return None
-    return CanceledBead(
-        bead_id=str(verdict["bead_id"]),
-        canceled_bead_id=str(verdict["canceled_bead_id"]),
-        close_event_id=str(verdict["close_event_id"]),
-    )
+        return {}
+    return {
+        str(verdict["key"]): CanceledBead(
+            bead_id=str(verdict["bead_id"]),
+            canceled_bead_id=str(verdict["canceled_bead_id"]),
+            close_event_id=str(verdict["close_event_id"]),
+        )
+        for verdict in verdicts
+        if verdict["verdict"] == "stop"
+    }
 
 
 def names_canceled_bead(reason: object, bead_id: str) -> bool:
@@ -319,7 +338,7 @@ __all__ = [
     "bead_cancel_facts",
     "bead_cancel_verdicts",
     "cancel_stops_agents",
-    "canceled_launch",
+    "canceled_launches",
     "canceled_sponsor",
     "canceled_start",
     "canceled_work",

@@ -17,6 +17,8 @@ Ask :attr:`BeadAgentsReport.remaining` whether anything is left to do. It is
 Every stop path begins with :func:`~sase.agent.bead_stop.targets.find_targets`
 and calls :func:`~sase.agent.bead_stop.targets.recheck_target` right before
 each effect. Only a ``stop`` verdict on a ``current`` target allows a signal.
+A queued launch has no process to signal, so
+:func:`~sase.agent.bead_stop.launches.cancel_launch` checks and acts in one.
 
 ``bead/cancel`` in ``sase-core`` decides which turns a cancel covers. This
 package finds the turns, reads their facts and reports. It does not depend on

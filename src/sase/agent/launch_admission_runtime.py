@@ -117,17 +117,21 @@ def dispatch_agent_unit(
     request_id: str | None = None,
     launch_submitted_at: str | None = None,
     prompt_authored_by_agent: bool = False,
+    admission_dir: Path | None = None,
 ) -> DispatchResultWithExtra:
     """Dispatch one eligible agent through the established launch path."""
 
     if not isinstance(unit.payload, AgentUnitWire):
         return False, None, "not_an_agent_unit", [], {}
     prompt = agent_unit_dispatch_prompt(unit.payload)
-    extra_env = {
-        "SASE_LAUNCH_DISPATCH_FINGERPRINT": fingerprint,
-        "SASE_LAUNCH_LOGICAL_ID": unit.logical_id,
-    }
+    from sase.agent.launch_admission_beads import unit_launch_bead_env
     from sase.agent.launch_provenance import PROMPT_AUTHORSHIP_ENV
+    from sase.agent.launch_unit import launch_unit_env
+
+    extra_env = {
+        **launch_unit_env(request_id, unit.logical_id, fingerprint),
+        **unit_launch_bead_env(admission_dir, unit),
+    }
 
     extra_env[PROMPT_AUTHORSHIP_ENV] = "agent" if prompt_authored_by_agent else "human"
     if launch_submitted_at is not None:
@@ -179,6 +183,8 @@ def dispatch_agent_unit(
 
 def make_approved_agent_dispatcher(
     data: Mapping[str, Any],
+    *,
+    admission_dir: Path | None = None,
 ) -> UnitDispatcher:
     """Bind approved-request context into the default agent dispatcher."""
 
@@ -211,6 +217,7 @@ def make_approved_agent_dispatcher(
             request_id=request_id,
             launch_submitted_at=launch_submitted_at,
             prompt_authored_by_agent=prompt_authored_by_agent,
+            admission_dir=admission_dir,
         )
 
     return _dispatch

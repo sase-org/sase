@@ -626,6 +626,8 @@ _lint-patch-stitch-terminology: _setup
 # sase-21s.6 (evict) inventories both cache roots, so no git-mirror rows remain.
 # sase-249.1.3.1.1 defines what the stop of a canceled bead's agents saves and
 # whose workspace it holds; sase-249.1.3.1.2 (preserve) fills in both.
+# sase-249.1.3.1.3 (queue) cancels one queued launch; sase-249.1.3.1.6
+# (reconcile) calls it from the assembled stop.
 # Never put a comment
 # line inside the continued command below: just joins the lines, so the comment
 # would swallow every later argument.
@@ -636,6 +638,7 @@ _lint-symvision *args: _setup
         --exclude-decorator builtin_chop \
         --epic-symbol 'sase-249.1.3.1.2(SavedRepo)' \
         --epic-symbol 'sase-249.1.3.1.2(TurnIdentity)' \
+        --epic-symbol 'sase-249.1.3.1.6(cancel_launch)' \
         --external-repo-path sase/repos/linked/sase-bob \
         {{ args }}
 

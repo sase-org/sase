@@ -65,7 +65,8 @@ class BeadAgent:
     """One turn, or one queued launch, that a canceled bead covers."""
 
     key: str
-    """Stable identity: a turn's artifacts directory. Names are reused."""
+    """Stable identity: a turn's artifacts directory, or ``launch:`` with the
+    request and unit of a queued launch. Names are reused."""
 
     name: str
     project: str

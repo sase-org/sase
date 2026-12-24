@@ -142,6 +142,7 @@ def make_axe_chop_agent_dispatcher(
             fingerprint,
             unit=unit,
             request_id=request_id,
+            admission_root=admission_root,
         )
         launch_submitted_at = data.get("launch_submitted_at")
         from sase.agent.launch_submission import LEGACY_NO_SUBMISSION_STAMP
@@ -483,19 +484,17 @@ def _unit_dispatch_env(
     *,
     unit: LaunchUnitWire | None = None,
     request_id: str | None = None,
+    admission_root: Path | None = None,
 ) -> dict[str, str]:
+    from sase.agent.launch_unit import launch_unit_env
+
     raw_env = metadata.get("env")
     env = (
         {str(key): str(value) for key, value in raw_env.items()}
         if isinstance(raw_env, Mapping)
         else {}
     )
-    env.update(
-        {
-            "SASE_LAUNCH_DISPATCH_FINGERPRINT": fingerprint,
-            "SASE_LAUNCH_LOGICAL_ID": logical_id,
-        }
-    )
+    env.update(launch_unit_env(request_id, logical_id, fingerprint))
     env.update(
         build_chop_launch_env(
             lumberjack_name=str(metadata.get("lumberjack_name") or ""),
@@ -509,9 +508,11 @@ def _unit_dispatch_env(
         )
     )
     if unit is not None:
+        from sase.agent.launch_admission_beads import unit_launch_bead_env
         from sase.agent.launch_hold import launch_hold_dispatch_env
 
         env.update(launch_hold_dispatch_env(unit, request_id))
+        env.update(unit_launch_bead_env(admission_root, unit))
     return env
 
 

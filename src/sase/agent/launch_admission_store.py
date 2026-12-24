@@ -80,6 +80,42 @@ def read_journal(root: Path) -> list[dict[str, Any]]:
     return entries
 
 
+def read_unit_states(root: Path) -> dict[str, dict[str, Any]]:
+    """Return how far each unit got, from the journal and the unit receipts.
+
+    A receipt is written before the journal says that its unit was launched.
+    """
+    from sase.agent.launch_producer_settlement import PRODUCER_EVIDENCE_KEYS
+    from sase.core.agent_launch_facade import reconcile_admission_journal
+
+    states = reconcile_admission_journal(read_journal(root))
+    for path in (root / UNITS_DIRNAME).glob("*.json"):
+        if path.name.endswith(".hold.json"):
+            continue
+        receipt = read_json(path)
+        if receipt is None:
+            continue
+        logical_id = str(receipt.get("logical_id") or "")
+        identity = receipt.get("identity")
+        state = states.get(logical_id)
+        if state is None or not isinstance(identity, str) or not identity:
+            continue
+        state["identity"] = identity
+        for key in (
+            "dispatch_target",
+            "workspace_reference",
+            "operation_key",
+            "locator",
+            "receipt_state",
+            "uncertain",
+            *PRODUCER_EVIDENCE_KEYS,
+        ):
+            value = receipt.get(key)
+            if value is not None:
+                state[key] = value
+    return states
+
+
 def next_journal_seq(root: Path) -> int:
     seq = 1
     for entry in read_journal(root):

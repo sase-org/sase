@@ -18,6 +18,7 @@ from sase.agent.launch_swap_retry import (
     sase_cli_argv,
 )
 from sase.agent.launcher import launch_agents_from_cwd
+from sase.agent.start_refusal import StartRefusedError
 from sase.core.code_swap_epoch import code_swap_lock_handed_off, code_swap_since_boot
 
 from ._launch_direct_typed import dispatch_direct_typed_launch_if_active
@@ -348,16 +349,19 @@ def _launch_query(query: str, *, release_swap_lock: Callable[[], None]) -> None:
         is_pinned_workspace_fallback_requested,
     )
 
-    pinned_workspace_extra_env = (
-        {SASE_AGENT_PINNED_WORKSPACE_FALLBACK: PINNED_WORKSPACE_FALLBACK_POOL}
-        if is_pinned_workspace_fallback_requested(os.environ)
-        else None
-    )
+    from sase.agent.launch_bead import handed_over_launch_bead_env
+
+    # Spawning drops both from the ambient environment, so pass them on.
+    handed_over_env = handed_over_launch_bead_env(os.environ)
+    if is_pinned_workspace_fallback_requested(os.environ):
+        handed_over_env[SASE_AGENT_PINNED_WORKSPACE_FALLBACK] = (
+            PINNED_WORKSPACE_FALLBACK_POOL
+        )
     try:
         if launch_units is not None:
             results = launch_agents_from_cwd(
                 query,
-                extra_env=pinned_workspace_extra_env,
+                extra_env=handed_over_env or None,
                 segment_extra_env=segment_extra_env,
                 launch_units=launch_units,
                 origin=resolved_origin,
@@ -367,7 +371,7 @@ def _launch_query(query: str, *, release_swap_lock: Callable[[], None]) -> None:
         elif segment_extra_env is not None:
             results = launch_agents_from_cwd(
                 query,
-                extra_env=pinned_workspace_extra_env,
+                extra_env=handed_over_env or None,
                 segment_extra_env=segment_extra_env,
                 origin=resolved_origin,
                 history_text=launch_history_text,
@@ -376,7 +380,7 @@ def _launch_query(query: str, *, release_swap_lock: Callable[[], None]) -> None:
         else:
             results = launch_agents_from_cwd(
                 query,
-                extra_env=pinned_workspace_extra_env,
+                extra_env=handed_over_env or None,
                 origin=resolved_origin,
                 history_text=launch_history_text,
                 source_surface=provenance_surface,
@@ -393,6 +397,9 @@ def _launch_query(query: str, *, release_swap_lock: Callable[[], None]) -> None:
         release_swap_lock()
         if not force_reuse_applied:
             retry_launch_after_code_swap(e, sase_cli_argv())
+        emit_failed_launch_result(str(e))
+        sys.exit(1)
+    except StartRefusedError as e:
         emit_failed_launch_result(str(e))
         sys.exit(1)
     except Exception as e:

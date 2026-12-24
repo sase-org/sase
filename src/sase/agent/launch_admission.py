@@ -242,6 +242,35 @@ def run_coordinator_in_bundle(
     return progress
 
 
+def cancel_units_of_canceled_beads(
+    response_dir: Path, *, bead_stores: Mapping[str, Path] | None = None
+) -> bool:
+    """Cancel the units of an unattended bundle whose bead a person canceled.
+
+    Starts nothing, and leaves the bundle's other units queued. Returns
+    ``False`` without a change while another process admits the bundle: it
+    looks for canceled beads itself. *bead_stores* names the bead store to read
+    for a project whose usual checkout may lag.
+    """
+    from sase.agent.launch_request_response import read_launch_request
+
+    data = read_launch_request(response_dir)
+    plan = typed_plan_from_request(data)
+    root = admission_dir(response_dir)
+    with (root / LOCK_FILENAME).open("a+", encoding="utf-8") as lock_file:
+        try:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        AdmissionEngine(
+            plan=plan,
+            admission_dir=root,
+            request_id=str(data.get("request_id") or ""),
+            bead_stores=bead_stores or {},
+        ).cancel_units_of_canceled_beads()
+    return True
+
+
 def coordinator_code_stale(response_dir: Path) -> bool:
     """Whether the live coordinator booted on pre-swap code.
 
@@ -464,7 +493,9 @@ def _agent_dispatcher_for_request(
         return _missing_metadata
     from sase.agent.launch_admission_runtime import make_approved_agent_dispatcher
 
-    return make_approved_agent_dispatcher(data)
+    return make_approved_agent_dispatcher(
+        data, admission_dir=admission_dir(response_dir)
+    )
 
 
 def _should_notify_admission_complete(
@@ -585,6 +616,7 @@ __all__ = [
     "START_ACK_TIMEOUT_SECONDS",
     "admission_dir",
     "cancel_typed_launch_request",
+    "cancel_units_of_canceled_beads",
     "coordinator_code_stale",
     "dispatch_typed_launch_request",
     "install_coordinator_signal_flag",

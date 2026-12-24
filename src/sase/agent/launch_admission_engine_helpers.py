@@ -10,6 +10,10 @@ from sase.agent.launch_request_types import LaunchRequestError
 from sase.agent.launch_types import AgentLaunchResult
 from sase.core.agent_launch_wire import LaunchPlanWire, LaunchUnitWire
 
+TERMINAL_PHASES = frozenset(
+    {"launched", "skipped", "condition_error", "launch_error", "cancelled"}
+)
+
 
 def unit_by_logical_id(plan: LaunchPlanWire, logical_id: str) -> LaunchUnitWire:
     for unit in plan.units:
@@ -46,20 +50,14 @@ def finite_float(value: object) -> float | None:
 
 
 def all_terminal(plan: LaunchPlanWire, states: Mapping[str, Mapping[str, Any]]) -> bool:
-    terminal = {
-        "launched",
-        "skipped",
-        "condition_error",
-        "launch_error",
-        "cancelled",
-    }
     return all(
-        str((states.get(unit.logical_id) or {}).get("phase") or "") in terminal
+        str((states.get(unit.logical_id) or {}).get("phase") or "") in TERMINAL_PHASES
         for unit in plan.units
     )
 
 
 __all__ = [
+    "TERMINAL_PHASES",
     "all_terminal",
     "finite_float",
     "unit_by_logical_id",

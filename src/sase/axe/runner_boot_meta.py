@@ -23,6 +23,7 @@ RUNNER_BOOT_META_KEYS: tuple[str, ...] = (
     "escalation_lineage",
     "launch_bead_id",
     "launch_bead_close_event",
+    "launch_unit",
 )
 
 
