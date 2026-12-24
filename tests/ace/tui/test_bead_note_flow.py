@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from threading import Event
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -41,13 +40,12 @@ from sase.ace.tui.widgets.prompt_panel._agent_display_state import DetailHeaderS
 from sase.bead.changes.interrupt import InterruptChoice
 from sase.bead.project import BEADS_DIRNAME_ROOT, BeadProject
 from tests.ace.tui._artifacts_beads_note_host import add_note
+from tests.ace.tui._held_bead_note import HeldAuthoring
 from tests.ace.tui.widgets._agent_display_helpers import make_agent
 from tests.test_bead.bead_changes_test_helpers import (
     BeadChangesWorld,
     make_bead_changes_world,
 )
-
-_AUTHOR = "sase.bead.attachments.authoring.author_note_attachments"
 
 
 @pytest.fixture
@@ -70,25 +68,6 @@ def world(
 def _notes(world: BeadChangesWorld) -> list[str]:
     with BeadProject(world.person_store, beads_dirname=BEADS_DIRNAME_ROOT) as store:
         return [note.text for note in store.show(world.bead_id).notes]
-
-
-class _HeldAuthoring:
-    """Attachment authoring that waits, and then fails if it was told to."""
-
-    def __init__(self, monkeypatch: pytest.MonkeyPatch, hold: str = "") -> None:
-        from sase.bead.attachments.authoring import author_note_attachments
-
-        self.release = Event()
-        self.error: Exception | None = None
-
-        def author(text: str, **kwargs: Any) -> Any:
-            if hold and text == hold:
-                self.release.wait(30)
-            if self.error is not None:
-                raise self.error
-            return author_note_attachments(text, **kwargs)
-
-        monkeypatch.setattr(_AUTHOR, author)
 
 
 async def _open(
@@ -118,7 +97,7 @@ def _drafts(page: AcePage, bead_id: str) -> tuple[BeadNoteDraft, ...]:
 async def test_notes_sent_while_one_saves_are_stored_in_the_order_sent(
     world: BeadChangesWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    held = _HeldAuthoring(monkeypatch, hold="First")
+    held = HeldAuthoring(monkeypatch, hold="First")
     after_save = Mock()
     async with AcePage(initial_tab="agents") as page:
         await page.app.query("#artifacts-beads-pane").remove()
@@ -139,7 +118,7 @@ async def test_notes_sent_while_one_saves_are_stored_in_the_order_sent(
 async def test_a_failed_save_reopens_with_the_text_the_error_and_the_choice(
     world: BeadChangesWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    held = _HeldAuthoring(monkeypatch)
+    held = HeldAuthoring(monkeypatch)
     held.error = OSError("No space [left]")
     stopped = Mock(
         return_value=SimpleNamespace(lines=("Done.",), ok=True, left_alone=0)
@@ -173,7 +152,7 @@ async def test_a_failed_save_reopens_with_the_text_the_error_and_the_choice(
 async def test_a_failed_save_never_interrupts_other_typing(
     world: BeadChangesWorld, monkeypatch: pytest.MonkeyPatch, busy_with: str
 ) -> None:
-    held = _HeldAuthoring(monkeypatch, hold="Hi")
+    held = HeldAuthoring(monkeypatch, hold="Hi")
     async with AcePage(initial_tab="agents") as page:
         await _open(page, world.bead_id)
         await page.press("H", "i", "ctrl+s")

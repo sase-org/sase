@@ -19,6 +19,7 @@ from sase.ace.tui.widgets import KeybindingFooter
 from sase.bead.changes.interrupt import InterruptChoice
 from sase.bead.project import BEADS_DIRNAME_ROOT, BeadProject
 from tests.ace.tui._agent_archive_actions_helpers import make_owner, open_archive
+from tests.ace.tui._held_bead_note import HeldAuthoring
 from tests.ace.tui._leader_keymap_helpers import FakeApp
 from tests.ace.tui.visual._ace_png_snapshot_helpers import (
     patch_startup_loaders,
@@ -128,11 +129,13 @@ async def test_the_key_saves_a_note_on_the_selected_rows_bead(
         assert refresh.call_args.kwargs == {"list_changed": False, "defer_detail": True}
 
         # This time the person moves on before the note is saved.
+        held = HeldAuthoring(monkeypatch, hold="Yo")
         await page.press("comma", "n")
         await _dialog(page)
         refresh.reset_mock()
         await page.press("Y", "o", "ctrl+s")
         await _select(page, "other")
+        held.release.set()
         await page.wait_for(lambda _state: notify.call_count == 2)
         assert not any(call.kwargs for call in refresh.call_args_list)
 
