@@ -824,10 +824,12 @@ out still, onto `telemetry.yml`'s own schedule.
 The default lane's timing flakes are a class, not a list of nodes: individually rare,
 collectively frequent, and historically only reproducible under accidental host load.
 `just test-contention` makes them reproducible on demand, the same way
-`just test-visual-contention` already does for PNG convergence: `taskset` pins a
-26-worker pool to two CPUs (13x oversubscription), the selection runs N times, and the
-run ends with a per-node tally naming each failing node, how many repeats it failed in,
-and which ones.
+`just test-visual-contention` already does for PNG convergence: `taskset` pins a fixed
+worker pool to two CPUs. This lane defaults to 26 workers (13x oversubscription). The
+visual recipe defaults to 24, because it leases from the shared pytest pool and must fit
+a host's `tool_runs.max_test_workers`; this lane takes no lease. The selection runs N
+times, and the run ends with a per-node tally naming each failing node, how many repeats
+it failed in, and which ones.
 
 ```bash
 just test-contention -- tests/ace/tui/util/test_stall_watchdog.py   # restrict the soak

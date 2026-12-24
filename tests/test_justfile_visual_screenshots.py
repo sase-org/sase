@@ -88,6 +88,8 @@ def test_test_visual_contention_keeps_the_governed_visual_runner() -> None:
 
     assert "tools/run_pytest visual" in output
     assert "tools/fix_tui_screenshots" not in output
+    # An exact request must fit the smallest configured host pool (athena's 24).
+    assert 'SASE_PYTEST_WORKERS="${SASE_VISUAL_CONTENTION_WORKERS:-24}"' in output
 
 
 def test_visual_fixture_modules_do_not_honor_the_retired_update_flag() -> None:

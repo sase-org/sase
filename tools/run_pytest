@@ -158,9 +158,10 @@ CONTENTION_MODE = "contention"
 CONTENTION_PLUGIN_MODULE = "tests._contention_plugin"
 CONTENTION_WORKERS_ENV = "SASE_CONTENTION_WORKERS"
 CONTENTION_REPEAT_ENV = "SASE_CONTENTION_REPEAT"
-#: 26 workers on two pinned CPUs is the 13x oversubscription
-#: `just test-visual-contention` already uses to make the PNG lane's timing
-#: flakes deterministic; the default lane copies the ratio rather than guessing.
+#: 26 workers on two pinned CPUs is 13x oversubscription, enough to make timing
+#: flakes deterministic. `just test-visual-contention` pins its pool the same way
+#: but defaults to 24, because it leases from the shared pytest pool and must fit
+#: a host's `tool_runs.max_test_workers`; this lane takes no lease.
 DEFAULT_CONTENTION_WORKERS = 26
 DEFAULT_CONTENTION_REPEAT = 3
 #: Hypothesis' built-in `ci` profile (no per-example deadline, no `too_slow`

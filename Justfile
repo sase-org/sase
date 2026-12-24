@@ -812,8 +812,12 @@ test-visual *args: _setup-visual (_header "test-visual")
     @printf "\n---------- Checking TUI screenshot goldens... ----------\n"
     @SASE_JUST_INVOCATION_DIR="{{ invocation_directory() }}" {{ venv_bin }}/python tools/fix_tui_screenshots --check "$@"
 
-# Reproduce visual convergence flakes by running a fixed 26-worker pool on two
-# CPUs (13x oversubscription). Pre-fix baseline, measured 2026-07-27:
+# Reproduce visual convergence flakes by running a fixed 24-worker pool on two
+# CPUs (12x oversubscription). The default is 24 because this is an exact request
+# on the shared pytest pool: it must fit a host's `tool_runs.max_test_workers`,
+# and athena's is 24. The dated baselines below were measured with 26 workers.
+#
+# Pre-fix baseline, measured 2026-07-27:
 # 116 failed, 246 passed, 1 skipped in 567.51s, including one convergence timeout.
 # Convergence-only fix (sase-9y.2): 15 failed, 347 passed, 1 skipped in
 # 566.68s, with no convergence timeout. Final exact-frame fix (sase-9y.3):
@@ -829,13 +833,15 @@ test-visual *args: _setup-visual (_header "test-visual")
 test-visual-contention *args: _setup-visual (_header "test-visual-contention")
     @printf "\n---------- Running visual pytest contention harness... ----------\n"
     @command -v taskset >/dev/null || { printf "test-visual-contention requires taskset\\n" >&2; exit 1; }
-    @taskset -c "${SASE_VISUAL_CONTENTION_CPUS:-0,1}" env SASE_PYTEST_WORKERS="${SASE_VISUAL_CONTENTION_WORKERS:-26}" SASE_JUST_INVOCATION_DIR="{{ invocation_directory() }}" {{ venv_bin }}/python tools/run_pytest visual "$@"
+    @taskset -c "${SASE_VISUAL_CONTENTION_CPUS:-0,1}" env SASE_PYTEST_WORKERS="${SASE_VISUAL_CONTENTION_WORKERS:-24}" SASE_JUST_INVOCATION_DIR="{{ invocation_directory() }}" {{ venv_bin }}/python tools/run_pytest visual "$@"
 
 # Reproduce the default (non-visual) lane's timing flakes, the same way
-# `test-visual-contention` reproduces the PNG lane's: a fixed 26-worker pool on
-# two CPUs (13x oversubscription), repeated N times, with a per-node failure
-# tally at the end. One pass is not evidence about a class whose base rate is
-# under one node per run; the tally is what makes a fix falsifiable.
+# `test-visual-contention` reproduces the PNG lane's: a fixed worker pool pinned
+# to two CPUs. This lane defaults to 26 workers (13x oversubscription) rather
+# than that recipe's 24, because it takes no lease from the shared pytest pool.
+# It repeats N times, with a per-node failure tally at the end. One pass is not
+# evidence about a class whose base rate is under one node per run; the tally is
+# what makes a fix falsifiable.
 #
 # This lane is an opt-in diagnostic. It takes no suite-gate lease and records
 # nothing in the durable selection-health store, and it is deliberately
