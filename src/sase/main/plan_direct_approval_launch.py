@@ -38,10 +38,19 @@ def _host_composed_attach_env(
     attaches never pass through this helper and keep resolving from their
     own prompt. An expected session attach that cannot be resolved raises
     so the launch ladder records the failure instead of quietly dropping
-    inheritance.
+    inheritance. A coder that cannot join the session still keeps the
+    planner's launch bead.
     """
     if placement.mode != "session":
-        return {}
+        from sase.agent.launch_bead import continued_launch_bead_env
+        from sase.axe.agent_meta import read_live_agent_meta
+
+        planner_dir = placement.planner_artifacts_dir
+        return (
+            continued_launch_bead_env(read_live_agent_meta(planner_dir))
+            if planner_dir
+            else {}
+        )
     from dataclasses import replace as _replace
 
     from sase.agent._agent_session_attach_directives import (

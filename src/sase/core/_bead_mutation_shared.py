@@ -71,10 +71,11 @@ def call_bead_mutation(
     binding: Any,
     *args: Any,
     origin: BeadEventOrigin | None = None,
+    **kwargs: Any,
 ) -> dict[str, Any]:
     """Call an event-writing binding, stamping *origin* or the resolved one."""
     return call_issue_operation(
-        binding, *args, origin=origin or resolve_bead_event_origin()
+        binding, *args, origin=origin or resolve_bead_event_origin(), **kwargs
     )
 
 

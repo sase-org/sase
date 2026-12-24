@@ -3,8 +3,8 @@
 ``RUNNER_BOOT_META_KEYS`` is the single list used by the bootstrap writer
 and by :func:`sase.axe.run_agent_directive_metadata_preserved.preserved_agent_metadata`.
 Directive extraction rebuilds ``agent_meta.json`` from the prompt, so these
-keys have to be copied across that rewrite or hijack, provenance, and
-user-kill all go blind.
+keys have to be copied across that rewrite or hijack, provenance, user-kill,
+and bead cancel all go blind. In-process follow-ups copy them too.
 """
 
 from __future__ import annotations
@@ -21,6 +21,8 @@ RUNNER_BOOT_META_KEYS: tuple[str, ...] = (
     "prompt_origin",
     "prompt_source_surface",
     "escalation_lineage",
+    "launch_bead_id",
+    "launch_bead_close_event",
 )
 
 

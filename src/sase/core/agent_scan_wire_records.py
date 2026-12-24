@@ -26,9 +26,11 @@ from sase.core.agent_scan_wire_markers import (
 )
 
 AGENT_SCAN_WIRE_SCHEMA_VERSION = 12
-AGENT_ARTIFACT_INDEX_SCHEMA_VERSION = 39
+AGENT_ARTIFACT_INDEX_SCHEMA_VERSION = 41
 SUPPORTED_AGENT_SCAN_WIRE_SCHEMA_VERSIONS = frozenset({10, 11, 12})
-SUPPORTED_AGENT_ARTIFACT_INDEX_SCHEMA_VERSIONS = frozenset({33, 34, 35, 36, 37, 38, 39})
+SUPPORTED_AGENT_ARTIFACT_INDEX_SCHEMA_VERSIONS = frozenset(
+    {33, 34, 35, 36, 37, 38, 39, 40, 41}
+)
 AgentArtifactRecordShape = Literal["full", "list"]
 AgentArtifactCandidateField = Literal[
     "project",
@@ -39,6 +41,7 @@ AgentArtifactCandidateField = Literal[
     "type",
     "agent_session",
     "agent_name",
+    "launch_bead",
 ]
 
 # Workflow directory categories the Phase 3A scanner walks.

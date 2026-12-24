@@ -46,6 +46,7 @@ def execute_agent_restart(
     slow call returns; *clock* is an injectable monotonic clock.
     """
     from sase.agent.force_reuse_launch import apply_force_reuse_launch
+    from sase.agent.launch_bead import relaunched_launch_bead_env
     from sase.agent.launch_cwd import launch_agents_from_cwd
     from sase.agent.running import dismiss_named_agent, kill_named_agent
 
@@ -176,13 +177,17 @@ def execute_agent_restart(
             }
             for env in plan.force_reuse_plan.segment_envs
         ]
-        # A restarted stamped agent (e.g. a phase relaunched by its bead-ID
-        # name) is stamped again from its recorded launch identity.
-        commit_env = relaunch_commit_expectation_env(plan.meta)
-        if commit_env:
+        # A restarted agent keeps the bead it was launched for, and a stamped
+        # one (e.g. a phase relaunched by its bead-ID name) is stamped again
+        # from its recorded launch identity.
+        relaunch_env = {
+            **relaunched_launch_bead_env(plan.meta, plan.project),
+            **relaunch_commit_expectation_env(plan.meta),
+        }
+        if relaunch_env:
             restart_segment_envs = [
-                {**(env or {}), **commit_env} for env in restart_segment_envs
-            ] or [dict(commit_env)]
+                {**(env or {}), **relaunch_env} for env in restart_segment_envs
+            ] or [dict(relaunch_env)]
         with contextlib.chdir(Path.home()):
             results = launch_agents_from_cwd(
                 plan.force_reuse_plan.rewritten_prompt,

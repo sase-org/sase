@@ -32,6 +32,7 @@ from sase.agent.auto_restart._healer_relaunch_provenance import (
     attach_provenance,
     provenance_env,
 )
+from sase.agent.launch_bead import continued_launch_bead_env
 
 
 def relaunch_claimed(
@@ -257,7 +258,9 @@ def relaunch_claimed(
             # without launching a duplicate.
             prepare_launcher_reservation(launcher_prompt, target)
             outcome = launch_launcher_prompt(
-                launcher_prompt, provenance_env_map, launcher_cwd
+                launcher_prompt,
+                {**continued_launch_bead_env(fresh_meta), **provenance_env_map},
+                launcher_cwd,
             )
         else:
             outcome = (execute_restart or _execute_default)(plan, evidence_files)

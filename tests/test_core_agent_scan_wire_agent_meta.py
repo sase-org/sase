@@ -278,7 +278,7 @@ def test_agent_meta_plan_committed_preserves_true_false_and_absent() -> None:
 def test_finalizer_status_is_trailing_wire_field() -> None:
     """Additive wire fields stay last so older payloads keep key order."""
     names = [field.name for field in fields(AgentMetaWire)]
-    assert names[-12:] == [
+    assert names[-14:] == [
         "proc_id",
         "finalizer_status",
         "created_epics",
@@ -291,6 +291,8 @@ def test_finalizer_status_is_trailing_wire_field() -> None:
         "wait_identity_targets",
         "bare_wait",
         "escalation_lineage",
+        "launch_bead_id",
+        "launch_bead_close_event",
     ]
     assert AgentMetaWire().finalizer_status is None
     assert AgentMetaWire().created_epics == []
@@ -303,6 +305,8 @@ def test_finalizer_status_is_trailing_wire_field() -> None:
     assert AgentMetaWire().wait_identity_targets == []
     assert AgentMetaWire().bare_wait is None
     assert AgentMetaWire().escalation_lineage is None
+    assert AgentMetaWire().launch_bead_id is None
+    assert AgentMetaWire().launch_bead_close_event is None
 
 
 def test_escalation_lineage_passes_through_full_and_compact_wires() -> None:

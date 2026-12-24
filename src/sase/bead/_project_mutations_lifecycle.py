@@ -30,6 +30,7 @@ class BeadProjectMutationLifecycleMixin:
         author: str | None = None,
         note_attachments: list[dict[str, Any]] | None = None,
         close_provenance: Mapping[str, Any] | None = None,
+        keep_agents: bool = False,
     ) -> list[Issue]:
         """Close one or more issues.
 
@@ -44,6 +45,8 @@ class BeadProjectMutationLifecycleMixin:
         run identity stay unattributed and are never recovered. Explicitly
         delegated closes (stitch ``-B close``) inherit the same origin from
         the environment, so no caller passes provenance by hand.
+
+        ``keep_agents`` lets the beads' agents carry on after a cancel.
         """
         from sase.bead.close_provenance import host_run_close_provenance
         from sase.core import bead_mutation_facade as rust_beads
@@ -63,6 +66,7 @@ class BeadProjectMutationLifecycleMixin:
             now=self._current_time(),
             note_attachments=note_attachments,
             close_provenance=close_provenance,
+            keep_agents=keep_agents,
         )
         self._record_mutation_outcome(outcome)
         self._refresh_config_after_mutation()

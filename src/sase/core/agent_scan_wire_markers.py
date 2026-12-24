@@ -329,6 +329,11 @@ class AgentMetaWire:
     # additive field; omitted when absent so existing payloads stay
     # byte-stable and no schema bump is needed.
     escalation_lineage: dict[str, Any] | None = None
+    # Bead this turn was launched for, and the close already in force on it
+    # then (`sase.agent.launch_bead`). Trailing additive fields; omitted when
+    # absent so existing payloads stay byte-stable.
+    launch_bead_id: str | None = None
+    launch_bead_close_event: str | None = None
 
     @property
     def agent_session_shell(self) -> AgentSessionTurnWire | None:

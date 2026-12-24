@@ -276,6 +276,7 @@ def _restart_with_replacement(
             action="restart",
             message="Edited prompt has no single agent to relaunch under one name",
         )
+    _carry_launch_bead(record, reuse_plan)
     apply_reuse = seams.apply_replacement_reuse or _default_apply_replacement_reuse
     try:
         apply_reuse(reuse_plan)
@@ -359,6 +360,23 @@ def _default_execute_restart(plan: Any) -> Any:
     from sase.agent._restart_execute import execute_agent_restart
 
     return execute_agent_restart(plan)
+
+
+def _carry_launch_bead(record: Mapping[str, Any], reuse_plan: Any) -> None:
+    """Launch the replacement for the bead the held agent was launched for."""
+    from sase.agent.launch_bead import relaunched_launch_bead_env
+    from sase.axe.agent_meta import read_live_agent_meta
+
+    artifacts_dir = clean_string(record.get("artifacts_dir"))
+    project_file = clean_string(record.get("project_file"))
+    segment_envs = getattr(reuse_plan, "segment_envs", None)
+    if not artifacts_dir or not project_file or not isinstance(segment_envs, list):
+        return
+    env = relaunched_launch_bead_env(
+        read_live_agent_meta(artifacts_dir), Path(project_file).parent.name
+    )
+    if env:
+        segment_envs[:] = [{**env, **(segment or {})} for segment in segment_envs]
 
 
 def _default_plan_replacement_reuse(prompt: str) -> Any:

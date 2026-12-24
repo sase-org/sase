@@ -110,6 +110,7 @@ def close(
     now: str | None = None,
     note_attachments: list[dict[str, Any]] | None = None,
     close_provenance: Mapping[str, Any] | None = None,
+    keep_agents: bool = False,
 ) -> tuple[list[Issue], dict[str, Any]]:
     """Close issues, recording ``author`` on the note and every close event.
 
@@ -117,6 +118,9 @@ def close(
     event so a later terminal host-finalization failure can recover exactly
     this run's closes. ``None`` (the default) leaves the close unattributed:
     human and historical closes are never recovered.
+
+    ``keep_agents`` saves on every close event in the batch that a cancel must
+    not stop the beads' agents.
     """
     guard_bead_store_write(beads_dir, "close")
     binding = require_rust_binding("bead_close")
@@ -137,6 +141,8 @@ def close(
         note_attachments,
         dict(close_provenance) if close_provenance is not None else None,
         origin=origin,
+        # Sent only when set, so a close needs no newer core than before.
+        **({"keep_agents": True} if keep_agents else {}),
     )
     return issues_from_list(payload.get("issues", [])), payload
 

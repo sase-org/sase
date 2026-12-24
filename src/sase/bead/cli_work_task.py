@@ -158,6 +158,7 @@ def launch_task_bead_work(
     if blockers:
         raise TaskLaunchBlocked(task_id, blockers)
 
+    from sase.agent.launch_bead import launch_close_events
     from sase.bead.work import (
         render_task_prompt,
         research_task_work_segment_env,
@@ -499,12 +500,14 @@ def launch_task_bead_work(
                 f"resume with: sase bead work {moved_task_id}"
             )
 
+    close_events = launch_close_events(proj.beads_dir, [task_id])
     segment_extra_env = (
         research_task_work_segment_env(
             task_id,
             research_plan.segment_names,
             lead_name=research_plan.lead_name,
             launch_names=selection.launch_names,
+            close_events=close_events,
         )
         if research_plan is not None
         else task_work_segment_env(
@@ -513,6 +516,7 @@ def launch_task_bead_work(
             is_planner=(
                 compiled_block.is_planner if compiled_block is not None else None
             ),
+            close_events=close_events,
         )
     )
     expected_names = (

@@ -115,6 +115,12 @@ def _write_bootstrap_agent_meta(
             raise RuntimeError("invalid strand escalation lineage payload")
         agent_meta["escalation_lineage"] = asdict(lineage)
 
+    # Recorded before anything can fail, so a relaunch of a turn that died
+    # while booting still knows its bead.
+    from sase.agent.launch_bead import consume_launch_bead_env
+
+    agent_meta.update(consume_launch_bead_env())
+
     pid = os.getpid()
     agent_meta.update(
         {
@@ -172,6 +178,27 @@ def _write_bootstrap_agent_meta(
 
     restamp_hijack_capability(agent_meta)
     write_agent_meta(artifacts_dir, agent_meta)
+
+
+def _record_assigned_launch_bead(
+    state: RunnerRunState, info: AgentInfo, agent_meta: dict[str, Any]
+) -> None:
+    """Record the launch bead of a prompt that names one with ``%id(bead=…)``.
+
+    ``sase bead work`` passes the launch bead itself. Anything else that binds
+    its agent to a bead was launched for that bead just the same.
+    """
+    from sase.agent.launch_bead import (
+        LAUNCH_BEAD_ID_FIELD,
+        assigned_launch_bead_fields,
+    )
+    from sase.core.agent_meta_update import update_agent_meta_locked
+
+    if info.bead_id is None or agent_meta.get(LAUNCH_BEAD_ID_FIELD):
+        return
+    fields = assigned_launch_bead_fields(info.bead_id, state.project_name)
+    agent_meta.update(fields)
+    update_agent_meta_locked(state.artifacts_dir, lambda live: live.update(fields))
 
 
 def _capture_commit_finalizer_baseline(
@@ -549,6 +576,7 @@ def bootstrap_agent_run(state: RunnerRunState) -> RunnerBootstrap:
     if state.launch_submitted_at is not None:
         agent_meta["launch_submitted_at"] = state.launch_submitted_at
         write_agent_meta(state.artifacts_dir, agent_meta)
+    _record_assigned_launch_bead(state, info, agent_meta)
 
     # Publish the booting boundary only after the original prompt, expanded
     # raw prompt, and concrete launch model are durable. Hijack Continue can

@@ -17,6 +17,7 @@ from sase.bead.cli_work_handler import (
 from sase.bead.model import Status
 from sase.bead.project import BeadProject
 from sase.macro.models import Macro
+from sase.agent.launch_bead import SASE_LAUNCH_BEAD_ID_ENV
 from sase.agent.launch_validation import INTERNAL_AGENT_NAME_BYPASS_ENV
 from sase.axe.commit_expectation_stamp import SASE_COMMIT_EXPECTATION_ENV
 from sase.bead.work import (
@@ -161,6 +162,7 @@ def test_work_launches_and_passes_rendered_multi_prompt(
         [
             {
                 SASE_BEAD_ID_ENV: phase_id,
+                SASE_LAUNCH_BEAD_ID_ENV: phase_id,
                 SASE_EPIC_BEAD_ID_ENV: epic_id,
                 SASE_EPIC_CLAN_TRIBE_ENV: "epic",
                 SASE_EPIC_PLAN_REF_ENV: plan_ref,
@@ -178,6 +180,7 @@ def test_work_launches_and_passes_rendered_multi_prompt(
         + [
             {
                 SASE_BEAD_ID_ENV: epic_id,
+                SASE_LAUNCH_BEAD_ID_ENV: epic_id,
                 SASE_EPIC_BEAD_ID_ENV: epic_id,
                 SASE_EPIC_CLAN_TRIBE_ENV: "epic",
                 SASE_EPIC_PLAN_REF_ENV: plan_ref,

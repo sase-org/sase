@@ -6,6 +6,7 @@ import sqlite3
 
 import pytest
 
+from sase.agent.launch_bead import SASE_LAUNCH_BEAD_ID_ENV
 from sase.agent.launch_validation import INTERNAL_AGENT_NAME_BYPASS_ENV
 from sase.bead.model import PhaseSize, Status
 from sase.bead.work import (
@@ -374,6 +375,7 @@ class TestClosedBlockers:
         assert envs == (
             {
                 SASE_BEAD_ID_ENV: "e1",
+                SASE_LAUNCH_BEAD_ID_ENV: "e1",
                 SASE_EPIC_BEAD_ID_ENV: "e1",
                 SASE_EPIC_CLAN_TRIBE_ENV: "epic",
                 SASE_EPIC_PLAN_REF_ENV: "sdd/plans/e1.md",

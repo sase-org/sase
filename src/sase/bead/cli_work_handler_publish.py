@@ -53,6 +53,7 @@ def publish_epic_work_graph_and_launch(
     helper publishes the graph, handles relocation, and spawns agents,
     returning the structured launch outcome.
     """
+    from sase.agent.launch_bead import launch_close_events
     from sase.bead.work import epic_work_segment_env
 
     graph_published = False
@@ -172,6 +173,9 @@ def publish_epic_work_graph_and_launch(
                     launch_names=selection.launch_names,
                     phase_plan_ids=_opted_out_phase_plan_ids(
                         proj, plan, selection.launch_names
+                    ),
+                    close_events=launch_close_events(
+                        proj.beads_dir, [*plan.phase_bead_ids, plan.epic_id]
                     ),
                 )
             results = launch_bead_work_agents(

@@ -57,11 +57,33 @@ ResolvePlanFn = Callable[..., AgentSessionAttachLaunchPlan]
 
 
 def agent_session_attach_env(plan: AgentSessionAttachLaunchPlan) -> dict[str, str]:
-    """Encode ``plan`` into the env vars an agent-session-attach child boot reads."""
+    """Encode ``plan`` into the env vars an agent-session-attach child boot reads.
+
+    A child the host composed carries on its predecessor's work, so it also gets
+    the predecessor's launch bead. A person's ``%id(…, session=…)`` does not.
+    """
     return {
         INTERNAL_AGENT_NAME_BYPASS_ENV: "1",
         _types.AGENT_SESSION_ATTACH_ENV: json.dumps(asdict(plan), sort_keys=True),
+        **(
+            _continued_launch_bead_env(
+                plan.predecessor_artifacts_dir or plan.parent_artifacts_dir
+            )
+            if plan.host_composed
+            else {}
+        ),
     }
+
+
+def _continued_launch_bead_env(
+    predecessor_artifacts_dir: str | None,
+) -> dict[str, str]:
+    if not predecessor_artifacts_dir:
+        return {}
+    from sase.agent.launch_bead import continued_launch_bead_env
+    from sase.axe.agent_meta import read_live_agent_meta
+
+    return continued_launch_bead_env(read_live_agent_meta(predecessor_artifacts_dir))
 
 
 def spawn_detached_child(
@@ -93,14 +115,18 @@ def spawn_detached_child(
     call both :mod:`sase.monitor.followup` and
     :mod:`sase.axe.run_agent_retry_spawn` need. ``project_file`` defaults to
     the canonical path for ``project_name`` when the caller does not already
-    have one resolved.
+    have one resolved. The child continues ``predecessor_artifacts_dir``'s work,
+    so it keeps that turn's launch bead.
     """
     from sase.agent.launcher import spawn_agent_subprocess
     from sase.agent.launch_submission import capture_launch_submitted_at
     from sase.env_contracts import SASE_LAUNCH_SUBMITTED_AT_ENV
     from sase.workflows.utils import get_project_file_path
 
-    extra_env = dict(extra_env or {})
+    extra_env = {
+        **_continued_launch_bead_env(predecessor_artifacts_dir),
+        **(extra_env or {}),
+    }
     extra_env.setdefault(
         SASE_LAUNCH_SUBMITTED_AT_ENV,
         capture_launch_submitted_at(),

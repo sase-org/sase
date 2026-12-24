@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from sase.agent.launch_bead import SASE_LAUNCH_BEAD_ID_ENV
 from sase.agent.launch_validation import INTERNAL_AGENT_NAME_BYPASS_ENV
 from sase.axe.commit_expectation_stamp import SASE_COMMIT_EXPECTATION_ENV
 from sase.bead.model import PhaseSize
@@ -121,6 +122,7 @@ def test_task_launch_environment_is_one_deterministic_bead_slot() -> None:
     assert task_work_segment_env("sase-42") == (
         {
             SASE_BEAD_ID_ENV: "sase-42",
+            SASE_LAUNCH_BEAD_ID_ENV: "sase-42",
             INTERNAL_AGENT_NAME_BYPASS_ENV: "1",
             SASE_COMMIT_EXPECTATION_ENV: '{"mode":"required","source":"tag:work_task_bead"}',
         },

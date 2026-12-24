@@ -25,6 +25,7 @@ from sase.bead.work import (
 from sase.bead.work_plan import (
     _PhaseAssignment as PhaseAssignment,
 )
+from sase.agent.launch_bead import SASE_LAUNCH_BEAD_ID_ENV
 from sase.agent.launch_validation import INTERNAL_AGENT_NAME_BYPASS_ENV
 from sase.axe.commit_expectation_stamp import SASE_COMMIT_EXPECTATION_ENV
 from sase.macro.directive_edit import PromptWaitDirective
@@ -250,6 +251,7 @@ class TestRenderEdgeCases:
         assert epic_work_segment_env(plan, plan_ref=plan_ref) == (
             {
                 SASE_BEAD_ID_ENV: "p1",
+                SASE_LAUNCH_BEAD_ID_ENV: "p1",
                 SASE_EPIC_BEAD_ID_ENV: "e1",
                 SASE_EPIC_CLAN_SUMMARY_SCRIPT_ENV: EPIC_CLAN_SUMMARY_SCRIPT,
                 SASE_EPIC_CLAN_TRIBE_ENV: "epic",
@@ -260,6 +262,7 @@ class TestRenderEdgeCases:
             },
             {
                 SASE_BEAD_ID_ENV: "p2",
+                SASE_LAUNCH_BEAD_ID_ENV: "p2",
                 SASE_EPIC_BEAD_ID_ENV: "e1",
                 SASE_EPIC_CLAN_TRIBE_ENV: "epic",
                 SASE_EPIC_PLAN_REF_ENV: plan_ref,
@@ -269,6 +272,7 @@ class TestRenderEdgeCases:
             },
             {
                 SASE_BEAD_ID_ENV: "e1",
+                SASE_LAUNCH_BEAD_ID_ENV: "e1",
                 SASE_EPIC_BEAD_ID_ENV: "e1",
                 SASE_EPIC_CLAN_TRIBE_ENV: "epic",
                 SASE_EPIC_PLAN_REF_ENV: plan_ref,

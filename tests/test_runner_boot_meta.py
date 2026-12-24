@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import pytest
 
+from sase.agent.launch_bead import launch_bead_env
 from sase.axe import run_agent_markers, run_agent_runner_bootstrap
 from sase.axe.runner_boot_meta import RUNNER_BOOT_META_KEYS
 from sase.env_contracts import SASE_LAUNCH_SCRATCH_KEY_ENV
@@ -37,6 +38,8 @@ def test_preserved_agent_metadata_keeps_runner_boot_keys(tmp_path: Path) -> None
                     "to_rung": "@xlarge",
                     "predecessor": "worker-0",
                 },
+                "launch_bead_id": "sase-9",
+                "launch_bead_close_event": "sase-9:000002:issue_closed",
             }
         ),
         encoding="utf-8",
@@ -55,6 +58,8 @@ def test_bootstrap_then_directive_extract_keeps_runner_boot_keys(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(SASE_LAUNCH_SCRATCH_KEY_ENV, "agent-ws3-invariant")
+    for name, value in launch_bead_env("sase-9", "event-1").items():
+        monkeypatch.setenv(name, value)
     artifacts = tmp_path / "artifacts"
     artifacts.mkdir()
     run_agent_runner_bootstrap._write_bootstrap_agent_meta(

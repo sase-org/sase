@@ -1,0 +1,147 @@
+"""Record which bead an agent turn was launched for.
+
+``agent_meta.json`` holds two fields for the rule that names the agents a
+bead's cancel stops (``bead/cancel`` in ``sase-core``):
+
+- ``launch_bead_id``: the bead the work was launched for. ``bead_id`` instead
+  means the turn is *assigned* to the bead and drives claims and reminders, so
+  most members of a research swarm have only this field.
+- ``launch_bead_close_event``: the close already in force on that bead when it
+  was launched, so launching on a canceled bead on purpose is not undone.
+
+``sase bead work`` passes both to the runner in the environment. The runner
+takes them out again at boot, so an agent it launches for other work never
+inherits them, and every later turn of the same session copies them from the
+turn before it.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from collections.abc import Iterable, Mapping, MutableMapping
+from pathlib import Path
+from typing import Any
+
+LAUNCH_BEAD_ID_FIELD = "launch_bead_id"
+LAUNCH_BEAD_CLOSE_EVENT_FIELD = "launch_bead_close_event"
+SASE_LAUNCH_BEAD_ID_ENV = "SASE_LAUNCH_BEAD_ID"
+SASE_LAUNCH_BEAD_CLOSE_EVENT_ENV = "SASE_LAUNCH_BEAD_CLOSE_EVENT"
+
+_logger = logging.getLogger(__name__)
+
+
+def launch_bead_env(bead_id: str, close_event: str | None = None) -> dict[str, str]:
+    """Return the environment that tells a runner which bead it was launched for."""
+    return _env(_fields(bead_id, close_event))
+
+
+def continued_launch_bead_env(meta: Mapping[str, Any]) -> dict[str, str]:
+    """Return the environment for a process that continues *meta*'s turn."""
+    return _env(_recorded_fields(meta))
+
+
+def relaunched_launch_bead_env(meta: Mapping[str, Any], project: str) -> dict[str, str]:
+    """Return the environment for a restart of *meta*'s agent.
+
+    A person's restart is a launch on purpose, so it takes the bead as it is
+    now. An automatic one continues the old launch and stays subject to a
+    cancel that came after it.
+    """
+    from sase.bead.changes.origin import resolve_bead_event_origin
+
+    fields = _recorded_fields(meta)
+    if fields and resolve_bead_event_origin() == "human":
+        fields = assigned_launch_bead_fields(fields[LAUNCH_BEAD_ID_FIELD], project)
+    return _env(fields)
+
+
+def assigned_launch_bead_fields(bead_id: str, project: str) -> dict[str, str]:
+    """Return the fields for a launch on *bead_id* in *project* right now."""
+    from sase.bead.store_locator import canonical_beads_dir_for_project
+
+    try:
+        beads_dir = canonical_beads_dir_for_project(project)
+    except (OSError, RuntimeError, ValueError):
+        beads_dir = None
+    events = {} if beads_dir is None else launch_close_events(beads_dir, [bead_id])
+    return _fields(bead_id, events.get(bead_id))
+
+
+def launch_close_events(
+    beads_dir: Path | str, bead_ids: Iterable[str]
+) -> dict[str, str]:
+    """Return the close event to record for each of *bead_ids* that is closed.
+
+    Takes full bead IDs. An unreadable store gives no events and never fails
+    the launch: that only matters for a launch on a bead that is closed already.
+    """
+    from sase.core.rust import require_rust_binding
+
+    try:
+        binding = require_rust_binding("bead_launch_close_events")
+        return dict(binding(str(beads_dir), list(bead_ids)))
+    except Exception:  # noqa: BLE001 - a launch must not depend on this read.
+        _logger.warning(
+            "Could not read how launch beads are closed in %s", beads_dir, exc_info=True
+        )
+        return {}
+
+
+def consume_launch_bead_env() -> dict[str, str]:
+    """Take the launch-bead fields out of this process's environment."""
+    return _fields(
+        os.environ.pop(SASE_LAUNCH_BEAD_ID_ENV, None),
+        os.environ.pop(SASE_LAUNCH_BEAD_CLOSE_EVENT_ENV, None),
+    )
+
+
+def scrub_launch_bead_env(env: MutableMapping[str, str]) -> None:
+    """Remove an ambient launch bead from *env*."""
+    env.pop(SASE_LAUNCH_BEAD_ID_ENV, None)
+    env.pop(SASE_LAUNCH_BEAD_CLOSE_EVENT_ENV, None)
+
+
+def _recorded_fields(meta: Mapping[str, Any]) -> dict[str, str]:
+    """Return the launch-bead fields *meta* has, or nothing without a bead."""
+    return _fields(
+        meta.get(LAUNCH_BEAD_ID_FIELD), meta.get(LAUNCH_BEAD_CLOSE_EVENT_FIELD)
+    )
+
+
+def _fields(bead_id: object, close_event: object) -> dict[str, str]:
+    bead = _clean(bead_id)
+    if bead is None:
+        return {}
+    event = _clean(close_event)
+    return {
+        LAUNCH_BEAD_ID_FIELD: bead,
+        **({LAUNCH_BEAD_CLOSE_EVENT_FIELD: event} if event else {}),
+    }
+
+
+def _env(fields: Mapping[str, str]) -> dict[str, str]:
+    names = {
+        LAUNCH_BEAD_ID_FIELD: SASE_LAUNCH_BEAD_ID_ENV,
+        LAUNCH_BEAD_CLOSE_EVENT_FIELD: SASE_LAUNCH_BEAD_CLOSE_EVENT_ENV,
+    }
+    return {names[field]: value for field, value in fields.items()}
+
+
+def _clean(value: object) -> str | None:
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+__all__ = [
+    "LAUNCH_BEAD_CLOSE_EVENT_FIELD",
+    "LAUNCH_BEAD_ID_FIELD",
+    "SASE_LAUNCH_BEAD_CLOSE_EVENT_ENV",
+    "SASE_LAUNCH_BEAD_ID_ENV",
+    "assigned_launch_bead_fields",
+    "consume_launch_bead_env",
+    "continued_launch_bead_env",
+    "launch_bead_env",
+    "launch_close_events",
+    "relaunched_launch_bead_env",
+    "scrub_launch_bead_env",
+]
