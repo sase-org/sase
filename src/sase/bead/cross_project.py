@@ -57,6 +57,19 @@ class BeadStoreSnapshot:
             unavailable_reason=self.unavailable_reason,
         )
 
+    def claims_prefix(self, prefix: str) -> bool:
+        """Return whether bead IDs starting with *prefix* belong to this project."""
+
+        return self.issue_prefix == prefix or prefix in self.project_refs
+
+
+@dataclass(frozen=True)
+class RecordedBeadsRepository:
+    """One enabled project's hosted beads repository, as its store record names it."""
+
+    provider: str | None
+    remote_url: str
+
 
 class AmbiguousBeadProjectError(ValueError):
     """Two or more enabled projects claim one bead prefix or project ref."""
@@ -397,6 +410,36 @@ def enabled_project_ref_prefixes() -> tuple[str, ...]:
     )
 
 
+def recorded_beads_repository_for_prefix(
+    prefix: str,
+) -> RecordedBeadsRepository | None:
+    """Return the beads repository of the one enabled project *prefix* names.
+
+    Reads only the project registry and the project's store record, never its
+    beads clone, so the answer does not change with what is cloned here.
+    Returns ``None`` when no enabled project claims the prefix, when several
+    do, or when the project has no beads repository of its own.
+    """
+    owners = [
+        record
+        for record in _enabled_project_records()
+        if prefix in _project_refs(record)
+    ]
+    if len(owners) != 1 or not owners[0].workspace_dir:
+        return None
+    from sase.sdd.store import is_materialized_record, read_sdd_store_record
+
+    store_record = read_sdd_store_record(owners[0].workspace_dir)
+    if store_record is None or not is_materialized_record(store_record):
+        return None
+    if store_record.beads is None:
+        return None
+    return RecordedBeadsRepository(
+        provider=store_record.provider,
+        remote_url=store_record.beads.remote_url,
+    )
+
+
 def _enabled_project_records() -> tuple[ProjectRecordWire, ...]:
     return tuple(
         record
@@ -416,7 +459,7 @@ def _snapshot_for_record(record: ProjectRecordWire) -> BeadStoreSnapshot:
     # mutation's locked resolution stays the authority for existence.
     beads_dir = _canonical_beads_dir(record.project_name)
     origin = _origin_for_record(record, beads_dir=beads_dir)
-    issue_prefix = _stored_issue_prefix(beads_dir) if beads_dir is not None else None
+    issue_prefix = stored_issue_prefix(beads_dir) if beads_dir is not None else None
     unavailable_reason: str | None = None
     if beads_dir is None:
         unavailable_reason = "not materialized"
@@ -469,7 +512,8 @@ def _canonical_beads_dir(project_key: str) -> Path | None:
     return canonical_beads_dir_for_project(project_key)
 
 
-def _stored_issue_prefix(beads_dir: Path) -> str | None:
+def stored_issue_prefix(beads_dir: Path) -> str | None:
+    """Return the bead-ID prefix a store's config records, or ``None``."""
     try:
         payload = json.loads((beads_dir / "config.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
@@ -496,11 +540,14 @@ __all__ = [
     "AmbiguousBeadProjectError",
     "BeadStoreOrigin",
     "BeadStoreSnapshot",
+    "RecordedBeadsRepository",
     "bead_id_prefix",
     "enabled_project_ref_prefixes",
     "enabled_project_store_snapshots",
     "origin_for_project_ref",
     "probe_bead_target_owner",
+    "recorded_beads_repository_for_prefix",
     "route_bead_target_via_probe",
     "route_full_id_with_snapshots",
+    "stored_issue_prefix",
 ]

@@ -15,21 +15,26 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from sase._git_remote import github_blob_url
-from sase.sdd._store_types import PLANS_SIDECAR_ROLE, document_sidecar_roles
+from sase._git_remote import git_remotes_match, github_blob_url
+from sase.sdd._store_types import (
+    BEADS_SIDECAR_ROLE,
+    PLANS_SIDECAR_ROLE,
+    document_sidecar_roles,
+)
 from sase.sdd.hosted_links import resolve_hosted_branch
 from sase.sdd.plan_refs import PLAN_REFERENCE_KIND
 
 if TYPE_CHECKING:
     from sase.agents_sync.git import GitRunner
     from sase.artifact_ref_models import ArtifactRefContext
+    from sase.bead.cross_project import RecordedBeadsRepository
     from sase.core.agent_identity_facade import AgentIdentitySnapshot
     from sase.sdd.hosted_links import HostedLinkResolver
     from sase.sdd.store import SddStore
 
 # GitHub serves ``HEAD`` as the repository's default branch. Sidecar document
-# links always use it so the rendered URL never depends on whether, or on
-# which branch, the rendering checkout cloned that sidecar.
+# links and other projects' bead pages always use it so the rendered URL never
+# depends on whether, or on which branch, this machine cloned that sidecar.
 SIDECAR_DOCUMENT_BRANCH = "HEAD"
 
 _PLAN_KINDS = frozenset({PLAN_REFERENCE_KIND, PLANS_SIDECAR_ROLE})
@@ -52,6 +57,9 @@ class HostedArtifactLinks:
         self._branches: dict[Path, str | None] = {}
         self._context: ArtifactRefContext | None = None
         self._context_resolved = False
+        self._local_bead_prefix: str | None = None
+        self._local_bead_prefix_resolved = False
+        self._beads_repositories: dict[str, RecordedBeadsRepository | None] = {}
 
     def url(self, artifact_ref: str) -> str | None:
         """Return *artifact_ref*'s hosted page URL, or ``None`` when it has none."""
@@ -78,13 +86,68 @@ class HostedArtifactLinks:
         if parsed.kind_type == "document":
             return self._document_url(parsed.kind, payload.path or "")
         if parsed.kind_type == "bead":
-            return self._links.bead_url(payload.id) if payload.id else None
+            return self._bead_url(payload.id) if payload.id else None
         if parsed.kind_type == "agent":
             return self._links.agent_url(payload.name) if payload.name else None
         if parsed.kind_type in {"stitch", "commit"}:
             return self._commit_url(payload.repo, payload.sha)
         # ``file:``, patch, goal, chat, and bug refs have no hosted page.
         return None
+
+    def _bead_url(self, bead_id: str) -> str | None:
+        """Return the page in the beads repository of the project that owns it.
+
+        An ID no enabled project claims stays unlinked: a page in this
+        project's repository would be a dead link.
+        """
+
+        from sase.bead.cross_project import bead_id_prefix
+        from sase.bead_pages.paths import bead_page_path
+
+        prefix = bead_id_prefix(bead_id)
+        # Only a full ID can name another project's bead.
+        if prefix is None or prefix == self._local_prefix():
+            return self._links.bead_url(bead_id)
+        repository = self._beads_repository(prefix)
+        if repository is None:
+            return None
+        # This project's earlier names still lead to its own pages.
+        local_remote = self._store.beads_remote_url
+        if local_remote and git_remotes_match(repository.remote_url, local_remote):
+            return self._links.bead_url(bead_id)
+        return github_blob_url(
+            repository.remote_url,
+            provider=repository.provider,
+            branch=SIDECAR_DOCUMENT_BRANCH,
+            path=bead_page_path(bead_id),
+        )
+
+    def _local_prefix(self) -> str | None:
+        """Return the prefix this project's own bead store records."""
+
+        if not self._local_bead_prefix_resolved:
+            from sase.bead.cross_project import stored_issue_prefix
+
+            self._local_bead_prefix_resolved = True
+            self._local_bead_prefix = stored_issue_prefix(
+                self._store.kind_root(BEADS_SIDECAR_ROLE)
+            )
+        return self._local_bead_prefix
+
+    def _beads_repository(self, prefix: str) -> RecordedBeadsRepository | None:
+        """Look up each prefix's owning project once per resolver."""
+
+        if prefix not in self._beads_repositories:
+            from sase.bead.cross_project import recorded_beads_repository_for_prefix
+
+            try:
+                repository = recorded_beads_repository_for_prefix(prefix)
+            except TimeoutError:
+                raise
+            except Exception:
+                repository = None
+            self._beads_repositories[prefix] = repository
+        return self._beads_repositories[prefix]
 
     def _document_url(self, kind: str, path: str) -> str | None:
         if not path:

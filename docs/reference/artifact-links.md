@@ -164,9 +164,11 @@ page when one exists: plans, research and other sidecar documents, beads, agents
 (including agents another machine owns), and stitches, which link to their commit in the
 stitch's own repository. Sidecar document links use the sidecar's recorded remote and
 its default branch, so a row renders the same link from every workspace and machine,
-whether or not that workspace cloned the sidecar. `file:`, Patch, goal, and job refs
-have no hosted page and stay plain text. `sase artifact doctor --fix` re-renders
-existing Links tables with these links (see
+whether or not that workspace cloned the sidecar. A bead that belongs to another project
+links to its page in that project's beads repository; it stays plain text when no
+enabled project owns its prefix or the owner has no hosted beads repository. `file:`,
+Patch, goal, and job refs have no hosted page and stay plain text.
+`sase artifact doctor --fix` re-renders existing Links tables with these links (see
 [Health and recovery](#health-and-recovery)).
 
 <a id="browsing-links-in-ace"></a>
@@ -293,6 +295,11 @@ outbox rows, derived-link coverage, and counts by origin and relation. When drif
 exists, the report breaks out missing and extra rows by relation, origin, and endpoint.
 It exits 1 for unhealthy state; unpublished agent references are informational because a
 queued publication may still resolve them.
+
+A bead reference is checked against the store of the project that owns its prefix.
+Another project's bead is dangling only when that project's store is readable here and
+does not hold it; a bead whose owner is unknown, disabled, or unreadable on this machine
+is skipped.
 
 An orphaned tombstone can arrive before the event version it removes. The reducer keeps
 that tombstone, suppresses a matching stale legacy row, and continues serving unrelated

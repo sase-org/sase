@@ -6,6 +6,7 @@ from collections.abc import Callable, Collection
 from typing import Any
 
 from sase.artifact_cli._link_health_constants import RESOLVED_STATUSES
+from sase.artifact_cli._link_health_foreign_beads import ForeignBeads
 from sase.artifact_cli.references import resolve_cli_reference
 from sase.artifact_refs import ArtifactRefContext
 from sase.sdd._artifact_link_store_support import kind_of_ref
@@ -24,6 +25,8 @@ def dangling_refs(
     dangling: list[str] = []
     unpublished_agents: list[str] = []
     bead_ids = known_bead_ids(store) if kinds is None or "bead" in kinds else None
+    foreign_beads = ForeignBeads(store)
+    foreign_bead_ids: list[str] = []
     for row in rows:
         for key in ("source_ref", "target_ref"):
             ref = str(row.get(key) or "")
@@ -32,10 +35,16 @@ def dangling_refs(
             seen.add(ref)
             if kinds is not None and kind_of_ref(ref) not in kinds:
                 continue
-            if ref.startswith("bead:") and bead_ids is not None:
-                if ref.removeprefix("bead:") not in bead_ids:
+            if ref.startswith("bead:"):
+                bead_id = ref.removeprefix("bead:")
+                if bead_ids is not None and bead_id in bead_ids:
+                    continue
+                if foreign_beads.owns(bead_id):
+                    foreign_bead_ids.append(bead_id)
+                    continue
+                if bead_ids is not None:
                     dangling.append(ref)
-                continue
+                    continue
             try:
                 result = resolve_reference(ref, context=context)
             except (RuntimeError, ValueError):
@@ -49,6 +58,9 @@ def dangling_refs(
                     unpublished_agents.append(ref)
                 else:
                     dangling.append(ref)
+    if foreign_bead_ids:
+        missing = foreign_beads.missing(foreign_bead_ids)
+        dangling.extend(f"bead:{bead_id}" for bead_id in missing)
     return sorted(dangling), sorted(unpublished_agents)
 
 

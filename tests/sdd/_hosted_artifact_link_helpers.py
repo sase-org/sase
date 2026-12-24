@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 from pathlib import Path
 import subprocess
 from types import SimpleNamespace
@@ -95,6 +96,10 @@ def hosted_sidecars(
     core = root / "core"
     for path in (plans, beads, primary, core):
         path.mkdir(parents=True, exist_ok=True)
+    (beads / "config.json").write_text(
+        json.dumps({"issue_prefix": "sase"}),
+        encoding="utf-8",
+    )
     (primary / ".git").mkdir(exist_ok=True)
     (core / ".git").mkdir(exist_ok=True)
     branches = {plans: "main", beads: "main"}
