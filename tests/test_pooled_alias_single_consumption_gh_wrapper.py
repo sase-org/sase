@@ -32,7 +32,7 @@ def _force_pool_availability(monkeypatch: pytest.MonkeyPatch) -> None:
     """Treat both frozen ``@large`` pool members as always available.
 
     Mirrors the setup already used by the runner-metadata pool tests in
-    ``test_reasoning_effort_metadata_persistence.py``: a bare ``claude``
+    ``test_reasoning_effort_metadata_persistence_alias_pool.py``: a bare ``claude``
     provider config (so the default launch setting uses the shipped
     ``@large`` pool) with availability filtering disabled at both seams.
     Alias resolution reads the callable indirectly through ``config``, while
