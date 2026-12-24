@@ -406,9 +406,9 @@ def _ensure_expiry_snapshots(
     record: dict[str, Any],
 ) -> tuple[list[dict[str, Any]], str | None]:
     """Verify (or refresh) recovery snapshots before an expiry release."""
-    from sase.workspace_provider._snapshot_capture_source import (
-        snapshot_git_repo,
-        snapshot_source_fingerprint,
+    from sase.workspace_provider.repo_snapshot import (
+        RepoSnapshot,
+        refresh_repo_snapshot,
     )
 
     workspace_dir = record.get("workspace_dir")
@@ -431,19 +431,10 @@ def _ensure_expiry_snapshots(
         str(entry.get("repo") or ""): entry for entry in existing if entry.get("repo")
     }
     for root in roots:
-        recorded = by_repo.get(root)
         try:
-            current = snapshot_source_fingerprint(root)
-        except Exception as exc:
-            errors.append(f"{root}: {exc}")
-            continue
-        token = _fingerprint_token(current)
-        if recorded is not None and str(recorded.get("fingerprint") or "") == token:
-            updated.append(recorded)
-            continue
-        try:
-            snap = snapshot_git_repo(
+            snapshot = refresh_repo_snapshot(
                 root,
+                RepoSnapshot.from_record(by_repo.get(root)),
                 workspace_dir=str(workspace_dir),
                 workspace_num=int(workspace_num),
                 label=f"hijack-expire-{record.get('agent_name') or 'agent'}",
@@ -452,19 +443,8 @@ def _ensure_expiry_snapshots(
         except Exception as exc:
             errors.append(f"{root}: {exc}")
             continue
-        if snap is None:
-            if recorded is not None:
-                updated.append(recorded)
-            continue
-        updated.append(
-            {
-                "repo": root,
-                "reference": str(
-                    getattr(snap, "snapshot_id", "") or getattr(snap, "head", "")
-                ),
-                "fingerprint": token or str(getattr(snap, "worktree_tree", "")),
-            }
-        )
+        if snapshot is not None:
+            updated.append(snapshot.as_record())
     if errors:
         return existing, "; ".join(errors)
     return updated, None
@@ -542,10 +522,6 @@ def format_diff_summary(record: dict[str, Any]) -> str:
     if files == 0:
         return ""
     return f"{files} files +{insertions} \u2212{deletions}"
-
-
-def _fingerprint_token(fingerprint: dict[str, str]) -> str:
-    return json.dumps(fingerprint, sort_keys=True, separators=(",", ":"))
 
 
 def _snapshot_roots(record: dict[str, Any]) -> list[str]:

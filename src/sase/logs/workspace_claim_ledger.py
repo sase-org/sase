@@ -94,7 +94,7 @@ def record_running_field_mutation(
 
     Args:
         operation: One of ``"claim"``, ``"claim_next_axe"``, ``"transfer"``,
-            ``"hold"``, ``"release"`` — the ``_operations.py`` helper that
+            ``"hold"``, ``"unpin"``, ``"release"`` — the ``_operations.py`` helper that
             produced this record.
         project_file: Path to the ProjectSpec file being mutated.
         workspace_num: The affected workspace number, when known. ``None``

@@ -96,6 +96,7 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
         "sase.running_field._transfer",
         "transfer_workspace_claim",
     ),
+    "unpin_workspace_claim": ("sase.running_field._hold", "unpin_workspace_claim"),
     "update_running_field_cl_name": (
         "sase.running_field._rename",
         "update_running_field_cl_name",
@@ -112,7 +113,7 @@ if TYPE_CHECKING:
         is_operational_lease_claim_workflow,
         operational_lease_claim_workflow,
     )
-    from ._hold import hold_workspace_claim
+    from ._hold import hold_workspace_claim, unpin_workspace_claim
     from ._model import (
         ClaimResult,
         WorkspaceClaim,
@@ -160,6 +161,7 @@ __all__ = [
     "release_workspace",
     "runner_has_placeholder_workspace",
     "transfer_workspace_claim",
+    "unpin_workspace_claim",
     "update_running_field_cl_name",
 ]
 

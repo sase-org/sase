@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sase.agent.bead_stop.report import AgentState
+from sase.agent.bead_stop.saved_work import ClaimKey, SavedWork, read_saved_work
 
 if TYPE_CHECKING:
     from sase.running_field import WorkspaceClaim
@@ -44,8 +45,7 @@ class TurnIdentity:
     timestamp: str
     pid: int | None
     process_identity: str | None
-    claim: tuple[int, str, str, int, str] | None
-    """Workspace, workflow, Patch, owner PID and timestamp of its claim."""
+    claim: ClaimKey | None
 
     gate_id: str | None = None
     monitor_id: str | None = None
@@ -81,6 +81,9 @@ class TurnFacts:
 
     end_reason: str | None = None
     retained_workspace: int | None = None
+    saved_work: SavedWork | None = field(default=None, repr=False)
+    """What a stop saved of the turn's unfinished work so far."""
+
     meta: Mapping[str, Any] = field(default_factory=dict, repr=False)
     done: Mapping[str, Any] | None = field(default=None, repr=False)
 
@@ -135,7 +138,7 @@ class ProjectMarkers:
         from sase.workflows.utils import get_project_file_path
 
         self.project = project
-        project_file = get_project_file_path(project)
+        self.project_file = project_file = get_project_file_path(project)
         try:
             content = Path(project_file).read_text(encoding="utf-8")
         except FileNotFoundError:
@@ -166,6 +169,10 @@ class ProjectMarkers:
             if pid is not None and claim.pid == pid:
                 by_pid = claim
         return by_pid
+
+    def claim_named(self, key: ClaimKey) -> WorkspaceClaim | None:
+        """Return the claim that is exactly *key*, if it still exists."""
+        return next((claim for claim in self.claims if _claim_key(claim) == key), None)
 
     def is_hijacked(self, artifacts_dir: str, meta: Mapping[str, Any]) -> bool:
         """Return whether a person took this turn, or its session, over."""
@@ -204,6 +211,10 @@ def read_turn(artifacts_dir: str | Path, markers: ProjectMarkers) -> TurnFacts |
         {"pid": pid, "process_identity": process_identity}, directory
     )
     claim = markers.claim_of(directory.name, pid if alive else None)
+    saved_work = read_saved_work(directory)
+    if claim is None and saved_work is not None:
+        # The process that tied the turn to an earlier turn's claim is gone.
+        claim = markers.claim_named(saved_work.claim)
     if member is not None:
         state, settled = member.state, member.settled
     else:
@@ -235,10 +246,11 @@ def read_turn(artifacts_dir: str | Path, markers: ProjectMarkers) -> TurnFacts |
         hijacked=(done or {}).get("outcome") == _HIJACKED_OUTCOME
         or markers.is_hijacked(str(directory), meta),
         decision_accepted=member is not None and member.decision_accepted,
+        saved_work=saved_work,
         meta=meta,
         done=done,
     )
-    return _with_cleanup(turn, claim) if settled else turn
+    return _with_cleanup(turn, claim, markers.project_file) if settled else turn
 
 
 def is_booting_dir(artifacts_dir: str | Path) -> bool:
@@ -348,35 +360,46 @@ def _agent_state(
     return "working"
 
 
-def _with_cleanup(turn: TurnFacts, claim: WorkspaceClaim | None) -> TurnFacts:
+def _with_cleanup(
+    turn: TurnFacts, claim: WorkspaceClaim | None, project_file: str
+) -> TurnFacts:
     """Say how a turn ended, and what it still has to clean up."""
-    from sase.turns.workspace_retention_pending import (
-        pending_retention_identity_matches,
-        read_pending_retention_identity,
+    from sase.turns._workspace_retention.pending import (
+        pending_retention_matches_owner,
+        read_pending_retention,
     )
+    from sase.turns.stop_hold import claim_owner, read_stop_hold
     from sase.workspace_provider.retention_record import (
         read_workspace_retention_record,
     )
 
     ended = replace(turn, state="ended", end_reason=_end_reason(turn))
     if turn.alive:
-        cleanup = "its process has not exited yet"
-    elif claim is None:
+        return replace(ended, state="cleanup", cleanup="its process has not exited yet")
+    if claim is None:
         return ended
-    elif pending_retention_identity_matches(
-        read_pending_retention_identity(turn.identity.artifacts_dir),
-        workspace_num=claim.workspace_num,
-        workflow=claim.workflow,
-        cl_name=claim.cl_name or "",
-        artifacts_timestamp=claim.artifacts_timestamp or "",
-        pid=claim.pid,
+    cleanup = f"it still holds workspace {claim.workspace_num}"
+    owner = claim_owner(project_file, claim)
+    if owner is None:
+        return replace(ended, state="cleanup", cleanup=cleanup)
+    hold = read_stop_hold(owner)
+    if (
+        hold is not None
+        and hold.turn_dir != turn.identity.artifacts_dir
+        and Path(hold.turn_dir).is_dir()
+    ):
+        # A later turn of the same process has this claim, and finishes it.
+        return ended
+    record = read_workspace_retention_record(owner.artifacts_dir)
+    kept = record is not None and record.unresolved
+    # A later look at a workspace that was kept on purpose can leave a pending
+    # fact behind. Only a stop's own hold still has to be finished then.
+    if (hold is not None or not kept) and pending_retention_matches_owner(
+        read_pending_retention(owner.artifacts_dir), owner
     ):
         cleanup = "saving its work was interrupted"
-    else:
-        kept = read_workspace_retention_record(turn.identity.artifacts_dir)
-        if claim.pinned or (kept is not None and kept.unresolved):
-            return replace(ended, retained_workspace=claim.workspace_num)
-        cleanup = f"it still holds workspace {claim.workspace_num}"
+    elif claim.pinned or kept:
+        return replace(ended, retained_workspace=claim.workspace_num)
     return replace(ended, state="cleanup", cleanup=cleanup)
 
 

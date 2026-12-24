@@ -66,6 +66,7 @@ def _describe_target(target: TurnTarget) -> BeadAgent:
     """Return the report entry for one turn from its facts and verdict."""
     turn, verdict = target.turn, target.verdict
     state, outcome, reason = _standing(target)
+    work = turn.saved_work
     return BeadAgent(
         key=turn.identity.artifacts_dir,
         name=turn.name,
@@ -81,6 +82,8 @@ def _describe_target(target: TurnTarget) -> BeadAgent:
             if turn.settled and turn.alive and turn.identity.pid is not None
             else ()
         ),
+        saved=() if work is None else work.repos,
+        save_errors=() if work is None else work.errors,
         retained_workspace=turn.retained_workspace,
     )
 

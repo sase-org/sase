@@ -17,6 +17,8 @@ Ask :attr:`BeadAgentsReport.remaining` whether anything is left to do. It is
 Every stop path begins with :func:`~sase.agent.bead_stop.targets.find_targets`
 and calls :func:`~sase.agent.bead_stop.targets.recheck_target` right before
 each effect. Only a ``stop`` verdict on a ``current`` target allows a signal.
+:mod:`~sase.agent.bead_stop.preserve` saves the turn's unfinished work around
+the stop, and gives its workspace back.
 A queued launch has no process to signal, so
 :func:`~sase.agent.bead_stop.launches.cancel_launch` checks and acts in one.
 
@@ -26,13 +28,25 @@ the CLI, the scheduler or Bob.
 """
 
 from sase.agent.bead_stop.inspection import inspect_bead_agents
+from sase.agent.bead_stop.preserve import (
+    SaveResult,
+    finish_save,
+    prepare_save,
+    repair_saves,
+    undo_save,
+)
 from sase.agent.bead_stop.report import BeadAgent, BeadAgentsReport
 from sase.agent.bead_stop.targets import find_targets, recheck_target
 
 __all__ = [
     "BeadAgent",
     "BeadAgentsReport",
+    "SaveResult",
     "find_targets",
+    "finish_save",
     "inspect_bead_agents",
+    "prepare_save",
     "recheck_target",
+    "repair_saves",
+    "undo_save",
 ]

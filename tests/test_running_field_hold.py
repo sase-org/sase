@@ -9,6 +9,7 @@ from sase.running_field import (
     WorkspaceClaim,
     get_claimed_workspaces,
     hold_workspace_claim,
+    unpin_workspace_claim,
 )
 from tests._running_field_helpers import create_project_file_with_running
 
@@ -171,3 +172,38 @@ def test_hold_workspace_claim_already_pinned_writes_no_ledger_row(
         assert get_claimed_workspaces(project_file)[0].pinned is True
     finally:
         Path(project_file).unlink()
+
+
+_OWNER = (17, "ace(run)-260712_120000", "feature", "20260712120000")
+
+
+def test_unpin_workspace_claim_undoes_a_hold_exactly(tmp_path: Path) -> None:
+    other = WorkspaceClaim(3, "crs", "other", pid=9, artifacts_timestamp=None)
+    held = WorkspaceClaim(
+        17, _OWNER[1], "feature", pid=12345, artifacts_timestamp=_OWNER[3]
+    )
+    project_file = create_project_file_with_running(
+        tmp_path, running_claims=[other, held]
+    )
+    before = Path(project_file).read_text(encoding="utf-8")
+    assert hold_workspace_claim(project_file, *_OWNER, expected_pid=12345).success
+    assert Path(project_file).read_text(encoding="utf-8") != before
+
+    for _ in range(2):
+        assert unpin_workspace_claim(project_file, *_OWNER, expected_pid=12345).success
+        assert Path(project_file).read_text(encoding="utf-8") == before
+
+
+def test_unpin_workspace_claim_leaves_another_owner_alone(tmp_path: Path) -> None:
+    held = WorkspaceClaim(
+        17,
+        _OWNER[1],
+        "feature",
+        pid=12345,
+        artifacts_timestamp=_OWNER[3],
+        pinned=True,
+    )
+    project_file = create_project_file_with_running(tmp_path, running_claims=[held])
+    result = unpin_workspace_claim(project_file, *_OWNER, expected_pid=54321)
+    assert not result.success
+    assert get_claimed_workspaces(project_file)[0].pinned

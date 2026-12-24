@@ -80,6 +80,10 @@ def release_workspace_claim(
         cl_name=cl_name,
     ):
         return
+    from sase.turns.stop_hold import leave_claim_to_stop
+
+    if leave_claim_to_stop(project_file, workspace_num, os.getpid()):
+        return
     from sase.running_field import release_workspace
     from sase.workspace_provider.occupant import clear_occupant_record
 

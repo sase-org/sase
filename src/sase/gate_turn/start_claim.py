@@ -18,6 +18,12 @@ from sase.running_field import (
     release_workspace,
     transfer_workspace_claim,
 )
+from sase.turns.stop_hold import (
+    WORK_BEING_SAVED,
+    claim_owner,
+    leave_claim_to_stop,
+    read_stop_hold,
+)
 
 
 @dataclass(frozen=True)
@@ -142,6 +148,10 @@ def hold_gate_turn_claim_for_settlement(
     )
     if creator_claim is None:
         return None
+    owner = claim_owner(project_file, creator_claim)
+    if owner is not None and read_stop_hold(owner) is not None:
+        # The stop finishes with exactly this claim, so it must not move.
+        return None
     holder = os.getpid() if holder_pid is None else holder_pid
     artifacts_timestamp = _settlement_artifacts_timestamp(artifacts_dir)
     result = transfer_workspace_claim(
@@ -229,6 +239,23 @@ def release_gate_turn_claim(
 
         workspace_id = int(workspace_num)
         project_file = get_project_file_path(project_name)
+        gate_timestamp = _settlement_artifacts_timestamp(artifacts_dir) or ""
+        owner_pid = _gate_claim_owner_pid(
+            project_file,
+            meta,
+            workspace_num=workspace_id,
+            cl_name=str(cl_name) if isinstance(cl_name, str) else "",
+            artifacts_timestamp=gate_timestamp,
+        )
+        if (
+            artifacts_dir
+            and owner_pid is not None
+            and leave_claim_to_stop(project_file, workspace_id, owner_pid)
+        ):
+            _append_workspace_retention_log(
+                artifacts_dir, f"workspace #{workspace_id} held: {WORK_BEING_SAVED}"
+            )
+            return None
         restored, restore_error = _restore_live_creator_claim(
             project_file,
             meta,
@@ -246,14 +273,6 @@ def release_gate_turn_claim(
             settle_stranded_workspace,
         )
 
-        gate_timestamp = _settlement_artifacts_timestamp(artifacts_dir) or ""
-        owner_pid = _gate_claim_owner_pid(
-            project_file,
-            meta,
-            workspace_num=workspace_id,
-            cl_name=str(cl_name) if isinstance(cl_name, str) else "",
-            artifacts_timestamp=gate_timestamp,
-        )
         checkout_dir = _optional_str(meta.get("workspace_dir"))
         evidence_dir = _gate_evidence_artifacts_dir(artifacts_dir, meta)
         repos, origin_repo_ids = discover_workspace_retention_repos(

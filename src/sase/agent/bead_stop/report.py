@@ -58,6 +58,7 @@ class SavedRepo:
 
     repo: str
     ref: str
+    """The snapshot's manifest file, which says how to restore it."""
 
 
 @dataclass(frozen=True, slots=True)

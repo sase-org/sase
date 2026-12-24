@@ -39,10 +39,8 @@ from tests._agent_hijack_recover_release_support import (
 
 class TestReleaseSnapshotGate:
     def test_matching_fingerprint_reuses_recorded_snapshot(self) -> None:
-        from sase.agent.hijack._release_snapshot import (
-            _fingerprint_token,
-            ensure_recovery_snapshot,
-        )
+        from sase.agent.hijack._release_snapshot import ensure_recovery_snapshot
+        from sase.workspace_provider.repo_snapshot import _fingerprint_token
 
         recorded = [
             {
@@ -71,10 +69,8 @@ class TestReleaseSnapshotGate:
         assert merged == [("h-1", {"snapshots": recorded})]
 
     def test_stale_fingerprint_refreshes_and_merges(self) -> None:
-        from sase.agent.hijack._release_snapshot import (
-            _fingerprint_token,
-            ensure_recovery_snapshot,
-        )
+        from sase.agent.hijack._release_snapshot import ensure_recovery_snapshot
+        from sase.workspace_provider.repo_snapshot import _fingerprint_token
 
         recorded = [{"repo": "/repo", "reference": "snap-0", "fingerprint": "OLD"}]
         merged: list[tuple[str, dict[str, Any]]] = []

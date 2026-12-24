@@ -46,12 +46,14 @@ def snapshot_git_repo(
     workspace_num: int,
     label: str,
     reason: str,
+    notify: bool = True,
 ) -> SnapshotRecord | None:
     """Capture a verified snapshot of *repo_root* without mutating it.
 
     Returns ``None`` only when the checkout is a proven no-work tree. Any
     incomplete preservation raises :class:`PreservationError` rather than
-    returning ``None``.
+    returning ``None``. A caller that reports the snapshot itself passes
+    ``notify=False`` to leave out the rescue notification.
     """
     allocated: list[Path] = []
     try:
@@ -61,6 +63,7 @@ def snapshot_git_repo(
             workspace_num=workspace_num,
             label=label,
             reason=reason,
+            notify=notify,
             allocated=allocated,
         )
     except PreservationError:
@@ -165,6 +168,7 @@ def _snapshot_git_repo(
     workspace_num: int,
     label: str,
     reason: str,
+    notify: bool,
     allocated: list[Path],
 ) -> SnapshotRecord | None:
     if _head_is_unborn(repo_root):
@@ -206,16 +210,17 @@ def _snapshot_git_repo(
     after = read_source_state(repo_root)
     if after.fingerprint != state.fingerprint:
         raise PreservationError("source checkout changed during snapshot capture")
-    notify_rescue(
-        RescueRecord(
-            rescue_dir=record.rescue_dir,
-            manifest_path=record.manifest_path,
-            note="verified checkout snapshot (base, index, worktree)",
-        ),
-        label=safe_label,
-        reason=reason,
-        workspace_dir=workspace_dir,
-    )
+    if notify:
+        notify_rescue(
+            RescueRecord(
+                rescue_dir=record.rescue_dir,
+                manifest_path=record.manifest_path,
+                note="verified checkout snapshot (base, index, worktree)",
+            ),
+            label=safe_label,
+            reason=reason,
+            workspace_dir=workspace_dir,
+        )
     reap_rescue_store()
     allocated.clear()
     return record

@@ -496,6 +496,29 @@ def terminate_agent_processes(
     return result
 
 
+def surviving_agent_processes(
+    pid: int, *, artifacts_dir: str | Path
+) -> tuple[int, ...]:
+    """Return the processes that :func:`terminate_agent_processes` would stop.
+
+    Signals nothing. An empty result proves that nothing of the agent runs any
+    more, even if its own *pid* is long gone.
+    """
+    termination = _TreeTermination(
+        pid,
+        artifacts_dir=artifacts_dir,
+        scratch_key=_recorded_scratch_key(artifacts_dir),
+        protected_pids=(),
+        killpg=os.killpg,
+        kill=os.kill,
+        sleep_fn=time.sleep,
+        monotonic_fn=time.monotonic,
+        poll_interval=POLL_INTERVAL_SECONDS,
+        registry_fn=read_process_registry,
+    )
+    return tuple(sorted(target.pid for target in termination.discover()))
+
+
 def gate_protected_result(
     pid: int, *, marker_path: str | None
 ) -> AgentTerminationResult:
@@ -590,5 +613,6 @@ def _run_termination(
 
 __all__ = [
     "gate_protected_result",
+    "surviving_agent_processes",
     "terminate_agent_processes",
 ]

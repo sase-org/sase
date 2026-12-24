@@ -521,6 +521,33 @@ def test_how_a_turn_that_is_over_ended(world: CancelWorld) -> None:
     assert not report.remaining
 
 
+def test_a_workspace_kept_on_purpose_is_not_unfinished_work(
+    world: CancelWorld,
+) -> None:
+    """A settlement that looked at it again and died leaves a pending fact."""
+    task = world.task()
+    turn = finish(world.turn(task))
+    claim(turn, 2, 12, pinned=True)
+    owner = {
+        "workspace_num": 2,
+        "workflow": "ace(run)",
+        "cl_name": PROJECT,
+        "artifacts_timestamp": Path(turn).name,
+        "pid": 12,
+    }
+    write_marker(
+        turn,
+        "diagnostics/workspace_retention.json",
+        {"kind": "terminal_workspace_retention", "disposition": "retain", **owner},
+    )
+    write_pending_retention_identity(turn, reason="monitor_settlement", **owner)
+    world.cancel(task)
+    report = inspect_bead_agents(PROJECT, [task])
+    [agent] = report.agents
+    assert (agent.state, agent.retained_workspace) == ("ended", 2)
+    assert not report.remaining
+
+
 def test_an_ended_turn_with_something_left_to_clean_up(
     world: CancelWorld, process: LiveProcess
 ) -> None:

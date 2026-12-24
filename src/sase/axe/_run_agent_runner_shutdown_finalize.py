@@ -316,6 +316,8 @@ def finalize_runner_shutdown(
         )
     hold_done_marker_ensured = retention_marker_written
     if not context.is_home_mode and not shell_handoff_transferred:
+        from sase.turns.stop_hold import WORK_BEING_SAVED, leave_claim_to_stop
+
         try:
             if retention_handled:
                 if workspace_held:
@@ -337,6 +339,10 @@ def finalize_runner_shutdown(
                 hold_done_marker_ensured = True
                 from sase.running_field import hold_workspace_claim
 
+                # Pinned by a stop or not, this claim has to stay pinned now.
+                leave_claim_to_stop(
+                    context.project_file, state.workspace_num, os.getpid(), keep=True
+                )
                 hold_kwargs: dict[str, Any] = {"caller_tag": "agent-finalize"}
                 if state.exec_outcome == "hijacked":
                     hold_kwargs["expected_pid"] = os.getpid()
@@ -369,6 +375,10 @@ def finalize_runner_shutdown(
                         f"{result.error or 'unknown error'}",
                         file=sys.stderr,
                     )
+            elif leave_claim_to_stop(
+                context.project_file, state.workspace_num, os.getpid()
+            ):
+                print(f"Workspace #{state.workspace_num} held: {WORK_BEING_SAVED}")
             else:
                 from sase.running_field import release_workspace
                 from sase.workspace_provider.occupant import clear_occupant_record

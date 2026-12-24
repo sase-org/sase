@@ -38,6 +38,9 @@ from sase.agent._user_kill_request import (
 )
 from sase.agent._user_kill_request import request_user_kill as request_user_kill
 from sase.agent._user_kill_tree import (
+    surviving_agent_processes as surviving_agent_processes,
+)
+from sase.agent._user_kill_tree import (
     terminate_agent_processes as terminate_agent_processes,
 )
 from sase.agent._user_kill_types import (
@@ -65,5 +68,6 @@ __all__ = [
     "live_verified_agent_pid",
     "pending_hijack_recovery",
     "request_user_kill",
+    "surviving_agent_processes",
     "terminate_agent_processes",
 ]

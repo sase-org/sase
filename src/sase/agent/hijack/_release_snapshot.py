@@ -39,18 +39,11 @@ def ensure_recovery_snapshot(
     *discard_without_snapshot* is set, in which case the already-recorded
     snapshots are returned unchanged.
     """
-    if snapshot_repo is None:
-        from sase.workspace_provider._snapshot_capture_source import (
-            snapshot_git_repo as _snapshot_git_repo,
-        )
+    from sase.workspace_provider.repo_snapshot import (
+        RepoSnapshot,
+        refresh_repo_snapshot,
+    )
 
-        snapshot_repo = _snapshot_git_repo
-    if fingerprint_fn is None:
-        from sase.workspace_provider._snapshot_capture_source import (
-            snapshot_source_fingerprint as _fingerprint,
-        )
-
-        fingerprint_fn = _fingerprint
     existing = [
         dict(entry)
         for entry in record.get("snapshots") or []
@@ -76,42 +69,23 @@ def ensure_recovery_snapshot(
     updated: list[dict[str, Any]] = []
     errors: list[str] = []
     for root in roots:
-        recorded = by_repo.get(root)
         try:
-            current = fingerprint_fn(root)
-        except Exception as exc:
-            LOG.warning("release snapshot fingerprint failed for %s: %s", root, exc)
-            errors.append(f"{root}: {exc}")
-            continue
-        token = _fingerprint_token(current)
-        if recorded is not None and str(recorded.get("fingerprint") or "") == token:
-            updated.append(recorded)
-            continue
-        try:
-            snap = snapshot_repo(
+            snapshot = refresh_repo_snapshot(
                 root,
-                workspace_dir=str(workspace_dir),
-                workspace_num=int(workspace_num),
+                RepoSnapshot.from_record(by_repo.get(root)),
+                workspace_dir=workspace_dir,
+                workspace_num=workspace_num,
                 label=f"hijack-release-{record.get('agent_name') or 'agent'}",
                 reason="hijack recovery release",
+                snapshot_repo=snapshot_repo,
+                fingerprint_fn=fingerprint_fn,
             )
         except Exception as exc:
-            LOG.warning("release snapshot capture failed for %s: %s", root, exc)
+            LOG.warning("release snapshot failed for %s: %s", root, exc)
             errors.append(f"{root}: {exc}")
             continue
-        if snap is None:
-            if recorded is not None:
-                updated.append(recorded)
-            continue
-        updated.append(
-            {
-                "repo": root,
-                "reference": str(
-                    getattr(snap, "snapshot_id", "") or getattr(snap, "head", "")
-                ),
-                "fingerprint": token or str(getattr(snap, "worktree_tree", "")),
-            }
-        )
+        if snapshot is not None:
+            updated.append(snapshot.as_record())
     if errors:
         message = (
             "Recovery snapshot failed before release ("
@@ -215,10 +189,6 @@ def _repo_toplevel(path: str) -> str | None:
         return None
     toplevel = proc.stdout.strip()
     return toplevel or None
-
-
-def _fingerprint_token(fingerprint: Mapping[str, str]) -> str:
-    return json.dumps(dict(fingerprint), sort_keys=True, separators=(",", ":"))
 
 
 __all__ = [

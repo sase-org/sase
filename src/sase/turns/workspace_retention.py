@@ -17,7 +17,10 @@ from ._workspace_retention.pending import (
     read_pending_retention,
     write_pending_retention,
 )
-from ._workspace_retention.settle import settle_stranded_workspace
+from ._workspace_retention.settle import (
+    settle_saved_workspace,
+    settle_stranded_workspace,
+)
 from ._workspace_retention.types import (
     PENDING_RETENTION_LOCATOR,
     RETENTION_META_FIELD,
@@ -38,6 +41,7 @@ __all__ = [
     "discover_workspace_retention_repos",
     "pending_retention_matches_owner",
     "read_pending_retention",
+    "settle_saved_workspace",
     "settle_stranded_workspace",
     "write_pending_retention",
 ]

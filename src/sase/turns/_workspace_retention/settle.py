@@ -63,12 +63,22 @@ def settle_stranded_workspace(
     gate_released_workspace: bool = False,
     publish_local: bool = True,
 ) -> _WorkspaceRetentionResult:
-    """Collect evidence, classify through Rust, and apply the selected effect."""
+    """Collect evidence, classify through Rust, and apply the selected effect.
+
+    A claim that a stop holds is left to that stop, which settles it with
+    :func:`settle_saved_workspace`.
+    """
     if not _owner_identity_complete(owner):
         return _WorkspaceRetentionResult(
             disposition=DISPOSITION_OWNERSHIP_MOVED,
             reason="claim_ownership_moved",
             stale_attempt=True,
+        )
+    from ..stop_hold import WORK_BEING_SAVED, leave_to_stop
+
+    if leave_to_stop(owner):
+        return _WorkspaceRetentionResult(
+            disposition=DISPOSITION_RETAIN, reason=WORK_BEING_SAVED
         )
     successor = successor or WorkspaceRetentionSuccessor()
     observed = _observed_claim(owner)
@@ -144,6 +154,76 @@ def settle_stranded_workspace(
         reason=reason,
         affected_repo_ids=affected_repo_ids,
         probe_errors=probe_errors,
+    )
+
+
+def settle_saved_workspace(
+    owner: WorkspaceRetentionOwner, *, errors: Sequence[str]
+) -> _WorkspaceRetentionResult:
+    """Settle a workspace after everything unsaved in it was captured.
+
+    Files that a verified snapshot holds are no reason to keep the workspace.
+    Each of *errors* names something that could not be saved, and is one.
+    """
+    from .evidence import (
+        compute_evidence_fingerprint,
+        compute_stat_signature,
+        evidence_now,
+    )
+
+    if not _owner_identity_complete(owner):
+        return _WorkspaceRetentionResult(
+            disposition=DISPOSITION_OWNERSHIP_MOVED,
+            reason="claim_ownership_moved",
+            stale_attempt=True,
+        )
+    dirt = {
+        "session_owned": False,
+        "only_unchanged_foreign": False,
+        "all_proven_clean": not errors,
+        "missing_baseline": False,
+        "positive_custody": True,
+    }
+    decision = decide_workspace_retention(
+        {
+            "schema_version": WORKSPACE_RETENTION_WIRE_SCHEMA_VERSION,
+            "expected_claim": _claim_wire(owner),
+            "observed_claim": _observed_claim(owner),
+            "successor": {
+                "confirmed_active": False,
+                "same_workspace": False,
+                "inherited_obligations": False,
+            },
+            "creator_restored": False,
+            "gate_released_workspace": False,
+            "dirt": dirt,
+            "probe_failed": bool(errors),
+        }
+    )
+    disposition = str(decision.get("disposition") or "")
+    reason = str(decision.get("reason") or "")
+    if disposition == DISPOSITION_RELEASE:
+        return _apply_release(owner, reason=reason, probe_errors=(), publish_local=True)
+    if disposition != DISPOSITION_RETAIN:
+        return _WorkspaceRetentionResult(
+            disposition=disposition, reason=reason, stale_attempt=True
+        )
+    repos = _relevant_repos(owner)
+    return _apply_retain(
+        owner,
+        reason=reason,
+        affected_repo_ids=(),
+        probe_errors=errors,
+        evidence_fingerprint=compute_evidence_fingerprint(
+            reason=reason,
+            dirt=dirt,
+            affected_repo_ids=(),
+            probe_errors=tuple(errors),
+            dirty_paths_by_repo={},
+        ),
+        evidence_stat_signature=compute_stat_signature(repos),
+        evidence_repos={repo.repo_id: repo.path for repo in repos},
+        probed_at=evidence_now(),
     )
 
 
@@ -569,4 +649,4 @@ def _apply_ownership_moved(
     )
 
 
-__all__ = ["settle_stranded_workspace"]
+__all__ = ["settle_saved_workspace", "settle_stranded_workspace"]

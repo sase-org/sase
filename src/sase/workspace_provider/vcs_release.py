@@ -7,9 +7,10 @@ off to a monitor, gate, named proc, pipe, or plan proposal still ran that
 step, so a follow-up in the same checkout could have its claim erased.
 
 This helper is the shared implementation both VCS release steps call:
-skip both mutations when the workspace was handed off; otherwise release
-only a claim this run's pid still owns and clear only an occupant record
-that names this run. Refusals are no-ops plus a ledger record.
+skip both mutations when the workspace was handed off, or while a stop saves
+the work in it; otherwise release only a claim this run's pid still owns and
+clear only an occupant record that names this run. Refusals are no-ops plus a
+ledger record.
 """
 
 from __future__ import annotations
@@ -20,12 +21,14 @@ from dataclasses import dataclass
 from sase.agent.staged_handoff import StagedHandoffError, read_staged_handoff
 from sase.logs.workspace_claim_ledger import record_running_field_mutation
 from sase.running_field import release_workspace
+from sase.turns.stop_hold import WORK_BEING_SAVED, leave_claim_to_stop
 from sase.workspace_provider.occupant import (
     clear_owned_occupant_record,
     read_occupant_record,
 )
 
 SKIP_HANDOFF = "handoff"
+SKIP_WORK_BEING_SAVED = "work-being-saved"
 SKIP_PID_MISMATCH = "pid-mismatch"
 SKIP_NO_MATCHING_CLAIM = "no-matching-claim"
 
@@ -83,6 +86,21 @@ def release_vcs_workspace(
             released=False,
             occupant_cleared=False,
             skip_reason=SKIP_HANDOFF,
+        )
+    if leave_claim_to_stop(project_file, workspace_num, runner_pid):
+        _record_refusal(
+            project_file=project_file,
+            workspace_num=workspace_num,
+            workflow=workflow_name,
+            cl_name=cl_name,
+            caller_tag=caller_tag,
+            claim_pid=runner_pid,
+            error=f"workspace held: {WORK_BEING_SAVED}",
+        )
+        return VcsReleaseResult(
+            released=False,
+            occupant_cleared=False,
+            skip_reason=SKIP_WORK_BEING_SAVED,
         )
 
     claim_result = release_workspace(
