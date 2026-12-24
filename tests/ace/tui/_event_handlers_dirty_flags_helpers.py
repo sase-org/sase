@@ -385,3 +385,9 @@ class _FakeApp(EventHandlersMixin):
 
     def _request_active_artifacts_refresh(self) -> None:
         self.refresh_calls.append("artifacts")
+
+
+def seed_kinded_surface_tokens(app: _FakeApp, snapshot: SurfaceTokenSnapshot) -> None:
+    """Publish ``snapshot`` as both the probed and last-completed tokens."""
+    app._probed_surface_tokens = snapshot
+    app._last_completed_surface_tokens = _completed_tokens(snapshot)
