@@ -37,6 +37,36 @@ class _ExactMonitorStop:
     monitor_record: MonitorRecord | None = None
 
 
+def stop_current_monitor(record: MonitorRecord) -> _ExactMonitorStop:
+    """Stop the monitor that *record* describes, which the caller just read.
+
+    With its supervisor gone there is nobody to signal. Recovery then stops the
+    command's processes and settles the monitor.
+    """
+    from .identity import supervisor_is_alive
+    from .store import stop_monitor
+
+    if supervisor_is_alive(record.pid, record.supervisor_identity):
+        return stop_exact_monitor(
+            ExactMonitor(
+                monitor_id=record.monitor_id,
+                project_name=record.project_name,
+                artifacts_dir=record.artifacts_dir,
+                timestamp=record.timestamp,
+                pid=record.pid,
+                supervisor_identity=record.supervisor_identity,
+            )
+        )
+    stopped = stop_monitor(record)
+    if stopped.monitor_state == "running":
+        return _ExactMonitorStop(
+            success=False,
+            error="its supervisor is gone, but it could not be settled yet",
+            monitor_record=stopped,
+        )
+    return _ExactMonitorStop(success=True, monitor_record=stopped)
+
+
 def stop_exact_monitor(
     target: ExactMonitor, *, stopper: Callable[..., Any] | None = None
 ) -> _ExactMonitorStop:
@@ -129,4 +159,4 @@ def _same_monitor(record: MonitorRecord, target: ExactMonitor) -> bool:
     )
 
 
-__all__ = ["ExactMonitor", "stop_exact_monitor"]
+__all__ = ["ExactMonitor", "stop_current_monitor", "stop_exact_monitor"]

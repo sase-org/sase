@@ -166,6 +166,20 @@ def _read_environ_facts(pid: int) -> _ProcessEnvironFacts:
     return _ProcessEnvironFacts(launch_scratch_key=launch_key, gate_run_id=gate_run_id)
 
 
+def process_environ(pid: int) -> dict[str, str] | None:
+    """Return the environment *pid* was started with, or ``None`` if unreadable."""
+    try:
+        data = (PROC_ROOT / str(pid) / "environ").read_bytes()
+    except OSError:
+        return None
+    entries = data.decode("utf-8", errors="replace").split("\0")
+    return {
+        name: value
+        for name, separator, value in (entry.partition("=") for entry in entries)
+        if separator
+    }
+
+
 def _decoded_value(entry: bytes, prefix: bytes) -> str | None:
     value = entry[len(prefix) :].decode("utf-8", errors="replace")
     return value or None
@@ -342,6 +356,7 @@ __all__ = [
     "discover_strong_members",
     "discover_weak_members",
     "proc_available",
+    "process_environ",
     "process_is_running",
     "read_process_row",
     "read_process_table",

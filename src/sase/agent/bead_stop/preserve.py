@@ -21,6 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from sase.agent.bead_cancel import canceled_bead_reason
 from sase.agent.bead_stop.checkouts import turn_checkouts
 from sase.agent.bead_stop.report import SavedRepo
 from sase.agent.bead_stop.saved_work import (
@@ -263,7 +264,7 @@ def _capture(
     from sase.workspace_provider.repo_snapshot import refresh_repo_snapshot
 
     turn_dir = turn.identity.artifacts_dir
-    reason = f"bead {work.canceled_bead_id} was canceled"
+    reason = canceled_bead_reason(work.canceled_bead_id)
     found = turn_checkouts(turn, owner.project_file, owner.workspace_num)
     snapshots = {snapshot.repo: snapshot for snapshot in work.snapshots}
     errors = list(found.errors)
@@ -313,11 +314,18 @@ def _still_running(
         # A gate has no process. The claim still names the turn that opened it.
         pid, process_dir = owner.pid, _gate_creator_dir(turn)
     survivors = surviving_agent_processes(pid, artifacts_dir=process_dir)
+    unfinished_run = None
+    if turn.identity.monitor_id is not None:
+        from sase.monitor.leftovers import joined_run_error, leftover_pids
+
+        leftovers = leftover_pids(turn.identity.artifacts_dir, turn.meta)
+        survivors = tuple(sorted({*survivors, *leftovers}))
+        unfinished_run = joined_run_error(turn.meta, stop=False)
     if turn.alive or survivors:
         return "it is still running", survivors
     if not turn.settled:
         return "it has not ended yet", ()
-    return None, ()
+    return unfinished_run, ()
 
 
 def _gate_creator_dir(turn: TurnFacts) -> str:

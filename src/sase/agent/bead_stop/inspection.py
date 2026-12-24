@@ -14,7 +14,13 @@ from sase.agent.bead_stop.report import (
     BeadAgent,
     BeadAgentsReport,
 )
-from sase.agent.bead_stop.targets import LaunchTarget, TurnTarget, find_targets
+from sase.agent.bead_stop.targets import (
+    EpicLaunchTarget,
+    LaunchTarget,
+    TurnTarget,
+    find_targets,
+)
+from sase.agent.bead_stop.turn_facts import CREATING_AN_EPIC
 
 _LEFT_ALONE_REASONS = {
     "hijacked": "a person took it over",
@@ -53,6 +59,7 @@ def inspect_bead_agents(
                 agent = replace(agent, commits=commits)
         agents.append(agent)
     agents.extend(_describe_launch(target) for target in scan.launches)
+    agents.extend(_describe_epic_launch(target) for target in scan.epic_launches)
     return BeadAgentsReport(
         project,
         wanted,
@@ -111,6 +118,22 @@ def _describe_launch(target: LaunchTarget) -> BeadAgent:
     )
 
 
+def _describe_epic_launch(target: EpicLaunchTarget) -> BeadAgent:
+    """Return the report entry for an epic that a background process creates."""
+    launch, verdict = target.launch, target.verdict
+    return BeadAgent(
+        key=launch.key,
+        name=launch.name,
+        project=launch.project,
+        state="epic_launch",
+        outcome="finishing",
+        launch_bead_id=verdict.bead_id,
+        canceled_bead_id=verdict.canceled_bead_id,
+        close_event_id=verdict.close_event_id,
+        reason=CREATING_AN_EPIC,
+    )
+
+
 def _ending(reason: str | None, canceled_bead_id: str | None) -> AgentOutcome:
     """Return whether something that is over was stopped by the cancel."""
     stopped = bead_cancel.names_canceled_bead(reason, canceled_bead_id or "")
@@ -130,10 +153,8 @@ def _standing(target: TurnTarget) -> tuple[AgentState, AgentOutcome, str | None]
         return "ended", "left_alone" if turn.hijacked else "ended", reason
     if verdict.kind == "let_finish":
         return "finishing", "finishing", "it is already finishing"
-    if turn.state == "epic_launch":
-        return turn.state, "finishing", "SASE is creating an epic for it"
-    if turn.decision_accepted:
-        return turn.state, "finishing", "its gate was already answered"
+    if turn.may_finish is not None:
+        return turn.state, "finishing", turn.may_finish
     return turn.state, "running", None
 
 

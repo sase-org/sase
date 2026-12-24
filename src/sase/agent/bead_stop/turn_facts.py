@@ -23,12 +23,20 @@ if TYPE_CHECKING:
 #: How long a runner may take to record its PID, or any metadata at all.
 _BOOT_GRACE_SECONDS = 600.0
 
-_END_REASON_FIELDS = (
+#: Where a monitor says that a canceled bead kept its follow-up from starting.
+MONITOR_CANCELED_FIELD = "monitor_followup_canceled_reason"
+
+_END_REASON_FIELDS: tuple[str, ...] = (
     "stop_reason",
     "gate_followup_canceled_reason",
-    "monitor_followup_canceled_reason",
+    MONITOR_CANCELED_FIELD,
+    "monitor_termination_reason",
 )
 _HIJACKED_OUTCOME = "hijacked"
+
+#: Why an epic launch is not interrupted. Half an epic is worse than a whole one.
+CREATING_AN_EPIC = "SASE is creating an epic for it"
+
 _REREAD_DELAY_SECONDS = 0.05
 
 
@@ -73,8 +81,9 @@ class TurnFacts:
     """The recorded process is running, checked by its identity."""
 
     hijacked: bool
-    decision_accepted: bool = False
-    """A person answered this gate, so its command belongs to its owner."""
+    may_finish: str | None = None
+    """Why this gate or monitor is left to finish, although the cancel covers
+    it: somebody else already carries out what cannot be taken back."""
 
     cleanup: str | None = None
     """What a turn that is over still has to finish."""
@@ -105,17 +114,23 @@ class TurnFacts:
             self.meta.get("phase_bead_id")
         )
 
-    def for_core(self) -> dict[str, Any]:
-        """Return the agent facts that the core cancel rule judges."""
-        finalizer = self.meta.get("finalizer_status")
+    def bead_facts(self) -> dict[str, Any]:
+        """Return which bead the turn works for, as the core cancel rule asks."""
         return {
-            "key": self.identity.artifacts_dir,
             "launch_bead_id": _clean(self.meta.get("launch_bead_id")),
             "launch_bead_close_event": _clean(self.meta.get("launch_bead_close_event")),
             "bead_id": self._assigned_bead,
             "epic_bead_id": _clean(self.meta.get("epic_bead_id")),
             "agent_clan": _clean(self.meta.get("agent_clan")),
             "agent_clan_generation": _clean(self.meta.get("agent_clan_generation")),
+        }
+
+    def for_core(self) -> dict[str, Any]:
+        """Return the agent facts that the core cancel rule judges."""
+        finalizer = self.meta.get("finalizer_status")
+        return {
+            "key": self.identity.artifacts_dir,
+            **self.bead_facts(),
             "hijacked": self.hijacked,
             "settled": self.settled,
             "turn_phase": _clean(self.meta.get("lifecycle_phase")),
@@ -205,6 +220,9 @@ def read_turn(artifacts_dir: str | Path, markers: ProjectMarkers) -> TurnFacts |
     process_identity = _clean(meta.get("process_identity")) or _clean(
         running.get("process_identity")
     )
+    if process_identity is None and member is not None and member.monitor_id:
+        # A monitor's process is its supervisor, recorded under its own name.
+        process_identity = _clean(meta.get("monitor_supervisor_identity"))
     # ``stopped_at`` is left out: it says that the turn ended, not that its
     # process did.
     alive = pid is not None and is_process_alive(
@@ -245,7 +263,7 @@ def read_turn(artifacts_dir: str | Path, markers: ProjectMarkers) -> TurnFacts |
         alive=alive,
         hijacked=(done or {}).get("outcome") == _HIJACKED_OUTCOME
         or markers.is_hijacked(str(directory), meta),
-        decision_accepted=member is not None and member.decision_accepted,
+        may_finish=None if member is None else member.may_finish,
         saved_work=saved_work,
         meta=meta,
         done=done,
@@ -302,13 +320,13 @@ class _Member:
     settled: bool
     gate_id: str | None = None
     monitor_id: str | None = None
-    decision_accepted: bool = False
+    may_finish: str | None = None
 
 
 def _read_member(
     project: str, artifacts_dir: str, meta: Mapping[str, Any]
 ) -> _Member | None:
-    from sase.bead.epic_launch import is_epic_launch_execution
+    from sase.gate_turn.lifecycle import answer_may_run
     from sase.gate_turn.store import read_gate_turn_marker
     from sase.monitor.marker_files import read_monitor_marker_files
     from sase.plan_chain import agent_session_role_value
@@ -319,35 +337,38 @@ def _read_member(
     if role == "gate":
         gate = read_gate_turn_marker(project, artifacts_dir)
         if gate is not None:
+            answered = gate.bundle_path is not None and answer_may_run(
+                Path(gate.bundle_path)
+            )
             return _Member(
                 state="gate",
                 settled=gate.is_terminal,
                 gate_id=gate.gate_id,
-                decision_accepted=gate.gate_state == "settling"
-                or _has_decision(gate.bundle_path),
+                may_finish="its gate was already answered" if answered else None,
             )
     if role == "monitor":
         monitor = read_monitor_marker_files(project, artifacts_dir)
         if monitor is not None:
+            state, may_finish = _monitor_state(meta)
             return _Member(
-                state="epic_launch"
-                if is_epic_launch_execution(meta.get("monitor_execution_argv"))
-                else "monitor",
+                state=state,
                 settled=monitor.is_terminal,
                 monitor_id=monitor.monitor_id,
+                may_finish=may_finish,
             )
     return None
 
 
-def _has_decision(bundle_path: str | None) -> bool:
-    """Return whether a gate was answered, even if its command still runs."""
-    from sase.notification_gates.decision import DECISION_RECEIPT_FILENAME
-    from sase.notification_gates.paths import RESPONSE_FILENAME
+def _monitor_state(meta: Mapping[str, Any]) -> tuple[AgentState, str | None]:
+    """Return a monitor's state, and why it may finish if it may."""
+    from sase.bead.epic_launch import is_epic_launch_execution
+    from sase.monitor.presentation import HOST_COMPLETION_FINALIZING_STATUS
 
-    return bundle_path is not None and any(
-        (Path(bundle_path) / name).exists()
-        for name in (DECISION_RECEIPT_FILENAME, RESPONSE_FILENAME)
-    )
+    if is_epic_launch_execution(meta.get("monitor_execution_argv")):
+        return "epic_launch", CREATING_AN_EPIC
+    if meta.get("monitor_host_completion_status") == HOST_COMPLETION_FINALIZING_STATUS:
+        return "finishing", "SASE is already committing its work"
+    return "monitor", None
 
 
 def _agent_state(
@@ -405,8 +426,14 @@ def _with_cleanup(
 
 def _end_reason(turn: TurnFacts) -> str | None:
     """Return why the turn ended, where its markers say so."""
+    fields = _END_REASON_FIELDS
+    if turn.identity.gate_id:
+        fields = (*fields, "reason")
+    if not _was_monitor_stopped(turn.meta):
+        # A stop records this first, and the command can still end by itself.
+        fields = tuple(name for name in fields if name != MONITOR_CANCELED_FIELD)
     for marker in (turn.done or {}, turn.meta):
-        for name in _END_REASON_FIELDS:
+        for name in fields:
             reason = _clean(marker.get(name))
             if reason:
                 return reason
@@ -414,6 +441,14 @@ def _end_reason(turn: TurnFacts) -> str | None:
     if turn.done is None and not member and not turn.meta.get("stopped_at"):
         return "its process is gone"
     return None
+
+
+def _was_monitor_stopped(meta: Mapping[str, Any]) -> bool:
+    """Return whether a monitor, or the agent it was to start, was held back."""
+    return (
+        meta.get("monitor_state") == "stopped"
+        or meta.get("monitor_followup_outcome") == "suppressed"
+    )
 
 
 def _claim_key(claim: WorkspaceClaim) -> tuple[int, str, str, int, str]:
@@ -465,6 +500,8 @@ def _pid(value: object) -> int | None:
 
 
 __all__ = [
+    "CREATING_AN_EPIC",
+    "MONITOR_CANCELED_FIELD",
     "ProjectMarkers",
     "TurnFacts",
     "TurnIdentity",

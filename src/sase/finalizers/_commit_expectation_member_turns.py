@@ -141,6 +141,9 @@ def _gate_terminal(
     requested = str_or_none(meta.get("gate_next_action")) is not None
     if outcome in _LAUNCHED_FOLLOWUP_OUTCOMES:
         return TERMINAL_HANDOFF_PENDING, None
+    if str_or_none(meta.get("gate_followup_canceled_reason")):
+        # The bead was canceled, so nobody waits for this commit any more.
+        return TERMINAL_HANDOFF_PENDING, None
     # Outside a stop, ``suppressed`` without a hijack means the creator was
     # still live and continues in-process; a requested follow-up with no
     # recorded disposition means the core refused to pick between ambiguous

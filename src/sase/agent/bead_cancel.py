@@ -49,7 +49,7 @@ class CanceledBead:
         """Say which bead was canceled, for the turn that did not start."""
         work = "it" if self.bead_id == self.canceled_bead_id else self.bead_id
         return (
-            f"bead {self.canceled_bead_id} was canceled, "
+            f"{canceled_bead_reason(self.canceled_bead_id)}, "
             f"so nothing new starts for {work}"
         )
 
@@ -284,13 +284,18 @@ def _canceled_in_store(
     }
 
 
+def canceled_bead_reason(bead_id: str) -> str:
+    """Return the words that say something ended because *bead_id* was canceled."""
+    return f"bead {bead_id} was canceled"
+
+
 def names_canceled_bead(reason: object, bead_id: str) -> bool:
     """Return whether *reason* says a turn ended because *bead_id* was canceled.
 
-    Matches the text :attr:`CanceledBead.reason` writes, which ends up in a
-    stopped turn's ``stop_reason``.
+    Matches :func:`canceled_bead_reason`, which every reason for such an ending
+    contains.
     """
-    return isinstance(reason, str) and f"bead {bead_id} was canceled" in reason
+    return isinstance(reason, str) and canceled_bead_reason(bead_id) in reason
 
 
 def bead_cancel_facts(beads_dir: Path | str, bead_ids: list[str]) -> Any:
@@ -338,6 +343,7 @@ __all__ = [
     "bead_cancel_facts",
     "bead_cancel_verdicts",
     "cancel_stops_agents",
+    "canceled_bead_reason",
     "canceled_launches",
     "canceled_sponsor",
     "canceled_start",

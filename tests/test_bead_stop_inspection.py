@@ -16,6 +16,7 @@ from sase.agent.launch_bead import LAUNCH_BEAD_CLOSE_EVENT_FIELD
 from sase.bead.project import BeadProject
 from sase.core.agent_scan_facade import default_agent_artifact_index_path
 from sase.core.paths import sase_projects_dir
+from sase.procs import read_procs
 from sase.turns.workspace_retention_pending import write_pending_retention_identity
 from tests._bead_cancel_helpers import (
     PROJECT,
@@ -657,6 +658,7 @@ def test_looking_changes_nothing(world: CancelWorld, process: LiveProcess) -> No
     monitor_turn(world, task, "running", **process())
     index_turns()
     world.cancel(task)
+    read_procs()  # The first look at the procs sets their store up.
     before = _files(world.store)
     signals = []
     real_kill = os.kill

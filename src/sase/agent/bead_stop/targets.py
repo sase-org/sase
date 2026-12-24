@@ -16,6 +16,11 @@ from typing import Any, Literal
 
 from sase.agent import bead_cancel
 from sase.agent.bead_stop.discovery import discover_turns, turn_dirs
+from sase.agent.bead_stop.epic_launches import (
+    EpicLaunchFacts,
+    EpicSponsor,
+    read_epic_launches,
+)
 from sase.agent.bead_stop.launches import LaunchFacts, read_launches
 from sase.agent.bead_stop.report import ElsewhereAgent
 from sase.agent.bead_stop.scope import BeadScope, BeadScopeError, load_bead_scope
@@ -66,6 +71,17 @@ class LaunchTarget:
 
 
 @dataclass(frozen=True, slots=True)
+class EpicLaunchTarget:
+    """One epic that is being created, and the verdict that covers it.
+
+    Nothing may interrupt it. Its agents show up once the epic is there.
+    """
+
+    launch: EpicLaunchFacts
+    verdict: _CancelVerdict
+
+
+@dataclass(frozen=True, slots=True)
 class _TargetScan:
     """Every turn and queued launch the cancel covers or exempts.
 
@@ -74,6 +90,7 @@ class _TargetScan:
 
     targets: tuple[TurnTarget, ...] = ()
     launches: tuple[LaunchTarget, ...] = ()
+    epic_launches: tuple[EpicLaunchTarget, ...] = ()
     elsewhere: tuple[ElsewhereAgent, ...] = ()
     gaps: tuple[str, ...] = ()
 
@@ -108,6 +125,8 @@ def find_targets(
         if not scope.canceled_beads():
             return _TargetScan(gaps=gaps)
         queued = read_launches(scope)
+        # Read before the turns: an epic that is done by then has its agents there.
+        creating = read_epic_launches(scope.project)
         found = discover_turns(scope)
         turns = list(found.turns.values())
         launches, sent_away = _judge_launches(scope, queued.launches, found.turns)
@@ -127,8 +146,9 @@ def find_targets(
         return _TargetScan(
             targets=tuple(sorted(targets, key=_by_launch)),
             launches=launches,
+            epic_launches=_judge_epic_launches(scope, creating.launches, turns),
             elsewhere=tuple(dict.fromkeys((*scope.elsewhere(), *sent_away))),
-            gaps=gaps + queued.gaps + found.gaps,
+            gaps=gaps + queued.gaps + creating.gaps + found.gaps,
         )
     except BeadScopeError as exc:
         return _TargetScan(gaps=(str(exc),))
@@ -205,6 +225,21 @@ def _judge_launches(
     return tuple(targets), tuple(sent_away)
 
 
+def _judge_epic_launches(
+    scope: BeadScope, launches: Iterable[EpicLaunchFacts], turns: Sequence[TurnFacts]
+) -> tuple[EpicLaunchTarget, ...]:
+    """Return the epics being created that a cancel in *scope* covers."""
+    targets = []
+    for launch in launches:
+        # The turns speak for a planner that only its clan ties to a bead.
+        verdicts = _verdicts(scope.close_facts, [*launch.sponsors, *turns])
+        for verdict in verdicts[: len(launch.sponsors)]:
+            if verdict.kind == "stop" and verdict.bead_id in scope.beads:
+                targets.append(EpicLaunchTarget(launch, verdict))
+                break
+    return tuple(targets)
+
+
 def _carried_on(target: TurnTarget, markers: ProjectMarkers) -> bool:
     """Return whether a turn that is new since the scan runs in the same process."""
     identity = target.turn.identity
@@ -233,7 +268,7 @@ def _witnesses(turn: TurnFacts, turns: Iterable[TurnFacts]) -> tuple[str, ...]:
 
 
 def _verdicts(
-    close_facts: Any, agents: Sequence[TurnFacts | LaunchFacts]
+    close_facts: Any, agents: Sequence[TurnFacts | LaunchFacts | EpicSponsor]
 ) -> list[_CancelVerdict]:
     return [
         _verdict(raw)
@@ -259,6 +294,7 @@ def _by_launch(target: TurnTarget) -> tuple[str, str]:
 
 
 __all__ = [
+    "EpicLaunchTarget",
     "LaunchTarget",
     "TurnTarget",
     "find_targets",

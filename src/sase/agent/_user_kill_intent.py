@@ -227,7 +227,11 @@ def target_identity_is_verified(
 ) -> bool:
     if pid_is_thread(pid):
         return False
-    if process_identity_matches(pid, _read_recorded_process_identity(artifacts_dir)):
+    recorded = _read_recorded_process_identity(artifacts_dir)
+    if recorded is None:
+        # A monitor records its supervisor under its own name.
+        recorded = _read_agent_meta_field(artifacts_dir, "monitor_supervisor_identity")
+    if process_identity_matches(pid, recorded):
         return True
     # A gate member's ``process_identity`` follows its running option command;
     # its decision run is recorded separately and is just as much the gate's.

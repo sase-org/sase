@@ -23,7 +23,7 @@ from sase.monitor_interrupt import (
 from sase.monitor_state import MONITOR_HANDOFF_FOLLOWUP_OUTCOMES
 
 from ._proc_adapter_helpers import read_meta
-from .exact_stop import ExactMonitor, stop_exact_monitor
+from .exact_stop import stop_current_monitor
 from .hijack_settlement import monitor_hijack_pending
 from .identity import supervisor_is_alive
 from .interrupt_settlement import followup_decided
@@ -58,7 +58,7 @@ def interrupt_monitor(
     """Stop *record* and have its agent start again because of *interrupt*."""
     from sase.agent.hijack.locks import acquire_monitor_lane_lock
 
-    from .store import read_monitor_marker, stop_monitor
+    from .store import read_monitor_marker
 
     # A settlement decides its follow-up under this lock. Holding it means the
     # request is either seen by that decision or refused here, never lost.
@@ -75,24 +75,10 @@ def interrupt_monitor(
         if current.monitor_state == "staged":
             return InterruptResult("skipped")
 
-    if supervisor_is_alive(current.pid, current.supervisor_identity):
-        stop = stop_exact_monitor(
-            ExactMonitor(
-                monitor_id=current.monitor_id,
-                project_name=current.project_name,
-                artifacts_dir=current.artifacts_dir,
-                timestamp=current.timestamp,
-                pid=current.pid,
-                supervisor_identity=current.supervisor_identity,
-            )
-        )
-        if stop.identity_error and _still_running(record):
-            withdraw_interrupt(record.artifacts_dir, interrupt)
-            return InterruptResult("refused", error=stop.error)
-    else:
-        # Nothing is left to signal. Recovery stops the command's processes and
-        # settles the monitor from the saved request.
-        stop_monitor(current)
+    stop = stop_current_monitor(current)
+    if stop.identity_error and _still_running(record):
+        withdraw_interrupt(record.artifacts_dir, interrupt)
+        return InterruptResult("refused", error=stop.error)
     return _wait_for_answer(record, current.started_at)
 
 

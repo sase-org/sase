@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from sase.axe.run_agent_helpers_artifacts import update_meta_field
 from sase.gate_turn.lifecycle import (
     DISPOSITION_ANSWERED,
     resolve_already_answered_race,
@@ -24,6 +25,7 @@ def cancel_gate_turn(
     record: GateTurnRecord,
     *,
     reason: str = DEFAULT_CANCEL_REASON,
+    bead_canceled: bool = False,
 ) -> GateTurnRecord:
     """Cancel one pending gate turn, settling it into a terminal state.
 
@@ -42,6 +44,9 @@ def cancel_gate_turn(
     that is not "answered": the receipt is reread and, unless a response
     won the race in the meantime, this returns the record unchanged rather
     than settling it out from under still-running execution.
+
+    With *bead_canceled*, *reason* names the canceled bead. The gate then also
+    records it as why no follow-up starts, so nobody waits for its commit.
     """
     if record.is_terminal:
         return record
@@ -74,6 +79,8 @@ def cancel_gate_turn(
                 record, gate_state="answered", reason="gate answered"
             )
         return record
+    if bead_canceled:
+        update_meta_field(record.artifacts_dir, "gate_followup_canceled_reason", reason)
     return settle_gate_turn(record, gate_state="stopped", reason=reason)
 
 

@@ -156,7 +156,7 @@ def finish_interrupted_command(
         if load_interrupt(artifacts_dir, monitor_id) is None:
             return
         assert artifacts_dir is not None
-        empty = pgid is None or _clear_group(pgid)
+        empty = pgid is None or clear_group(pgid)
         write_json_marker_atomic(
             Path(artifacts_dir) / _STOP_FILENAME,
             {
@@ -199,7 +199,8 @@ def group_is_empty(pgid: int, *, wait_seconds: float = _REAP_GRACE_SECONDS) -> b
         time.sleep(_POLL_SECONDS)
 
 
-def _clear_group(pgid: int) -> bool:
+def clear_group(pgid: int) -> bool:
+    """End everything in *pgid*, politely first; return whether it is empty."""
     if pgid <= 1 or pgid == os.getpgrp():
         return False
     if group_is_empty(pgid, wait_seconds=0):
@@ -237,6 +238,7 @@ def _load(
 __all__ = [
     "INTERRUPT_META_FIELD",
     "MonitorInterrupt",
+    "clear_group",
     "finish_interrupted_command",
     "group_is_empty",
     "load_interrupt",

@@ -7,8 +7,10 @@ import logging
 import os
 import re
 import shlex
-from dataclasses import replace
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -374,8 +376,18 @@ def _submit_epic_launch_task(
     )
 
 
-def _active_epic_launch_for_plan(plan_file: Path) -> Proc | None:
-    """Return the newest active launch for *plan_file*, if any."""
+@dataclass(frozen=True, slots=True)
+class _EpicLaunchProc:
+    """An epic launch that runs as a background process, not as a monitor."""
+
+    proc: Proc
+    plan_file: Path
+    planner_dir: str | None
+    """The artifacts directory of the agent that planned the epic."""
+
+
+def active_epic_launches() -> Iterator[_EpicLaunchProc]:
+    """Yield every epic launch that a background process is carrying out."""
     from sase.procs import (
         ACTIVE_PROC_STATUSES,
         COMMAND_PROC_KIND,
@@ -383,18 +395,33 @@ def _active_epic_launch_for_plan(plan_file: Path) -> Proc | None:
         read_procs,
     )
 
-    for task in read_procs(
+    for proc in read_procs(
         status=ACTIVE_PROC_STATUSES,
         kind={COMMAND_PROC_KIND, DETACHED_PROC_KIND},
     ):
-        if not set(_EPIC_LAUNCH_TAGS).issubset(task.tags):
+        if not set(_EPIC_LAUNCH_TAGS).issubset(proc.tags):
             continue
-        logical = _logical_epic_launch_argv(task.command or task.argv)
-        if len(logical) < 4 or logical[:3] != ["sase", "bead", "work"]:
+        logical = _logical_epic_launch_argv(proc.command or proc.argv)
+        if len(logical) < 4 or logical[:3] != _EPIC_LAUNCH_COMMAND:
             continue
-        if _resolved_plan_path(logical[3], cwd=task.cwd) == plan_file:
-            return task
-    return None
+        options = dict(pairwise(logical))
+        yield _EpicLaunchProc(
+            proc=proc,
+            plan_file=_resolved_plan_path(logical[3], cwd=proc.cwd),
+            planner_dir=options.get("--artifacts-dir"),
+        )
+
+
+def _active_epic_launch_for_plan(plan_file: Path) -> Proc | None:
+    """Return the newest active launch for *plan_file*, if any."""
+    return next(
+        (
+            launch.proc
+            for launch in active_epic_launches()
+            if launch.plan_file == plan_file
+        ),
+        None,
+    )
 
 
 def _epic_launch_command_pair(
@@ -656,6 +683,7 @@ def _finish_canceled_epic_launch(
 __all__ = [
     "EpicLaunchOrigin",
     "EpicLaunchSubmission",
+    "active_epic_launches",
     "build_epic_launch_argv",
     "epic_launch_origin_from_gate_source",
     "finish_epic_launch",

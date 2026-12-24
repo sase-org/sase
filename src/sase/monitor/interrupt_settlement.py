@@ -27,6 +27,7 @@ from sase.monitor_interrupt import (
 )
 
 from ._proc_adapter_helpers import read_meta
+from .leftovers import command_group, joined_run_error
 from .outcome_policy import settlement_policy_decision, should_launch_frozen_followup
 
 #: What a stopped monitor is called instead of the label its agent chose for a
@@ -157,65 +158,13 @@ def _leftover_error(artifacts_dir: str, meta: Mapping[str, Any]) -> str | None:
         pgid, empty = recorded.pgid, recorded.empty
     else:
         # The supervisor died first, or the request came after its check.
-        started, pgid = _command_group(artifacts_dir, meta)
+        started, pgid = command_group(artifacts_dir, meta)
         if started and pgid is None:
             return "SASE could not tell whether the command's processes ended"
         empty = pgid is None or group_is_empty(pgid, wait_seconds=_PROBE_SECONDS)
     if not empty:
         return f"some of the command's processes are still running (group {pgid})"
-    return _joined_run_error(meta)
-
-
-def _command_group(
-    artifacts_dir: str, meta: Mapping[str, Any]
-) -> tuple[bool, int | None]:
-    """Return whether the command may have started, and its process group."""
-    from sase.procs.runtime import proc_go_path
-    from sase.procs.settlement import is_named_proc_row
-    from sase.procs.store import get_proc
-
-    from .transaction import monitor_go_path
-
-    monitor_id = str(meta.get("monitor_id") or "")
-    proc = get_proc(monitor_id)
-    if proc is not None and is_named_proc_row(proc):
-        # Until the command starts, the row holds the supervisor's own group.
-        pgid = proc.pgid if proc.pgid != proc.pid else None
-        return pgid is not None or proc_go_path(monitor_id).exists(), pgid
-    raw = meta.get("monitor_pgid")
-    pgid = raw if isinstance(raw, int) and not isinstance(raw, bool) else None
-    return pgid is not None or monitor_go_path(artifacts_dir).exists(), pgid
-
-
-def _joined_run_error(meta: Mapping[str, Any]) -> str | None:
-    """Explain why a joined tool run may still be running, if it may.
-
-    The run belongs to another process, outside the monitor's own group. The
-    join worker asks it to stop, but a monitor interrupted before it started
-    never had one.
-    """
-    run_id = _text(meta.get("monitor_tool_run_id"))
-    if run_id is None or meta.get("monitor_tool_run_joined") is not True:
-        return None
-    from sase.procs.runner import kill_proc
-    from sase.tool._control_shared import is_settled, load_run
-
-    try:
-        run = load_run(run_id)
-        if not is_settled(run) and run.get("owner_kind") == "proc":
-            # Not through ``sase tool stop``: that stops a joined run by
-            # stopping its monitor, which is waiting for this very answer.
-            kill_proc(str(run.get("owner_id")))
-            run = load_run(run_id)
-        settled = is_settled(run)
-    except Exception:  # noqa: BLE001 - an unreadable run is not proven stopped.
-        settled = False
-    if not settled:
-        return f"tool run {run_id} may still be running"
-    pgid = run.get("child_pgid")
-    if isinstance(pgid, int) and pgid > 1 and not group_is_empty(pgid):
-        return f"some processes of tool run {run_id} are still running (group {pgid})"
-    return None
+    return joined_run_error(meta, stop=True)
 
 
 def _text(value: object) -> str | None:

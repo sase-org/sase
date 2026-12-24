@@ -19,6 +19,8 @@ and calls :func:`~sase.agent.bead_stop.targets.recheck_target` right before
 each effect. Only a ``stop`` verdict on a ``current`` target allows a signal.
 :mod:`~sase.agent.bead_stop.preserve` saves the turn's unfinished work around
 the stop, and gives its workspace back.
+A gate or monitor is stopped by
+:func:`~sase.agent.bead_stop.members.stop_member`, which does all of that.
 A queued launch has no process to signal, so
 :func:`~sase.agent.bead_stop.launches.cancel_launch` checks and acts in one.
 
@@ -28,6 +30,7 @@ the CLI, the scheduler or Bob.
 """
 
 from sase.agent.bead_stop.inspection import inspect_bead_agents
+from sase.agent.bead_stop.members import MemberStop, stop_member
 from sase.agent.bead_stop.preserve import (
     SaveResult,
     finish_save,
@@ -41,6 +44,7 @@ from sase.agent.bead_stop.targets import find_targets, recheck_target
 __all__ = [
     "BeadAgent",
     "BeadAgentsReport",
+    "MemberStop",
     "SaveResult",
     "find_targets",
     "finish_save",
@@ -48,5 +52,6 @@ __all__ = [
     "prepare_save",
     "recheck_target",
     "repair_saves",
+    "stop_member",
     "undo_save",
 ]

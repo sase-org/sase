@@ -134,6 +134,27 @@ def classify_gate_lifecycle(facts: _GateLifecycleFacts) -> dict[str, Any]:
     return decide_gate_lifecycle(request)
 
 
+def answer_may_run(bundle: Path) -> bool:
+    """Return whether an answer to this gate is, or may be, still carried out.
+
+    ``False`` without an answer, and also once the accepted command failed or
+    lost its process: nothing runs then, and the gate can still be canceled. An
+    answer that cannot be judged may run.
+    """
+    if (bundle / RESPONSE_FILENAME).exists():
+        return True
+    if not (bundle / DECISION_RECEIPT_FILENAME).exists():
+        return False
+    try:
+        envelope, _adapter = load_and_verify_bundle(bundle)
+        facts = collect_gate_lifecycle_facts(
+            bundle, envelope, now=time.time(), deadline=None, grace_seconds=0.0
+        )
+        return not classify_gate_lifecycle(facts).get("can_cancel")
+    except Exception:  # noqa: BLE001 - see the docstring.
+        return True
+
+
 def resolve_already_answered_race(bundle: Path, gate_id: str) -> str:
     """Return the disposition after ``cancel_gate`` raises ``already_answered``.
 
@@ -171,6 +192,7 @@ __all__ = [
     "DISPOSITION_EXPIRED_GRACE",
     "DISPOSITION_EXPIRED_REVIEW",
     "DISPOSITION_PENDING",
+    "answer_may_run",
     "classify_gate_lifecycle",
     "collect_gate_lifecycle_facts",
     "resolve_already_answered_race",
