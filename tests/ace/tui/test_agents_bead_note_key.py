@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -14,11 +15,14 @@ from sase.ace.testing import AcePage
 from sase.ace.tui.commands import build_command_catalog, is_command_available
 from sase.ace.tui.commands.context import extract_command_context
 from sase.ace.tui.modals.bead_note_modal import BeadNoteModal
+from sase.ace.tui.models._agent_loader_normalization import normalize_loaded_agents
 from sase.ace.tui.models.agent import Agent
 from sase.ace.tui.widgets import KeybindingFooter
+from sase.ace.tui.widgets.artifacts.beads_pane import ArtifactsBeadsPane
 from sase.bead.changes.interrupt import InterruptChoice
 from sase.bead.project import BEADS_DIRNAME_ROOT, BeadProject
 from tests.ace.tui._agent_archive_actions_helpers import make_owner, open_archive
+from tests.ace.tui._artifacts_beads_helpers import snapshot
 from tests.ace.tui._held_bead_note import HeldAuthoring
 from tests.ace.tui._leader_keymap_helpers import FakeApp
 from tests.ace.tui.visual._ace_png_snapshot_helpers import (
@@ -53,13 +57,15 @@ def world(
 
 def _row(name: str, minute: int, bead_id: str | None = None, **fields: Any) -> Agent:
     return make_agent(
-        cl_name=name,
-        agent_name=name,
-        project_file="/p/alpha/alpha.sase",
-        start_time=datetime(2026, 12, 23, 12, minute),
-        raw_suffix=f"2026122312{minute:02}00",
-        bead_id=bead_id,
-        **fields,
+        **{
+            "cl_name": name,
+            "agent_name": name,
+            "project_file": "/p/alpha/alpha.sase",
+            "start_time": datetime(2026, 12, 23, 12, minute),
+            "raw_suffix": f"2026122312{minute:02}00",
+            "bead_id": bead_id,
+            **fields,
+        }
     )
 
 
@@ -98,11 +104,11 @@ def _footer(page: AcePage) -> list[tuple[str, str]]:
     return (layout._last_layout_inputs or ([], None))[0]
 
 
-def _in_palette(page: AcePage) -> bool:
+def _in_palette(page: AcePage, command: str = _COMMAND) -> bool:
     spec = next(
         spec
         for spec in build_command_catalog(page.app._keymap_registry)
-        if spec.id == _COMMAND
+        if spec.id == command
     )
     return is_command_available(spec, extract_command_context(page.app))
 
@@ -217,6 +223,144 @@ async def test_the_hint_the_palette_and_the_toast_follow_the_row(
         await page.press("comma", "n")
         assert notify.call_args.args[0] == "Select an agent first."
         assert len(page.app.screen_stack) == 1
+
+
+@pytest.mark.parametrize("stranger_first", [False, True])
+@pytest.mark.parametrize("bead_on", ["turn", "monitor"])
+async def test_agents_that_started_together_never_get_each_others_notes(
+    monkeypatch: pytest.MonkeyPatch, bead_on: str, stranger_first: bool
+) -> None:
+    def turn(name: str, minute: int, **fields: Any) -> Agent:
+        bead = "alpha-1" if name.endswith(bead_on) else None
+        return _row(name, minute, bead, agent_session="worker", **fields)
+
+    root = turn("worker", 0, agent_session_role="root")
+    first = turn("worker--turn", 1, parent_timestamp=root.raw_suffix)
+    monitor = turn(
+        "worker--monitor",
+        2,
+        agent_session_role="monitor",
+        monitor_id="mon-1",
+        monitor_state="running",
+        parent_timestamp=first.raw_suffix,
+    )
+    stranger = _row(
+        "stranger",
+        1,
+        "beta-42" if bead_on == "turn" else None,
+        agent_session="stranger",
+        project_file="/p/beta/beta.sase",
+    )
+    ours = [root, first, monitor]
+    rows = [stranger, *ours] if stranger_first else [*ours, stranger]
+    loaded = normalize_loaded_agents(rows, [], is_process_running=lambda _pid: True)
+    opened = Mock()
+    monkeypatch.setattr("sase.ace.tui.actions.bead_note_flow.open_bead_note", opened)
+
+    async with _page(monkeypatch, *loaded) as page:
+        await wait_for_startup(page)
+        for row in rows:
+            page.app._fold_manager.expand(row.raw_suffix)
+        page.app._refilter_agents()
+        notify = Mock()
+        monkeypatch.setattr(page.app, "notify", notify)
+
+        for name in ("worker", "worker--turn", "worker--monitor"):
+            await _select(page, name)
+            assert _in_palette(page)
+            await page.press("comma", "n")
+            assert opened.call_args.args == (page.app, "alpha", "alpha-1")
+        assert opened.call_count == 3
+
+        await _select(page, "stranger")
+        await page.press("comma", "n")
+        if bead_on == "turn":
+            assert opened.call_args.args == (page.app, "beta", "beta-42")
+            return
+        # The refusal opens no dialog, so nothing can be saved or stopped.
+        assert opened.call_count == 3
+        assert notify.call_args.args[0] == "stranger follows no bead."
+        assert not _in_palette(page)
+
+
+@pytest.mark.parametrize(
+    ("local", "machines", "offered"),
+    [
+        (True, ["apollo"], True),
+        (True, ["apollo", "mac"], True),
+        (False, ["apollo"], False),
+        (False, ["apollo", "mac"], False),
+    ],
+)
+async def test_a_clan_with_an_agent_here_offers_the_note_everywhere(
+    world: BeadChangesWorld,
+    monkeypatch: pytest.MonkeyPatch,
+    local: bool,
+    machines: list[str],
+    offered: bool,
+) -> None:
+    def member(name: str, minute: int, bead: str, **fields: Any) -> Agent:
+        clan = {"agent_clan": "crew", "agent_clan_generation": "g"}
+        return _row(f"crew.{name}", minute, bead, **clan, **fields)
+
+    rows = [
+        member(machine, minute, "alpha-9", fleet_origin_alias=machine)
+        for minute, machine in enumerate(machines)
+    ]
+    if local:
+        rows.append(member("here", 9, world.bead_id))
+
+    async with _page(monkeypatch, *rows) as page:
+        await wait_for_startup(page)
+        [page.app.current_idx] = [
+            index for index, row in enumerate(page.app._agents) if row.is_clan_container
+        ]
+        await page.pause()
+        notify = Mock()
+        monkeypatch.setattr(page.app, "notify", notify)
+
+        assert _in_palette(page) is offered
+        await page.press("comma")
+        assert (("n", "bead note") in _footer(page)) is offered
+        await page.press("n")
+        if offered:
+            assert (await _dialog(page)).bead_id == world.bead_id
+        else:
+            assert notify.call_args.args[0].startswith("crew is on ")
+            assert len(page.app.screen_stack) == 1
+
+
+@pytest.mark.parametrize("beads", [True, False], ids=["a_bead", "no_beads"])
+async def test_the_beads_pane_offers_the_note_only_for_a_selected_bead(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, beads: bool
+) -> None:
+    value = snapshot(tmp_path, project=None)
+    if not beads:
+        value = replace(value, tasks=(), epics=(), phases_by_epic={})
+    monkeypatch.setattr(
+        "sase.ace.tui.widgets.artifacts.beads_pane.load_beads_snapshot",
+        lambda _project, **_kwargs: value,
+    )
+    opened = Mock()
+    monkeypatch.setattr("sase.ace.tui.actions.bead_note_flow.open_bead_note", opened)
+
+    async with AcePage(initial_tab="patches") as page:
+        assert not _in_palette(page)
+        await page.press(page.artifacts_digit("beads"))
+        pane = page.query_one_widget("#artifacts-beads-pane", ArtifactsBeadsPane)
+        await page.wait_for(lambda _state: pane.snapshot is value)
+        if beads:
+            assert pane.select_entry_target(pane.entry_targets()[0])
+
+        assert _in_palette(page) is beads
+        assert _in_palette(page, "app.beads_add_note")
+        await page.press("comma", "n")
+        await page.press("N")
+        assert opened.call_count == (2 if beads else 0)
+
+        page.app.current_tab = "services"
+        await page.pause()
+        assert not _in_palette(page)
 
 
 @pytest.mark.parametrize(

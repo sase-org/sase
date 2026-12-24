@@ -287,7 +287,8 @@ the highlighted row is assigned, and the leader footer shows `n bead note` when 
 one. Every turn of a session, monitors and gates included, uses the session's bead, and a
 workflow step uses its parent's. A clan uses the epic its phases belong to, or else the
 one bead its agents share. A bead the agent only read, created, or launched never counts.
-When there is no bead, a toast says why; marks are ignored. Archived rows are read-only,
+When there is no bead, or SASE cannot tell which loaded agent a turn belongs to, a toast
+says why and nothing opens. Marks are ignored. Archived rows are read-only,
 and for an agent on another machine the toast gives the `sase bead note` command to run
 there. On the Beads pane, `,n` does what `N` does.
 

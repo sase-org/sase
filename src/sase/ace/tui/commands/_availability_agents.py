@@ -68,7 +68,6 @@ _REMOTE_AGENT_LOCAL_COMMANDS: frozenset[str] = frozenset(
         "app.toggle_agent_unread",
         "app.toggle_attempt_view",
         "app.view_agent_metadata",
-        "leader.add_bead_note",
         "leader.agent_from_cl",
         "leader.kill_and_edit",
         "leader.kill_and_edit_last",
@@ -397,6 +396,8 @@ def agents_available(spec: CommandSpec, ctx: CommandContext) -> bool:
         return ctx.has_live_launch_record
 
     if spec.id == "leader.add_bead_note":
+        # Decided for the bead, not the row: a clan that carries the alias of
+        # its one remote agent can still hold a local agent with a bead.
         return ctx.can_add_bead_note
 
     if spec.id == "leader.revert_agent":

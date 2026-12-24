@@ -113,7 +113,6 @@ _BEADS_ARTIFACT_COMMANDS: frozenset[str] = frozenset(
         "app.beads_open_bug",
         "app.beads_open_attachments",
         "app.start_bead_issue_mode",
-        "leader.add_bead_note",
     }
 )
 
@@ -274,6 +273,8 @@ def artifacts_available(spec: CommandSpec, ctx: CommandContext) -> bool:
         if spec.id == "app.plans_reject":
             return contract.has(PaneCapability.PLAN_REJECT)
         return True
+    if spec.id == "leader.add_bead_note":
+        return ctx.can_add_bead_note
     if spec.id in _BEADS_ARTIFACT_COMMANDS:
         return ctx.artifacts_subtab == "beads"
     if spec.id in _AGENTS_ARTIFACT_COMMANDS:

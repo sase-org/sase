@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from itertools import permutations
 
 import pytest
 
@@ -90,6 +91,25 @@ def _loaded(*rows: Agent) -> list[Agent]:
     )
 
 
+def _every_order(*rows: Agent) -> Iterator[list[Agent]]:
+    """Load the rows in every input order: the answer must never depend on it."""
+    for order in permutations(rows):
+        yield _loaded(*order)
+
+
+def _stranger(suffix: int, **fields: object) -> Agent:
+    """Return another project's agent, started in the same second as ours."""
+    return _row(
+        "stranger",
+        suffix,
+        **{
+            "project_file": "/projects/beta/beta.sase",
+            "agent_session": "stranger",
+            **fields,
+        },
+    )
+
+
 def _clan(rows: list[Agent]) -> Agent:
     return next(row for row in rows if row.is_clan_container)
 
@@ -146,6 +166,222 @@ def test_a_workflow_step_uses_its_parent_row() -> None:
     assert _bead(step, rows) == "alpha-1"
     workflow.bead_id = None
     assert _bead(step, rows) == "This row follows no bead."
+
+
+@pytest.mark.parametrize("selected", [0, 1, 2], ids=["session", "turn", "monitor"])
+@pytest.mark.parametrize("bead_on", ["0", "m"])
+@pytest.mark.parametrize("second", [0, 1], ids=["as_session", "as_turn"])
+def test_an_agent_of_another_project_never_lends_its_bead(
+    selected: int, bead_on: str, second: int
+) -> None:
+    turns = _session("worker", bead_on=bead_on)
+    other = _stranger(second, bead_id="beta-42")
+
+    for rows in _every_order(*turns, other):
+        assert _bead(turns[selected], rows) == "alpha-1"
+        assert bead_for_row(other, rows) == RowBead("beta", "beta-42")
+
+
+@pytest.mark.parametrize("bead_on", ["0", "m"])
+def test_an_agent_without_a_bead_takes_none_from_a_foreign_child(bead_on: str) -> None:
+    turns = _session("worker", bead_on=bead_on)
+    other = _stranger(1)
+    adopted = False
+
+    for rows in _every_order(*turns, other):
+        adopted |= any(child is turns[2] for child in other.runtime_children)
+        assert _bead(other, rows) == "stranger follows no bead."
+    # The loader does link them in some orders, so the links prove nothing.
+    assert adopted
+
+
+def test_an_agent_of_another_session_in_the_same_project_lends_no_bead() -> None:
+    turns = _session("worker", bead_on="0")
+    other = _row("neighbor", 1, agent_session="neighbor", bead_id="alpha-9")
+
+    for rows in _every_order(*turns, other):
+        assert _bead(turns[2], rows) == "alpha-1"
+        assert _bead(other, rows) == "alpha-9"
+
+    idle = _session("worker")
+    for rows in _every_order(*idle, other):
+        assert _bead(idle[2], rows) == "worker--mon follows no bead."
+
+
+def test_a_clan_takes_no_bead_from_a_foreign_child_of_its_member() -> None:
+    turns = _session("worker", bead_on="m")
+    reader = _member("crew", "a", 1, project_file="/projects/beta/beta.sase")
+    planner = _member("crew", "b", 5, bead_id="alpha-2")
+
+    for rows in _every_order(*turns, reader):
+        assert _bead(_clan(rows), rows) == "crew follows no bead."
+    for rows in _every_order(*turns, reader, planner):
+        assert _bead(_clan(rows), rows) == "alpha-2"
+        assert _bead(turns[0], rows) == "alpha-1"
+
+
+def test_a_clan_finds_the_bead_of_a_turn_that_a_stranger_adopted() -> None:
+    clan = "crew"
+    turns = _session(
+        f"{clan}.a", bead_on="m", agent_clan=clan, agent_clan_generation="g"
+    )
+
+    for rows in _every_order(*turns, _stranger(1, bead_id="beta-42")):
+        assert _bead(_clan(rows), rows) == "alpha-1"
+
+
+def test_a_turn_without_its_parent_uses_only_a_bead_of_its_own() -> None:
+    lost = "worker--mon belongs to an agent that is not loaded, so its bead is unknown."
+    _root, _turn, monitor = _session("worker")
+    foreign = _stranger(1, bead_id="beta-42")
+    neighbor = _row("neighbor", 1, agent_session="neighbor", bead_id="alpha-9")
+
+    assert _bead(monitor, [monitor]) == lost
+    for rows in _every_order(monitor, foreign, neighbor):
+        assert _bead(monitor, [monitor, *rows]) == lost
+
+    monitor.bead_id = "alpha-1"
+    assert _bead(monitor, [monitor, foreign]) == "alpha-1"
+
+
+def test_a_turn_with_two_possible_parents_is_refused() -> None:
+    _root, turn, monitor = _session("worker", bead_on="0")
+    twin = _row(
+        "worker--0", 1, cl_name="twin", agent_session="worker", bead_id="alpha-9"
+    )
+
+    for rows in permutations([turn, twin, monitor]):
+        assert _bead(monitor, list(rows)) == (
+            "worker--mon could belong to more than one agent. Select the agent itself."
+        )
+        assert _bead(twin, list(rows)) == "alpha-9"
+
+
+def test_turns_that_record_different_beads_are_not_chosen_between() -> None:
+    root, turn, monitor = _session("worker", bead_on="0")
+    later = _row(
+        "worker--1",
+        3,
+        agent_session="worker",
+        agent_session_role="code",
+        role_suffix="--1",
+        parent_timestamp=root.raw_suffix,
+        bead_id="alpha-2",
+    )
+
+    for rows in _every_order(root, turn, monitor, later):
+        assert _bead(root, rows) == (
+            "The turns of worker follow different beads. Select one turn."
+        )
+        # A monitor works for the turn that started it.
+        assert _bead(monitor, rows) == "alpha-1"
+        assert _bead(later, rows) == "alpha-2"
+
+
+def test_two_sessions_that_reuse_a_name_stay_apart() -> None:
+    old = _session("worker", bead_on="0")
+    new = _row(
+        "worker", 9, agent_session="worker", agent_session_role="root", bead_id=None
+    )
+
+    for order in permutations([*old, new]):
+        assert _bead(new, list(order)) == "worker follows no bead."
+        assert _bead(old[2], list(order)) == "alpha-1"
+
+
+def _step(workflow: str, suffix: int, **fields: object) -> Agent:
+    """Return a workflow step; like the loader's, it shares its workflow's suffix."""
+    return _row(
+        "",
+        suffix,
+        **{
+            "agent_type": AgentType.WORKFLOW,
+            "cl_name": "collect",
+            "workflow": workflow,
+            "parent_workflow": workflow,
+            "parent_timestamp": f"202612231200{suffix:02}",
+            "step_type": "python",
+            "step_name": "collect",
+            **fields,
+        },
+    )
+
+
+def test_a_workflow_step_uses_its_own_workflow() -> None:
+    kind = AgentType.WORKFLOW
+    flow = _row("ours", 0, agent_type=kind, workflow="flow", bead_id="alpha-1")
+    step = _step("flow", 0)
+    others = [
+        _stranger(0, agent_type=kind, workflow="flow", bead_id="beta-42"),
+        _row("neighbor", 0, workflow="other", bead_id="alpha-9"),
+    ]
+
+    for order in permutations([flow, step, *others]):
+        assert _bead(step, list(order)) == "alpha-1"
+    for order in permutations([step, *others]):
+        assert _bead(step, list(order)) == (
+            "This row belongs to an agent that is not loaded, so its bead is unknown."
+        )
+
+
+@pytest.mark.parametrize("bead_on", ["container", "planner"])
+def test_a_container_and_its_first_turn_can_share_a_suffix(bead_on: str) -> None:
+    root, _turn, monitor = _session("worker")
+    planner = _step(
+        "flow",
+        0,
+        step_type="agent",
+        agent_name="worker--plan",
+        agent_session="worker",
+        agent_session_role="plan",
+        role_suffix="--plan",
+    )
+    root.workflow = "flow"
+    monitor.parent_timestamp = root.raw_suffix
+    (root if bead_on == "container" else planner).bead_id = "alpha-1"
+
+    for rows in _every_order(root, planner, monitor, _stranger(0, bead_id="beta-42")):
+        assert [_bead(row, rows) for row in (root, planner, monitor)] == ["alpha-1"] * 3
+
+
+def test_a_link_counts_only_with_the_same_proof_as_a_listed_row() -> None:
+    root, _turn, monitor = _session("worker")
+    root.workflow = "flow"
+    monitor.parent_timestamp = root.raw_suffix
+    foreign = {"project_file": "/projects/beta/beta.sase", "bead_id": "beta-42"}
+    root.runtime_children = [_step("flow", 0, **foreign)]
+    assert _bead(monitor, [root, monitor]) == "worker--mon follows no bead."
+
+    root.runtime_children.append(_step("flow", 0, bead_id="alpha-1"))
+    assert _bead(monitor, [root, monitor]) == "alpha-1"
+
+
+def test_agents_that_ran_side_by_side_do_not_share_a_bead() -> None:
+    root = _row("crew", 0, agent_session="crew", agent_session_role="root")
+    member = _row(
+        "crew--a",
+        1,
+        agent_session="crew",
+        agent_session_parallel=True,
+        parent_timestamp=root.raw_suffix,
+        bead_id="alpha-1",
+    )
+
+    assert _bead(root, [root, member]) == "crew follows no bead."
+    assert _bead(member, [root, member]) == "alpha-1"
+
+
+def test_rows_that_name_each_other_as_parent_still_answer() -> None:
+    first = _row("worker--0", 0, agent_session="worker")
+    second = _row("worker--1", 1, agent_session="worker", bead_id="alpha-1")
+    first.parent_timestamp, second.parent_timestamp = (
+        second.raw_suffix,
+        first.raw_suffix,
+    )
+
+    assert _bead(first, [first, second]) == "alpha-1"
+    second.bead_id = None
+    assert _bead(first, [first, second]) == "worker--0 follows no bead."
 
 
 def test_a_planner_does_not_follow_the_epic_it_launched() -> None:

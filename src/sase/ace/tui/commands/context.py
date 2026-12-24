@@ -563,7 +563,7 @@ def extract_command_context(app: AceApp) -> CommandContext:  # type: ignore[no-u
         deck_view_cycle_available=deck_view_cycle,
         fleet_enabled=bool(fleet_available()) if callable(fleet_available) else False,
         selected_agent_remote=selected_remote,
-        can_add_bead_note=_can_add_bead_note(app) if tab == "agents" else False,
+        can_add_bead_note=_can_add_bead_note(app),
         selected_node_has_tool_runs=node_has_runs,
         selected_node_has_live_tool_run=node_has_live,
         agent_tab_strip_visible=_agent_tab_strip_visible(app),
