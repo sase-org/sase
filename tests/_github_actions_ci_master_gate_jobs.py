@@ -4,6 +4,7 @@ import pytest
 
 from tests._github_actions_ci_helpers import REPO_ROOT
 from tests._github_actions_ci_helpers import job_run_text
+from tests._github_actions_ci_helpers import load_build_core_workflow
 from tests._github_actions_ci_helpers import load_ci_workflow
 from tests._github_actions_ci_helpers import load_master_gate_workflow
 from tests._github_actions_ci_helpers import workflow_triggers
@@ -152,10 +153,16 @@ def test_master_gate_core_wheel_job_resolves_and_caches_by_sha() -> None:
         if step.get("name") in build_step_names:
             assert step["if"] == guarded_condition
 
-    assert "uvx maturin build --release" in run_text
-    assert 'cargo build --release -p "$lsp_pkg"' in run_text
+    # Thin LTO pushed a new pin's build past the twenty-minute ceiling, so the
+    # gate uses the local-install profile and Full CI keeps the shipped one.
+    assert "uvx maturin build --profile dev-update" in run_text
+    assert 'cargo build --profile dev-update -p "$lsp_pkg"' in run_text
     assert "sase_macro_lsp" in run_text
-    assert '"target/release/$lsp_bin"' in run_text
+    assert '"target/dev-update/$lsp_bin"' in run_text
+    assert "--release" not in run_text
+    build_core_text = job_run_text(load_build_core_workflow()["jobs"]["build-core"])
+    assert "uvx maturin build --release" in build_core_text
+    assert 'cargo build --release -p "$lsp_pkg"' in build_core_text
 
     upload_step = next(
         step

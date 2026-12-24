@@ -75,7 +75,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: dist/
-          key: master-gate-core-wheel-v1-${{ runner.os }}-${{ steps.core-sha.outputs.sha }}
+          key: master-gate-core-wheel-v2-${{ runner.os }}-${{ steps.core-sha.outputs.sha }}
       - name: Check out Rust core
         if: steps.restore-core-wheel.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
@@ -97,18 +97,24 @@ jobs:
         with:
           workspaces: sase-core -> target
           shared-key: sase-core-${{ steps.core-sha.outputs.sha }}
+      # The dev-update profile (thin LTO off, 16 codegen units) is the one local
+      # installs use. A --release build of a new pin takes up to 20 minutes, so
+      # it can hit this job's ceiling before the wheel cache is saved, and the
+      # next Gate then starts from nothing again. Full CI's build-core.yml keeps
+      # building with --release, so the shipped profile stays tested. Both
+      # builds here must name the same profile to share compiled dependencies.
       - name: Build abi3 Rust core wheel
         if: steps.restore-core-wheel.outputs.cache-hit != 'true'
         working-directory: sase-core/crates/sase_core_py
-        run: uvx maturin build --release --out "$GITHUB_WORKSPACE/dist"
+        run: uvx maturin build --profile dev-update --out "$GITHUB_WORKSPACE/dist"
       - name: Build macro LSP
         if: steps.restore-core-wheel.outputs.cache-hit != 'true'
         working-directory: sase-core
         run: |
           lsp_pkg="sase_macro_lsp"
-          cargo build --release -p "$lsp_pkg"
+          cargo build --profile dev-update -p "$lsp_pkg"
           lsp_bin="sase-macro-lsp"
-          install -m 0755 "target/release/$lsp_bin" "$GITHUB_WORKSPACE/dist/$lsp_bin"
+          install -m 0755 "target/dev-update/$lsp_bin" "$GITHUB_WORKSPACE/dist/$lsp_bin"
       - name: Record wheel provenance
         if: steps.restore-core-wheel.outputs.cache-hit != 'true'
         run: echo "${{ steps.core-sha.outputs.sha }}" > dist/sase-core-sha.txt
@@ -120,7 +126,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: dist/
-          key: master-gate-core-wheel-v1-${{ runner.os }}-${{ steps.core-sha.outputs.sha }}
+          key: master-gate-core-wheel-v2-${{ runner.os }}-${{ steps.core-sha.outputs.sha }}
       - name: Upload Rust core artifacts
         uses: actions/upload-artifact@v4
         with:

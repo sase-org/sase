@@ -1262,6 +1262,8 @@ not from `sase-core`'s HEAD at build time. An unpinned checkout let an ordinary
 `sase-core` push redden `sase` master with no `sase` commit involved, and made two CI
 runs of the same `sase` SHA build different Rust cores. The master gate caches the built
 wheel under a key that includes the pinned SHA, so it rebuilds only when the pin moves.
+The master gate builds with the `dev-update` Cargo profile that local installs use, so a
+new pin fits its 20-minute job limit. `build-core` uses the shipped `release` profile.
 `tools/ratchet_core_revision` (`just ratchet-core-revision`) moves the pin to
 `sase-core`'s current remote HEAD: `--check` writes nothing, `--report-only` prints the
 change without writing, and a bare run rewrites the file. All three exit 0 when the pin
