@@ -39,6 +39,10 @@ def bind_turn_bead(
 ) -> BindTurnBeadResult:
     """Bind a bead to ``agent_meta.json`` once, under an exclusive file lock.
 
+    The bead becomes the turn's launch bead too, although the turn was launched
+    for something else: canceling the bead then stops this turn like any agent
+    that was launched for it.
+
     Existing launch-time bead associations and native helper turns are
     refused. Repeating the exact successful binding is idempotent.
     """
@@ -46,6 +50,10 @@ def bind_turn_bead(
     if not requested:
         raise BeadBindingError("bead_id must be a non-empty string")
 
+    from sase.agent.launch_bead import (
+        LAUNCH_BEAD_CLOSE_EVENT_FIELD,
+        LAUNCH_BEAD_ID_FIELD,
+    )
     from sase.bead.work_types import (
         SASE_BEAD_ID_ENV,
         SASE_EPIC_BEAD_ID_ENV,
@@ -93,10 +101,15 @@ def bind_turn_bead(
                     raise BeadBindingConflictError(
                         f"turn is already bound to bead {existing}"
                     )
-                if existing == requested:
+                launched_for = _clean_id(meta.get(LAUNCH_BEAD_ID_FIELD))
+                if existing == requested and launched_for == requested:
                     return BindTurnBeadResult(bead_id=requested, changed=False)
 
                 meta["bead_id"] = requested
+                if launched_for != requested:
+                    meta[LAUNCH_BEAD_ID_FIELD] = requested
+                    # It named a close of the bead that this one replaces.
+                    meta.pop(LAUNCH_BEAD_CLOSE_EVENT_FIELD, None)
                 try:
                     from sase.axe.agent_meta import write_agent_meta_atomic
 

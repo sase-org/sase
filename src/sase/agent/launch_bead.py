@@ -13,7 +13,8 @@ bead's cancel stops (``bead/cancel`` in ``sase-core``):
 launch begins and pass them to the runner in the environment. The runner takes
 them out again at boot, so an agent it launches for other work never inherits
 them, and every later turn of the same session copies them from the turn before
-it.
+it. An agent that takes on a bead while it runs (``sase bob claim``) records it in
+:func:`sase.agent.bead_binding.bind_turn_bead`.
 """
 
 from __future__ import annotations

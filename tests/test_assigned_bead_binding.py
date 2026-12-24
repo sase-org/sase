@@ -74,7 +74,49 @@ def test_bind_turn_bead_is_one_way_and_idempotent(
     assert first.bead_id == "sase-20d.1"
     assert first.changed is True
     assert replay == type(first)(bead_id="sase-20d.1", changed=False)
-    assert meta["bead_id"] == "sase-20d.1"
+    assert meta["bead_id"] == meta["launch_bead_id"] == "sase-20d.1"
+
+
+@pytest.mark.parametrize(
+    "bound",
+    [
+        # A swarm member that was launched for another bead takes this one on.
+        {"launch_bead_id": "sase-9", "launch_bead_close_event": "event-1"},
+        # The binding is older than launch beads.
+        {"bead_id": "sase-20d.1"},
+    ],
+)
+def test_binding_a_bead_makes_it_the_launch_bead(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bound: dict[str, object]
+) -> None:
+    _write_meta(tmp_path, bound)
+    monkeypatch.delenv("SASE_NATIVE_HELPER", raising=False)
+    monkeypatch.setattr(
+        "sase.core.agent_artifact_index_lifecycle.update_agent_artifact_index_for_marker_mutation",
+        lambda _path: None,
+    )
+
+    assert bind_turn_bead(tmp_path, "sase-20d.1", env={}).changed is True
+
+    meta = json.loads((tmp_path / "agent_meta.json").read_text(encoding="utf-8"))
+    assert meta["bead_id"] == meta["launch_bead_id"] == "sase-20d.1"
+    assert "launch_bead_close_event" not in meta
+    assert bind_turn_bead(tmp_path, "sase-20d.1", env={}).changed is False
+
+
+def test_a_replay_keeps_the_cancel_a_person_launched_in_spite_of(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    meta: dict[str, object] = {
+        "bead_id": "sase-20d.1",
+        "launch_bead_id": "sase-20d.1",
+        "launch_bead_close_event": "event-1",
+    }
+    _write_meta(tmp_path, meta)
+    monkeypatch.delenv("SASE_NATIVE_HELPER", raising=False)
+
+    assert bind_turn_bead(tmp_path, "sase-20d.1", env={}).changed is False
+    assert json.loads((tmp_path / "agent_meta.json").read_text("utf-8")) == meta
 
 
 @pytest.mark.parametrize(
@@ -144,17 +186,27 @@ def test_bind_turn_bead_requires_existing_meta_and_nonempty_id(
 def test_live_bead_binding_survives_runner_and_plan_successor_metadata(
     tmp_path: Path,
 ) -> None:
-    _write_meta(tmp_path, {"bead_id": "sase-live.1"})
-    stale_runner_meta: dict[str, object] = {"name": "agent-a"}
-    overlay_live_auto_keys(tmp_path, stale_runner_meta)
-    successor = live_plan_successor_meta(tmp_path, {"name": "agent-a"})
+    live = {"bead_id": "sase-live.1", "launch_bead_id": "sase-live.1"}
+    _write_meta(tmp_path, live)
+    launched_for_another: dict[str, object] = {
+        "name": "agent-a",
+        "launch_bead_id": "sase-9",
+        "launch_bead_close_event": "event-1",
+    }
+    for stale_runner_meta in ({"name": "agent-a"}, launched_for_another):
+        overlay_live_auto_keys(tmp_path, stale_runner_meta)
+        assert stale_runner_meta == {"name": "agent-a", **live}
+    assert live_plan_successor_meta(tmp_path, {"name": "agent-a"}) == {
+        "name": "agent-a",
+        **live,
+    }
 
-    assert stale_runner_meta["bead_id"] == "sase-live.1"
-    assert successor["bead_id"] == "sase-live.1"
-
-    launch_bound_meta: dict[str, object] = {"bead_id": "sase-launch.1"}
+    launch_bound_meta: dict[str, object] = {
+        "bead_id": "sase-launch.1",
+        "launch_bead_id": "sase-launch.1",
+    }
     overlay_live_auto_keys(tmp_path, launch_bound_meta)
-    assert launch_bound_meta["bead_id"] == "sase-launch.1"
+    assert set(launch_bound_meta.values()) == {"sase-launch.1"}
 
 
 def test_binding_uses_atomic_agent_meta_writer(

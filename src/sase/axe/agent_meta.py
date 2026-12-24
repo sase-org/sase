@@ -87,7 +87,8 @@ def _overlay_live_turn_keys(
     """Preserve a mid-turn bead binding without erasing launch-time state.
 
     A non-empty in-memory ``bead_id`` is authoritative. When it is absent,
-    copy a live binding made after launch into the runner's stale metadata.
+    copy a live binding made after launch into the runner's stale metadata,
+    along with the launch bead that the binding recorded.
     """
     live_bead_id = disk_meta.get("bead_id")
     memory_bead_id = agent_meta.get("bead_id")
@@ -97,6 +98,11 @@ def _overlay_live_turn_keys(
         and not (isinstance(memory_bead_id, str) and memory_bead_id.strip())
     ):
         agent_meta["bead_id"] = live_bead_id
+        if disk_meta.get("launch_bead_id"):
+            agent_meta.pop("launch_bead_close_event", None)
+            for key in ("launch_bead_id", "launch_bead_close_event"):
+                if key in disk_meta:
+                    agent_meta[key] = disk_meta[key]
     return agent_meta
 
 
