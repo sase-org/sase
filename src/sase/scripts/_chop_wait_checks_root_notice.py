@@ -52,10 +52,9 @@ from sase.notifications.store import (
     reconcile_notification_rows,
     upsert_notification,
 )
-from sase.scripts._chop_wait_checks_common import TerminalBlocker
+from sase.scripts._chop_wait_checks_common import WAIT_CHECKS_SENDER, TerminalBlocker
 from sase.scripts._chop_wait_checks_roots import RootGroup, RootWaiter
 
-WAIT_CHECKS_SENDER = "wait_checks"
 ROOT_BLOCKER_DEDUP_PREFIX = "wait_checks:terminal-blocker:"
 LEGACY_WAITER_DEDUP_PREFIX = "wait_checks:terminal-blocked:"
 AUTO_DISMISSED_ACTION_DATA_KEY = "wait_checks_auto_dismissed"

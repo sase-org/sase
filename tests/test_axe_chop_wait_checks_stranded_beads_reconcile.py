@@ -17,7 +17,7 @@ import pytest
 import sase.bead.stranded_facts as stranded_facts
 import sase.scripts._chop_wait_checks_run as wait_checks_run
 import sase.scripts._chop_wait_checks_stranded as stranded_cache
-import sase.scripts._chop_wait_checks_terminal as wait_checks_terminal
+import sase.scripts._chop_wait_checks_stranded_notice as stranded_notice
 from sase.bead.model import Status
 from sase.core.agent_scan_wire import DoneMarkerWire
 from sase.core.stranded_work_facade import StrandedWorkReport
@@ -146,7 +146,7 @@ def test_targeted_collector_loads_only_named_candidates_and_child_context(
 
 
 def test_parse_stranded_bead_wait_dedup_key_ignores_malformed() -> None:
-    parse = wait_checks_terminal._parse_stranded_bead_wait_dedup_key
+    parse = stranded_notice._parse_stranded_bead_wait_dedup_key
     assert parse(f"wait_checks:stranded-bead:proj:{STRANDED_BEAD_ID}") == (
         "proj",
         STRANDED_BEAD_ID,

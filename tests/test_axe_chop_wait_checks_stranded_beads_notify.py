@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 import sase.scripts._chop_wait_checks_run as wait_checks_run
+import sase.scripts._chop_wait_checks_stranded_notice as stranded_notice
 import sase.scripts._chop_wait_checks_terminal as wait_checks_terminal
 from sase.agent.pending_handoff import GATE_PENDING_MARKER, MONITOR_PENDING_MARKER
 from sase.bead.model import Status
@@ -415,7 +416,7 @@ def test_task_stranded_bead_notification_has_task_relaunch_command(
 ) -> None:
     captured = []
     monkeypatch.setattr(
-        wait_checks_terminal,
+        stranded_notice,
         "upsert_notification",
         lambda notification, **kwargs: captured.append((notification, kwargs)),
     )
