@@ -41,15 +41,54 @@ class BeadScope:
         *by_person* keeps those where the core rule stops an agent whose launch
         knew of no close, which leaves out cancels that stop nobody.
         """
-        verdicts = bead_cancel_verdicts(
-            self.close_facts,
-            [{"key": bead_id, "launch_bead_id": bead_id} for bead_id in self.beads],
-        )
         return tuple(
             verdict["key"]
-            for verdict in verdicts
+            for verdict in self._verdicts()
             if verdict["verdict"] == "stop"
             or (not by_person and verdict["verdict"] != "not_covered")
+        )
+
+    def open_below_a_cancel(self) -> dict[str, Mapping[str, Any]]:
+        """Return the core rule's verdict for each open bead that a person's
+        cancel covers. Canceling closes what is open, so these came later."""
+        from sase.bead.model import Status
+
+        return {
+            verdict["key"]: verdict
+            for verdict in self._verdicts()
+            if verdict["verdict"] == "stop"
+            and self.beads[verdict["key"]].status is not Status.CLOSED
+        }
+
+    def at_and_below(self, bead_id: str) -> frozenset[str]:
+        """Return *bead_id* and every bead below it."""
+        children: dict[str | None, list[str]] = {}
+        for bead in self.beads.values():
+            children.setdefault(bead.parent_id, []).append(bead.id)
+        found = {bead_id}
+        parents = [bead_id]
+        while parents:
+            for child in children.get(parents.pop(), ()):
+                if child not in found:
+                    found.add(child)
+                    parents.append(child)
+        return frozenset(found)
+
+    def ancestors(self, bead_id: str) -> tuple[str, ...]:
+        """Return every bead above *bead_id*, nearest first."""
+        parents = {bead["issue_id"]: bead["parent_id"] for bead in self.close_facts}
+        found: list[str] = []
+        parent = parents.get(bead_id)
+        while parent is not None and parent not in (bead_id, *found):
+            found.append(parent)
+            parent = parents.get(parent)
+        return tuple(found)
+
+    def _verdicts(self) -> list[dict[str, Any]]:
+        """Ask the core rule about an agent on each bead that knows no close."""
+        return bead_cancel_verdicts(
+            self.close_facts,
+            [{"key": bead_id, "launch_bead_id": bead_id} for bead_id in self.beads],
         )
 
     def created_at(self) -> float | None:
@@ -82,9 +121,15 @@ class BeadScope:
 
 
 def load_bead_scope(
-    project: str, bead_ids: Iterable[str], beads_dir: Path | None = None
+    project: str,
+    bead_ids: Iterable[str],
+    beads_dir: Path | None = None,
+    *,
+    descend: bool = True,
 ) -> BeadScope:
     """Read *bead_ids* and every bead below them, through parent links.
+
+    Without *descend* it reads only the beads themselves, which is quicker.
 
     *beads_dir* is the store the caller just wrote, when the project's readable
     checkout may lag behind it. Raises :class:`BeadScopeError` when the store
@@ -106,7 +151,8 @@ def load_bead_scope(
                 missing.append(bead_id)
             else:
                 beads[bead.id] = bead
-        _add_descendants(directory, beads)
+        if descend:
+            _add_descendants(directory, beads)
         close_facts = bead_cancel_facts(directory, list(beads)) if beads else []
     except BeadScopeError:
         raise

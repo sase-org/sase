@@ -8,6 +8,7 @@ from pathlib import Path
 
 from sase.agent import bead_cancel
 from sase.agent.bead_stop.commits import landed_commits
+from sase.agent.bead_stop.late_beads import find_late_beads
 from sase.agent.bead_stop.report import (
     AgentOutcome,
     AgentState,
@@ -17,6 +18,7 @@ from sase.agent.bead_stop.report import (
 from sase.agent.bead_stop.targets import (
     EpicLaunchTarget,
     LaunchTarget,
+    TargetScan,
     TurnTarget,
     find_targets,
 )
@@ -42,11 +44,17 @@ def inspect_bead_agents(
     wanted = tuple(dict.fromkeys(bead_ids))
     if not bead_cancel.cancel_stops_agents():
         return BeadAgentsReport(project, wanted, disabled=True)
-    scan = find_targets(project, wanted, beads_dir=beads_dir)
+    return describe(project, wanted, find_targets(project, wanted, beads_dir=beads_dir))
+
+
+def describe(
+    project: str, bead_ids: tuple[str, ...], scan: TargetScan
+) -> BeadAgentsReport:
+    """Return the report for one look that was already taken."""
     agents = []
     gaps = list(scan.gaps)
     for target in scan.targets:
-        agent = _describe_target(target)
+        agent = describe_target(target)
         if _is_covered(target):
             identity = target.turn.identity
             try:
@@ -62,14 +70,15 @@ def inspect_bead_agents(
     agents.extend(_describe_epic_launch(target) for target in scan.epic_launches)
     return BeadAgentsReport(
         project,
-        wanted,
+        bead_ids,
         agents=tuple(agents),
         elsewhere=scan.elsewhere,
+        late_beads=find_late_beads(scan, agents, complete=not gaps),
         gaps=tuple(gaps),
     )
 
 
-def _describe_target(target: TurnTarget) -> BeadAgent:
+def describe_target(target: TurnTarget) -> BeadAgent:
     """Return the report entry for one turn from its facts and verdict."""
     turn, verdict = target.turn, target.verdict
     state, outcome, reason = standing(target)
@@ -172,4 +181,4 @@ def _is_covered(target: TurnTarget) -> bool:
     return target.verdict.kind != "leave_alone" or target.verdict.reason == "settled"
 
 
-__all__ = ["inspect_bead_agents", "standing"]
+__all__ = ["describe", "describe_target", "inspect_bead_agents", "standing"]

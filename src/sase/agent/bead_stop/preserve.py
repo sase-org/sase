@@ -21,7 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from sase.agent.bead_cancel import canceled_bead_reason
+from sase.agent.bead_cancel import bead_cancel_facts, canceled_bead_reason
 from sase.agent.bead_stop.checkouts import turn_checkouts
 from sase.agent.bead_stop.report import SavedRepo
 from sase.agent.bead_stop.saved_work import (
@@ -36,6 +36,7 @@ from sase.agent.bead_stop.saved_work import (
 from sase.agent.bead_stop.settle import record_stopped, surviving_processes
 from sase.agent.bead_stop.targets import TurnTarget
 from sase.agent.bead_stop.turn_facts import (
+    MONITOR_CANCELED_FIELD,
     ProjectMarkers,
     TurnFacts,
     TurnIdentity,
@@ -119,12 +120,17 @@ def undo_save(identity: TurnIdentity) -> SaveResult:
     return _with_record(identity, _undo)
 
 
-def repair_saves(project: str) -> dict[str, SaveResult]:
-    """Finish every save in *project* that was interrupted.
+def repair_saves(
+    project: str, *, beads_dir: Path | None = None
+) -> dict[str, SaveResult]:
+    """Finish or take back every save in *project* that was interrupted.
 
     Goes by the held workspaces, so it needs no canceled bead and also finds
     turns whose bead was reopened since. Returns the results by turn directory.
-    A turn that still runs is left alone and reported as not ``ok``.
+
+    A turn that still runs keeps its hold and is reported as not ``ok``, unless
+    it may go on: nobody told it to stop, and the cancel is gone or came too
+    late. *beads_dir* is the bead store that says so.
     """
     markers = ProjectMarkers(project)
     results = {}
@@ -133,16 +139,52 @@ def repair_saves(project: str) -> dict[str, SaveResult]:
         hold = None if owner is None else read_stop_hold(owner)
         if hold is None:
             continue
-        turn = read_turn(hold.turn_dir, markers)
-        if turn is not None and turn.stopping and not surviving_processes(turn):
-            # A runner that had to be killed cannot say itself that it ended.
-            record_stopped(turn, markers)
-        results[hold.turn_dir] = (
-            SaveResult(False, "the turn that held the workspace is gone")
-            if turn is None or turn.saved_work is None
-            else finish_save(turn.identity)
-        )
+        try:
+            results[hold.turn_dir] = _repair(hold.turn_dir, markers, beads_dir)
+        except Exception as exc:  # noqa: BLE001 - the other turns still count.
+            _logger.warning("Could not repair %s", hold.turn_dir, exc_info=True)
+            results[hold.turn_dir] = SaveResult(
+                False, f"its save could not be finished: {exc}"
+            )
     return results
+
+
+def _repair(
+    turn_dir: str, markers: ProjectMarkers, beads_dir: Path | None
+) -> SaveResult:
+    turn = read_turn(turn_dir, markers)
+    if turn is None or turn.saved_work is None:
+        return SaveResult(False, "the turn that held the workspace is gone")
+    if turn.stopping and not surviving_processes(turn):
+        # A runner that had to be killed cannot say itself that it ended.
+        record_stopped(turn, markers)
+    elif _may_go_on(turn, turn.saved_work, beads_dir):
+        undone = undo_save(turn.identity)
+        if undone.ok:
+            return undone
+    return finish_save(turn.identity)
+
+
+def _may_go_on(turn: TurnFacts, work: SavedWork, beads_dir: Path | None) -> bool:
+    """Return whether a turn that is held has no stop to expect any more."""
+    from sase.bead.store_locator import canonical_beads_dir_for_project
+
+    was_told = turn.stopping or MONITOR_CANCELED_FIELD in turn.meta
+    if turn.settled or turn.hijacked or was_told:
+        return False
+    if turn.finishing:
+        return True
+    store = beads_dir or canonical_beads_dir_for_project(turn.identity.project)
+    if store is None:
+        return False
+    beads = bead_cancel_facts(store, [work.canceled_bead_id])
+    closes = [
+        bead["close"] for bead in beads if bead["issue_id"] == work.canceled_bead_id
+    ]
+    # A store without the bead says nothing about it.
+    return bool(closes) and all(
+        close is None or close["event_id"] != work.close_event_id for close in closes
+    )
 
 
 def _with_record(

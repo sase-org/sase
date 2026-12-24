@@ -9,10 +9,12 @@ Two calls make up the interface, and both return a
 - ``inspect_bead_agents(project, bead_ids, *, beads_dir=None)`` only looks.
 - ``stop_bead_agents(project, bead_ids, *, deadline=None, max_workers=...,
   beads_dir=None)`` acts, looks again, and reports the same view with what it
-  did. *deadline* is a ``time.monotonic()`` value. It is still to be built.
+  did. *deadline* is a ``time.monotonic()`` value.
 
 Ask :attr:`BeadAgentsReport.remaining` whether anything is left to do. It is
-``False`` only after a complete look that found nothing.
+``False`` only after a complete look that found nothing. While it is ``True``,
+call ``stop_bead_agents`` again later. Any call can be the last one: it can be
+killed, run beside another one, or find the bead open again.
 
 Every stop path begins with :func:`~sase.agent.bead_stop.targets.find_targets`
 and calls :func:`~sase.agent.bead_stop.targets.recheck_target` right before
@@ -24,6 +26,8 @@ that works, waits or queues, and
 :func:`~sase.agent.bead_stop.members.stop_member` for a gate or a monitor.
 A queued launch has no process to signal, so
 :func:`~sase.agent.bead_stop.launches.cancel_launch` checks and acts in one.
+:func:`~sase.agent.bead_stop.closing.close_late_beads` closes an epic that was
+created although its parent was canceled already.
 
 ``bead/cancel`` in ``sase-core`` decides which turns a cancel covers. This
 package finds the turns, reads their facts and reports. It does not depend on
@@ -39,13 +43,15 @@ from sase.agent.bead_stop.preserve import (
     repair_saves,
     undo_save,
 )
-from sase.agent.bead_stop.report import BeadAgent, BeadAgentsReport
+from sase.agent.bead_stop.report import BeadAgent, BeadAgentsReport, LateBead
 from sase.agent.bead_stop.runners import StopResult, stop_runner
+from sase.agent.bead_stop.stopping import stop_bead_agents
 from sase.agent.bead_stop.targets import find_targets, recheck_target
 
 __all__ = [
     "BeadAgent",
     "BeadAgentsReport",
+    "LateBead",
     "MemberStop",
     "SaveResult",
     "StopResult",
@@ -55,6 +61,7 @@ __all__ = [
     "prepare_save",
     "recheck_target",
     "repair_saves",
+    "stop_bead_agents",
     "stop_member",
     "stop_runner",
     "undo_save",

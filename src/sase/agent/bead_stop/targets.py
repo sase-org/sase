@@ -82,7 +82,7 @@ class EpicLaunchTarget:
 
 
 @dataclass(frozen=True, slots=True)
-class _TargetScan:
+class TargetScan:
     """Every turn and queued launch the cancel covers or exempts.
 
     ``gaps`` says why any may be missing.
@@ -93,6 +93,8 @@ class _TargetScan:
     epic_launches: tuple[EpicLaunchTarget, ...] = ()
     elsewhere: tuple[ElsewhereAgent, ...] = ()
     gaps: tuple[str, ...] = ()
+    scope: BeadScope | None = field(default=None, repr=False)
+    """The beads that were asked about, if any of them is canceled."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,7 +114,7 @@ class _TargetRecheck:
 
 def find_targets(
     project: str, bead_ids: Iterable[str], *, beads_dir: Path | None = None
-) -> _TargetScan:
+) -> TargetScan:
     """Find the turns and launches behind *bead_ids* and every bead below them.
 
     Reads only: it signals nothing and writes nothing. Turns of other beads
@@ -123,7 +125,7 @@ def find_targets(
         gaps = tuple(f"{bead_id} is not in the bead store" for bead_id in scope.missing)
         # An open bead covers nobody, so there is no turn worth reading.
         if not scope.canceled_beads():
-            return _TargetScan(gaps=gaps)
+            return TargetScan(gaps=gaps)
         queued = read_launches(scope)
         # Read before the turns: an epic that is done by then has its agents there.
         creating = read_epic_launches(scope.project)
@@ -143,18 +145,19 @@ def find_targets(
             )
             if verdict.kind != "not_covered" and verdict.bead_id in scope.beads
         )
-        return _TargetScan(
+        return TargetScan(
             targets=tuple(sorted(targets, key=_by_launch)),
             launches=launches,
             epic_launches=_judge_epic_launches(scope, creating.launches, turns),
             elsewhere=tuple(dict.fromkeys((*scope.elsewhere(), *sent_away))),
             gaps=gaps + queued.gaps + creating.gaps + found.gaps,
+            scope=scope,
         )
     except BeadScopeError as exc:
-        return _TargetScan(gaps=(str(exc),))
+        return TargetScan(gaps=(str(exc),))
     except Exception as exc:  # noqa: BLE001 - a failed look proves nothing.
         _logger.warning("Could not look for the agents of %s", project, exc_info=True)
-        return _TargetScan(gaps=(f"the agents could not be looked up: {exc}",))
+        return TargetScan(gaps=(f"the agents could not be looked up: {exc}",))
 
 
 def recheck_target(target: TurnTarget) -> _TargetRecheck:
@@ -296,6 +299,7 @@ def _by_launch(target: TurnTarget) -> tuple[str, str]:
 __all__ = [
     "EpicLaunchTarget",
     "LaunchTarget",
+    "TargetScan",
     "TurnTarget",
     "find_targets",
     "recheck_target",

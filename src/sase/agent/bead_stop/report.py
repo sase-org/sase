@@ -104,6 +104,21 @@ class ElsewhereAgent:
 
 
 @dataclass(frozen=True, slots=True)
+class LateBead:
+    """An open bead that was created below a bead after a person canceled it.
+
+    An epic launch that nobody may interrupt leaves one behind. Only the topmost
+    bead is listed. Closing it closes everything open below it too.
+    """
+
+    bead_id: str
+    canceled_bead_id: str
+    close_event_id: str
+    waits_for: str | None = None
+    """Why it cannot be closed yet."""
+
+
+@dataclass(frozen=True, slots=True)
 class BeadAgentsReport:
     """Every agent behind the canceled beads, and what is left to do."""
 
@@ -114,8 +129,21 @@ class BeadAgentsReport:
 
     agents: tuple[BeadAgent, ...] = ()
     elsewhere: tuple[ElsewhereAgent, ...] = ()
+    late_beads: tuple[LateBead, ...] = ()
+    """What still has to be closed because it came after the cancel."""
+
     gaps: tuple[str, ...] = ()
     """Why this look may have missed something. Empty when it was complete."""
+
+    newly_stopped: tuple[str, ...] = ()
+    """The keys of the agents that were stopped while this call ran."""
+
+    closed_beads: tuple[str, ...] = ()
+    """The late beads that this call closed."""
+
+    cut_short: str | None = None
+    """Why this call left something undone that it could have tried. Without it,
+    whatever remains has to happen by itself or needs a later call."""
 
     @property
     def remaining(self) -> bool:
@@ -127,6 +155,7 @@ class BeadAgentsReport:
         return (
             self.disabled
             or bool(self.gaps)
+            or bool(self.late_beads)
             or any(agent.remaining for agent in self.agents)
         )
 
@@ -169,6 +198,7 @@ __all__ = [
     "BeadAgentsReport",
     "ElsewhereAgent",
     "LandedCommit",
+    "LateBead",
     "SavedRepo",
     "unique_commits",
 ]

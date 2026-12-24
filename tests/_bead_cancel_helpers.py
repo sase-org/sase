@@ -118,12 +118,19 @@ class CancelWorld:
 def cancel_world(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[CancelWorld]:
-    monkeypatch.setenv("SASE_HOME", str(tmp_path / "sase-home"))
     with BeadProject.init(tmp_path / "store") as store:
-        world = CancelWorld(store, monkeypatch)
-        world.stops_agents(True)
-        world._route(Path(store.beads_dir))
-        yield world
+        yield cancel_store(store, tmp_path, monkeypatch)
+
+
+def cancel_store(
+    store: BeadProject, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> CancelWorld:
+    """Make *store* the one that everybody reads, and return its world."""
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / "sase-home"))
+    world = CancelWorld(store, monkeypatch)
+    world.stops_agents(True)
+    world._route(Path(store.beads_dir))
+    return world
 
 
 def read_json(artifacts_dir: str | Path, name: str) -> dict[str, Any]:

@@ -32,6 +32,7 @@ from tests._bead_stop_helpers import (
 from tests._bead_stop_save_helpers import (
     Worker,
     canceled_worker,  # noqa: F401 (registers the worker fixture)
+    kill_after_call,  # noqa: F401 (registers the kill_after fixture)
     project_file,
     worker_factory,  # noqa: F401 (registers the make_worker fixture)
 )
@@ -39,35 +40,6 @@ from tests._bead_stop_save_helpers import (
 PRESERVE = "sase.agent.bead_stop.preserve"
 HOLD = "sase.turns.stop_hold"
 RETENTION = "sase.turns.workspace_retention"
-
-
-class Killed(BaseException):
-    """The process died here. Not an ``Exception``, so nothing recovers."""
-
-
-@pytest.fixture(name="kill_after")
-def kill_after_call(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
-    """Return a function that lets a call take effect and then kills."""
-
-    def arrange(where: str, step: Callable[[], object], *, call: int = 1) -> None:
-        module, name = where.rsplit(".", 1)
-        real = getattr(__import__(module, fromlist=[name]), name)
-        calls = 0
-
-        def dies(*args: Any, **kwargs: Any) -> Any:
-            nonlocal calls
-            result = real(*args, **kwargs)
-            calls += 1
-            if calls == call:
-                raise Killed
-            return result
-
-        with monkeypatch.context() as patched:
-            patched.setattr(where, dies)
-            with pytest.raises(Killed):
-                step()
-
-    return arrange
 
 
 @pytest.fixture(name="busy")

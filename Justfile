@@ -624,8 +624,6 @@ _lint-patch-stitch-terminology: _setup
 # Symvision otherwise looks for siblings and misses nested linked checkouts.
 # sase-21s.5 (research sidecar) consumes the gh: mirror serve and gate API, and
 # sase-21s.6 (evict) inventories both cache roots, so no git-mirror rows remain.
-# sase-249.1.3.1.3 (queue) cancels one queued launch; sase-249.1.3.1.6
-# (reconcile) calls it from the assembled stop.
 # Never put a comment
 # line inside the continued command below: just joins the lines, so the comment
 # would swallow every later argument.
@@ -634,7 +632,6 @@ _lint-symvision *args: _setup
     SASE_SYMVISION_BEAD_STATUS_ONLY=1 BD_COMMAND=tools/sase_bead {{ venv_bin }}/symvision src/sase \
         --exclude-decorator gate_command_entrypoint \
         --exclude-decorator builtin_chop \
-        --epic-symbol 'sase-249.1.3.1.6(cancel_launch)' \
         --external-repo-path sase/repos/linked/sase-bob \
         {{ args }}
 
