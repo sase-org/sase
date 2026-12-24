@@ -154,6 +154,44 @@ def test_section_tint_is_quiet_and_keeps_task_text_at_full_contrast() -> None:
     assert _styles_at(header, "Requirements:\nlead_types") == set()
 
 
+@pytest.mark.parametrize(
+    "heading",
+    [
+        "Requirements:",
+        "From dev:",
+        "From sase_bob:",
+        "From bob-cli:",
+        "From SASE:",
+        "From v1.2 notes:",
+    ],
+)
+def test_section_headings_may_name_a_note(heading: str) -> None:
+    header = _full(_sections(("Instructions", f"{heading}\n- Check the tests.")))
+
+    assert _styles_at(header, heading) == {"bold"}
+    assert _styles_at(header, "- Check the tests.") == set()
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "From sase_bob: explore it first.",
+        "From sase_bob",
+        "Explore the sase, bob-cli, and sase-bob repos before this:",
+        "Read bob-cli, then sase_bob:",
+        "Done. Next up:",
+        "Run `just check`:",
+        "- From sase_bob:",
+        "from sase_bob:",
+    ],
+)
+def test_prose_that_resembles_a_heading_stays_unstyled(line: str) -> None:
+    # The blank line ends the opening block, where `Key: value` is metadata.
+    header = _full(_sections(("Instructions", f"Read this first.\n\n{line}")))
+
+    assert _styles_at(header, line) == set()
+
+
 def test_more_lines_row_sits_outside_the_rail() -> None:
     header = bead_header(_redo_summary())
     rows = bead_field_lines(header, "Bob Task", width=80)

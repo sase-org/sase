@@ -39,6 +39,12 @@ REDO_FEEDBACK = """\
 The alias is still there. Drop it completely.
 
 Note: the test may stay as it is."""
+INSTRUCTIONS = """\
+From dev:
+- Check the relevant tests first.
+
+From sase_bob:
+- Explore the `sase` repo before deciding on your plan."""
 WORKER_RULES = """\
 This task lives in Bryan's Bob vault. Never edit vault files.
 
@@ -75,12 +81,13 @@ class _BobTaskTypes:
                         "type": "string",
                         "required": False,
                         "role": ["data", "section"],
-                        "quoted_data": True,
+                        "quoted_data": quoted,
                         "help": f"{label} text.",
                     }
-                    for name, label in (
-                        ("bob_task", "Bob Task"),
-                        ("requested_changes", "Feedback"),
+                    for name, label, quoted in (
+                        ("bob_task", "Bob Task", True),
+                        ("requested_changes", "Feedback", True),
+                        ("agent_instructions", "Instructions", False),
                     )
                 ],
             },
@@ -117,8 +124,19 @@ def bob_issue(
     description: str = WORKER_RULES,
     task_type: str = "bob",
     fields: dict[str, str] | None = None,
+    instructions: str = "",
 ) -> Issue:
-    """Return a redo bead with a multi-requirement task and feedback."""
+    """Return a redo bead with a multi-requirement task and feedback.
+
+    *instructions* adds the section that is not quoted data.
+    """
+    if fields is None:
+        fields = {
+            "bob_task": f"{REDO_TITLE}\n{REDO_TASK_BODY}",
+            "requested_changes": REDO_FEEDBACK,
+        }
+    if instructions:
+        fields = {"agent_instructions": instructions, **fields}
     return Issue(
         id="bob-cli-120",
         title=title,
@@ -127,12 +145,5 @@ def bob_issue(
         size=PhaseSize.LARGE,
         created_at="2026-07-03T13:00:00Z",
         task_type=task_type,
-        task_type_fields=(
-            {
-                "bob_task": f"{REDO_TITLE}\n{REDO_TASK_BODY}",
-                "requested_changes": REDO_FEEDBACK,
-            }
-            if fields is None
-            else fields
-        ),
+        task_type_fields=fields,
     )

@@ -27,7 +27,9 @@ _METADATA_KEY_RE = re.compile(r"(?:^| · )(?P<key>[A-Z][a-z]+:)(?= )")
 _LOCATOR_LINE_RE = re.compile(
     r"(?P<key>[A-Z][a-z]+:) (?P<locator>\S.*?#\^\S+)(?P<trail> · .*)?$"
 )
-_HEADING_RE = re.compile(r"[A-Z][a-z]+(?: [a-z]+){0,3}:$")
+# Later words may be names such as ``bob-cli`` or ``v1.2``. Dots and hyphens
+# only join: a word that ends in one closes a sentence, so the line is prose.
+_HEADING_RE = re.compile(r"[A-Z][a-z]+(?: \w+(?:[.-]+\w+)*){0,3}:$")
 _RETIRED_HEADING_RE = re.compile(r"Retired\b")
 
 

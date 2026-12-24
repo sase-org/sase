@@ -22,7 +22,11 @@ from sase.ace.tui.widgets.artifacts.beads_detail import (
     bead_preview_markdown,
 )
 from sase.bead.model import Issue, IssueType
-from tests._task_type_section_helpers import install_section_task_type, section_issue
+from tests._task_type_section_helpers import (
+    INSTRUCTIONS,
+    install_section_task_type,
+    section_issue,
+)
 from tests.ace.tui._artifacts_beads_filtering_test_helpers import matched_bead_records
 from tests.ace.tui._artifacts_beads_helpers import snapshot
 
@@ -70,6 +74,18 @@ def test_preview_card_leads_with_the_sections() -> None:
         f"{_SECTIONS}\n\n## Description\n\nNever edit vault files."
     )
     assert bead_description_markdown(section_issue(description="")) == _SECTIONS
+
+
+def test_preview_card_puts_a_followable_section_after_the_quoted_ones() -> None:
+    issue = section_issue(instructions=INSTRUCTIONS)
+
+    assert bead_description_markdown(issue) == (
+        f"{_SECTIONS}\n\n"
+        "## Instructions\n\n"
+        "From dev:  \n- Check the relevant tests first.\n\n"
+        "From sase_bob:  \n- Explore the `sase` repo.\n\n"
+        "## Description\n\nNever edit vault files."
+    )
 
 
 def test_preview_card_shows_the_typed_body_without_adding_a_heading() -> None:

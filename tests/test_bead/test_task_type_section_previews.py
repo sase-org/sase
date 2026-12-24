@@ -19,6 +19,7 @@ from sase.bead_pages.rendering_identity import MAX_RENDERED_PROSE_CHARS
 from sase.notification_gates.models import GateError
 from sase.notification_gates.service import create_gate
 from tests._task_type_section_helpers import (
+    INSTRUCTIONS,
     SECTION_TASK_TYPE,
     TRICKY_TASK,
     install_section_task_type,
@@ -70,13 +71,17 @@ def test_triage_preview_puts_sections_between_metadata_and_description() -> None
         notes="",
         size="medium",
         task_type=SECTION_TASK_TYPE,
-        task_type_fields={"bob_task": "Task: a\nType: b"},
+        task_type_fields={
+            "agent_instructions": "From dev:\n- Check the tests.",
+            "bob_task": "Task: a\nType: b",
+        },
     )
 
     assert preview == (
         "# sase-task.1 — Fix the cache\n\n"
         "**Size:** `medium`\n\n"
         "## Bob Task\n\nTask: a  \nType: b\n\n"
+        "## Instructions\n\nFrom dev:  \n- Check the tests.\n\n"
         "## Description\n\nNever edit vault files.\n"
     )
 
@@ -121,10 +126,16 @@ def test_gate_validation_round_trips_a_task_that_imitates_the_preview(
 
 
 def test_page_shows_sections_above_the_description() -> None:
-    page = _page(section_issue())
+    page = _page(section_issue(instructions=INSTRUCTIONS))
 
-    assert _headings(page)[1:4] == ["Bob Task", "Feedback", "Description"]
+    assert _headings(page)[1:5] == [
+        "Bob Task",
+        "Feedback",
+        "Instructions",
+        "Description",
+    ]
     assert "Task: bob.md#^cache-fix  \nType: FEATURE\n\nONLY_IN_TASK" in page
+    assert "From sase_bob:  \n- Explore the `sase` repo." in page
 
 
 def test_page_without_a_description_shows_only_the_sections() -> None:

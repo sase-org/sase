@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
 from dataclasses import replace
 from typing import Any
 
@@ -33,6 +32,12 @@ TRICKY_TASK = (
     "```"
 )
 
+#: Text agents are meant to follow, grouped under the names it came from.
+INSTRUCTIONS = (
+    "From dev:\n- Check the relevant tests first.\n\n"
+    "From sase_bob:\n- Explore the `sase` repo."
+)
+
 _SECTION_SPEC: dict[str, Any] = {
     "schema_version": 1,
     "task_type": SECTION_TASK_TYPE,
@@ -57,37 +62,29 @@ _SECTION_SPEC: dict[str, Any] = {
             "role": ["data", "section"],
             "quoted_data": True,
         },
+        {
+            "name": "agent_instructions",
+            "type": "string",
+            "label": "Instructions",
+            "role": ["data", "section"],
+        },
         {"name": "sase_block", "type": "string", "role": ["data"]},
         {"name": "mirror_digest", "type": "string", "role": ["data"]},
     ],
 }
 
 
-def install_section_task_type(
-    monkeypatch: pytest.MonkeyPatch, *, unquoted_fields: Collection[str] = ()
-) -> None:
+def install_section_task_type(monkeypatch: pytest.MonkeyPatch) -> None:
     """Add the section-bearing type to the live catalog for one test.
-
-    Fields named in *unquoted_fields* keep their section role but are declared
-    without ``quoted_data``.
 
     The registry memo is patched rather than reset so that undoing the patch
     also restores the catalog other tests see.
     """
 
     live = task_type_registry.assemble_task_type_registry()
-    spec = {
-        **_SECTION_SPEC,
-        "fields": [
-            {key: value for key, value in field.items() if key != "quoted_data"}
-            if field["name"] in unquoted_fields
-            else field
-            for field in _SECTION_SPEC["fields"]
-        ],
-    }
     record = TaskTypeRecord(
         task_type=SECTION_TASK_TYPE,
-        spec=spec,
+        spec=_SECTION_SPEC,
         digest="0" * 64,
         provenance=TaskTypeProvenance(
             source="plugin", name="bob", package="sase-bob", version="1.0.0"
@@ -106,8 +103,12 @@ def install_section_task_type(
     )
 
 
-def section_issue(**overrides: Any) -> Issue:
-    """Return a task bead whose typed fields carry both promoted sections."""
+def section_issue(*, instructions: str = "", **overrides: Any) -> Issue:
+    """Return a task bead whose typed fields carry both quoted sections.
+
+    *instructions* adds the section that is not quoted data. It is stored
+    first, so output that follows storage order instead of the spec shows up.
+    """
 
     values: dict[str, Any] = {
         "id": "alpha-bob",
@@ -124,4 +125,9 @@ def section_issue(**overrides: Any) -> Issue:
         },
     }
     values.update(overrides)
+    if instructions:
+        values["task_type_fields"] = {
+            "agent_instructions": instructions,
+            **values["task_type_fields"],
+        }
     return Issue(**values)

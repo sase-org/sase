@@ -300,10 +300,12 @@ Each spec declares `task_type`, `label`, `summary`, `when_to_use`, optional
 `enum`, `integer`, `date`), an optional Jinja `body_template`, and optional
 `triage.min_plus_ones`. A field may carry `role: ["section"]` (optionally with `"data"`)
 to render above Description on bead surfaces, with `quoted_data: true` to fence the
-value as inert data for agents. Markdown surfaces keep the value's single line breaks,
-and the bead editor shows it read-only. Section fields must be strings, cannot combine
-with `template`, and `quoted_data` requires `section`. Rust validates the spec, its
-field values, and its digest; Python owns discovery and membership.
+value as inert data for agents. A section without `quoted_data` is text for agents to
+follow: `sase bead read` prints it unfenced, and a declared swarm's task brief puts it
+after the quoted task under its own lead-in. Markdown surfaces keep the value's single
+line breaks, and the bead editor shows it read-only. Section fields must be strings,
+cannot combine with `template`, and `quoted_data` requires `section`. Rust validates the
+spec, its field values, and its digest; Python owns discovery and membership.
 `sase doctor -C beads.task_types` surfaces catalog diagnostics.
 
 A plugin-provided type such as `github` is usually `agent_creatable: false` and is

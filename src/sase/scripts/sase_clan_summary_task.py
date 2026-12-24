@@ -360,7 +360,7 @@ def _description_lines(issue: Issue, where: str) -> tuple[Text, ...]:
     if description is None:
         return ()
     count = _count(len(description.split("\n")), "line")
-    return (Text(f"{count} of agent instructions, {where}", style=_MUTED_STYLE),)
+    return (Text(f"{count} of worker rules, {where}", style=_MUTED_STYLE),)
 
 
 def _wrapped_rows(text: str, *, width: int, literal: bool = False) -> list[Text]:

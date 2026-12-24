@@ -12,6 +12,7 @@ from sase.ace.tui.models.agent_associated_plan import (
 from sase.ace.tui.models.agent_session_preview_cache import _preview_from_enrichment
 from tests.ace.tui._bead_section_fixtures import (
     BOB_ACCENT,
+    INSTRUCTIONS,
     REDO_FEEDBACK,
     REDO_TASK_BODY,
     REDO_TITLE,
@@ -33,13 +34,16 @@ def _summary(**kwargs: object) -> BeadSummary:
 def test_summary_carries_sections_in_declared_order_without_the_repeated_title() -> (
     None
 ):
-    summary = _summary()
+    summary = _summary(instructions=INSTRUCTIONS)
 
-    assert [section.label for section in summary.sections] == ["Bob Task", "Feedback"]
-    task, feedback = summary.sections
-    assert "\n".join(task.lines) == REDO_TASK_BODY
-    assert "\n".join(feedback.lines) == REDO_FEEDBACK
-    assert {task.accent_color, feedback.accent_color} == {BOB_ACCENT}
+    assert [
+        (section.label, "\n".join(section.lines), section.accent_color)
+        for section in summary.sections
+    ] == [
+        ("Bob Task", REDO_TASK_BODY, BOB_ACCENT),
+        ("Feedback", REDO_FEEDBACK, BOB_ACCENT),
+        ("Instructions", INSTRUCTIONS, BOB_ACCENT),
+    ]
 
 
 def test_shortened_title_keeps_the_full_first_line() -> None:
@@ -87,9 +91,9 @@ def test_task_description_keeps_line_breaks() -> None:
     assert _summary(description=" \n ").description is None
 
 
-def test_session_preview_shows_the_request_not_the_worker_rules() -> None:
+def test_session_preview_shows_only_the_request() -> None:
     preview = _preview_from_enrichment(
-        _AgentPlanEnrichment("task", _summary(), None, ())
+        _AgentPlanEnrichment("task", _summary(instructions=INSTRUCTIONS), None, ())
     )
 
     assert preview is not None

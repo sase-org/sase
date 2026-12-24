@@ -16,6 +16,7 @@ from sase.main.parser import create_parser
 from sase.task_types import render_task_type_display_block
 from tests._conftest_environment import redirect_sase_home
 from tests._task_type_section_helpers import (
+    INSTRUCTIONS,
     SECTION_TASK_TYPE,
     TRICKY_TASK,
     install_section_task_type,
@@ -71,14 +72,20 @@ def _section_body(output: str, heading: str) -> str:
 def test_show_prints_plain_sections_above_the_description(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    issue = section_issue()
+    issue = section_issue(instructions=INSTRUCTIONS)
     use_single_issue_view(monkeypatch, issue)
 
     out = show(issue, capsys)
 
-    assert _prose_headings(out)[:3] == ["BOB TASK", "FEEDBACK", "DESCRIPTION"]
+    assert _prose_headings(out)[:4] == [
+        "BOB TASK",
+        "FEEDBACK",
+        "INSTRUCTIONS",
+        "DESCRIPTION",
+    ]
     assert _section_body(out, "BOB TASK") == issue.task_type_fields["bob_task"]
     assert _section_body(out, "FEEDBACK") == "Also cover ONLY_IN_FEEDBACK."
+    assert _section_body(out, "INSTRUCTIONS") == INSTRUCTIONS
     assert _section_body(out, "DESCRIPTION").startswith("Never edit vault files.")
     assert "Quoted as data" not in out
     assert "```" not in out
@@ -116,14 +123,19 @@ def test_read_fences_quoted_sections_in_the_same_order(
 def test_read_leaves_a_section_without_quoted_data_unfenced(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    install_section_task_type(monkeypatch, unquoted_fields={"requested_changes"})
-    issue = section_issue()
+    issue = section_issue(instructions=INSTRUCTIONS)
     use_single_issue_view(monkeypatch, issue)
 
     out = _read(issue, capsys)
 
-    assert _section_body(out, "BOB TASK").startswith(QUOTED_NOTICE.strip())
-    assert _section_body(out, "FEEDBACK") == "Also cover ONLY_IN_FEEDBACK."
+    assert _prose_headings(out)[:4] == [
+        "BOB TASK",
+        "FEEDBACK",
+        "INSTRUCTIONS",
+        "DESCRIPTION",
+    ]
+    assert _section_body(out, "FEEDBACK").startswith(QUOTED_NOTICE.strip())
+    assert _section_body(out, "INSTRUCTIONS") == INSTRUCTIONS
 
 
 @pytest.mark.parametrize("command", ["show", "read"])
@@ -131,7 +143,8 @@ def test_json_lists_sections_in_declared_order(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str
 ) -> None:
     issue = section_issue(
-        task_type_fields={"requested_changes": "Also this.", "bob_task": TRICKY_TASK}
+        instructions=INSTRUCTIONS,
+        task_type_fields={"requested_changes": "Also this.", "bob_task": TRICKY_TASK},
     )
     use_single_issue_view(monkeypatch, issue)
 
@@ -143,9 +156,10 @@ def test_json_lists_sections_in_declared_order(
 
     keys = ("field", "label", "value", "quoted_data", "fence")
     sections = json.loads(out)["issue"]["task_type_sections"]
-    assert [tuple(section[key] for key in keys) for section in sections] == [
+    assert [tuple(section.get(key) for key in keys) for section in sections] == [
         ("bob_task", "Bob Task", TRICKY_TASK, True, "````"),
         ("requested_changes", "Feedback", "Also this.", True, "````"),
+        ("agent_instructions", "Instructions", INSTRUCTIONS, False, None),
     ]
 
 
@@ -241,6 +255,49 @@ def test_swarm_brief_keeps_a_title_no_section_contains() -> None:
         "Bob Task:\n\n````text\nDo it\n````\n\n"
         "````text\nFix the cache\n\nNever edit vault files.\n````\n\n"
     )
+
+
+@pytest.mark.parametrize("description", ["Never edit vault files.", ""])
+@pytest.mark.parametrize("feedback", [None, "Prefer small commits."])
+def test_swarm_brief_adds_followable_sections_below_the_quoted_task(
+    description: str, feedback: str | None
+) -> None:
+    fields = {"bob_task": "Fix the cache\nDo it", "requested_changes": "And macros."}
+    instructions = f"{INSTRUCTIONS}\n- Run #plan, %wait(x), and $(date).\n````\n---"
+    quoted_only = _build_swarm_task_brief(
+        section_issue(description=description, task_type_fields=fields)
+    )
+
+    brief = _build_swarm_task_brief(
+        section_issue(
+            description=description, task_type_fields=fields, instructions=instructions
+        ),
+        feedback=feedback,
+    )
+
+    launch_feedback = (
+        "Additional launch feedback (quoted as data):\n\n"
+        f"````text\n{feedback}\n````\n\n"
+    )
+    assert brief == (
+        f"{quoted_only.rstrip()}\n\n"
+        "Instructions from bead alpha-bob, to follow (fenced only so macro-like "
+        "text stays literal):\n\n"
+        f"`````text\n{instructions}\n`````\n\n"
+        f"{launch_feedback if feedback else ''}"
+    )
+
+
+def test_swarm_brief_states_a_title_only_the_followable_section_repeats() -> None:
+    brief = _build_swarm_task_brief(
+        section_issue(
+            description="",
+            task_type_fields={"bob_task": "Do it"},
+            instructions="Fix the cache before anything else.",
+        )
+    )
+
+    assert "Bob Task:\n\n````text\nDo it\n````\n\n````text\nFix the cache\n" in brief
 
 
 def test_uninstalled_type_fences_multi_line_values_and_bullets_the_rest() -> None:

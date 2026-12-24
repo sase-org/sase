@@ -26,6 +26,7 @@ from sase.bead.model import (
 from sase.bead.project import BeadProject
 from sase.scripts import sase_clan_summary_task as card
 from tests.ace.tui._bead_section_fixtures import (
+    INSTRUCTIONS,
     REDO_TITLE,
     WORKER_RULES,
     bob_issue,
@@ -135,7 +136,7 @@ def test_redo_card_shows_every_part_in_order() -> None:
         "",
         "      Swarm: #research_swarm(plan=true)::",
         "             Compare `[the]` options.",
-        "Description: 4 lines of agent instructions, on the bead page",
+        "Description: 4 lines of worker rules, on the bead page",
         f"       Page: {PAGE_URL}",
     ]
     assert WORKER_RULES.split("\n")[0] not in parsed.plain
@@ -150,10 +151,25 @@ def test_bob_task_without_feedback_or_page_names_the_bead() -> None:
 
     assert "FEEDBACK" not in lines
     assert "│ Only the request." in lines
-    assert lines[-1] == (
-        "Description: 4 lines of agent instructions, in bead bob-cli-120"
-    )
+    assert lines[-1] == "Description: 4 lines of worker rules, in bead bob-cli-120"
     assert not any("Page" in line for line in lines)
+
+
+def test_followable_section_comes_after_the_quoted_ones() -> None:
+    parsed = _assert_fits(_markup(_issue(instructions=INSTRUCTIONS)))
+    lines = parsed.plain.split("\n")
+
+    order = [lines.index(label) for label in ("BOB TASK", "FEEDBACK", "INSTRUCTIONS")]
+    assert order == sorted(order)
+    shown = lines[order[2] + 1 :]
+    assert shown[: shown.index("")] == [
+        f"│ {line}".rstrip() for line in INSTRUCTIONS.split("\n")
+    ]
+    heading = parsed.plain.index("From sase_bob:")
+    assert any(
+        span.start <= heading < span.end and "bold" in str(span.style)
+        for span in parsed.spans
+    )
 
 
 @pytest.mark.parametrize("fields", [{}, {"bob_task": " \n"}])
