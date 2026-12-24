@@ -221,6 +221,9 @@ _DEFERRED_MODULES = (
     "sase.ace.tui.graphics._viewer_video_input",
     "sase.ace.tui.graphics._viewer_video_motion",
     "sase.ace.tui.graphics._viewer_kitty_capability",
+    # Agent invocation reaches the turn-finish boundary and the agent stop
+    # helpers, so ``sase.llm_provider`` re-exports ``invoke_agent`` lazily.
+    "sase.llm_provider._invoke",
     # Gate-fit teardown recovery: memory-audit query, prompt preprocessing,
     # and macro processor/source-render stay off first paint.
     "sase.llm_provider.preprocessing",

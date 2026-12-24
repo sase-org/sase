@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 
 from sase._lazy_exports import lazy_dir, lazy_getattr
 
-from ._invoke import invoke_agent
 from ._subprocess import stream_process_output
 from .alias_view import (
     AliasKind,
@@ -254,6 +253,7 @@ __all__ = [
 _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "FileRefMode": ("sase.llm_provider.preprocessing", "FileRefMode"),
     "PreprocessResult": ("sase.llm_provider.preprocessing", "PreprocessResult"),
+    "invoke_agent": ("sase.llm_provider._invoke", "invoke_agent"),
     "preprocess_prompt": ("sase.llm_provider.preprocessing", "preprocess_prompt"),
     "preprocess_prompt_early": (
         "sase.llm_provider.preprocessing",
@@ -266,6 +266,7 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
 }
 
 if TYPE_CHECKING:
+    from ._invoke import invoke_agent
     from .preprocessing import (
         FileRefMode,
         PreprocessResult,
@@ -276,7 +277,7 @@ if TYPE_CHECKING:
 
 
 def __getattr__(name: str) -> object:
-    """Resolve preprocessing re-exports without importing command substitution."""
+    """Resolve re-exports whose import chains are too large for TUI startup."""
     return lazy_getattr(__name__, globals(), _LAZY_EXPORTS, name)
 
 
