@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping
 from dataclasses import replace
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from sase.ace.tui.models.agent_stranded import (
@@ -355,6 +356,8 @@ def _finish_close_load(
     issue, descendants, workspace = payload
     from sase.ace.tui.modals.bead_close_modal import BeadCloseModal
 
+    from ._artifacts_beads_mutations import find_agents_to_stop
+
     def dismissed(result: BeadCloseResult | None) -> None:
         if result is None:
             return
@@ -368,7 +371,11 @@ def _finish_close_load(
         submit(issue, project, workspace, result, pane=pane)
 
     app.push_screen(
-        BeadCloseModal(issue, unclosed_descendants=descendants),
+        BeadCloseModal(
+            issue,
+            unclosed_descendants=descendants,
+            find_agents=partial(find_agents_to_stop, project, issue.id),
+        ),
         dismissed,
     )
 

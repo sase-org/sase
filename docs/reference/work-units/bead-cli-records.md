@@ -141,6 +141,12 @@ unfinished descendants with the same non-done resolution, gives each one a close
 naming the forcing parent, and records the swept descendant IDs in that parent's close
 event.
 
+When a person closes a bead as `canceled`, the command also stops the agents launched
+for it and for the beads below it, and says what it did.
+[Canceling a bead](bead-lifecycles.md#canceling-a-bead) has the details.
+`-k/--keep-agents` lets those agents carry on. It needs `--resolution canceled`, is
+saved with the close, and cannot be added to a bead that is closed already.
+
 `--note` appends one attributed note to every explicitly listed bead before any close
 events, in the same mutation, so completion evidence and the close land in one commit
 and one push instead of two. The note entry is stored as a `note_appended` event,

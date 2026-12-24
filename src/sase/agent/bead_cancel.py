@@ -254,25 +254,38 @@ def accept_canceled_bead(artifacts_dir: str | Path) -> None:
 def _canceled_in_store(
     beads_dir: Path | str, launches: Mapping[str, Mapping[str, Any]]
 ) -> dict[str, CanceledBead]:
+    if not cancel_stops_agents():
+        return {}
+    try:
+        return covering_cancels(beads_dir, launches)
+    except Exception:  # noqa: BLE001 - see the module docstring.
+        _logger.warning(
+            "Could not read whether %s was canceled in %s; starting anyway",
+            ", ".join(filter(None, map(_bead_of, launches.values()))),
+            beads_dir,
+            exc_info=True,
+        )
+        return {}
+
+
+def covering_cancels(
+    beads_dir: Path | str, launches: Mapping[str, Mapping[str, Any]]
+) -> dict[str, CanceledBead]:
+    """Return the cancel over each of *launches* that has one, whatever the config.
+
+    Raises when the store cannot be read, so that a caller who must not miss a
+    cancel does not take that for an answer.
+    """
     beads = {key: _bead_of(facts) for key, facts in launches.items()}
     bead_ids = list(dict.fromkeys(bead_id for bead_id in beads.values() if bead_id))
-    if not bead_ids or not cancel_stops_agents():
+    if not bead_ids:
         return {}
     agents = [
         {"key": key, **{field: facts.get(field) for field in _FACT_FIELDS}}
         for key, facts in launches.items()
         if beads[key]
     ]
-    try:
-        verdicts = bead_cancel_verdicts(bead_cancel_facts(beads_dir, bead_ids), agents)
-    except Exception:  # noqa: BLE001 - see the module docstring.
-        _logger.warning(
-            "Could not read whether %s was canceled in %s; starting anyway",
-            ", ".join(bead_ids),
-            beads_dir,
-            exc_info=True,
-        )
-        return {}
+    verdicts = bead_cancel_verdicts(bead_cancel_facts(beads_dir, bead_ids), agents)
     return {
         str(verdict["key"]): CanceledBead(
             bead_id=str(verdict["bead_id"]),
@@ -348,6 +361,7 @@ __all__ = [
     "canceled_sponsor",
     "canceled_start",
     "canceled_work",
+    "covering_cancels",
     "covering_close_events",
     "names_canceled_bead",
     "refuse_canceled_spawn",

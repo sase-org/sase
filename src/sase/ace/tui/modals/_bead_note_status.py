@@ -7,9 +7,9 @@ from typing import TYPE_CHECKING, Any
 from rich.cells import cell_len
 from textual.content import Content
 from textual.widget import Widget
-from textual.widgets import Checkbox
 
 from ..widgets._agent_list_render_rail_names import rail_middle_elide
+from ._box_checkbox import BoxCheckbox
 
 if TYPE_CHECKING:
     from sase.bead.changes.interrupt import InterruptChoice
@@ -75,11 +75,11 @@ class NoteOutlookLine(Widget):
         return Content(_fit(self._text, self._agent, self.content_size.width))
 
 
-class StopMonitorCheckbox(Checkbox):
-    """The choice to stop a monitor, whose box is empty until it is ticked."""
+class StopMonitorCheckbox(BoxCheckbox):
+    """The choice to stop a monitor."""
 
     def __init__(self, **kwargs: Any) -> None:
-        super().__init__(compact=True, **kwargs)
+        super().__init__(**kwargs)
         self._command = ""
 
     def offer(self, choice: InterruptChoice) -> None:
@@ -88,12 +88,8 @@ class StopMonitorCheckbox(Checkbox):
         # Content, not markup: the command may hold brackets.
         self.label = Content(choice.text)
 
-    def render(self) -> Content:
-        box = "[✓] " if self.value else "[ ] "
-        width = self.content_size.width - len(box)
-        label = Content(_fit(self.label.plain, self._command, width))
-        style = self.get_visual_style("toggle--label")
-        return Content.assemble(box, label.stylize_before(style))
+    def label_text(self, width: int) -> str:
+        return _fit(self.label.plain, self._command, width)
 
 
 __all__ = ["NoteOutlookLine", "StopMonitorCheckbox"]

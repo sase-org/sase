@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -18,6 +20,8 @@ from ._artifacts_beads_common import (
 )
 
 if TYPE_CHECKING:
+    from sase.agent.bead_stop.report import BeadAgentsReport
+
     from ..modals.bead_close_modal import BeadCloseResult
     from ..modals.bead_create_modal import BeadCreateResult
     from ..modals.bead_snooze_modal import BeadSnoozeChoice
@@ -300,7 +304,12 @@ class ArtifactsBeadsMutationActionsMixin(ArtifactsBeadsCommonMixin):
             )
 
         self.push_screen(  # type: ignore[attr-defined]
-            BeadCloseModal(row.issue, unclosed_descendants=descendants), dismissed
+            BeadCloseModal(
+                row.issue,
+                unclosed_descendants=descendants,
+                find_agents=partial(find_agents_to_stop, row.project, row.issue.id),
+            ),
+            dismissed,
         )
 
     def _confirm_bead_reopen(self, pane: ArtifactsBeadsPane, row: BeadRow) -> None:
@@ -369,17 +378,19 @@ class ArtifactsBeadsMutationActionsMixin(ArtifactsBeadsCommonMixin):
                 force=result.force,
                 note=result.note,
                 author=bead_note_author(store_project) if result.note else None,
+                keep_agents=result.keep_agents,
             )
             return store_project.show(issue.id)
 
-        def task() -> TrackedProcResult[Issue]:
+        def task() -> TrackedProcResult[_ClosedBead]:
+            from sase.bead.cancel_agents import beads_that_stop_agents
             from sase.bead.cli_common import auto_commit_bead_store, bead_store_mutation
             from sase.bead.mutation_commit import close_mutation_commit_message
 
             with bead_store_mutation(
                 auto_commit_bead_store, cwd=Path(workspace_text)
             ) as store_mutation:
-                payload = mutate(store_mutation.project)
+                closed = mutate(store_mutation.project)
                 outcome = store_mutation.project.last_mutation_outcome
                 commit_message = close_mutation_commit_message(
                     closed_ids=_close_outcome_ids(outcome, "closed_ids"),
@@ -398,9 +409,21 @@ class ArtifactsBeadsMutationActionsMixin(ArtifactsBeadsCommonMixin):
                     issue.id,
                     reason="closed_from_ace",
                 )
+            payload = _ClosedBead(
+                store_mutation.project.beads_dir,
+                beads_that_stop_agents(
+                    [closed],
+                    _close_outcome_ids(outcome, "closed_ids"),
+                    keep_agents=result.keep_agents,
+                ),
+            )
             return TrackedProcResult(True, f"Closed {issue.id}", payload)
 
-        def completed(_completion: Any) -> None:
+        def completed(completion: Any) -> None:
+            if completion.success and completion.payload.stopping:
+                self._stop_agents_of_canceled(
+                    project, workspace_text, completion.payload
+                )
             if pane is not None:
                 pane.request_explicit_refresh()
             from ._stranded_resolve_actions import schedule_stranded_resolve_refresh
@@ -420,6 +443,59 @@ class ArtifactsBeadsMutationActionsMixin(ArtifactsBeadsCommonMixin):
             dedup_key=f"beads:close:{project}:{issue.id}",
             on_complete=completed,
         )
+
+    def _stop_agents_of_canceled(
+        self, project: str, workspace: str, closed: _ClosedBead
+    ) -> None:
+        """Do what ``sase bead close -R canceled`` does once the close is saved.
+
+        A worker of its own, because agents take a while to stop. What is not
+        done when it ends is finished by the ``bead_cancel_checks`` job.
+        """
+        [bead_id] = closed.stopping
+        from .proc_actions import TrackedProcResult
+
+        def stop() -> TrackedProcResult[None]:
+            from sase.bead.cancel_agents import stop_agents_of_canceled
+
+            lines = stop_agents_of_canceled(
+                project, closed.stopping, closed.beads_dir, name_snapshots=False
+            )
+            return TrackedProcResult(True, "\n".join(lines))
+
+        def completed(completion: Any) -> None:
+            self.notify(  # type: ignore[attr-defined]
+                completion.message,
+                title=f"Canceled {bead_id}",
+                severity="information" if completion.success else "error",
+                markup=False,
+            )
+
+        self._submit_session_worker(  # type: ignore[attr-defined]
+            "bead-stop-agents",
+            stop,
+            display_name=f"Stop agents · {bead_id}",
+            cl_name=bead_id,
+            project_file=workspace,
+            dedup_key=f"beads:stop-agents:{project}:{bead_id}",
+            on_complete=completed,
+        )
+
+
+@dataclass(frozen=True)
+class _ClosedBead:
+    """What a finished close leaves to do."""
+
+    beads_dir: Path
+    stopping: Sequence[str]
+    """The bead whose agents have to stop, or nothing."""
+
+
+def find_agents_to_stop(project: str, bead_id: str) -> BeadAgentsReport:
+    """Return whom canceling *bead_id* would stop. Blocks for seconds."""
+    from sase.agent.bead_stop import preview_bead_agents
+
+    return preview_bead_agents(project, [bead_id])
 
 
 def _close_outcome_ids(outcome: Mapping[str, object] | None, field: str) -> list[str]:

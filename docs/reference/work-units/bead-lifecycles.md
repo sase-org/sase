@@ -51,6 +51,47 @@ or resolution agrees with the recorded close, and fails without writing when the
 conflicts. Historical closed beads are not backfilled, so their resolution remains unset
 and human-readable detail views show `(unrecorded)`.
 
+## Canceling a bead {#canceling-a-bead}
+
+When a person closes a bead as `canceled`, every agent launched for it or for a bead
+below it stops, and nothing new starts for them.
+
+```text
+$ sase bead close sase-249 -R canceled -r "Not needed"
+✓ Closed          sase-249 — Canceling an Obsidian task…
+  Stopped 7 agents. sase-249--code was already finishing, so it was left to finish.
+```
+
+This covers swarm members, later turns, monitors, gates, waiting agents, queued launches
+and the agents of child epics. SASE takes a snapshot of each agent's unfinished work
+before it stops the agent, and the reply lists the snapshot files. If something cannot
+be saved, the agent still stops, but its workspace is kept.
+
+| Close                                                      | Its agents  |
+| ---------------------------------------------------------- | ----------- |
+| `canceled` by a person, in a terminal, the TUI, or a gate  | Are stopped |
+| `canceled` in an app such as Bob that acts for a person    | Are stopped |
+| `canceled` with `--keep-agents`                            | Carry on    |
+| `canceled` by an agent, or by SASE for its own bookkeeping | Carry on    |
+| `done` or `superseded`                                     | Carry on    |
+
+Some agents are left alone, and the reply says why:
+
+- An agent that is already finishing completes its commit. Nothing starts after it.
+- An agent that a person [hijacked](../agents/agent-sessions.md#hijack-recovery) belongs
+  to that person.
+- An agent that a person launched after the cancel keeps running.
+
+The command waits up to 15 seconds. The
+[`bead_cancel_checks` job](../automation/scheduler-default-routines.md#waits-10-second-interval)
+finishes the rest. It also handles cancels made through a gate or on another machine,
+once this machine has synced its beads. An epic that was being created during the cancel
+is completed first. Then its agents are stopped and its beads are closed.
+
+Reopening the bead ends the stop: agents that still run are left alone, and agents that
+were stopped stay stopped. Turn the whole behavior off with
+[`bead.cancel.stops_agents`](../config/automation.md#bead-cancel-stops_agents).
+
 ## Flag Bead Lifecycle
 
 A flag bead is not a fourth issue type and not the epic or task that introduced a

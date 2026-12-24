@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from sase.bead.cancel_agents import beads_that_stop_agents, stop_agents_of_canceled
 from sase.bead.changes.outlook import print_replies, watch_person_changes
 from sase.bead.cli_common import (
     auto_commit_bead_store,
@@ -24,7 +26,7 @@ from sase.bead.epic_symbols import (
     raise_if_leftover_epic_symbols,
     raise_if_surviving_flag_definition,
 )
-from sase.bead.model import Issue, IssueType
+from sase.bead.model import Issue, IssueType, Resolution
 from sase.bead.mutation_commit import (
     close_mutation_commit_message,
     require_mutation_commit_message,
@@ -252,6 +254,14 @@ def handle_bead_close(args: argparse.Namespace) -> None:
     except CliFileValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         sys.exit(1)
+    keep_agents = bool(getattr(args, "keep_agents", False))
+    if keep_agents and getattr(args, "resolution", None) != Resolution.CANCELED.value:
+        print(
+            "Error: --keep-agents needs --resolution canceled, "
+            "because no other close stops agents",
+            file=sys.stderr,
+        )
+        sys.exit(1)
     phases = getattr(args, "phases", None)
     bead_context = resolve_bead_operation_context(args.ids, for_write=True)
     routed_ids = list(bead_context.resolved_ids)
@@ -336,6 +346,7 @@ def handle_bead_close(args: argparse.Namespace) -> None:
                 note=note,
                 author=author,
                 note_attachments=note_attachments,
+                keep_agents=keep_agents,
             )
         except KeyError as exc:
             message = str(exc.args[0]) if exc.args else ""
@@ -402,7 +413,44 @@ def handle_bead_close(args: argparse.Namespace) -> None:
         noted_ids=noted_ids,
         cascade_closed_ids=cascade_closed_ids,
     )
-    print_replies(watch, [issue.id for issue in closed])
+    if keep_agents and already_closed_ids:
+        print(
+            f"{', '.join(already_closed_ids)} was closed before, "
+            "so --keep-agents changed nothing there."
+        )
+    stopping = beads_that_stop_agents(
+        closed, {*closed_ids, *cascade_closed_ids}, keep_agents=keep_agents
+    )
+    # Agents belong to a project, so a store outside of any has none.
+    project = _project_name(bead_context) if stopping else None
+    if project is not None:
+        _stop_agents(project, stopping, mutation.project.beads_dir)
+    else:
+        print_replies(watch, [issue.id for issue in closed])
+
+
+def _stop_agents(project: str, bead_ids: Sequence[str], beads_dir: Path) -> None:
+    """Stop the agents of the beads that were just canceled, and say so."""
+    from rich.console import Console
+
+    # The close is saved, so its row has to show before the wait.
+    sys.stdout.flush()
+    try:
+        with Console(stderr=True).status("Stopping its agents…"):
+            lines = stop_agents_of_canceled(project, bead_ids, beads_dir)
+    except KeyboardInterrupt:
+        lines = ["Stopped waiting. SASE stops the agents in the background."]
+    for line in lines:
+        print(f"  {line}")
+
+
+def _project_name(bead_context: BeadOperationContext | None) -> str | None:
+    """Return the directory name of the project whose beads were written."""
+    from sase.bead.project_name import infer_project_name_from_cwd
+
+    if bead_context is not None and bead_context.project_key:
+        return bead_context.project_key
+    return infer_project_name_from_cwd()
 
 
 def _settle_close_task_gates(
@@ -428,14 +476,8 @@ def _settle_close_task_gates(
     if not gateable_ids:
         return
     from sase.bead.close_gate_settle import settle_closed_task_bead_gates
-    from sase.bead.project_name import infer_project_name_from_cwd
 
-    project_name = (
-        bead_context.project_key
-        if bead_context is not None and bead_context.project_key
-        else infer_project_name_from_cwd()
-    )
-    settle_closed_task_bead_gates(project_name, gateable_ids)
+    settle_closed_task_bead_gates(_project_name(bead_context), gateable_ids)
 
 
 def _owner_symbol_scan_detail(

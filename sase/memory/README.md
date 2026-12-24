@@ -116,8 +116,8 @@ strand inherits no `type:` of its own and never inlines into `AGENTS.md`.
 - Kind: memory web descriptor
 - Description: Architectural decision records — accepted choices, their rejected
   alternatives, and what would reopen them.
-- Lines: 157
-- Approx. tokens: 2475
+- Lines: 161
+- Approx. tokens: 2542
 
 ### `sase/memory/glossary.md`
 
@@ -220,8 +220,8 @@ strand inherits no `type:` of its own and never inlines into `AGENTS.md`.
   types and tiers, the status lifecycle agents must never hand-edit, task-bead triage,
   phase-bead description prefixes, and non-cascading close, resolution, and note
   semantics.
-- Lines: 157
-- Approx. tokens: 2136
+- Lines: 160
+- Approx. tokens: 2192
 
 ### `sase/memory/sase_flags.md`
 
@@ -293,8 +293,8 @@ strand inherits no `type:` of its own and never inlines into `AGENTS.md`.
 - Core notes: 3
 - Reference notes: 17
 - Web descriptor notes: 3
-- Total lines: 1772
-- Total approx. tokens: 24885
+- Total lines: 1779
+- Total approx. tokens: 25008
 
 ## Commands
 

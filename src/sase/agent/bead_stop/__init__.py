@@ -11,6 +11,9 @@ Two calls make up the interface, and both return a
   beads_dir=None)`` acts, looks again, and reports the same view with what it
   did. *deadline* is a ``time.monotonic()`` value.
 
+``preview_bead_agents`` answers for a bead that is not canceled yet: whom would
+it stop?
+
 Ask :attr:`BeadAgentsReport.remaining` whether anything is left to do. It is
 ``False`` only after a complete look that found nothing. While it is ``True``,
 call ``stop_bead_agents`` again later. Any call can be the last one: it can be
@@ -34,7 +37,10 @@ package finds the turns, reads their facts and reports. It does not depend on
 the CLI, the scheduler or Bob.
 """
 
-from sase.agent.bead_stop.inspection import inspect_bead_agents
+from sase.agent.bead_stop.inspection import (
+    inspect_bead_agents,
+    preview_bead_agents,
+)
 from sase.agent.bead_stop.members import MemberStop, stop_member
 from sase.agent.bead_stop.preserve import (
     SaveResult,
@@ -59,6 +65,7 @@ __all__ = [
     "finish_save",
     "inspect_bead_agents",
     "prepare_save",
+    "preview_bead_agents",
     "recheck_target",
     "repair_saves",
     "stop_bead_agents",

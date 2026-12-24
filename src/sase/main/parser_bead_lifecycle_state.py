@@ -31,6 +31,8 @@ def register_bead_close_parser(
             "target is an epic whose numbered phase beads are closed instead. "
             "Full IDs can route to another enabled project's owning store; "
             "mixed-store close batches are rejected before mutation. "
+            "When a person closes a bead as canceled, SASE saves the unfinished "
+            "work of the agents launched for it and stops them; -k keeps them. "
             f"Free-text values accept {AT_PATH_PREFIX}<path>."
         ),
         epilog=(
@@ -38,7 +40,9 @@ def register_bead_close_parser(
             '  sase bead close sase-at.1 --note "verified with just check"\n'
             "  sase bead close sase-at -p 1,2,3\n"
             "  sase bead close sase-at -p 1-3\n"
-            '  sase bead close sase-at -p 1-3,5 --reason "phases landed together"'
+            '  sase bead close sase-at -p 1-3,5 --reason "phases landed together"\n'
+            '  sase bead close sase-at.2 -R canceled -r "Not needed"\n'
+            '  sase bead close sase-at.2 -R canceled -r "Not needed" --keep-agents'
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -58,6 +62,16 @@ def register_bead_close_parser(
         help=(
             "Close unfinished descendants; requires --reason and a "
             "non-done --resolution"
+        ),
+    )
+    parser.add_argument(
+        "-k",
+        "--keep-agents",
+        dest="keep_agents",
+        action="store_true",
+        help=(
+            "Let the agents launched for these beads carry on; "
+            "only with --resolution canceled"
         ),
     )
     parser.add_argument(

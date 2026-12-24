@@ -1,4 +1,4 @@
-{"count": 3846, "rev": "6bf43fdaf186", "schema": "sase.footprint.catalog/1"}
+{"count": 3848, "rev": "01d8ea9bf02c", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -42,8 +42,9 @@
 {"area": "automation", "id": "auto:axe.sidecar_sync.sidecar_auto_sync", "kind": "auto", "label": "Fetch and fast-forward opted-in primary sidecar clones (plans, beads, research, custom)", "ns": "auto", "parent": "auto:axe.sidecar_sync", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.usage", "kind": "auto", "label": "Refresh subscription-usage windows every minute", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.usage.usage_refresh", "kind": "auto", "label": "Refresh due subscription-usage windows inline", "ns": "auto", "parent": "auto:axe.usage", "src": "sase/default_config.yml"}
-{"area": "automation", "id": "auto:axe.waits", "kind": "auto", "label": "Reconcile bead claims and flush orphaned epic launches", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
+{"area": "automation", "id": "auto:axe.waits", "kind": "auto", "label": "Reconcile bead claims, stop agents of canceled beads, and flush orphaned epic launches", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.waits.agent_auto_restart", "kind": "auto", "label": "Sweep update-skew recoveries and submit the healer as a durable proc", "ns": "auto", "parent": "auto:axe.waits", "src": "sase/default_config.yml"}
+{"area": "automation", "id": "auto:axe.waits.bead_cancel_checks", "kind": "auto", "label": "Stop the agents of beads that a person canceled, wherever the cancel came from", "ns": "auto", "parent": "auto:axe.waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.waits.bead_claim_checks", "kind": "auto", "label": "Acquire missing bead claims for live pre-launch agents and release claims held by dead ones", "ns": "auto", "parent": "auto:axe.waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.waits.epic_launch_flush", "kind": "auto", "label": "Flush planner completion notifications orphaned by an unsettled epic launch", "ns": "auto", "parent": "auto:axe.waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.waits.epic_liveness", "kind": "auto", "label": "Recover eligible stranded epic plans through durable land-only submissions", "ns": "auto", "parent": "auto:axe.waits", "src": "sase/default_config.yml"}
@@ -556,6 +557,7 @@
 {"area": "cli.bead", "id": "cli:bead.close", "kind": "command", "label": "Close one or more issues", "ns": "cli", "parent": null, "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.close#allow_sensitive", "kind": "option", "label": "Option --allow_sensitive of cli:bead.close", "ns": "cli", "parent": "cli:bead.close", "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.close#force", "kind": "option", "label": "Option --force of cli:bead.close", "ns": "cli", "parent": "cli:bead.close", "src": "sase/main/parser_bead.py:register_bead_parser"}
+{"area": "cli.bead", "id": "cli:bead.close#keep_agents", "kind": "option", "label": "Option --keep_agents of cli:bead.close", "ns": "cli", "parent": "cli:bead.close", "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.close#local_only", "kind": "option", "label": "Option --local_only of cli:bead.close", "ns": "cli", "parent": "cli:bead.close", "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.close#no_push", "kind": "option", "label": "Option --no_push of cli:bead.close", "ns": "cli", "parent": "cli:bead.close", "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.close#note", "kind": "option", "label": "Option --note of cli:bead.close", "ns": "cli", "parent": "cli:bead.close", "src": "sase/main/parser_bead.py:register_bead_parser"}

@@ -10,9 +10,15 @@ from typing import Any
 
 import pytest
 
-from sase.agent.bead_stop import BeadAgent, BeadAgentsReport, inspect_bead_agents
+from sase.agent.bead_stop import (
+    BeadAgent,
+    BeadAgentsReport,
+    inspect_bead_agents,
+    preview_bead_agents,
+)
 from sase.agent.bead_stop.report import ElsewhereAgent, LandedCommit
 from sase.agent.launch_bead import LAUNCH_BEAD_CLOSE_EVENT_FIELD
+from sase.bead.model import Status
 from sase.bead.project import BeadProject
 from sase.core.agent_scan_facade import default_agent_artifact_index_path
 from sase.core.paths import sase_projects_dir
@@ -226,6 +232,56 @@ def test_a_turn_that_may_have_been_missed_prevents_an_all_clear(
 
     assert report.gaps == ("only the newest 1 turns were read",)
     assert report.remaining and not report.still_running
+
+
+def test_abandoned_turns_of_other_beads_do_not_get_in_the_way(
+    world: CancelWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task, other = world.task(), world.task()
+    mine = world.turn(bead_id=task)
+    for _ in range(3):
+        # They never recorded their end, and name another bead or none.
+        world.turn(bead_id=other)
+        world.turn(agent_clan="other", agent_clan_generation="g1")
+        world.turn()
+    index_turns()
+    world.cancel(task)
+    monkeypatch.setattr("sase.agent.bead_stop.discovery._MAX_TURN_READS", 1)
+
+    report = look(task)
+
+    assert [agent.key for agent in report.agents] == [mine]
+    assert not report.gaps
+
+
+def test_a_preview_says_whom_a_cancel_would_stop(
+    world: CancelWorld, process: LiveProcess
+) -> None:
+    epic, first, second = world.epic()
+    unrelated = world.task()
+    working = world.turn(first, **process(), **RUNNING)
+    ending = world.turn(
+        second, **process(), **{**RUNNING, "lifecycle_phase": "finalizing"}
+    )
+    world.turn(unrelated, **process(), **RUNNING)
+    assert not look(epic).agents
+
+    preview = preview_bead_agents(PROJECT, [epic])
+
+    assert [agent.key for agent in preview.still_running] == [working]
+    assert [agent.key for agent in preview.left_to_finish] == [ending]
+    # Nothing was canceled by asking.
+    assert not look(epic).agents
+    assert world.store.show(epic).status is not Status.CLOSED
+    world.cancel(epic)
+    assert look(epic).agents and {
+        (agent.key, agent.outcome) for agent in look(epic).agents
+    } == {(agent.key, agent.outcome) for agent in preview.agents}
+
+
+def test_a_preview_does_nothing_with_the_setting_off(world: CancelWorld) -> None:
+    world.stops_agents(False)
+    assert preview_bead_agents(PROJECT, [world.task()]).disabled
 
 
 def test_a_lost_index_cannot_vouch_for_an_older_clan(

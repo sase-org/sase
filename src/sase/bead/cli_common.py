@@ -452,6 +452,40 @@ def bead_store_mutation(
             publish_changes(changed_store, changed_ids)
     if committed:
         _refresh_touch_index_after_mutation(mutation.project.beads_dir, cwd=cwd)
+    if mutation.commit_message is not None:
+        # Last, so that the command that closed the beads acts on them first.
+        _announce_closes(mutation.project, cwd=cwd, bead_context=routed_bead_context)
+
+
+def _announce_closes(
+    project: BeadProject,
+    *,
+    cwd: Path | None,
+    bead_context: BeadOperationContext | None,
+) -> None:
+    """Wake the jobs that act on closed beads, after a person closed some.
+
+    ``bead_cancel_checks`` stops the agents of a canceled bead. Gates close
+    beads without waiting for that, so the job has to hear of it soon.
+    """
+    from sase.bead.changes.interrupt import person_is_acting
+
+    outcome = project.last_mutation_outcome
+    if not (outcome.get("closed_ids") or outcome.get("cascade_closed_ids")):
+        return
+    if not person_is_acting():
+        return
+    try:
+        from sase.bead.project_name import infer_project_name_from_cwd
+        from sase.turns.settlement import touch_turn_refresh_pulse
+
+        touch_turn_refresh_pulse(
+            bead_context.project_key
+            if bead_context is not None
+            else infer_project_name_from_cwd(None if cwd is None else str(cwd))
+        )
+    except Exception:  # noqa: BLE001 - the jobs also run without it, only later.
+        _logger.warning("Could not announce closed beads", exc_info=True)
 
 
 def _routed_bead_context(

@@ -518,12 +518,12 @@ Options:
 ## `sase bead close`
 
 ```text
-usage: sase bead close [-h] ID [ID ...] [-f] [-P] [-n NOTE] [-S] [-L] [-K]
-                       [-W] [-y] [-p SPEC] [-r REASON]
+usage: sase bead close [-h] ID [ID ...] [-f] [-k] [-P] [-n NOTE] [-S] [-L]
+                       [-K] [-W] [-y] [-p SPEC] [-r REASON]
                        [-R {canceled,done,superseded}]
 ```
 
-Close one or more issues atomically. With --phases, the single target is an epic whose numbered phase beads are closed instead. Full IDs can route to another enabled project's owning store; mixed-store close batches are rejected before mutation. Free-text values accept @<path>.
+Close one or more issues atomically. With --phases, the single target is an epic whose numbered phase beads are closed instead. Full IDs can route to another enabled project's owning store; mixed-store close batches are rejected before mutation. When a person closes a bead as canceled, SASE saves the unfinished work of the agents launched for it and stops them; -k keeps them. Free-text values accept @<path>.
 
 Options:
 
@@ -532,6 +532,7 @@ Options:
 | `-S`, `--allow-sensitive`                  | Attach files from sensitive paths                                                                                                                                           | `false` |
 | `-f`, `--force`                            | Close unfinished descendants; requires --reason and a non-done --resolution                                                                                                 | `false` |
 | `-h`, `--help`                             | show this help message and exit                                                                                                                                             | —       |
+| `-k`, `--keep-agents`                      | Let the agents launched for these beads carry on; only with --resolution canceled                                                                                           | `false` |
 | `-L`, `--local-only`                       | Keep new attachments on this machine without uploading                                                                                                                      | `false` |
 | `-P`, `--no-push`                          | Commit the close locally but skip the post-commit push                                                                                                                      | `false` |
 | `-n NOTE`, `--note NOTE`                   | Append this attributed note to each issue before closing it; @<path> reads it from that file, @@ escapes a literal leading @                                                | —       |

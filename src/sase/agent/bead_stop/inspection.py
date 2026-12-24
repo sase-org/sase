@@ -47,6 +47,21 @@ def inspect_bead_agents(
     return describe(project, wanted, find_targets(project, wanted, beads_dir=beads_dir))
 
 
+def preview_bead_agents(
+    project: str, bead_ids: Iterable[str], *, beads_dir: Path | None = None
+) -> BeadAgentsReport:
+    """Return whom it would stop if a person canceled *bead_ids* now.
+
+    The agents to be stopped are ``still_running`` in the report. Changes nothing,
+    like :func:`inspect_bead_agents`.
+    """
+    wanted = tuple(dict.fromkeys(bead_ids))
+    if not bead_cancel.cancel_stops_agents():
+        return BeadAgentsReport(project, wanted, disabled=True)
+    scan = find_targets(project, wanted, beads_dir=beads_dir, as_if_canceled=True)
+    return describe(project, wanted, scan)
+
+
 def describe(
     project: str, bead_ids: tuple[str, ...], scan: TargetScan
 ) -> BeadAgentsReport:
@@ -181,4 +196,10 @@ def _is_covered(target: TurnTarget) -> bool:
     return target.verdict.kind != "leave_alone" or target.verdict.reason == "settled"
 
 
-__all__ = ["describe", "describe_target", "inspect_bead_agents", "standing"]
+__all__ = [
+    "describe",
+    "describe_target",
+    "inspect_bead_agents",
+    "preview_bead_agents",
+    "standing",
+]

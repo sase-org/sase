@@ -49,8 +49,9 @@ agent sees only when it reads the bead.
   then as one line until the agent reads the bead. Claude agents also get it
   [after other tool calls](../providers/claude.md#bead-change-notices).
 - **While it waits on a monitor:** the notice leads the follow-up agent's prompt.
-- **When someone cancels the bead:** the heading reads `BEAD CANCELED`. The agent's
-  monitor keeps running.
+- **When someone cancels the bead:** the heading reads `BEAD CANCELED`. An agent hears
+  of a cancel only if it was allowed to carry on, because
+  [a person's cancel stops the bead's agents](bead-lifecycles.md#canceling-a-bead).
 
 A full or JSON `sase bead read` clears the changes it displays; compact output does not.
 The read starts with **Changed since your last read**, and JSON output carries the same

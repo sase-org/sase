@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import time
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -18,6 +18,15 @@ if TYPE_CHECKING:
 #: Listing the whole store takes about this long. Asking for one bead's children
 #: takes 40 ms, or 500 ms from a store whose read cache is cold.
 _LISTING_SECONDS = 0.8
+
+#: How the core would describe a cancel that a person is about to make. No event
+#: has this ID, so no launch can have known of it.
+_CANCEL_TO_COME = {
+    "event_id": "cancel-to-come",
+    "resolution": "canceled",
+    "origin": "human",
+    "keep_agents": False,
+}
 
 
 class BeadScopeError(Exception):
@@ -47,6 +56,33 @@ class BeadScope:
             if verdict["verdict"] == "stop"
             or (not by_person and verdict["verdict"] != "not_covered")
         )
+
+    def as_if_canceled(self, bead_ids: Iterable[str]) -> BeadScope:
+        """Return this scope as it would be if a person canceled *bead_ids* now.
+
+        The core rule then answers for a cancel that has not happened yet. A bead
+        that is closed already stays as it is.
+        """
+        from sase.bead.model import Resolution, Status
+
+        now = datetime.now(UTC).isoformat()
+        beads = dict(self.beads)
+        for bead_id in bead_ids:
+            bead = beads.get(bead_id)
+            if bead is not None and bead.status is not Status.CLOSED:
+                beads[bead_id] = replace(
+                    bead,
+                    status=Status.CLOSED,
+                    resolution=Resolution.CANCELED,
+                    closed_at=now,
+                )
+        close_facts = [
+            fact
+            if beads.get(fact["issue_id"]) is self.beads.get(fact["issue_id"])
+            else {**fact, "close": dict(_CANCEL_TO_COME)}
+            for fact in self.close_facts
+        ]
+        return replace(self, beads=beads, close_facts=close_facts)
 
     def open_below_a_cancel(self) -> dict[str, Mapping[str, Any]]:
         """Return the core rule's verdict for each open bead that a person's

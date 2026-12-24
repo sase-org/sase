@@ -134,6 +134,28 @@ an `@xlarge` successor that strands again. See
 
 [Read the full record on GitHub.](https://github.com/sase-org/sase/blob/master/sase/memory/decisions/below-floor-strands-escalate.md)
 
+## Canceling A Bead Stops Its Agents {#canceled-bead-stops-agents}
+
+_Status: accepted · Decided: 2026-12-24._
+
+_Also known as: canceled-bead-stops-agents, cancel stops agents, keep-agents._
+
+When a person cancels a bead, every agent launched for it is stopped with its work
+saved, and nothing new starts for it.
+
+**Claim.** When a person cancels a bead, every agent launched for that bead or for one
+below it stops, and nothing new starts for them. The canceled bead is the only stop
+order: it is closed first, the agents are stopped second, and any later pass can finish
+a stop that broke off. A cancel counts as a person's by the origin on its close event,
+`human` or `bridge`, never by who seems to have run the command. Four limits hold. An
+agent that is already finishing may finish. A turn that a person hijacked, or launched
+after the cancel, is left alone. Closing as `done` or `superseded` stops nobody.
+`--keep-agents` is saved on the close event, so no later pass overrules it. This
+supersedes [Running Agents Follow The Live Bead](#live-bead-not-snapshot) for a person's
+cancel only.
+
+[Read the full record on GitHub.](https://github.com/sase-org/sase/blob/master/sase/memory/decisions/canceled-bead-stops-agents.md)
+
 ## Check-Full Is Explicit-Only {#check-full-is-explicit}
 
 _Status: accepted · Decided: 2026-09-19._
@@ -594,7 +616,8 @@ Memory Webs section. A roster read is audited and can be batched with strand rea
 
 ## Running Agents Follow The Live Bead {#live-bead-not-snapshot}
 
-_Status: accepted · Decided: 2026-12-22._
+_Status: superseded-in-part · Decided: 2026-12-22 · Superseded by:
+[Canceling A Bead Stops Its Agents](#canceled-bead-stops-agents)._
 
 _Also known as: live-bead-not-snapshot, live bead, bead change enforcement._
 

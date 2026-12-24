@@ -113,15 +113,25 @@ class _TargetRecheck:
 
 
 def find_targets(
-    project: str, bead_ids: Iterable[str], *, beads_dir: Path | None = None
+    project: str,
+    bead_ids: Iterable[str],
+    *,
+    beads_dir: Path | None = None,
+    as_if_canceled: bool = False,
 ) -> TargetScan:
     """Find the turns and launches behind *bead_ids* and every bead below them.
 
     Reads only: it signals nothing and writes nothing. Turns of other beads
     that had to be read are left out, even if another cancel covers them.
+
+    *as_if_canceled* asks whom a cancel of *bead_ids* would cover. Such a scan is
+    only for showing: :func:`recheck_target` goes by the beads as they are.
     """
+    wanted = tuple(bead_ids)
     try:
-        scope = load_bead_scope(project, bead_ids, beads_dir)
+        scope = load_bead_scope(project, wanted, beads_dir)
+        if as_if_canceled:
+            scope = scope.as_if_canceled(wanted)
         gaps = tuple(f"{bead_id} is not in the bead store" for bead_id in scope.missing)
         # An open bead covers nobody, so there is no turn worth reading.
         if not scope.canceled_beads():

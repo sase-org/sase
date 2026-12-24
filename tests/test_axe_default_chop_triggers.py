@@ -25,6 +25,7 @@ from sase.axe.config import AxeConfig, ChopConfig, LumberjackConfig, load_axe_co
 from sase.axe.lumberjack import Lumberjack
 from sase.core.paths import sase_home
 from sase.core.time import get_timezone
+from sase.scripts._bead_cancel_checks_pass import WORK_SECONDS
 
 from tests._axe_lumberjack_fixtures import streamed_ok
 
@@ -42,6 +43,7 @@ _PATCH_GLOB_CHOPS = (
 # inside run directories never match this project-level glob; only the
 # project ``artifacts/.ace_refresh_pulse`` does.
 _PULSE_CHOPS = (
+    ("waits", "bead_cancel_checks"),
     ("waits", "bead_claim_checks"),
     ("agent_waits", "wait_checks"),
 )
@@ -57,6 +59,7 @@ _ALL_GUARDED_CHOPS = (
     ("hooks", "comment_zombie_checks"),
     ("hooks", "suffix_transforms"),
     ("hooks", "orphan_cleanup"),
+    ("waits", "bead_cancel_checks"),
     ("waits", "bead_claim_checks"),
     ("agent_waits", "wait_checks"),
 )
@@ -386,7 +389,9 @@ def test_pulse_chops_skip_lock_files_and_new_day_dir(lane: str, chop_name: str) 
 def test_max_quiet_fires_even_with_no_watched_change(lane: str, chop_name: str) -> None:
     """A missed/unobservable change only delays a fire by ``max_quiet``, never loses it."""
     chop = _default_chop(lane, chop_name)
-    assert chop.trigger.get("max_quiet") == "120s"
+    # A canceled bead's agents must not go on for two minutes.
+    expected = "60s" if chop_name == "bead_cancel_checks" else "120s"
+    assert chop.trigger.get("max_quiet") == expected
     tz = get_timezone()
     t0 = datetime(2026, 1, 1, 12, 0, 0, tzinfo=tz)
 
@@ -421,17 +426,22 @@ def test_orphan_agent_scope_reap_keeps_the_always_trigger() -> None:
     assert chop.timeout == 120
 
 
-def test_waits_lane_holds_bead_claim_checks_and_epic_recovery_jobs() -> None:
+def test_waits_lane_holds_bead_checks_and_epic_recovery_jobs() -> None:
     """``wait_checks`` moved to ``agent_waits``; ``sidecar_auto_sync`` to ``sidecar_sync``."""
     cfg = load_axe_config()
     assert sorted(c.name for c in cfg.lumberjacks["waits"].chops) == [
         "agent_auto_restart",
+        "bead_cancel_checks",
         "bead_claim_checks",
         "epic_launch_flush",
         "epic_liveness",
         "epic_rearm",
         "escalation_chop",
     ]
+    bead_cancel_checks = _default_chop("waits", "bead_cancel_checks")
+    assert bead_cancel_checks.script == "sase_job_bead_cancel_checks"
+    # Longer than a pass stops agents for, plus the last look.
+    assert bead_cancel_checks.timeout == 2 * WORK_SECONDS
     epic_launch_flush = _default_chop("waits", "epic_launch_flush")
     assert epic_launch_flush.trigger == {"provider": "always"}
     assert epic_launch_flush.run_every == 30

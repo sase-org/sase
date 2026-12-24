@@ -41,11 +41,13 @@ PID does not touch any project, claim, or artifact file.
 
 ## waits (10-second interval) {#waits-10-second-interval}
 
-This routine reconciles bead claims and recovers interrupted work.
+This routine reconciles bead claims, stops the agents of canceled beads, and recovers
+interrupted work.
 
 | Job                  | Description                                                   |
 | -------------------- | ------------------------------------------------------------- |
 | `bead_claim_checks`  | Acquire/release bead claims for pre-launch agents             |
+| `bead_cancel_checks` | Stop the agents of beads that a person canceled               |
 | `epic_launch_flush`  | Flush planner completions orphaned by unsettled epic launches |
 | `epic_liveness`      | Recover eligible stranded epic plans through durable procs    |
 | `epic_rearm`         | Relaunch epic waiters a reboot killed, once per epic per boot |
@@ -196,6 +198,13 @@ also reconciles owners the bounded slices leave out: hidden or dismissed agents 
 never wrote a done marker, and agents that finished more than 24 hours earlier. A
 missing or failing index falls back to the full filesystem walk, as does
 `SASE_CHOP_SCAN_FULL_WALK=1`.
+
+`bead_cancel_checks` stops the agents of
+[canceled beads](../work-units/bead-lifecycles.md#canceling-a-bead) that no command has
+stopped yet. It uses the trigger of `bead_claim_checks` with `max_quiet: "60s"`; a close
+and a bead sync both touch the pulse. The first pass only notes which beads are closed,
+so older cancels stop nobody. Later passes ask only about newly closed beads and new
+turns. If nothing changes, retries slow down from 10 seconds to 5 minutes.
 
 `agent_auto_restart` sweeps update-skew recoveries (see
 [Agent auto-restart](../agent-auto-restart.md) for the full feature guide): it

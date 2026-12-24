@@ -228,7 +228,7 @@ def test_only_a_change_an_agent_must_read_gets_a_reply(
 def test_close_and_open_get_a_reply(world: BeadChangesWorld) -> None:
     _run(world)
 
-    out, _ = world.run("close", world.bead_id, "--resolution", "canceled")
+    out, _ = world.run("close", world.bead_id, "--resolution", "superseded")
     assert out.splitlines()[-1] == NEXT_COMMAND
     out, _ = world.run("open", world.bead_id)
     assert out.splitlines()[-1] == NEXT_COMMAND
@@ -237,7 +237,9 @@ def test_close_and_open_get_a_reply(world: BeadChangesWorld) -> None:
 def test_a_close_that_is_not_pushed_promises_nothing(world: BeadChangesWorld) -> None:
     _run(world)
 
-    out, _ = world.run("close", world.bead_id, "--resolution", "canceled", "--no-push")
+    out, _ = world.run(
+        "close", world.bead_id, "--resolution", "superseded", "--no-push"
+    )
 
     assert len(out.splitlines()) == 1
 

@@ -11300,7 +11300,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "8695eae1c5749f80",
+            "description_digest": "39d9ead6ee31ed9c",
             "hidden": false,
             "mutex_groups": [],
             "name": "close",
@@ -11333,6 +11333,22 @@
                 "strings": [
                   "-f",
                   "--force"
+                ],
+                "takes_value": false,
+                "value_hint": null
+              },
+              {
+                "choices": null,
+                "default": "False",
+                "dest": "keep_agents",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-k",
+                  "--keep-agents"
                 ],
                 "takes_value": false,
                 "value_hint": null

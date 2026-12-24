@@ -131,6 +131,9 @@ free-text `--reason`.
 - `-p 1-3` on an epic bead closes only those phase beads. `sase bead open <id>` reopens
   a bead and every closed ancestor above it.
 - Never close the parent epic bead; its land agent does that.
+- When a person closes a bead as `canceled`, SASE saves the unfinished work of every
+  agent launched for it or below it, stops them, and starts nothing new. `--keep-agents`
+  spares them. A cancel by an agent stops nobody.
 
 ## Notes And History
 

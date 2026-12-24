@@ -1497,7 +1497,7 @@ axe:
             exited without reporting.
     waits:
       description: |-
-        Reconcile bead claims and flush orphaned epic launches
+        Reconcile bead claims, stop agents of canceled beads, and flush orphaned epic launches
 
         Runs every ten seconds so short-lived bead claims are reconciled quickly. Agent dependency resolution
         lives in the agent_waits lane and sidecar syncing in the sidecar_sync lane; Patch lifecycle checks and
@@ -1519,6 +1519,22 @@ axe:
             missing claim for a live waiting agent, and releases a claimed bead when its unpromoted owner has died.
             Reconciled dead records are tombstoned so later ticks avoid reopening their stores, while a failed project
             read is retried safely.
+        - name: bead_cancel_checks
+          script: sase_job_bead_cancel_checks
+          timeout: "90s"
+          trigger:
+            provider: fs
+            max_quiet: "60s"
+            paths:
+              - path: projects
+                glob: "*/artifacts/.ace_refresh_pulse"
+          description: |-
+            Stop the agents of beads that a person canceled, wherever the cancel came from
+
+            Finishes what a close command left and handles cancels made by gates, other machines, and apps such as
+            Bob. The first pass only notes where each store stands, so older cancels stop nobody. Later passes ask
+            about newly closed beads and new turns only. Sends one notice per agent that will not stop or whose work
+            was lost. Does nothing while bead.cancel.stops_agents is false.
         - name: epic_launch_flush
           script: sase_job_epic_launch_flush
           run_every: "30s"
@@ -2400,10 +2416,13 @@ bead:
     # run, commits nothing, and keeps the bead open.
     enforcement: observe
   cancel:
-    # When true and a person cancels a bead, SASE starts nothing new for it:
-    # no follow-up, retry, released wait, recovery, or child epic. Cancels made
-    # by an agent never count, and a launch made by hand afterwards still runs.
-    stops_agents: false
+    # When true and a person cancels a bead, SASE saves the unfinished work of
+    # every agent launched for it, stops them, and starts nothing new for it: no
+    # follow-up, retry, released wait, recovery, or child epic. An agent that is
+    # already finishing may finish. Cancels made by an agent never count, and a
+    # launch made by hand afterwards still runs. `sase bead close -k` keeps the
+    # agents of one bead.
+    stops_agents: true
   # Volume controls for task-bead triage gates. A ready task bead earns a
   # TaskTriage gate only once independent reporters have corroborated it, and
   # the remainder that never clears that bar is swept periodically instead of

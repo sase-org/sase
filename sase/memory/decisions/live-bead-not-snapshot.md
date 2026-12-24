@@ -5,9 +5,15 @@ summary:
   A running agent is judged against its bead as it is now, not as it was at launch; it
   must read each change before it finishes.
 metadata:
-  status: accepted
+  status: superseded-in-part
   decided: 2026-12-22
+  superseded_by: decisions/canceled-bead-stops-agents
 ---
+
+> _Superseded in part:_ a bead that a person cancels no longer waits for its agent to
+> read the change. Its agents are stopped, monitors included. Every other change, and a
+> cancel made by an agent, still has to be read as described here. See
+> [[decisions/canceled-bead-stops-agents]].
 
 **Claim.** A bead is the live statement of its agent's work, so an agent answers for
 what the bead says now and not for the text it was launched with. When someone else adds

@@ -37,6 +37,11 @@ In Artifacts → Beads, `◆` marks a task, the next glyph identifies its task t
 | `s` | Cycles a task through `open → ready → in_progress → closed → open`. From `claimed` or `snoozed`, the next status is `ready`. Changing status never starts a worker.                                                 |
 | `w` | Submits or reuses a launch for an `open` or `ready` task without asking for confirmation. A new launch checks dependencies and names any blockers, as do **Launch** in `TaskTriage` and `sase bead work <task-id>`. |
 
+Closing a bead opens a dialog that asks for a resolution and a reason. If you choose
+`canceled`, it shows how many agents
+[the cancel stops](bead-lifecycles.md#canceling-a-bead) and offers **Keep its agents
+running**.
+
 On a row marked as stranded or waiting on stranded work, `w` opens the
 [resolve modal](../tui/artifacts-tab.md#resolving-stranded-work) first. Otherwise, an
 unblocked epic with phases requires confirmation. Closed beads, blocked epics, epics

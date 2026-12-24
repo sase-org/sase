@@ -111,7 +111,14 @@ def _candidates(
     rows: Mapping[str, _IndexRow],
     markers: ProjectMarkers,
 ) -> tuple[list[str], frozenset[str]]:
-    """Return the turns to read, and the new ones that have no metadata yet."""
+    """Return the turns to read, and the new ones that have no metadata yet.
+
+    A host collects thousands of turns that never recorded their end. One from
+    before launch beads were recorded is left out if neither its own metadata nor
+    that of its clan names a bead in *scope*.
+    """
+    named = [bead_id.encode() for bead_id in scope.beads]
+    unnamed: dict[str, tuple[str, str]] = {}
     claimed = {claim.artifacts_timestamp for claim in markers.claims}
     named_after = _with_slack(scope.created_at())
     ended_after = max(named_after, _with_slack(scope.canceled_at()))
@@ -135,9 +142,36 @@ def _candidates(
         except OSError:
             # Reading it fails the same way and reports why.
             written_at = named_after
-        if written_at >= named_after:
-            wanted.append(path)
+        if written_at < named_after:
+            continue
+        unclaimed = os.path.basename(path) not in claimed
+        if row is not None and unclaimed and not _mentions(path, named):
+            if row.clan is not None:
+                unnamed[path] = row.clan
+            continue
+        wanted.append(path)
+    asked = set(unnamed.values())
+    clans = {
+        row.clan
+        for path, row in rows.items()
+        if row.clan in asked and path not in unnamed and _mentions(path, named)
+    }
+    wanted.extend(path for path, clan in unnamed.items() if clan in clans)
     return wanted, frozenset(booting)
+
+
+def _mentions(path: str, bead_ids: Iterable[bytes]) -> bool:
+    """Return whether a turn's metadata may name one of *bead_ids*.
+
+    A plain search, because parsing thousands of files takes seconds.
+    """
+    try:
+        with open(os.path.join(path, "agent_meta.json"), "rb") as file:
+            text = file.read()
+    except OSError:
+        # Reading the turn fails the same way and reports why.
+        return True
+    return any(bead_id in text for bead_id in bead_ids)
 
 
 def _index_rows(paths: Iterable[str]) -> dict[str, _IndexRow] | None:

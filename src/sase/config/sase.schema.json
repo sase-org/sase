@@ -5333,8 +5333,8 @@
           "properties": {
             "stops_agents": {
               "type": "boolean",
-              "default": false,
-              "description": "When true and a person cancels a bead, SASE starts nothing new for it: no follow-up, retry, released wait, recovery, or child epic. Cancels made by an agent never count, and a launch made by hand afterwards still runs."
+              "default": true,
+              "description": "When true and a person cancels a bead, SASE saves the unfinished work of every agent launched for it, stops them, and starts nothing new for it: no follow-up, retry, released wait, recovery, or child epic. An agent that is already finishing may finish. Cancels made by an agent never count, and a launch made by hand afterwards still runs. sase bead close -k keeps the agents of one bead."
             }
           }
         },
