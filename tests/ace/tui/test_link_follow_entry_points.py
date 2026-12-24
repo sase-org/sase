@@ -237,6 +237,11 @@ async def _open_beads_matrix(page, tmp_path: Path, monkeypatch) -> object:
 
 
 async def _set_beads_query(page, pane, query: str) -> None:
+    """Submit a beads query and wait for its rows to settle.
+
+    The bar shows the new query while the query worker still runs. A follow in
+    that window selects from the old rows and never rewrites the query.
+    """
     from textual.widgets import Static
 
     from sase.ace.tui.widgets.artifacts.bead_filter_bar import BeadFilterBar
@@ -248,6 +253,7 @@ async def _set_beads_query(page, pane, query: str) -> None:
     bar.post_message(BeadFilterBar.Submitted(query))
     await page.wait_for(lambda _state: not bar._editing)  # type: ignore[attr-defined]
     await page.wait_for(lambda _state: query in display.render().plain)
+    await page.wait_for(lambda _state: not pane._query_session._workers)
 
 
 async def _follow_chip(page, chip) -> None:
