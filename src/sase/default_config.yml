@@ -2399,6 +2399,11 @@ bead:
     # would_fail entry to ~/.sase/logs/bead_changes.jsonl; enforce fails the
     # run, commits nothing, and keeps the bead open.
     enforcement: observe
+  cancel:
+    # When true and a person cancels a bead, SASE starts nothing new for it:
+    # no follow-up, retry, released wait, recovery, or child epic. Cancels made
+    # by an agent never count, and a launch made by hand afterwards still runs.
+    stops_agents: false
   # Volume controls for task-bead triage gates. A ready task bead earns a
   # TaskTriage gate only once independent reporters have corroborated it, and
   # the remainder that never clears that bar is swept periodically instead of

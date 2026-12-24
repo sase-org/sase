@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from sase.agent.bead_cancel import canceled_work
 from sase.bead.cross_project import BeadStoreSnapshot, enabled_project_store_snapshots
 from sase.bead.recovery_submit import (
     OUTCOME_ABORTED,
@@ -55,6 +56,7 @@ class _RecoveryCounts:
     owned: int = 0
     unknown: int = 0
     grace: int = 0
+    canceled: int = 0
     consumed: int = 0
     deferred: int = 0
     submitted: int = 0
@@ -69,6 +71,7 @@ class _RecoveryCounts:
             "owned": self.owned,
             "unknown": self.unknown,
             "grace": self.grace,
+            "canceled": self.canceled,
             "consumed": self.consumed,
             "deferred": self.deferred,
             "submitted": self.submitted,
@@ -170,6 +173,12 @@ def _process_candidate(
         return False
     if close_at <= cutoff:
         counts.historical += 1
+        return False
+
+    canceled = canceled_work(project, row.plan_id)
+    if canceled is not None:
+        # Settled by a person. Publishing a claim for it would only add noise.
+        counts.canceled += 1
         return False
 
     if now - _candidate_settled_at(report, row.plan_id, close_at) < (

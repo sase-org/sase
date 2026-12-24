@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from sase.agent.bead_cancel import canceled_start
 from sase.agent.staged_handoff import StagedHandoffError, read_staged_successor
 from sase.axe._run_agent_exec_staged_recovery_shared import SUCCESSOR_KINDS
 from sase.axe.run_agent_exec_staged_settlement import finalizer_settlement_refusal
@@ -156,6 +157,9 @@ def recovery_delivery_refusal(
     stage = read_staged_handoff(artifacts_dir)
     if stage is None or stage["staged_id"] != staged_id:
         return "the staged handoff changed before successor delivery"
+    canceled = canceled_start(artifacts_dir)
+    if canceled is not None:
+        return canceled.reason
     metadata = read_run_metadata(artifacts_dir)
     receipt_state, _ = classify_receipt(artifacts_dir, staged_id)
     settlement = (

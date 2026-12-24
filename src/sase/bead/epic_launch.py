@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import shlex
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -479,10 +480,15 @@ def finish_epic_launch(
     cl_name: str | None,
     result: Any | None = None,
     error: Exception | None = None,
+    canceled_reason: str | None = None,
     wait_spec: PromptWaitDirective | None = None,
     capacity: int | None = None,
 ) -> None:
-    """Best-effort approval metadata and notification handling."""
+    """Best-effort approval metadata and notification handling.
+
+    *canceled_reason* says that the epic was left out on purpose. The planner's
+    held-back completion still goes out, silently, and nothing else is sent.
+    """
     if artifacts_dir is None and not cl_name:
         return
     if result is not None and bool(getattr(result, "dry_run", False)):
@@ -516,6 +522,9 @@ def finish_epic_launch(
         )
         from sase.notifications.senders import notify_workflow_complete
 
+        if canceled_reason:
+            _finish_canceled_epic_launch(plan_file, artifacts_dir, canceled_reason)
+            return
         argv = build_epic_launch_argv(
             plan_file,
             artifacts_dir=artifacts_dir,
@@ -604,6 +613,44 @@ def finish_epic_launch(
         )
     except Exception:
         pass
+
+
+def _finish_canceled_epic_launch(
+    plan_file: str, artifacts_dir: str | Path | None, reason: str
+) -> None:
+    from sase.bead.epic_launch_handoff import (
+        MONITOR_ARTIFACTS_ENV,
+        claim_epic_completion,
+        defer_epic_completion_until_monitor_settlement,
+        send_completion_payload,
+    )
+
+    note = f"Epic not launched: {reason}"
+    monitor_artifacts_dir = os.environ.get(MONITOR_ARTIFACTS_ENV)
+    if monitor_artifacts_dir:
+        from sase.axe.run_agent_helpers_artifacts import update_meta_field
+
+        # The launch monitor would otherwise end as EPIC CREATED.
+        update_meta_field(monitor_artifacts_dir, "monitor_stop_status", "CANCELED")
+    deferred = claim_epic_completion(
+        artifacts_dir,
+        outcome={
+            "success": True,
+            "epic_id": None,
+            "plan_file": plan_file,
+            "detail": note,
+            "settled_at": datetime.now(UTC).isoformat(),
+        },
+    )
+    if deferred is None:
+        return
+    payload = replace(
+        deferred.payload, notes=[*deferred.payload.notes, note], silent=True
+    )
+    if not defer_epic_completion_until_monitor_settlement(
+        artifacts_dir, monitor_artifacts_dir, payload
+    ):
+        send_completion_payload(payload)
 
 
 __all__ = [

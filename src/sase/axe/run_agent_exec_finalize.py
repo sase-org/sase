@@ -12,6 +12,7 @@ import os
 import sys
 from typing import Any
 
+from sase.agent.bead_cancel import CANCELED_START_OUTCOME
 from sase.axe.run_agent_exec_finalize_artifacts import (
     collect_default_artifacts as _collect_default_artifacts,
     commit_records_from_step_output as _commit_records,
@@ -313,7 +314,11 @@ def finalize_loop(
     video_paths: list[str] = []
     step_output: dict[str, Any] | None = None
 
-    if state.loop_outcome == "completed" and result is not None:
+    if (
+        state.loop_outcome in {"completed", CANCELED_START_OUTCOME}
+        and result is not None
+    ):
+        # A turn whose next step was refused still gave its own answer.
         response_content = getattr(result, "response_text", "") or ""
     else:
         response_content = ""
@@ -522,12 +527,17 @@ def finalize_loop(
             retry_error_category=retry_error_category,
             failure_facts=loop_failure_facts,
             recovery=hijack_recovery,
+            stop_reason=(
+                state.stop_reason if actual_outcome == CANCELED_START_OUTCOME else None
+            ),
         )
         done_path = write_done_marker_and_update_index(
             state.current_artifacts_dir,
             done_marker,
         )
         print(f"Done marker written to: {done_path} (outcome: {state.loop_outcome})")
+        if actual_outcome == CANCELED_START_OUTCOME:
+            print(f"Stopped: {state.stop_reason}")
         if actual_outcome == "hijacked":
             try:
                 from sase.agent.hijack.ledger import mark_stopping_if_requested
@@ -556,7 +566,9 @@ def finalize_loop(
             _root_done_marker(ctx.artifacts_dir, done_marker),
         )
 
-    _settle_commit_expectation(ctx, state)
+    if state.loop_outcome != CANCELED_START_OUTCOME:
+        # Nobody waits for the commit of a bead that was canceled.
+        _settle_commit_expectation(ctx, state)
 
     _ring_enqueued_publication_after_done(
         ctx,

@@ -104,9 +104,12 @@ def _settle_failed_staged_workspace(
     The shared Rust policy decides whether work remains. Once a staged failure
     is in scope, this function always suppresses the ordinary cleanup path:
     a stale or unavailable decision must never release a possibly replaced
-    claim.
+    claim. A run that a canceled bead ended takes the same path, because nobody
+    is left to commit what it had not saved.
     """
-    if state.success or state.exec_outcome != "failed":
+    if not state.keep_unsaved_work and (
+        state.success or state.exec_outcome != "failed"
+    ):
         return False, False, False
     try:
         from sase.agent.staged_handoff import (
@@ -128,7 +131,12 @@ def _settle_failed_staged_workspace(
             staged_read_failed = True
     except Exception:  # noqa: BLE001 - no staged contract, keep legacy behavior.
         return False, False, False
-    if staged_record is None and receipt is None and not staged_read_failed:
+    if (
+        staged_record is None
+        and receipt is None
+        and not staged_read_failed
+        and not state.keep_unsaved_work
+    ):
         return False, False, False
 
     marker_state = replace(state, current_artifacts_dir=context.artifacts_dir)
@@ -152,6 +160,8 @@ def _settle_failed_staged_workspace(
         or (
             "staged handoff record or receipt was malformed"
             if staged_read_failed
+            else "bead canceled with unsaved work"
+            if state.keep_unsaved_work
             else "staged handoff did not reach a successor"
         )
     )

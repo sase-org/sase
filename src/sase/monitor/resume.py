@@ -172,7 +172,7 @@ def resume_monitor(
         ),
     )
     if not launch.launched:
-        reason = launch.error or "follow-up launch failed"
+        reason = launch.error or launch.canceled_reason or "follow-up launch failed"
         _mark_delivery_needs_attention(
             record.artifacts_dir,
             monitor_id=monitor_id,
@@ -219,6 +219,10 @@ def reconcile_terminal_delivery(record: MonitorRecord) -> MonitorResumeResult | 
     if record.monitor_state in {"running", "stopped", "lost"}:
         return None
     if not record.next_action:
+        return None
+    from sase.agent.bead_cancel import canceled_start
+
+    if canceled_start(record.artifacts_dir) is not None:
         return None
     meta = _read_meta(record.artifacts_dir)
     result = _monitor_result(record, meta)

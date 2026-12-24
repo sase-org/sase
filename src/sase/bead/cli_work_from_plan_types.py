@@ -25,6 +25,13 @@ class PlanFileWorkError(RuntimeError):
         self.validation = validation
 
 
+class EpicSponsorCanceledError(PlanFileWorkError):
+    """The approved epic was not launched because its sponsor was canceled.
+
+    Nothing went wrong, so callers report it without failing.
+    """
+
+
 @dataclass(frozen=True)
 class _EpicLaunchResultView:
     """Plan-file view of an epic launch result or legacy boolean test double."""

@@ -34,6 +34,7 @@ from sase.axe.run_agent_phases import (
 from sase.axe.run_agent_repeat_stop import RepeatStopDecision, detect_repeat_stop
 from sase.axe.run_agent_runtime import format_agent_run_runtime
 from sase.axe.run_agent_runner_bootstrap import RunnerBootstrap, bootstrap_agent_run
+from sase.axe.run_agent_runner_canceled import end_canceled_start
 from sase.axe.run_agent_runner_cli import parse_runner_args
 from sase.axe.run_agent_runner_errors import record_runner_error
 from sase.axe.run_agent_runner_finalize import (
@@ -344,6 +345,8 @@ def _bump_spawn_telemetry(state: RunnerRunState) -> None:
 
 def _admit_and_launch(state: RunnerRunState, bootstrap: RunnerBootstrap) -> None:
     """Claim a runner slot for this run and hand off to the launch phase."""
+    if end_canceled_start(state, bootstrap):
+        return
     # Fork resolution reads mutable parent transcripts. Keep it behind
     # dependency admission, but run it before runner-slot admission or any real
     # workspace claim/preparation.
@@ -380,6 +383,9 @@ def _admit_and_launch(state: RunnerRunState, bootstrap: RunnerBootstrap) -> None
         ),
     )
 
+    # The queue can hold a run for hours, so ask again now that it is over.
+    if end_canceled_start(state, bootstrap):
+        return
     state.active_agent_started = True
     _bump_spawn_telemetry(state)
     launch_agent_run(state, bootstrap)

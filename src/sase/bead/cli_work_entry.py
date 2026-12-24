@@ -100,6 +100,7 @@ def _handle_bead_work_locked(
     extra_waits = _wait_spec_from_args(args)
 
     from sase.bead.cli_work_from_plan import (
+        EpicSponsorCanceledError,
         PlanFileWorkError,
         is_plan_file_target,
         work_from_plan_file,
@@ -163,6 +164,31 @@ def _handle_bead_work_locked(
                     creator_artifacts_dir=creator_artifacts_dir,
                     creator_via=creator_via,
                 )
+        except EpicSponsorCanceledError as exc:
+            finish_epic_launch(
+                target,
+                artifacts_dir=artifacts_dir,
+                cl_name=cl_name,
+                canceled_reason=str(exc),
+                wait_spec=extra_waits,
+                capacity=capacity,
+            )
+            if json_output:
+                print(
+                    json.dumps(
+                        {
+                            "ok": True,
+                            "mode": "plan_file",
+                            "launched": False,
+                            "launch_state": "canceled",
+                            "reason": str(exc),
+                        },
+                        sort_keys=True,
+                    )
+                )
+            else:
+                print(f"Epic not launched: {exc}")
+            return
         except PlanFileWorkError as exc:
             finish_epic_launch(
                 target,

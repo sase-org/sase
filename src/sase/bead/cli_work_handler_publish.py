@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from sase.bead._cli_work_handler_shared import (
@@ -44,6 +44,7 @@ def publish_epic_work_graph_and_launch(
     capacity: int | None,
     no_push: bool,
     defer_push: bool,
+    close_events: Mapping[str, str],
     before_agent_launch: Callable[[BeadProject, str], Any] | None = None,
 ) -> EpicWorkResult:
     """Publish the preclaimed epic graph, then launch its agents.
@@ -51,9 +52,9 @@ def publish_epic_work_graph_and_launch(
     This is the second half of :func:`launch_epic_bead_work`: the caller has
     completed selection, cleanup, preflight, snapshot, and preclaim. This
     helper publishes the graph, handles relocation, and spawns agents,
-    returning the structured launch outcome.
+    returning the structured launch outcome. *close_events* are the closes that
+    were in force when the launch began.
     """
-    from sase.agent.launch_bead import launch_close_events
     from sase.bead.work import epic_work_segment_env
 
     graph_published = False
@@ -174,9 +175,7 @@ def publish_epic_work_graph_and_launch(
                     phase_plan_ids=_opted_out_phase_plan_ids(
                         proj, plan, selection.launch_names
                     ),
-                    close_events=launch_close_events(
-                        proj.beads_dir, [*plan.phase_bead_ids, plan.epic_id]
-                    ),
+                    close_events=close_events,
                 )
             results = launch_bead_work_agents(
                 query,

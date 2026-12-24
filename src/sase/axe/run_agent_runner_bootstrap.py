@@ -196,7 +196,11 @@ def _record_assigned_launch_bead(
 
     if info.bead_id is None or agent_meta.get(LAUNCH_BEAD_ID_FIELD):
         return
-    fields = assigned_launch_bead_fields(info.bead_id, state.project_name)
+    fields = assigned_launch_bead_fields(
+        info.bead_id,
+        state.project_name,
+        deliberate=agent_meta.get("prompt_origin") == "typed",
+    )
     agent_meta.update(fields)
     update_agent_meta_locked(state.artifacts_dir, lambda live: live.update(fields))
 

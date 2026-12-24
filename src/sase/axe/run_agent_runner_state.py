@@ -93,6 +93,9 @@ class RunnerRunState:
     # the completion notification silent so the episode row owns the story.
     force_silent_notification: bool = False
     active_agent_started: bool = False
+    # A canceled bead ended this run in a checkout that may hold unsaved work.
+    # Shutdown then keeps the workspace unless it is clean.
+    keep_unsaved_work: bool = False
     running_marker_path: str | None = None
     # Set while a waiting agent holds a bead claim it has not yet promoted.
     held_bead_claim: BeadClaimMarker | None = None
@@ -172,6 +175,7 @@ class RunnerRunState:
             suppress_completion_notification=self.suppress_completion_notification,
             runtime=self.runtime,
             force_silent_notification=self.force_silent_notification,
+            keep_unsaved_work=self.keep_unsaved_work,
             held_bead_claim_id=claim.bead_id if claim is not None else None,
             held_bead_claim_agent=claim.agent_name if claim is not None else None,
             held_bead_claim_project=claim.project_name if claim is not None else None,

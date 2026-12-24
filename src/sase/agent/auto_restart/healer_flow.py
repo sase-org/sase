@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from sase.agent.auto_restart._healer_common import (
+    BEAD_CANCELED_REASON,
     HealerOutcome,
     HealerTarget,
     SkipDecision,
@@ -42,6 +43,9 @@ def heal_claimed(
     skip: SkipDecision = apply_skip_rules(target, done=done, meta=meta)
     if skip.skip:
         effective_silenced = silenced or skip.decline_reason == "already_restarted"
+        if skip.decline_reason == BEAD_CANCELED_REASON:
+            # The person who canceled the bead needs no word about its failure.
+            effective_silenced = False
         kind = (
             "already_restarted"
             if skip.decline_reason == "already_restarted"

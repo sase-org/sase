@@ -83,6 +83,7 @@ def create_and_launch_epic_from_plan(
     primary_root: Path | None = None,
     expect_prompt_snapshot: bool = False,
     timer: LaunchTimingRecorder | None = None,
+    planner_artifacts_dir: Path | str | None = None,
 ) -> _EpicFromPlanResult:
     """Create an epic DAG, link the plan, and launch ``sase bead work``.
 
@@ -93,6 +94,10 @@ def create_and_launch_epic_from_plan(
     publication preserves its locally committed graph for a safe retry. Once
     a runner has spawned, the linked epic likewise remains available for an
     explicit resume.
+
+    *planner_artifacts_dir* names the agent whose approved plan this is. Its
+    epic is not created once a person canceled the bead behind it; that raises
+    :class:`~sase.agent.bead_cancel.BeadCanceledError`.
     """
     from sase.sdd.frontmatter import parse_frontmatter, set_frontmatter_fields
     from sase.sdd.plan_tiers import read_plan_tier
@@ -141,6 +146,12 @@ def create_and_launch_epic_from_plan(
     parent_issue = require_epic_parent(proj, parent_id, plan_path=plan_path)
     if parent_issue is not None:
         parent_id = parent_issue.id
+    if planner_artifacts_dir is not None:
+        from sase.agent.bead_cancel import BeadCanceledError, canceled_sponsor
+
+        canceled = canceled_sponsor(proj.beads_dir, parent_id, planner_artifacts_dir)
+        if canceled is not None:
+            raise BeadCanceledError(canceled)
 
     from sase.bead.attribution import resolve_bead_creator
 

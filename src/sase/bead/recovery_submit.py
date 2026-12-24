@@ -331,11 +331,17 @@ def check_recovery_close_token(
     with exactly *expected_close_token*. Raises :class:`RecoveryGuardError`
     when the report failed, the epic has no zombie row, it is no longer
     eligible (reopened child, live owner, unknown evidence), or the token
-    changed (a later close event superseded the claim). Python never
+    changed (a later close event superseded the claim), or a person canceled
+    a bead above the epic. Python never
     re-implements the predicate: the verdict comes from the shared core
     evaluation through :func:`load_zombie_report
     <sase.bead.zombie.load_zombie_report>`.
     """
+    from sase.agent.bead_cancel import canceled_work
+
+    canceled = canceled_work(project, epic_id)
+    if canceled is not None:
+        raise RecoveryGuardError(f"recovery guard refused {epic_id}: {canceled.reason}")
     loader = load_report or load_zombie_report
     report = loader(project)
     if report.collection_failed:

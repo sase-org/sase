@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from sase.agent.bead_cancel import canceled_work
 from sase.agent.escalation_ledger import (
     apply_incident_event,
     boundary_was_published,
@@ -261,6 +262,17 @@ def _reconcile_one(incident: dict[str, Any], *, now: float, counts: Counts) -> b
                 stopped=False,
                 counts=counts,
                 now=now,
+            )
+            return False
+        payload = incident.get("payload")
+        canceled = (
+            canceled_work(str(payload.get("project")), str(payload.get("bead_id")))
+            if isinstance(payload, dict)
+            else None
+        )
+        if canceled is not None:
+            finish_failure(
+                incident_id, canceled.reason, stopped=True, counts=counts, now=now
             )
             return False
         if not get_escalation_config().strand_chop_enabled:

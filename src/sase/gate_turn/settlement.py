@@ -58,6 +58,7 @@ _GATE_SETTLEMENT_CONFIG = TurnSettlementConfig(
     error_field="gate_followup_error",
     degraded_reason_field="gate_followup_degraded_reason",
     prompt_path_field="gate_followup_prompt_path",
+    canceled_reason_field="gate_followup_canceled_reason",
     lost_state="lost",
     stopped_state="stopped",
     lost_followup_error=LOST_FOLLOWUP_ERROR,

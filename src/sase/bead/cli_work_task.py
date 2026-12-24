@@ -151,14 +151,22 @@ def launch_task_bead_work(
             "expected open, ready, or recoverable in_progress"
         )
 
+    from sase.agent.launch_bead import launch_close_events
+    from sase.bead.changes.origin import resolve_bead_event_origin
     from sase.bead.task_launch import TaskLaunchBlocked
     from sase.core.bead_read_facade import active_blocker_ids
+
+    # Read before anything slow, so a cancel from here on stops the launch.
+    close_events = launch_close_events(
+        proj.beads_dir,
+        [task_id],
+        deliberate=resolve_bead_event_origin() == "human",
+    )
 
     blockers = active_blocker_ids(proj.beads_dir, task_id)
     if blockers:
         raise TaskLaunchBlocked(task_id, blockers)
 
-    from sase.agent.launch_bead import launch_close_events
     from sase.bead.work import (
         render_task_prompt,
         research_task_work_segment_env,
@@ -500,7 +508,6 @@ def launch_task_bead_work(
                 f"resume with: sase bead work {moved_task_id}"
             )
 
-    close_events = launch_close_events(proj.beads_dir, [task_id])
     segment_extra_env = (
         research_task_work_segment_env(
             task_id,

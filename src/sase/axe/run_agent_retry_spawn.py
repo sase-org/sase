@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from sase.agent.start_refusal import StartRefusedError
 from sase.axe.agent_meta import write_agent_meta_atomic
 from sase.core.agent_artifact_index_lifecycle import (
     update_agent_artifact_index_for_marker_mutation,
@@ -341,11 +342,10 @@ def spawn_retry_agent(
         )
 
         _check_spawn_retry(state.current_artifacts_dir or ctx.artifacts_dir)
-    except Exception as latch_exc:
-        from sase.agent.hijack.spawn_guard import HijackLatchedError as _SpawnLatched
-
-        if isinstance(latch_exc, _SpawnLatched):
-            raise
+    except StartRefusedError:
+        raise
+    except Exception:  # noqa: BLE001 - an unreadable latch does not stop a retry.
+        pass
 
     try:
         result = spawn_detached_child(
@@ -372,11 +372,10 @@ def spawn_retry_agent(
         except Exception:
             pass
         return None
+    except StartRefusedError:
+        # An in-process retry would do exactly what was just refused.
+        raise
     except Exception as exc:
-        from sase.agent.hijack.spawn_guard import HijackLatchedError as _SpawnLatched2
-
-        if isinstance(exc, _SpawnLatched2):
-            raise
         print(f"[retry-spawn] Unexpected error spawning retry agent: {exc}")
         try:
             RETRY_SPAWNS_TOTAL.labels(outcome="failed").inc()

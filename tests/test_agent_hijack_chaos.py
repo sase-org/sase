@@ -471,6 +471,8 @@ _CHECKPOINT_MARKERS = (
     "apply_reconciled_latch",
     "request_latch",
     "HijackLatchedError",
+    # Its base class: a caller that re-raises every refusal re-raises that one.
+    "StartRefusedError",
     "settle_monitor_hijack",
     "monitor_hijack_pending",
     "latch.observe",

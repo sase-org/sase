@@ -23,6 +23,10 @@ from sase.agent.launch_admission_runtime import (
     resolve_wait_facts,
     stop_proc_identity,
 )
+from sase.agent.launch_admission_beads import (
+    canceled_unit,
+    record_unit_launch_beads,
+)
 from sase.agent.launch_admission_engine_conditions import AdmissionConditionMixin
 from sase.agent.launch_admission_engine_helpers import (
     all_terminal,
@@ -152,6 +156,7 @@ class AdmissionEngine(AdmissionConditionMixin):
         """Drive the journal until complete, cancelled, or blocked on waits."""
 
         self.admission_dir.mkdir(parents=True, exist_ok=True)
+        record_unit_launch_beads(self.admission_dir, self.plan)
         self._next_seq = next_journal_seq(self.admission_dir)
         idle_seconds = self.poll_seconds
         while True:
@@ -294,6 +299,15 @@ class AdmissionEngine(AdmissionConditionMixin):
         if kind == "dispatch":
             fingerprint = str(action.get("fingerprint") or "")
             unit = unit_by_logical_id(self.plan, logical_id)
+            canceled = canceled_unit(self.admission_dir, self.plan, unit)
+            if canceled is not None:
+                self._journal(
+                    logical_id,
+                    "cancelled",
+                    fingerprint=fingerprint,
+                    message=canceled.reason,
+                )
+                return "replan"
             if str(action.get("unit_kind") or "") == "proc":
                 commit = self._commit_proc_pre_run(unit, fingerprint)
                 if commit == "blocked":

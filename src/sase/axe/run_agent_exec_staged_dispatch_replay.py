@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from sase.agent.bead_cancel import refuse_canceled_start
 from sase.agent.staged_handoff import StagedHandoffError, read_staged_successor
+from sase.agent.start_refusal import StartRefusedError
 from sase.axe._run_agent_exec_staged_shared import (
     StagedHandoffDispatch,
     StagedInlineContinuation,
@@ -25,11 +27,10 @@ def already_adopted_dispatch(
         )
 
         _enforce_already_replay(artifacts_dir)
-    except Exception as already_exc:
-        from sase.agent.hijack.spawn_guard import HijackLatchedError as _AlreadyLatched
-
-        if isinstance(already_exc, _AlreadyLatched):
-            raise
+    except StartRefusedError:
+        raise
+    except Exception:  # noqa: BLE001 - an unreadable latch does not stop a replay.
+        pass
     receipt_refs = receipt.get("refs")
     receipt_refs = receipt_refs if isinstance(receipt_refs, Mapping) else {}
     outcome = receipt_refs.get("loop_outcome")
@@ -79,6 +80,8 @@ def already_adopted_dispatch(
                 outcome="completed",
                 already_adopted=True,
             )
+        # This runner would start the successor itself.
+        refuse_canceled_start(artifacts_dir)
         try:
             payload = staged_record.get("payload")
             from sase.agent.escalation_adopt import escalation_withdrawn

@@ -116,6 +116,9 @@ def _monitor_terminal(
         return TERMINAL_HANDOFF_PENDING, None
     if outcome == _MONITOR_HOST_COMPLETED_OUTCOME:
         return TERMINAL_SETTLED, None
+    if str_or_none(meta.get("monitor_followup_canceled_reason")):
+        # The bead was canceled, so nobody waits for this commit any more.
+        return TERMINAL_HANDOFF_PENDING, None
     state = str_or_none(meta.get("monitor_state")) or "settled"
     cause = f"--{suffix} {state}"
     if outcome == "not-launchable" and state not in _SELF_EXPLAINING_TURN_STATES:

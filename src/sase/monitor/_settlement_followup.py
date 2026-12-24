@@ -12,6 +12,7 @@ from sase.continuation_capture.rollout import (
 )
 from sase.turns.settlement import (
     TurnSettlementConfig,
+    record_canceled_followup,
     record_turn_followup_outcome,
     settle_turn_claim_and_followup,
 )
@@ -43,6 +44,7 @@ _MONITOR_SETTLEMENT_CONFIG = TurnSettlementConfig(
     error_field="monitor_followup_error",
     degraded_reason_field="monitor_followup_degraded_reason",
     prompt_path_field="monitor_followup_prompt_path",
+    canceled_reason_field="monitor_followup_canceled_reason",
     lost_state="lost",
     stopped_state="stopped",
     lost_followup_error=LOST_FOLLOWUP_ERROR,
@@ -272,6 +274,17 @@ def settle_claim_and_followup(
                     artifacts_dir,
                     meta,
                     outcome=HOST_COMPLETED_OUTCOME,
+                    config=_MONITOR_SETTLEMENT_CONFIG,
+                    update_meta_field=update_meta_field,
+                )
+            elif (
+                captured_launch_result is not None
+                and captured_launch_result.canceled_reason
+            ):
+                record_canceled_followup(
+                    artifacts_dir,
+                    meta,
+                    reason=captured_launch_result.canceled_reason,
                     config=_MONITOR_SETTLEMENT_CONFIG,
                     update_meta_field=update_meta_field,
                 )

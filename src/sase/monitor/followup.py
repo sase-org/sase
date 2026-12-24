@@ -28,6 +28,7 @@ from sase.agent._agent_session_attach_types import (
     AgentSessionAttachError,
 )
 from sase.agent.detached_child import spawn_agent_session_successor
+from sase.agent.launch_bead import continued_launch_bead_env
 from sase.turns.followup_starter import starter_predecessor
 from sase.agent.launcher import spawn_agent_subprocess
 from sase.workflows.utils import get_project_file_path
@@ -169,6 +170,11 @@ def launch_followup_agent(
     lane = str(agent_session_value(meta) or "")
     if not next_action or not lane:
         return FollowupLaunchResult(launched=False)
+    from sase.agent.bead_cancel import BeadCanceledError, canceled_start
+
+    canceled = canceled_start(artifacts_dir)
+    if canceled is not None:
+        return FollowupLaunchResult(launched=False, canceled_reason=canceled.reason)
 
     parent_timestamp = meta.get("parent_timestamp")
     starter_name, starter_role = _starter_identity(project_name, parent_timestamp)
@@ -468,7 +474,10 @@ def launch_followup_agent(
             predecessor_artifacts_dir=predecessor_dir,
             predecessor_name=predecessor_name,
             vcs_ref=vcs_ref,
-            extra_env=delivery_env,
+            # The monitor's own metadata, not its starter's, says which bead
+            # this work is for once a person resumes it after a cancel.
+            extra_env={**continued_launch_bead_env(meta), **(delivery_env or {})}
+            or None,
             spawn_fn=spawn_agent_subprocess,
             resolve_plan=lambda *args, **kwargs: replace(
                 frozen_plan,
@@ -529,24 +538,37 @@ def launch_followup_agent(
         return _record_not_launchable(artifacts_dir, meta, error, prompt)
 
     transfer_pid = os.getpid() if transfer_from_pid is None else transfer_from_pid
-    return launch_turn_followup(
-        project_name=project_name,
-        meta_workspace_num=meta.get("workspace_num"),
-        meta_workspace_dir=str(meta.get("workspace_dir") or ""),
-        transfer_from_pid=transfer_pid,
-        compose_prompt=_compose,
-        spawn=_spawn,
-        recorded_vcs_ref=vcs_ref_from_meta(meta),
-        workspace=TurnFollowupWorkspace(
-            meta_pairing_reason=_meta_pairing_degraded_reason,
-            fresh_claim_reason=_fresh_claim_degraded_reason,
-            pool_claim_reason=_pool_claim_degraded_reason,
-            workspace_zero_reason=_workspace_zero_degraded_reason,
-        ),
-        record_launched=_record_launched_result,
-        record_not_launchable=_record_not_launchable_result,
-        latch_guard=latch_guard,
-    )
+    try:
+        return launch_turn_followup(
+            project_name=project_name,
+            meta_workspace_num=meta.get("workspace_num"),
+            meta_workspace_dir=str(meta.get("workspace_dir") or ""),
+            transfer_from_pid=transfer_pid,
+            compose_prompt=_compose,
+            spawn=_spawn,
+            recorded_vcs_ref=vcs_ref_from_meta(meta),
+            workspace=TurnFollowupWorkspace(
+                meta_pairing_reason=_meta_pairing_degraded_reason,
+                fresh_claim_reason=_fresh_claim_degraded_reason,
+                pool_claim_reason=_pool_claim_degraded_reason,
+                workspace_zero_reason=_workspace_zero_degraded_reason,
+            ),
+            record_launched=_record_launched_result,
+            record_not_launchable=_record_not_launchable_result,
+            latch_guard=latch_guard,
+        )
+    except BeadCanceledError as exc:
+        # Canceled while the prompt was being prepared.
+        if claim_key is not None:
+            mark_ordinary_continuation_terminal(
+                artifacts_dir,
+                claim_key,
+                "nonlaunchable",
+                selected_action="continue",
+                reason=str(exc),
+                reserved_identity=frozen_name,
+            )
+        return FollowupLaunchResult(launched=False, canceled_reason=str(exc))
 
 
 def _pending_bead_change_reminder(

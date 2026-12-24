@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from sase.agent.bead_cancel import canceled_work
 from sase.agent.escalation_facts import EscalationFacts
 from sase.agent.escalation_ledger import (
     EpisodeAlreadyReserved,
@@ -60,6 +61,9 @@ def reserve_and_launch(
     counts: Counts,
     now: float,
 ) -> bool:
+    if canceled_work(project, verdict.bead_id) is not None:
+        counts.skipped += 1
+        return False
     decision = concrete_strand_recovery_decision(facts)
     if decision is None:
         counts.skipped += 1

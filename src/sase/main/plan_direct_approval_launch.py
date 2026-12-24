@@ -278,6 +278,10 @@ def launch_coder_with_fallbacks(
 
 def _is_fatal(exc: BaseException) -> bool:
     """Return whether *exc* must stop the ladder immediately."""
+    from sase.agent.start_refusal import StartRefusedError
+
+    if isinstance(exc, StartRefusedError):
+        return True
     try:
         from sase.agent.launch_guard import DisabledProviderLaunchError
 

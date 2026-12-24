@@ -283,6 +283,8 @@ def spawn_agent_subprocess(
         HijackLatchedError: If a hijack latch owns the predecessor. The
             child is not created on the pre-check, and is terminated if the
             claim callback refuses.
+        BeadCanceledError: If a person canceled the bead this agent would
+            work for. The child is not created.
     """
     # A call that bypasses the higher-level/admission funnels is itself the
     # launch ingress. Funnel callers already carry the earlier request stamp.
@@ -596,6 +598,14 @@ def spawn_agent_subprocess(
     guard = bind_recovery_identity(latch_guard, extra_env)
     if guard is not None:
         refuse_if_latched(guard, boundary="spawn")
+    # One check is enough here: the runner asks again before it starts to work.
+    from sase.agent.bead_cancel import refuse_canceled_spawn
+
+    refuse_canceled_spawn(
+        resolved_project_name,
+        extra_env,
+        guard.artifacts_dir if guard is not None else None,
+    )
 
     def _guarded_claim_spawned_child(pid: int) -> bool:
         if guard is None:

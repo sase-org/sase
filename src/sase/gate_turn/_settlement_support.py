@@ -57,6 +57,7 @@ def done_marker(
         "gate_followup_outcome",
         "gate_followup_error",
         "gate_followup_degraded_reason",
+        "gate_followup_canceled_reason",
         "gate_followup_prompt_path",
         "gate_followup_attempt_id",
         "gate_followup_attempt_fingerprint",

@@ -11,6 +11,7 @@ import os
 from collections.abc import Mapping
 from typing import Any
 
+from sase.agent.bead_cancel import CANCELED_START_OUTCOME
 from sase.axe.agent_meta import overlay_live_auto_keys
 from sase.axe.runner_lifecycle_phase import mark_lifecycle_phase
 from sase.axe.clan_summary_script import (
@@ -434,6 +435,9 @@ def launch_agent_run(state: RunnerRunState, bootstrap: RunnerBootstrap) -> None:
     state.success = classify_exec_success(
         success=exec_result.success,
         outcome=state.exec_outcome,
+    )
+    state.keep_unsaved_work = (
+        state.exec_outcome == CANCELED_START_OUTCOME and not state.is_home_mode
     )
     state.saved_path = exec_result.saved_path
     state.diff_path = exec_result.diff_path

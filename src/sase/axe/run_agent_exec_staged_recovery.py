@@ -25,6 +25,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from sase.agent.bead_cancel import canceled_start
 from sase.agent.staged_handoff import (
     StagedHandoffError,
     acquire_adoption_lock,
@@ -219,6 +220,18 @@ def recover_staged_handoff(
                     kind=kind,
                     origin_agent=origin_agent,
                 )
+        canceled = canceled_start(origin)
+        if canceled is not None and (
+            receipt_state != "adopted" or _already_needs_delivery(receipt, kind)
+        ):
+            return StagedRecoveryResult(
+                adopted=False,
+                already_adopted=receipt_state == "adopted",
+                action="refuse",
+                reason=canceled.reason,
+                kind=kind,
+                origin_agent=origin_agent,
+            )
         if receipt_state == "adopted":
             if _already_needs_delivery(receipt, kind):
                 deferred_already = (

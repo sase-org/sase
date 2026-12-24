@@ -19,6 +19,9 @@ def handle_monitor_resume(args: argparse.Namespace) -> int:
     except MonitorRefError as exc:
         return _emit_resume_error(args, f"sase monitor resume: {exc}", code="ref")
 
+    from sase.agent.bead_cancel import accept_canceled_bead
+
+    accept_canceled_bead(record.artifacts_dir)
     try:
         result = resume_monitor(
             record,

@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from sase.agent.bead_cancel import BeadCanceledError, refuse_canceled_start
 from sase.agent.staged_handoff import (
     StagedRecoveryAttempt,
     acquire_adoption_lock,
@@ -31,7 +32,10 @@ from sase.axe.run_agent_exec_staged_custody import (
     persist_origin_custody,
 )
 from sase.axe.run_agent_exec_staged_dispatch_replay import already_adopted_dispatch
-from sase.axe.run_agent_exec_staged_monitor import cleanup_staged_monitor_handoff
+from sase.axe.run_agent_exec_staged_monitor import (
+    cleanup_staged_monitor_handoff,
+    discard_canceled_stage_locked,
+)
 from sase.axe.run_agent_exec_staged_retention import retain_failed_adoption_workspace
 from sase.axe.run_agent_exec_staged_settlement import finalizer_settlement_refusal
 
@@ -297,6 +301,12 @@ def dispatch_completed_staged_handoff(
                 )
                 raise
 
+        try:
+            refuse_canceled_start(artifacts_dir)
+        except BeadCanceledError as canceled:
+            discard_canceled_stage_locked(artifacts_dir, str(canceled))
+            raise
+
         recovery_context = ensure_recovery_context_locked(
             staged_record, artifacts_dir=artifacts_dir, run_metadata=run_metadata
         )
@@ -343,6 +353,9 @@ def dispatch_completed_staged_handoff(
                     continuation=live_continuation,
                 )
                 return StagedHandoffDispatch(adopted=False, reason=reason)
+        except BeadCanceledError as canceled:
+            discard_canceled_stage_locked(original_artifacts_dir, str(canceled))
+            raise
         except Exception as exc:
             _record_failed_adoption(
                 staged_id,

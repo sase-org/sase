@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from sase.agent.bead_cancel import canceled_start, canceled_work
 from sase.agent.escalation_ledger import (
     cancel_incident,
     fail_incident,
@@ -56,10 +57,25 @@ def finish_failure(
         counts.cancelled += 1
     else:
         counts.failed += 1
+    if _work_was_canceled(incident):
+        # The boundary would ask a person about work they already canceled.
+        return
     if incident.get("state") in {"failed", "cancelled"} and publish_boundary(
         incident, now=now
     ):
         counts.boundaries += 1
+
+
+def _work_was_canceled(incident: dict[str, Any]) -> bool:
+    """Return whether a person canceled the bead the incident was recovering."""
+    payload = incident.get("payload")
+    if not isinstance(payload, dict):
+        return False
+    project, bead_id = payload.get("project"), payload.get("bead_id")
+    if isinstance(project, str) and isinstance(bead_id, str):
+        return canceled_work(project, bead_id) is not None
+    predecessor = payload.get("predecessor_artifacts_dir")
+    return isinstance(predecessor, str) and canceled_start(predecessor) is not None
 
 
 def launch_reserved(incident: dict[str, Any], *, counts: Counts) -> bool:

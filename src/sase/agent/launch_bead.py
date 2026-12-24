@@ -52,40 +52,80 @@ def relaunched_launch_bead_env(meta: Mapping[str, Any], project: str) -> dict[st
 
     fields = _recorded_fields(meta)
     if fields and resolve_bead_event_origin() == "human":
-        fields = assigned_launch_bead_fields(fields[LAUNCH_BEAD_ID_FIELD], project)
+        fields = assigned_launch_bead_fields(
+            fields[LAUNCH_BEAD_ID_FIELD], project, deliberate=True
+        )
     return _env(fields)
 
 
-def assigned_launch_bead_fields(bead_id: str, project: str) -> dict[str, str]:
-    """Return the fields for a launch on *bead_id* in *project* right now."""
+def assigned_launch_bead_fields(
+    bead_id: str, project: str, *, deliberate: bool
+) -> dict[str, str]:
+    """Return the fields for a launch on *bead_id* in *project* right now.
+
+    *deliberate* is explained at :func:`launch_close_events`.
+    """
     from sase.bead.store_locator import canonical_beads_dir_for_project
 
     try:
         beads_dir = canonical_beads_dir_for_project(project)
     except (OSError, RuntimeError, ValueError):
         beads_dir = None
-    events = {} if beads_dir is None else launch_close_events(beads_dir, [bead_id])
+    events = (
+        {}
+        if beads_dir is None
+        else launch_close_events(beads_dir, [bead_id], deliberate=deliberate)
+    )
     return _fields(bead_id, events.get(bead_id))
 
 
 def launch_close_events(
-    beads_dir: Path | str, bead_ids: Iterable[str]
+    beads_dir: Path | str, bead_ids: Iterable[str], *, deliberate: bool
 ) -> dict[str, str]:
-    """Return the close event to record for each of *bead_ids* that is closed.
+    """Return the close event to record for each of *bead_ids* that has one.
+
+    A bead that is closed has one. A bead that is still open under a canceled
+    one has none unless the launch is *deliberate*: a person who launches it by
+    hand means it, but SASE launching it must stay covered by that cancel.
+
+    Read this when the launch begins. A cancel that lands while the launch runs
+    has to stop it, so it must not count as known.
 
     Takes full bead IDs. An unreadable store gives no events and never fails
     the launch: that only matters for a launch on a bead that is closed already.
     """
     from sase.core.rust import require_rust_binding
 
+    wanted = list(bead_ids)
     try:
         binding = require_rust_binding("bead_launch_close_events")
-        return dict(binding(str(beads_dir), list(bead_ids)))
+        events = dict(binding(str(beads_dir), wanted))
+        if deliberate:
+            from sase.agent.bead_cancel import covering_close_events
+
+            still_open = [bead_id for bead_id in wanted if bead_id not in events]
+            events.update(covering_close_events(beads_dir, still_open))
+        return events
     except Exception:  # noqa: BLE001 - a launch must not depend on this read.
         _logger.warning(
             "Could not read how launch beads are closed in %s", beads_dir, exc_info=True
         )
         return {}
+
+
+def launch_bead_fields_from_env(env: Mapping[str, str]) -> dict[str, str]:
+    """Return the launch-bead fields a runner booted with *env* would record."""
+    return _fields(
+        env.get(SASE_LAUNCH_BEAD_ID_ENV), env.get(SASE_LAUNCH_BEAD_CLOSE_EVENT_ENV)
+    )
+
+
+def known_close_event(artifacts_dir: Path | str) -> str | None:
+    """Return the close that the turn in *artifacts_dir* was launched in spite of."""
+    from sase.axe.agent_meta import read_live_agent_meta
+
+    meta = read_live_agent_meta(artifacts_dir)
+    return _recorded_fields(meta).get(LAUNCH_BEAD_CLOSE_EVENT_FIELD)
 
 
 def consume_launch_bead_env() -> dict[str, str]:
@@ -140,7 +180,9 @@ __all__ = [
     "assigned_launch_bead_fields",
     "consume_launch_bead_env",
     "continued_launch_bead_env",
+    "known_close_event",
     "launch_bead_env",
+    "launch_bead_fields_from_env",
     "launch_close_events",
     "relaunched_launch_bead_env",
     "scrub_launch_bead_env",

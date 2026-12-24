@@ -93,6 +93,7 @@ def make_hijack_recovery_agent_dispatcher(
         try:
             claim_owner = _current_claim_owner(descriptor)
             plan = _resolve_reserved_plan(descriptor, resolve_session_plan)
+            _accept_canceled_bead(current)
             from dataclasses import replace
 
             plan = replace(
@@ -290,6 +291,15 @@ def _current_claim_owner(descriptor: Mapping[str, Any]) -> int | None:
             f"held owner {expected_owner!r}"
         )
     return actual_owner
+
+
+def _accept_canceled_bead(record: Mapping[str, Any]) -> None:
+    """Continuing a hijacked agent is a choice, even after its bead was canceled."""
+    from sase.agent.bead_cancel import accept_canceled_bead
+
+    artifacts_dir = string_or_none(record.get("artifacts_dir"))
+    if artifacts_dir:
+        accept_canceled_bead(artifacts_dir)
 
 
 def _resolve_reserved_plan(

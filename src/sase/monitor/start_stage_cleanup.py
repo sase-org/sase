@@ -57,6 +57,7 @@ def cleanup_staged_monitor(
     prepared_intent_ref: str | None = None,
     tool_run_joined: bool = False,
     handoff_lock_held: bool = False,
+    canceled_reason: str | None = None,
 ) -> _StagedMonitorCleanupResult:
     """Unwind unstarted staged resources. Safe to repeat.
 
@@ -64,7 +65,8 @@ def cleanup_staged_monitor(
     stage's join reservation. Never stops an already-running joined run. A
     held cleanup keeps the outer staged record. Callers discarding under
     the starter's adoption lock must pass handoff_lock_held to avoid
-    taking the same lock twice.
+    taking the same lock twice. With canceled_reason the member ends as
+    stopped for that reason, not as failed.
     """
     try:
         meta = read_start_meta(artifacts_dir)
@@ -166,7 +168,11 @@ def cleanup_staged_monitor(
         else:
             discard_staged_handoff(starter)
     if monitor_id:
-        teardown_failed_member(artifacts_dir, "staged monitor discarded")
+        teardown_failed_member(
+            artifacts_dir,
+            canceled_reason or "staged monitor discarded",
+            canceled=canceled_reason is not None,
+        )
         if "monitor_stage_held" in meta:
             from sase.axe.run_agent_helpers_artifacts import update_meta_fields
 

@@ -32,6 +32,7 @@ from sase.axe.run_agent_workspace_identity import (
     rebind_agent_workspace_identity_from_output,
 )
 from sase.agent.staged_handoff import discard_staged_handoff
+from sase.agent.start_refusal import StartRefusedError
 from sase.axe.run_agent_helpers import (
     extract_step_output_and_diff_path,
     is_workflow_noop,
@@ -235,12 +236,10 @@ def _dispatch_staged_on_workflow_error(
             state.current_artifacts_dir,
             StagedInlineContinuation(ctx=ctx, state=state),
         )
-    except Exception as dispatch_exc:  # noqa: BLE001 - held receipt records cause.
-        from sase.agent.hijack.spawn_guard import HijackLatchedError as _StagedLatched
-
-        if isinstance(dispatch_exc, _StagedLatched):
-            state.loop_outcome = "hijacked"
-            return True
+    except StartRefusedError as refusal:
+        state.refuse_next_step(refusal)
+        return True
+    except Exception:  # noqa: BLE001 - held receipt records cause.
         logging.getLogger(__name__).exception(
             "staged handoff %s adoption failed after workflow error",
             state.current_artifacts_dir,
@@ -441,19 +440,17 @@ def _run_execution_loop_bound(
                 "continuation_prepared_ref",
                 None,
             )
+        except StartRefusedError as refusal:
+            state.refuse_next_step(refusal)
+            break
         except Exception as wf_exc:
-            from sase.agent.hijack.spawn_guard import HijackLatchedError as _LoopLatched
-
-            if isinstance(wf_exc, _LoopLatched):
-                state.loop_outcome = "hijacked"
-                break
             if not was_killed():
                 if _dispatch_staged_on_workflow_error(ctx, state):
                     break
                 try:
                     action = handle_workflow_error(wf_exc, tracker, ctx, state)
-                except _LoopLatched:
-                    state.loop_outcome = "hijacked"
+                except StartRefusedError as refusal:
+                    state.refuse_next_step(refusal)
                     break
                 if action == "continue":
                     continue
@@ -468,15 +465,9 @@ def _run_execution_loop_bound(
                     state.current_artifacts_dir,
                     StagedInlineContinuation(ctx=ctx, state=state),
                 )
-            except Exception as staged_exc:
-                from sase.agent.hijack.spawn_guard import (
-                    HijackLatchedError as _StagedLoopLatched,
-                )
-
-                if isinstance(staged_exc, _StagedLoopLatched):
-                    state.loop_outcome = "hijacked"
-                    break
-                raise
+            except StartRefusedError as refusal:
+                state.refuse_next_step(refusal)
+                break
             if staged_dispatch is not None:
                 if not staged_dispatch.adopted:
                     logging.getLogger(__name__).error(

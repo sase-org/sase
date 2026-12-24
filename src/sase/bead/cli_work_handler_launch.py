@@ -76,6 +76,7 @@ def launch_epic_bead_work(
     capacity: int | None = None,
     bead_context: BeadOperationContext | None = None,
     recovery_guard: RecoveryLaunchGuard | None = None,
+    planner_artifacts_dir: Path | str | None = None,
 ) -> EpicWorkResult:
     """Run the epic bead-work path, returning the structured launch outcome.
 
@@ -93,6 +94,10 @@ def launch_epic_bead_work(
       changed boot, a live owner, or an epic no longer eligible refuses.
 
     Manual runs never set the guard, so their behavior is unchanged.
+
+    With *planner_artifacts_dir* SASE launches the epic for the agent that
+    planned it. Like a recovery, that does not override a cancel of a bead above
+    the epic, while a person who launches the epic by hand does.
     """
     if timer is None:
         owned_timer = make_bead_work_timer(epic_id, dry_run=dry_run)
@@ -111,11 +116,14 @@ def launch_epic_bead_work(
                 capacity=capacity,
                 bead_context=bead_context,
                 recovery_guard=recovery_guard,
+                planner_artifacts_dir=planner_artifacts_dir,
             )
 
     if not dry_run:
         preload_launch_imports(timer)
 
+    from sase.agent.launch_bead import known_close_event, launch_close_events
+    from sase.bead.changes.origin import resolve_bead_event_origin
     from sase.bead.work import (
         EpicPlanError,
         build_epic_work_plan_from_beads_dir,
@@ -178,6 +186,21 @@ def launch_epic_bead_work(
             plan = build_epic_work_plan_from_beads_dir(proj.beads_dir, epic_id)
         except EpicPlanError as e:
             raise BeadWorkError(str(e)) from e
+    # Read before anything slow, so a cancel from here on stops the launch.
+    launch_bead_ids = [*plan.phase_bead_ids, plan.epic_id]
+    close_events = launch_close_events(
+        proj.beads_dir,
+        launch_bead_ids,
+        deliberate=(
+            planner_artifacts_dir is None
+            and recovery_guard is None
+            and resolve_bead_event_origin() == "human"
+        ),
+    )
+    if planner_artifacts_dir is not None:
+        known = known_close_event(planner_artifacts_dir)
+        if known is not None:
+            close_events = {**dict.fromkeys(launch_bead_ids, known), **close_events}
 
     vcs_context: VCSLaunchContext | None = None
     patch_context: PatchLaunchContext | None = None
@@ -467,6 +490,7 @@ def launch_epic_bead_work(
         capacity=capacity,
         no_push=no_push,
         defer_push=defer_push,
+        close_events=close_events,
         before_agent_launch=before_agent_launch,
     )
 

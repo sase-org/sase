@@ -158,6 +158,7 @@ def build_done_marker(
     kill_evidence: dict[str, Any] | None = None,
     failure_facts: dict[str, Any] | None = None,
     recovery: dict[str, Any] | None = None,
+    stop_reason: str | None = None,
 ) -> dict[str, Any]:
     """Build a done marker dict for writing to done.json."""
     marker: dict[str, Any] = {
@@ -232,6 +233,9 @@ def build_done_marker(
         marker["failure_facts"] = failure_facts
     if recovery is not None:
         marker["recovery"] = recovery
+    # Not ``error``: a run that was refused its next step did not fail.
+    if stop_reason:
+        marker["stop_reason"] = stop_reason
     return marker
 
 

@@ -16,6 +16,7 @@ from sase.running_field import get_claimed_workspaces
 from sase.turns.settlement import stamp_turn_finished_at
 from sase.workflows.utils import get_project_file_path
 
+from .models import MonitorState
 from .request import DEFAULT_STOP_STATUS
 from .settlement import finalize_monitor_workflow_state, project_name_from_artifacts_dir
 from .start_metadata import read_start_meta
@@ -37,8 +38,14 @@ def proc_timeout_seconds(value: float) -> int | None:
     return max(1, int(round(value)))
 
 
-def teardown_failed_member(artifacts_dir: str, error: str) -> None:
-    """Mark a half-created monitor member failed rather than phantom-running."""
+def teardown_failed_member(
+    artifacts_dir: str, error: str, *, canceled: bool = False
+) -> None:
+    """Mark a half-created monitor member failed rather than phantom-running.
+
+    A *canceled* one never started on purpose, so it ends as stopped and
+    *error* only says why.
+    """
     from ._proc_adapter_helpers import member_publication
 
     try:
@@ -47,16 +54,17 @@ def teardown_failed_member(artifacts_dir: str, error: str) -> None:
         return
     if meta.get("monitor_id"):
         with member_publication(artifacts_dir, meta["monitor_id"]):
-            _publish_failed_member(artifacts_dir, error, meta)
+            _publish_failed_member(artifacts_dir, error, meta, canceled=canceled)
 
 
 def _publish_failed_member(
-    artifacts_dir: str, error: str, meta: dict[str, Any]
+    artifacts_dir: str, error: str, meta: dict[str, Any], *, canceled: bool
 ) -> None:
     from ._proc_adapter_helpers import require_member
 
     require_member(artifacts_dir, meta["monitor_id"])
-    meta["monitor_state"] = "failed"
+    state: MonitorState = "stopped" if canceled else "failed"
+    meta["monitor_state"] = state
     meta["monitor_settled"] = True
     write_agent_meta_atomic(
         artifacts_dir,
@@ -77,10 +85,10 @@ def _publish_failed_member(
             )
             if key in meta
         },
-        "monitor_state": "failed",
-        "error": error,
+        "monitor_state": state,
+        **({"monitor_termination_reason": error} if canceled else {"error": error}),
         "status_label": meta.get("monitor_stop_status") or DEFAULT_STOP_STATUS,
-        "status_bucket": monitor_state_bucket("failed"),
+        "status_bucket": monitor_state_bucket(state),
     }
     project_name = project_name_from_artifacts_dir(artifacts_dir)
     if project_name:

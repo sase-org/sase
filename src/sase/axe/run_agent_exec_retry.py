@@ -11,6 +11,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
+from sase.agent.bead_cancel import BeadCanceledError, canceled_start
+from sase.agent.start_refusal import StartRefusedError
 from sase.axe.run_agent_exec_attempts import snapshot_attempt
 from sase.axe.run_agent_helpers import append_meta_list_field
 from sase.axe.runner_kill_provenance import record_kill_provenance
@@ -309,21 +311,18 @@ def handle_workflow_error(
     Returns ``"continue"`` to retry, ``"break"`` if killed during wait,
     or ``"raise"`` to propagate the exception.
     """
-    from sase.agent.hijack.spawn_guard import HijackLatchedError as _RetryLatched
-
-    if isinstance(exc, _RetryLatched):
-        raise
+    if isinstance(exc, StartRefusedError):
+        raise exc
     try:
         from sase.agent.hijack.runner_boundaries import (
             check_retry_latch as _check_retry,
         )
 
         _check_retry(state.current_artifacts_dir or ctx.artifacts_dir)
-    except Exception as latch_exc:
-        from sase.agent.hijack.spawn_guard import HijackLatchedError as _RetryLatched3
-
-        if isinstance(latch_exc, _RetryLatched3):
-            raise
+    except StartRefusedError:
+        raise
+    except Exception:  # noqa: BLE001 - an unreadable latch does not stop a retry.
+        pass
     error_str = str(exc)
     artifacts_dir = state.current_artifacts_dir or ctx.artifacts_dir
     staged_block_reason = _staged_blocks_retry(artifacts_dir)
@@ -438,7 +437,17 @@ def handle_workflow_error(
         usage_limit_detection is None
         and tracker.retry_count < active_retry_cfg.max_retries
     )
+
+    def _refuse_canceled_retry(*, snapshot: bool) -> None:
+        canceled = canceled_start(artifacts_dir)
+        if canceled is None:
+            return
+        if snapshot:
+            _snapshot("raised", reason=canceled.reason)
+        raise BeadCanceledError(canceled)
+
     if can_wait_and_retry:
+        _refuse_canceled_retry(snapshot=True)
         _snapshot("failed")
         release_attempt_continuation_pointers(state, artifacts_dir)
         # Retry with wait
@@ -468,6 +477,8 @@ def handle_workflow_error(
             )
             state.loop_outcome = "killed"
             return "break"
+        # The wait is long enough for a person to cancel the bead.
+        _refuse_canceled_retry(snapshot=False)
 
         # ----------------------------------------------------------------
         # Spawn-on-retry path (opt-in via ProviderRetryConfig.spawn_new_agent)
@@ -543,6 +554,7 @@ def handle_workflow_error(
         and not tracker.using_fallback
         and not fallback_blocked_by_usage_limit
     ):
+        _refuse_canceled_retry(snapshot=True)
         _snapshot("failed")
         release_attempt_continuation_pointers(state, artifacts_dir)
         # Fallback to alternate model

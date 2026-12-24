@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from sase.agent.launch_bead import continued_launch_bead_env
 from sase.agent.launcher import spawn_agent_subprocess
 from sase.axe.run_agent_helpers_artifacts import update_meta_field
 from sase.workflows.utils import get_project_file_path
@@ -73,6 +74,11 @@ def launch_gate_followup_agent(
     lane = str(agent_session_value(meta) or "")
     if not lane:
         return FollowupLaunchResult(launched=False)
+    from sase.agent.bead_cancel import BeadCanceledError, canceled_start
+
+    canceled = canceled_start(artifacts_dir)
+    if canceled is not None:
+        return FollowupLaunchResult(launched=False, canceled_reason=canceled.reason)
 
     parent_timestamp = meta.get("parent_timestamp")
     starter_role = starter_identity(project_name, parent_timestamp)[1]
@@ -133,9 +139,16 @@ def launch_gate_followup_agent(
             predecessor_artifacts_dir=predecessor_dir,
             predecessor_name=predecessor_name,
             vcs_ref=vcs_ref,
-            extra_env=_coder_commit_expectation_env(
-                gate_artifacts_dir, policy.role or starter_role
-            ),
+            extra_env={
+                **continued_launch_bead_env(meta),
+                **(
+                    _coder_commit_expectation_env(
+                        gate_artifacts_dir, policy.role or starter_role
+                    )
+                    or {}
+                ),
+            }
+            or None,
             spawn_fn=spawn_agent_subprocess,
             latch_guard=latch_guard,
         )
@@ -178,24 +191,28 @@ def launch_gate_followup_agent(
         or _optional_int(meta.get("gate_creator_claim_pid"))
     )
 
-    return launch_turn_followup(
-        project_name=project_name,
-        meta_workspace_num=meta.get("workspace_num"),
-        meta_workspace_dir=str(meta.get("workspace_dir") or ""),
-        transfer_from_pid=transfer_from_pid,
-        compose_prompt=_compose,
-        spawn=_spawn,
-        recorded_vcs_ref=vcs_ref_from_meta(meta),
-        workspace=TurnFollowupWorkspace(
-            meta_pairing_reason=_meta_pairing_degraded_reason,
-            fresh_claim_reason=_fresh_claim_degraded_reason,
-            pool_claim_reason=_pool_claim_degraded_reason,
-            workspace_zero_reason=_workspace_zero_degraded_reason,
-        ),
-        record_launched=_record_launched_result,
-        record_not_launchable=_record_not_launchable_result,
-        latch_guard=latch_guard,
-    )
+    try:
+        return launch_turn_followup(
+            project_name=project_name,
+            meta_workspace_num=meta.get("workspace_num"),
+            meta_workspace_dir=str(meta.get("workspace_dir") or ""),
+            transfer_from_pid=transfer_from_pid,
+            compose_prompt=_compose,
+            spawn=_spawn,
+            recorded_vcs_ref=vcs_ref_from_meta(meta),
+            workspace=TurnFollowupWorkspace(
+                meta_pairing_reason=_meta_pairing_degraded_reason,
+                fresh_claim_reason=_fresh_claim_degraded_reason,
+                pool_claim_reason=_pool_claim_degraded_reason,
+                workspace_zero_reason=_workspace_zero_degraded_reason,
+            ),
+            record_launched=_record_launched_result,
+            record_not_launchable=_record_not_launchable_result,
+            latch_guard=latch_guard,
+        )
+    except BeadCanceledError as exc:
+        # Canceled while the prompt was being prepared.
+        return FollowupLaunchResult(launched=False, canceled_reason=str(exc))
 
 
 def build_suppressed_gate_followup_prompt(

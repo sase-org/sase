@@ -6,6 +6,8 @@ from collections.abc import Callable
 import os
 from typing import TYPE_CHECKING, Any
 
+from sase.agent.bead_cancel import refuse_canceled_start
+from sase.agent.start_refusal import StartRefusedError
 from sase.artifacts import convert_timestamp_to_artifacts_format
 from sase.axe._run_agent_successor_shared import resolved_suffix
 from sase.axe.run_agent_exec_names import exec_session_name
@@ -68,11 +70,11 @@ def continue_as_inprocess_successor(
         )
 
         _enforce_inprocess(state.current_artifacts_dir, prompt=request.prompt)
-    except Exception as latch_exc:
-        from sase.agent.hijack.spawn_guard import HijackLatchedError as _InLatched
-
-        if isinstance(latch_exc, _InLatched):
-            raise
+    except StartRefusedError:
+        raise
+    except Exception:  # noqa: BLE001 - an unreadable latch does not stop the turn.
+        pass
+    refuse_canceled_start(state.current_artifacts_dir)
     create = create_followup_artifacts if create_artifacts is None else create_artifacts
     promote_fn = promote_to_workflow if promote is None else promote
     store = store_followup_prompt_artifact if store_prompt is None else store_prompt

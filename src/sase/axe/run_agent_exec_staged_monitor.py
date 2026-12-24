@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 
-def cleanup_staged_monitor_handoff(artifacts_dir: str, *, held: bool) -> None:
+
+def cleanup_staged_monitor_handoff(
+    artifacts_dir: str, *, held: bool, canceled_reason: str | None = None
+) -> None:
     """Unwind an unstarted monitor, retaining held handoffs for recovery.
 
     Missing, malformed, or already-adopted stages are not cleanup proof.
     The monitor transaction owns reservation release and skips running members.
+    With *canceled_reason* the caller holds the adoption lock.
     """
     try:
         from sase.agent.staged_handoff import read_staged_handoff
@@ -37,6 +42,23 @@ def cleanup_staged_monitor_handoff(artifacts_dir: str, *, held: bool) -> None:
     try:
         from sase.monitor.start_stage import cleanup_staged_monitor
 
-        cleanup_staged_monitor(member_dir, held=held)
+        cleanup_staged_monitor(
+            member_dir,
+            held=held,
+            handoff_lock_held=canceled_reason is not None,
+            canceled_reason=canceled_reason,
+        )
     except Exception:  # noqa: BLE001 - preserve original failure and held evidence.
         return
+
+
+def discard_canceled_stage_locked(artifacts_dir: str, reason: str) -> None:
+    """Drop a handoff whose bead was canceled, the way a user kill drops one.
+
+    A held handoff asks to be adopted again and reports a failure until it is.
+    This one must do neither. The caller holds the adoption lock.
+    """
+    from sase.agent._staged_handoff_store import discard_staged_handoff_locked
+
+    cleanup_staged_monitor_handoff(artifacts_dir, held=False, canceled_reason=reason)
+    discard_staged_handoff_locked(Path(artifacts_dir))

@@ -31,6 +31,7 @@ class TurnSettlementConfig:
     error_field: str
     degraded_reason_field: str
     prompt_path_field: str
+    canceled_reason_field: str
     lost_state: str
     stopped_state: str
     lost_followup_error: str
@@ -118,6 +119,17 @@ def settle_turn_claim_and_followup(
                 update_meta_field=update_meta_field,
             )
             return None
+        if launch_result.canceled_reason:
+            # Settled on purpose, like a stopped turn: nothing failed, and
+            # nothing may launch this follow-up later.
+            record_canceled_followup(
+                artifacts_dir,
+                meta,
+                reason=launch_result.canceled_reason,
+                config=config,
+                update_meta_field=update_meta_field,
+            )
+            return release_claim(meta, project_name)
         record_turn_followup_outcome(
             artifacts_dir,
             meta,
@@ -175,6 +187,27 @@ def _record_followup_error(
     """Record a follow-up error field."""
     meta[config.error_field] = message
     update_meta_field(artifacts_dir, config.error_field, message)
+
+
+def record_canceled_followup(
+    artifacts_dir: str,
+    meta: dict[str, Any],
+    *,
+    reason: str,
+    config: TurnSettlementConfig,
+    update_meta_field: UpdateMetaFieldFn,
+) -> None:
+    """Record a follow-up that a canceled bead kept from starting, and why."""
+    # The reason lands first, so a recorded outcome is never unexplained.
+    meta[config.canceled_reason_field] = reason
+    update_meta_field(artifacts_dir, config.canceled_reason_field, reason)
+    record_turn_followup_outcome(
+        artifacts_dir,
+        meta,
+        outcome="suppressed",
+        config=config,
+        update_meta_field=update_meta_field,
+    )
 
 
 def record_turn_followup_outcome(
@@ -277,6 +310,7 @@ __all__ = [
     "TurnSettlementConfig",
     "finalize_turn_workflow_state",
     "project_name_from_artifacts_dir",
+    "record_canceled_followup",
     "settle_turn_claim_and_followup",
     "stamp_turn_finished_at",
     "touch_agent_refresh_pulse",

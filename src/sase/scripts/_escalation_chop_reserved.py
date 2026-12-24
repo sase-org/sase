@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from sase.agent.bead_cancel import canceled_start
 from sase.agent.names import find_named_agent
 from sase.agent.names._lookup_named import AgentNamedLookupUnavailable
 from sase.scripts._escalation_chop_common import (
@@ -85,6 +86,9 @@ def _staged_still_carries(artifacts_dir: str | None, incident: dict[str, Any]) -
 def _reserved_settle_reason(artifacts_dir: str | None) -> tuple[str, bool]:
     """Return (reason, stopped) for a never-adopted reserved incident."""
     if artifacts_dir:
+        canceled = canceled_start(artifacts_dir)
+        if canceled is not None:
+            return f"escalation stopped: {canceled.reason}", True
         try:
             from sase.agent._user_kill_intent import has_user_kill_intent
         except Exception:  # noqa: BLE001 - fall through to the fail variant.

@@ -46,6 +46,7 @@ from sase.bead.cli_work_from_plan_store import (
     write_and_commit_plan_file as _write_and_commit_plan_file,
 )
 from sase.bead.cli_work_from_plan_types import (
+    EpicSponsorCanceledError,
     PlanFileWorkError,
     PlanFileWorkResult as _PlanFileWorkResult,
 )
@@ -638,6 +639,7 @@ def _plan_file_launch_lock_anchor(
 
 
 __all__ = [
+    "EpicSponsorCanceledError",
     "PlanFileWorkError",
     "is_plan_file_target",
     "require_epic_launch_store_health",

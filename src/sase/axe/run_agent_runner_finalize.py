@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-
+from sase.agent.bead_cancel import CANCELED_START_OUTCOME
 from sase.axe.image_attachments import (
     MAX_COMPLETION_IMAGE_ATTACHMENTS,
     append_unique_paths,
@@ -39,7 +39,7 @@ from sase.plan_chain import (
 
 
 _COMPLETION_NOTIFICATION_SUPPRESSED_OUTCOMES = (
-    frozenset({"plan_rejected"}) | SHELL_HANDOFF_OUTCOMES
+    frozenset({"plan_rejected", CANCELED_START_OUTCOME}) | SHELL_HANDOFF_OUTCOMES
 )
 _MAX_ERROR_SUMMARY_NOTE_BYTES = 4 * 1024
 
@@ -47,10 +47,14 @@ _MAX_ERROR_SUMMARY_NOTE_BYTES = 4 * 1024
 def classify_exec_success(*, success: bool, outcome: str) -> bool:
     """Map execution-loop outcomes to runner success semantics.
 
-    Plan-rejected and epic-approved runs are terminal user decisions rather
-    than runner failures.
+    Plan-rejected and epic-approved runs, and runs whose bead was canceled, are
+    terminal user decisions rather than runner failures.
     """
-    return success or outcome in {"plan_rejected", "epic_approved"}
+    return success or outcome in {
+        "plan_rejected",
+        "epic_approved",
+        CANCELED_START_OUTCOME,
+    }
 
 
 def write_error_done_marker(

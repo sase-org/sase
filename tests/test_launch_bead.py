@@ -101,14 +101,14 @@ def test_close_events_name_the_close_in_force_and_never_fail_a_launch(
     project: BeadProject, tmp_path: Path
 ) -> None:
     task = _task(project)
-    assert launch_close_events(project.beads_dir, [task]) == {}
+    assert launch_close_events(project.beads_dir, [task], deliberate=False) == {}
     [closed] = project.close([task], reason="No", resolution=Resolution.CANCELED)
-    assert launch_close_events(project.beads_dir, [task, "store-zz"]) == {
-        task: closed.close_event_id
-    }
+    assert launch_close_events(
+        project.beads_dir, [task, "store-zz"], deliberate=False
+    ) == {task: closed.close_event_id}
     unreadable = tmp_path / "unreadable"
     unreadable.write_text("not a store", encoding="utf-8")
-    assert launch_close_events(unreadable, [task]) == {}
+    assert launch_close_events(unreadable, [task], deliberate=True) == {}
 
 
 def test_the_runner_takes_the_launch_bead_out_of_its_environment(
@@ -173,7 +173,7 @@ def test_a_project_without_a_store_still_records_the_bead(
     monkeypatch.setattr(
         "sase.bead.store_locator.canonical_beads_dir_for_project", lambda _project: None
     )
-    assert assigned_launch_bead_fields("sase-9", "gone") == {
+    assert assigned_launch_bead_fields("sase-9", "gone", deliberate=True) == {
         LAUNCH_BEAD_ID_FIELD: "sase-9"
     }
 

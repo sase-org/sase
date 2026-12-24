@@ -88,6 +88,7 @@ _DONE_MARKER_META_FIELDS = (
     "monitor_followup_outcome",
     "monitor_followup_agent",
     "monitor_followup_degraded_reason",
+    "monitor_followup_canceled_reason",
     "monitor_followup_prompt_path",
     "monitor_worktree_recovery_diff_path",
     "monitor_id",

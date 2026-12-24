@@ -46,6 +46,7 @@ class RunnerShutdownState:
     held_bead_claim_agent: str | None = None
     held_bead_claim_project: str | None = None
     force_silent_notification: bool = False
+    keep_unsaved_work: bool = False
 
 
 @dataclass(frozen=True)

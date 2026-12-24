@@ -15,6 +15,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from sase.agent.bead_cancel import canceled_start
+
+#: The decline reason of a failure whose bead a person canceled.
+BEAD_CANCELED_REASON = "bead_canceled"
+
 
 @dataclass(frozen=True)
 class HealerTarget:
@@ -95,6 +100,14 @@ def apply_skip_rules(
             skip=True,
             decline_reason="no_longer_failed",
             reason_text="auto-restart skipped — row is no longer failed",
+            loud=False,
+        )
+    canceled = canceled_start(target.artifacts_dir)
+    if canceled is not None:
+        return SkipDecision(
+            skip=True,
+            decline_reason=BEAD_CANCELED_REASON,
+            reason_text=f"auto-restart skipped — {canceled.reason}",
             loud=False,
         )
     if _find_moved_on(target, meta):
@@ -491,6 +504,7 @@ def write_recovery(
 
 
 __all__ = [
+    "BEAD_CANCELED_REASON",
     "HealerOutcome",
     "HealerTarget",
     "SkipDecision",

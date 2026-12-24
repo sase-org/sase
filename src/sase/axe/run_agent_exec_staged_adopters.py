@@ -403,7 +403,7 @@ def _adopt_pipe(
         escalation_trigger,
         escalation_withdrawn,
     )
-    from sase.agent.hijack.spawn_guard import HijackLatchedError
+    from sase.agent.start_refusal import StartRefusedError
 
     def _escalation_fallback(
         staged_record: Mapping[str, Any], reason: str
@@ -464,7 +464,8 @@ def _adopt_pipe(
                 "successor_prompt_ref": successor["successor"]["prompt_ref"],
             },
         )
-    except HijackLatchedError:
+    except StartRefusedError:
+        # An escalation fallback is a start too.
         raise
     except Exception as exc:  # noqa: BLE001 - escalation pipes fail-open.
         if not isinstance(payload.get("escalation"), Mapping):

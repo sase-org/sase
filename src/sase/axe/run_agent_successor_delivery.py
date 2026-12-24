@@ -432,10 +432,8 @@ def deliver_staged_successor_detached(
             str(origin), staged_id, delivery_state="submitted"
         )
         successor = record["successor"]
-        from sase.agent.hijack.spawn_guard import (
-            HijackLatchedError,
-            latch_guard_from_predecessor,
-        )
+        from sase.agent.hijack.spawn_guard import latch_guard_from_predecessor
+        from sase.agent.start_refusal import StartRefusedError
 
         try:
             prompt = _read_staged_launch_prompt(successor)
@@ -527,7 +525,7 @@ def deliver_staged_successor_detached(
                     predecessor_artifacts_dir=str(origin),
                     predecessor_name=origin_name,
                 )
-        except HijackLatchedError as exc:
+        except StartRefusedError as exc:
             return SuccessorDeliveryResult(
                 "held",
                 agent_name,

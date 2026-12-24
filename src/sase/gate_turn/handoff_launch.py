@@ -188,7 +188,9 @@ def launch_or_record_followup(
     persist_attempt(
         artifacts_dir,
         meta,
-        stage="launched",
+        stage=(
+            "suppressed" if meta.get("gate_followup_canceled_reason") else "launched"
+        ),
         live=False,
         fingerprint=fingerprint,
     )

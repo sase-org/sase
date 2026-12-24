@@ -22,6 +22,8 @@ class FollowupLaunchResult:
     artifacts_dir: str | None = None
     pid: int | None = None
     host_completed: bool = False
+    # Why a canceled bead kept the follow-up from starting. Not an error.
+    canceled_reason: str | None = None
 
     def __bool__(self) -> bool:
         return self.launched

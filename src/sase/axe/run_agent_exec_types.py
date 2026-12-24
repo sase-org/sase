@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from sase.agent.start_refusal import StartRefusedError
 from sase.main.qa_markdown import QARound
 
 
@@ -114,6 +115,13 @@ class LoopState:
     # user-kill intent or handoff marker, plus optional OOM evidence.
     kill_source: str | None = None
     kill_evidence: dict[str, Any] | None = None
+    # Why the next step of this run was refused, when that ended it.
+    stop_reason: str | None = None
+
+    def refuse_next_step(self, refusal: StartRefusedError) -> None:
+        """End the loop on *refusal* instead of failing or retrying."""
+        self.loop_outcome = refusal.loop_outcome
+        self.stop_reason = str(refusal)
 
     def __post_init__(self) -> None:
         if not self.authored_local_request:

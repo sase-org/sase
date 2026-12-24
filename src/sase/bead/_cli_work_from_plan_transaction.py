@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from rich.console import Console
 
+from sase.agent.bead_cancel import BeadCanceledError, canceled_sponsor
 from sase.bead import cli_work_from_plan_helpers as plan_helpers
 from sase.bead._cli_work_from_plan_replay import replay_publication_conflict
 from sase.bead._cli_work_from_plan_support import (
@@ -21,6 +22,7 @@ from sase.bead.cli_work_from_plan_render import (
     render_stale_link_replacement,
 )
 from sase.bead.cli_work_from_plan_types import (
+    EpicSponsorCanceledError,
     PlanFileWorkError,
     PlanFileWorkResult,
     normalize_epic_launch_result,
@@ -35,6 +37,16 @@ if TYPE_CHECKING:
     from sase.macro.directive_edit import PromptWaitDirective
 
 _EPIC_CREATION_MAX_ATTEMPTS = 3
+
+
+def _refused_start_behind(exc: BaseException) -> BeadCanceledError | None:
+    """Return the refusal that made an epic launch fail, if that is why."""
+    cause: BaseException | None = exc
+    while cause is not None:
+        if isinstance(cause, BeadCanceledError):
+            return cause
+        cause = cause.__cause__
+    return None
 
 
 def work_from_plan_file_locked(
@@ -67,6 +79,12 @@ def work_from_plan_file_locked(
     from sase.bead.cli_work_handler import preload_launch_imports
     from sase.sdd.plan_archive import PlanTier, archive_plan_file
 
+    if creator_artifacts_dir is not None:
+        canceled = canceled_sponsor(
+            location.beads_dir, parent_id, creator_artifacts_dir
+        )
+        if canceled is not None:
+            raise EpicSponsorCanceledError(canceled.reason)
     preload_launch_imports(timer)
 
     try:
@@ -301,6 +319,7 @@ def work_from_plan_file_locked(
             extra_waits=extra_waits,
             capacity=capacity,
             bead_context=bead_context,
+            planner_artifacts_dir=creator_artifacts_dir,
         )
         result = normalize_epic_launch_result(
             raw_result,
@@ -352,6 +371,7 @@ def work_from_plan_file_locked(
                         primary_root=workspace_dir,
                         expect_prompt_snapshot=expect_prompt_snapshot,
                         timer=timer,
+                        planner_artifacts_dir=creator_artifacts_dir,
                     )
                     timer.fields["bead_id"] = created.epic.id
                     break
@@ -424,6 +444,8 @@ def work_from_plan_file_locked(
                 continue
     except PlanFileWorkError:
         raise
+    except BeadCanceledError as exc:
+        raise EpicSponsorCanceledError(str(exc)) from exc
     except Exception as exc:
         retry_requires_push = False
         detail = str(exc)
@@ -455,6 +477,11 @@ def work_from_plan_file_locked(
                     no_push=no_push,
                     archived_plan_path=archived_path,
                 )
+        refusal = _refused_start_behind(exc)
+        if refusal is not None:
+            # Canceled while its agents were being launched. The rollback above
+            # already removed the epic, unless one of them had started.
+            raise EpicSponsorCanceledError(str(refusal)) from exc
         raise plan_helpers.error_with_resume(
             detail,
             archived_path,

@@ -14,6 +14,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from sase.agent.start_refusal import StartRefusedError
+
 from . import ledger
 from ._stop_models import read_json_dict
 from .locks import acquire_hijack_lock, record_lock_hold
@@ -22,13 +24,10 @@ _ACTIVE_LATCH_STATES = frozenset({"latched", "stopping", "held"})
 _APPLIED_LATCH_STATES = frozenset({"stopping", "held"})
 
 
-class HijackLatchedError(Exception):
-    """A successor launch was refused because a hijack latch owns the predecessor.
+class HijackLatchedError(StartRefusedError):
+    """A successor launch was refused because a hijack latch owns the predecessor."""
 
-    This is not a :class:`~sase.running_field.WorkspaceClaimError` and is not
-    a :class:`RuntimeError`. Follow-up fallback chains must re-raise it
-    instead of claiming a pool workspace or workspace ``#0``.
-    """
+    loop_outcome = "hijacked"
 
     def __init__(
         self,

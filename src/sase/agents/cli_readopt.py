@@ -12,6 +12,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.text import Text
 
+from sase.agent.bead_cancel import accept_canceled_bead
 from sase.agent.names import find_agent_session, find_named_agent
 from sase.agent.staged_handoff import STAGED_HANDOFF_FILENAME
 from sase.axe.run_agent_exec_staged_recovery import (
@@ -34,6 +35,7 @@ def handle_agent_readopt(args: argparse.Namespace) -> int:
         return 1
 
     assert artifacts_dir is not None
+    accept_canceled_bead(artifacts_dir)
     result = recover_staged_handoff(artifacts_dir, mode="explicit")
     _render(args, selector, result, artifacts_dir=artifacts_dir)
     return 0 if result.adopted else 1

@@ -17,6 +17,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from sase.agent.bead_cancel import canceled_start
 from sase.agent.user_kill import has_user_kill_intent
 from sase.bead.changes.enforcement import get_bead_change_enforcement
 from sase.bead.changes.render import render_change_notice
@@ -83,6 +84,10 @@ def settle_bead_changes(
     cwd = Path(resolve_finalizer_project_dir())
     changes = start_finishing(session, cwd=cwd)
     if not changes:
+        return invoke_result, None
+    if canceled_start(artifacts_dir) is not None:
+        # A person's cancel is the change, and it asks for no more work. What
+        # this turn already did may still finish.
         return invoke_result, None
 
     root = Path(artifacts_dir)

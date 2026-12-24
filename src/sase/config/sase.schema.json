@@ -5326,6 +5326,18 @@
             }
           }
         },
+        "cancel": {
+          "type": "object",
+          "description": "What a person's cancel of a bead does to the agents launched for it.",
+          "additionalProperties": false,
+          "properties": {
+            "stops_agents": {
+              "type": "boolean",
+              "default": false,
+              "description": "When true and a person cancels a bead, SASE starts nothing new for it: no follow-up, retry, released wait, recovery, or child epic. Cancels made by an agent never count, and a launch made by hand afterwards still runs."
+            }
+          }
+        },
         "task_triage": {
           "type": "object",
           "description": "Volume controls for task-bead triage gates: the +1 bar a ready task bead needs before it earns a TaskTriage gate, and the staleness sweep for the sub-threshold remainder.",

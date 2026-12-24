@@ -195,11 +195,12 @@ def launch_turn_followup(
     fallbacks are never used.
 
     ``latch_guard`` carries predecessor target and artifact identity. A
-    pending or applied hijack latch raises :class:`HijackLatchedError` on
-    every attempt, including transfer, fresh claim, pool claim, and
-    workspace zero, so those fallbacks cannot swallow the refusal.
+    pending or applied hijack latch, or a bead that was canceled, raises
+    :class:`StartRefusedError` on every attempt, including transfer, fresh
+    claim, pool claim, and workspace zero, so those fallbacks cannot swallow
+    the refusal.
     """
-    from sase.agent.hijack.spawn_guard import HijackLatchedError
+    from sase.agent.start_refusal import StartRefusedError
 
     if strict_workspace:
         pair_error = _strict_workspace_pair_error(
@@ -249,7 +250,7 @@ def launch_turn_followup(
             transfer_from_pid,
             vcs_ref,
         )
-    except HijackLatchedError:
+    except StartRefusedError:
         raise
     except WorkspaceClaimError as transfer_exc:
         fresh_reason = workspace.fresh_claim_reason(
@@ -276,7 +277,7 @@ def launch_turn_followup(
             None,
             degraded_vcs_ref,
         )
-    except HijackLatchedError:
+    except StartRefusedError:
         raise
     except WorkspaceClaimError as claim_exc:
         if strict_workspace:
@@ -319,7 +320,7 @@ def launch_turn_followup(
         _refuse_latched_followup(latch_guard)
         try:
             result = spawn(zero_prompt, zero_workspace_dir, 0, None, zero_vcs_ref)
-        except HijackLatchedError:
+        except StartRefusedError:
             raise
         except (RuntimeError, OSError, ValueError) as exc:
             return record_not_launchable(str(exc), zero_prompt)
@@ -356,7 +357,7 @@ def _launch_vcs_followup_in_pool_workspace(
     pool_failure_prompt: str,
     latch_guard: SpawnLatchGuard | None = None,
 ) -> FollowupLaunchResult:
-    from sase.agent.hijack.spawn_guard import HijackLatchedError
+    from sase.agent.start_refusal import StartRefusedError
 
     project_file = get_project_file_path(project_name)
     holder_pid = os.getpid()
@@ -392,7 +393,7 @@ def _launch_vcs_followup_in_pool_workspace(
             holder_pid,
             pool_vcs_ref,
         )
-    except HijackLatchedError:
+    except StartRefusedError:
         release_workspace(
             project_file,
             pool_workspace_num,

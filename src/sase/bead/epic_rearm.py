@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from sase.agent.bead_cancel import canceled_work
 from sase.bead.recovery_submit import RecoveryGuardError
 from sase.core import process_identity
 from sase.core.epic_rearm_facade import (
@@ -314,6 +315,9 @@ def _collect_epic_rearm_facts(
     epics: list[dict[str, Any]] = []
     for epic_id in wanted:
         status = statuses[epic_id]
+        if status != "closed" and canceled_work(project, epic_id) is not None:
+            # Still open under a canceled bead: its waiters must stay down.
+            status = "closed"
         zombie_state = None if zombie_states is None else zombie_states.get(epic_id)
         if zombie_states is None and status != "closed":
             status = _STATUS_UNKNOWN
