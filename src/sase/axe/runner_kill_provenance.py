@@ -20,6 +20,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from sase.agent._user_kill_intent import own_bead_cancel_intent
+from sase.agent.bead_cancel import CANCELED_START_OUTCOME
 from sase.agent.user_kill import has_user_kill_intent
 
 _OOM_BASELINE: dict[str, Any] | None = None
@@ -158,6 +160,18 @@ def record_kill_provenance(
     return provenance
 
 
+def killed_loop_outcome(artifacts_dir: str, state: Any) -> str:
+    """Return how a killed run ends, and say on *state* why if it was stopped.
+
+    A run whose bead was canceled was stopped. Every other one was killed.
+    """
+    intent = own_bead_cancel_intent(artifacts_dir)
+    if intent is None:
+        return "killed"
+    state.stop_reason = str(intent.get("reason") or "its bead was canceled")
+    return CANCELED_START_OUTCOME
+
+
 def _format_kill_classification(provenance: _KillProvenance) -> str:
     """Render the one-line kill-source classification for the runner log."""
 
@@ -220,6 +234,7 @@ def _unit_from_cgroup_path(path: str) -> str | None:
 
 
 __all__ = [
+    "killed_loop_outcome",
     "record_kill_provenance",
     "snapshot_oom_baseline",
 ]

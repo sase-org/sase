@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sase.agent.bead_cancel import canceled_work
+from sase.axe.run_agent_wait_ready import wait_is_withdrawn
 from sase.bead.recovery_submit import RecoveryGuardError
 from sase.core import process_identity
 from sase.core.epic_rearm_facade import (
@@ -91,7 +92,7 @@ def _pending_wait(artifact_dir: Path) -> bool:
     if not (artifact_dir / "waiting.json").exists():
         return False
     waiting = _read_json(artifact_dir / "waiting.json")
-    if isinstance(waiting, Mapping) and waiting.get("cancelled_by_hijack") is True:
+    if isinstance(waiting, Mapping) and wait_is_withdrawn(waiting):
         return False
     if (artifact_dir / "ready.json").exists():
         return False

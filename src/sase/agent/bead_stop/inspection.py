@@ -20,7 +20,7 @@ from sase.agent.bead_stop.targets import (
     TurnTarget,
     find_targets,
 )
-from sase.agent.bead_stop.turn_facts import CREATING_AN_EPIC
+from sase.agent.bead_stop.turn_facts import CREATING_AN_EPIC, TurnFacts
 
 _LEFT_ALONE_REASONS = {
     "hijacked": "a person took it over",
@@ -72,7 +72,7 @@ def inspect_bead_agents(
 def _describe_target(target: TurnTarget) -> BeadAgent:
     """Return the report entry for one turn from its facts and verdict."""
     turn, verdict = target.turn, target.verdict
-    state, outcome, reason = _standing(target)
+    state, outcome, reason = standing(target)
     work = turn.saved_work
     return BeadAgent(
         key=turn.identity.artifacts_dir,
@@ -84,15 +84,19 @@ def _describe_target(target: TurnTarget) -> BeadAgent:
         canceled_bead_id=verdict.canceled_bead_id,
         close_event_id=verdict.close_event_id,
         reason=reason,
-        survivor_pids=(
-            (turn.identity.pid,)
-            if turn.settled and turn.alive and turn.identity.pid is not None
-            else ()
-        ),
+        survivor_pids=_survivors(turn),
         saved=() if work is None else work.repos,
         save_errors=() if work is None else work.errors,
         retained_workspace=turn.retained_workspace,
     )
+
+
+def _survivors(turn: TurnFacts) -> tuple[int, ...]:
+    """Return the processes that outlived the turn, or the last try to stop it."""
+    pids = set(turn.stop.survivor_pids if turn.stop and turn.stopping else ())
+    if turn.settled and turn.alive and turn.identity.pid is not None:
+        pids.add(turn.identity.pid)
+    return tuple(sorted(pids))
 
 
 def _describe_launch(target: LaunchTarget) -> BeadAgent:
@@ -140,8 +144,11 @@ def _ending(reason: str | None, canceled_bead_id: str | None) -> AgentOutcome:
     return "stopped" if stopped else "ended"
 
 
-def _standing(target: TurnTarget) -> tuple[AgentState, AgentOutcome, str | None]:
+def standing(target: TurnTarget) -> tuple[AgentState, AgentOutcome, str | None]:
+    """Return where a turn stands, what the cancel means for it, and why."""
     turn, verdict = target.turn, target.verdict
+    if verdict.kind == "not_covered":
+        return turn.state, "left_alone", "its bead is not canceled any more"
     if verdict.reason == "settled":
         outcome = _ending(turn.end_reason, verdict.canceled_bead_id)
         return turn.state, outcome, turn.cleanup or turn.end_reason
@@ -155,6 +162,8 @@ def _standing(target: TurnTarget) -> tuple[AgentState, AgentOutcome, str | None]
         return "finishing", "finishing", "it is already finishing"
     if turn.may_finish is not None:
         return turn.state, "finishing", turn.may_finish
+    if turn.stopping:
+        return turn.state, "running", "it was told to stop and is not gone yet"
     return turn.state, "running", None
 
 
@@ -163,4 +172,4 @@ def _is_covered(target: TurnTarget) -> bool:
     return target.verdict.kind != "leave_alone" or target.verdict.reason == "settled"
 
 
-__all__ = ["inspect_bead_agents"]
+__all__ = ["inspect_bead_agents", "standing"]

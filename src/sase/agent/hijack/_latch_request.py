@@ -8,6 +8,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
+from sase.agent._user_kill_intent import BEING_STOPPED, bead_cancel_stops
 from sase.agent.hijack import ledger
 from sase.agent.hijack._latch_common import (
     current_time,
@@ -65,6 +66,8 @@ def request_latch(
                 "target_index", ledger.target_index_lock_path(), timeout=10.0
             )
         )
+        if bead_cancel_stops(target.artifacts_dir, target.pid):
+            return result("refused", code="bead_canceled", message=BEING_STOPPED)
         active = ledger.find_active_record_by_target_key(target_key)
         if active is not None:
             if not same_owner(active, target, owner_identity, target_key=target_key):

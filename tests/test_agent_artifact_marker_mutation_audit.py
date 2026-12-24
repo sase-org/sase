@@ -229,18 +229,26 @@ _REVIEWED_MARKER_MUTATION_CONTEXTS: dict[str, Review] = {
         mutation_calls=("open", "dump"),
         lifecycle_calls=(_UPDATE_INDEX,),
     ),
-    "src/sase/axe/run_agent_wait_markers.py:_cancel_waiting_marker_for_hijack": Review(
+    "src/sase/axe/run_agent_wait_markers.py:_replace_waiting_marker": Review(
         mutation_calls=("mkstemp", "dump", "os.replace", "unlink", "unlink"),
         batched_by=(
             BatchedCoverage(
                 caller_context=(
                     "src/sase/axe/run_agent_wait_markers.py:"
-                    "cancel_waiting_marker_for_hijack"
+                    "withdraw_wait_for_bead_cancel"
                 ),
-                helper_call="_cancel_waiting_marker_for_hijack",
+                helper_call="_replace_waiting_marker",
                 lifecycle_call=_UPDATE_INDEX,
             ),
         ),
+    ),
+    "src/sase/axe/run_agent_wait_markers.py:remove_withdrawn_wait": Review(
+        mutation_calls=("unlink", "unlink"),
+        lifecycle_calls=(_UPDATE_INDEX,),
+    ),
+    "src/sase/agent/bead_stop/settle.py:record_stopped": Review(
+        mutation_calls=("unlink",),
+        lifecycle_calls=(_UPDATE_INDEX,),
     ),
     "src/sase/axe/run_agent_wait_ready.py:read_ready_result": Review(
         mutation_calls=("unlink",),

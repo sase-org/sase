@@ -34,6 +34,7 @@ from ._invoke_provider_setup import (
 from ._invoke_setup import prepare_invocation
 from .messages import AIMessage
 from sase.output import print_decision_counts, print_prompt_and_response
+from sase.turns.finish_boundary import TurnStoppedError, begin_finish
 from sase.telemetry.metrics import (
     LLM_CACHE_READ_TOKENS,
     LLM_ERRORS,
@@ -286,6 +287,7 @@ def invoke_agent(
             options=invocation_options,
         )
         if artifacts_dir:
+            begin_finish(artifacts_dir)
             mark_lifecycle_phase(artifacts_dir, "provider_done")
         if defer_finalizers:
             _record_deferred_evidence(
@@ -351,6 +353,9 @@ def invoke_agent(
         )
 
         return AIMessage(content=response_content)
+
+    except TurnStoppedError:
+        raise
 
     except subprocess.CalledProcessError as e:
         elapsed = time.monotonic() - t0

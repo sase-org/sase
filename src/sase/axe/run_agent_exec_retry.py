@@ -15,7 +15,10 @@ from sase.agent.bead_cancel import BeadCanceledError, canceled_start
 from sase.agent.start_refusal import StartRefusedError
 from sase.axe.run_agent_exec_attempts import snapshot_attempt
 from sase.axe.run_agent_helpers import append_meta_list_field
-from sase.axe.runner_kill_provenance import record_kill_provenance
+from sase.axe.runner_kill_provenance import (
+    killed_loop_outcome,
+    record_kill_provenance,
+)
 from sase.axe.runner_signals import killed_at, was_killed
 from sase.axe.runner_workspace import (
     prepare_workspace,
@@ -470,12 +473,9 @@ def handle_workflow_error(
                 break
             time.sleep(1)
         if was_killed():
-            record_kill_provenance(
-                state.current_artifacts_dir or ctx.artifacts_dir,
-                state,
-                kill_time=killed_at(),
-            )
-            state.loop_outcome = "killed"
+            turn_dir = state.current_artifacts_dir or ctx.artifacts_dir
+            record_kill_provenance(turn_dir, state, kill_time=killed_at())
+            state.loop_outcome = killed_loop_outcome(turn_dir, state)
             return "break"
         # The wait is long enough for a person to cancel the bead.
         _refuse_canceled_retry(snapshot=False)

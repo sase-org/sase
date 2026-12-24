@@ -8,10 +8,6 @@ from __future__ import annotations
 
 import json
 import os
-import signal
-import subprocess
-import sys
-from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -61,6 +57,7 @@ from tests._bead_stop_save_helpers import (
     kill,
     make_repo,
     project_file,
+    runner_process,  # noqa: F401 (registers the real_runner fixture)
     worker_factory,  # noqa: F401 (registers the make_worker fixture)
     write_baseline,
 )
@@ -231,63 +228,6 @@ def dead_runner(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "sase.agent.user_kill.surviving_agent_processes", lambda *_args, **_kw: ()
     )
-
-
-_RUNNER = """
-import sys, time
-from sase.axe.run_agent_runner_signals import install_workspace_release_sigterm_handler
-from sase.axe.runner_signals import was_killed
-project_file, num, checkout, patch = sys.argv[1:]
-print("ready", flush=True)
-turn = sys.stdin.readline().strip()
-install_workspace_release_sigterm_handler(
-    project_file=project_file, workspace_num=int(num), workflow_name="ace(run)",
-    cl_name=patch, is_home_mode=False, workspace_dir=checkout,
-    artifacts_dir_getter=lambda: turn,
-)
-print("installed", flush=True)
-while not was_killed():
-    time.sleep(0.01)
-"""
-
-
-@pytest.fixture(name="real_runner")
-def runner_process(
-    world: CancelWorld, make_worker: MakeWorker, tmp_path: Path
-) -> Iterator[Worker]:
-    """Return a worker whose process has the runner's real signal handler."""
-    env = {k: v for k, v in os.environ.items() if k != "SASE_ARTIFACTS_DIR"}
-    checkout = tmp_path / "workspaces" / f"{PROJECT}_{WORKSPACE}"
-    args = [project_file(), str(WORKSPACE), str(checkout), PROJECT]
-    child = subprocess.Popen(
-        [sys.executable, "-c", _RUNNER, *args],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        text=True,
-        env=env,
-    )
-    assert child.stdin is not None and child.stdout is not None
-    try:
-        assert child.stdout.readline() == "ready\n"
-        worker = make_worker(
-            running={
-                "pid": child.pid,
-                "process_identity": process_identity_token(child.pid),
-            }
-        )
-        child.stdin.write(f"{worker.turn}\n")
-        child.stdin.flush()
-        assert child.stdout.readline() == "installed\n"
-        worker.die = lambda: _terminate(child)  # type: ignore[method-assign]
-        yield worker
-    finally:
-        child.kill()
-        child.communicate()
-
-
-def _terminate(child: subprocess.Popen[str]) -> None:
-    child.send_signal(signal.SIGTERM)
-    assert child.wait(timeout=30) == 0
 
 
 @pytest.mark.parametrize("held", [False, True])

@@ -8,6 +8,7 @@ import threading
 import time
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 from sase.agent._user_kill_intent import (
     record_user_kill_result,
@@ -223,6 +224,7 @@ def request_user_kill(
     killpg: Killpg = os.killpg,
     sleep_fn: SleepFn = time.sleep,
     monotonic_fn: TimeFn = time.monotonic,
+    bead_cancel: Mapping[str, Any] | None = None,
 ) -> AgentTerminationResult:
     """Write user-kill intent, then terminate the agent.
 
@@ -232,6 +234,10 @@ def request_user_kill(
     ``background=True`` to also escalate on a daemon thread. Neither
     ``wait=False`` form verifies anything, so callers must hand the rest to a
     durable stage.
+
+    *bead_cancel* holds what the marker says about a canceled bead's stop. The
+    runner relies on that marker, so nothing is signalled if it could not be
+    written (``intent_failed``).
     """
     table = read_process_table()
     guard = load_gate_kill_guard(table, artifacts_dir=artifacts_dir)
@@ -243,7 +249,16 @@ def request_user_kill(
         pid=pid,
         source=source,
         reason=reason,
+        bead_cancel=bead_cancel,
     )
+    if marker_path is None and bead_cancel is not None:
+        return AgentTerminationResult(
+            False,
+            "intent_failed",
+            pid,
+            pid,
+            error="the stop could not be recorded, so nothing was signalled",
+        )
     if wait:
         return terminate_agent_processes(
             pid,

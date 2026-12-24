@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,9 @@ LEDGER_DIRNAME = "agent_hijacks"
 SETTLED_DIRNAME = "settled"
 TARGET_INDEX_DIRNAME = "target_index"
 TARGET_INDEX_LOCKNAME = "target_index.lock"
+
+#: How long a hijack may take from reserving its target to writing its record.
+_RESERVATION_SECONDS = 60.0
 
 TERMINAL_STATES = frozenset(
     {
@@ -133,6 +137,22 @@ def find_active_record_by_target_key(target_key: str) -> dict[str, Any] | None:
             continue
         return record
     return None
+
+
+def target_is_reserved(target_key: str) -> bool:
+    """Return whether a hijack of *target_key* is under way.
+
+    A hijack reserves its target before it writes a record, so a fresh slot
+    counts too. An older one without an active record was left behind by a
+    hijack that died. Ask while holding ``target_index_lock_path``.
+    """
+    if find_active_record_by_target_key(target_key) is not None:
+        return True
+    try:
+        reserved_at = _target_index_path(target_key).stat().st_mtime
+    except OSError:
+        return False
+    return time.time() - reserved_at < _RESERVATION_SECONDS
 
 
 def claim_target_slot(target_key: str, hijack_id: str) -> str:
@@ -557,6 +577,7 @@ __all__ = [
     "release_target_slot",
     "release_target_slot_locked",
     "target_index_lock_path",
+    "target_is_reserved",
     "target_key_for",
     "timestamp_for",
 ]

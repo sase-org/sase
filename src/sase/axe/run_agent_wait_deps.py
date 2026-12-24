@@ -16,6 +16,7 @@ from typing import Any
 from sase.axe.run_agent_wait_markers import read_json_dict
 from sase.axe.run_agent_wait_ready import ReadyResult as ReadyResult
 from sase.axe.run_agent_wait_ready import read_ready_result as read_ready_result
+from sase.axe.run_agent_wait_ready import wait_is_withdrawn
 from sase.bead.wait_status import closed_bead_ids_for_waits
 from sase.core.agent_artifact_paths import (
     ACE_RUN_WORKFLOW_DIR,
@@ -374,7 +375,7 @@ def waiting_marker_dependencies_resolved(
     waiting_data = read_json_dict(waiting_path)
     if waiting_data is None:
         return _DependencyResolution(False)
-    if waiting_data.get("cancelled_by_hijack") is True:
+    if wait_is_withdrawn(waiting_data):
         return _DependencyResolution(False)
 
     wait_names = waiting_data.get("waiting_for", [])

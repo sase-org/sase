@@ -6,6 +6,7 @@ import logging
 import uuid
 from typing import Any
 
+from sase.agent._user_kill_intent import BEING_STOPPED, bead_cancel_stops
 from sase.agent.hijack._stop_models import StopDeps
 from sase.agent.hijack._stop_orchestrator_common import (
     EXIT_FAILED,
@@ -302,6 +303,20 @@ def stop_agent_for_hijack(
             ),
         )
     assert fresh_target is not None
+    if bead_cancel_stops(fresh_target.artifacts_dir, fresh_target.pid):
+        # A stop signals under the lock that the slot above was claimed with, so
+        # one that came first is recorded by now, and a later one sees the slot.
+        ledger.release_target_slot(target_key, resolved_id)
+        return HijackStopResult(
+            status="refused",
+            message=f"Cannot hijack agent '{name}': {BEING_STOPPED}",
+            exit_code=EXIT_REFUSED,
+            reason="bead_canceled",
+            decision=fresh_decision,
+            occupant_name=fresh_subject.occupant_name,
+            occupant_reason=fresh_subject.occupant_reason,
+            workspace_num=fresh_target.workspace_num,
+        )
     # Use the just-resolved data for the pin/stop transaction. Identity and
     # decision equality above ensure it describes the same eligible target.
     # The target key is session-stable; a re-resolved occupant in the same

@@ -6,6 +6,7 @@ import json
 import os
 import time
 import uuid
+from collections.abc import Mapping
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,12 @@ from sase.core.process_identity import (
 )
 
 _SCRATCH_KEY_META_FIELD = "launch_scratch_key"
+
+#: ``mode`` of the marker that a canceled bead's stop writes.
+_BEAD_CANCEL_MODE = "bead_cancel"
+
+#: Why a turn that such a stop reached cannot be taken over any more.
+BEING_STOPPED = "its bead was canceled and SASE is stopping it"
 
 
 def _atomic_write_json(path: Path, data: dict[str, Any]) -> None:
@@ -55,11 +62,13 @@ def write_user_kill_intent(
     mode: str | None = None,
     hijack_id: str | None = None,
     custody_pid: int | None = None,
+    bead_cancel: Mapping[str, Any] | None = None,
 ) -> Path | None:
     """Persist explicit user-kill intent before signalling an agent.
 
-    ``mode="hijack"`` plus ``hijack_id`` marks a keep-work stop. Markers
-    without ``mode`` still read as plain kills.
+    ``mode="hijack"`` plus ``hijack_id`` marks a keep-work stop, and
+    *bead_cancel* says which canceled bead stops which process. Markers without
+    ``mode`` still read as plain kills.
     """
     if artifacts_dir is None:
         return None
@@ -82,6 +91,8 @@ def write_user_kill_intent(
         and custody_pid > 1
     ):
         marker_data["custody_pid"] = custody_pid
+    if bead_cancel is not None:
+        marker_data.update(bead_cancel, mode=_BEAD_CANCEL_MODE)
     try:
         _atomic_write_json(marker_path, marker_data)
     except OSError:
@@ -133,6 +144,33 @@ def hijack_intent_custody_pid(artifacts_dir: str | Path | None) -> int | None:
     if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 1:
         return None
     return pid
+
+
+def bead_cancel_intent(artifacts_dir: str | Path | None) -> dict[str, Any] | None:
+    """Return the marker that a canceled bead's stop left for a turn, if any."""
+    marker = None if artifacts_dir is None else _read_user_kill_intent(artifacts_dir)
+    if marker is None or marker.get("mode") != _BEAD_CANCEL_MODE:
+        return None
+    return marker
+
+
+def own_bead_cancel_intent(artifacts_dir: str | Path | None) -> dict[str, Any] | None:
+    """Return :func:`bead_cancel_intent` if it stops the calling process.
+
+    A directory can outlive the process that a stop was meant for.
+    """
+    marker = bead_cancel_intent(artifacts_dir)
+    pid = os.getpid()
+    if marker is None or marker.get("pid") != pid:
+        return None
+    identity = process_identity_token(pid)
+    return marker if marker.get("process_identity") in (identity, None) else None
+
+
+def bead_cancel_stops(artifacts_dir: str | Path | None, pid: int | None) -> bool:
+    """Return whether a canceled bead's stop already went out to process *pid*."""
+    marker = bead_cancel_intent(artifacts_dir)
+    return marker is not None and pid is not None and marker.get("pid") == pid
 
 
 def pending_hijack_recovery(artifacts_dir: str | Path | None) -> dict[str, Any]:
@@ -193,6 +231,41 @@ def record_user_kill_result(
         _atomic_write_json(path, data)
     except OSError:
         pass
+
+
+def read_recorded_process_tree(artifacts_dir: str | Path | None) -> dict[int, str]:
+    """Return the processes that a stop saw before its first signal, by PID.
+
+    A child in a session of its own cannot be traced to its runner any more
+    once that is gone. Each PID comes with its identity.
+    """
+    marker = bead_cancel_intent(artifacts_dir) or {}
+    recorded = marker.get("process_tree")
+    if not isinstance(recorded, Mapping):
+        return {}
+    return {
+        int(pid): identity
+        for pid, identity in recorded.items()
+        if pid.isdecimal() and isinstance(identity, str) and identity
+    }
+
+
+def confirm_bead_cancel_intent(artifacts_dir: str | Path) -> None:
+    """Record that a canceled bead's stop is done with its turn.
+
+    Raises ``OSError`` when that fails. Until then, every look at the turn says
+    that its stop still has to be finished.
+    """
+    marker = bead_cancel_intent(artifacts_dir)
+    if marker is not None:
+        marker["confirmed_at"] = time.time()
+        _atomic_write_json(user_kill_intent_path(artifacts_dir), marker)
+
+
+def withdraw_bead_cancel_intent(artifacts_dir: str | Path) -> None:
+    """Forget a canceled bead's stop that reached nobody."""
+    if bead_cancel_intent(artifacts_dir) is not None:
+        user_kill_intent_path(artifacts_dir).unlink(missing_ok=True)
 
 
 def _read_agent_meta_field(artifacts_dir: str | Path | None, field: str) -> object:
@@ -260,16 +333,23 @@ def live_verified_agent_pid(pid: int, *, artifacts_dir: str | Path | None) -> bo
 
 
 __all__ = [
+    "BEING_STOPPED",
+    "bead_cancel_intent",
+    "bead_cancel_stops",
+    "confirm_bead_cancel_intent",
     "ensure_user_kill_intent",
     "has_hijack_intent",
     "has_user_kill_intent",
     "hijack_intent_id",
     "hijack_intent_custody_pid",
     "live_verified_agent_pid",
+    "own_bead_cancel_intent",
     "pending_hijack_recovery",
+    "read_recorded_process_tree",
     "read_recorded_scratch_key",
     "record_user_kill_result",
     "target_identity_is_verified",
     "user_kill_intent_path",
+    "withdraw_bead_cancel_intent",
     "write_user_kill_intent",
 ]

@@ -33,6 +33,7 @@ from sase.agent.bead_stop.saved_work import (
     saving,
     write_saved_work,
 )
+from sase.agent.bead_stop.settle import record_stopped, surviving_processes
 from sase.agent.bead_stop.targets import TurnTarget
 from sase.agent.bead_stop.turn_facts import (
     ProjectMarkers,
@@ -133,6 +134,9 @@ def repair_saves(project: str) -> dict[str, SaveResult]:
         if hold is None:
             continue
         turn = read_turn(hold.turn_dir, markers)
+        if turn is not None and turn.stopping and not surviving_processes(turn):
+            # A runner that had to be killed cannot say itself that it ended.
+            record_stopped(turn, markers)
         results[hold.turn_dir] = (
             SaveResult(False, "the turn that held the workspace is gone")
             if turn is None or turn.saved_work is None

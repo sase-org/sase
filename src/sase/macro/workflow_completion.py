@@ -410,6 +410,10 @@ def settle_workflow_review(
     from sase.finalizers.declaration import mint_finalizer_turn_nonce
     from sase.finalizers.declaration_manifest_io import load_latest_finalizer_context
     from sase.llm_provider.types import InvokeResult
+    from sase.turns.finish_boundary import begin_finish
+
+    # The cleanup steps since the provider's turn may have run another agent.
+    begin_finish(artifacts_dir)
 
     # A submission accepted for an earlier step cannot cover new ground
     # dirtied by a later step. When carry is legal, drop the uncoverable

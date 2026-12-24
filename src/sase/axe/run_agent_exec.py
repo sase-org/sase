@@ -40,7 +40,10 @@ from sase.axe.run_agent_helpers import (
 )
 from sase.axe.runner_lifecycle_phase import mark_lifecycle_phase
 from sase.axe.runner_signals import killed_at, reset_killed, was_killed
-from sase.axe.runner_kill_provenance import record_kill_provenance
+from sase.axe.runner_kill_provenance import (
+    killed_loop_outcome,
+    record_kill_provenance,
+)
 from sase.agent.user_kill import has_hijack_intent, has_user_kill_intent
 from sase.history.chat import generate_chat_filename, get_chat_file_path
 from sase.history.chat import save_chat_history
@@ -178,7 +181,7 @@ def _handle_killed_iteration(
         record_kill_provenance(state.current_artifacts_dir, state, kill_time=kill_time)
         if has_hijack_intent(state.current_artifacts_dir):
             return "hijacked"
-        return "killed"
+        return killed_loop_outcome(state.current_artifacts_dir, state)
 
     # External teardown (OOM, a manual kill, a host stop). Staged records
     # stay on disk for the later reconciler and are never adopted as a

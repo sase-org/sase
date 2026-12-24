@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from sase.agent.bead_stop.report import AgentState
 from sase.agent.bead_stop.saved_work import ClaimKey, SavedWork, read_saved_work
+from sase.agent.bead_stop.stop_intent import StopIntent, read_stop_intent
 
 if TYPE_CHECKING:
     from sase.running_field import WorkspaceClaim
@@ -89,6 +90,12 @@ class TurnFacts:
     """What a turn that is over still has to finish."""
 
     end_reason: str | None = None
+    finishing: bool = False
+    """The runner recorded that it finishes the turn, so nobody may stop it."""
+
+    stop: StopIntent | None = None
+    """The stop that already went out to this very process, if one did."""
+
     retained_workspace: int | None = None
     saved_work: SavedWork | None = field(default=None, repr=False)
     """What a stop saved of the turn's unfinished work so far."""
@@ -102,6 +109,11 @@ class TurnFacts:
         name = _clean(self.meta.get("agent_clan"))
         generation = _clean(self.meta.get("agent_clan_generation"))
         return (name, generation) if name and generation else None
+
+    @property
+    def stopping(self) -> bool:
+        """Return whether the turn was told to stop and that is not done yet."""
+        return self.stop is not None and not self.stop.confirmed
 
     @property
     def names_a_bead(self) -> bool:
@@ -127,19 +139,31 @@ class TurnFacts:
 
     def for_core(self) -> dict[str, Any]:
         """Return the agent facts that the core cancel rule judges."""
-        finalizer = self.meta.get("finalizer_status")
+        turn_phase, finalizer_phase = self._phases()
         return {
             "key": self.identity.artifacts_dir,
             **self.bead_facts(),
             "hijacked": self.hijacked,
             "settled": self.settled,
-            "turn_phase": _clean(self.meta.get("lifecycle_phase")),
-            "finalizer_phase": (
-                _clean(finalizer.get("phase"))
-                if isinstance(finalizer, Mapping)
-                else None
-            ),
+            "turn_phase": turn_phase,
+            "finalizer_phase": finalizer_phase,
         }
+
+    def _phases(self) -> tuple[str | None, str | None]:
+        """Return the phases of the turn and its finalizers for the core rule.
+
+        The phases in the metadata are breadcrumbs that can get lost. What the
+        runner and a stop recorded under their common lock goes before them.
+        """
+        if self.finishing:
+            return "finalizing", None
+        if self.stopping:
+            # On its way out the runner also passes through "finalizing".
+            return None, None
+        finalizer = self.meta.get("finalizer_status")
+        return _clean(self.meta.get("lifecycle_phase")), (
+            _clean(finalizer.get("phase")) if isinstance(finalizer, Mapping) else None
+        )
 
 
 class ProjectMarkers:
@@ -204,6 +228,7 @@ class ProjectMarkers:
 def read_turn(artifacts_dir: str | Path, markers: ProjectMarkers) -> TurnFacts | None:
     """Return the turn in *artifacts_dir*, or ``None`` before it wrote metadata."""
     from sase.agent.names import is_process_alive
+    from sase.turns.finish_boundary import is_finishing
 
     directory = Path(artifacts_dir)
     meta = _read_marker(directory / "agent_meta.json")
@@ -264,6 +289,12 @@ def read_turn(artifacts_dir: str | Path, markers: ProjectMarkers) -> TurnFacts |
         hijacked=(done or {}).get("outcome") == _HIJACKED_OUTCOME
         or markers.is_hijacked(str(directory), meta),
         may_finish=None if member is None else member.may_finish,
+        finishing=member is None and is_finishing(directory, pid, process_identity),
+        stop=(
+            read_stop_intent(directory, pid, process_identity)
+            if member is None
+            else None
+        ),
         saved_work=saved_work,
         meta=meta,
         done=done,
@@ -397,6 +428,10 @@ def _with_cleanup(
     ended = replace(turn, state="ended", end_reason=_end_reason(turn))
     if turn.alive:
         return replace(ended, state="cleanup", cleanup="its process has not exited yet")
+    if turn.stopping and not turn.hijacked:
+        return replace(
+            ended, state="cleanup", cleanup="nobody confirmed yet that it stopped"
+        )
     if claim is None:
         return ended
     cleanup = f"it still holds workspace {claim.workspace_num}"
@@ -437,6 +472,8 @@ def _end_reason(turn: TurnFacts) -> str | None:
             reason = _clean(marker.get(name))
             if reason:
                 return reason
+    if turn.stop is not None and (turn.done or {}).get("outcome") in (None, "killed"):
+        return turn.stop.reason
     member = turn.identity.gate_id or turn.identity.monitor_id
     if turn.done is None and not member and not turn.meta.get("stopped_at"):
         return "its process is gone"

@@ -9,10 +9,27 @@ names for the heavier callers, never the other way around.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 import json
 import os
 from typing import Any
+
+
+#: ``waiting.json`` field of a wait that a canceled bead's stop withdrew.
+BEAD_CANCEL_WITHDRAWAL_FIELD = "withdrawn_by_bead_cancel"
+
+
+def wait_is_withdrawn(waiting_data: Mapping[str, Any] | None) -> bool:
+    """Return whether a wait must never release its agent any more.
+
+    A hijack or a canceled bead's stop leaves the marker behind like this, so
+    that a release which is already on its way finds it.
+    """
+    return waiting_data is not None and (
+        waiting_data.get("cancelled_by_hijack") is True
+        or waiting_data.get(BEAD_CANCEL_WITHDRAWAL_FIELD) is not None
+    )
 
 
 @dataclass(frozen=True)
@@ -64,7 +81,7 @@ def read_ready_result(ready_path: str) -> ReadyResult:
     waiting_data = _read_json_dict(
         os.path.join(os.path.dirname(ready_path), "waiting.json")
     )
-    if waiting_data is not None and waiting_data.get("cancelled_by_hijack") is True:
+    if wait_is_withdrawn(waiting_data):
         return ReadyResult(False)
     try:
         with open(ready_path, encoding="utf-8") as f:
@@ -88,4 +105,9 @@ def read_ready_result(ready_path: str) -> ReadyResult:
     return ReadyResult(False)
 
 
-__all__ = ["ReadyResult", "read_ready_result"]
+__all__ = [
+    "BEAD_CANCEL_WITHDRAWAL_FIELD",
+    "ReadyResult",
+    "read_ready_result",
+    "wait_is_withdrawn",
+]

@@ -28,6 +28,7 @@ from sase.axe.run_agent_wait_markers import (
     remove_waiting_marker,
     write_waiting_marker,
 )
+from sase.axe.run_agent_wait_ready import wait_is_withdrawn
 from sase.axe.run_agent_wait_slot_candidate import (
     abandon_unclaimed_attempt,
     candidate_blocker_codes,
@@ -165,9 +166,9 @@ def _try_claim_runner_slot(
     with runner_slot_admission_lock():
         waiting_path = Path(artifacts_dir) / "waiting.json"
         waiting_data = read_json_dict(waiting_path)
-        if waiting_data is not None and waiting_data.get("cancelled_by_hijack") is True:
-            # Cancellation shares this lock with admission. Do not refresh the
-            # tombstone or claim a slot while the hijack stops the parked runner.
+        if wait_is_withdrawn(waiting_data):
+            # A withdrawal shares this lock with admission. Do not refresh the
+            # tombstone or claim a slot while the parked runner is being stopped.
             return None, False
         priority, priority_explicit = marker_priority_state(
             waiting_data,

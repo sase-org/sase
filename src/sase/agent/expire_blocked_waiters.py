@@ -16,6 +16,7 @@ from typing import Literal
 
 from sase.agent.names import NamedAgent
 from sase.agent.running import KillResult, kill_located_agent
+from sase.axe.run_agent_wait_ready import wait_is_withdrawn
 from sase.core.wait_dependency_resolution._artifact_state import (
     done_outcome,
     waiting_marker_crossed_dependency_barrier,
@@ -152,7 +153,7 @@ def _skip_status(artifact_dir: Path) -> tuple[WaiterExpireStatus, str] | None:
         if (artifact_dir / "running.json").exists() or meta.get("run_started_at"):
             return "skipped_started", "waiter already started"
         return "skipped_settled", "waiter is no longer parked"
-    if waiting.get("cancelled_by_hijack") is True:
+    if wait_is_withdrawn(waiting):
         return "skipped_settled", "waiter already cancelled"
     return None
 

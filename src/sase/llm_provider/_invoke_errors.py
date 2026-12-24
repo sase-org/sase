@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from sase.turns.finish_boundary import TurnStoppedError, begin_finish
+
 from .types import InvokeResult, ModelTier
 
 logger = logging.getLogger(__name__)
@@ -124,6 +126,10 @@ def finalize_staged_after_provider_error(
     if finalizer_owned_turn_is_active():
         return
     if not _staged_present_for_provider_failure(artifacts_dir):
+        return
+    try:
+        begin_finish(artifacts_dir)
+    except TurnStoppedError:
         return
     _record_provider_failure(artifacts_dir, error_content, execution_provider_label)
     _persist_partial_staged_response(

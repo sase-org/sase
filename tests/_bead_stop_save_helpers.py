@@ -6,8 +6,9 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -18,8 +19,10 @@ from sase.agent.bead_stop import find_targets
 from sase.agent.bead_stop.targets import TurnTarget
 from sase.agent.bead_stop.turn_facts import TurnIdentity
 from sase.core.paths import sase_projects_dir
+from sase.core.process_identity import process_identity_token
 from sase.running_field import WorkspaceClaim, get_claimed_workspaces
 from sase.workspace_provider.snapshot import restore_git_snapshot
+from tests._agent_process_tree_helpers import LAUNCHED_RUNNER_PIDS
 from tests._bead_cancel_helpers import PROJECT, CancelWorld
 from tests._bead_stop_helpers import RUNNING, LiveProcess, claim, write_marker
 
@@ -84,6 +87,18 @@ class Worker:
     checkout: Path
     linked: Path
     sidecar: Path
+    runner: subprocess.Popen[str] | None = None
+
+    def ask_to_finish(self) -> None:
+        """Let the runner's model turn end, and wait until it asks to finish."""
+        assert self.runner and self.runner.stdin and self.runner.stdout
+        self.runner.stdin.write("\n")
+        self.runner.stdin.flush()
+        assert self.runner.stdout.readline() == "asking\n"
+
+    def finish_answer(self) -> str:
+        assert self.runner and self.runner.stdout
+        return self.runner.stdout.readline().strip()
 
     @property
     def target(self) -> TurnTarget:
@@ -186,3 +201,75 @@ def worker_factory(
 @pytest.fixture(name="worker")
 def canceled_worker(make_worker: MakeWorker) -> Worker:
     return make_worker()
+
+
+_RUNNER = """
+import select, sys
+from sase.axe.run_agent_runner_signals import install_workspace_release_sigterm_handler
+from sase.axe.runner_signals import was_killed
+from sase.turns.finish_boundary import TurnStoppedError, begin_finish
+project_file, num, checkout, patch = sys.argv[1:]
+print("ready", flush=True)
+turn = sys.stdin.readline().strip()
+install_workspace_release_sigterm_handler(
+    project_file=project_file, workspace_num=int(num), workflow_name="ace(run)",
+    cl_name=patch, is_home_mode=False, workspace_dir=checkout,
+    artifacts_dir_getter=lambda: turn,
+)
+print("installed", flush=True)
+while not was_killed():
+    # One more line on stdin means that the model is done.
+    if select.select([sys.stdin], [], [], 0.01)[0] and sys.stdin.readline():
+        print("asking", flush=True)
+        try:
+            begin_finish(turn)
+        except TurnStoppedError:
+            print("stopped", flush=True)
+            break
+        print("finishing", flush=True)
+"""
+
+
+@pytest.fixture(name="real_runner")
+def runner_process(
+    world: CancelWorld, make_worker: MakeWorker, tmp_path: Path
+) -> Iterator[Worker]:
+    """Return a worker whose process has the runner's real signal handler.
+
+    Its :attr:`Worker.runner` answers whether it may finish its turn.
+    """
+    env = {k: v for k, v in os.environ.items() if k != "SASE_ARTIFACTS_DIR"}
+    checkout = tmp_path / "workspaces" / f"{PROJECT}_{WORKSPACE}"
+    args = [project_file(), str(WORKSPACE), str(checkout), PROJECT]
+    child = subprocess.Popen(
+        [sys.executable, "-c", _RUNNER, *args],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        env=env,
+        start_new_session=True,
+    )
+    assert child.stdin is not None and child.stdout is not None
+    LAUNCHED_RUNNER_PIDS.add(child.pid)
+    try:
+        assert child.stdout.readline() == "ready\n"
+        worker = make_worker(
+            running={
+                "pid": child.pid,
+                "process_identity": process_identity_token(child.pid),
+            }
+        )
+        child.stdin.write(f"{worker.turn}\n")
+        child.stdin.flush()
+        assert child.stdout.readline() == "installed\n"
+        worker.die = lambda: _terminate(child)  # type: ignore[method-assign]
+        worker.runner = child
+        yield worker
+    finally:
+        child.kill()
+        child.communicate()
+
+
+def _terminate(child: subprocess.Popen[str]) -> None:
+    child.send_signal(signal.SIGTERM)
+    assert child.wait(timeout=30) == 0

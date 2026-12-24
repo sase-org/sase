@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from sase.agent.names import is_process_alive
+from sase.axe.run_agent_wait_ready import wait_is_withdrawn
 from sase.core.agent_artifact_paths import iter_agent_artifact_dirs
 from sase.core.paths import sase_subdir
 from sase.scripts._chop_wait_checks_common import WaitingMarker
@@ -165,10 +166,7 @@ def _record_waiting_marker(
             waiting_data = json.load(stream)
     except (json.JSONDecodeError, OSError):
         waiting_data = None
-    if (
-        isinstance(waiting_data, dict)
-        and waiting_data.get("cancelled_by_hijack") is True
-    ):
+    if isinstance(waiting_data, dict) and wait_is_withdrawn(waiting_data):
         return
     scan.waiting += 1
     marker = WaitingMarker(

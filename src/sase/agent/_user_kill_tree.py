@@ -11,6 +11,7 @@ from pathlib import Path
 
 from sase.agent._user_kill_intent import (
     has_user_kill_intent,
+    read_recorded_process_tree,
     read_recorded_scratch_key,
     record_user_kill_result,
     target_identity_is_verified,
@@ -104,6 +105,7 @@ class _TreeTermination:
         self._gate_holders_fn = gate_holders_fn
         self._gate_guard: GateKillGuard | None = None
         self._gate_shielded_pids: frozenset[int] = frozenset()
+        self._recorded_tree = read_recorded_process_tree(artifacts_dir)
         self.root_state = self._classify_root(artifacts_dir)
 
     def gate_guard(
@@ -189,6 +191,10 @@ class _TreeTermination:
                 )
             )
             discovered.update(self._weak_members(table, discovered, shielded))
+            for pid, identity in self._recorded_tree.items():
+                known = _Target(pid, identity, REASON_DESCENDANT)
+                if pid not in shielded and self.alive(known):
+                    discovered.setdefault(pid, known.reason)
         new_targets: list[_Target] = []
         for pid, reason in discovered.items():
             if pid in self.targets:
@@ -504,6 +510,11 @@ def surviving_agent_processes(
     Signals nothing. An empty result proves that nothing of the agent runs any
     more, even if its own *pid* is long gone.
     """
+    return tuple(sorted(agent_process_tree(pid, artifacts_dir=artifacts_dir)))
+
+
+def agent_process_tree(pid: int, *, artifacts_dir: str | Path) -> dict[int, str]:
+    """Return every running process of the agent by PID, with its identity."""
     termination = _TreeTermination(
         pid,
         artifacts_dir=artifacts_dir,
@@ -516,7 +527,7 @@ def surviving_agent_processes(
         poll_interval=POLL_INTERVAL_SECONDS,
         registry_fn=read_process_registry,
     )
-    return tuple(sorted(target.pid for target in termination.discover()))
+    return {target.pid: target.identity for target in termination.discover()}
 
 
 def gate_protected_result(
@@ -612,6 +623,7 @@ def _run_termination(
 
 
 __all__ = [
+    "agent_process_tree",
     "gate_protected_result",
     "surviving_agent_processes",
     "terminate_agent_processes",

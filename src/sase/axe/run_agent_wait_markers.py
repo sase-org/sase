@@ -15,6 +15,10 @@ from typing import Any
 
 from sase.axe.agent_meta import AUTO_STATE_KEYS, overlay_live_auto_keys
 from sase.axe.run_agent_markers import write_agent_meta
+from sase.axe.run_agent_wait_ready import (
+    BEAD_CANCEL_WITHDRAWAL_FIELD,
+    wait_is_withdrawn,
+)
 from sase.core.agent_artifact_index_lifecycle import (
     update_agent_artifact_index_for_marker_mutation,
 )
@@ -143,16 +147,14 @@ def publish_ready_marker(
     and a late tick can never overwrite an existing one.
 
     Returns ``False`` without writing anything when ``waiting.json`` is
-    already gone, was cancelled by hijack, or another writer published first.
+    already gone, was withdrawn, or another writer published first.
     Returns ``True`` only when this call
     published. Other :class:`OSError` failures propagate to the caller.
     """
     ready_path = os.path.join(artifacts_dir, "ready.json")
     waiting_path = Path(artifacts_dir) / "waiting.json"
     waiting = read_json_dict(waiting_path)
-    if not waiting_path.exists() or (
-        waiting is not None and waiting.get("cancelled_by_hijack") is True
-    ):
+    if not waiting_path.exists() or wait_is_withdrawn(waiting):
         return False
     fd, temp_name = tempfile.mkstemp(
         prefix=".ready.json.",
@@ -166,9 +168,7 @@ def publish_ready_marker(
             os.fsync(f.fileno())
         try:
             waiting = read_json_dict(waiting_path)
-            if not waiting_path.exists() or (
-                waiting is not None and waiting.get("cancelled_by_hijack") is True
-            ):
+            if not waiting_path.exists() or wait_is_withdrawn(waiting):
                 return False
             os.link(temp_name, ready_path)
         except FileExistsError:
@@ -230,8 +230,67 @@ def _cancel_waiting_marker_for_hijack(artifacts_dir: str, hijack_id: str) -> boo
             "cancelled_at": datetime.now(UTC).isoformat(),
         }
     )
+    _replace_waiting_marker(artifacts_dir, waiting)
+    return True
+
+
+def withdraw_wait_for_bead_cancel(
+    artifacts_dir: str, *, canceled_bead_id: str, close_event_id: str
+) -> None:
+    """Keep this turn's wait from ever releasing it, because its bead was canceled.
+
+    Like :func:`cancel_waiting_marker_for_hijack`, this leaves the marker in
+    place for a release that is already on its way, and touches no other turn's
+    wait. A turn that does not wait is left as it is. Remove the marker with
+    :func:`remove_withdrawn_wait` once the turn is over.
+    """
+    from sase.core.agent_directive_lock import (
+        agent_directive_lock,
+        runner_slot_marker_lock,
+    )
+
+    waiting_path = Path(artifacts_dir) / "waiting.json"
+    if not waiting_path.exists():
+        return
+    with agent_directive_lock(Path(artifacts_dir)), runner_slot_marker_lock():
+        if not waiting_path.exists():
+            return
+        waiting = read_json_dict(waiting_path) or {}
+        if BEAD_CANCEL_WITHDRAWAL_FIELD not in waiting:
+            waiting[BEAD_CANCEL_WITHDRAWAL_FIELD] = {
+                "canceled_bead_id": canceled_bead_id,
+                "close_event_id": close_event_id,
+                "withdrawn_at": datetime.now(UTC).isoformat(),
+            }
+            _replace_waiting_marker(artifacts_dir, waiting)
+    update_agent_artifact_index_for_marker_mutation(artifacts_dir)
+
+
+def remove_withdrawn_wait(artifacts_dir: str) -> None:
+    """Remove the withdrawn wait of a turn that is over.
+
+    Raises ``OSError`` when a marker stays behind.
+    """
+    from sase.core.agent_directive_lock import (
+        agent_directive_lock,
+        runner_slot_marker_lock,
+    )
+
+    directory = Path(artifacts_dir)
+    ready_path, waiting_path = directory / "ready.json", directory / "waiting.json"
+    if not ready_path.exists() and not waiting_path.exists():
+        return
+    with agent_directive_lock(directory), runner_slot_marker_lock():
+        ready_path.unlink(missing_ok=True)
+        waiting_path.unlink(missing_ok=True)
+    update_agent_artifact_index_for_marker_mutation(artifacts_dir)
+
+
+def _replace_waiting_marker(artifacts_dir: str, waiting: dict[str, Any]) -> None:
+    """Replace ``waiting.json`` in one step and drop a release that came before."""
+    waiting_path = Path(artifacts_dir) / "waiting.json"
     fd, temp_name = tempfile.mkstemp(
-        prefix=".waiting.json.hijack.",
+        prefix=".waiting.json.withdrawn.",
         suffix=".tmp",
         dir=artifacts_dir,
     )
@@ -250,7 +309,6 @@ def _cancel_waiting_marker_for_hijack(artifacts_dir: str, hijack_id: str) -> boo
         os.unlink(Path(artifacts_dir) / "ready.json")
     except OSError:
         pass
-    return True
 
 
 def remove_waiting_marker(artifacts_dir: str) -> None:

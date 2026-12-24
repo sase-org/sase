@@ -135,6 +135,8 @@ def prepare_provider_invocation(
             context.metadata_model = metadata_model
     if artifacts_dir:
         from sase.axe.runner_lifecycle_phase import mark_lifecycle_phase
+        from sase.turns.finish_boundary import end_finish
 
+        end_finish(artifacts_dir)
         mark_lifecycle_phase(artifacts_dir, "provider_running")
     return provider, query
